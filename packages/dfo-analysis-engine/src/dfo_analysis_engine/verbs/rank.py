@@ -51,7 +51,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Iterable, Iterator, Sequence, Set
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, cast, overload
@@ -95,6 +95,8 @@ from dfo_analysis_engine.kernel.common import (
     Exclusions,
     FacetSelection,
     FloorGrid,
+    GapReason,
+    KeyPairs,
     PooledParties,
     ResolvedUnitAndFacets,
     available_entity_columns,
@@ -116,6 +118,7 @@ from dfo_analysis_engine.kernel.common import (
     validate_entity_columns,
     without_party_totals_within,
 )
+from dfo_analysis_engine.kernel.keys import YearsHeld, keys_of, years_held
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.verbs.aggregate import (
     AGGREGATIONS,
@@ -321,6 +324,9 @@ class RankResult:
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
+    `keys_left_out` names the entities of the input with no row in the window (`no_figure_in_period`).
+    `years_held` states, for a ranking that makes one value of each entity's years, which
+    entities have a row in only some of the years any entity has one in. None under `per_period`.
     `entities_summable` is whether the ranked values add up to a total, within each
     partition and across a block's partitions (`entities_summable`): the measure is
     additive across entities and no two ranked entities overlap. The partitions keep
@@ -355,6 +361,10 @@ class RankResult:
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     entities_summable: bool | None = field(default=None, metadata={FACT_WHEN_KNOWN: True})
+    keys_left_out: Mapping[GapReason, tuple[KeyPairs, ...]] = field(
+        default_factory=dict, repr=False, metadata={NOT_A_FACT: True}
+    )
+    years_held: YearsHeld | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def kept_ranks(self) -> Ranking:
@@ -1027,7 +1037,8 @@ class RankWindow:
     codes. `entity_coverage` and `entity_present_periods` are each entity's coverage of
     the window's periods. `expected_cell_count`, `present_cell_count` and
     `overall_coverage_fraction` are the grid `RankResult` reports, and `floor_grid` the
-    one the floor reads under `allow_sparse_breakdowns`.
+    one the floor reads under `allow_sparse_breakdowns`. `keys_outside` are the entities with rows
+    outside the window alone.
     """
 
     window_start: str | None
@@ -1049,6 +1060,7 @@ class RankWindow:
     present_cell_count: int
     overall_coverage_fraction: float
     floor_grid: FloorGrid | None
+    keys_outside: tuple[KeyPairs, ...] = ()
 
 
 def rank_window(
@@ -1067,15 +1079,14 @@ def rank_window(
     rank_by, partition_by = checked.rank_by, checked.partition_by
     exclusions = checked.exclusions
     pre_exclusion_table = table_before_unitless_exclusion(frame, pinned_unit=pinned_unit)
+    outside: pa.Table | None = None
 
     if window_start is not None and window_end is not None:
         start_year, end_year = int(window_start), int(window_end)
         in_window = _window_mask(table, start_year=start_year, end_year=end_year)
+        outside = table.filter(array_kernel("invert", in_window))
         exclusions = record_exclusion(
-            exclusions,
-            frame=frame,
-            reason="outside_window",
-            dropped=table.filter(array_kernel("invert", in_window)),
+            exclusions, frame=frame, reason="outside_window", dropped=outside
         )
         table = table.filter(in_window)
         pre_exclusion_table = pre_exclusion_table.filter(
@@ -1096,6 +1107,10 @@ def rank_window(
     width = len(partition_by)
     entity_columns = tuple(dict.fromkeys(key_names))
     entities = group_rows(table, entity_columns)
+    keys_outside: tuple[KeyPairs, ...] = ()
+    if outside is not None and outside.num_rows:
+        inside = frozenset(keys_of(table, entity_columns))
+        keys_outside = tuple(key for key in keys_of(outside, entity_columns) if key not in inside)
     members = group_members(table, entities)
     periods_in_window = tuple(members.periods)
     key_columns = [
@@ -1176,6 +1191,7 @@ def rank_window(
         present_cell_count=present_cell_count,
         overall_coverage_fraction=overall_coverage_fraction,
         floor_grid=relaxed,
+        keys_outside=keys_outside,
     )
 
 
@@ -1356,6 +1372,16 @@ def reduce_rank(
             partition_by=partition_by,
             rank_by=rank_by,
             measure_additive=measure_additive,
+        ),
+        keys_left_out={"no_figure_in_period": window.keys_outside},
+        years_held=None
+        if per_period
+        else years_held(
+            table,
+            entity_columns,
+            window=None
+            if window.window_start is None or window.window_end is None
+            else (int(window.window_start), int(window.window_end)),
         ),
     )
 

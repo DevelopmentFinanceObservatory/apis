@@ -7,21 +7,24 @@ them (`provider`, `recipient`, `place`, or a slot or role property), and the kin
 periods:
 
 - `points`: one row per line and period.
-- `span`: each line labelled with one span of periods, as a `growth` or a `rank` over
-  `{"last": n}` with n of 2 or more gives.
+- `span`: one row per line for all its periods, as a `growth`, and a `rank` or an `aggregate`
+  that makes one value of several years (`years_operation`), gives.
 - `ratio`: a `share`, whose value is a ratio.
 
 A base definition's key columns are its open roles, each role bound to more than one member and
 each slot bound to a set of more than one node, since each member has a line. A role bound
 to one member is a column of the frame and identifies no line. A definition that names no role
 of a measure observed at places reads every place (`stores.specs.runtime.holds_every_place`),
-and its key column is `place`. A party role a definition leaves unnamed is no column, since it
-asks for the total over that role, and neither is a slot it leaves unbound. An open role that is no party
+and its key column is `place`. A party role a definition leaves unnamed is no column, though its version has a row for every
+party: the definition says nothing of it, so no step may name it (`Lines.unstated`), and a step
+reads its rows without their group totals (`serving.builds.unstated_parties`). Neither is a slot it
+leaves unbound. An open role that is no party
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
 them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` gives the columns it
-matches its sides on (`compare_pairs`), and `join` gives its `by`. Each two-sided step names a
+matches its sides on (`compare_pairs`), and `join` gives its `by`. The values of a `rank` with
+`output: "position"` are positions, and so are those of every step over them. Each two-sided step names a
 column its sides call by two names as its `input` does (`pairs_of`). Route 5 reads them to refuse a
 step the definition alone rules out, and the derived build reads them for each step's engine
 arguments, so both read the same lines.
@@ -38,6 +41,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.specs.definition import ROLES, public_definition
+from dfo_apis.stores.specs.derived import bound_offset, several_periods
 from dfo_apis.stores.specs.runtime import holds_every_place
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
@@ -50,7 +54,8 @@ VALUE = "value"
 # by its flow axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which the
 # analysis planner reads as the one column on that axis.
 _ENGINE_WORDS = {"provider": "origin", "recipient": "destination", PERIOD: TIME_PERIOD_COLUMN}
-_PARTY_WORDS = frozenset({"provider", "recipient", "place"})
+_FLOW_PARTIES = frozenset({"provider", "recipient"})
+_PARTY_WORDS = _FLOW_PARTIES | {"place"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,13 +63,20 @@ class Lines:
     """The key columns, other role columns and period kind of one input or step. `slots` are
     the key columns that are open slots of a base definition, which the build keeps as
     `stat_var_<slot>` columns. `base` is whether the frame is a base dataset's version as
-    built, which a root rendering can roll up by level."""
+    built, which a root rendering can roll up by level. `positions` is whether the values are
+    positions in a ranking, which are no amounts. `unstated` are the parties of a flow the base definition
+    neither binds nor opens, which are no columns. `spans` is whether each line has one value for
+    several years, a share of such values among them: its period says where that value comes from,
+    as the year of a line's peak, and not which years the line has."""
 
     keys: frozenset[str]
     columns: frozenset[str] = frozenset()
     kind: Kind = "points"
     slots: frozenset[str] = frozenset()
     base: bool = False
+    positions: bool = False
+    unstated: frozenset[str] = frozenset()
+    spans: bool = False
 
     @property
     def names(self) -> frozenset[str]:
@@ -116,13 +128,23 @@ def base_lines(
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
             slots.add(name(slot))
-    if holds_every_place(definition, between_parties=between_parties):
+    every_place = holds_every_place(definition, between_parties=between_parties)
+    if every_place:
         keys.add("place")
+    named = keys | columns
+    # A definition that names a party measures a flow, and so does one that names no role and
+    # reads no places.
+    unstated = (
+        _FLOW_PARTIES - named
+        if named & _FLOW_PARTIES or not (named or every_place)
+        else frozenset[str]()
+    )
     return Lines(
         keys=frozenset(keys | slots),
         columns=frozenset(columns),
         slots=frozenset(slots),
         base=True,
+        unstated=unstated,
     )
 
 
@@ -144,12 +166,18 @@ def by_words(step: Mapping[str, Any]) -> list[str]:
     return [word for word in words if word != PERIOD]
 
 
-def offset(bound: object) -> int | None:
-    """A relative bound's offset from the latest period, `None` for a year."""
-    if bound == "latest":
-        return 0
-    if isinstance(bound, dict) and "latest" in bound:
-        return bound["latest"]
+def years_operation(step: Mapping[str, Any]) -> str | None:
+    """The operation by which the canonical step `step` makes one value of several years of a
+    line: `sum`, `mean`, `max` or `min`. `None` for a step that keeps each year apart, reads one,
+    or takes one from another. No other step adds years, so a rule about adding them reads this."""
+    if step["op"] == "aggregate" and step.get("period") == "all":
+        return step["operation"]
+    if (
+        step["op"] == "rank"
+        and several_periods(step.get("period", "latest"))
+        and not step.get("per_period")
+    ):
+        return step.get("operation", "sum")
     return None
 
 
@@ -158,11 +186,16 @@ def relative_periods(step: Mapping[str, Any]) -> bool:
     match step["op"]:
         case "rank":
             period = step["period"]
+            if isinstance(period, dict) and "from" in period:
+                return any(bound_offset(bound) is not None for bound in period.values())
             return period == "latest" or isinstance(period, dict)
+        case "filter":
+            where = step["where"]
+            return where["column"] == PERIOD and bound_offset(where.get("value")) is not None
         case "growth":
             period = step["period"]
             return "from" not in period or any(
-                offset(period.get(bound)) is not None for bound in ("from", "to")
+                bound_offset(period.get(bound)) is not None for bound in ("from", "to")
             )
     return False
 
@@ -171,25 +204,44 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     """The lines of the canonical step `step`, over the lines of every input and earlier
     step by name."""
     source = inputs[step["input"]]
+    spans = source.spans or step["op"] == "growth" or years_operation(step) is not None
+    return replace(_step_lines(step, inputs), spans=spans)
+
+
+def _step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
+    source = inputs[step["input"]]
     match step["op"]:
         case "rank":
-            period = step.get("period")
-            spans = isinstance(period, dict) and period.get("last", 1) > 1
-            return replace(source, kind="span" if spans else source.kind, base=False)
+            return replace(
+                source,
+                kind=source.kind if years_operation(step) is None else "span",
+                base=False,
+                positions=step.get("output") == "position",
+            )
         case "growth":
             return replace(source, kind="span", base=False)
         case "filter":
             return replace(source, base=False)
         case "aggregate":
             keys = frozenset(by_words(step))
-            return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
+            return Lines(
+                keys=keys,
+                kind=source.kind if years_operation(step) is None else "span",
+                slots=source.slots & keys,
+                positions=source.positions,
+            )
         case "share":
             keys = frozenset(pairs_of(step.get("by")))
             return Lines(keys=keys, kind="ratio", slots=source.slots & keys)
         case "compare":
             # Compare and sum emit only the roles they pair on.
             keys = frozenset(compare_pairs(step, inputs))
-            return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
+            return Lines(
+                keys=keys,
+                kind=source.kind,
+                slots=source.slots & keys,
+                positions=source.positions or inputs[step["of"]].positions,
+            )
         case "join":
             # A join emits only the roles it matches on, a column with one member among them.
             names = frozenset(pairs_of(step["by"]))
@@ -198,6 +250,7 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
                 columns=names - source.keys,
                 kind=source.kind,
                 slots=source.slots & names,
+                positions=source.positions or inputs[step["of"]].positions,
             )
     raise ValueError(f"unknown op {step['op']!r}")
 
@@ -214,7 +267,7 @@ def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> 
     """The lines of the last step of the canonical derived `definition`, which are the
     dataset's. A derived dataset read as an input is no base frame."""
     steps = definition["steps"]
-    return replace(tree_lines(steps, inputs)[steps[-1]["as"]], base=False)
+    return replace(tree_lines(steps, inputs)[steps[-1]["as"]], base=False, unstated=frozenset())
 
 
 def pairs_of(by: str | Sequence[str] | Mapping[str, str] | None) -> dict[str, str]:
@@ -297,7 +350,6 @@ __all__ = [
     "engine_column",
     "expanded_nodes",
     "is_level",
-    "offset",
     "output_lines",
     "pairs_of",
     "relative_periods",
@@ -306,4 +358,5 @@ __all__ = [
     "tree_lines",
     "unpaired_keys",
     "variables_between_parties",
+    "years_operation",
 ]

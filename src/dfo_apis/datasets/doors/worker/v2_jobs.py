@@ -136,7 +136,7 @@ from dfo_apis.datasets.analysis.builds.build import (
     input_lines,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
-from dfo_apis.datasets.analysis.builds.tree import InputVersion
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, ends_before_it_starts
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.step_refusals import (
@@ -778,13 +778,14 @@ def _derived_outcome(
             job=job,
             definition=definition,
             versions=versions,
-            recorded=Recorded.of(None if recorded is None else recorded.resolved_periods),
+            recorded=Recorded.of(recorded),
             deps=deps,
             services=services,
             progress=progress,
         )
     except AnalysisRefused as refused:
-        if refused.code is RefusalCode.OP_SPEC_INVALID:
+        backwards = ends_before_it_starts(definition, refused)
+        if refused.code is RefusalCode.OP_SPEC_INVALID and not backwards:
             # The definition's steps passed `check_steps` when it was stored, so the call the
             # build made of them is at fault.
             raise
@@ -1613,12 +1614,18 @@ def step_refused_problem(
     code is stored, which `v2.codes.stored_problem` answers as `derive_step_invalid` with that
     code as its cause, or as the v2 code of a size ceiling. Its detail is in the words of
     `definition`, the `lines` of its inputs and the `labels` of what it names
-    (`step_refusals.step_refusal_detail`)."""
-    code = refused.code
-    ceiling = code is RefusalCode.FRAME_TOO_LARGE
+    (`step_refusals.step_refusal_detail`). A step whose period ends before it starts
+    (`tree.ends_before_it_starts`), the one invalid argument a build meets, is stored as the v2
+    problem it answers, with a cause of its own."""
+    backwards = refused.code is RefusalCode.OP_SPEC_INVALID
+    ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     return {
         "status": 422,
-        "code": code.value,
+        **(
+            {"code": "derive_step_invalid", "cause": "period_ends_before_it_starts"}
+            if backwards
+            else {"code": refused.code.value}
+        ),
         "action": "fix",
         "detail": (
             "A step's result is too large to store. Narrow its inputs, or add a filter step."

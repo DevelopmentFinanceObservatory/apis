@@ -22,6 +22,8 @@ _AXIS_WORDS = {"origin": "provider", "destination": "recipient"}
 
 # The verbs that name the column they group by in `by`.
 _AGGREGATE = "aggregate"
+# The verbs whose step has an `operation` that takes a mean.
+_REDUCING = frozenset({_AGGREGATE, "rank"})
 
 _NO_ROWS = (
     "{step} reads no rows: the step or input before it keeps none. Change that filter, or widen "
@@ -30,6 +32,11 @@ _NO_ROWS = (
 
 # What each refusal found and the change that settles it, by code. `{step}` names the step.
 _DETAILS: Mapping[RefusalCode, str] = {
+    # The one invalid argument a build meets (`tree.ends_before_it_starts`).
+    RefusalCode.OP_SPEC_INVALID: (
+        "The period of {step} ends before it starts, counted from the latest period of the "
+        "inputs. Choose an earlier from or a later to."
+    ),
     RefusalCode.STAT_VAR_UNRESOLVED: (
         "{step} reads rows of more than one variable, which it cannot put into one figure. Bind "
         "the slots that tell the variables apart in the input's definition, or read an input of "
@@ -86,11 +93,11 @@ _DETAILS: Mapping[RefusalCode, str] = {
     ),
     RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED: (
         "{step} adds up ratios, and a sum of ratios is not a ratio. Add up each measure first, "
-        "then divide the sums with a share step."
+        "then divide the sums with a share step{mean}."
     ),
     RefusalCode.COVERAGE_INSUFFICIENT: (
         "{step} would read too few of the values its members and periods should have. Add a "
-        "filter step that keeps the members or periods with data."
+        "filter step that keeps the members or periods with data{sparse}."
     ),
     RefusalCode.GROWTH_GAP_YEAR: (
         "No member {step} reads has a value in both the first and the last period. Choose "
@@ -244,6 +251,12 @@ def _step_detail(
         step=step,
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
+        mean=", or set the step's operation to mean" if verb in _REDUCING else "",
+        sparse=(
+            ", or set allow_sparse to true where a missing value is no gap"
+            if refusal.fix.get("allow_sparse_breakdowns")
+            else ""
+        ),
     )
     return detail[0].upper() + detail[1:]
 

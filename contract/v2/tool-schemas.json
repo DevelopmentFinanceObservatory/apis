@@ -1063,6 +1063,40 @@
               "oneOf": [
                 {
                   "additionalProperties": false,
+                  "dependentSchemas": {
+                    "operation": {
+                      "properties": {
+                        "period": {
+                          "anyOf": [
+                            {
+                              "const": "all"
+                            },
+                            {
+                              "properties": {
+                                "last": {
+                                  "minimum": 2
+                                }
+                              },
+                              "required": [
+                                "last"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "period"
+                      ]
+                    }
+                  },
                   "properties": {
                     "as": {
                       "minLength": 1,
@@ -1093,10 +1127,18 @@
                       "type": "string"
                     },
                     "limit": {
-                      "maximum": 1000,
-                      "minimum": 1,
-                      "title": "Limit",
-                      "type": "integer"
+                      "anyOf": [
+                        {
+                          "maximum": 1000,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        {
+                          "const": "all",
+                          "type": "string"
+                        }
+                      ],
+                      "title": "Limit"
                     },
                     "period": {
                       "anyOf": [
@@ -1140,9 +1182,130 @@
                           ],
                           "title": "Last",
                           "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "from": {
+                              "anyOf": [
+                                {
+                                  "const": "latest",
+                                  "type": "string"
+                                },
+                                {
+                                  "maximum": 9999,
+                                  "minimum": 1000,
+                                  "type": "integer"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "latest": {
+                                      "maximum": 0,
+                                      "minimum": -9999,
+                                      "title": "Latest",
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "latest"
+                                  ],
+                                  "title": "Latest",
+                                  "type": "object"
+                                }
+                              ],
+                              "title": "From"
+                            },
+                            "to": {
+                              "anyOf": [
+                                {
+                                  "const": "latest",
+                                  "type": "string"
+                                },
+                                {
+                                  "maximum": 9999,
+                                  "minimum": 1000,
+                                  "type": "integer"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "latest": {
+                                      "maximum": 0,
+                                      "minimum": -9999,
+                                      "title": "Latest",
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "latest"
+                                  ],
+                                  "title": "Latest",
+                                  "type": "object"
+                                }
+                              ],
+                              "title": "To"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "to"
+                          ],
+                          "title": "Span",
+                          "type": "object"
+                        },
+                        {
+                          "const": "all",
+                          "type": "string"
                         }
                       ],
                       "title": "Period"
+                    },
+                    "operation": {
+                      "enum": [
+                        "sum",
+                        "mean",
+                        "max",
+                        "min"
+                      ],
+                      "title": "Operation",
+                      "type": "string"
+                    },
+                    "per_period": {
+                      "title": "Per Period",
+                      "type": "boolean"
+                    },
+                    "output": {
+                      "enum": [
+                        "amount",
+                        "position"
+                      ],
+                      "title": "Output",
+                      "type": "string"
+                    },
+                    "partition_by": {
+                      "anyOf": [
+                        {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 8,
+                          "minItems": 1,
+                          "type": "array"
+                        }
+                      ],
+                      "title": "Partition By"
+                    },
+                    "allow_sparse": {
+                      "title": "Allow Sparse",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -1233,7 +1396,7 @@
                               }
                             ]
                           },
-                          "minItems": 1,
+                          "maxItems": 8,
                           "type": "array"
                         }
                       ],
@@ -1248,6 +1411,15 @@
                       ],
                       "title": "Operation",
                       "type": "string"
+                    },
+                    "period": {
+                      "const": "all",
+                      "title": "Period",
+                      "type": "string"
+                    },
+                    "allow_sparse": {
+                      "title": "Allow Sparse",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -1639,6 +1811,22 @@
                                 },
                                 {
                                   "type": "number"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "latest": {
+                                      "maximum": 0,
+                                      "minimum": -9999,
+                                      "title": "Latest",
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "latest"
+                                  ],
+                                  "title": "Latest",
+                                  "type": "object"
                                 }
                               ],
                               "title": "Value"

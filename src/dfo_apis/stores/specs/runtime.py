@@ -147,7 +147,11 @@ def holds_every_place(
     names no role, bound or open, and what it measures is observed at places. A measure is not
     where a family of it is published by datasets of flows between parties alone
     (`_PARTY_DATASETS`), or by those alone among the provenances the definition names. A
-    definition naming a variable states no measure, so `between_parties` answers for it."""
+    definition naming a variable states no measure, so `between_parties` answers for it.
+
+    The build of such a definition reads the countries with data alone where the full list of
+    places is too large or cannot be read (`dfo_data_tools.materialise.reads.place_scope`), and
+    its version says so in a `coverage_below_scope` warning."""
     shape = document.get("shape")
     if not shape or document.get("roles") or document.get("open_roles"):
         return False

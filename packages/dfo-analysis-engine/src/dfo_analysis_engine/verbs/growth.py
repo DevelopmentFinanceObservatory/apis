@@ -45,7 +45,7 @@ over different windows include different labels.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Literal, cast
@@ -78,6 +78,8 @@ from dfo_analysis_engine.kernel.common import (
     ExclusionReason,
     Exclusions,
     FacetSelection,
+    GapReason,
+    KeyPairs,
     available_entity_columns,
     facet_columns,
     frame_keeping_role_types,
@@ -86,6 +88,7 @@ from dfo_analysis_engine.kernel.common import (
     require_single_stat_var,
     validate_entity_columns,
 )
+from dfo_analysis_engine.kernel.keys import keys_of
 from dfo_analysis_engine.verbs.aggregate import refuse_untyped_code_groups
 from dfo_analysis_engine.vocabulary.time_grain import span_label
 from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
@@ -209,6 +212,8 @@ class GrowthResult:
     `window_end` (one with no row inside the window included), then
     `zero_or_sign_crossing_base` and `non_finite`. With
     `len(entity_growths)` they make every entity in the narrowed input.
+    `keys_left_out` names every one of them: those with no row in `window_start`, those with one
+    there and none in `window_end`, and those whose change cannot be computed.
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
@@ -225,6 +230,9 @@ class GrowthResult:
     change: GrowthChange = "relative"
     exclusions: Exclusions = field(default_factory=Exclusions)
     entities_left_out: dict[ExclusionReason, int] = field(default_factory=dict)
+    keys_left_out: Mapping[GapReason, tuple[KeyPairs, ...]] = field(
+        default_factory=dict, repr=False, metadata={NOT_A_FACT: True}
+    )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
@@ -447,6 +455,22 @@ def run_growth(
             "so those gaps do not change their values",
         )
 
+    def named(indices: Iterable[int]) -> tuple[KeyPairs, ...]:
+        return tuple(
+            tuple(zip(entity_by, cast("tuple[str, ...]", keys[index]), strict=True))
+            for index in sorted(indices)
+        )
+
+    started = [index for index in range(groups.count) if firsts[index] == window_start]
+    with_a_start = frozenset(named(started))
+    keys_left_out: dict[GapReason, tuple[KeyPairs, ...]] = {
+        "first_year_missing": tuple(
+            key for key in keys_of(table, entity_by) if key not in with_a_start
+        ),
+        "last_year_missing": named(index for index in started if index not in kept_set),
+        "no_rate": named((*undefined_base, *non_finite)),
+    }
+
     count = len(entity_growths)
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
         STAT_VAR_COLUMN: repeated(stat_var, count),
@@ -498,5 +522,6 @@ def run_growth(
             )
             if count
         },
+        keys_left_out=keys_left_out,
         reporter_cells=reporter_cells,
     )

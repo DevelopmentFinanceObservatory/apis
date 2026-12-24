@@ -44,12 +44,14 @@ from typing import Any, Literal
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
 from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
-from dfo_analysis_engine.kernel.common import Exclusions, KeyPairs, entity_roles
+from dfo_analysis_engine.kernel.common import Exclusions, GapReason, KeyPairs, entity_roles
+from dfo_analysis_engine.kernel.keys import YearsHeld
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
@@ -90,14 +92,20 @@ from dfo_analysis_engine.spec.op_spec import (
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
+from dfo_analysis_engine.verbs.aggregate import AggregateResult
+from dfo_analysis_engine.verbs.compare import CompareResult
+from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.verbs.join import JoinResult
+from dfo_analysis_engine.verbs.rank import RankResult
+from dfo_analysis_engine.verbs.sum_of import SumOfResult
 
 __all__ = [
+    "DropReason",
+    "DroppedKeys",
     "EvaluatedStep",
     "Evaluation",
     "Policy",
     "RootFrame",
-    "UnmatchedKeys",
     "carried_through",
     "evaluate",
     "latest_period_of",
@@ -209,67 +217,161 @@ def may_add(
 _EXACT = Policy()
 
 
+type DropReason = (
+    GapReason
+    | Literal[
+        "unmatched_key",
+        "period_unmatched",
+        "zero_denominator",
+        "some_periods_unmatched",
+        "some_zero_denominators",
+        "unit_unbound",
+    ]
+)
+"""Why a step leaves out a key or some rows of it. A key it has no row for (`GapReason` for a verb
+over one input) the other input lacks in every period (`unmatched_key`), has in other periods only
+(`period_unmatched`), or has as zero in every period both have (`zero_denominator`). A key it keeps
+loses the periods one input alone has (`some_periods_unmatched`) and those with a zero denominator
+(`some_zero_denominators`). `unit_unbound` is rows with no unit beside rows that have one."""
+
+
 @dataclass(frozen=True, slots=True)
-class UnmatchedKeys:
-    """The sorted `keys` of the input `slot` of a two-sided verb that its result has no row for,
-    each the members it names in the order of the columns the verb pairs. The other input has none
-    of them in any period or, where `in_other_periods`, both have them in no common period, which
-    the `data` slot alone states. `without_rows` are the members of `keys` no row of the result
-    names, in key order."""
+class DroppedKeys:
+    """The sorted `keys` of the input `slot` that a step leaves out for `reason`, each the members
+    it names in the order of the columns the step reads. `without_rows` are the members of `keys`
+    no row of the result names, in key order. `rows` counts what a reason about rows left out, and
+    is `None` for a reason that leaves out whole keys. A step that names no member has rows alone."""
 
     slot: Literal["data", "other"]
     keys: tuple[tuple[str, ...], ...]
     without_rows: tuple[str, ...]
-    in_other_periods: bool = False
+    reason: DropReason
+    rows: int | None = None
 
 
-def unmatched_keys(result: object, *, sides: Mapping[str, str] | None) -> list[UnmatchedKeys]:
-    """The unmatched keys of each input of a two-sided verb's `result`, an input with none left
-    out. A ratio has those of its numerator alone, since a denominator no numerator asks for is
-    left out of nothing, and none that names a group total its own call left out of the
-    denominator. `sides` maps `data` and `other` to the engine sides, `None` for a verb whose
-    `data` is its left side."""
+type _Dropped = tuple[Literal["data", "other"], DropReason, Sequence[KeyPairs], int | None]
+
+
+def dropped_keys(
+    result: object, *, frame: Frame, exclusions: Exclusions, sides: Mapping[str, str] | None
+) -> list[DroppedKeys]:
+    """What a verb's `result`, whose rows are `frame`, left out of each input (`DropReason`), a reason with nothing left
+    out. A ratio has what its numerator lost alone, since a denominator no numerator asks for is
+    left out of nothing, and nothing of a group total its own call left out of the denominator.
+    `sides` maps `data` and `other` to the engine sides, `None` for a verb whose `data` is its left
+    side. The rows a predicate or a period leaves out, and those past a limit, were asked for and
+    are no part of this."""
+    found: list[_Dropped] = []
+    named = sides or {"data": "left", "other": "right"}
     totals: frozenset[KeyPairs] = frozenset()
     match result:
+        case GrowthResult() | RankResult():
+            found += [("data", reason, keys, None) for reason, keys in result.keys_left_out.items()]
         case ShareOfResult() | QuotientOfResult():
-            by_side: dict[str, Sequence[KeyPairs]] = {"left": result.unmatched_keys}
             totals = frozenset(result.keys_of_totals_left_out)
+            found += _ratio_drops(result)
         case PairedResult() | JoinResult():
-            by_side = {"left": result.left_unmatched_keys, "right": result.right_unmatched_keys}
-        case _:
-            return []
-    named = sides or {"data": "left", "other": "right"}
-    found: list[tuple[Literal["data", "other"], Sequence[KeyPairs], bool]] = [
-        ("data", by_side.get(named["data"], ()), False),
-        ("other", by_side.get(named["other"], ()), False),
-        ("data", result.keys_without_shared_period, True),
-    ]
+            absent = {"left": result.left_unmatched_keys, "right": result.right_unmatched_keys}
+            found += [
+                ("data", "unmatched_key", absent[named["data"]], None),
+                ("other", "unmatched_key", absent[named["other"]], None),
+                ("data", "period_unmatched", result.keys_without_shared_period, None),
+                *_some_periods(result, named),
+            ]
+        case CompareResult() | SumOfResult():
+            found += _some_periods(result, named)
+    slots: dict[str | None, Literal["data", "other"]] = {
+        None: "data",
+        "numerator": "data",
+        "denominator": "other",
+        named["data"]: "data",
+        named["other"]: "other",
+    }
+    for record in exclusions.records:
+        if record.reason == "unit_unbound":
+            keys = [
+                tuple(pair for pair in coordinates if pair[0] != STAT_VAR_COLUMN)
+                for coordinates, _ in record.series or ()
+            ]
+            found.append((slots[record.side], "unit_unbound", keys, record.row_count))
     held: set[object] | None = None
-    unmatched = []
-    for slot, pairs, in_other_periods in found:
+    dropped = []
+    for slot, reason, pairs, rows in found:
         keys = sorted(
-            tuple(member for _, member in key) for key in pairs if key and key not in totals
+            {tuple(member for _, member in key) for key in pairs if key and key not in totals}
         )
-        if not keys:
+        if not keys and not rows:
             continue
         if held is None:
-            table = result.frame.table
             held = {
                 member
-                for column in entity_roles(result.frame)
-                for member in table.column(column).unique().to_pylist()
+                for column in entity_roles(frame)
+                for member in frame.table.column(column).unique().to_pylist()
             }
-        unmatched.append(
-            UnmatchedKeys(
+        dropped.append(
+            DroppedKeys(
                 slot=slot,
                 keys=tuple(keys),
                 without_rows=tuple(
                     dict.fromkeys(member for key in keys for member in key if member not in held)
                 ),
-                in_other_periods=in_other_periods,
+                reason=reason,
+                rows=rows,
             )
         )
-    return unmatched
+    return dropped
+
+
+def _ratio_drops(result: ShareOfResult | QuotientOfResult) -> Iterator[_Dropped]:
+    yield "data", "unmatched_key", result.unmatched_keys, None
+    yield "data", "period_unmatched", result.keys_without_shared_period, None
+    totals = frozenset(result.keys_of_totals_left_out)
+    alone = [entry for entry in result.numerator_only_periods if entry[0] not in totals]
+    lost = sum(len(periods) for _, periods in alone)
+    if not entity_roles(result.frame):
+        lost = len(set(result.numerator_periods) - set(result.matched_periods))
+    yield "data", "some_periods_unmatched", [key for key, _ in alone], lost
+    if isinstance(result, QuotientOfResult):
+        yield "data", "zero_denominator", result.keys_with_zero_denominator, None
+        whole = frozenset(result.keys_with_zero_denominator)
+        cells = [cell.key for cell in result.zero_denominator_cells if cell.key not in whole]
+        yield "data", "some_zero_denominators", cells, len(cells)
+
+
+def _some_periods(
+    result: PairedResult | JoinResult | CompareResult | SumOfResult, named: Mapping[str, str]
+) -> Iterator[_Dropped]:
+    """The periods one side alone has, of the keys that keep a row."""
+    by_side: dict[str, tuple[Sequence[KeyPairs], int]]
+    match result:
+        case PairedResult():
+            by_side = {
+                side: ([key for key, _ in only], sum(len(periods) for _, periods in only))
+                for side, only in (
+                    ("left", result.left_only_periods),
+                    ("right", result.right_only_periods),
+                )
+            }
+        case JoinResult():
+            by_side = {
+                side: ([key for key, _ in only], sum(rows for _, rows in only))
+                if result.join_keys
+                else ((), dropped)
+                for side, only, dropped in (
+                    ("left", result.left_only_rows, result.left_dropped_key_count),
+                    ("right", result.right_only_rows, result.right_dropped_key_count),
+                )
+            }
+        case _:
+            shared = set(result.intersected_periods)
+            by_side = {
+                "left": ((), len(set(result.left_periods) - shared)),
+                "right": ((), len(set(result.right_periods) - shared)),
+            }
+    slots: tuple[Literal["data", "other"], ...] = ("data", "other")
+    for slot in slots:
+        keys, rows = by_side[named[slot]]
+        yield slot, "some_periods_unmatched", keys, rows
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -286,9 +388,10 @@ class EvaluatedStep:
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
     result's rows set side by side (`calls.VerbCall.framed_reporters`). `exclusions` are the rows
-    its call left out, each record naming every flow party it left out. `unmatched` are the
-    keys one input of a two-sided verb has and the other lacks in every period
-    (`unmatched_keys`)."""
+    its call left out, each record naming every flow party it left out. `dropped_keys` is what
+    it left out of its inputs with nobody asking it to (`dropped_keys`). `years_held` states how
+    much of the years behind its values its rows have, where it makes one value of several years
+    (`kernel.keys.YearsHeld`)."""
 
     node: int
     verb: str
@@ -299,7 +402,8 @@ class EvaluatedStep:
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     framed_reporters: frozenset[str] = frozenset()
     exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
-    unmatched: tuple[UnmatchedKeys, ...] = field(default=(), repr=False)
+    dropped_keys: tuple[DroppedKeys, ...] = field(default=(), repr=False)
+    years_held: YearsHeld | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -802,7 +906,17 @@ class _Walk:
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
                 exclusions=call.result.exclusions,
-                unmatched=tuple(unmatched_keys(call.result, sides=call.sides)),
+                dropped_keys=tuple(
+                    dropped_keys(
+                        call.result,
+                        frame=call.result.frame,
+                        exclusions=call.result.exclusions,
+                        sides=call.sides,
+                    )
+                ),
+                years_held=call.result.years_held
+                if isinstance(call.result, AggregateResult | RankResult)
+                else None,
             )
         )
         rule = call.carry_rule
