@@ -118,9 +118,21 @@ class _Ends:
         if PROVENANCE_COLUMN not in part.source.column_names or not len(part.rows):
             return
         rows = part.rows.to_numpy(zero_copy_only=False)
-        years, measures = _served_by(part.source, composite)
-        held = measures[0][rows] >= 0
-        rows, values = rows[held], part.values.to_numpy(zero_copy_only=False)[held]
+        provenance = part.source.column(PROVENANCE_COLUMN)
+        if composite.provenance not in map(str, provenance.unique().to_pylist()):
+            return
+        of_it = pc.is_in(
+            provenance.cast(pa.string()), value_set=pa.array([composite.provenance], pa.string())
+        ).to_numpy()
+        held = of_it[rows]
+        # The rows of the composite alone, numbered among themselves.
+        own = np.flatnonzero(of_it)
+        source = part.source.select([TIME_PERIOD_COLUMN]).take(own)
+        rows = np.searchsorted(own, rows[held])
+        values = part.values.to_numpy(zero_copy_only=False)[held]
+        years, measures = _served_by(source, composite)
+        served = measures[0][rows] >= 0
+        rows, values = rows[served], values[served]
         if part.in_doubt:
             # A value counts one of its rows here, so two of them do not mix. What it mixes
             # with others is known where all of them are of one measure.
@@ -191,8 +203,8 @@ def _values(*numbers: pa.Array) -> int:
 
 
 def _served_by(source: pa.Table, composite: CompositeDeclaration) -> tuple[_Pair, _Pair]:
-    """The first and the last year of the period of each row of `source`, and the number of the
-    measure of `composite` that each is of, -1 for a row of another dataset. Only a growth has a
+    """The first and the last year of the period of each row of `source`, rows of `composite`, and
+    the number of the measure that each is of, -1 for a year it has none in. Only a growth has a
     period of several years that a row names, and it reads the two."""
     periods = source.column(TIME_PERIOD_COLUMN).cast(pa.string()).combine_chunks()
     periods = periods.dictionary_encode()
@@ -201,13 +213,11 @@ def _served_by(source: pa.Table, composite: CompositeDeclaration) -> tuple[_Pair
         [int(end[:4]) for end in str(period).split("/")]
         for period in periods.dictionary.to_pylist()
     ]
-    provenance = source.column(PROVENANCE_COLUMN).cast(pa.string())
-    of_it = pc.is_in(provenance, value_set=pa.array([composite.provenance])).to_numpy()
 
     def at(end: int) -> _Pair:
         years = np.array([ends[end] for ends in named], dtype=np.int64)
         serving = np.array([_serving(composite, year) for year in years.tolist()], dtype=np.int64)
-        return years[codes], np.where(of_it, serving[codes], -1)
+        return years[codes], serving[codes]
 
     (first, opening), (last, closing) = at(0), at(-1)
     return (first, last), (opening, closing)

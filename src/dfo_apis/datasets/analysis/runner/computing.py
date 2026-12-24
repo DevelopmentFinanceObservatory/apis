@@ -613,10 +613,10 @@ def evaluated_frames(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
+    input_refused: InputRefused | None,
     memberships: Memberships | None = None,
     overlapping: frozenset[str] | None = None,
     enrichment: EnrichmentLookup | None = None,
-    input_refused: InputRefused | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`

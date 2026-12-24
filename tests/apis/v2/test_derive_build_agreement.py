@@ -331,12 +331,19 @@ _UNCHECKED = Memberships(
 )
 
 
+class _Asked(_Frames):
+    """The frames of a build whose variables are in no code index, so no two are two measures."""
+
+    def input_refused(self, _: object) -> None:
+        return None
+
+
 def _build(
     document: dict, lines: dict[str, Lines] = _LINES, frames: dict[str, object] = _FRAMES
 ) -> AnalysisRefused | None:
     try:
         request = derived_request(document, versions=_VERSIONS, lines=lines)
-        compute_analysis(request, source=_Frames(frames), memberships=_UNCHECKED)
+        compute_analysis(request, source=_Asked(frames), memberships=_UNCHECKED)
     except AnalysisRefused as refused:
         return refused
     return None

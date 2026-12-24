@@ -349,6 +349,34 @@ def test_a_value_counts_the_years_of_the_sum_it_is_divided_by():
     assert _spans(measure_warnings(_mixed(amounts))) == [(2017, 2018)]
 
 
+def test_the_rows_of_another_dataset_are_not_read_for_the_years(monkeypatch):
+    """A headline figure divided by an amount of a large dataset reads its own rows alone."""
+    own = _uk_headline_aid().table
+    place = own.column_names.index("provenance")
+    other = own.set_column(place, "provenance", pa.array(["provenance/CRS"] * own.num_rows))
+    both = pa.concat_tables([other.slice(0, 5), own.slice(0, 2)])
+    read = []
+    served_by = measure_changes._served_by
+
+    def counting(source: pa.Table, composite: Any) -> Any:
+        read.append(source.num_rows)
+        return served_by(source, composite)
+
+    monkeypatch.setattr(measure_changes, "_served_by", counting)
+
+    def counted(source: pa.Table) -> CountedRows:
+        rows = pa.array(range(source.num_rows), pa.int32())
+        values = pa.array([0] * source.num_rows, pa.int32())
+        return CountedRows(source=source, rows=rows, values=values, sides=values)
+
+    zero = pa.array([0], pa.int32())
+    divisor = Divisors(parts=(counted(other), counted(both)), sums=zero, values=zero)
+    amounts = Amounts(parts=(counted(own),), divisors=(divisor,))
+
+    assert _spans(measure_warnings(_mixed(amounts))) == [(2010, 2025)]
+    assert read == [own.num_rows, 2]
+
+
 def test_a_dataset_of_one_measure_says_nothing():
     source = _source(provenance="provenance/OECD_DAC1")
 

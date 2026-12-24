@@ -980,14 +980,18 @@ class StoredVersions:
         resolved = trace.get("resolved_stat_vars")
         if not isinstance(resolved, list):
             return None
-        return recorded_fold_groups(
+        refs = [entry["ref"] for entry in resolved]
+        # A line has a row for each of its measures (`_summed`).
+        measures = len(_measures(refs, self.groupby_index))
+        groups = recorded_fold_groups(
             by=groupby["by"],
             levels=groupby.get("levels"),
             rows=rows,
             profile=OutputProfile.from_json(profile),
-            resolved_stat_var_refs=[entry["ref"] for entry in resolved],
+            resolved_stat_var_refs=refs,
             index=self.groupby_index,
         )
+        return min(rows, groups * measures)
 
     def unstated_parties(self, version: Version) -> tuple[str, ...]:
         """The party roles whose group totals a read of `version` leaves out
@@ -1044,12 +1048,15 @@ class StoredVersions:
 
     def _summed(self, frame: Frame, version: Version, *, groupby: Mapping[str, Any]) -> Frame:
         """`frame` of `version` summed by `groupby`, each of its measures apart (`_measures`), so
-        that no row adds two. The rows of each are under a variable of their own, whose measure
-        `summed_variables` keeps for `input_refused`."""
+        that no row adds two. The rows of each are under a variable of their own, and
+        `summed_variables` keeps those it stands for, by which `input_refused` knows it."""
         if self.groupby_index is None:
             raise InputUnreadable("a summed root needs the code index")
-        measures = _measures(frame, _distinct(frame.table, STAT_VAR_WORD), self.groupby_index)
+        measures = _measures(
+            _distinct(frame.table, STAT_VAR_WORD), self.groupby_index, parts_of=frame
+        )
         if len(measures) == 1:
+            self.summed_variables[version.dataset_id] = tuple(measures[0])
             return self._summed_as(version.dataset_id, frame, version, groupby=groupby)
         summed = []
         for variables in measures:
@@ -1066,19 +1073,21 @@ class StoredVersions:
 
     def input_refused(self, frame: Frame) -> Refusal | None:
         """The refusal of a step that puts the rows of `frame` under one key though they are of two
-        measures, which names both, `None` where they are of one."""
+        measures, which names both, `None` where they are of one. The name of a result says
+        nothing of what it measures, so each counts as a measure of its own."""
         named = _distinct(frame.table, STAT_VAR_WORD)
         if len(named) < 2 or self.groupby_index is None:
             return None
-        refs = [
-            ref for name in named for ref in self.summed_variables.get(bare_dcid(name), (name,))
-        ]
-        if (measures := _two_measures(frame, refs, self.groupby_index)) is None:
-            return None
-        refusal = Refusal.stat_var_unresolved(
-            reason="its variables are of two measures", distinct_stat_vars=measures["variables"]
-        )
-        return replace(refusal, fix={**refusal.fix, "two_measures": measures})
+        reason = "its variables are of two measures"
+        stands_for = [self.summed_variables.get(bare_dcid(name), (name,)) for name in named]
+        if measures := _two_measures(stands_for, self.groupby_index, parts_of=frame):
+            refusal = Refusal.stat_var_unresolved(
+                reason=reason, distinct_stat_vars=measures["variables"]
+            )
+            return replace(refusal, fix={**refusal.fix, "two_measures": measures})
+        if any(_names_a_result(ref) for refs in stands_for for ref in refs):
+            return Refusal.stat_var_unresolved(reason=reason, distinct_stat_vars=[*named])
+        return None
 
     def _summed_as(
         self, name: str, frame: Frame, version: Version, *, groupby: Mapping[str, Any]
@@ -1326,13 +1335,15 @@ def _several_variables(version: Version) -> bool:
     return isinstance(trace, Mapping) and len(recorded_contributors(trace) or ()) > 1
 
 
-def _measures(frame: Frame, refs: Iterable[str], index: CodeIndex) -> list[list[str]]:
-    """The statistical variables `refs` of `frame` that may be added, a list for each measure. The
-    parts of a composite are of unlike measures by its declaration and serve cells of their own, so
-    the first measure of each is in the first list, and so on."""
+def _measures(
+    refs: Iterable[str], index: CodeIndex, *, parts_of: Frame | None = None
+) -> list[list[str]]:
+    """The statistical variables `refs` that may be added, a list for each measure. The parts of a
+    composite that `parts_of` has rows of are of unlike measures by its declaration and serve cells
+    of their own, so the first measure of each is in the first list, and so on."""
     found: dict[object, list[dict[str, str | None]]] = {}
     lists: list[list[str]] = [[]]
-    for ref, part, measure in _measured(frame, refs, index):
+    for ref, part, measure in _measured(refs, index, parts_of=parts_of):
         held = found.setdefault(part, [])
         if measure is None:
             # The sum refuses it, and `_summed_as` names it.
@@ -1346,36 +1357,65 @@ def _measures(frame: Frame, refs: Iterable[str], index: CodeIndex) -> list[list[
     return lists
 
 
-def _two_measures(frame: Frame, refs: Iterable[str], index: CodeIndex) -> dict[str, Any] | None:
-    """The first `property` that two of the statistical variables `refs` of `frame` differ in beside
-    their codes, with the two `variables` and the `values` they state of it, `None` for one that
-    states none. Two such, as gross and net, are two measures, which no sum may add. Each part of a
+def _two_measures(
+    stands_for: Iterable[Iterable[str]], index: CodeIndex, *, parts_of: Frame
+) -> dict[str, Any] | None:
+    """The first `property` that the statistical variables of two names of `parts_of` differ in
+    beside their codes, with the two `variables` and the `values` they state of it, `None` for one
+    that states none. Two such, as gross and net, are two measures, which no sum may add.
+    `stands_for` gives the variables of each name, which a sum has added already. Each part of a
     composite is held to this apart."""
-    first: dict[object, tuple[str, dict[str, str | None]]] = {}
-    for ref, part, measure in _measured(frame, refs, index):
-        if measure is None:
-            continue
-        other, held = first.setdefault(part, (ref, measure))
-        for key in dict.fromkeys([*held, *measure]):
-            if held.get(key) != measure.get(key):
-                return {
-                    "property": key,
-                    "variables": [bare_dcid(other), bare_dcid(ref)],
-                    "values": [held.get(key), measure.get(key)],
-                }
+    first: dict[object, _Measured] = {}
+    for refs in stands_for:
+        held: dict[object, _Measured] = {}
+        for ref, part, measure in _measured(refs, index, parts_of=parts_of):
+            if measure is not None:
+                held.setdefault(part, []).append((ref, measure))
+        for part, mine in held.items():
+            if found := _unlike(first.setdefault(part, mine), mine):
+                return found
     return None
 
 
+type _Measured = list[tuple[str, dict[str, str | None]]]
+
+
+def _unlike(ones: _Measured, others: _Measured) -> dict[str, Any] | None:
+    """What `_two_measures` states of `ones` and `others`, `None` where they have the same
+    measures."""
+    for mine, theirs, swapped in ((others, ones, False), (ones, others, True)):
+        for ref, measure in mine:
+            if any(measure == other for _, other in theirs):
+                continue
+            other, held = theirs[0]
+            pair = [(other, held), (ref, measure)]
+            (one, its), (two, twos) = reversed(pair) if swapped else pair
+            key = next(key for key in {**its, **twos} if its.get(key) != twos.get(key))
+            return {
+                "property": key,
+                "variables": [bare_dcid(one), bare_dcid(two)],
+                "values": [its.get(key), twos.get(key)],
+            }
+    return None
+
+
+# What the name of a result starts with, where the name of a statistical variable does not: that of
+# a dataset, of a step, and of a stored step (`output_digest.minted_variable_names`).
+_RESULTS = ("spec_", "ops_", "mv_")
+
+
+def _names_a_result(ref: str) -> bool:
+    return bare_dcid(ref).startswith(_RESULTS)
+
+
 def _measured(
-    frame: Frame, refs: Iterable[str], index: CodeIndex
+    refs: Iterable[str], index: CodeIndex, *, parts_of: Frame | None
 ) -> Iterator[tuple[str, object, dict[str, str | None] | None]]:
-    """Each of the statistical variables `refs` of `frame` in order, the part of a composite that it
-    serves, and what it measures beside its codes, `None` for one `index` has no row for."""
-    composites = [
-        composite
-        for composite in COMPOSITES
-        if composite.provenance in _distinct(frame.table, PROVENANCE_COLUMN)
-    ]
+    """Each of the statistical variables `refs` in order, the part it serves of a composite that
+    `parts_of` has rows of, and what it measures beside its codes, `None` for one `index` has no row
+    for."""
+    provenances = () if parts_of is None else _distinct(parts_of.table, PROVENANCE_COLUMN)
+    composites = [each for each in COMPOSITES if each.provenance in provenances]
     codes = index.declarations.keys()
     for ref in sorted(refs):
         if (row := index.statvar_by_dcid(bare_dcid(ref))) is None:
@@ -1553,11 +1593,13 @@ def summed_amounts(
                 f"{KEPT_AXIS_PREFIX}{system}", pa.array(codes, pa.string()).take(refs.indices)
             )
     names = _distinct(summed.table, STAT_VAR_WORD)
-    named = {ref: name for name in names for ref in apart.get(bare_dcid(name), ())}
-    if not named:
+    if len(names) < 2:
         return summed_from(summed, stored, coded=table)
-    refs = table.column(STAT_VAR_WORD).to_pylist()
-    table = table.append_column(_SUMMED_AS, pa.array([named.get(ref, ref) for ref in refs]))
+    named = {ref: name for name in names for ref in apart.get(bare_dcid(name), ())}
+    refs = table.column(STAT_VAR_WORD).cast(pa.string()).combine_chunks().dictionary_encode()
+    labels = [named.get(ref, ref) for ref in refs.dictionary.to_pylist()]
+    label = pa.array(labels, pa.string()).take(refs.indices)
+    table = table.append_column(_SUMMED_AS, label)
     return summed_from(summed, stored, coded=table, named=_SUMMED_AS)
 
 

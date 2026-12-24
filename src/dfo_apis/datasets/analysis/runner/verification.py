@@ -753,7 +753,14 @@ def _computed_under(
         return None
     return ComputedFacts.of(
         evaluated_frames(
-            working, merged, frames, bounds=bounds, latest=False, codes=source.code_index
+            working,
+            merged,
+            frames,
+            bounds=bounds,
+            latest=False,
+            codes=source.code_index,
+            # A stored result of version 1 is computed as it was, with no question.
+            input_refused=None,
         )
     )
 

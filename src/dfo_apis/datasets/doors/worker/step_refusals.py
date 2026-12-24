@@ -237,7 +237,9 @@ def _step_detail(
     step = _step_words(verb, definition) if name is None else f"the step {name}"
     if refusal.code is RefusalCode.PLACE_LEVELS_MIXED:
         return _levels_mixed(refusal, verb=verb, lines=lines)
-    if why := _two_measures(refusal, name, definition) or _why_unsummed(refusal, name, definition):
+    if why := _two_measures(refusal, name, definition, lines=lines) or _why_unsummed(
+        refusal, name, definition
+    ):
         return why
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
@@ -292,26 +294,40 @@ def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, A
     return None
 
 
-def _two_measures(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str | None:
+def _two_measures(
+    refusal: Refusal,
+    name: str | None,
+    definition: Mapping[str, Any],
+    *,
+    lines: Mapping[str, Lines],
+) -> str | None:
     """The two measures that the step `name` reads from one input, as the build found
-    (`build.StoredVersions.input_refused`), and the datasets to make in its place."""
+    (`build.StoredVersions.input_refused`), and the datasets to make in its place. `None` where the
+    two are the sides of a join under it, each a dataset of its own already."""
     why: Mapping[str, Any] | None = refusal.fix.get("two_measures")
     if why is None or name is None:
         return None
     steps = {str(step["as"]): step for step in definition["steps"]}
-    # Every step but a filter gives rows of one variable, so filters alone lie between.
+    # Every step but a filter and a join gives rows of one variable.
     source = str(steps[name][side_of(steps[name], str(refusal.fix["slot"]))])
     while source in steps:
+        if steps[source]["op"] == "join":
+            return None
         source = str(steps[source]["input"])
     stated = " and ".join(
         f"{value or 'not stated'} in {variable}"
         for value, variable in zip(why["values"], why["variables"], strict=True)
     )
     member = SHAPE_FIELDS.get(why["property"], f"slots.{why['property']}")
+    # The two of a calculation can be of datasets that it was made from, as a join's are.
+    edit = (
+        f"Make one dataset for each measure, told apart by shape.{member}."
+        if lines[source].base
+        else f"Read one dataset for each measure in place of {source}."
+    )
     return (
         f"The step {name} reads two measures from {source}, which it cannot put into one figure: "
-        f"{why['property']} is {stated}. Make one dataset for each measure, told apart by "
-        f"shape.{member}."
+        f"{why['property']} is {stated}. {edit}"
     )
 
 

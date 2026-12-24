@@ -161,7 +161,7 @@ class Policy:
     say what a sum leaves out or refuses. `input_refused` gives the refusal of a frame whose rows no
     step may put under one key, as those of two measures. It is asked of every input of every step,
     a stored result's as a step's, except one that keeps each variable apart (`_keeps_variables`).
-    `None` refuses none."""
+    `None` refuses none, which no policy with `sums_by_members` may state."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -171,6 +171,10 @@ class Policy:
     memberships: Memberships | None = None
     sums_by_members: bool = False
     input_refused: InputRefused | None = None
+
+    def __post_init__(self) -> None:
+        if self.sums_by_members and self.input_refused is None:
+            raise TypeError("a policy with sums_by_members needs input_refused")
 
 
 logger = logging.getLogger(__name__)

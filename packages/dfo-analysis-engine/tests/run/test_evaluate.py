@@ -1676,3 +1676,9 @@ def test_a_step_that_keeps_each_variable_apart_reads_what_the_policy_refuses() -
     with pytest.raises(AnalysisRefused) as caught:
         run(_TOTAL)
     assert caught.value.refusal.fix["slot"] == "frame_ref"
+
+
+def test_a_policy_that_sums_by_members_states_which_inputs_it_refuses() -> None:
+    with pytest.raises(TypeError, match="input_refused"):
+        Policy(sums_by_members=True)
+    assert Policy().input_refused is None

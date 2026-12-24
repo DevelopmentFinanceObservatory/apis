@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 
-from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -47,6 +47,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     SpecRoot,
 )
+from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem, step_refused_problem
 from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
@@ -881,9 +882,14 @@ def test_variables_that_do_not_add_up_are_refused_and_one_dataset_for_each_build
         assert built["value"] == (0.0 if op == "compare" else 5.0)
 
 
-def _measures_by_place(purposes: Sequence[str], places: Mapping[str, Sequence[str]]) -> Frame:
+def _measures_by_place(
+    purposes: Sequence[str],
+    places: Mapping[str, Sequence[str]],
+    *,
+    times: Mapping[str, float] | None = None,
+) -> Frame:
     """Aid of France in 2019 and 2020, for each of `purposes` in the netting bases `places` gives
-    each recipient."""
+    each recipient, whose amounts are multiplied by its number of `times`."""
     return Frame.build(
         role_keys=["financingProvider", "financingRecipient"],
         rows=[
@@ -893,7 +899,7 @@ def _measures_by_place(purposes: Sequence[str], places: Mapping[str, Sequence[st
                 "financingProvider": "country/FRA",
                 "financingRecipient": f"country/{place}",
                 "time_period": year,
-                "value": amount,
+                "value": amount * (times or {}).get(place, 1.0),
                 "unit": "CurrencyUSD",
                 "provenance": "provenance/OECDCreditorReportingSystem",
             }
@@ -969,13 +975,19 @@ def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stor
     with pytest.raises(AnalysisRefused) as refused:
         built(where)
 
-    detail = str(_answered(refused.value, step).detail)
+    definition = {"inputs": {"a": _A.dataset_id}, "steps": [step]}
+    detail = step_refusal_detail(refused.value, definition, lines={"a": lines})
     first, second = (
         f"Amount_FinancialFlow_{basis}_Disbursement_{_GRANT}A01_CRSPurposeCode15110_Nominal"
         for basis in ("Gross", "Net")
     )
     assert detail.startswith("The step t reads two measures from a, ")
     assert f"nettingBasis is Gross in {first} and Net in {second}" in detail
+    assert detail.endswith(
+        "Read one dataset for each measure in place of a."
+        if stored
+        else "Make one dataset for each measure, told apart by shape.slots.nettingBasis."
+    )
 
     # A filter keeps each variable apart, and one that leaves one measure is read by any step.
     _, rows = built({"column": "recipient", "in": ["country/KEN"]})
@@ -1001,10 +1013,125 @@ def test_a_filter_and_a_join_of_two_datasets_keep_gross_and_net_side_by_side():
         assert len(rows) == 4
 
 
-def test_the_amounts_of_a_sum_of_two_measures_are_those_of_its_own_measure():
+_PARTIES = ["provider", "recipient"]
+
+
+@pytest.mark.parametrize("filtered", [False, True], ids=["joined", "joined-and-filtered"])
+def test_a_step_over_a_join_of_two_measures_is_told_to_read_one_side(filtered):
+    """Each side is a dataset of one measure already."""
+    index = load_index(INDEX_FIXTURE)
+    frames = {
+        "a": _measures_by_place(["15110"], {"KEN": ["Gross"]}),
+        "b": _measures_by_place(["15110"], {"KEN": ["Net"]}),
+    }
+    join = {"as": "j", "op": "join", "input": "a", "of": "b", "by": _PARTIES}
+    kept = {"as": "f", "op": "filter", "input": "j", "where": _TWO_PLACES}
+    rank = {**_EVERY_STEP["rank"], "input": "f" if filtered else "j"}
+    steps = [join, *([kept] if filtered else []), rank]
+    lines = dict.fromkeys(frames, _LEFT_OUT)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _over_bases(frames, index, steps, lines=lines)
+
+    definition = {"inputs": {"a": _A.dataset_id, "b": _B.dataset_id}, "steps": steps}
+    detail = step_refusal_detail(refused.value, definition, lines=lines)
+    assert detail.startswith("The step t reads rows of more than one variable")
+    assert "read an input of a join step in place of the join" in detail
+
+
+@pytest.mark.parametrize(
+    ("purposes", "basis", "refused"),
+    [
+        ((["15110", "15130"], ["15110", "15130"]), "Net", True),
+        ((["15110", "15130"], ["16010", "24010"]), "Gross", False),
+    ],
+    ids=["gross-and-net", "gross-of-other-purposes"],
+)
+def test_the_summed_sides_of_a_join_keep_their_measures_through_a_filter(purposes, basis, refused):
+    """The filter leaves Kenya's rows of one side and Uganda's of the other, one row a line, so
+    nothing but the name of each sum says what it measures."""
+    index = load_index(INDEX_FIXTURE)
+    left, right = purposes
+    frames = {
+        "a": _measures_by_place(
+            left, dict.fromkeys(_PLACES, ("Gross",)), times={"KEN": 100.0, "UGA": 1.0}
+        ),
+        "b": _measures_by_place(
+            right, dict.fromkeys(_PLACES, (basis,)), times={"KEN": 1.0, "UGA": 100.0}
+        ),
+    }
+    steps = [
+        {"as": "j", "op": "join", "input": "a", "of": "b", "by": _PARTIES},
+        {
+            "as": "f",
+            "op": "filter",
+            "input": "j",
+            "where": {"column": "value", "comparison": ">", "value": 100},
+        },
+        {"as": "t", "op": "compare", "input": "f", "of": "f", "operation": "difference"},
+    ]
+    lines = dict.fromkeys(frames, Lines(keys=frozenset(_PARTIES), base=True))
+
+    if refused:
+        with pytest.raises(AnalysisRefused) as caught:
+            _over_bases(frames, index, steps, lines=lines)
+        assert caught.value.code is RefusalCode.STAT_VAR_UNRESOLVED
+        assert set(caught.value.refusal.fix["two_measures"]["values"]) == {"Gross", "Net"}
+    else:
+        assert len(_over_bases(frames, index, steps, lines=lines)) == 4
+
+
+@pytest.mark.parametrize(
+    ("names", "refused"),
+    [
+        (("ops_" + "1" * 32, "mv_" + "2" * 32), True),
+        (("spec_" + "1" * 32, _GROSS_AND_NET[0]), True),
+        (("ops_" + "1" * 32,), False),
+        (("sdg/NOT_IN_THE_INDEX", "sdg/NOR_IS_THIS"), False),
+    ],
+    ids=["two-results", "a-result-and-a-variable", "one-result", "variables-the-index-lacks"],
+)
+def test_a_result_counts_as_a_measure_of_its_own(names, refused):
+    rows = [
+        {
+            "stat_var": f"dcid:{name}",
+            "financingRecipient": f"country/{place}",
+            "time_period": "2020",
+            "value": 1.0,
+            "unit": "CurrencyUSD",
+        }
+        for name, place in zip(names, ("KEN", "UGA"), strict=False)
+    ]
+    frame = Frame.build(role_keys=["financingRecipient"], rows=rows)
+
+    refusal = _Stored({}, load_index(INDEX_FIXTURE)).input_refused(frame)
+
+    assert (refusal is not None) is refused
+
+
+def test_a_sum_of_two_measures_is_priced_with_a_line_for_each():
+    index = load_index(INDEX_FIXTURE)
+    groupby = {"by": ["financingProvider", "time_period"], "op": "sum"}
+
+    def groups(*bases: str) -> int | None:
+        frame = _measures_by_place(["15110"], {"KEN": bases})
+        refs = [{"ref": ref} for ref in frame.table.column("stat_var").unique().to_pylist()]
+        profile = _profile(within=True).to_json()
+        manifest = {"output_profile": profile, "trace": {"resolved_stat_vars": refs}}
+        source = _Stored({_A.version_id: frame}, index, manifest=manifest)
+        return source.fold_groups(source.version(_A.version_id), groupby, rows=100_000)
+
+    one, two = groups("Gross"), groups("Gross", "Net")
+
+    assert one is not None
+    assert two == 2 * one
+
+
+@pytest.mark.parametrize("purposes", [["15110"], ["15110", "15130"]], ids=["one-code", "two-codes"])
+def test_the_amounts_of_a_sum_of_two_measures_are_those_of_its_own_measure(purposes):
     """A filter may leave one of them, whose figures count no row of the other."""
     index = load_index(INDEX_FIXTURE)
-    frame = _measures_by_place(["15110", "15130"], {"KEN": ["Gross", "Net"]})
+    frame = _measures_by_place(purposes, {"KEN": ["Gross", "Net"]})
     source = _Stored({_A.version_id: frame}, index, manifest={"trace": _counts([frame])})
     source.one_variable, source.compares = frozenset({_A.dataset_id}), True
     asked = DatasetRoot(spec_id=_A.dataset_id, content_version=_A.version_id)
@@ -1019,7 +1146,7 @@ def test_the_amounts_of_a_sum_of_two_measures_are_those_of_its_own_measure():
     names = summed.table.column("stat_var").take(part.values).to_pylist()
     refs = part.source.column("stat_var").take(part.rows).to_pylist()
     counted = list(zip(names, refs, strict=True))
-    assert len(counted) == 8
+    assert len(counted) == 4 * len(purposes)
     assert all(("_Net_" in str(name)) == ("_Net_" in str(ref)) for name, ref in counted)
 
 

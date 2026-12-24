@@ -180,7 +180,12 @@ def _run(tree: Any, *frames: Frame, by_members: bool = False, **known: Any) -> E
         at: RootFrame(ref=ref, frame=frame)
         for at, (ref, frame) in enumerate(zip((_ONE, _OTHER), frames, strict=False))
     }
-    policy = Policy(memberships=memberships, sums_by_members=by_members, coverage_floor=0.0)
+    policy = Policy(
+        memberships=memberships,
+        sums_by_members=by_members,
+        input_refused=(lambda _: None) if by_members else None,
+        coverage_floor=0.0,
+    )
     return evaluate(tree, roots, policy=policy)
 
 
