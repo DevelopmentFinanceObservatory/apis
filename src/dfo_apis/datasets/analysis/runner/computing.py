@@ -660,7 +660,7 @@ def _evaluated_tree(
         tree[ANCHOR_ROOTS] = sorted(tree[ANCHOR_ROOTS], key=lambda node: node["root"])
     ordered = [resolved[index] for index in order]
     frames = [frames[index] for index in order]
-    fill_populations(tree, [root.record for root in ordered], frames)
+    fill_populations(tree, ordered, frames)
     inputs = {
         index: RootFrame(
             ref=root.frame,

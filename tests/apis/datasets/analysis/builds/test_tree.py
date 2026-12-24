@@ -7,7 +7,7 @@ import itertools
 import json
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +37,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     derived_request,
     one_variable_inputs,
     reads_two_roots,
+    value_filtered_inputs,
 )
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -49,6 +50,7 @@ from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
 )
+from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.datasets._frame_chunks import frame_of_rows
@@ -60,6 +62,9 @@ _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _B = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
 _C = InputVersion(dataset_id="spec_" + "c" * 32, version_id="cv_" + "c" * 32)
 _FRANCE = "country/FRA"
+_RECIPIENTS = Lines(
+    keys=frozenset({"crsPurpose", "recipient"}), slots=frozenset({"crsPurpose"}), base=True
+)
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 
 
@@ -450,6 +455,16 @@ def _over_base(
     return _over_bases({"a": frame}, index, steps, lines={"a": lines}, counted=counted)
 
 
+def _counts(frames: Iterable[Frame]) -> dict:
+    """What the trace of a version records of the statistical variables of `frames`."""
+    rows = Counter(ref for frame in frames for ref in frame.table.column("stat_var").to_pylist())
+    return {
+        "resolved_stat_vars": [
+            {"ref": ref, "observation_count": count} for ref, count in rows.items()
+        ]
+    }
+
+
 def _over_bases(
     frames: Mapping[str, Frame],
     index,
@@ -465,16 +480,13 @@ def _over_bases(
     inputs = {name: version.dataset_id for name, version in versions.items()}
     definition = {"identity_version": 2, "inputs": inputs, "steps": stated}
     request = derived_request(definition, versions=versions, lines=lines)
-    rows = Counter(
-        ref for frame in frames.values() for ref in frame.table.column("stat_var").to_pylist()
-    )
-    refs = [{"ref": ref, "observation_count": count} for ref, count in rows.items()]
-    manifest = {"trace": {"resolved_stat_vars": refs}} if counted else None
+    manifest = {"trace": _counts(frames.values())} if counted else None
     stored = {versions[name].version_id: frame for name, frame in frames.items()}
     source = _Stored(stored, index, manifest=manifest)
     source.ops = frozenset(step["op"] for step in steps)
     source.one_variable = one_variable_inputs(definition)
     source.compared = compared_inputs(definition)
+    source.value_filtered = value_filtered_inputs(definition)
     return compute_analysis(request, source=source).evaluation.frame.table.to_pylist()
 
 
@@ -759,6 +771,126 @@ def test_variables_that_do_not_add_up_are_refused(variables, step, code):
     assert refused.value.code is code
 
 
+def test_a_variable_the_code_index_lacks_is_named_in_the_refusal_of_a_total():
+    """The total cannot tell whether the variable is a part of another."""
+    index = load_index(INDEX_FIXTURE)
+    unknown = f"Amount_FinancialFlow_Gross_Disbursement_{_GRANT}B01_CRSPurposeCode00000_Nominal"
+    rows = [_built(row) for row in _recorded().table.to_pylist()]
+    rows.append({**rows[0], "stat_var": f"dcid:{unknown}"})
+    frame = Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=rows)
+
+    for step in (_by("period"), _by("crsPurpose")):
+        with pytest.raises(DefinitionNotBuildable, match=unknown) as refused:
+            _over_base(frame, index, step)
+        assert "groupby" not in refused.value.detail
+
+
+_PURPOSES = _by("crsPurpose", "provider", "recipient", "period", name="s")
+_LARGEST = {"as": "r", "op": "rank", "input": "s", "order": "desc", "limit": 3, "period": "latest"}
+
+
+def _aid(rows: Sequence[tuple[str, str, int]]) -> Frame:
+    """Aid of 1 to Kenya for each provider, purpose and year of `rows`."""
+    return Frame.build(
+        role_keys=["financingProvider", "financingRecipient"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_FinancialFlow_Gross_Disbursement_"
+                f"{_GRANT}B01_CRSPurposeCode{purpose}_Nominal",
+                "financingProvider": f"country/{provider}",
+                "financingRecipient": "country/KEN",
+                "time_period": str(year),
+                "value": 1.0,
+                "unit": "CurrencyUSD",
+                "provenance": "provenance/OECDCreditorReportingSystem",
+            }
+            for provider, purpose, year in rows
+        ],
+    )
+
+
+def test_the_largest_purposes_of_one_pair_in_the_latest_year_are_those_of_that_year():
+    frame, index = _recorded(), load_index(INDEX_FIXTURE)
+
+    latest = _over_base(frame, index, _PURPOSES, _LARGEST)
+
+    assert latest == _over_base(frame, index, _PURPOSES, {**_LARGEST, "period": 2024})
+    assert [row["value"] for row in latest] == [2912263.0, 6558519.0, 8391013.0]
+
+
+@pytest.mark.parametrize(
+    ("steps", "years"),
+    [
+        pytest.param([_PURPOSES, _LARGEST], ["2022"], id="rank"),
+        pytest.param([_PURPOSES, {**_LARGEST, "period": 2020}], ["2020"], id="stated-year"),
+        pytest.param([{**_LARGEST, "input": "a"}], ["2022"], id="rank-of-the-total"),
+        pytest.param(
+            [
+                _PURPOSES,
+                {
+                    "as": "f",
+                    "op": "filter",
+                    "input": "s",
+                    "where": {"column": "crsPurpose", "in": ["CRSPurposeCode11110"]},
+                },
+                {**_LARGEST, "input": "f"},
+            ],
+            ["2022"],
+            id="rank-of-one-purpose",
+        ),
+        pytest.param(
+            [
+                _PURPOSES,
+                {
+                    "as": "g",
+                    "op": "growth",
+                    "input": "s",
+                    "operation": "relative",
+                    "period": {"from": 2020, "to": "latest"},
+                },
+            ],
+            ["2020/2022"],
+            id="growth",
+        ),
+        pytest.param(
+            [
+                _PURPOSES,
+                _by("crsPurpose", "period", name="all"),
+                {
+                    "as": "p",
+                    "op": "share",
+                    "input": "s",
+                    "of": "all",
+                    "by": "crsPurpose",
+                    "match": "keyed",
+                    "operation": "share",
+                },
+                {
+                    "as": "l",
+                    "op": "filter",
+                    "input": "p",
+                    "where": {"column": "period", "comparison": "=", "value": "latest"},
+                },
+            ],
+            ["2022"],
+            id="share-by-purpose",
+        ),
+    ],
+)
+def test_the_latest_year_of_a_breakdown_is_that_of_the_parties(steps, years):
+    """Every pair has aid until 2022 and one of four until 2023. Of six purposes, one alone has aid
+    in 2022 and the rest in 2020 alone, so by the purposes the year would be 2020."""
+    pairs = ("DEU", "FRA", "GBR", "SWE")
+    purposes = ("11120", "11220", "11320", "11420", "12220")
+    rows = [(pair, purpose, 2020) for pair in pairs for purpose in purposes]
+    rows += [(pair, "11110", year) for pair in pairs for year in (2020, 2022)]
+    frame = _aid([*rows, ("DEU", "11110", 2023)])
+
+    found = _over_base(frame, load_index(INDEX_FIXTURE), *steps)
+
+    assert sorted({row["time_period"] for row in found}) == years
+
+
 _FINANCES = 5
 
 
@@ -963,14 +1095,16 @@ class _Again(StoredVersions):
 
     frames: Mapping[str, Frame]
     steps: list[dict]
+    lines: Lines = _RECIPIENTS
 
     def version(self, version_id: str):
+        base = version_id != _B.version_id
         row = self.versions[version_id] = SimpleNamespace(
             dataset_id=version_id.replace("cv_", "spec_"),
             version_id=version_id,
             facts={"coverage": {"rows": self.frames[version_id].num_rows}},
-            inputs={"c": _C.version_id} if version_id == _B.version_id else {},
-            manifest=None,
+            inputs={} if base else {"c": _C.version_id},
+            manifest={"trace": _counts([self.frames[version_id]])} if base else None,
             resolved_periods=None,
         )
         return row
@@ -980,7 +1114,7 @@ class _Again(StoredVersions):
 
     def recorded_definition(self, version, versions):
         inputs = {"c": _C.dataset_id}
-        return {"identity_version": 2, "inputs": inputs, "steps": self.steps}, {"c": _RECIPIENTS}
+        return {"identity_version": 2, "inputs": inputs, "steps": self.steps}, {"c": self.lines}
 
 
 def test_a_summed_input_less_a_stored_difference_names_what_both_add():
@@ -1043,6 +1177,53 @@ def test_a_summed_input_less_a_stored_difference_names_what_both_add():
     assert found is not None and set(found.refs) == {_FRANCE}
 
 
+def test_a_stored_rank_of_a_sum_over_sectors_added_to_one_of_them_is_counted_twice():
+    from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
+
+    france = [row for row in fixture._base().rows.values() if row["financingProvider"] == _FRANCE]
+    index = fixture._index(extra=(), bare=False, absent_zero=False)
+    index.parties = get_index().parties
+    rank = {"as": "r", "op": "rank", "input": "c", "order": "desc", "limit": "all"}
+    rank["period"] = int(france[0]["time_period"])
+    source = _Again(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=index,
+        frames={
+            _A.version_id: _sectors("201", "202"),
+            _C.version_id: Frame.build(role_keys=fixture._ROLES, rows=france),
+        },
+        steps=[rank],
+        lines=Lines(keys=frozenset({"recipient"}), columns=frozenset({"provider"}), base=True),
+    )
+    recorded, lines = source.recorded_definition(None, {})
+    stored = compute_analysis(
+        derived_request(recorded, versions={"c": _C}, lines=lines),
+        source=source.reading(recorded),
+    ).evaluation.frame
+    source.frames = {**source.frames, _B.version_id: stored}
+    versions = {"a": _A, "b": _B}
+    definition = {
+        "identity_version": 2,
+        "inputs": {name: version.dataset_id for name, version in versions.items()},
+        "steps": [{**_ADDED, "input": "a", "of": "b"}],
+    }
+    reading = source.reading(definition)
+    reading.read_inputs_again(definition, versions)
+    request = derived_request(
+        definition,
+        versions=versions,
+        lines={"a": source.lines, "b": Lines(keys=frozenset({"recipient"}))},
+    )
+
+    found = compute_analysis(
+        request, source=reading, memberships=reading.memberships
+    ).evaluation.counted_twice
+
+    assert found is not None and set(found.refs) == {_FRANCE}
+
+
 def _summed_by_level_and_slot() -> tuple[dict, Frame, object]:
     """A definition that reads one version through two groupbys, a level's and a slot's, its
     frame and the code index they sum by."""
@@ -1073,9 +1254,6 @@ def _summed_by_level_and_slot() -> tuple[dict, Frame, object]:
     return definition, frame, index
 
 
-_RECIPIENTS = Lines(
-    keys=frozenset({"crsPurpose", "recipient"}), slots=frozenset({"crsPurpose"}), base=True
-)
 _SLOTTED = Lines(keys=frozenset({"crsPurpose"}), slots=frozenset({"crsPurpose"}), base=True)
 
 

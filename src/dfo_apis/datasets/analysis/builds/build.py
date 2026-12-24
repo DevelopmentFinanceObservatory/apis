@@ -135,6 +135,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     steps_running,
     subtree_request,
     takes_from_a_difference,
+    value_filtered_inputs,
 )
 from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
@@ -305,6 +306,9 @@ class _ComputedAgain:
     amounts: Amounts | None
 
 
+# The most statistical variables a refusal names.
+_NAMED_VARIABLES = 5
+
 _TOTAL = {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
 """The sum of every statistical variable, which v1 reads a root of several with
 (`analysis_roots.implied_groupby`)."""
@@ -445,6 +449,8 @@ class StoredVersions:
     one_variable: frozenset[str] = frozenset()
     # The dataset of each input a `compare` alone reads (`tree.compared_inputs`).
     compared: frozenset[str] = frozenset()
+    # The dataset of each input a `filter` on `value` reads (`tree.value_filtered_inputs`).
+    value_filtered: frozenset[str] = frozenset()
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
     # What the rows of each summed root read add up, by its content version.
     summed: dict[str, Amounts] = field(default_factory=dict, init=False)
@@ -457,6 +463,7 @@ class StoredVersions:
             compares=reads_two_roots(definition) and _checks_amounts(definition["steps"]),
             one_variable=one_variable_inputs(definition),
             compared=compared_inputs(definition),
+            value_filtered=value_filtered_inputs(definition),
         )
 
     @property
@@ -609,6 +616,9 @@ class StoredVersions:
             len(versions) == 1
             and all(map(_keeps_rows, steps))
             and not any(each.slots for each in lines.values())
+            and not any(
+                source._reads_total(self.version(each.version_id)) for each in versions.values()
+            )
         ):
             [name] = versions
             below = versions[name].version_id
@@ -669,9 +679,10 @@ class StoredVersions:
         )
         if (
             groupby is None
-            and path_words is not None
-            and version.dataset_id in self.one_variable
-            and _several_variables(version)
+            # A root with no path words is under a `filter` on `value`, whose rows stay apart, or
+            # one the latest period is counted over, which is the total the steps read.
+            and (path_words is not None or version.dataset_id not in self.value_filtered)
+            and self._reads_total(version)
         ):
             groupby = _TOTAL
         options: dict[str, Any] = {} if groupby is None else {"groupby": groupby}
@@ -698,7 +709,13 @@ class StoredVersions:
             record=record,
             rendering=options,
             source=version.version_id,
+            counted_without_codes=True,
         )
+
+    def _reads_total(self, version: Version) -> bool:
+        """Whether a step that takes one statistical variable reads the several of `version` as
+        their sum."""
+        return version.dataset_id in self.one_variable and _several_variables(version)
 
     def _groupby(self, root: ResolvedRoot, version: Version) -> Mapping[str, Any] | None:
         """The `groupby` `root` is read with: the one it was resolved with, else the total of an
@@ -791,12 +808,32 @@ class StoredVersions:
         if self.groupby_index is None:
             raise InputUnreadable("a summed root needs the code index")
         if groupby == _TOTAL and not _one_measure(frame, self.groupby_index):
+            # The step refuses the rows of several variables in its own words.
             return frame
         try:
             return grouped_frame(
                 frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
             )
-        except RollupNotSummableError:
+        except RollupNotSummableError as refused:
+            if unknown := _unindexed(frame, self.groupby_index):
+                raise DefinitionNotBuildable(
+                    f"The code index has no codes for {len(unknown)} of the statistical variables "
+                    f"of {version.dataset_id}, so they cannot be added to the others: "
+                    f"{', '.join(unknown[:_NAMED_VARIABLES])}. Bind the slots of that dataset to "
+                    "codes that leave them out, or try again after the next release of the index."
+                ) from refused
+            overlapping = [
+                name
+                for name in groupby["by"]
+                if name in self.groupby_index.declarations
+                and not self.groupby_index.declarations[name].summable
+            ]
+            if overlapping:
+                raise DefinitionNotBuildable(
+                    f"The codes of {' and '.join(overlapping)} overlap, so a step cannot read "
+                    f"several of them from {version.dataset_id}. Use one dataset for each code, "
+                    "with the slot set to that code."
+                ) from refused
             if groupby != _TOTAL:
                 raise
             return frame
@@ -959,7 +996,8 @@ def _one_measure(frame: Frame, index: CodeIndex) -> bool:
     for ref in _distinct(frame.table, STAT_VAR_WORD):
         row = index.statvar_by_dcid(bare_dcid(ref))
         if row is None:
-            return False
+            # The sum refuses it, and `_summed` names it.
+            continue
         measure = {
             "population_type": row.population_type,
             "measured_property": row.measured_property,
@@ -972,6 +1010,21 @@ def _one_measure(frame: Frame, index: CodeIndex) -> bool:
         if any(held.setdefault(key, value) != value for key, value in measure.items()):
             return False
     return True
+
+
+def _unindexed(frame: Frame, index: CodeIndex) -> list[str]:
+    """The statistical variables of `frame` that `index` has no row for, or states a code of that
+    it has no row for."""
+    return [
+        bare_dcid(ref)
+        for ref in _distinct(frame.table, STAT_VAR_WORD)
+        if (row := index.statvar_by_dcid(bare_dcid(ref))) is None
+        or any(
+            index.code_by_dcid(code) is None
+            for system, code in row.constraint_properties.items()
+            if system in index.declarations
+        )
+    ]
 
 
 def _one_row_a_line(frame: Frame) -> bool:

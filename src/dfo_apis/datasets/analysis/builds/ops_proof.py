@@ -127,7 +127,7 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "9"
+PROOF_CHECKS = "13"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -138,7 +138,8 @@ identity within one run; "5" computes both trees over the columns the derived bu
 (`StoredVersions.reading`); "6" computes the legacy tree over the columns its own roots asked
 for; "7" refuses the definition's sum over places or parties that share
 amounts; "8" computes that sum, so the definition's rows compare with the legacy tree's; "9"
-reads a rank that states no aggregation as the sum or mean of each line's one value."""
+reads a rank that states no aggregation as the sum or mean of each line's one value; "13"
+reads a root that states the sum of its statistical variables as one that states none."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling

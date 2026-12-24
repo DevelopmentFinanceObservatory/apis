@@ -1129,6 +1129,10 @@ class ResolvedRoot:
     # refuses a root whose file is another (`PinnedFileReplaced`), and the pin keys the answer
     # (`request_key`), so a pinned and an unpinned root never share one.
     pinned: RootPin | None = None
+    # Whether a rolling period taken over another root of this one's dataset
+    # (`AnalysisRequest.anchor_roots`) is counted without the code columns that root lacks
+    # (`planning.uncounted_columns`). A version 1 root leaves it off, and its run refuses.
+    counted_without_codes: bool = field(default=False, compare=False)
     # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)

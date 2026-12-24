@@ -43,7 +43,9 @@ fills, unless `period` gives the latest period a version recorded, which a rebui
 when each is that period moved by its offset. Those inputs are the roots the engine counts a
 rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). An input read
 beside such a step, such as a span joined to a `growth` of an annual input, has no period the
-anchor counts and stays out of it.
+anchor counts and stays out of it. Each is counted without the code columns an `aggregate` over it
+names (`codes`): a code with no row in a year is one with no amount, so the lines of a breakdown do
+not decide the latest year, and its total does.
 
 The compiler refuses a step whose every build the engine would refuse, whatever the data, by
 raising `StepRefused` with an engine refusal. Each verb's arguments must parse as the engine's
@@ -587,16 +589,26 @@ def one_variable_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
     return _datasets(definition, _read_through_filters(definition, others))
 
 
-def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
-    """The datasets of the inputs of `definition` that a `compare` reads, directly or through `filter`
-    steps, and no step of `one_variable_inputs` does. An input a `filter` on `value` reads is left
-    out, since the rows of its variables are not those of their sum."""
+def value_filtered_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The datasets of the inputs of `definition` that a `filter` on `value` reads, directly or
+    through other `filter` steps. The rows it keeps are not those of a sum over the variables."""
+    return _datasets(definition, _read_by_value(definition))
+
+
+def _read_by_value(definition: Mapping[str, Any]) -> set[str]:
     values = [
         step
         for step in definition["steps"]
         if step["op"] == "filter" and step["where"]["column"] == VALUE
     ]
-    chosen = _read_through_filters(definition, (), of=values)
+    return _read_through_filters(definition, (), of=values)
+
+
+def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The datasets of the inputs of `definition` that a `compare` reads, directly or through `filter`
+    steps, and no step of `one_variable_inputs` does. An input a `filter` on `value` reads is left
+    out, since the rows of its variables are not those of their sum."""
+    chosen = _read_by_value(definition)
     read = _datasets(definition, _read_through_filters(definition, {"compare"}) - chosen)
     return read - one_variable_inputs(definition)
 

@@ -7,21 +7,29 @@ route 5 stores computes, or meets a refusal that depends on the data, as a `join
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterator
 
 import pytest
+from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker import step_refusals
+from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.edit_checks import check_buildable
 from dfo_apis.v2.problems import ProblemError
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds.test_tree import _Frames, _over_base, _recorded
+from tests.apis.datasets.analysis.builds.test_tree import (
+    _built,
+    _Frames,
+    _over_base,
+    _recorded,
+)
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _VERSIONS = {
@@ -647,18 +655,9 @@ def test_only_an_aggregate_over_the_dataset_names_a_code_column_it_leaves_out(st
             "crsTypeOfFinance",
             id="a-dataset-of-the-composite-lacks-it",
         ),
-        pytest.param(
-            {
-                **_KENYA,
-                "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-                "shape": {**_COMMITMENTS["shape"], "population_type": "FinancialFlow"},
-            },
-            "dac2aAidType",
-            id="its-codes-overlap",
-        ),
     ],
 )
-def test_a_code_column_that_does_not_add_up_is_refused_until_its_codes_are_named(
+def test_a_code_column_whose_codes_some_variables_lack_is_a_line_for_each_code_of_a_set(
     definition, column
 ):
     steps = [_of("each", "aggregate", "a", by=column)]
@@ -667,9 +666,69 @@ def test_a_code_column_that_does_not_add_up_is_refused_until_its_codes_are_named
 
     assert problem is not None
     assert f"Set shape.slots.{column} of that dataset to a set of codes" in str(problem.detail)
-    slots = {column: {"set": ["one", "two"]}}
-    named = {**definition, "shape": {**definition["shape"], "slots": slots}}
-    assert _route_5(steps, {**_LINES, "a": _lines_of(named)})[0] is None
+
+    index, table = load_index(INDEX_FIXTURE), _recorded().table
+    stated = {
+        ref: index.statvar_by_dcid(ref.removeprefix("dcid:")).constraint_properties.get(column)
+        for ref in table.column("stat_var").unique().to_pylist()
+    }
+    codes = sorted({code for code in stated.values() if code})[:2]
+    kept = [_built(row) for row in table.to_pylist() if stated[row["stat_var"]] in codes]
+    slots = {column: {"set": codes}}
+    lines = _lines_of({**definition, "shape": {**definition["shape"], "slots": slots}})
+    problem, document = _route_5(steps, {**_LINES, "a": lines})
+    assert problem is None
+    frame = Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=kept)
+    rows = _over_base(frame, index, *document["steps"], lines=lines)
+    expected = Counter()
+    for row in kept:
+        expected[stated[row["stat_var"]]] += row["value"]
+    found = Counter()
+    for row in rows:
+        found[row[f"stat_var_{column}"].removeprefix("dcid:")] += row["value"]
+    assert len(codes) == 2 and found == pytest.approx(expected)
+
+
+def test_a_code_column_whose_codes_overlap_is_read_from_a_dataset_for_each_code():
+    """A set of such codes is refused by every step, since a sum over them counts amounts twice."""
+    definition = {
+        **_KENYA,
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "shape": {**_COMMITMENTS["shape"], "population_type": "FinancialFlow"},
+    }
+
+    def lines_with(binding: object) -> Lines:
+        slots = {"dac2aAidType": binding}
+        return _lines_of({**definition, "shape": {**definition["shape"], "slots": slots}})
+
+    problem, _ = _route_5(
+        [_of("each", "aggregate", "a", by="dac2aAidType")], {**_LINES, "a": _lines_of(definition)}
+    )
+
+    assert problem is not None
+    assert "Make one dataset for each code" in str(problem.detail)
+    ref = "dcid:Amount_FinancialFlow_{}_Disbursement_DAC2aAidType206_Nominal"
+    frame = Frame.build(
+        role_keys=["financingProvider"],
+        rows=[
+            {
+                "stat_var": ref.format("Net"),
+                "financingProvider": "country/DEU",
+                "time_period": "2020",
+                "value": 3.0,
+                "unit": "CurrencyUSD",
+            }
+        ],
+    )
+    index, steps = load_index(INDEX_FIXTURE), [_of("each", "aggregate", "a", by=["period"])]
+    one = lines_with("DAC2aAidType206")
+    problem, document = _route_5(steps, {**_LINES, "a": one})
+    assert problem is None
+    [row] = _over_base(frame, index, *document["steps"], lines=one)
+    assert row["value"] == 3.0
+    several = lines_with({"set": ["DAC2aAidType206", "DAC2aAidType106"]})
+    with pytest.raises(DefinitionNotBuildable, match="one dataset for each code"):
+        _over_base(frame, index, *document["steps"], lines=several)
 
 
 def test_a_column_a_definition_states_as_open_is_one_it_leaves_out():
