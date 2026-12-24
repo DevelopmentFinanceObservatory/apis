@@ -17,8 +17,10 @@ from dfo_apis.datasets.wire.shared_amounts import (
     series_overlap_message,
     series_unchecked_message,
     share_part_outside,
+    share_unchecked_message,
     share_unsettled_message,
     stock_added_over_years,
+    years_unchecked_message,
 )
 from dfo_apis.v2.codes import error_body, stored_problem
 from dfo_apis.v2.contract import document, warning_codes
@@ -67,13 +69,15 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
     (
         stock_added_over_years("Debt stock"),
         "stock_added_over_years",
-        "Debt stock is an amount at one date, so adding years counts the same money again. Use "
+        "Debt stock is an amount at one date, such as a debt owed at the end of a year, so "
+        "adding years counts the same money again. Use "
         'the latest year, or send operation "mean".',
     ),
     (
         stock_added_over_years("Total debt", part="Long-term debt"),
         "stock_added_over_years",
-        "Total debt is an amount at one date that includes Long-term debt, so adding years counts "
+        "Total debt is an amount at one date, such as a debt owed at the end of a year, and "
+        "includes Long-term debt, so adding years counts "
         'the same money again. Use the latest year, or send operation "mean".',
     ),
     (
@@ -113,13 +117,13 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
     (
         amount_added_twice("ODA", ["2018", "2019"], in_every_period=True),
         "series_counted_twice",
-        "ODA for every year is in two of the sums added here, so adding them counts it twice. "
+        "ODA is in two of the sums added here in every year that has it, so adding them counts it twice. "
         "Leave it out of one of the two, so that it is read once.",
     ),
     (
         amount_added_twice("ODA", ["2018-01", "2018-02"], in_every_period=True),
         "series_counted_twice",
-        "ODA for every period is in two of the sums added here, so adding them counts it twice. "
+        "ODA is in two of the sums added here in every period that has it, so adding them counts it twice. "
         "Leave it out of one of the two, so that it is read once.",
     ),
     (
@@ -224,6 +228,17 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
             "the figure may count some amounts twice.",
         ),
         (
+            years_unchecked_message(),
+            "It could not be checked whether an amount at one date, such as a debt owed at the end of a year, "
+            "is added over several years here, so the figure may count the same amounts more than "
+            "once.",
+        ),
+        (
+            share_unchecked_message(),
+            "It could not be checked whether the whole of a share here includes all of its part, "
+            "so the figure may not be a true share.",
+        ),
+        (
             added_over_years_message("Population", "people"),
             "A figure here adds up Population over several years. Population is a count at one "
             "date, so the figure may count the same people more than once.",
@@ -231,12 +246,14 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
         (
             added_over_years_message("Debt stock", "money", certain=True),
             "A figure here adds up Debt stock over several years. Debt stock is an amount at one "
-            "date, so the figure counts the same money more than once.",
+            "date, such as a debt owed at the end of a year, so the figure counts the same money "
+            "more than once.",
         ),
         (
             added_over_years_message("Reserves", "not_known"),
             "A figure here adds up Reserves over several years. It could not be checked whether "
-            "Reserves is an amount at one date, so the figure may count the same amounts more than "
+            "Reserves is an amount at one date, such as a debt owed at the end of a year, "
+            "so the figure may count the same amounts more than "
             "once.",
         ),
         (

@@ -82,15 +82,17 @@ def amount_added_twice(
     role: str = "",
 ) -> SharedAmountsRefusal:
     """The refusal of a step that adds one amount of the series `label` twice, in each of
-    `periods`, as part of two sums. `in_every_period` says that it has no other period, and `name`
+    `periods`, as part of two sums. `in_every_period` says that they have it in no other period,
+    though the result may have others, and `name`
     is that of its place or party, of a `role`."""
-    when = _listed(periods)
+    where = f"for {_listed(periods)} is in two of the sums added here"
     if in_every_period and len(periods) > 1:
-        when = "every year" if all(len(period) == 4 for period in periods) else "every period"
+        period = "year" if all(len(each) == 4 for each in periods) else "period"
+        where = f"is in two of the sums added here in every {period} that has it"
     amount = amount_of(label, name, role=role) if name else label or "One amount"
     return SharedAmountsRefusal(
         SharedAmountsCause.SERIES_COUNTED_TWICE,
-        f"{_opening(amount)} for {when} is in two of the sums added here, so adding "
+        f"{_opening(amount)} {where}, so adding "
         "them counts it twice. Leave it out of one of the two, so that it is read once.",
     )
 
@@ -107,13 +109,16 @@ def _listed(periods: Sequence[str]) -> str:
     return " and ".join(periods)
 
 
+_AT_ONE_DATE = "an amount at one date, such as a debt owed at the end of a year"
+
+
 def stock_added_over_years(label: str, *, part: str = "") -> SharedAmountsRefusal:
     """The refusal of a step that adds the years of an amount of money held or owed at one date.
     `part` is the label of a series inside it, where one of the years is of that."""
-    has = f" that includes {part}" if part and part != label else ""
+    has = f", and includes {part}" if part and part != label else ""
     return SharedAmountsRefusal(
         SharedAmountsCause.STOCK_ADDED_OVER_YEARS,
-        f"{_opening(label)} is an amount at one date{has}, so adding years counts the same money again. "
+        f"{_opening(label)} is {_AT_ONE_DATE}{has}, so adding years counts the same money again. "
         'Use the latest year, or send operation "mean".',
     )
 
@@ -199,15 +204,31 @@ def series_unchecked_message() -> str:
     )
 
 
+def years_unchecked_message() -> str:
+    """The `AMOUNTS_OVERLAP` message where the check of the years added could not be made."""
+    return (
+        f"It could not be checked whether {_AT_ONE_DATE}, is added over several years here, so the "
+        "figure may count the same amounts more than once."
+    )
+
+
+def share_unchecked_message() -> str:
+    """The `AMOUNTS_OVERLAP` message where the check of a share could not be made."""
+    return (
+        "It could not be checked whether the whole of a share here includes all of its part, so "
+        "the figure may not be a true share."
+    )
+
+
 def added_over_years_message(label: str, counted: AddedOverYears, *, certain: bool = False) -> str:
     """The `AMOUNTS_OVERLAP` message for a value that adds the years of one series. `certain` says
     that it surely counts amounts more than once, as money at one date does in a version stored
     before such a step was refused."""
     again = "people" if counted == "people" else "money" if counted == "money" else "amounts"
     known = (
-        f"It could not be checked whether {label} is an amount at one date"
+        f"It could not be checked whether {label} is {_AT_ONE_DATE}"
         if counted == "not_known"
-        else f"{_opening(label)} is {'a count' if counted == 'people' else 'an amount'} at one date"
+        else f"{_opening(label)} is {'a count at one date' if counted == 'people' else _AT_ONE_DATE}"
     )
     return (
         f"A figure here adds up {label} over several years. {known}, so the figure "

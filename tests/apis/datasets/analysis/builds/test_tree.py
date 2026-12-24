@@ -1596,7 +1596,7 @@ def test_a_sector_two_datasets_have_is_named_where_their_sums_differ(a, b, named
     """Two sums of the same amounts are one figure added to itself, as its definition asks."""
     summed, _ = _summed({"a": _sectors(*a), "b": _sectors(*b)}, _total("a"), _total("b"), _ADDED)
 
-    found = summed.counted_twice
+    found = summed.counted_twice.found
     assert (found and found.refs) == named
 
 
@@ -1625,8 +1625,9 @@ def test_a_sector_added_to_the_one_it_is_part_of_is_counted_twice():
         compares=None,
     )
 
-    assert summed.counted_twice is not None
-    assert summed.counted_twice.refs == ("country/FRA", "country/FRA")
+    found = summed.counted_twice.found
+    assert found is not None
+    assert found.refs == ("country/FRA", "country/FRA")
 
 
 def test_a_sector_is_added_to_the_parent_of_others_in_one_input():
@@ -1790,7 +1791,7 @@ def test_a_summed_input_less_a_stored_difference_names_what_both_add():
 
     found = compute_analysis(
         request, source=reading, memberships=reading.memberships
-    ).evaluation.counted_twice
+    ).evaluation.counted_twice.found
 
     assert found is not None and set(found.refs) == {_FRANCE}
 
@@ -1887,7 +1888,7 @@ def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_
 
     found = compute_analysis(
         request, source=reading, memberships=reading.memberships
-    ).evaluation.counted_twice
+    ).evaluation.counted_twice.found
 
     assert found is not None and set(found.refs) == {_FRANCE}
 

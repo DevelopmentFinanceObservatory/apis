@@ -532,7 +532,9 @@ def _added_up(
     sums = frame.table.group_by(by).aggregate([]) if by else pa.table({"all": ["1"]})
     rows = frame.table.append_column("all", pa.repeat("1", frame.num_rows))
     feed = Feed(frame=frame, amounts=counted, rows=rows, on={key: key for key in by or ["all"]})
-    return amounts.counted_twice(fed(sums, [feed]), memberships=memberships)
+    checked = amounts.counted_twice(fed(sums, [feed]), memberships=memberships)
+    assert checked.found is not None or checked.cut is None
+    return checked.found
 
 
 def _shared_of(*periods: tuple[str, str], pairs: Any = ()) -> CountedTwice | None:
@@ -1279,7 +1281,7 @@ def test_a_country_is_in_a_group_from_the_year_it_joined(tree, year, member, in_
     data = _places(*((place, float(at + 1), year) for at, place in enumerate(places)))
     _, result = _run(tree, data, enrichment=_reads(graph))
 
-    found = result.evaluation.counted_twice
+    found = result.evaluation.counted_twice.found
     assert (found and (found.member, found.in_some_years)) == (member and (member, in_some_years))
     assert len(_warnings(result)) == (member is not None)
 
@@ -1289,7 +1291,7 @@ def test_the_year_of_a_true_double_is_named_before_one_in_which_none_is_sure():
     tree = step("aggregate", _root(), aggregation="sum", group_by=[])
     _, result = _run(tree, data)
 
-    found = result.evaluation.counted_twice
+    found = result.evaluation.counted_twice.found
     assert (found.period, found.member, found.in_some_years) == ("2024", _FINLAND, None)
 
 
@@ -1373,7 +1375,7 @@ def test_a_donor_is_surely_in_a_total_of_donors_only_from_a_year_a_source_gives(
     data = _flows(*((donor, _KENYA, 9.0) for donor in donors), period=year)
     _, result = _run(tree, data)
 
-    found = result.evaluation.counted_twice
+    found = result.evaluation.counted_twice.found
     assert (found and (found.member, found.in_some_years)) == (member and (member, in_some_years))
 
 
@@ -1454,7 +1456,8 @@ def _fault_of(part: _Side, whole: _Side, *, index: CodeIndex, role: str) -> Shar
     divisor = dataclasses.replace(_side(whole, role=role), whole=True)
     counted = fed(pa.table({"time_period": ["2021"]}), [_side(part, role=role)], divisor=divisor)
     found = amounts.part_of_no_whole(counted, memberships=memberships)
-    return None if found is None else found.fault
+    assert found.found is not None or found.cut is None
+    return found.found and found.found.fault
 
 
 _NONE_KNOWN, _SOME = ShareFault.NOT_KNOWN, ShareFault.PARTLY

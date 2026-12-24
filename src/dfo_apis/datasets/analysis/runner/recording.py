@@ -554,7 +554,9 @@ def computed_run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | N
     overlap = frozenset({PLACES_OR_DONORS_OVERLAP})
     checked = computed.overlap_check == "made"
     settled, undecided = (overlap, frozenset()) if checked else (frozenset(), overlap)
-    if not checked and ((found := computed.evaluation.counted_twice) is None or not found.member):
+    if not checked and (
+        (found := computed.evaluation.counted_twice.found) is None or not found.member
+    ):
         warnings = [warning for warning in warnings if warning.code != PLACES_OR_DONORS_OVERLAP]
     if not warnings:
         return (

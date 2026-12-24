@@ -763,8 +763,10 @@ def test_a_sum_of_two_donors_aid(
         single=lambda role, ref: False,
         inside=lambda role, ref, total: False,
     )
-    found = counted_twice(_added(one, other), memberships=memberships)
+    checked = counted_twice(_added(one, other), memberships=memberships)
+    found = checked.found
 
+    assert checked.cut is None
     assert (found and (found.relation, found.certain)) == expected
 
 

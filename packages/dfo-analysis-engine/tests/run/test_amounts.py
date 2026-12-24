@@ -1,4 +1,4 @@
-"""What the values of an evaluation count twice (`Evaluation.counted_twice`)."""
+"""What the values of an evaluation count twice (`Evaluation.counted_twice.found`)."""
 
 from __future__ import annotations
 
@@ -20,12 +20,15 @@ from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
     AtOneDate,
+    Checked,
     CountedRows,
     CountedTwice,
+    Cut,
     Memberships,
     PartOfNoWhole,
     PassesOn,
     PlaceOverlap,
+    PlacesNotTold,
     SeriesFacts,
     SeriesRelated,
     SeriesRelation,
@@ -224,7 +227,10 @@ def _less(one: Any, other: Any) -> dict[str, Any]:
     return _step("compare", other, one)
 
 
-def _run(tree: Any, *frames: Frame, by_members: bool = False, **known: Any) -> Evaluation:
+def _run(
+    tree: Any, *frames: Frame, by_members: bool = False, unmade: bool = False, **known: Any
+) -> Evaluation:
+    """The evaluation of `tree`. With no `unmade`, each of its checks was made."""
     memberships = _knowing(**known)
     roots = {
         at: RootFrame(ref=ref, frame=frame)
@@ -236,7 +242,10 @@ def _run(tree: Any, *frames: Frame, by_members: bool = False, **known: Any) -> E
         input_refused=(lambda _: None) if by_members else None,
         coverage_floor=0.0,
     )
-    return evaluate(tree, roots, policy=policy)
+    result = evaluate(tree, roots, policy=policy)
+    checks = (result.counted_twice, result.added_over_years, result.part_of_no_whole)
+    assert unmade or all(each.found is not None or each.cut is None for each in checks)
+    return result
 
 
 def _values(evaluation: Evaluation) -> list[float]:
@@ -293,7 +302,7 @@ _TREE_PLACES = (_W, _A, _K, _N, _EAST, _F)
 )
 def test_a_place_is_counted_as_often_as_it_is_added_less_what_is_taken_away(tree, named):
     data = _places(*((place, float(at + 1)) for at, place in enumerate(_TREE_PLACES)))
-    found = _run(tree, data, data).counted_twice
+    found = _run(tree, data, data).counted_twice.found
 
     assert (found and set(found.refs)) == named
 
@@ -335,7 +344,7 @@ _WORLD_LESS_KENYA = _less(_only(_W), _only(_K))
 def test_a_place_taken_away_twice_is_named_unless_it_is_added_as_often(tree, named):
     places = (*_TREE_PLACES, _U)
     data = _places(*((place, float(at + 1)) for at, place in enumerate(places)))
-    found = _run(tree, data, data).counted_twice
+    found = _run(tree, data, data).counted_twice.found
 
     assert (found and (set(found.refs), found.taken_away)) == (named and (named, True))
 
@@ -356,7 +365,7 @@ _SHARE = _step("share_of", _kept(_ROOT, "observationAbout", _K), _total(_ROOT))
     ids=["sum", "mean", "the-year-left-out", "divided-by", "divided-by-and-left-out"],
 )
 def test_only_what_the_values_of_the_last_step_count_is_checked(tree, period):
-    found = _run(tree, _YEARS, by_members=True).counted_twice
+    found = _run(tree, _YEARS, by_members=True).counted_twice.found
 
     assert (found and found.period) == period
     assert found is None or (set(found.refs), found.member) == ({_W, _K}, _K)
@@ -377,11 +386,15 @@ def test_a_largest_value_counts_the_place_it_is_taken_from(uganda, nigeria, refs
         else _step("rank", _ROOT, rank_by=[by], aggregation="max")
     )
     tree = _step("sum_of", largest, _total(_SECOND, by=by), on=[by])
-    found = _run(
-        tree, _places((_K, 20.0), (_U, uganda), (_N, nigeria)), _places((_U, uganda))
+    checked = _run(
+        tree,
+        _places((_K, 20.0), (_U, uganda), (_N, nigeria)),
+        _places((_U, uganda)),
+        unmade=refs == (),
     ).counted_twice
 
-    assert (found and found.refs) == refs
+    assert (checked.found and checked.found.refs) == (refs or None)
+    assert checked.cut == (Cut.LASTING if refs == () else None)
 
 
 @pytest.mark.parametrize(
@@ -413,7 +426,7 @@ def test_only_an_amount_of_its_kind_and_year_takes_another_away(africa, kenya, f
 
     parts = [added(_W, 0), added(_A, 0, taken=True, **africa), added(_K, 1, **kenya)]
 
-    assert (shared_amounts.shared_amount(parts, memberships=_KNOWN) is not None) is found
+    assert (shared_amounts.shared_amount(parts, memberships=_KNOWN) != Checked()) is found
 
 
 def test_the_overlaps_a_search_takes_of_one_column_are_limited(monkeypatch):
@@ -429,9 +442,10 @@ def test_the_overlaps_a_search_takes_of_one_column_are_limited(monkeypatch):
     rows = [(_K, 1.0, "2020"), (_U, 1.0, "2021"), (_W, 1.0, "2022"), (_N, 1.0, "2021")]
     data, tree = _places(*rows), _total(_ROOT, by="stat_var")
 
-    found = _run(tree, data, places=lambda _: pairs(_U, _U, _N)).counted_twice
+    found = _run(tree, data, places=lambda _: pairs(_U, _U, _N)).counted_twice.found
     assert found is not None and set(found.refs) == {_U, _N}
-    assert _run(tree, data, places=lambda _: pairs(_K, _K, _W)).counted_twice == CountedTwice()
+    many = _run(tree, data, places=lambda _: pairs(_K, _K, _W), unmade=True)
+    assert many.counted_twice == Checked(cut=Cut.LASTING)
     assert max(read) == 5
 
 
@@ -452,7 +466,8 @@ def test_a_search_that_would_take_too_long_could_not_be_checked(monkeypatch):
     monkeypatch.setattr(shared_amounts, "_MOST_STEPS", 1)
     data = _places((_W, 9.0), (_A, 5.0), (_K, 1.0))
 
-    assert _run(_both(_only(_W, _K), _only(_A)), data).counted_twice == CountedTwice()
+    result = _run(_both(_only(_W, _K), _only(_A)), data, unmade=True)
+    assert result.counted_twice == Checked(cut=Cut.LASTING)
 
 
 _FOUR = _places(*((ref, 1.0, year) for ref in (_K, _N) for year in ("2020", "2021")))
@@ -483,9 +498,11 @@ _FOUR = _places(*((ref, 1.0, year) for ref in (_K, _N) for year in ("2020", "202
 def test_a_result_is_checked_up_to_the_rows_of_its_largest_sum(tree, rows):
     """An input that two steps' feeds read counts once, as do the two sides of a share, each a sum
     of its own."""
-    held = [_run(tree, _FOUR, most_rows=most).counted_twice for most in (rows, rows - 1)]
+    held = [
+        _run(tree, _FOUR, most_rows=most, unmade=True).counted_twice for most in (rows, rows - 1)
+    ]
 
-    assert held == [None, CountedTwice()]
+    assert held == [Checked(), Checked(cut=Cut.LASTING)]
 
 
 @pytest.mark.parametrize("broken", ["amounts", "check", "stored"])
@@ -499,9 +516,9 @@ def test_a_check_that_fails_leaves_the_figure_and_tells_the_caller(broken, monke
         monkeypatch.setattr(checked_calls, "fed", fails)
     else:
         known |= {"places" if broken == "check" else "stored": fails}
-    result = _run(_total(_ROOT), _places((_W, 9.0), (_K, 1.0)), **known)
+    result = _run(_total(_ROOT), _places((_W, 9.0), (_K, 1.0)), unmade=True, **known)
 
-    assert result.counted_twice == CountedTwice()
+    assert result.counted_twice == Checked(cut=Cut.AGAIN)
     assert told and _values(result) == [10.0]
 
 
@@ -515,7 +532,10 @@ def test_a_sum_over_place_levels_is_added_up_only_by_the_members():
         _run(_total(_ROOT), data)
     assert refused.value.refusal.code == RefusalCode.PLACE_LEVELS_MIXED
     result = _run(_total(_ROOT), data, by_members=True)
-    assert result.counted_twice is not None and set(result.counted_twice.refs) == {_W, _K}
+    assert result.counted_twice.found is not None and set(result.counted_twice.found.refs) == {
+        _W,
+        _K,
+    }
 
 
 @pytest.mark.parametrize("aggregation", ["sum", "mean"])
@@ -534,7 +554,7 @@ def test_a_total_its_members_do_not_settle_is_added_and_named(total, kept, aggre
     figures = [3.0, 4.0, total] if kept else [3.0, 4.0]
     expected = sum(figures) / (1 if aggregation == "sum" else len(figures))
     assert _values(result) == [pytest.approx(expected)]
-    found = result.counted_twice
+    found = result.counted_twice.found
     assert (found is not None) is kept
     assert found is None or (_G7 in found.refs and found.member in (_F, _GERMANY))
 
@@ -561,7 +581,7 @@ def test_every_group_kept_beside_a_party_it_may_include_is_named(tree, groups):
     known to be outside it."""
     result = _run(tree, _flows(*_AID), by_members=True)
 
-    found = result.counted_twice
+    found = result.counted_twice.found
     assert (found and found.groups) == groups
 
 
@@ -571,7 +591,7 @@ def test_a_group_beside_none_of_the_parties_it_may_include_is_not_named():
     years = (((_DAC, 9.0), (_F, 3.0)), ((_G7, 8.0), (_BANK, 7.0)), ((_OFFICIAL, 9.0),))
     tables = [_flows(*rows, time_period=str(2019 + at)).table for at, rows in enumerate(years)]
     data = _built(pa.concat_tables(tables))
-    found = _run(_total(_ROOT), data, by_members=True).counted_twice
+    found = _run(_total(_ROOT), data, by_members=True).counted_twice.found
 
     assert (found and found.groups) == (_DAC,)
 
@@ -590,7 +610,7 @@ def test_only_the_group_found_is_named_once_the_time_is_over(monkeypatch):
     monkeypatch.setattr(shared_amounts, "_masks", last)
     result = _run(_total(_ROOT), _flows(*_AID), by_members=True, spent=lambda: over)
 
-    found = result.counted_twice
+    found = result.counted_twice.found
     assert found is not None
     assert (over, found.dimension) == (True, _DONORS)
     assert found.groups == tuple(ref for ref in found.refs if ref in (_DAC, _OFFICIAL)) != ()
@@ -608,7 +628,7 @@ def test_the_group_of_two_series_is_named(beside):
     if beside:
         tree = _both(tree, _both(_by("Core", _OFFICIAL), _by("Core", _GERMANY)))
     known = {"relate": _related_of_donors, "parties": members}
-    found = _run(tree, _by_donors(_DONOR_SERIES), **known).counted_twice
+    found = _run(tree, _by_donors(_DONOR_SERIES), **known).counted_twice.found
 
     assert found is not None
     assert (set(found.refs), len(found.series)) == ({_DAC, _F}, 2)
@@ -616,7 +636,7 @@ def test_the_group_of_two_series_is_named(beside):
 
 
 def test_two_places_that_overlap_name_no_group():
-    found = _run(_total(_ROOT), _places((_W, 9.0), (_K, 1.0))).counted_twice
+    found = _run(_total(_ROOT), _places((_W, 9.0), (_K, 1.0))).counted_twice.found
 
     assert found is not None
     assert (set(found.refs), found.groups) == ({_W, _K}, ())
@@ -642,13 +662,13 @@ def test_totals_on_two_roles_that_cross_are_named():
     result = _run(_total(_ROOT), data, by_members=True)
 
     assert _values(result) == [90.0]
-    assert result.counted_twice is not None and result.counted_twice.refs
+    assert result.counted_twice.found is not None and result.counted_twice.found.refs
 
 
 def _summed(frame: Frame) -> tuple[Frame, Amounts | None]:
     """The total of `frame`, and what it adds up."""
     result = _run(_total(_ROOT), frame, with_result=True)
-    assert result.counted_twice is None
+    assert result.counted_twice.found is None
     return result.frame, result.amounts
 
 
@@ -666,7 +686,7 @@ def test_a_stored_sum_counts_the_rows_it_was_summed_from(place, refs):
         stored,
         _places((place, 1.0)),
         stored=lambda version, frame, most: read.get(version),
-    ).counted_twice
+    ).counted_twice.found
 
     assert (found and found.refs) == refs
 
@@ -676,7 +696,7 @@ def test_a_stored_sum_counts_twice_what_it_adds_with_no_step_that_adds():
     computed, amounts = _summed(data)
     found = _run(
         _kept(_ROOT, "time_period", "2021"), computed, stored=lambda version, frame, most: amounts
-    ).counted_twice
+    ).counted_twice.found
 
     assert found is not None and set(found.refs) == {_W, _K}
 
@@ -689,18 +709,19 @@ def test_a_stored_result_that_differs_from_its_definition_could_not_be_checked()
     assert onto(stored, computed, amounts) == NOT_KNOWN
     other = _places((_N, 1.0, "2020"))
 
-    def found(tree: Any) -> CountedTwice | None:
+    def found(tree: Any) -> Checked[CountedTwice]:
         return _run(
             tree,
             stored,
             other,
+            unmade=True,
             stored=lambda version, frame, most: (
                 NOT_KNOWN if version == _ONE.content_version else None
             ),
         ).counted_twice
 
-    assert found(_both(_ROOT, _total(_SECOND))) == CountedTwice()
-    assert found(_kept(_ROOT, "time_period", "2020")) is None
+    assert found(_both(_ROOT, _total(_SECOND))) == Checked(cut=Cut.LASTING)
+    assert found(_kept(_ROOT, "time_period", "2020")) == Checked()
 
 
 def test_a_root_summed_under_its_own_variable_counts_the_rows_of_its_source():
@@ -716,7 +737,7 @@ def test_a_root_summed_under_its_own_variable_counts_the_rows_of_its_source():
         ]
     )
     amounts = summed_from(frame, source, coded=source.table)
-    found = counted_twice(amounts, memberships=_KNOWN)
+    found = counted_twice(amounts, memberships=_KNOWN).found
 
     assert found is not None and set(found.refs) == {_W, _K}
     other_year = _places((_W, 9.0, "2020"))
@@ -747,7 +768,7 @@ def test_amounts_are_told_apart_past_what_one_number_holds():
 
     feeds = [feed(source.table), feed(twice, adds=True), feed(other, taken=True, adds=True)]
     amounts = fed(pa.table({"stat_var": ["dcid:Aid"]}), feeds)
-    found = counted_twice(amounts, memberships=_KNOWN)
+    found = counted_twice(amounts, memberships=_KNOWN).found
 
     assert found is not None and found.refs == (_K, _K)
 
@@ -922,7 +943,7 @@ _TOTAL_LESS_GRANTS = _less(_of("Total", _K), _of("Grants", _K))
     ],
 )
 def test_two_series_that_share_amounts_are_named(tree, series, relation, certain):
-    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice.found
 
     named = None if series is None else tuple(f"dcid:{each}" for each in series)
     assert (found and found.series) == named
@@ -942,7 +963,7 @@ def test_a_series_taken_away_beside_a_part_of_it_may_be_taken_twice(taken):
     tree = _less(
         _less(_of("Total", _K), _of("Grants" if taken == "Loans" else "Health", _K)), _of(taken, _K)
     )
-    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice.found
 
     assert (found and (found.certain, found.taken_away)) == (
         None if taken == "Loans" else (False, True)
@@ -968,7 +989,7 @@ def test_rows_that_a_side_leaves_out_by_their_unit_are_not_counted(verb, paired,
     ran = _run(tree, aid, debt, relate=_related)
 
     assert _values(ran) == [107.0 if verb == "sum_of" else -93.0]
-    assert ran.counted_twice is None
+    assert ran.counted_twice.found is None
 
 
 def _by_series(cells: Sequence[Sequence[str]], **known: Any) -> SeriesCheck:
@@ -1004,25 +1025,25 @@ def test_a_check_by_series_ends_with_its_time_though_every_pair_was_asked():
     asked.clear()
     cut = _by_series(cells, relate=apart, spent=lambda: len(asked) == pairs).possible()
 
-    assert (whole, cut, pairs) == (None, CountedTwice(), 10)
+    assert (whole, cut, pairs) == (Checked(), Checked(cut=Cut.AGAIN), 10)
 
 
 def test_no_certain_finding_is_looked_for_once_the_time_is_over():
     over = False
     check = _by_series([("Total", "Grants")], relate=_related, spent=lambda: over)
 
-    found = check.certain()
+    found = check.certain().found
     over = True
 
     assert found is not None
     assert found.certain
-    assert check.certain() is None
+    assert check.certain() == Checked(cut=Cut.AGAIN)
 
 
 def test_two_series_of_two_places_that_overlap_are_named_by_the_places():
     """The series surely share amounts, and that a country is in a group is the weaker fact."""
     tree = _both(_of("Health", _W), _of("Total", _K))
-    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice.found
 
     assert found == CountedTwice(
         refs=(_W, _K),
@@ -1037,17 +1058,18 @@ def test_two_series_of_two_places_that_overlap_are_named_by_the_places():
 def test_a_place_is_not_counted_twice_where_another_series_may_take_it_away():
     """Aid to the World and to Kenya, less Kenya's aid under a second series of equal amounts."""
     both = _both(_of("Total", _W), _of("Total", _K))
-    placed = _run(_less(both, _of("Debt", _K)), _EVERY_SERIES, relate=_related).counted_twice
-    netted = _run(_less(both, _of("Net", _K)), _EVERY_SERIES, relate=_related).counted_twice
+    placed = _run(_less(both, _of("Debt", _K)), _EVERY_SERIES, relate=_related).counted_twice.found
+    less = _less(both, _of("Net", _K))
+    netted = _run(less, _EVERY_SERIES, relate=_related, unmade=True).counted_twice
 
     assert placed is not None and (set(placed.refs), placed.doubt) == ({_W, _K}, 0)
-    assert netted == CountedTwice()
+    assert netted == Checked(cut=Cut.LASTING)
 
 
 def test_a_place_taken_away_twice_from_another_series_is_named():
     """Total aid less grants, less grants again."""
     twice = _less(_TOTAL_LESS_GRANTS, _of("Grants", _K))
-    found = _run(twice, _EVERY_SERIES, relate=_related).counted_twice
+    found = _run(twice, _EVERY_SERIES, relate=_related).counted_twice.found
 
     assert found is not None
     assert (found.refs, found.taken_away, found.doubt) == ((_K, _K), True, 0)
@@ -1155,7 +1177,7 @@ _IMPUTED = _by("Imputed", _F)
 )
 def test_money_that_a_donor_gives_through_another_may_be_counted_twice(tree, series, donors):
     data = _by_donors(_DONOR_SERIES)
-    found = _run(tree, data, relate=_related_of_donors, passes_on=_passes_on).counted_twice
+    found = _run(tree, data, relate=_related_of_donors, passes_on=_passes_on).counted_twice.found
 
     if series is None:
         assert found is None
@@ -1178,7 +1200,7 @@ def test_a_donor_that_pays_for_what_the_other_gives_is_named_before_the_rest(fun
         tree = _total(_kept(_ROOT, _DONORS, _F, _GERMANY, _BANK))
         found = _run(
             tree, data, relate=_related_of_donors, passes_on=_passes_on, **known
-        ).counted_twice
+        ).counted_twice.found
         assert found is not None
         return frozenset(found.donors)
 
@@ -1192,8 +1214,8 @@ def test_what_a_bank_passed_on_may_take_away_what_two_series_of_a_donor_share():
     data = _by_donors(_DONOR_SERIES)
     known = {"relate": _related_of_donors, "passes_on": _passes_on}
 
-    alone = _run(both, data, **known).counted_twice
-    less = _run(_less(both, _by("Outflows", _BANK)), data, **known).counted_twice
+    alone = _run(both, data, **known).counted_twice.found
+    less = _run(_less(both, _by("Outflows", _BANK)), data, **known).counted_twice.found
 
     assert alone is not None
     assert less is not None
@@ -1266,7 +1288,7 @@ _AID_ROWS = _frame(
 def test_money_given_to_an_organisation_may_be_counted_again(one, other, dimension):
     """As its donor's imputed aid, or as what the organisation gives, to whatever recipient."""
     tree = _both(_total(_aid(*one)), _total(_aid(*other)))
-    found = _run(tree, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice
+    found = _run(tree, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice.found
 
     if dimension is None:
         assert found is None
@@ -1290,9 +1312,9 @@ def test_an_organisation_that_gives_as_itself_is_asked_about_beside_each_donor(o
     known = {**_AID_KNOWN, "receives_core": receives, "single": lambda role, ref: True}
     one, other = _aid("Aid", _F, _BANK), _aid("Aid", _OFFICIAL, _K)
     added = _run(_both(_total(one), _total(other)), _AID_ROWS, by_members=True, **known)
-    share = _run(_share(other, one), _AID_ROWS, by_members=True, **known).part_of_no_whole
+    share = _run(_share(other, one), _AID_ROWS, by_members=True, **known).part_of_no_whole.found
 
-    assert (added.counted_twice is None) is own
+    assert (added.counted_twice.found is None) is own
     assert (_BANK, _OFFICIAL) in asked
     assert share is not None
     assert not share.certain
@@ -1301,7 +1323,7 @@ def test_an_organisation_that_gives_as_itself_is_asked_about_beside_each_donor(o
 def test_one_figure_of_aid_to_all_recipients_counts_nothing_twice():
     tree = _total(_aid("Aid", _OFFICIAL, "Everyone"))
 
-    assert _run(tree, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice is None
+    assert _run(tree, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice.found is None
 
 
 @pytest.mark.parametrize(
@@ -1310,8 +1332,8 @@ def test_one_figure_of_aid_to_all_recipients_counts_nothing_twice():
 def test_a_definition_of_bilateral_aid_refuses_only_that(donor, certain):
     both = _both(_total(_aid("Aid", donor, _K)), _total(_aid("Relief", donor, _K)))
     share = _share(_aid("Aid", donor, _K), _aid("Relief", donor, _K))
-    found = _run(both, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice
-    fault = _run(share, _AID_ROWS, by_members=True, **_AID_KNOWN).part_of_no_whole
+    found = _run(both, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice.found
+    fault = _run(share, _AID_ROWS, by_members=True, **_AID_KNOWN).part_of_no_whole.found
 
     assert found is not None
     assert (found.certain, found.relation) == (certain, _INCLUDES)
@@ -1333,7 +1355,7 @@ def test_a_definition_of_bilateral_aid_refuses_only_that(donor, certain):
 def test_a_share_of_money_given_to_an_organisation_is_not_refused(part, whole, refused):
     known = {**_AID_KNOWN, "single": lambda role, ref: ref not in (*_GROUPS, "Everyone")}
     tree = _share(_aid(*part), _aid(*whole))
-    found = _run(tree, _AID_ROWS, by_members=True, **known).part_of_no_whole
+    found = _run(tree, _AID_ROWS, by_members=True, **known).part_of_no_whole.found
 
     assert found is not None
     assert found.certain is refused
@@ -1431,8 +1453,8 @@ def _chosen(rng: random.Random, tree: _Tree) -> _Tree:
     return tree
 
 
-def _wrong(world: _World, tree: _Tree, found: CountedTwice | None) -> str | None:
-    """What is wrong with `found` by a count of every atom, a part of a series in a country and a
+def _wrong(world: _World, tree: _Tree, checked: Checked[CountedTwice]) -> str | None:
+    """What is wrong with `checked` by a count of every atom, a part of a series in a country and a
     year, or `None`."""
     twice: list[tuple[set[str], bool]] = []
     must_refuse = may_refuse = excused = passed_on = False
@@ -1483,14 +1505,16 @@ def _wrong(world: _World, tree: _Tree, found: CountedTwice | None) -> str | None
                     may_refuse = True
                     # Which of several an equal amount taken away leaves is no part of the rule.
                     must_refuse |= not {one, other} & settled
-    if found is None:
+    if (found := checked.found) is None:
+        if checked.cut is not None:
+            return None if twice or excused else "a false caution"
         across = any(len(names) > 1 for names, _ in twice) or (passed_on and bool(twice))
         return "a silent double" if across or must_refuse or (twice and not excused) else None
     if found.certain and not may_refuse:
         return "refused without cause"
     if must_refuse and not found.certain:
         return "a certain double not refused"
-    if found.doubt or not found.dimension:
+    if found.doubt:
         return None if twice or excused else "a false caution"
     names = {each.removeprefix("dcid:") for each in found.series}
     if any(names <= held and taken == found.taken_away for held, taken in twice):
@@ -1552,7 +1576,7 @@ def _random_faults(world: _World, *, seed: int, trees: int) -> list[str]:
         series = rng.sample(world.series, rng.choice((1, 2, 3, 3, 4)))
         tree = _chosen(rng, _random_tree(rng, world, series, rng.choice((2, 2, 3, 4, 5))))
         trees -= 1
-        found = _run(tree.recipe, data, **known).counted_twice
+        found = _run(tree.recipe, data, unmade=True, **known).counted_twice
         if (wrong := _wrong(world, tree, found)) is not None:
             faults.append(f"{wrong}: {tree.boxes} gave {found}")
     return faults
@@ -1572,7 +1596,7 @@ _HELD = {
 
 
 def _at_one_date(stat_var: str) -> AtOneDate:
-    return _HELD[stat_var.removeprefix("dcid:")]
+    return _HELD.get(stat_var.removeprefix("dcid:"), AtOneDate.NO)
 
 
 _HELD_YEARS = _frame(
@@ -1655,7 +1679,7 @@ _OWED = _years("Owed", "2020", "2021")
     ],
 )
 def test_money_owed_at_one_date_is_not_added_over_years(tree, series, certain):
-    found = _run(tree, _HELD_YEARS, at_one_date=_at_one_date).added_over_years
+    found = _run(tree, _HELD_YEARS, at_one_date=_at_one_date).added_over_years.found
 
     if series is None:
         assert found is None
@@ -1666,7 +1690,7 @@ def test_money_owed_at_one_date_is_not_added_over_years(tree, series, certain):
 
 
 def test_the_first_two_years_added_are_named():
-    found = _run(_OWED, _HELD_YEARS, at_one_date=_at_one_date).added_over_years
+    found = _run(_OWED, _HELD_YEARS, at_one_date=_at_one_date).added_over_years.found
 
     assert found == AddedOverYears(
         series="dcid:Owed",
@@ -1696,7 +1720,9 @@ def _parts_over_years(*parts: tuple[str, str, Mapping[str, Any]]) -> AddedOverYe
         )
     )
     known = _knowing(at_one_date=_at_one_date, single=lambda role, ref: ref not in _GROUPS)
-    return added_over_years(amounts, memberships=known)
+    checked = added_over_years(amounts, memberships=known)
+    assert checked.cut is None
+    return checked.found
 
 
 _LESS: Mapping[str, Any] = {"taken": True}
@@ -1763,7 +1789,7 @@ def test_years_of_which_a_value_counts_one_are_not_added():
     result = _run(_total(_ROOT, "max", "stat_var"), data, at_one_date=_at_one_date)
 
     assert _values(result) == [5.0]
-    assert result.added_over_years is None
+    assert result.added_over_years.found is None
 
 
 _SERVICE_MEAN = _years("Service", "2020", "2021", by="mean")
@@ -1818,7 +1844,7 @@ def test_years_that_both_sides_of_a_ratio_add_cancel(verb, debt, by, data, certa
     taken to further."""
     tree = _step(verb, debt, by)
     for each in (tree, _total(tree, "max", "stat_var")):
-        found = _run(each, data, at_one_date=_at_one_date).added_over_years
+        found = _run(each, data, at_one_date=_at_one_date).added_over_years.found
 
         assert (found and (found.series, found.certain)) == (
             None if certain is None else ("dcid:Owed", certain)
@@ -1841,7 +1867,7 @@ def test_as_many_years_that_are_not_the_same_do_not_cancel():
         ]
     )
     tree = _step("share_of", _years("Owed", *years), _years("Service", *years))
-    found = _run(tree, data, at_one_date=_at_one_date).added_over_years
+    found = _run(tree, data, at_one_date=_at_one_date).added_over_years.found
 
     assert found is not None and found.certain
 
@@ -1852,7 +1878,9 @@ def test_the_average_ratios_of_two_spans_are_not_one():
         _step("share_of", _years("Owed", *years), _years("Service", *years))
         for years in (("2019", "2021"), ("2019", "2020", "2021"))
     ]
-    found = _run(_total(_both(*spans)), _HELD_YEARS, at_one_date=_at_one_date).added_over_years
+    found = _run(
+        _total(_both(*spans)), _HELD_YEARS, at_one_date=_at_one_date
+    ).added_over_years.found
 
     assert found is not None
     assert not found.certain
@@ -1861,14 +1889,14 @@ def test_the_average_ratios_of_two_spans_are_not_one():
 @pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
 def test_two_series_of_one_amount_that_are_divided_are_found(verb):
     counted = _step(verb, _both(_of("Grants", _K), _of("Total", _K)), _of("Loans", _K))
-    found = _run(counted, _EVERY_SERIES, relate=_related).counted_twice
+    found = _run(counted, _EVERY_SERIES, relate=_related).counted_twice.found
     mean = _total(_both(_of("Grants", _K), _of("Total", _K)), "mean")
     averaged = _run(_step(verb, mean, _of("Loans", _K)), _EVERY_SERIES, relate=_related)
 
     assert found is not None
     assert (found.series, found.certain) == (("dcid:Total", "dcid:Grants"), True)
-    assert averaged.counted_twice is not None
-    assert averaged.counted_twice.certain
+    assert averaged.counted_twice.found is not None
+    assert averaged.counted_twice.found.certain
 
 
 def test_two_shares_that_are_added_surely_count_nothing_twice():
@@ -1877,7 +1905,7 @@ def test_two_shares_that_are_added_surely_count_nothing_twice():
         _share(_of("Grants", _K), _of("Loans", _K)),
         _share(_of("Total", _K), _of("Loans", _K)),
     )
-    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice.found
 
     assert found is not None
     assert (found.series, found.certain) == (("dcid:Total", "dcid:Grants"), False)
@@ -1904,7 +1932,7 @@ def test_only_a_ratio_that_is_read_tells_what_it_divides(place, certain):
         denominator_by={"observationAbout": "observationAbout"},
     )
     tree = _total(_kept(ratio, "observationAbout", place), "max", "stat_var")
-    found = _run(tree, _built(kept), at_one_date=_at_one_date).added_over_years
+    found = _run(tree, _built(kept), at_one_date=_at_one_date).added_over_years.found
 
     assert (found and found.certain) == certain
 
@@ -1943,7 +1971,7 @@ def test_a_debt_and_a_part_of_it_are_added_over_years(kept, part, certain):
     rows, nought = pa.array(range(count), pa.int32()), pa.array([0] * count, pa.int32())
     counted = CountedRows(source=source, rows=rows, values=nought, sides=rows)
     known = _knowing(relate=_debts, at_one_date=lambda ref: AtOneDate.MONEY)
-    found = added_over_years(Amounts(parts=(counted,)), memberships=known)
+    found = added_over_years(Amounts(parts=(counted,)), memberships=known).found
     uncited = _knowing(
         relate=lambda *pair: dataclasses.replace(_debts(*pair), refuses=False),
         at_one_date=lambda ref: AtOneDate.MONEY,
@@ -1952,7 +1980,7 @@ def test_a_debt_and_a_part_of_it_are_added_over_years(kept, part, certain):
     assert (found and (found.series, found.part, found.certain, found.periods)) == (
         None if part is None else ("dcid:AllDebt", f"dcid:{part}", certain, ("2020", "2021"))
     )
-    assert added_over_years(Amounts(parts=(counted,)), memberships=uncited) is None
+    assert added_over_years(Amounts(parts=(counted,)), memberships=uncited) == Checked()
 
 
 def test_a_failure_of_several_checks_is_told_once():
@@ -1961,10 +1989,10 @@ def test_a_failure_of_several_checks_is_told_once():
 
     told: list[None] = []
     known = {"relate": unreadable, "at_one_date": unreadable, "failed": lambda: told.append(None)}
-    result = _run(_share(_of("Health", _K), _of("Total", _K)), _EVERY_SERIES, **known)
+    tree = _share(_of("Health", _K), _of("Total", _K))
+    result = _run(tree, _EVERY_SERIES, unmade=True, **known)
 
-    assert result.added_over_years == AddedOverYears()
-    assert result.part_of_no_whole == PartOfNoWhole(ShareFault.NOT_KNOWN)
+    assert result.added_over_years == result.part_of_no_whole == Checked(cut=Cut.AGAIN)
     assert len(told) == 1
 
 
@@ -1972,11 +2000,9 @@ def test_a_failure_of_several_checks_is_told_once():
 def test_a_check_with_no_time_left_says_so(check):
     tree = _step("share_of", _of("Health", _K), _of("Total", _K))
     known = {"relate": _related, "at_one_date": lambda ref: AtOneDate.MONEY}
-    found = getattr(_run(tree, _EVERY_SERIES, **known, spent=lambda: True), check)
+    result = _run(tree, _EVERY_SERIES, unmade=True, **known, spent=lambda: True)
 
-    assert found == (
-        AddedOverYears() if check == "added_over_years" else PartOfNoWhole(ShareFault.NOT_KNOWN)
-    )
+    assert getattr(result, check) == Checked(cut=Cut.AGAIN)
 
 
 def _same(one: str, other: str) -> SeriesRelated:
@@ -2040,7 +2066,7 @@ _SERIES, _PLACE = "stat_var", "observationAbout"
 )
 def test_a_share_is_of_a_whole_that_has_its_part(part, whole, fault, dimension):
     known = {**_SINGLE, "relate": _related}
-    found = _run(_share(part, whole), _EVERY_SERIES, **known).part_of_no_whole
+    found = _run(_share(part, whole), _EVERY_SERIES, **known).part_of_no_whole.found
 
     assert (found and (found.fault, found.dimension)) == (fault and (fault, dimension))
 
@@ -2059,7 +2085,7 @@ def test_a_share_is_of_a_whole_that_has_its_part(part, whole, fault, dimension):
 )
 def test_a_share_is_refused_on_a_fact_that_may_refuse(related, fault):
     tree = _share(_of("Grants", _K), _of("Loans", _K))
-    found = _run(tree, _EVERY_SERIES, relate=lambda one, other: related).part_of_no_whole
+    found = _run(tree, _EVERY_SERIES, relate=lambda one, other: related).part_of_no_whole.found
 
     assert (found and found.fault) == fault
 
@@ -2069,10 +2095,10 @@ def test_a_part_outside_its_whole_is_named():
     of_series = _run(_share(_of("Grants", _K), _of("Loans", _K)), _EVERY_SERIES, **known)
     of_places = _run(_share(_of("Total", _K), _of("Total", _N)), _EVERY_SERIES, **known)
 
-    assert of_series.part_of_no_whole == PartOfNoWhole(
+    assert of_series.part_of_no_whole.found == PartOfNoWhole(
         _OUTSIDE, series=("dcid:Grants", "dcid:Loans"), dimension=_SERIES, period="2021", node=0
     )
-    assert of_places.part_of_no_whole == PartOfNoWhole(
+    assert of_places.part_of_no_whole.found == PartOfNoWhole(
         _OUTSIDE,
         series=("dcid:Total", "dcid:Total"),
         refs=(_K, _N),
@@ -2086,19 +2112,19 @@ def test_a_part_outside_its_whole_is_named():
 def test_a_share_of_the_largest_of_two_is_known_where_one_is_larger(nigeria, fault):
     data = _places((_K, 5.0), (_N, nigeria))
     tree = _share(_only(_K), _total(_ROOT, "max"))
-    found = _run(tree, data, **_SINGLE, relate=_same).part_of_no_whole
+    found = _run(tree, data, **_SINGLE, relate=_same).part_of_no_whole.found
 
     assert (found and found.fault) == fault
 
 
 def test_a_ratio_is_never_compared_with_its_whole():
     tree = _step("quotient_of", _of("Grants", _K), _of("Loans", _K))
-    assert _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).part_of_no_whole is None
+    assert _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).part_of_no_whole.found is None
 
 
 def test_a_share_is_not_compared_without_a_way_to_relate_series():
     tree = _share(_of("Grants", _K), _of("Loans", _K))
-    assert _run(tree, _EVERY_SERIES, **_SINGLE).part_of_no_whole is None
+    assert _run(tree, _EVERY_SERIES, **_SINGLE).part_of_no_whole.found is None
 
 
 _LATER = _places((_K, 1.0, "2020"), (_N, 2.0, "2020"), (_K, 1.0, "2021"), (_W, 4.0, "2021"))
@@ -2115,7 +2141,7 @@ _TWO_YEARS = _share(_only(_K), _only(_N, _W))
     ids=["both", "the-year-outside", "the-sound-year"],
 )
 def test_a_share_that_a_later_step_leaves_out_is_not_compared(tree, fault):
-    found = _run(tree, _LATER, **_SINGLE, relate=_same).part_of_no_whole
+    found = _run(tree, _LATER, **_SINGLE, relate=_same).part_of_no_whole.found
 
     assert (found and found.fault) == fault
 
@@ -2147,7 +2173,7 @@ def test_a_share_of_what_donors_give(series, part, whole, fault):
     data = _aid_from((series,), _F, _GERMANY, _BANK, _DAC, _G7, _OFFICIAL)
     known = {**_SINGLE, "relate": _related_of_donors, "passes_on": _passes_on}
     tree = _share(_given(_ROOT, *part), _given(_ROOT, *whole))
-    found = _run(tree, data, **known).part_of_no_whole
+    found = _run(tree, data, **known).part_of_no_whole.found
 
     assert (found and found.fault) == fault
 
@@ -2161,7 +2187,7 @@ def test_a_donor_of_the_part_that_the_whole_has_nothing_of_is_named(part, refs):
     data = _aid_from(("Outflows",), _F, _GERMANY, _BANK)
     known = {**_SINGLE, "relate": _related_of_donors, "passes_on": _passes_on}
     tree = _share(_given(_ROOT, *part), _given(_ROOT, _F, _GERMANY))
-    found = _run(tree, data, **known).part_of_no_whole
+    found = _run(tree, data, **known).part_of_no_whole.found
 
     assert (found.refs if found else ()) == refs
     assert found is None or (found.fault, found.dimension, found.lacking) == (
@@ -2185,7 +2211,7 @@ def test_a_donor_that_the_whole_has_in_another_year_is_named_for_its_own():
         for held in (rows, rows[:3])
     )
     tree = _share(*(_total(root, by="financingRecipient") for root in (_ROOT, _SECOND)))
-    found = _run(tree, part, whole, **_SINGLE, relate=_same).part_of_no_whole
+    found = _run(tree, part, whole, **_SINGLE, relate=_same).part_of_no_whole.found
 
     assert found is not None and found.lacking
     assert (found.refs, found.period) == ((_BANK,), "2021")
@@ -2197,7 +2223,7 @@ def test_a_donor_that_the_whole_has_in_another_year_is_named_for_its_own():
 def test_one_of_several_donors_of_the_whole_is_not_named(whole, refs):
     data = _aid_from(("Outflows",), _BANK, _F, _GERMANY)
     tree = _share(_given(_ROOT, _BANK), _given(_ROOT, *whole))
-    found = _run(tree, data, relate=_related_of_donors).part_of_no_whole
+    found = _run(tree, data, relate=_related_of_donors).part_of_no_whole.found
 
     assert found is not None and (found.fault, found.refs) == (_UNKNOWN, refs)
 
@@ -2226,7 +2252,7 @@ def test_two_sums_of_many_variables_are_not_compared_one_by_one(verb, told):
         variables=lambda ref: sums.get(ref, frozenset({ref})),
     )
 
-    found = result.counted_twice or result.part_of_no_whole
+    found = result.counted_twice.found or result.part_of_no_whole.found
     assert (found is None or found.certain) is (told is SeriesRelation.APART)
     assert len(asked) < 5 * len(_MANY)
 
@@ -2246,9 +2272,10 @@ def test_the_time_of_a_check_ends_while_two_sums_are_compared():
         relate=relate,
         spent=lambda: bool(asked),
         variables=lambda ref: sums.get(ref, frozenset({ref})),
+        unmade=True,
     )
 
-    assert result.part_of_no_whole == PartOfNoWhole(_UNKNOWN)
+    assert result.part_of_no_whole == Checked(cut=Cut.AGAIN)
     assert len(asked) < len(_MANY)
 
 
@@ -2258,7 +2285,7 @@ def test_a_member_that_joined_later_is_not_known_to_be_in_the_whole():
 
     known = {**_SINGLE, "relate": _related_of_donors, "shared_in": joined}
     tree = _share(_given(_ROOT, _F), _given(_ROOT, _DAC))
-    found = _run(tree, _aid_from(("Outflows",), _F, _DAC), **known).part_of_no_whole
+    found = _run(tree, _aid_from(("Outflows",), _F, _DAC), **known).part_of_no_whole.found
 
     assert found is not None
     assert (found.fault, found.refs, found.dimension) == (_UNKNOWN, (_F, _DAC), _DONORS)
@@ -2274,7 +2301,7 @@ def test_a_total_may_have_a_party_though_its_members_are_not_declared(inside, fa
 
     known = {**_SINGLE, "relate": _related_of_donors, "inside": told, "parties": lambda ref: None}
     tree = _share(_given(_ROOT, _F), _given(_ROOT, _DAC))
-    found = _run(tree, _aid_from(("Outflows",), _F, _DAC), **known).part_of_no_whole
+    found = _run(tree, _aid_from(("Outflows",), _F, _DAC), **known).part_of_no_whole.found
 
     assert (found and found.fault) == fault
     assert asked == [(_DONORS, _F, _DAC)]
@@ -2300,7 +2327,7 @@ def _by_subject(one: str, other: str) -> SeriesRelated:
 )
 def test_an_amount_over_one_of_another_subject_is_no_share_to_ask_about(part, whole, fault):
     known = {**_SINGLE, "relate": _by_subject}
-    found = _run(_share(part, whole), _EVERY_SERIES, **known).part_of_no_whole
+    found = _run(_share(part, whole), _EVERY_SERIES, **known).part_of_no_whole.found
 
     assert (found and found.fault) == fault
 
@@ -2315,7 +2342,7 @@ def test_each_donor_as_a_share_of_a_group_refuses_nothing():
         whole,
         numerator_by=[_DONORS],
     )
-    found = _run(tree, _aid_from(("Outflows",), _F, _BANK, _DAC), **known).part_of_no_whole
+    found = _run(tree, _aid_from(("Outflows",), _F, _BANK, _DAC), **known).part_of_no_whole.found
 
     assert found is not None
     assert (found.certain, found.refs) == (False, (_BANK, _DAC))
@@ -2330,8 +2357,8 @@ def _atoms_of(boxes: Sequence[tuple[Any, ...]]) -> set[Hashable]:
     }
 
 
-def _wrong_share(part: _Tree, whole: _Tree, found: PartOfNoWhole | None) -> str | None:
-    """What is wrong with `found` by the parts of every series in every country."""
+def _wrong_share(part: _Tree, whole: _Tree, checked: Checked[PartOfNoWhole]) -> str | None:
+    """What is wrong with `checked` by the parts of every series in every country."""
     refusable = set()
     sound = True
     for year in part.boxes:
@@ -2348,8 +2375,8 @@ def _wrong_share(part: _Tree, whole: _Tree, found: PartOfNoWhole | None) -> str 
             refusable.add(_OUTSIDE)
         if theirs < mine:
             refusable.add(_REVERSED)
-    if found is None:
-        return None if sound else "an unsound share in silence"
+    if (found := checked.found) is None:
+        return None if sound or checked.cut is not None else "an unsound share in silence"
     return "refused without cause" if found.certain and found.fault not in refusable else None
 
 
@@ -2370,11 +2397,13 @@ def _random_share_faults(*, seed: int, trees: int) -> tuple[list[str], Counter[s
         part, whole = (_random_tree(rng, world, series, rng.choice((1, 1, 2, 3))) for _ in "ab")
         tree = _step("share_of", part.recipe, whole.recipe, numerator_by=[_BY_GENDER])
         try:
-            found = _run(tree, data, **_SINGLE, relate=_related, failed=_fails).part_of_no_whole
+            found = _run(
+                tree, data, **_SINGLE, relate=_related, failed=_fails, unmade=True
+            ).part_of_no_whole
         except AnalysisRefused:
             # A whole that adds up to zero.
             continue
-        seen[found.fault if found else "sound"] += 1
+        seen[found.found.fault if found.found else found.cut or "sound"] += 1
         if (wrong := _wrong_share(part, whole, found)) is not None:
             faults.append(f"{wrong}: {part.boxes} of {whole.boxes} gave {found}")
     return faults, seen
@@ -2384,7 +2413,7 @@ def test_random_shares_are_refused_only_where_a_count_of_every_atom_is():
     faults, seen = _random_share_faults(seed=11, trees=80)
 
     assert faults == []
-    assert seen.keys() == {"sound", *ShareFault}
+    assert seen.keys() == {"sound", Cut.LASTING, *ShareFault}
 
 
 def _broken_down(series: str, axis: str | None) -> Frame:
@@ -2402,8 +2431,8 @@ def test_a_series_broken_down_is_compared_with_one_that_is_not(axis):
     """The code of a variable that is one alone says nothing the variable does not."""
     frames = _broken_down("Total", "stat_var_line"), _broken_down("Grants", axis)
     known = {**_SINGLE, "relate": _related}
-    both = _run(_both(_total(_ROOT), _total(_SECOND)), *frames, **known).counted_twice
-    share = _run(_share(_total(_SECOND), _total(_ROOT)), *frames, **known).part_of_no_whole
+    both = _run(_both(_total(_ROOT), _total(_SECOND)), *frames, **known).counted_twice.found
+    share = _run(_share(_total(_SECOND), _total(_ROOT)), *frames, **known).part_of_no_whole.found
 
     assert both is not None and both.certain
     assert share is None
@@ -2422,7 +2451,7 @@ def test_a_code_of_a_sum_is_in_the_sum_of_every_code(part, whole, fault):
         "variables": lambda ref: sums.get(ref, frozenset({ref})),
     }
     frames = _broken_down("Total", part), _broken_down("Total", whole)
-    found = _run(_share(_total(_ROOT), _total(_SECOND)), *frames, **known).part_of_no_whole
+    found = _run(_share(_total(_ROOT), _total(_SECOND)), *frames, **known).part_of_no_whole.found
 
     assert (found and found.fault) == fault
 
@@ -2455,7 +2484,7 @@ def _over(tree: dict[str, Any], steps: int) -> dict[str, Any]:
 def test_a_certain_fault_names_the_first_step_that_has_it(name, tree, data, verb, after):
     known = {**_SINGLE, "relate": _related, "at_one_date": _at_one_date}
     evaluation = _run(_over(tree, after), data, **known)
-    found = getattr(evaluation, name)
+    found = getattr(evaluation, name).found
     deepest = max(step.node for step in evaluation.steps if step.verb == verb)
 
     assert found is not None and found.certain
@@ -2465,7 +2494,9 @@ def test_a_certain_fault_names_the_first_step_that_has_it(name, tree, data, verb
 def test_of_two_faults_the_one_of_the_first_step_is_named():
     """A sum of grants and all aid, above one of all aid and loans."""
     below = _both(_of("Total", _K), _of("Loans", _K))
-    found = _run(_both(below, _of("Grants", _K)), _EVERY_SERIES, relate=_related).counted_twice
+    found = _run(
+        _both(below, _of("Grants", _K)), _EVERY_SERIES, relate=_related
+    ).counted_twice.found
 
     assert found is not None
     assert (found.series, found.node) == (("dcid:Total", "dcid:Loans"), 1)
@@ -2477,11 +2508,95 @@ def test_a_fault_whose_step_is_not_found_in_time_names_none():
     for most in range(40):
         asked = iter(range(most))
         known = {"relate": _related, "spent": lambda asked=asked: next(asked, None) is None}
-        found = _run(_over(_TWICE, 2), _EVERY_SERIES, **known).counted_twice
+        found = _run(_over(_TWICE, 2), _EVERY_SERIES, unmade=True, **known).counted_twice.found
         if found is not None and found.certain:
             nodes.add(found.node)
 
     assert nodes == {None, 2}
+
+
+_MADE_UP = {"at_one_date": _at_one_date, "relate": _related}
+
+
+@pytest.mark.parametrize(
+    ("check", "tree", "data"),
+    [
+        (
+            "counted_twice",
+            _both(_both(_of("Survey", _K), _of("Total", _K)), _of("Health", _W)),
+            _EVERY_SERIES,
+        ),
+        ("added_over_years", _years("Other", "2019", "2020"), _HELD_YEARS),
+        ("part_of_no_whole", _share(_of("Survey", _K), _of("Total", _K)), _EVERY_SERIES),
+    ],
+)
+def test_a_possible_finding_says_that_a_surer_one_was_not_looked_for_to_the_end(check, tree, data):
+    """However many times the check may ask before its time is over, it ends in one outcome."""
+    ends = set[tuple[bool, Cut | None]]()
+    for most in range(80):
+        asked = iter(range(most))
+        known = {**_MADE_UP, "spent": lambda asked=asked: next(asked, None) is None}
+        checked = getattr(_run(tree, data, unmade=True, **known), check)
+        assert not checked.certain
+        ends.add((checked.found is not None, checked.cut))
+
+    assert ends >= {(False, Cut.AGAIN), (True, None)}
+    assert ends <= {(False, Cut.AGAIN), (True, Cut.AGAIN), (True, None)}
+    assert (True, Cut.AGAIN) in ends or check == "part_of_no_whole"
+
+
+@pytest.mark.parametrize("check", ["counted_twice", "part_of_no_whole"])
+def test_a_search_past_its_steps_is_cut_for_good(check, monkeypatch):
+    several = _both(_both(_of("Total", _K), _of("Survey", _K)), _of("Health", _W))
+    tree = several if check == "counted_twice" else _share(several, _of("Loans", _K))
+    ends = set[tuple[bool, Cut | None]]()
+    for most in range(60):
+        monkeypatch.setattr(shared_amounts, "_MOST_STEPS", most)
+        checked = getattr(_run(tree, _EVERY_SERIES, relate=_related, unmade=True), check)
+        ends.add((checked.found is not None, checked.cut))
+    assert (False, Cut.LASTING) in ends
+    assert {cut for _, cut in ends} == {Cut.LASTING, None}
+
+
+def test_a_sum_of_more_amounts_than_the_check_may_hold_is_not_checked():
+    names = ["stat_var", "observationAbout", "time_period"]
+    source = _places((_W, 1.0), (_K, 1.0)).table.select(names)
+    rows, nought = pa.array([0, 1], pa.int32()), pa.array([0, 0], pa.int32())
+    amounts = Amounts(parts=(CountedRows(source=source, rows=rows, values=nought, sides=rows),))
+    held = [counted_twice(amounts, memberships=_knowing(most_rows=most)).cut for most in (2, 1)]
+
+    assert held == [None, Cut.LASTING]
+
+
+def test_an_overlap_of_places_says_that_the_search_for_a_certain_one_was_cut(monkeypatch):
+    tree = _of("Total", _W, _K)
+    whole = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
+    monkeypatch.setattr(SeriesCheck, "certain", lambda self: Checked(cut=Cut.LASTING))
+    short = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
+
+    assert whole.found is not None
+    assert (short.found, whole.cut, short.cut) == (whole.found, None, Cut.LASTING)
+
+
+def test_two_places_that_nobody_could_read_are_checked_again():
+    known = {"places": lambda _: [PlacesNotTold(frozenset({_W}), frozenset({_K}), named=False)]}
+    result = _run(_both(_only(_W), _only(_K)), _places((_W, 9.0), (_K, 1.0)), unmade=True, **known)
+
+    assert result.counted_twice == Checked(cut=Cut.AGAIN)
+
+
+def test_an_overlap_found_beside_a_failed_read_may_be_told_better_again():
+    """Aid of the World and of a place that nobody could read."""
+    known = {
+        "places": lambda _: [PlacesNotTold(frozenset({_W}), frozenset({_K}), named=False)],
+        "relate": _related,
+    }
+    checked = _run(
+        _both(_of("Health", _W), _of("Total", _K)), _EVERY_SERIES, unmade=True, **known
+    ).counted_twice
+
+    assert checked.found is not None
+    assert (checked.certain, checked.cut) == (False, Cut.AGAIN)
 
 
 _K_AND_N = _of("Grants", _K, _N)
@@ -2538,7 +2653,7 @@ _ITS_ENDS = _years("Service", "2019", "2021")
     ],
 )
 def test_one_amount_in_two_sums_that_are_added_is_certain(tree, data, series, place, periods):
-    found = _run(tree, data, **_SINGLE, relate=_related_or_same).counted_twice
+    found = _run(tree, data, **_SINGLE, relate=_related_or_same).counted_twice.found
 
     assert found is not None
     assert (found.certain, found.relation) == (True, SeriesRelation.EQUAL)
@@ -2579,7 +2694,7 @@ def _related_or_same(one: str, other: str) -> SeriesRelated:
     ],
 )
 def test_one_amount_that_may_be_counted_once_is_not_certain(tree, silent):
-    found = _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).counted_twice.found
 
     assert found is None or not found.certain
     if silent is not None:
@@ -2610,7 +2725,7 @@ def test_a_figure_added_to_itself_is_certain(one, other, place, periods, every):
     """As one input named twice, or as two results of one definition."""
     for second in (other, json.loads(json.dumps(other).replace('"root": 0', '"root": 1'))):
         known = {**_SINGLE, "relate": _same}
-        found = _run(_both(one, second), _HELD_YEARS, _HELD_YEARS, **known).counted_twice
+        found = _run(_both(one, second), _HELD_YEARS, _HELD_YEARS, **known).counted_twice.found
 
         assert found is not None and found.certain
         assert found.refs == (() if place is None else (place, place))
@@ -2623,7 +2738,7 @@ def test_every_period_is_that_of_the_amount_added_twice_alone():
     years = ("2019", "2020", "2021")
     tree = _both(_years("Service", *years, places=(_K, _N)), _years("Service", *years))
     data = _without(_HELD_YEARS, "Service", _K, "2020")
-    found = _run(tree, data, **_SINGLE, relate=_same).counted_twice
+    found = _run(tree, data, **_SINGLE, relate=_same).counted_twice.found
 
     assert found is not None
     assert (found.periods, found.in_every_period) == (("2019", "2021"), True)
@@ -2631,7 +2746,7 @@ def test_every_period_is_that_of_the_amount_added_twice_alone():
 
 def test_of_several_places_of_a_sum_that_are_added_twice_one_is_named():
     tree = _both(_of("Grants", _K, _N, _W), _K_AND_N)
-    found = _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).counted_twice.found
 
     assert found is not None
     assert (found.certain, found.refs) == (True, (_K, _K))
@@ -2641,7 +2756,7 @@ def test_the_role_that_tells_the_amount_added_twice_is_named():
     """One donor's aid to two countries, plus its aid to one of them."""
     both = _both(_aid("Aid", _F, _K), _aid("Aid", _F, _N))
     tree = _both(_total(both), _total(_aid("Aid", _F, _N)))
-    found = _run(tree, _AID_ROWS, **_AID_KNOWN).counted_twice
+    found = _run(tree, _AID_ROWS, **_AID_KNOWN).counted_twice.found
 
     assert found is not None
     assert (found.certain, found.refs, found.dimension) == (
@@ -2661,7 +2776,7 @@ def _over_years(tree: dict[str, Any], by: str) -> dict[str, Any]:
 @pytest.mark.parametrize("by", ["mean", "max", "min"])
 def test_a_value_read_from_sums_that_count_twice_has_the_fault_of_their_step(by):
     evaluation = _run(_over_years(_BY_YEAR, by), _HELD_YEARS, **_SINGLE, relate=_same)
-    found = evaluation.counted_twice
+    found = evaluation.counted_twice.found
 
     assert found is not None and found.certain
     assert found.periods == ("2019", "2020", "2021")
@@ -2678,7 +2793,7 @@ def test_a_value_read_from_sums_that_count_twice_has_the_fault_of_their_step(by)
     ids=["what-is-double-taken-away", "the-rows-themselves"],
 )
 def test_a_value_over_sums_that_may_count_once_is_not_certain(tree, by):
-    found = _run(tree(by), _HELD_YEARS, **_SINGLE, relate=_same).counted_twice
+    found = _run(tree(by), _HELD_YEARS, **_SINGLE, relate=_same).counted_twice.found
 
     assert found is None or not found.certain
 
@@ -2688,14 +2803,14 @@ def test_a_value_over_sums_that_may_count_once_is_not_certain(tree, by):
 )
 def test_an_amount_of_0_is_counted_twice_by_nothing(kenya, certain):
     data = _places((_K, kenya), (_N, 5.0))
-    found = _run(_both(_only(_K, _N), _only(_K)), data, **_SINGLE, relate=_same).counted_twice
+    found = _run(_both(_only(_K, _N), _only(_K)), data, **_SINGLE, relate=_same).counted_twice.found
 
     assert (found and found.certain) == certain
 
 
 def test_a_total_whose_parts_may_come_to_0_keeps_its_caution():
     data = _places((_W, 0.0), (_K, 1.0))
-    found = _run(_both(_only(_W), _only(_K)), data, **_SINGLE, relate=_same).counted_twice
+    found = _run(_both(_only(_W), _only(_K)), data, **_SINGLE, relate=_same).counted_twice.found
 
     assert found is not None
     assert set(found.refs) == {_W, _K}
@@ -2718,7 +2833,7 @@ def test_years_cancel_only_where_each_code_of_a_sum_has_them(lacking, certain):
     ]
     years = ("2019", "2020", "2021")
     tree = _step("quotient_of", _years("Owed", *years), _years("Service", *years))
-    found = _run(tree, _frame(rows), at_one_date=_at_one_date).added_over_years
+    found = _run(tree, _frame(rows), at_one_date=_at_one_date).added_over_years.found
 
     assert (found and found.certain) == certain
 
@@ -2740,6 +2855,6 @@ def test_a_whole_that_names_no_party_has_each_but_a_private_donor(role, party_cl
     tree = _share(_total(_ROOT), _total(_SECOND))
     cells = PartyCells(kind="party", party_class=party_class)
     known = {**_SINGLE, "relate": _same, "party": lambda *asked: cells}
-    found = _run(tree, part, whole, **known).part_of_no_whole
+    found = _run(tree, part, whole, **known).part_of_no_whole.found
 
     assert (found and found.fault) == fault
