@@ -184,6 +184,43 @@ _ROUND_TRIPS = [
     _definition(
         {"as": "step0", "op": "join", "input": "in0", "of": "in1", "by": "recipient"}, inputs=_TWO
     ),
+    # Columns the two sides name apart, and several columns.
+    *(
+        _definition(
+            {"as": "step0", "input": "in0", "of": "in1", "by": by, **step},
+            inputs=_TWO,
+        )
+        for by in ({"recipient": "sector", "sector": "recipient"}, ["recipient", "sector"])
+        for step in (
+            {"op": "join"},
+            {"op": "share", "match": "keyed", "operation": "quotient"},
+        )
+    ),
+    *(
+        _definition(
+            {
+                "as": "step0",
+                "op": "compare",
+                "input": "in0",
+                "of": "in1",
+                "by": {"recipient": "sector", "sector": "recipient"},
+                "operation": operation,
+            },
+            inputs=_TWO,
+        )
+        for operation in ("difference", "sum")
+    ),
+    _definition(
+        {
+            "as": "step0",
+            "op": "share",
+            "input": "in0",
+            "of": "in1",
+            "by": ["recipient", "sector"],
+            "match": "pooled",
+        },
+        inputs=_TWO,
+    ),
     _definition(
         {
             "as": "step0",
@@ -325,12 +362,13 @@ _PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "C
             lambda recipe: _params(recipe)["rolling"].update(predicates=[]),
             HeldReason.ROLLING_ENTRY,
         ),
+        (_JOIN, _set(_params, "join_keys", []), HeldReason.PARAMETER),
+        # Two columns one word names.
         (
             _JOIN,
-            _set(_params, "join_keys", ["destination", "origin"]),
-            HeldReason.SEVERAL_JOIN_KEYS,
+            _set(_params, "join_keys", ["destination", "financingRecipient"]),
+            HeldReason.PARAMETER,
         ),
-        (_JOIN, _set(_params, "right_keys", {"destination": "origin"}), HeldReason.PARAMETER),
         (
             _LATEST_RANK,
             lambda recipe: _params(recipe).update(
@@ -407,6 +445,15 @@ def test_a_compiled_tree_altered_by_one_argument_fails_check_1(definition, chang
     outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
 
     assert outcome == Held(reason=HeldReason.STRUCTURE_DIFFERS, at="tree")
+
+
+def test_a_compare_that_leaves_a_key_column_out_is_held():
+    recipe = _compiled(_canonical(_COMPARE))
+    _params(recipe)["on"] = {"destination": "stat_var_sector"}
+
+    outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
+
+    assert outcome == Held(reason=HeldReason.DEFINITION_INVALID, at="definition.steps.0")
 
 
 def test_two_legacy_datasets_mapped_to_one_dataset_are_held():

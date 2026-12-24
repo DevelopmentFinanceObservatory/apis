@@ -73,6 +73,26 @@ def test_golden_worked_join_matches_the_committed_fixture() -> None:
 # Declared policy: inner join, dropped-key counts on both sides -----------------
 
 
+def test_the_keys_that_match_in_no_period_are_named_under_their_sides_columns() -> None:
+    left = _frame(
+        [_row(reporter=code, year=year) for code, year in [("KEN", "2019"), ("KEN", "2020")]]
+        + [_row(reporter="UGA"), _row(reporter="TZA")]
+    )
+    right = _frame(
+        [
+            {"stat_var": "dcid:Y", "place": code, "time_period": "2020", "value": 1.0}
+            for code in ("KEN", "GHA")
+        ],
+        role_keys=["place"],
+    )
+
+    result = run_join(left, right, join_keys=("reporter",), right_keys={"reporter": "place"})
+
+    assert result.left_dropped_key_count == 3
+    assert result.left_unmatched_keys == ((("reporter", "TZA"),), (("reporter", "UGA"),))
+    assert result.right_unmatched_keys == ((("place", "GHA"),),)
+
+
 def test_policy_unmatched_keys_are_dropped_and_counted_on_both_sides() -> None:
     """The declared policy: inner join. Report dropped-key counts on both
     sides -- never a fabricated null for an unmatched key. Pinned so a

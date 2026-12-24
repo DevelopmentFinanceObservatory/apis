@@ -106,9 +106,13 @@ def _join(left: str, right: str) -> dict:
     return {"as": "j", "op": "join", "input": left, "of": right, "by": "recipient"}
 
 
-def _share(of: str, source: str = "a", by: str = "recipient", **stated: str) -> dict:
+def _share(of: str, source: str = "a", by: object = "recipient", **stated: str) -> dict:
     step = {"as": "q", "op": "share", "input": source, "of": of, "operation": "quotient"}
     return {**step, "by": by, **stated}
+
+
+def _compare(source: str, of: str, **stated: object) -> dict:
+    return {"as": "c", "op": "compare", "input": source, "of": of, **stated}
 
 
 # Each shape: its steps, the pointer route 5 refuses them at (`None` where it stores them), and,
@@ -177,6 +181,21 @@ _SHAPES = [
     pytest.param([_join("t", "b")], None, None, id="join-key-beyond-by-one-member"),
     pytest.param([_join("s", "b")], None, "role_ambiguous", id="join-key-beyond-by-two-members"),
     pytest.param([_join("a", "a")], "/derive/steps/0/of", None, id="join-with-itself"),
+    pytest.param(
+        [{**_join("a", "p"), "by": {"recipient": "place"}}], None, None, id="join-by-a-map"
+    ),
+    pytest.param(
+        [{**_join("s", "t"), "by": ["sector", "recipient"]}], None, None, id="join-by-two-columns"
+    ),
+    pytest.param(
+        [{**_join("a", "p"), "by": {"place": "recipient"}}],
+        "/derive/steps/0/by",
+        None,
+        id="join-by-a-map-the-wrong-way-round",
+    ),
+    pytest.param(
+        [_compare("a", "p", by={"recipient": "place"})], None, None, id="compare-by-a-map"
+    ),
 ]
 
 
@@ -246,6 +265,16 @@ def test_route_5_refuses_a_derive_exactly_when_every_build_of_it_refuses(
         pytest.param(
             _share("p", match="pooled"), "pooled", 2020 / 10000, id="another-key-pooled-stated"
         ),
+        pytest.param(
+            _share("p", by={"recipient": "place"}), "keyed", 2020 / 5000, id="another-key-mapped"
+        ),
+        pytest.param(
+            _share("a", "s", ["sector", "recipient"], match="pooled"),
+            "pooled",
+            1 / 4040,
+            id="two-columns-pooled-stated",
+        ),
+        pytest.param(_share("t", "t", ["sector", "recipient"]), "keyed", 1.0, id="two-columns"),
     ],
 )
 def test_a_share_divides_each_line_by_the_total_its_match_names(step, match, value):
@@ -267,6 +296,7 @@ def test_a_share_divides_each_line_by_the_total_its_match_names(step, match, val
         pytest.param(_share("g"), id="of-one-member-of-the-column"),
         pytest.param(_share("h"), id="of-one-member-of-another-column"),
         pytest.param(_share("p", match="keyed"), id="keyed-without-the-column"),
+        pytest.param(_share("a", "s", ["sector", "recipient"]), id="of-keyed-by-one-of-two"),
     ],
 )
 def test_a_share_whose_lines_leave_two_readings_is_refused(step):
@@ -278,3 +308,84 @@ def test_a_share_whose_lines_leave_two_readings_is_refused(step):
         "share_of_key_unknown",
     )
     assert problem.pointer == "/derive/steps/0/of"
+
+
+@pytest.mark.parametrize(
+    ("step", "code", "cause", "member"),
+    [
+        pytest.param(
+            _share("p", by={"recipient": "place"}, match="pooled"),
+            "request_invalid",
+            None,
+            "match",
+            id="a-map-pooled",
+        ),
+        pytest.param(
+            _share("b", by={"recipient": "place"}),
+            "derive_step_invalid",
+            "share_of_key_unknown",
+            "by",
+            id="a-map-to-a-column-of-lacks",
+        ),
+        pytest.param(
+            {**_join("a", "b"), "by": ["recipient", "recipient"]},
+            "request_invalid",
+            None,
+            "by",
+            id="a-repeated-column",
+        ),
+        pytest.param(
+            {**_join("a", "b"), "by": ["recipient", "period"]},
+            "request_invalid",
+            None,
+            "by",
+            id="period",
+        ),
+        pytest.param(
+            {**_join("a", "b"), "by": []}, "request_invalid", None, "by", id="an-empty-list"
+        ),
+        pytest.param(
+            _compare("s", "p", by={"recipient": "place"}),
+            "derive_step_invalid",
+            "role_ambiguous",
+            "by",
+            id="a-compare-that-leaves-a-key-out",
+        ),
+        pytest.param(
+            _compare("a", "p"),
+            "derive_step_invalid",
+            "role_ambiguous",
+            "of",
+            id="a-compare-of-other-keys",
+        ),
+    ],
+)
+def test_a_by_that_pairs_no_columns_is_refused_at_its_member(step, code, cause, member):
+    problem, _ = _route_5([step])
+
+    assert problem is not None
+    assert (problem.code, problem.cause, problem.pointer) == (
+        code,
+        cause,
+        f"/derive/steps/0/{member}",
+    )
+
+
+@pytest.mark.parametrize("by", ["recipient", ["recipient"], {"recipient": "recipient"}])
+def test_a_compare_by_every_key_both_sides_share_is_stored_with_no_by(by):
+    assert _route_5([_compare("a", "b", by=by)])[1] == _route_5([_compare("a", "b")])[1]
+
+
+def test_the_steps_after_a_map_name_its_columns_as_the_input_does():
+    kept = {"column": "recipient", "in": ["country/KEN"]}
+    steps = [
+        _compare("a", "p", by={"recipient": "place"}),
+        {"as": "f", "op": "filter", "input": "c", "where": kept},
+    ]
+
+    problem, document = _route_5(steps)
+
+    assert problem is None
+    request = derived_request(document, versions=_VERSIONS, lines=_LINES)
+    [row] = compute_analysis(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
+    assert (row["recipient"], row["value"]) == ("country/KEN", 2020.0 - 5000.0)

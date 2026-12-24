@@ -30,6 +30,7 @@ from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_apis.v2.contract import warning_params
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
@@ -464,6 +465,59 @@ def _share_by_provider(source: str, match: str) -> dict:
         "by": "provider",
         "match": match,
     }
+
+
+@pytest.mark.parametrize(
+    ("step", "left_out"),
+    [
+        ({"op": "compare"}, [("input", 2, 2), ("of", 1, 1)]),
+        ({"op": "compare", "operation": "sum"}, [("input", 2, 2), ("of", 1, 1)]),
+        # A total no line divides by is left out of nothing.
+        ({"op": "share", "by": "recipient", "match": "keyed"}, [("input", 2, 2)]),
+        ({"op": "share", "by": "recipient", "match": "pooled"}, []),
+    ],
+    ids=["compare", "sum", "share", "pooled-share"],
+)
+def test_a_step_counts_the_members_one_side_alone_has(step, left_out):
+    # Uganda has a row on both sides in 2020 alone, so its 2019 is no unmatched member.
+    flows = [
+        ("country/USA", "country/KEN", "2020", 1.0),
+        ("country/USA", "country/TZA", "2020", 1.0),
+        ("country/USA", "country/UGA", "2019", 1.0),
+        ("country/USA", "country/UGA", "2020", 1.0),
+        ("country/GBR", "country/UGA", "2020", 1.0),
+        ("country/GBR", "country/GHA", "2020", 1.0),
+    ]
+
+    def of(name: str, provider: str) -> list[dict]:
+        where = {"column": "provider", "in": [provider]}
+        return [
+            {"as": f"{name}_rows", "op": "filter", "input": "a", "where": where},
+            {"as": name, "op": "aggregate", "input": f"{name}_rows", "by": "recipient"},
+        ]
+
+    evaluation, definition = _evaluated(
+        _FLOW,
+        flows,
+        *of("us", "country/USA"),
+        *of("uk", "country/GBR"),
+        {"as": "s", "input": "us", "of": "uk", **step},
+    )
+
+    warnings = build.unmatched_warnings(
+        build.keys_left_out(evaluation, definition=definition),
+        fields={"country/KEN": {"label": "Kenya"}},
+    )
+
+    sides = {"input": "us", "of": "uk"}
+    params = [warning["params"] for warning in warnings]
+    assert [
+        (found["step"], found["input"], found["count"], len(found["members"])) for found in params
+    ] == [("s", sides[side], count, named) for side, count, named in left_out]
+    if params:
+        assert params[0]["members"][0] == {"id": "country/KEN", "label": "Kenya"}
+        assert params[0].keys() <= warning_params()["members_left_out"]
+        assert {found["kind"] for found in params} == {"unmatched"}
 
 
 def _in_2020(**amounts: float) -> list[_Row]:

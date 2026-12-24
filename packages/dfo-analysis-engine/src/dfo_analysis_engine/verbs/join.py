@@ -66,7 +66,6 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.kernel.columnar import (
     attribute_column,
-    group_rows,
     keys_unique,
     repeated,
     reported,
@@ -84,6 +83,7 @@ from dfo_analysis_engine.kernel.common import (
     require_single_stat_var,
     role_columns,
 )
+from dfo_analysis_engine.paired_verbs.two_sided import KeyPairs
 from dfo_analysis_engine.verbs.aggregate import (
     refuse_untyped_code_groups,
     refuse_untyped_code_matches,
@@ -278,6 +278,8 @@ class JoinResult:
     `left_unmatched_entity_count` and `right_unmatched_entity_count` count
     each side's role-column values that matched in no period, the entities
     the output has no row for. 0 for a join on `time_period` alone.
+    `left_unmatched_keys` and `right_unmatched_keys` name them under that
+    side's columns, sorted.
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
@@ -297,6 +299,8 @@ class JoinResult:
     left_unmatched_entity_count: int
     right_unmatched_entity_count: int
     exclusions: Exclusions = field(default_factory=Exclusions)
+    left_unmatched_keys: tuple[KeyPairs, ...] = field(default=(), metadata={NOT_A_FACT: True})
+    right_unmatched_keys: tuple[KeyPairs, ...] = field(default=(), metadata={NOT_A_FACT: True})
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
@@ -410,6 +414,22 @@ def _unmatched(table: pa.Table, matched_rows: pa.Array) -> pa.Table:
     )
 
 
+def _unmatched_entities(
+    table: pa.Table, columns: Sequence[str], matched: pa.Table
+) -> tuple[KeyPairs, ...]:
+    """The distinct cells of `columns` in `table` that `matched`, whose match key columns hold the
+    keys matched in any period, does not have, sorted."""
+    names = _match_key_names(len(columns))
+    held = pa.table([table.column(column) for column in columns], names=names)
+    missing = (
+        held.group_by(names)
+        .aggregate([])
+        .join(matched.select(names), keys=names, join_type="left anti")
+    )
+    keys = zip(*(missing.column(name).to_pylist() for name in names), strict=True)
+    return tuple(tuple(zip(columns, key, strict=True)) for key in sorted(keys))
+
+
 def run_join(
     left_frame: Frame,
     right_frame: Frame,
@@ -484,16 +504,10 @@ def run_join(
 
     left_dropped = _unmatched(left_table, left_rows)
     right_dropped = _unmatched(right_table, right_rows)
-    # Every matched entity is one value on both sides, so each side's
-    # entities less the matched ones are those that matched in no period.
+    left_unmatched = right_unmatched = ()
     if key_columns:
-        matched_entities = group_rows(matched, match_key[: len(key_columns)]).count
-        left_unmatched_entities = group_rows(left_table, key_columns).count - matched_entities
-        right_unmatched_entities = (
-            group_rows(right_table, right_key_columns).count - matched_entities
-        )
-    else:
-        left_unmatched_entities = right_unmatched_entities = 0
+        left_unmatched = _unmatched_entities(left_table, key_columns, matched)
+        right_unmatched = _unmatched_entities(right_table, right_key_columns, matched)
     exclusions = combine_exclusions(left_exclusions, right_exclusions)
     exclusions = record_exclusion(
         exclusions, frame=left_frame, reason="unmatched_key", dropped=left_dropped, side="left"
@@ -578,9 +592,11 @@ def run_join(
         ),
         left_dropped_key_count=left_dropped.num_rows,
         right_dropped_key_count=right_dropped.num_rows,
-        left_unmatched_entity_count=left_unmatched_entities,
-        right_unmatched_entity_count=right_unmatched_entities,
+        left_unmatched_entity_count=len(left_unmatched),
+        right_unmatched_entity_count=len(right_unmatched),
         exclusions=exclusions,
+        left_unmatched_keys=left_unmatched,
+        right_unmatched_keys=right_unmatched,
         reporter_cells=reporter_cells,
     )
 

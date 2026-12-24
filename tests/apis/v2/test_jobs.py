@@ -134,6 +134,18 @@ def test_no_read_starts_past_the_deadline(monkeypatch: pytest.MonkeyPatch):
     assert all(start < deadline for start in started)
 
 
+def test_a_sleep_to_the_deadline_that_ends_early_starts_no_read(monkeypatch: pytest.MonkeyPatch):
+    """An event loop can end a sleep a fraction of a millisecond before its time. Here each does,
+    so the last one ends with the deadline still ahead."""
+    clock = _Clock(early=0.0004)
+
+    _, store, _, _ = _wait(monkeypatch, _job("queued"), seconds=0.6, clock=clock)
+
+    # The start's own read, and one after each whole poll.
+    assert store.reads == 3
+    assert clock.elapsed() < 0.6
+
+
 def test_a_read_still_running_at_the_deadline_leaves_the_job_as_last_read(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -170,9 +182,10 @@ def test_the_inline_build_check_names_a_build_still_running():
 
 class _Clock:
     """A `time.monotonic` the test moves: a poll's sleep advances it, and the job store reads
-    the wall time it stands for."""
+    the wall time it stands for. Each sleep ends `early` seconds before its time."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, early: float = 0) -> None:
+        self.early = early
         self.seconds = 1000.0
         self.start = self.seconds
 
@@ -180,7 +193,7 @@ class _Clock:
         return self.seconds
 
     async def sleep(self, seconds: float) -> None:
-        self.seconds += seconds
+        self.seconds += seconds - self.early
         await asyncio.sleep(0)
 
     def now(self) -> datetime:
@@ -197,6 +210,7 @@ class _JobStore:
         self.job = job
         self.clock = clock
         self.writes: list[tuple[str, float]] = []
+        self.reads = 0
 
     def _write(self, name: str, **changes: object) -> Job:
         self.writes.append((name, self.clock.elapsed()))
@@ -204,6 +218,7 @@ class _JobStore:
         return self.get(self.job.id)
 
     def get(self, _id: str) -> Job:
+        self.reads += 1
         return dataclasses.replace(self.job, read_at=self.clock.now())
 
     def settle_lapsed(self, _id: str, *, attempt: int, new_submission: bool) -> Job:
@@ -230,12 +245,12 @@ class _JobStore:
 
 
 def _wait(
-    monkeypatch: pytest.MonkeyPatch, job: Job, *, seconds: float
+    monkeypatch: pytest.MonkeyPatch, job: Job, *, seconds: float, clock: _Clock | None = None
 ) -> tuple[Job, _JobStore, FakeTaskClient, float]:
     """Wait `seconds` on `job` under the test's clock, with the real recovery against a job
     store holding `job` and a fake queue; return the job, the store, the queue and the seconds
     the wait took."""
-    clock = _Clock()
+    clock = clock or _Clock()
     store = _JobStore(job, clock)
     tasks = FakeTaskClient()
     monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=clock.monotonic))

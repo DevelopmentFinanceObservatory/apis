@@ -1264,6 +1264,20 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
     )
 
 
+def test_a_stored_compare_on_every_key_column_states_no_by(client: TestClient):
+    flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    step = {"as": "c", "op": "compare", "input": "f", "of": "f", "operation": "sum"}
+    posted = _derive({"f": flow}, [{**step, "by": {"provider": "provider"}}])
+
+    definition = client.post("/v2/datasets", json=posted).json()["definition"]
+
+    assert definition["steps"] == [step]
+    stated = {**definition, "steps": [{**step, "by": "provider"}]}
+    restore = {"id": _canonical(stated)[0], "definition": stated}
+    problem = _problem(client.post("/v2/datasets", json=restore), 400, "request_invalid")
+    assert problem["pointer"] == "/definition/steps/0/by"
+
+
 def _stored(client: TestClient, definition: dict) -> str:
     response = client.post("/v2/datasets", json={"definition": definition})
     assert response.status_code == 201, response.text

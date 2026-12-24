@@ -33,7 +33,8 @@ _WORDS = {
     "reporter": "reporter",
 }
 _MEMBERS = {
-    "financingProvider": ("country/USA", "country/GBR"),
+    # Kenya is a recipient too, so a call can match providers with recipients.
+    "financingProvider": ("country/USA", "country/GBR", "country/KEN"),
     "financingRecipient": ("country/KEN", "country/UGA"),
     "observationAbout": ("country/KEN", "country/UGA"),
     "reporter": ("KEN", "USA", "GBR"),
@@ -85,6 +86,18 @@ def _only(name: str, source: str, column: str, code: str, by: str = "period") ->
 
 def _total(name: str, source: str) -> dict:
     return {"as": name, "op": "aggregate", "input": source, "by": "period"}
+
+
+def _renamed(verb: str, arguments: dict, left: str, right: str, name: str, **step: str) -> object:
+    """A call whose inputs name the matched column `left` and `right`, and its one step."""
+    by = {_WORDS[left]: _WORDS[right]}
+    return pytest.param(
+        {"a": (left,), "b": (right,)},
+        verb,
+        arguments,
+        [{"as": "s", "input": "a", "of": "b", "by": by, **step}],
+        id=name,
+    )
 
 
 # The role columns of each input, the verb, its recorded arguments, and the steps.
@@ -250,6 +263,71 @@ _CALLS = [
         {},
         [{"as": "s", "op": "share", "input": "a", "of": "b"}],
         id="share-of-totals",
+    ),
+    _renamed(
+        "compare",
+        {"on": {"financingRecipient": "observationAbout"}},
+        "financingRecipient",
+        "observationAbout",
+        "compare-recipients-with-places",
+        op="compare",
+    ),
+    _renamed(
+        "compare",
+        {"on": {"observationAbout": "financingRecipient"}},
+        "observationAbout",
+        "financingRecipient",
+        "compare-places-with-recipients",
+        op="compare",
+    ),
+    _renamed(
+        "compare",
+        {"on": {"financingRecipient": "financingProvider"}},
+        "financingRecipient",
+        "financingProvider",
+        "compare-recipients-with-providers",
+        op="compare",
+    ),
+    _renamed(
+        "sum_of",
+        {"on": {"financingRecipient": "observationAbout"}},
+        "financingRecipient",
+        "observationAbout",
+        "sum-of-recipients-and-places",
+        op="compare",
+        operation="sum",
+    ),
+    _renamed(
+        "sum_of",
+        {"on": {"financingProvider": "financingRecipient"}},
+        "financingProvider",
+        "financingRecipient",
+        "sum-of-providers-and-recipients",
+        op="compare",
+        operation="sum",
+    ),
+    _renamed(
+        "share_of",
+        {
+            "numerator_by": ["financingRecipient"],
+            "denominator_by": {"financingRecipient": "observationAbout"},
+        },
+        "financingRecipient",
+        "observationAbout",
+        "share-of-each-recipient-in-its-place",
+        op="share",
+    ),
+    _renamed(
+        "quotient_of",
+        {
+            "numerator_by": ["financingRecipient"],
+            "denominator_by": {"financingRecipient": "observationAbout"},
+        },
+        "financingRecipient",
+        "observationAbout",
+        "quotient-of-each-recipient-by-its-place",
+        op="share",
+        operation="quotient",
     ),
 ]
 

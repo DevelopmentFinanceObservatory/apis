@@ -15,7 +15,7 @@ decompiler writes the live form. The definition it returns is in the canonical f
 Anything the compiler never writes answers `Held` with a reason code (`HeldReason`) and the
 place it was found: a unit or entity pin, a filter with several predicates or a predicate kind
 other than `category_match` and `ordered_threshold` (`place_level` among them), a rolling entry
-the compiler does not write, a join on several keys, a period that is no four-digit year or
+the compiler does not write, a join that states no keys, a period that is no four-digit year or
 relative window the compiler writes, a rank with no `limit`, a root read with a rendering other
 than the `groupby` sum it writes, and two root records that name one dataset at two versions, an anchor root the
 tree does not reach among them, since a definition names each input by its dataset alone and
@@ -81,7 +81,13 @@ from dfo_analysis_engine.spec.rolling import (
     anchor_populations,
     canonical_populations,
 )
-from dfo_apis.datasets.analysis.builds.lines import PERIOD, Lines
+from dfo_apis.datasets.analysis.builds.lines import (
+    PERIOD,
+    Lines,
+    pairs_of,
+    tree_lines,
+    unpaired_keys,
+)
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, Verdict
 from dfo_apis.datasets.analysis.recipes.root_options import (
@@ -97,6 +103,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SLOTS,
     STAT_VAR_PREFIX,
 )
+from dfo_apis.stores.specs.derived import canonical_pairing
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -114,7 +121,6 @@ class HeldReason(StrEnum):
     PLACE_LEVEL = "place_level"
     PREDICATE_KIND = "predicate_kind"
     ROLLING_ENTRY = "rolling_entry"
-    SEVERAL_JOIN_KEYS = "several_join_keys"
     PERIOD = "period"
     ROOT_RENDERING = "root_rendering"
     ROOT_LEVELS = "root_levels"
@@ -200,7 +206,7 @@ _DEFAULTS: Mapping[str, Mapping[str, object]] = {
         "denominator_unit": None,
     },
     Verb.COMPARE: {"left_entity": {}, "right_entity": {}, "left_unit": None, "right_unit": None},
-    Verb.JOIN: {"left_unit": None, "right_unit": None, "right_keys": {}},
+    Verb.JOIN: {"left_unit": None, "right_unit": None},
     Verb.FILTER: {},
 }
 _DEFAULTS = {
@@ -217,7 +223,7 @@ _STATED: Mapping[str, frozenset[str]] = {
     Verb.QUOTIENT_OF: frozenset({"numerator_by", "denominator_by"}),
     Verb.COMPARE: frozenset({"on"}),
     Verb.SUM_OF: frozenset({"on"}),
-    Verb.JOIN: frozenset({"join_keys"}),
+    Verb.JOIN: frozenset({"join_keys", "right_keys"}),
     Verb.FILTER: frozenset({"predicates"}),
 }
 _AGGREGATIONS = frozenset({"sum", "mean", "max", "min"})
@@ -355,37 +361,41 @@ class _Decompiler:
                     "operation": "share" if verb == Verb.SHARE_OF else "quotient",
                 }
                 by = parameters.get("numerator_by") or []
-                if len(by) > 1:
-                    raise _Hold(HeldReason.PARAMETER, f"{within}.numerator_by")
-                if by:
-                    step["by"] = _word(by[0])
-                    step["match"] = "keyed" if parameters.get("denominator_by") else "pooled"
-                elif parameters.get("denominator_by"):
+                keyed = parameters.get("denominator_by") or {}
+                if keyed and set(keyed) != set(by):
                     raise _Hold(HeldReason.PARAMETER, f"{within}.denominator_by")
+                if by:
+                    pairs = keyed or {column: column for column in by}
+                    step["by"] = _pairing(pairs, at=f"{within}.numerator_by")
+                    step["match"] = "keyed" if keyed else "pooled"
                 return step
             case Verb.COMPARE | Verb.SUM_OF:
                 on = parameters.get("on") or {}
-                if not isinstance(on, Mapping) or any(
-                    _word(key) != _word(value) for key, value in on.items()
-                ):
+                if not isinstance(on, Mapping):
                     raise _Hold(HeldReason.PARAMETER, f"{within}.on")
                 data, other = SLOTS[verb]
                 assert other is not None
-                return {
+                compare = {
                     "op": "compare",
                     "input": child(data),
                     "of": child(other),
                     "operation": "difference" if verb == Verb.COMPARE else "sum",
                 }
+                # Columns of the same name are those a compare that states no `by` matches.
+                by = _pairing(on, at=f"{within}.on") if on else None
+                return {**compare, "by": by} if isinstance(by, dict) else compare
             case Verb.JOIN:
                 keys = parameters["join_keys"]
-                if len(keys) != 1:
-                    raise _Hold(HeldReason.SEVERAL_JOIN_KEYS, f"{within}.join_keys")
+                if not keys:
+                    raise _Hold(HeldReason.PARAMETER, f"{within}.join_keys")
+                right = parameters.get("right_keys") or {column: column for column in keys}
+                if set(right) != set(keys):
+                    raise _Hold(HeldReason.PARAMETER, f"{within}.right_keys")
                 return {
                     "op": "join",
                     "input": child("frame_ref"),
                     "of": child("right_frame_ref"),
-                    "by": _word(keys[0]),
+                    "by": _pairing(right, at=f"{within}.join_keys"),
                 }
             case _:
                 return {
@@ -473,6 +483,21 @@ def _word(column: str) -> str:
     if (word := _WORDS.get(column)) is not None:
         return word
     return _WORDS.get(role_key_axis(column) or "", column)
+
+
+def _pairing(columns: Mapping[str, str], *, at: str) -> str | list[str] | dict[str, str]:
+    """The `by` that matches each column of a verb's `input` side with that of its `of` side.
+
+    Raises:
+        _Hold: `parameter`, for two columns one word names.
+    """
+    try:
+        words = {_word(left): _word(right) for left, right in columns.items()}
+        if len(words) < len(columns):
+            raise _Hold(HeldReason.PARAMETER, at)
+        return canonical_pairing(words, {})
+    except IdentityError:
+        raise _Hold(HeldReason.PARAMETER, at) from None
 
 
 def _bounds(parameters: Mapping[str, Any], *, at: str) -> dict[str, object]:
@@ -708,16 +733,15 @@ def _named(
             named[parameter] = [name("frame_ref", word, parameter) for word in named[parameter]]
     if "on" in named:
         named["on"] = {
-            name(data_slot, word, "on"): name(other_slot or data_slot, word, "on")
-            for word in named["on"]
+            name(data_slot, key, "on"): name(other_slot or data_slot, value, "on")
+            for key, value in pairs_of(named["on"]).items()
         }
-    if "denominator_by" in named:
-        named["denominator_by"] = {
-            name("frame_ref", key, "denominator_by"): name(
-                other_slot or data_slot, value, "denominator_by"
-            )
-            for key, value in named["denominator_by"].items()
-        }
+    for parameter in ("denominator_by", "right_keys"):
+        if parameter in named:
+            named[parameter] = {
+                name("frame_ref", key, parameter): name(other_slot or data_slot, value, parameter)
+                for key, value in named[parameter].items()
+            }
     for predicate in named.get("predicates") or ():
         predicate["column"] = name("frame_ref", predicate["column"], "predicates")
     return named
@@ -760,6 +784,13 @@ def structural_proof(
     except IdentityError:
         return Held(reason=HeldReason.DEFINITION_INVALID, at="definition")
     definition = json.loads(canonical)
+    lines = tree_lines(
+        definition["steps"], {name: root_map[spec_id].lines for name, spec_id in names.items()}
+    )
+    for index, step in enumerate(definition["steps"]):
+        if step["op"] == "compare" and "by" in step and unpaired_keys(step, lines):
+            # Route 5 stores no compare that leaves a key column out.
+            return Held(reason=HeldReason.DEFINITION_INVALID, at=f"definition.steps.{index}")
     unread = "cv_" + "0" * 32
     try:
         compiled = compiled_recipe(

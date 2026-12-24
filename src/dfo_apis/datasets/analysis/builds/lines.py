@@ -17,10 +17,11 @@ to one member is a column of the frame and identifies no line. An open role that
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
-them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` keeps the keys both
-sides share, and `join` gives the union. Route 5 reads them to refuse a step the definition alone
-rules out, and the derived build reads them for each step's engine arguments, so both read the
-same lines.
+them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` gives the columns it
+matches its sides on (`compare_pairs`), and `join` gives its `by`. Each two-sided step names a
+column its sides call by two names as its `input` does (`pairs_of`). Route 5 reads them to refuse a
+step the definition alone rules out, and the derived build reads them for each step's engine
+arguments, so both read the same lines.
 """
 
 from __future__ import annotations
@@ -152,20 +153,20 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
             keys = frozenset(by_words(step))
             return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
         case "share":
-            by = step.get("by")
-            keys = frozenset({by}) if by else frozenset()
+            keys = frozenset(pairs_of(step.get("by")))
             return Lines(keys=keys, kind="ratio", slots=source.slots & keys)
         case "compare":
             # Compare and sum emit only the roles they pair on.
-            keys = source.keys & inputs[step["of"]].keys
+            keys = frozenset(compare_pairs(step, inputs))
             return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
         case "join":
-            other = inputs[step["of"]]
+            # A join emits only the roles it matches on, a column with one member among them.
+            names = frozenset(pairs_of(step["by"]))
             return Lines(
-                keys=source.keys | other.keys,
-                columns=source.columns | other.columns,
+                keys=names & source.keys,
+                columns=names - source.keys,
                 kind=source.kind,
-                slots=source.slots | other.slots,
+                slots=source.slots & names,
             )
     raise ValueError(f"unknown op {step['op']!r}")
 
@@ -185,19 +186,49 @@ def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> 
     return replace(tree_lines(steps, inputs)[steps[-1]["as"]], base=False)
 
 
-def share_match(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str | None:
-    """How a `share` by `by` that states no `match` matches its `of`: `keyed` when `by` is a key
-    column of `of`, and `pooled` when a total is the only thing `of` can be. That is an `of`
-    whose every column is a column of the input other than `by`, or a single line under an
-    input with one member of `by`.
+def pairs_of(by: str | Sequence[str] | Mapping[str, str] | None) -> dict[str, str]:
+    """The columns a two-sided step's `by` matches: each column of `input` with the column of `of`
+    that has the same members, none where it states no `by`."""
+    if by is None:
+        return {}
+    if isinstance(by, str):
+        return {by: by}
+    if isinstance(by, Mapping):
+        return dict(by)
+    return {word: word for word in by}
 
-    `None` when the lines leave two readings: `of` has one member of `by`, which may be a group
-    of the input's members or one of them, or a column the input lacks, which may be `by` under
-    another name."""
-    by, source, of = step["by"], lines[step["input"]], lines[step["of"]]
-    if by in of.keys:
+
+def compare_pairs(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> dict[str, str]:
+    """The columns a `compare` matches its sides on: its `by`, else each key column both share."""
+    if "by" in step:
+        return pairs_of(step["by"])
+    return {key: key for key in lines[step["input"]].keys & lines[step["of"]].keys}
+
+
+def unpaired_keys(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> dict[str, frozenset[str]]:
+    """The key columns of `input` and of `of` a `compare` matches on nothing, by side, a side with
+    none left out. A line of such a side has no one line to be compared with."""
+    pairs = compare_pairs(step, lines)
+    left_out = {
+        "input": lines[step["input"]].keys - pairs.keys(),
+        "of": lines[step["of"]].keys - {*pairs.values()},
+    }
+    return {side: keys for side, keys in left_out.items() if keys}
+
+
+def share_match(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str | None:
+    """How a `share` by the columns of `by`, named alike on both sides, that states no `match`
+    matches its `of`: `keyed` when each is a key column of `of`, and `pooled` when a total is the
+    only thing `of` can be. That is an `of` whose every column is a column of the input other
+    than `by`'s, or a single line under an input with one member of each.
+
+    `None` when the lines leave two readings: `of` has some of the columns, or one member of one,
+    which may be a group of the input's members or one of them, or a column the input lacks,
+    which may be one of `by` under another name."""
+    by, source, of = pairs_of(step["by"]).keys(), lines[step["input"]], lines[step["of"]]
+    if by <= of.keys:
         return "keyed"
-    if of.names <= source.names - {by} or not (of.keys or by in source.keys):
+    if of.names <= source.names - by or not (of.keys or by & source.keys):
         return "pooled"
     return None
 
@@ -231,13 +262,16 @@ __all__ = [
     "base_lines",
     "by_items",
     "by_words",
+    "compare_pairs",
     "engine_column",
     "expanded_nodes",
     "is_level",
     "offset",
     "output_lines",
+    "pairs_of",
     "relative_periods",
     "share_match",
     "step_lines",
     "tree_lines",
+    "unpaired_keys",
 ]

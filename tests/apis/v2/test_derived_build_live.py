@@ -392,6 +392,38 @@ def test_a_sum_of_the_same_data_under_two_ids_is_built(rig):
     assert "warnings" not in created.json()
 
 
+def test_a_share_by_a_map_restores_and_names_the_recipients_with_no_match(rig):
+    _, aid = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
+    given = {"dataset": aid, "version": _build(rig, aid).json()["id"]}
+    countries = {code: {"typeOf": ("Country", "Place")} for code in ("country/GHA", "country/KEN")}
+    people = _population(rig, {"country/GHA": 10, "country/KEN": 20}, countries)
+    step = {
+        "as": "each",
+        "op": "share",
+        "input": "aid",
+        "of": "people",
+        "by": {"recipient": "place"},
+        "operation": "quotient",
+    }
+    derived = _derived(rig, {"inputs": {"aid": given, "people": people}, "steps": [step]})
+    saved = rig.client.get(f"/v2/datasets/{derived}").json()["definition"]
+
+    restored = rig.client.post("/v2/datasets", json={"id": derived, "definition": saved})
+    created = _build(rig, derived)
+
+    assert restored.status_code == 200, restored.text
+    assert saved["steps"] == [{**step, "match": "keyed"}]
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts)
+    assert _values_of(rig, facts["id"]) == [100, 150]
+    [warning] = facts["warnings"]
+    assert (warning["code"], warning["severity"]) == ("members_left_out", "warn")
+    [member] = warning["params"].pop("members")
+    assert member["id"] == "country/NGA"
+    assert warning["params"] == {"kind": "unmatched", "step": "each", "input": "aid", "count": 1}
+
+
 def _overlap(rig, created) -> dict:
     """The one warning of the version route 8 `created`, that it counts an amount twice, which its
     row stores as it is served."""

@@ -38,9 +38,9 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Literal
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
@@ -51,6 +51,10 @@ from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
 from dfo_analysis_engine.kernel.common import Exclusions
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
+from dfo_analysis_engine.paired_verbs.paired import PairedResult
+from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
+from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
+from dfo_analysis_engine.paired_verbs.two_sided import KeyPairs
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.amounts import FAILED, counted_twice
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
@@ -87,12 +91,14 @@ from dfo_analysis_engine.spec.op_spec import (
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
+from dfo_analysis_engine.verbs.join import JoinResult
 
 __all__ = [
     "EvaluatedStep",
     "Evaluation",
     "Policy",
     "RootFrame",
+    "UnmatchedKeys",
     "carried_through",
     "evaluate",
     "latest_period_of",
@@ -204,6 +210,35 @@ def may_add(
 _EXACT = Policy()
 
 
+@dataclass(frozen=True, slots=True)
+class UnmatchedKeys:
+    """The sorted `keys` the input `slot` of a two-sided verb has and its other input lacks in every
+    period, each its `(column, value)` pairs under that input's column names."""
+
+    slot: Literal["data", "other"]
+    keys: tuple[KeyPairs, ...]
+
+
+def unmatched_keys(result: object, *, sides: Mapping[str, str] | None) -> list[UnmatchedKeys]:
+    """The unmatched keys of each input of a two-sided verb's `result`, an input with none left
+    out. A ratio has those of its numerator alone, since a denominator no numerator asks for is
+    left out of nothing. `sides` maps `data` and `other` to the engine sides, `None` for a verb
+    whose `data` is its left side."""
+    match result:
+        case ShareOfResult() | QuotientOfResult():
+            found: dict[str, Sequence[KeyPairs]] = {"left": result.unmatched_keys}
+        case PairedResult() | JoinResult():
+            found = {"left": result.left_unmatched_keys, "right": result.right_unmatched_keys}
+        case _:
+            return []
+    named = sides or {"data": "left", "other": "right"}
+    return [
+        UnmatchedKeys(slot=slot, keys=tuple(sorted(keys)))
+        for slot in ("data", "other")
+        if (keys := found.get(named[slot]))
+    ]
+
+
 @dataclass(frozen=True, kw_only=True)
 class EvaluatedStep:
     """One derived node's call: `node`, its index in `recipe.derived_nodes`
@@ -218,7 +253,9 @@ class EvaluatedStep:
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
     result's rows set side by side (`calls.VerbCall.framed_reporters`). `exclusions` are the rows
-    its call left out, each record naming every flow party it left out."""
+    its call left out, each record naming every flow party it left out. `unmatched` are the
+    keys one input of a two-sided verb has and the other lacks in every period
+    (`unmatched_keys`)."""
 
     node: int
     verb: str
@@ -229,6 +266,7 @@ class EvaluatedStep:
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     framed_reporters: frozenset[str] = frozenset()
     exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
+    unmatched: tuple[UnmatchedKeys, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -731,6 +769,7 @@ class _Walk:
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
                 exclusions=call.result.exclusions,
+                unmatched=tuple(unmatched_keys(call.result, sides=call.sides)),
             )
         )
         rule = call.carry_rule
