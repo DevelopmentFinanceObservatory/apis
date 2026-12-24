@@ -115,14 +115,14 @@ class SeriesRelated:
     counted again as what that organisation gives, so `gives` says that the first of the two counts
     money given so which the second may count again, and that the second does of the first. `core`
     says the same of the amounts alone whose recipient is such an organisation or a total with some
-    (`Memberships.receives_core`), whatever recipient the other names. `imputes` says of those that
+    (`SeriesFacts.receives_core`), whatever recipient the other names. `imputes` says of those that
     the other may count them again as their own donor's share of what the organisation gives.
 
     `ratio` says that the two count different subjects, such as aid and the population, so that one
     over the other is a ratio and no share of a whole.
 
     `bilateral` says that the fact is strong enough to refuse a figure only where the donor's aid is
-    all bilateral (`Memberships.gives_bilaterally`), and `refuses` is then false."""
+    all bilateral (`SeriesFacts.gives_bilaterally`), and `refuses` is then false."""
 
     relation: SeriesRelation
     refuses: bool = False
@@ -185,9 +185,10 @@ type DonorPassesOn = Callable[[str], PassesOn]
 """Whether the donor named passes on what others gave it. It is asked of what a donor's role column
 names, once each."""
 
-type ReceivesCore = Callable[[str], bool]
-"""Whether the recipient named is an organisation that passes on what it is given, or may have one,
-so that money given to it may be counted again as what it gives. It is asked once of each."""
+type ReceivesCore = Callable[[str, str | None], bool]
+"""Whether the recipient named first is an organisation that passes on what it is given, or may have
+one, so that money given to it may be counted again as what the donor named last gives, or with
+`None` as what any gives. It is asked once of each two."""
 
 type GivesBilaterally = Callable[[str], bool]
 """Whether the donor named is a country, or a group of countries alone. It is asked once of each."""
@@ -403,18 +404,31 @@ class PartOfNoWhole:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class SeriesFacts:
+    """What is known of the series of a run. `relate` relates two variables. `passes_on` tells the
+    donors for which the relation of one donor's amounts does not hold (`SeriesRelated.gives`),
+    `receives_core` the recipients for which it does not (`SeriesRelated.core`), and
+    `gives_bilaterally` the donors for which a fact of bilateral aid refuses
+    (`SeriesRelated.bilateral`). `at_one_date` tells the variables whose years do not add up.
+
+    None has a default, since a check without one of them would find less and say nothing of it."""
+
+    relate: RelateSeries
+    passes_on: DonorPassesOn
+    receives_core: ReceivesCore
+    gives_bilaterally: GivesBilaterally
+    at_one_date: HeldAtOneDate
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
     (`dfo_analysis_engine.kernel.party_totals`), which `places` overlap, what is known of one
     `party`, what two of them share in a period (`shared_in`) and what others leave of it
     (`left_over`, whose reads for many members `ahead` makes as one), which parties `may_meet`, and
-    the `variables` a root's `stat_var` cell adds up. `series` relates two variables, and without it
-    two amounts of different variables share nothing. `passes_on` tells the donors for which the
-    relation of one donor's amounts does not hold (`SeriesRelated.gives`), `receives_core` the
-    recipients for which it does not (`SeriesRelated.core`), and `gives_bilaterally` the donors for
-    which a fact of bilateral aid refuses (`SeriesRelated.bilateral`). `at_one_date` tells the
-    variables whose years do not add up, and without it all do. A share is compared with its whole
-    where `series` is there, and two places or parties refuse one only where each is `single`.
+    the `variables` a root's `stat_var` cell adds up. `series` is what is known of those variables.
+    With `None`, two amounts of different ones share nothing, the years of each add up, and no share
+    is compared with its whole. Two places or parties refuse a share only where each is `single`.
     `inside` tells the parties of a total whose members are not declared.
     `failed` is called where a check cannot be made. `spent` says that the time of the check, which
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
@@ -428,6 +442,9 @@ class Memberships:
     parties: PartyMembers
     places: PlacesOverlapping
     party: PartyDescribed
+    series: SeriesFacts | None
+    single: IsSingle
+    inside: IsInside
     shared_in: SharedIn = lambda role, one, other, shared, period: PlaceOverlap(
         places=(one, other), shared=shared
     )
@@ -435,13 +452,6 @@ class Memberships:
     ahead: ReadAhead = lambda role, one, other, taken: None
     may_meet: MayMeet = lambda role, one, other: False
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
-    series: RelateSeries | None = None
-    passes_on: DonorPassesOn = lambda donor: PassesOn.NO
-    receives_core: ReceivesCore = lambda recipient: False
-    gives_bilaterally: GivesBilaterally = lambda donor: False
-    at_one_date: HeldAtOneDate | None = None
-    single: IsSingle = lambda role, ref: False
-    inside: IsInside = lambda role, ref, total: False
     failed: Callable[[], None] = lambda: None
     spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts

@@ -26,6 +26,7 @@ from dfo_analysis_engine.kernel.memberships import (
     PartOfNoWhole,
     PassesOn,
     PlaceOverlap,
+    SeriesFacts,
     SeriesRelated,
     SeriesRelation,
     ShareFault,
@@ -99,7 +100,27 @@ _KNOWN = Memberships(
     ),
     left_over=_left_over,
     may_meet=lambda role, one, other: bool(_inside(one) & _inside(other)),
+    series=None,
+    single=lambda role, ref: False,
+    inside=lambda role, ref, total: False,
 )
+
+
+def _knowing(**known: Any) -> Memberships:
+    """`_KNOWN` with `known`, of which the fields of `SeriesFacts` make one. Where a test gives some
+    of those alone, two series share nothing, no donor passes money on and no stock is held."""
+    facts: dict[str, Any] = {
+        "relate": lambda one, other: SeriesRelated(
+            SeriesRelation.EQUAL if one == other else SeriesRelation.APART
+        ),
+        "passes_on": lambda donor: PassesOn.NO,
+        "receives_core": lambda recipient, donor: False,
+        "gives_bilaterally": lambda donor: False,
+        "at_one_date": lambda ref: AtOneDate.NO,
+    }
+    given = {name: known.pop(name) for name in facts if name in known}
+    series = SeriesFacts(**{**facts, **given}) if given else None
+    return dataclasses.replace(_KNOWN, series=series, **known)
 
 
 _NO_ROLES = {
@@ -197,7 +218,7 @@ def _less(one: Any, other: Any) -> dict[str, Any]:
 
 
 def _run(tree: Any, *frames: Frame, by_members: bool = False, **known: Any) -> Evaluation:
-    memberships = dataclasses.replace(_KNOWN, **known)
+    memberships = _knowing(**known)
     roots = {
         at: RootFrame(ref=ref, frame=frame)
         for at, (ref, frame) in enumerate(zip((_ONE, _OTHER), frames, strict=False))
@@ -574,7 +595,7 @@ def test_the_group_of_two_series_is_named(beside):
     tree = _both(_by("Outflows", _DAC), _by("Grants", _F))
     if beside:
         tree = _both(tree, _both(_by("Core", _OFFICIAL), _by("Core", _GERMANY)))
-    known = {"series": _related_of_donors, "parties": members}
+    known = {"relate": _related_of_donors, "parties": members}
     found = _run(tree, _by_donors(_DONOR_SERIES), **known).counted_twice
 
     assert found is not None
@@ -889,7 +910,7 @@ _TOTAL_LESS_GRANTS = _less(_of("Total", _K), _of("Grants", _K))
     ],
 )
 def test_two_series_that_share_amounts_are_named(tree, series, relation, certain):
-    found = _run(tree, _EVERY_SERIES, series=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
 
     named = None if series is None else tuple(f"dcid:{each}" for each in series)
     assert (found and found.series) == named
@@ -909,7 +930,7 @@ def test_a_series_taken_away_beside_a_part_of_it_may_be_taken_twice(taken):
     tree = _less(
         _less(_of("Total", _K), _of("Grants" if taken == "Loans" else "Health", _K)), _of(taken, _K)
     )
-    found = _run(tree, _EVERY_SERIES, series=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
 
     assert (found and (found.certain, found.taken_away)) == (
         None if taken == "Loans" else (False, True)
@@ -932,7 +953,7 @@ def test_rows_that_a_side_leaves_out_by_their_unit_are_not_counted(verb, paired,
     more = {"on": ["observationAbout"]} if paired else {}
     # A sum over the result, since a difference of two roots alone is not checked.
     tree = _total(_step(verb, _ROOT, _SECOND, left_unit="USDollar", **more))
-    ran = _run(tree, aid, debt, series=_related)
+    ran = _run(tree, aid, debt, relate=_related)
 
     assert _values(ran) == [107.0 if verb == "sum_of" else -93.0]
     assert ran.counted_twice is None
@@ -953,7 +974,7 @@ def _by_series(cells: Sequence[Sequence[str]], **known: Any) -> SeriesCheck:
     sides = pa.array(range(len(rows)), pa.int32())
     counted = CountedRows(source=source, rows=numbers, values=values, sides=sides)
     added = [Added(counted=counted, cells=values, sides=sides)]
-    return SeriesCheck(added, memberships=dataclasses.replace(_KNOWN, **known))
+    return SeriesCheck(added, memberships=_knowing(**known))
 
 
 def test_a_check_by_series_ends_with_its_time_though_every_pair_was_asked():
@@ -966,17 +987,17 @@ def test_a_check_by_series_ends_with_its_time_though_every_pair_was_asked():
         asked.add(frozenset((one, other)))
         return SeriesRelated(_APART)
 
-    whole = _by_series(cells, series=apart).possible()
+    whole = _by_series(cells, relate=apart).possible()
     pairs = len(asked)
     asked.clear()
-    cut = _by_series(cells, series=apart, spent=lambda: len(asked) == pairs).possible()
+    cut = _by_series(cells, relate=apart, spent=lambda: len(asked) == pairs).possible()
 
     assert (whole, cut, pairs) == (None, CountedTwice(), 10)
 
 
 def test_no_certain_finding_is_looked_for_once_the_time_is_over():
     over = False
-    check = _by_series([("Total", "Grants")], series=_related, spent=lambda: over)
+    check = _by_series([("Total", "Grants")], relate=_related, spent=lambda: over)
 
     found = check.certain()
     over = True
@@ -989,7 +1010,7 @@ def test_no_certain_finding_is_looked_for_once_the_time_is_over():
 def test_two_series_of_two_places_that_overlap_are_named_by_the_places():
     """The series surely share amounts, and that a country is in a group is the weaker fact."""
     tree = _both(_of("Health", _W), _of("Total", _K))
-    found = _run(tree, _EVERY_SERIES, series=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
 
     assert found == CountedTwice(
         refs=(_W, _K),
@@ -1004,8 +1025,8 @@ def test_two_series_of_two_places_that_overlap_are_named_by_the_places():
 def test_a_place_is_not_counted_twice_where_another_series_may_take_it_away():
     """Aid to the World and to Kenya, less Kenya's aid under a second series of equal amounts."""
     both = _both(_of("Total", _W), _of("Total", _K))
-    placed = _run(_less(both, _of("Debt", _K)), _EVERY_SERIES, series=_related).counted_twice
-    netted = _run(_less(both, _of("Net", _K)), _EVERY_SERIES, series=_related).counted_twice
+    placed = _run(_less(both, _of("Debt", _K)), _EVERY_SERIES, relate=_related).counted_twice
+    netted = _run(_less(both, _of("Net", _K)), _EVERY_SERIES, relate=_related).counted_twice
 
     assert placed is not None and (set(placed.refs), placed.doubt) == ({_W, _K}, 0)
     assert netted == CountedTwice()
@@ -1014,7 +1035,7 @@ def test_a_place_is_not_counted_twice_where_another_series_may_take_it_away():
 def test_a_place_taken_away_twice_from_another_series_is_named():
     """Total aid less grants, less grants again."""
     twice = _less(_TOTAL_LESS_GRANTS, _of("Grants", _K))
-    found = _run(twice, _EVERY_SERIES, series=_related).counted_twice
+    found = _run(twice, _EVERY_SERIES, relate=_related).counted_twice
 
     assert found is not None
     assert (found.refs, found.taken_away, found.doubt) == ((_K, _K), True, 0)
@@ -1122,7 +1143,7 @@ _IMPUTED = _by("Imputed", _F)
 )
 def test_money_that_a_donor_gives_through_another_may_be_counted_twice(tree, series, donors):
     data = _by_donors(_DONOR_SERIES)
-    found = _run(tree, data, series=_related_of_donors, passes_on=_passes_on).counted_twice
+    found = _run(tree, data, relate=_related_of_donors, passes_on=_passes_on).counted_twice
 
     if series is None:
         assert found is None
@@ -1139,7 +1160,7 @@ def test_what_a_bank_passed_on_may_take_away_what_two_series_of_a_donor_share():
     """France's aid with its core contributions, and those again, less the bank's outflows."""
     both = _both(_by("WithCore", _F), _by("Core", _F))
     data = _by_donors(_DONOR_SERIES)
-    known = {"series": _related_of_donors, "passes_on": _passes_on}
+    known = {"relate": _related_of_donors, "passes_on": _passes_on}
 
     alone = _run(both, data, **known).counted_twice
     less = _run(_less(both, _by("Outflows", _BANK)), data, **known).counted_twice
@@ -1172,9 +1193,9 @@ def _aid_related(one: str, other: str) -> SeriesRelated:
 
 
 _AID_KNOWN: dict[str, Any] = {
-    "series": _aid_related,
+    "relate": _aid_related,
     "passes_on": _passes_on,
-    "receives_core": lambda recipient: recipient in (_BANK, "Everyone"),
+    "receives_core": lambda recipient, donor: recipient in (_BANK, "Everyone"),
     "gives_bilaterally": lambda donor: donor in (_F, _GERMANY, _DAC),
 }
 _AID_ROWS = _frame(
@@ -1224,6 +1245,27 @@ def test_money_given_to_an_organisation_may_be_counted_again(one, other, dimensi
     assert (found.dimension, found.relation, found.certain) == (dimension, _NOT_KNOWN, False)
     assert {each.removeprefix("dcid:") for each in found.series} == {one[0], other[0]}
     assert set(found.donors) == ({one[1], other[1]} if dimension == _DONORS else set())
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_an_organisation_that_gives_as_itself_is_asked_about_beside_each_donor(own):
+    """France's aid to the bank, and what a group gives, which does not have the bank with `own`. No
+    share is refused for that."""
+    asked = set()
+
+    def receives(recipient: str, donor: str | None) -> bool:
+        asked.add((recipient, donor))
+        return recipient == _BANK and (donor is None or not own)
+
+    known = {**_AID_KNOWN, "receives_core": receives, "single": lambda role, ref: True}
+    one, other = _aid("Aid", _F, _BANK), _aid("Aid", _OFFICIAL, _K)
+    added = _run(_both(_total(one), _total(other)), _AID_ROWS, by_members=True, **known)
+    share = _run(_share(other, one), _AID_ROWS, by_members=True, **known).part_of_no_whole
+
+    assert (added.counted_twice is None) is own
+    assert (_BANK, _OFFICIAL) in asked
+    assert share is not None
+    assert not share.certain
 
 
 def test_one_figure_of_aid_to_all_recipients_counts_nothing_twice():
@@ -1478,7 +1520,7 @@ _WORLDS = {
 def _random_faults(world: _World, *, seed: int, trees: int) -> list[str]:
     rng = random.Random(seed)
     data = world.data(_YEAR_PAIR)
-    known = {"series": world.related, "passes_on": world.passes_on, "failed": _fails}
+    known = {"relate": world.related, "passes_on": world.passes_on, "failed": _fails}
     faults = []
     while trees:
         series = rng.sample(world.series, rng.choice((1, 2, 3, 3, 4)))
@@ -1623,9 +1665,7 @@ def _parts_over_years(*parts: tuple[str, str, Mapping[str, Any]]) -> AddedOverYe
             for at, (_, _, marks) in enumerate(parts)
         )
     )
-    known = dataclasses.replace(
-        _KNOWN, at_one_date=_at_one_date, single=lambda role, ref: ref not in _GROUPS
-    )
+    known = _knowing(at_one_date=_at_one_date, single=lambda role, ref: ref not in _GROUPS)
     return added_over_years(amounts, memberships=known)
 
 
@@ -1729,9 +1769,9 @@ def test_the_years_of_a_debt_that_is_divided_are_found(verb, debt, certain):
 @pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
 def test_two_series_of_one_amount_that_are_divided_are_found(verb):
     counted = _step(verb, _both(_of("Grants", _K), _of("Total", _K)), _of("Loans", _K))
-    found = _run(counted, _EVERY_SERIES, series=_related).counted_twice
+    found = _run(counted, _EVERY_SERIES, relate=_related).counted_twice
     mean = _total(_both(_of("Grants", _K), _of("Total", _K)), "mean")
-    averaged = _run(_step(verb, mean, _of("Loans", _K)), _EVERY_SERIES, series=_related)
+    averaged = _run(_step(verb, mean, _of("Loans", _K)), _EVERY_SERIES, relate=_related)
 
     assert found is not None
     assert (found.series, found.certain) == (("dcid:Total", "dcid:Grants"), True)
@@ -1745,7 +1785,7 @@ def test_two_shares_that_are_added_surely_count_nothing_twice():
         _share(_of("Grants", _K), _of("Loans", _K)),
         _share(_of("Total", _K), _of("Loans", _K)),
     )
-    found = _run(tree, _EVERY_SERIES, series=_related).counted_twice
+    found = _run(tree, _EVERY_SERIES, relate=_related).counted_twice
 
     assert found is not None
     assert (found.series, found.certain) == (("dcid:Total", "dcid:Grants"), False)
@@ -1810,10 +1850,11 @@ def test_a_debt_and_a_part_of_it_are_added_over_years(kept, part, certain):
     count = len(kept)
     rows, nought = pa.array(range(count), pa.int32()), pa.array([0] * count, pa.int32())
     counted = CountedRows(source=source, rows=rows, values=nought, sides=rows)
-    known = dataclasses.replace(_KNOWN, series=_debts, at_one_date=lambda ref: AtOneDate.MONEY)
+    known = _knowing(relate=_debts, at_one_date=lambda ref: AtOneDate.MONEY)
     found = added_over_years(Amounts(parts=(counted,)), memberships=known)
-    uncited = dataclasses.replace(
-        known, series=lambda *pair: dataclasses.replace(_debts(*pair), refuses=False)
+    uncited = _knowing(
+        relate=lambda *pair: dataclasses.replace(_debts(*pair), refuses=False),
+        at_one_date=lambda ref: AtOneDate.MONEY,
     )
 
     assert (found and (found.series, found.part, found.certain, found.periods)) == (
@@ -1827,7 +1868,7 @@ def test_a_failure_of_several_checks_is_told_once():
         raise RuntimeError("no relation")
 
     told: list[None] = []
-    known = {"series": unreadable, "at_one_date": unreadable, "failed": lambda: told.append(None)}
+    known = {"relate": unreadable, "at_one_date": unreadable, "failed": lambda: told.append(None)}
     result = _run(_share(_of("Health", _K), _of("Total", _K)), _EVERY_SERIES, **known)
 
     assert result.added_over_years == AddedOverYears()
@@ -1838,7 +1879,7 @@ def test_a_failure_of_several_checks_is_told_once():
 @pytest.mark.parametrize("check", ["added_over_years", "part_of_no_whole"])
 def test_a_check_with_no_time_left_says_so(check):
     tree = _step("share_of", _of("Health", _K), _of("Total", _K))
-    known = {"series": _related, "at_one_date": lambda ref: AtOneDate.MONEY}
+    known = {"relate": _related, "at_one_date": lambda ref: AtOneDate.MONEY}
     found = getattr(_run(tree, _EVERY_SERIES, **known, spent=lambda: True), check)
 
     assert found == (
@@ -1906,7 +1947,7 @@ _SERIES, _PLACE = "stat_var", "observationAbout"
     ],
 )
 def test_a_share_is_of_a_whole_that_has_its_part(part, whole, fault, dimension):
-    known = {**_SINGLE, "series": _related}
+    known = {**_SINGLE, "relate": _related}
     found = _run(_share(part, whole), _EVERY_SERIES, **known).part_of_no_whole
 
     assert (found and (found.fault, found.dimension)) == (fault and (fault, dimension))
@@ -1926,13 +1967,13 @@ def test_a_share_is_of_a_whole_that_has_its_part(part, whole, fault, dimension):
 )
 def test_a_share_is_refused_on_a_fact_that_may_refuse(related, fault):
     tree = _share(_of("Grants", _K), _of("Loans", _K))
-    found = _run(tree, _EVERY_SERIES, series=lambda one, other: related).part_of_no_whole
+    found = _run(tree, _EVERY_SERIES, relate=lambda one, other: related).part_of_no_whole
 
     assert (found and found.fault) == fault
 
 
 def test_a_part_outside_its_whole_is_named():
-    known = {**_SINGLE, "series": _related}
+    known = {**_SINGLE, "relate": _related}
     of_series = _run(_share(_of("Grants", _K), _of("Loans", _K)), _EVERY_SERIES, **known)
     of_places = _run(_share(_of("Total", _K), _of("Total", _N)), _EVERY_SERIES, **known)
 
@@ -1952,14 +1993,14 @@ def test_a_part_outside_its_whole_is_named():
 def test_a_share_of_the_largest_of_two_is_known_where_one_is_larger(nigeria, fault):
     data = _places((_K, 5.0), (_N, nigeria))
     tree = _share(_only(_K), _total(_ROOT, "max"))
-    found = _run(tree, data, **_SINGLE, series=_same).part_of_no_whole
+    found = _run(tree, data, **_SINGLE, relate=_same).part_of_no_whole
 
     assert (found and found.fault) == fault
 
 
 def test_a_ratio_is_never_compared_with_its_whole():
     tree = _step("quotient_of", _of("Grants", _K), _of("Loans", _K))
-    assert _run(tree, _EVERY_SERIES, **_SINGLE, series=_related).part_of_no_whole is None
+    assert _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).part_of_no_whole is None
 
 
 def test_a_share_is_not_compared_without_a_way_to_relate_series():
@@ -1981,7 +2022,7 @@ _TWO_YEARS = _share(_only(_K), _only(_N, _W))
     ids=["both", "the-year-outside", "the-sound-year"],
 )
 def test_a_share_that_a_later_step_leaves_out_is_not_compared(tree, fault):
-    found = _run(tree, _LATER, **_SINGLE, series=_same).part_of_no_whole
+    found = _run(tree, _LATER, **_SINGLE, relate=_same).part_of_no_whole
 
     assert (found and found.fault) == fault
 
@@ -2011,7 +2052,7 @@ def test_a_share_that_a_later_step_leaves_out_is_not_compared(tree, fault):
 )
 def test_a_share_of_what_donors_give(series, part, whole, fault):
     data = _aid_from((series,), _F, _GERMANY, _BANK, _DAC, _G7, _OFFICIAL)
-    known = {**_SINGLE, "series": _related_of_donors, "passes_on": _passes_on}
+    known = {**_SINGLE, "relate": _related_of_donors, "passes_on": _passes_on}
     tree = _share(_given(_ROOT, *part), _given(_ROOT, *whole))
     found = _run(tree, data, **known).part_of_no_whole
 
@@ -2022,7 +2063,7 @@ def test_a_member_that_joined_later_is_not_known_to_be_in_the_whole():
     def joined(role: str, one: str, other: str, shared: str, period: str) -> PlaceOverlap:
         return PlaceOverlap(places=(one, other), shared=shared, in_some_years=_DAC)
 
-    known = {**_SINGLE, "series": _related_of_donors, "shared_in": joined}
+    known = {**_SINGLE, "relate": _related_of_donors, "shared_in": joined}
     tree = _share(_given(_ROOT, _F), _given(_ROOT, _DAC))
     found = _run(tree, _aid_from(("Outflows",), _F, _DAC), **known).part_of_no_whole
 
@@ -2038,7 +2079,7 @@ def test_a_total_may_have_a_party_though_its_members_are_not_declared(inside, fa
         asked.append((role, ref, total))
         return inside
 
-    known = {**_SINGLE, "series": _related_of_donors, "inside": told, "parties": lambda ref: None}
+    known = {**_SINGLE, "relate": _related_of_donors, "inside": told, "parties": lambda ref: None}
     tree = _share(_given(_ROOT, _F), _given(_ROOT, _DAC))
     found = _run(tree, _aid_from(("Outflows",), _F, _DAC), **known).part_of_no_whole
 
@@ -2065,7 +2106,7 @@ def _by_subject(one: str, other: str) -> SeriesRelated:
     ],
 )
 def test_an_amount_over_one_of_another_subject_is_no_share_to_ask_about(part, whole, fault):
-    known = {**_SINGLE, "series": _by_subject}
+    known = {**_SINGLE, "relate": _by_subject}
     found = _run(_share(part, whole), _EVERY_SERIES, **known).part_of_no_whole
 
     assert (found and found.fault) == fault
@@ -2073,7 +2114,7 @@ def test_an_amount_over_one_of_another_subject_is_no_share_to_ask_about(part, wh
 
 def test_each_donor_as_a_share_of_a_group_refuses_nothing():
     """The table lists a bank that is no DAC country beside France, which is one."""
-    known = {**_SINGLE, "series": _related_of_donors}
+    known = {**_SINGLE, "relate": _related_of_donors}
     whole = _given(_ROOT, _DAC)
     tree = _step(
         "share_of",
@@ -2136,7 +2177,7 @@ def _random_share_faults(*, seed: int, trees: int) -> tuple[list[str], Counter[s
         part, whole = (_random_tree(rng, world, series, rng.choice((1, 1, 2, 3))) for _ in "ab")
         tree = _step("share_of", part.recipe, whole.recipe, numerator_by=[_BY_GENDER])
         try:
-            found = _run(tree, data, **_SINGLE, series=_related, failed=_fails).part_of_no_whole
+            found = _run(tree, data, **_SINGLE, relate=_related, failed=_fails).part_of_no_whole
         except AnalysisRefused:
             # A whole that adds up to zero.
             continue

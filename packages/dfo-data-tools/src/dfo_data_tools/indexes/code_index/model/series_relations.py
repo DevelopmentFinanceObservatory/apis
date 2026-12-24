@@ -337,9 +337,20 @@ def gives_bilaterally(donor: str, *, index: CodeIndex) -> bool:
     )
 
 
-def receives_core(recipient: str, *, index: CodeIndex) -> bool:
+def receives_core(recipient: str, donor: str | None = None, *, index: CodeIndex) -> bool:
     """Whether what DAC2a lists as given to `recipient` has core contributions: to a multilateral
-    organisation, or to a total that has some. One the index says nothing of may have."""
+    organisation, or to a total that has some. One the index says nothing of may have.
+
+    With `donor`, whether they may be counted again as what that donor gives. An organisation that
+    DAC2a lists as a donor gives under its own name, so another one does not give them. One that it
+    lists as a recipient alone, such as the European Commission, may give under another name."""
+    if (
+        donor is not None
+        and donor != recipient
+        and all(passes_on(each, index=index) is PassesOn.ITSELF for each in (recipient, donor))
+        and index.parties[recipient].publishes("origin", (DAC2A,))
+    ):
+        return False
     row = index.parties.get(recipient)
     side = None if row is None else destination_side(row, datasets=(DAC2A,), index=index)
     if side is None:

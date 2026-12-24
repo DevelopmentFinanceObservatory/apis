@@ -314,11 +314,11 @@ class Evaluation:
     shape: VerbResult = field(repr=False)
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
+    counted_twice: CountedTwice | None
+    added_over_years: AddedOverYears | None
+    part_of_no_whole: PartOfNoWhole | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
-    counted_twice: CountedTwice | None = None
-    added_over_years: AddedOverYears | None = None
-    part_of_no_whole: PartOfNoWhole | None = None
     amounts: Amounts | None = field(default=None, repr=False)
 
 

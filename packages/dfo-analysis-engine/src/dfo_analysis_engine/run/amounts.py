@@ -451,7 +451,7 @@ def added_over_years(amounts: Amounts | None, *, memberships: Memberships) -> Ad
     """A series held at one date that a value of a frame adds over its periods, the surest found, in
     its own sum or in one it was divided by, or takes away so. It is a fault of its own beside
     `counted_twice`, which takes two periods for apart."""
-    if amounts is None or memberships.at_one_date is None:
+    if amounts is None or memberships.series is None:
         return None
     if amounts.parts is None or memberships.spent():
         return AddedOverYears()

@@ -16,6 +16,7 @@ from dfo_analysis_engine.kernel.memberships import (
     CountedRows,
     Memberships,
     PassesOn,
+    SeriesFacts,
     SeriesRelation,
 )
 from dfo_analysis_engine.kernel.party_totals import PartyCells
@@ -80,6 +81,8 @@ _SERVICE = "Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_Nom
 _INTEREST = "Amount_FinancialFlow_InterestPayment_PublicOrPubliclyGuaranteed_Nominal"
 _PRINCIPAL = "Amount_FinancialFlow_PrincipalRepayment_PublicOrPubliclyGuaranteed_Nominal"
 _INTEREST_ON = "Amount_FinancialFlow_InterestPayment"
+_IDA, _EU = "InternationalDevelopmentAssociation", "EuropeanUnionInstitutions"
+_MAYBE = (SeriesRelation.NOT_KNOWN, False)
 _DEBT_STOCK = "Amount_FinancialPosition_AmountOutstanding_PublicOrPubliclyGuaranteed_Nominal"
 
 
@@ -535,6 +538,30 @@ def test_a_recipient_that_may_pass_on_what_it_is_given(
     assert receives_core(recipient, index=index) is expected
 
 
+def test_an_agency_that_dac2a_lists_as_a_donor_gives_under_its_own_name(index: CodeIndex):
+    agencies = {ref for ref in index.parties if passes_on(ref, index=index) is PassesOn.ITSELF}
+    recipients = {
+        ref
+        for ref in agencies
+        if index.parties[ref].publishes("destination", (series_relations.DAC2A,))
+        and receives_core(ref, index=index)
+    }
+    again = {
+        recipient: {donor for donor in agencies if receives_core(recipient, donor, index=index)}
+        for recipient in recipients
+    }
+    others = {recipient for recipient, donors in again.items() if donors == agencies}
+
+    assert others == {
+        "AsianDevelopmentBankSpecialFunds",
+        "EuropeanCommission",
+        "EuropeanInvestmentBank",
+        "InterAmericanDevelopmentBankFundForSpecialOperations",
+        "MultilateralInvestmentGuaranteeAgency",
+    }
+    assert all(again[each] == {each} for each in recipients - others)
+
+
 @pytest.mark.parametrize(
     ("donor", "expected"),
     [
@@ -678,6 +705,19 @@ def _added(*amounts: _Aid) -> Amounts:
         ),
         *(
             pytest.param(
+                (_ODA_NET, "country/FRA", recipient), (_ODA_NET, *other), expected, id=name
+            )
+            for name, recipient, other, expected in (
+                ("two-agencies-to-one", _IDA, (_EU, _IDA), None),
+                ("aid-to-one-agency-and-from-another", _IDA, ("AfricanDevelopmentFund",), None),
+                ("the-commission-gives-as-the-eu", "EuropeanCommission", (_EU,), _MAYBE),
+                ("two-agencies-to-the-commission", "EuropeanCommission", (_IDA,), _MAYBE),
+                ("all-recipients-and-an-agency", "DACAllRecipients", (_EU,), _MAYBE),
+                ("an-agency-and-all-donors", _IDA, ("DACOfficialDonors",), _MAYBE),
+            )
+        ),
+        *(
+            pytest.param(
                 (f"{_GROSS}_DAC2aAidType{line}_Nominal", donor),
                 (_ODA_NET, donor),
                 (SeriesRelation.INCLUDES, refused),
@@ -708,10 +748,15 @@ def test_a_sum_of_two_donors_aid(
         party=lambda role, ref, period, provenance: PartyCells(
             kind="total" if ref in totals else "party"
         ),
-        series=relations,
-        passes_on=lambda donor: passes_on(donor, index=index),
-        receives_core=lambda recipient: receives_core(recipient, index=index),
-        gives_bilaterally=lambda donor: gives_bilaterally(donor, index=index),
+        series=SeriesFacts(
+            relate=relations,
+            passes_on=lambda donor: passes_on(donor, index=index),
+            receives_core=lambda *pair: receives_core(*pair, index=index),
+            gives_bilaterally=lambda donor: gives_bilaterally(donor, index=index),
+            at_one_date=lambda ref: at_one_date(ref, index=index),
+        ),
+        single=lambda role, ref: False,
+        inside=lambda role, ref, total: False,
     )
     found = counted_twice(_added(one, other), memberships=memberships)
 

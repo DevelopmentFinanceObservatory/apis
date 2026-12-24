@@ -34,6 +34,7 @@ from dfo_analysis_engine.kernel.memberships import (
     Memberships,
     PlaceOverlap,
     PlacesNotTold,
+    SeriesFacts,
 )
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.run.evaluate import Evaluation, RootFrame
@@ -50,7 +51,15 @@ from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import PARTIES_COUNTED_IN_TOTALS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.series_relations import party_inside
+from dfo_data_tools.indexes.code_index.model.series_relations import (
+    SeriesDefinition,
+    SeriesRelations,
+    at_one_date,
+    gives_bilaterally,
+    party_inside,
+    passes_on,
+    receives_core,
+)
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
@@ -191,7 +200,10 @@ def run_memberships(
 ) -> Memberships:
     """The members of each party total `codes` declares, the places that overlap by the declared
     lists and the graph `reads`, the kind and class of each party, and the variables each
-    of `roots`, by its index in `frames`, summed when it was read."""
+    of `roots`, by its index in `frames`, summed when it was read.
+
+    `Memberships.series` is `None`, so that no two series are compared, no years and no shares. A
+    caller that has words for each fault puts `series_facts` there."""
     summed = _summed_variables(roots, frames)
     overlaps = PlaceOverlaps(reads=reads)
     parties = _Parties(codes=codes)
@@ -210,8 +222,22 @@ def run_memberships(
         variables=lambda stat_var: summed.get(stat_var) or frozenset({stat_var}),
         single=lambda role, ref: is_country(ref) if role == PLACE_ROLE else parties.is_party(ref),
         inside=functools.partial(_inside, codes),
+        series=None,
         failed=reads.fail,
         spent=reads.spent,
+    )
+
+
+def series_facts(codes: CodeIndex, *, unlisted: Mapping[str, SeriesDefinition]) -> SeriesFacts:
+    """What `codes` and the declared definitions tell of the series of a run, with those of the
+    variables it does not list, by the bare dcid of each, from the graph. One in neither is not
+    known to be a flow, a stock or a part of any other."""
+    return SeriesFacts(
+        relate=SeriesRelations(codes, unlisted),
+        passes_on=functools.partial(passes_on, index=codes),
+        receives_core=functools.partial(receives_core, index=codes),
+        gives_bilaterally=functools.partial(gives_bilaterally, index=codes),
+        at_one_date=functools.partial(at_one_date, unlisted=unlisted, index=codes),
     )
 
 

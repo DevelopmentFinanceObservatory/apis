@@ -15,11 +15,11 @@ beside each other. So total aid less bilateral aid, less bilateral grants, is a 
 as is all that is taken away twice.
 
 Two amounts of two donors are apart, but for money that one gives an organisation which passes it on
-as its own (`SeriesRelated.gives`, `Memberships.passes_on`). France's imputed multilateral aid and
+as its own (`SeriesRelated.gives`, `SeriesFacts.passes_on`). France's imputed multilateral aid and
 the outflows of the World Bank may be the same money, and so may those of a group of donors and its
 own bilateral aid, where the group has such an organisation. Some series count such money only
 where the recipient is one of those organisations, or a total that has them (`SeriesRelated.core`,
-`Memberships.receives_core`): France's aid to all recipients has what it gave the World Bank, and so
+`SeriesFacts.receives_core`): France's aid to all recipients has what it gave the World Bank, and so
 may be the same money as the World Bank's aid to Kenya, or as France's imputed aid to Kenya. It is
 not known how much of either is, so that finding is possible at most, whatever else is known of the
 two series.
@@ -86,6 +86,7 @@ from dfo_analysis_engine.kernel.memberships import (
     PartOfNoWhole,
     PassesOn,
     PlacesNotTold,
+    SeriesFacts,
     SeriesRelated,
     SeriesRelation,
     ShareFault,
@@ -335,7 +336,7 @@ def groups_beside(
 def years_added(
     added: Sequence[Added], *, memberships: Memberships, taken_away: bool = False
 ) -> AddedOverYears | None:
-    """A series held at one date (`Memberships.at_one_date`) that a cell of `added` adds in two
+    """A series held at one date (`SeriesFacts.at_one_date`) that a cell of `added` adds in two
     periods for one place and party, the surest found, or with `taken_away` takes away so. The
     periods that a mean reads together are not added (`CountedRows.averaged`), and nor are two of
     which a value counts one. It is certain for money that a plain sum adds with no difference
@@ -378,8 +379,8 @@ def _with_parts(
 ) -> Iterator[tuple[int, list[int]]]:
     """Each series among `codes` that includes others of them, or equals them, by a relation that
     refuses, with those."""
-    relate = memberships.series
-    if relate is None:
+    facts = memberships.series
+    if facts is None:
         return
     variables = {
         code: next(iter(held))
@@ -393,7 +394,7 @@ def _with_parts(
             for code, other in variables.items()
             if code != whole
             and not memberships.spent()
-            and (related := relate(variable, other)).refuses
+            and (related := facts.relate(variable, other)).refuses
             and related.relation in holds
         ]
         if parts:
@@ -454,8 +455,8 @@ def _again_later(
 
 def _at_one_date(ref: str, *, memberships: Memberships) -> AtOneDate:
     """What a `stat_var` cell counts at one date, not known where its variables differ."""
-    assert memberships.at_one_date is not None
-    kinds = {memberships.at_one_date(variable) for variable in memberships.variables(ref)}
+    assert memberships.series is not None
+    kinds = {memberships.series.at_one_date(variable) for variable in memberships.variables(ref)}
     return kinds.pop() if len(kinds) == 1 else AtOneDate.NOT_KNOWN
 
 
@@ -1633,15 +1634,21 @@ def _allowed(related: SeriesRelated, turned: _Turned) -> bool:
 
 @dataclass(kw_only=True)
 class _Passing:
-    """Which donors of a search pass money on (`Memberships.passes_on`), and which recipients are
-    such organisations or may have some (`Memberships.receives_core`), each asked once. A donor or a
-    recipient that an amount leaves out may be any."""
+    """Which donors of a search pass money on (`SeriesFacts.passes_on`), and which recipients are
+    such organisations or may have some (`SeriesFacts.receives_core`), each asked once. A donor or a
+    recipient that an amount leaves out may be any.
+
+    With `by_donor`, one organisation does not pass on what another is given where the two are known
+    to give under their own names. No publisher says that none of it reaches the second, so a check
+    that refuses a figure for what is apart leaves it off."""
 
     search: _Search
     names: Sequence[str]
-    memberships: Memberships
+    facts: SeriesFacts
+    by_donor: bool
     donors: dict[int, PassesOn] = field(default_factory=dict, init=False)
     recipients: dict[int, bool] = field(default_factory=dict, init=False)
+    _from: dict[tuple[int, int], bool] = field(default_factory=dict, init=False)
 
     def ways(self, one: Sequence[int], other: Sequence[int]) -> Iterator[_Turned]:
         """The ways that the donors and recipients of two amounts leave open, given their codes in
@@ -1657,7 +1664,11 @@ class _Passing:
             if passed:
                 yield _Way.GIVEN, on
             if recipient is not None and self.receives(giver[recipient]):
-                if passed:
+                if passed and (
+                    not self.by_donor
+                    or donor is None
+                    or self._receives_from(giver[recipient], passer[donor])
+                ):
                     yield _Way.CORE, on
                 yield _Way.IMPUTED, on
 
@@ -1672,14 +1683,22 @@ class _Passing:
     def passes(self, donor: int) -> PassesOn:
         if donor not in self.donors:
             ref = self.search.text(_DONOR_ROLE, donor)
-            self.donors[donor] = PassesOn.SOME if ref is None else self.memberships.passes_on(ref)
+            self.donors[donor] = PassesOn.SOME if ref is None else self.facts.passes_on(ref)
         return self.donors[donor]
 
     def receives(self, recipient: int) -> bool:
         if recipient not in self.recipients:
             ref = self.search.text(_RECIPIENT_ROLE, recipient)
-            self.recipients[recipient] = ref is None or self.memberships.receives_core(ref)
+            self.recipients[recipient] = ref is None or self.facts.receives_core(ref, None)
         return self.recipients[recipient]
+
+    def _receives_from(self, recipient: int, donor: int) -> bool:
+        """`receives` where what the recipient gives is named as the donor's."""
+        if (recipient, donor) not in self._from:
+            to = self.search.text(_RECIPIENT_ROLE, recipient)
+            by = self.search.text(_DONOR_ROLE, donor)
+            self._from[recipient, donor] = to is None or self.facts.receives_core(to, by)
+        return self._from[recipient, donor]
 
 
 @dataclass(kw_only=True)
@@ -1694,6 +1713,7 @@ class _Kin:
 
     search: _Search
     memberships: Memberships
+    facts: SeriesFacts
     ways: frozenset[_Way]
     met: dict[int, int] = field(default_factory=dict, init=False)
     sure: dict[int, int] = field(default_factory=dict, init=False)
@@ -1752,8 +1772,7 @@ class _Kin:
 
     def _relate(self, one: int, other: int) -> None:
         ones, others = (self._added_up(code) for code in (one, other))
-        relate = self.memberships.series
-        assert relate is not None
+        relate = self.facts.relate
         if self.ways:
             found = [relate(*pair) for pair in product(sorted(ones), sorted(others))]
             for way, on in _TURNED:
@@ -1785,8 +1804,7 @@ class _Kin:
             self._mark(self.bilateral, one, other)
 
     def _kinship(self, one: str, other: str, *, alone: bool) -> _Kinship | None:
-        relate = self.memberships.series
-        assert relate is not None
+        relate = self.facts.relate
         found = relate(one, other)
         relation, series = found.relation, (one, other)
         if relation is SeriesRelation.APART:
@@ -1865,7 +1883,9 @@ class SeriesCheck:
     def __init__(
         self, added: Sequence[Added], *, memberships: Memberships, taken_away: bool = False
     ) -> None:
+        assert memberships.series is not None
         self._memberships = memberships
+        self._facts = memberships.series
         self._taken_away = taken_away
         self._steps = 0
         self._cut = False
@@ -1878,10 +1898,14 @@ class SeriesCheck:
             name for name in self._search.names if name not in (STAT_VAR_COLUMN, TIME_PERIOD_COLUMN)
         ]
         self._donor_at = self._names.index(_DONOR_ROLE) if _DONOR_ROLE in self._names else None
-        self._passing = _Passing(search=self._search, names=self._names, memberships=memberships)
+        self._passing = _Passing(
+            search=self._search, names=self._names, facts=self._facts, by_donor=True
+        )
         self._ways = self._left_open(search)
         self._loosened = frozenset[str]().union(*(_LOOSENED[way] for way in self._ways))
-        self._kin = _Kin(search=self._search, memberships=memberships, ways=self._ways)
+        self._kin = _Kin(
+            search=self._search, memberships=memberships, facts=self._facts, ways=self._ways
+        )
         self._bilateral: dict[int, bool] = {}
         self._sets: list[int] = []
         self._added = self._taken = pa.table({_CELL: pa.array([], pa.int32())})
@@ -2027,7 +2051,7 @@ class SeriesCheck:
     def _gives_bilaterally(self, donor: int) -> bool:
         if donor not in self._bilateral:
             ref = self._search.text(_DONOR_ROLE, donor)
-            self._bilateral[donor] = ref is not None and self._memberships.gives_bilaterally(ref)
+            self._bilateral[donor] = ref is not None and self._facts.gives_bilaterally(ref)
         return self._bilateral[donor]
 
     def possible(self) -> CountedTwice | None:
@@ -2444,7 +2468,9 @@ class ShareCheck:
         sums: Mapping[int, int],
         memberships: Memberships,
     ) -> None:
+        assert memberships.series is not None
         self._memberships = memberships
+        self._facts = memberships.series
         self._steps = 0
         self._sums = sums
         # The cells of the whole are numbered after those of the part, so that one search has both.
@@ -2462,7 +2488,9 @@ class ShareCheck:
         self._read: dict[str, tuple[_Partners, bool]] = {}
         self._related: dict[tuple[int, int], _SeriesLie] = {}
         self._placed: dict[tuple[str, int, int, int], _Lie] = {}
-        self._passing = _Passing(search=self._search, names=self._names, memberships=memberships)
+        self._passing = _Passing(
+            search=self._search, names=self._names, facts=self._facts, by_donor=False
+        )
 
     def found(self) -> PartOfNoWhole | None:
         """What is wrong with a share, the surest found. One that names nothing where the check
@@ -2678,7 +2706,7 @@ class ShareCheck:
         ref = (
             None if self._donor_at is None else self._search.text(_DONOR_ROLE, one[self._donor_at])
         )
-        return ref is not None and self._memberships.gives_bilaterally(ref)
+        return ref is not None and self._facts.gives_bilaterally(ref)
 
     def _on_series(self, one: int, other: int) -> _SeriesLie:
         if (one, other) not in self._related:
@@ -2690,8 +2718,7 @@ class ShareCheck:
             self._memberships.variables(self._search.text(STAT_VAR_COLUMN, code) or "")
             for code in (one, other)
         )
-        relate = self._memberships.series
-        assert relate is not None
+        relate = self._facts.relate
         found = {(a, b): relate(a, b) for a in sorted(ones) for b in sorted(others)}
         ways = frozenset(
             turned for turned in _TURNED if any(_allowed(each, turned) for each in found.values())
