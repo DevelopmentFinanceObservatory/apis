@@ -15,7 +15,8 @@ beside each other. So total aid less bilateral aid, less bilateral grants, is a 
 as is all that is taken away twice.
 
 One amount that two sums both have, equal on all it states, is as certain where the two sums are
-added (`added_again`), as Kenya's debt is in that of Kenya and Nigeria plus that of Kenya.
+added (`added_again`), as Kenya's debt is in that of Kenya and Nigeria plus that of Kenya. So is a
+figure added to itself, as where a request names one dataset twice.
 
 Two amounts of two donors are apart, but for money that one gives an organisation which passes it on
 as its own (`SeriesRelated.gives`, `SeriesFacts.passes_on`). France's imputed multilateral aid and
@@ -35,8 +36,8 @@ plus Nigeria, counts Nigeria twice, and World less Africa, plus Kenya, is no fin
 amounts overlap the two, the witness may be in some of what is taken away, if the amounts added that
 have it are two more than those taken away that may (`_TakenAway.counted`): World less Africa, plus
 Eastern Africa, plus Kenya, counts Kenya twice. Nor is a sum
-that takes away a part of what it counts twice, where no one country tells. A figure added to itself
-is meant to be twice the figure (`CountedRows.again`).
+that takes away a part of what it counts twice, where no one country tells. Without
+`Memberships.series`, a figure added to itself is no finding (`CountedRows.again`).
 
 Two amounts taken away are compared by the same rule with the signs turned, but for one thing: a
 value adds an amount once so that something can be taken from it. So the witness need be in only one
@@ -108,6 +109,9 @@ from dfo_analysis_engine.vocabulary.place_type import (
 
 PROVENANCE = "provenance"
 
+NOUGHT = "value is 0"
+"""The column of `CountedRows.source` that says which of its amounts are 0, there where any is."""
+
 _DONOR_ROLE = FLOW_ROLE_COLUMNS["origin"]
 _RECIPIENT_ROLE = FLOW_ROLE_COLUMNS["destination"]
 
@@ -128,7 +132,7 @@ _ROWS_AHEAD = 20_000
 
 _CELL, _SIDE, _TAKEN, _PART, _ALIKE = "cell", "side", "taken", "part", "alike"
 _CHOSEN, _DOUBT, _AGAIN, _KIND, _OWN = "chosen", "doubt", "again", "kind", "own"
-_DIFFERENCE, _AVERAGED = "difference", "averaged"
+_DIFFERENCE, _AVERAGED, _NOUGHT = "difference", "averaged", "nought"
 _MARKS = (_TAKEN, _PART, _CHOSEN, _DOUBT, _AGAIN, _DIFFERENCE, _AVERAGED)
 
 
@@ -217,7 +221,7 @@ class _Partners:
 @dataclass(frozen=True, kw_only=True)
 class _Search:
     """Some amounts and what their codes stand for. `codes` has a row for each amount: its cell,
-    side, its `_MARKS`, and a code for each of `names`, the columns compared. `texts` has the text
+    side, its `_MARKS`, `_NOUGHT` where any amount is 0, and a code for each of `names`, the columns compared. `texts` has the text
     of each code, from 1, and 0 is a cell with none. `partly` are the columns that a cell of the
     code 0 may still state, each with the column of what it states (`_of_families`)."""
 
@@ -269,7 +273,7 @@ def shared_amount(
     their series: an overlap that an amount of another series may take away could not be checked."""
     search = _coded(added, turned=taken_away)
     if beside is not None:
-        search = _ranked(search)
+        search = _ranked(_noughts_once(search))
         search = replace(search, codes=search.codes.append_column(_OWN, search.column(_CELL)))
     several = _on_several(search.column(_CELL), search.column(_SIDE))
     search = search.of(several)
@@ -285,44 +289,75 @@ def shared_amount(
 
 def added_again(added: Sequence[Added], *, memberships: Memberships) -> CountedTwice | None:
     """One amount that two sides of a cell of `added` both add in full, alike on all it states, with
-    the periods in which they do. It is certain: no difference is between the two, neither was
-    chosen by its value, nothing taken away may be of it, and it is no figure added to itself. A
-    period, and one place or party at least where the amounts have a role, are named."""
+    the periods in which they do in any cell. It is certain: no difference is between the two,
+    neither was chosen by its value, nothing taken away may be of it, and it is not 0. Its place or
+    party is named, but where the sums add several and all that they have of the series is added
+    twice."""
     search = _named_once(_coded(added), memberships=memberships)
+    if _NOUGHT in search.codes.column_names:
+        search = search.of(array_kernel("equal", search.column(_NOUGHT), 0))
     search = _settled(search.of(array_kernel("not_equal", search.column(TIME_PERIOD_COLUMN), 0)))
     counted = array_kernel("equal", search.column(_TAKEN), 0)
-    rows, taken = search.of(counted), search.of(array_kernel("invert", counted))
-    plain = array_kernel("not_equal", rows.column(STAT_VAR_COLUMN), 0)
-    for mark in (_PART, _CHOSEN, _DOUBT, _AGAIN):
-        plain = array_kernel("and_", plain, array_kernel("equal", rows.column(mark), 0))
-    every, rows = rows, rows.of(plain)
+    every, taken = search.of(counted), search.of(array_kernel("invert", counted))
+    plain = array_kernel("not_equal", every.column(STAT_VAR_COLUMN), 0)
+    for mark in (_PART, _CHOSEN, _DOUBT):
+        plain = array_kernel("and_", plain, array_kernel("equal", every.column(mark), 0))
+    rows = every.of(plain)
     rows = rows.of(_on_several(rows.key(_CELL, _DIFFERENCE, *rows.names), rows.column(_SIDE)))
     if rows.codes.num_rows and taken.codes.num_rows:
         rows = rows.of(array_kernel("invert", _may_be_taken(rows, taken, memberships=memberships)))
     if not rows.codes.num_rows:
         return None
+    series = scalar_kernel("min", rows.column(STAT_VAR_COLUMN))
+    rows, every = (
+        each.of(array_kernel("equal", each.column(STAT_VAR_COLUMN), series))
+        for each in (rows, every)
+    )
     others = [name for name in rows.names if name not in (STAT_VAR_COLUMN, TIME_PERIOD_COLUMN)]
-    alike = rows.key(STAT_VAR_COLUMN, _CELL, _DIFFERENCE, *others)
-    rows = rows.of(array_kernel("equal", alike, scalar_kernel("min", alike)))
-    every = every.of(array_kernel("equal", every.column(_CELL), rows.column(_CELL)[0]))
-    series, *_ = rows.held(STAT_VAR_COLUMN)
-    periods = tuple(rows.held(TIME_PERIOD_COLUMN))
-    # The role that tells the amount from others of its cell, or else the first it has.
     roles = [
         name for name in others if (name == PLACE_ROLE or name in PARTY_ROLES) and rows.held(name)
     ]
-    role = next((name for name in roles if len(every.held(name)) > 1), next(iter(roles), ""))
-    refs = list(rows.held(role)) if role else []
+    several = any(len(rows.held(name)) > 1 for name in roles)
+    if not several or _amounts(rows, _CELL, *rows.names) < _amounts(every, _CELL, *rows.names):
+        alike = rows.key(*others)
+        rows = rows.of(array_kernel("equal", alike, scalar_kernel("min", alike)))
+        # The role that tells the amount from others of its series, or else the first it has.
+        roles.sort(key=lambda name: len(every.held(name)) < 2)
+        for name in others:
+            code = rows.column(name)[0]
+            every = every.of(array_kernel("equal", every.column(name), code))
+    else:
+        roles = []
+    periods = tuple(rows.held(TIME_PERIOD_COLUMN))
+    ref = next(iter(rows.held(roles[0]))) if roles else None
+    stat_var = next(iter(rows.held(STAT_VAR_COLUMN)))
     return CountedTwice(
-        refs=(refs[0], refs[0]) if refs else (),
-        member=refs[0] if refs else None,
+        refs=() if ref is None else (ref, ref),
+        member=ref,
         period=periods[0],
-        dimension=role or STAT_VAR_COLUMN,
-        series=(series, series),
+        dimension=roles[0] if roles else STAT_VAR_COLUMN,
+        series=(stat_var, stat_var),
         relation=SeriesRelation.EQUAL,
         certain=True,
         periods=periods,
+        in_every_period=len(periods) == len(every.held(TIME_PERIOD_COLUMN)),
     )
+
+
+def _amounts(search: _Search, *names: str) -> int:
+    """How many different amounts `search` has by `names`."""
+    return scalar_kernel("count_distinct", search.key(*names)).as_py()
+
+
+def _noughts_once(search: _Search) -> _Search:
+    """`search` with an amount that is 0 in each cell once, since 0 counted again adds nothing. It
+    stays there, as the money in a net amount of 0 may be counted again under another."""
+    if _NOUGHT not in search.codes.column_names:
+        return search
+    nought = search.column(_NOUGHT)
+    again = _ordinals(search.key(_CELL, _TAKEN, _NOUGHT, *search.names))
+    kept = array_kernel("or_", array_kernel("equal", nought, 0), array_kernel("equal", again, 0))
+    return search.of(kept)
 
 
 def groups_beside(
@@ -653,6 +688,7 @@ def same_amounts(ones: Sequence[CountedRows], others: Sequence[CountedRows]) -> 
 def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
     """The codes of `added`, with what is added as taken away and the reverse where `turned`."""
     names = list(dict.fromkeys(name for each in added for name in each.counted.source.column_names))
+    names = [name for name in names if name != NOUGHT]
     parts: list[dict[str, pa.Array]] = [
         {
             _CELL: each.cells,
@@ -667,6 +703,11 @@ def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
         }
         for each in added
     ]
+    marks = _MARKS
+    if any(NOUGHT in each.counted.source.column_names for each in added):
+        marks = (*_MARKS, _NOUGHT)
+        for each, part in zip(added, parts, strict=True):
+            part[_NOUGHT] = _noughts(each)
     texts: dict[str, pa.Array] = {}
     for name in names:
         having = [each for each in added if name in each.counted.source.column_names]
@@ -677,7 +718,7 @@ def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
             part[name] = (
                 _flag(False, len(each.cells)) if code is None else code.take(each.counted.rows)
             )
-    schema = pa.schema([(name, pa.int32()) for name in (_CELL, _SIDE, *_MARKS, *names)])
+    schema = pa.schema([(name, pa.int32()) for name in (_CELL, _SIDE, *marks, *names)])
     return _Search(
         codes=pa.concat_tables([pa.table(part).cast(schema) for part in parts])
         if parts
@@ -685,6 +726,13 @@ def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
         names=tuple(name for name in names if name != PROVENANCE),
         texts=texts,
     )
+
+
+def _noughts(added: Added) -> pa.Array:
+    source = added.counted.source
+    if NOUGHT not in source.column_names:
+        return _flag(False, len(added.cells))
+    return source.column(NOUGHT).combine_chunks().take(added.counted.rows).cast(pa.int32())
 
 
 def _named_once(search: _Search, *, memberships: Memberships) -> _Search:
@@ -3033,17 +3081,23 @@ class ShareCheck:
         """How two different codes of a column but that of the series lie to each other."""
         if name == REPORTING_ORGANISATION_COLUMN and not (one and other):
             return _Lie.INSIDE
-        if one and not other and (name == _RECIPIENT_ROLE or name.startswith(BREAKDOWN_PREFIX)):
-            # A table with no recipients, as DAC1 has none, counts the aid to all of them, and a sum
-            # that is not broken down has every code. One with no donors may leave some out, as
-            # official aid does the private ones.
-            return _Lie.INSIDE
+        if one and not other and (name in PARTY_ROLES or name.startswith(BREAKDOWN_PREFIX)):
+            # A table with no recipients, as DAC1 has none, counts the aid to all of them, one with no
+            # creditors the debt to all, and a sum that is not broken down has every code. Official
+            # aid leaves private donors out.
+            private = name == _DONOR_ROLE and self._is_private(one, period)
+            return _Lie.NOT_KNOWN if private else _Lie.INSIDE
         if not (one and other) or not (name == PLACE_ROLE or name in PARTY_ROLES):
             return _Lie.NOT_KNOWN
         key = name, one, other, period
         if key not in self._placed:
             self._placed[key] = self._on_role(*key)
         return self._placed[key]
+
+    def _is_private(self, donor: int, period: int) -> bool:
+        ref = self._search.text(_DONOR_ROLE, donor) or ""
+        when = self._search.text(TIME_PERIOD_COLUMN, period) or ""
+        return self._memberships.party(_DONOR_ROLE, ref, when, None).party_class == "private"
 
     def _on_role(self, name: str, one: int, other: int, period: int) -> _Lie:
         """How a place or a party of the part lies to one of the whole, in the period of the

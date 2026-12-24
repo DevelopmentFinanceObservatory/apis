@@ -896,7 +896,7 @@ _TOTAL_LESS_GRANTS = _less(_of("Total", _K), _of("Grants", _K))
             _total(_both(_of("Total", _K), _of("Health", _K)), "mean"),
             ("Total", "Health"),
             _INCLUDES,
-            False,
+            True,
         ),
     ],
     ids=[
@@ -1346,11 +1346,10 @@ place and a year each."""
 
 @dataclasses.dataclass(frozen=True)
 class _Tree:
-    """A random tree, what its values add up, and whether a sum in it adds a figure to itself."""
+    """A random tree and what its values add up."""
 
     recipe: dict[str, Any]
     boxes: _Boxes
-    repeats: bool
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1400,9 +1399,7 @@ def _random_tree(rng: random.Random, world: _World, series: Sequence[str], terms
         kept = _kept(_kept(_ROOT, "stat_var", f"dcid:{name}"), world.column, *places)
         by = ["time_period", _BY_GENDER]
         recipe = _step("aggregate", kept, aggregation="sum", group_by=by)
-        return _Tree(
-            recipe, {y: [((), 1, name, place, y) for place in places] for y in _YEAR_PAIR}, False
-        )
+        return _Tree(recipe, {y: [((), 1, name, place, y) for place in places] for y in _YEAR_PAIR})
     left = rng.randrange(1, terms)
     one, other = (_random_tree(rng, world, series, each) for each in (left, terms - left))
     less = rng.random() < 0.4
@@ -1418,12 +1415,7 @@ def _random_tree(rng: random.Random, world: _World, series: Sequence[str], terms
         + [(theirs + on, -sign if less else sign, *box) for on, sign, *box in other.boxes[period]]
         for period in one.boxes.keys() & other.boxes.keys()
     }
-    same = any(
-        sorted(box[1:] for box in one.boxes[period])
-        == sorted(box[1:] for box in other.boxes[period])
-        for period in boxes
-    )
-    return _Tree(recipe, boxes, one.repeats or other.repeats or (same and not less))
+    return _Tree(recipe, boxes)
 
 
 def _chosen(rng: random.Random, tree: _Tree) -> _Tree:
@@ -1559,8 +1551,6 @@ def _random_faults(world: _World, *, seed: int, trees: int) -> list[str]:
     while trees:
         series = rng.sample(world.series, rng.choice((1, 2, 3, 3, 4)))
         tree = _chosen(rng, _random_tree(rng, world, series, rng.choice((2, 2, 3, 4, 5))))
-        if tree.repeats:
-            continue
         trees -= 1
         found = _run(tree.recipe, data, **known).counted_twice
         if (wrong := _wrong(world, tree, found)) is not None:
@@ -1878,7 +1868,7 @@ def test_two_series_of_one_amount_that_are_divided_are_found(verb):
     assert found is not None
     assert (found.series, found.certain) == (("dcid:Total", "dcid:Grants"), True)
     assert averaged.counted_twice is not None
-    assert not averaged.counted_twice.certain
+    assert averaged.counted_twice.certain
 
 
 def test_two_shares_that_are_added_surely_count_nothing_twice():
@@ -2571,7 +2561,6 @@ def _related_or_same(one: str, other: str) -> SeriesRelated:
         (_less(_K_AND_N, _GRANTS_K), True),
         (_less(_both(_K_AND_N, _GRANTS_K), _GRANTS_K), True),
         (_less(_both(_K_AND_N, _GRANTS_K), _of("Grants", _W)), None),
-        (_both(_GRANTS_K, _GRANTS_K), True),
         (_share(_GRANTS_K, _K_AND_N), True),
         (_step("quotient_of", _K_AND_N, _GRANTS_K), True),
         (_both(_less(_K_AND_N, _of("Debt", _N)), _less(_GRANTS_K, _of("Debt", _N))), False),
@@ -2582,7 +2571,6 @@ def _related_or_same(one: str, other: str) -> SeriesRelated:
         "a-sum-less-its-part",
         "added-twice-and-taken-once",
         "less-one-that-may-have-it",
-        "a-figure-and-itself",
         "a-share",
         "a-ratio",
         "two-differences",
@@ -2596,6 +2584,121 @@ def test_one_amount_that_may_be_counted_once_is_not_certain(tree, silent):
     assert found is None or not found.certain
     if silent is not None:
         assert (found is None) is silent
+
+
+_SERVICE = _kept(_ROOT, "stat_var", "dcid:Service")
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "place", "periods", "every"),
+    [
+        (_SPAN, _SPAN, _K, ("2019", "2020", "2021"), True),
+        (_ITS_ENDS, _SPAN, _K, ("2019", "2021"), False),
+        (_total(_SERVICE), _total(_SERVICE), None, ("2019", "2020", "2021"), True),
+        (_total(_SERVICE), _total(_in_years("Service", "2019", "2020", "2021")), _K, None, True),
+        (_total(_SERVICE), _total(_in_years("Service", "2019")), _K, ("2019",), True),
+    ],
+    ids=[
+        "itself",
+        "two-of-its-years",
+        "of-two-places",
+        "one-of-its-places",
+        "in-one-year",
+    ],
+)
+def test_a_figure_added_to_itself_is_certain(one, other, place, periods, every):
+    """As one input named twice, or as two results of one definition."""
+    for second in (other, json.loads(json.dumps(other).replace('"root": 0', '"root": 1'))):
+        known = {**_SINGLE, "relate": _same}
+        found = _run(_both(one, second), _HELD_YEARS, _HELD_YEARS, **known).counted_twice
+
+        assert found is not None and found.certain
+        assert found.refs == (() if place is None else (place, place))
+        assert found.periods == (periods or ("2019", "2020", "2021"))
+        assert found.in_every_period is every
+
+
+def test_every_period_is_that_of_the_amount_added_twice_alone():
+    """Kenya has no figure for 2020, and Nigeria has one."""
+    years = ("2019", "2020", "2021")
+    tree = _both(_years("Service", *years, places=(_K, _N)), _years("Service", *years))
+    data = _without(_HELD_YEARS, "Service", _K, "2020")
+    found = _run(tree, data, **_SINGLE, relate=_same).counted_twice
+
+    assert found is not None
+    assert (found.periods, found.in_every_period) == (("2019", "2021"), True)
+
+
+def test_of_several_places_of_a_sum_that_are_added_twice_one_is_named():
+    tree = _both(_of("Grants", _K, _N, _W), _K_AND_N)
+    found = _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).counted_twice
+
+    assert found is not None
+    assert (found.certain, found.refs) == (True, (_K, _K))
+
+
+def test_the_role_that_tells_the_amount_added_twice_is_named():
+    """One donor's aid to two countries, plus its aid to one of them."""
+    both = _both(_aid("Aid", _F, _K), _aid("Aid", _F, _N))
+    tree = _both(_total(both), _total(_aid("Aid", _F, _N)))
+    found = _run(tree, _AID_ROWS, **_AID_KNOWN).counted_twice
+
+    assert found is not None
+    assert (found.certain, found.refs, found.dimension) == (
+        True,
+        (_N, _N),
+        "financingRecipient",
+    )
+
+
+_BY_YEAR = _both(_total(_SERVICE), _total(_in_years("Service", "2019", "2020", "2021")))
+
+
+def _over_years(tree: dict[str, Any], by: str) -> dict[str, Any]:
+    return _total(tree, by, "stat_var")
+
+
+@pytest.mark.parametrize("by", ["mean", "max", "min"])
+def test_a_value_read_from_sums_that_count_twice_has_the_fault_of_their_step(by):
+    evaluation = _run(_over_years(_BY_YEAR, by), _HELD_YEARS, **_SINGLE, relate=_same)
+    found = evaluation.counted_twice
+
+    assert found is not None and found.certain
+    assert found.periods == ("2019", "2020", "2021")
+    assert [step.verb for step in evaluation.steps if step.node == found.node] == ["sum_of"]
+
+
+@pytest.mark.parametrize("by", ["mean", "max"])
+@pytest.mark.parametrize(
+    "tree",
+    [
+        lambda by: _less(_over_years(_BY_YEAR, by), _over_years(_total(_SERVICE), by)),
+        lambda by: _both(_over_years(_total(_SERVICE), by), _over_years(_total(_SERVICE), by)),
+    ],
+    ids=["what-is-double-taken-away", "the-rows-themselves"],
+)
+def test_a_value_over_sums_that_may_count_once_is_not_certain(tree, by):
+    found = _run(tree(by), _HELD_YEARS, **_SINGLE, relate=_same).counted_twice
+
+    assert found is None or not found.certain
+
+
+@pytest.mark.parametrize(
+    ("kenya", "certain"), [(0.0, None), (1.0, True)], ids=["nothing", "something"]
+)
+def test_an_amount_of_0_is_counted_twice_by_nothing(kenya, certain):
+    data = _places((_K, kenya), (_N, 5.0))
+    found = _run(_both(_only(_K, _N), _only(_K)), data, **_SINGLE, relate=_same).counted_twice
+
+    assert (found and found.certain) == certain
+
+
+def test_a_total_whose_parts_may_come_to_0_keeps_its_caution():
+    data = _places((_W, 0.0), (_K, 1.0))
+    found = _run(_both(_only(_W), _only(_K)), data, **_SINGLE, relate=_same).counted_twice
+
+    assert found is not None
+    assert set(found.refs) == {_W, _K}
 
 
 @pytest.mark.parametrize(("lacking", "certain"), [(None, None), ("2020", True)])
@@ -2620,13 +2723,23 @@ def test_years_cancel_only_where_each_code_of_a_sum_has_them(lacking, certain):
     assert (found and found.certain) == certain
 
 
-@pytest.mark.parametrize(("role", "fault"), [(_DONORS, _UNKNOWN), ("financingRecipient", None)])
-def test_a_whole_that_names_no_recipient_has_all_of_them_and_may_lack_a_donor(role, fault):
+@pytest.mark.parametrize(
+    ("role", "party_class", "fault"),
+    [
+        (_DONORS, "private", _UNKNOWN),
+        (_DONORS, "official", None),
+        (_DONORS, None, None),
+        ("financingRecipient", "private", None),
+    ],
+)
+def test_a_whole_that_names_no_party_has_each_but_a_private_donor(role, party_class, fault):
     row = {"stat_var": "dcid:Outflows", "time_period": "2021", "value": 1.0}
     other = "financingRecipient" if role == _DONORS else _DONORS
     whole = _frame([{**row, other: _K}])
     part = _frame([{**row, other: _K, role: _F}])
     tree = _share(_total(_ROOT), _total(_SECOND))
-    found = _run(tree, part, whole, **_SINGLE, relate=_same).part_of_no_whole
+    cells = PartyCells(kind="party", party_class=party_class)
+    known = {**_SINGLE, "relate": _same, "party": lambda *asked: cells}
+    found = _run(tree, part, whole, **known).part_of_no_whole
 
     assert (found and found.fault) == fault

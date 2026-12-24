@@ -74,6 +74,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.amounts import (
     FAILED,
     added_over_years,
+    certain_below,
     counted_twice,
     part_of_no_whole,
 )
@@ -531,6 +532,7 @@ def evaluate(
         and may_add(recipe, root_adds=walk.root_adds)
         else None
     )
+    twice = _checked(counted_twice, walk.amounts, memberships=checking, unchecked=CountedTwice())
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -542,9 +544,7 @@ def evaluate(
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
-        counted_twice=_checked(
-            counted_twice, walk.amounts, memberships=checking, unchecked=CountedTwice()
-        ),
+        counted_twice=_of_a_doubled_sum(twice, walk.amounts, memberships=checking),
         added_over_years=_checked(
             added_over_years, walk.amounts, memberships=checking, unchecked=AddedOverYears()
         ),
@@ -618,6 +618,30 @@ def _at_its_step[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
         if each is not None and each.certain:
             return replace(each, node=node)
     return replace(found, node=held[-1][0])
+
+
+def _of_a_doubled_sum(
+    found: CountedTwice | None,
+    held: Sequence[tuple[int, Amounts | None]],
+    *,
+    memberships: Memberships | None,
+) -> CountedTwice | None:
+    """`found`, what the last of `held` counts twice, or where that is possible alone and its values
+    are a mean, or the largest or smallest, of sums that surely count an amount twice, the fault of
+    the step that adds them (`run.amounts.certain_below`)."""
+    if memberships is None or found is None or found.certain or not found.dimension:
+        return found
+    try:
+        for node, amounts in held[:-1]:
+            if memberships.spent():
+                break
+            below = certain_below(held[-1][1], amounts, memberships=memberships)
+            if below is not None:
+                return replace(below, node=node)
+    except Exception:
+        logger.warning("What the steps of a result add up could not be checked", exc_info=True)
+        memberships.failed()
+    return found
 
 
 def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:
