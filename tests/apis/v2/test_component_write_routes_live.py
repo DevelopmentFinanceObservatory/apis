@@ -1393,9 +1393,9 @@ def test_a_view_a_component_cannot_have_is_refused(
 
 
 _LAYOUT = [
-    {"place": "line", "width": 22, "height": 14, "plot_ratio": 1.6},
-    {"place": "beside", "width": 14, "height": 6, "spare": 2},
-    {"place": "below", "width": 16, "height": 31, "rows_shown": 20, "row_pitch": 1.25},
+    {"place": "new_line", "width": 22, "plot_ratio": 1.6},
+    {"place": "beside", "width": 14, "height": 6, "spare_height": 2},
+    {"place": "below", "width": 16, "height": 31, "rows_shown": 20, "bar_pitch": 1.25},
 ]
 """A line of a chart beside a stack of two cards, each entry of another size."""
 
@@ -1474,6 +1474,41 @@ def test_a_live_page_made_a_snapshot_keeps_its_layout_and_a_withdrawn_cards_plac
     saved = client.get(path + "?expand=items").json()
     assert (saved["revision"], saved["items"][1], saved["layout"]) == (2, items[1], _LAYOUT)
     assert saved["items"][0]["source"]["version"] == chart.json()["drawn_on"]["version"]
+
+
+def test_a_page_inside_a_page_keeps_a_layout_of_its_own(store, presentation, tmp_path, monkeypatch):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    notes = [note.json()["id"] for note in _notes(client, owner, 3)]
+    inner = client.post(
+        _PATH, json={"kind": "page", "items": notes, "layout": _LAYOUT}, headers=owner
+    )
+    outer = client.post(
+        _PATH,
+        json={"kind": "page", "items": [inner.json()["id"], notes[0]], "layout": _LAYOUT[1:]},
+        headers=owner,
+    )
+    assert outer.status_code == 201, outer.text
+    path = outer.headers["location"]
+
+    def layouts():
+        page = client.get(path + "?expand=items").json()
+        return page["layout"], page["items"][0]["layout"]
+
+    assert layouts() == (_LAYOUT[1:], _LAYOUT)
+    fixed = _patch(client, path, {"fix": True}, owner, etag=outer.headers["etag"])
+    assert fixed.status_code == 200, fixed.text
+    # The fixed page holds the inner page at the revision it was fixed on.
+    current = client.get(inner.headers["location"], headers=owner)
+    turned = _patch(
+        client,
+        inner.headers["location"],
+        {"layout": _LAYOUT[::-1]},
+        owner,
+        etag=current.headers["etag"],
+    )
+    assert turned.json()["layout"] == _LAYOUT[::-1], turned.text
+    assert layouts() == (_LAYOUT[1:], _LAYOUT)
 
 
 def test_a_layout_carried_over_changed_items_by_a_writer_that_does_not_know_it_is_not_served(
