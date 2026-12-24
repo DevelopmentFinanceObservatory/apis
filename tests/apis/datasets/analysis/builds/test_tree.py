@@ -3,8 +3,11 @@ frames stated by hand."""
 
 from __future__ import annotations
 
+import itertools
+import json
+import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,19 +18,22 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
+from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
     StoredVersions,
     grouped_frame,
     summed_amounts,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
+    compared_inputs,
     derived_request,
     one_variable_inputs,
     reads_two_roots,
@@ -43,6 +49,7 @@ from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
 )
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.frames.test_groupby import _profile
@@ -440,15 +447,34 @@ def _over_base(
 ) -> list[dict]:
     """The rows the last of `steps` gives over `frame`, a dataset of `lines`, whose
     version records the rows of each statistical variable where `counted`."""
+    return _over_bases({"a": frame}, index, steps, lines={"a": lines}, counted=counted)
+
+
+def _over_bases(
+    frames: Mapping[str, Frame],
+    index,
+    steps: Sequence[dict],
+    *,
+    lines: Mapping[str, Lines],
+    counted: bool = True,
+) -> list[dict]:
+    """`_over_base` over a dataset for each of `frames`, two at most, by input name."""
     canonical = {"operation": "sum", "allow_sparse": True}
     stated = [{**canonical, **step} if step["op"] == "aggregate" else step for step in steps]
-    definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": stated}
-    request = derived_request(definition, versions={"a": _A}, lines={"a": lines})
-    rows = Counter(frame.table.column("stat_var").to_pylist())
+    versions = dict(zip(frames, (_A, _B), strict=False))
+    inputs = {name: version.dataset_id for name, version in versions.items()}
+    definition = {"identity_version": 2, "inputs": inputs, "steps": stated}
+    request = derived_request(definition, versions=versions, lines=lines)
+    rows = Counter(
+        ref for frame in frames.values() for ref in frame.table.column("stat_var").to_pylist()
+    )
     refs = [{"ref": ref, "observation_count": count} for ref, count in rows.items()]
     manifest = {"trace": {"resolved_stat_vars": refs}} if counted else None
-    source = _Stored({_A.version_id: frame}, index, manifest=manifest)
+    stored = {versions[name].version_id: frame for name, frame in frames.items()}
+    source = _Stored(stored, index, manifest=manifest)
+    source.ops = frozenset(step["op"] for step in steps)
     source.one_variable = one_variable_inputs(definition)
+    source.compared = compared_inputs(definition)
     return compute_analysis(request, source=source).evaluation.frame.table.to_pylist()
 
 
@@ -521,9 +547,9 @@ def test_a_total_added_to_its_own_sectors_is_counted_twice():
     assert not reads_two_roots({**definition, "steps": [steps[0]]})
 
 
-def test_a_filter_and_a_compare_read_every_variables_rows():
-    """Both take rows of several statistical variables, so versions computed from them are stored,
-    and a version is named by its rows."""
+def test_a_filter_and_a_compare_of_one_row_a_line_read_the_rows_as_stored(monkeypatch):
+    """Versions computed from such rows are stored, and a version is named by its rows."""
+    monkeypatch.setattr(build, "grouped_frame", None)
     index = load_index(INDEX_FIXTURE)
     first, *rest = _recorded().table.to_pylist()
     second = next(
@@ -541,6 +567,196 @@ def test_a_filter_and_a_compare_read_every_variables_rows():
         summed = _over_base(frame, index, *steps)
         assert summed == _over_base(frame, index, *steps, counted=False)
         assert len(summed) == 2
+
+
+@pytest.fixture
+def v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Identity version 2 on, over the taxonomy the image ships."""
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    mint_version.cache_clear()
+    yield
+    mint_version.cache_clear()
+
+
+_CALCULATIONS = json.loads(
+    (Path(__file__).parents[4] / "fixtures" / "calculations" / "several_variables.json").read_text()
+)
+"""Seven calculations over bases of several statistical variables: the definition of each input, the
+steps, the total of each input a year, and the figures version 1 served."""
+
+
+def _variables(definition: Mapping, index) -> dict[str, list[str]]:
+    """Some of the statistical variables of `definition` in `index`, by the first year they have
+    data. The index has the sector's variables as gross disbursements alone, so a net one reads
+    those."""
+    provenance = definition.get("facets", {}).get("provenance", {}).get("ref")
+    net = "Amount_FinancialFlow_Net_Disbursement"
+    if provenance == "provenance/ONEOECDHeadlineODA":
+        grant = "GrantEquivalent_FinancialFlow_Disbursement_DAC1AidType1010_Nominal"
+        return {"": [f"{net}_DAC1AidType1010_Nominal"], "2018": [grant]}
+    if provenance == "provenance/ONEDAC2aBilateralAndImputedMultilateral":
+        imputed = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
+        return {"": [f"{net}_DAC2aAidType206_Nominal", imputed]}
+    bound = {
+        slot["property"]: [
+            # The purposes of a sector such as 110 share its first two digits.
+            re.sub(r"(PurposeCode\d\d)0$", r"\1", ref)
+            for ref in slot["binding"].get("refs") or [slot["binding"]["ref"]]
+        ]
+        for slot in definition["slots"]
+        if slot["binding"]["state"] != "unbound" and slot["property"].startswith("crs")
+    }
+    found = [
+        row.dcid
+        for row in index.statvars
+        if row.dcid.startswith("Amount_FinancialFlow_Gross_Disbursement_")
+        and row.measurement_denominator is None
+        and all(
+            row.constraint_properties.get(column, "").startswith(tuple(codes))
+            for column, codes in bound.items()
+        )
+    ]
+    return {"": found[:: max(1, len(found) // 6)]}
+
+
+def _base(definition: Mapping, totals: Mapping[str, float], index) -> Frame:
+    """Rows of `definition` that add up to `totals`: one for each statistical variable, two
+    providers and two recipients where it names no single one."""
+    held = _variables(definition, index)
+    provenance = definition.get("facets", {}).get("provenance", {}).get("ref", "provenance/CRS")
+    entities = definition["entities"]
+    parties = {}
+    for role, column, several in (
+        ("origin", "financingProvider", ["country/FRA", "country/DEU"]),
+        ("destination", "financingRecipient", ["country/KEN", "country/GHA"]),
+    ):
+        named = entities.get(role, [])
+        if named and named[0].startswith("country/"):
+            parties[column] = named
+        elif named or role in definition.get("open_roles", ()):
+            parties[column] = several
+    keys = [
+        dict(zip(parties, places, strict=True)) for places in itertools.product(*parties.values())
+    ]
+    rows = []
+    for year, total in totals.items():
+        variables = held[max(start for start in held if start <= year)]
+        cells = [(variable, key) for variable in variables for key in keys]
+        weight = len(cells) * (len(cells) + 1) / 2
+        rows += [
+            {
+                "stat_var": f"dcid:{variable}",
+                **key,
+                "time_period": year,
+                "value": total * part / weight,
+                "unit": "CurrencyUSD",
+                "provenance": provenance,
+            }
+            for part, (variable, key) in enumerate(cells, start=1)
+        ]
+    return Frame.build(role_keys=list(parties), rows=rows)
+
+
+@pytest.mark.parametrize("name", sorted(_CALCULATIONS))
+def test_a_base_of_several_variables_gives_version_1s_figures(name, v2_identity):
+    case, index = _CALCULATIONS[name], load_index(INDEX_FIXTURE)
+    frames = {
+        key: _base(definition, case["totals"][key], index)
+        for key, definition in case["definitions"].items()
+    }
+    lines = {
+        key: base_lines(definition, between_parties=lambda _: False)
+        for key, definition in case["definitions"].items()
+    }
+
+    rows = _over_bases(frames, index, case["steps"], lines=lines)
+
+    assert all(
+        len(set(frame.table.column("stat_var").to_pylist())) > 1 for frame in frames.values()
+    )
+    assert [row["value"] for row in rows] == pytest.approx([*case["version_1"].values()])
+
+
+_GRANT = "CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModality"
+
+
+@pytest.mark.parametrize("operation", ["difference", "sum", "relative"])
+def test_a_compare_of_a_base_reads_the_sum_of_its_variables(operation):
+    """As the same compare over an aggregate of each side does."""
+    index = load_index(INDEX_FIXTURE)
+    table = _recorded().table
+    year = table.column("time_period").to_pylist()
+    halves = {
+        name: Frame.build(
+            role_keys=["financingProvider", "financingRecipient"],
+            rows=[
+                _built(row)
+                for row, held in zip(table.to_pylist(), year, strict=True)
+                if held in ("2019", "2020") and ("PurposeCode11" in row["stat_var"]) == education
+            ],
+        )
+        for name, education in (("a", True), ("b", False))
+    }
+    lines = dict.fromkeys(halves, _LEFT_OUT)
+    compare = {"as": "c", "op": "compare", "operation": operation}
+    totals = [{**_by("period", name=f"total_{name}"), "input": name} for name in halves]
+
+    direct = _over_bases(halves, index, [{**compare, "input": "a", "of": "b"}], lines=lines)
+    summed = [*totals, {**compare, "input": "total_a", "of": "total_b"}]
+    stated = _over_bases(halves, index, summed, lines=lines)
+
+    assert [row["time_period"] for row in direct] == ["2019", "2020"]
+    assert [row["value"] for row in direct] == pytest.approx([row["value"] for row in stated])
+
+
+@pytest.mark.parametrize(
+    "variables",
+    [
+        (
+            "FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal",
+            "FinancialFlow_Net_Disbursement_DAC1AidType1015_Nominal",
+        ),
+        (
+            f"FinancialFlow_Net_Disbursement_{_GRANT}B04_CRSPurposeCode15210_Nominal",
+            f"FinancialFlow_Gross_Disbursement_{_GRANT}B01_CRSPurposeCode11110_Nominal",
+        ),
+        (
+            f"FinancialObligation_Commitment_{_GRANT}A01_CRSPurposeCode15110_Nominal",
+            f"FinancialFlow_Gross_Disbursement_{_GRANT}B01_CRSPurposeCode11110_Nominal",
+        ),
+    ],
+    ids=["codes-that-overlap", "gross-and-net", "commitments-and-disbursements"],
+)
+@pytest.mark.parametrize(
+    ("step", "code"),
+    [
+        (_by("period"), RefusalCode.STAT_VAR_UNRESOLVED),
+        (
+            {"as": "c", "op": "compare", "input": "a", "of": "a", "operation": "difference"},
+            RefusalCode.ROLE_AMBIGUOUS,
+        ),
+    ],
+    ids=["aggregate", "compare"],
+)
+def test_variables_that_do_not_add_up_are_refused(variables, step, code):
+    index = load_index(INDEX_FIXTURE)
+    assert all(index.statvar_by_dcid(f"Amount_{variable}") for variable in variables)
+    rows = [
+        {
+            "stat_var": f"dcid:Amount_{variable}",
+            "financingProvider": "country/FRA",
+            "time_period": "2020",
+            "value": 5.0,
+            "unit": "CurrencyUSD",
+            "provenance": "provenance/OECDDAC1",
+        }
+        for variable in variables
+    ]
+    frame = Frame.build(role_keys=["financingProvider"], rows=rows)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _over_base(frame, index, step)
+    assert refused.value.code is code
 
 
 _FINANCES = 5

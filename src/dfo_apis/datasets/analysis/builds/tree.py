@@ -8,8 +8,8 @@ summed over every other statistical variable axis, keeping those slots as `stat_
 columns. An `aggregate` by a role at a level reads its input rolled up to that level
 (`{"by", "levels", "op": "sum"}`), and one by a code column its base input leaves out
 (`Lines.codes`) reads it summed by that column too. Any other input states no `groupby`, and the
-build sums one with several statistical variables to one amount for each party and period under a
-step that takes one (`one_variable_inputs`).
+build sums one with several statistical variables to one amount for each party and period under
+every step but a `filter` (`one_variable_inputs`, `compared_inputs`).
 
 The steps become these verbs, every column named in the engine's words (`engine_column`):
 
@@ -64,7 +64,7 @@ the build that meets such data.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -581,20 +581,42 @@ def _levels(step: Mapping[str, Any]) -> dict[str, int]:
 
 def one_variable_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
     """The datasets of the inputs of `definition` that a step taking one statistical variable reads,
-    directly or through `filter` steps. A `filter` takes several and keeps the rows of each, and so
-    does a `compare`, which refuses a member with several rows in one period. A version computed by
-    these two alone is named by those rows, so neither has its input summed."""
+    directly or through `filter` steps. A `filter` takes several and keeps the rows of each, and a
+    `compare` one for each member and period (`compared_inputs`)."""
+    others = {step["op"] for step in definition["steps"]} - {"filter", "compare"}
+    return _datasets(definition, _read_through_filters(definition, others))
+
+
+def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The datasets of the inputs of `definition` that a `compare` reads, directly or through `filter`
+    steps, and no step of `one_variable_inputs` does. An input a `filter` on `value` reads is left
+    out, since the rows of its variables are not those of their sum."""
+    values = [
+        step
+        for step in definition["steps"]
+        if step["op"] == "filter" and step["where"]["column"] == VALUE
+    ]
+    chosen = _read_through_filters(definition, (), of=values)
+    read = _datasets(definition, _read_through_filters(definition, {"compare"}) - chosen)
+    return read - one_variable_inputs(definition)
+
+
+def _read_through_filters(
+    definition: Mapping[str, Any], ops: Collection[str], *, of: Sequence[Mapping[str, Any]] = ()
+) -> set[str]:
+    """The names the steps of `ops`, and those `of` lists, read, directly or through `filter`s."""
     read: set[str] = set()
     for step in reversed(definition["steps"]):
-        sides = {step[side] for side in ("input", "of") if side in step}
-        if step["op"] not in ("filter", "compare") or (
-            step["op"] == "filter" and step["as"] in read
-        ):
-            read |= sides
+        if step["op"] in ops or step in of or (step["op"] == "filter" and step["as"] in read):
+            read |= {step[side] for side in ("input", "of") if side in step}
+    return read
+
+
+def _datasets(definition: Mapping[str, Any], names: Collection[str]) -> frozenset[str]:
     return frozenset(
         value["dataset"] if isinstance(value, Mapping) else value
         for name, value in definition["inputs"].items()
-        if name in read
+        if name in names
     )
 
 

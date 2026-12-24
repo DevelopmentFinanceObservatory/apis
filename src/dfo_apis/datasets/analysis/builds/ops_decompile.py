@@ -992,7 +992,7 @@ def _comparable(
 
     `summed` is whether the step over `normal` reads a root of several statistical variables as
     their sum with none stated (`runner.planning.plan_node`), as the build does
-    (`tree.one_variable_inputs`), so a root that states that sum (`_TOTAL`) is one that states none."""
+    (`build.StoredVersions`), so a root that states that sum (`_TOTAL`) is one that states none."""
     if "verb" not in normal:
         rendering = stated_options(normal.get("rendering") or {})
         if summed and rendering.get("groupby") == _TOTAL:
@@ -1007,7 +1007,7 @@ def _comparable(
         }
     parameters = dict(normal["parameters"])
     if normal["verb"] != Verb.FILTER:
-        summed = normal["verb"] not in (Verb.COMPARE, Verb.SUM_OF)
+        summed = True
     elif any(predicate["column"] == VALUE for predicate in parameters["predicates"]):
         summed = False
     if normal["verb"] == Verb.RANK and _reads_one_value(parameters):

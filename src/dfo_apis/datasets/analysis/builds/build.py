@@ -79,7 +79,7 @@ an amount twice gives a version with no warning, though the input's version has 
 
 A root read summed over statistical variables, an input whose lines keep a slot, an `aggregate` by
 a role at a level or by a code column the input leaves out, or an input with several statistical
-variables under a step that takes one (`StoredVersions._implied`), is its version's canonical frame summed as v1 renders the
+variables under any step but a `filter`, is its version's canonical frame summed as v1 renders the
 same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up
 to its level.
 """
@@ -123,6 +123,7 @@ from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
+    compared_inputs,
     derived_request,
     growth_inputs,
     input_root,
@@ -158,6 +159,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.frames.decode import build_decode_plan
 from dfo_apis.datasets.frames.groupby import (
+    bare_dcid,
     levels_in_frame,
     recorded_fold_groups,
     roll_up_levels,
@@ -220,6 +222,8 @@ from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.composites import component_of
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
@@ -231,6 +235,7 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
@@ -298,6 +303,11 @@ class _ComputedAgain:
 
     frame: Frame
     amounts: Amounts | None
+
+
+_TOTAL = {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
+"""The sum of every statistical variable, which v1 reads a root of several with
+(`analysis_roots.implied_groupby`)."""
 
 
 class InputUnreadable(RuntimeError):
@@ -433,6 +443,8 @@ class StoredVersions:
     # The dataset of each input a step that takes one statistical variable reads
     # (`tree.one_variable_inputs`).
     one_variable: frozenset[str] = frozenset()
+    # The dataset of each input a `compare` alone reads (`tree.compared_inputs`).
+    compared: frozenset[str] = frozenset()
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
     # What the rows of each summed root read add up, by its content version.
     summed: dict[str, Amounts] = field(default_factory=dict, init=False)
@@ -444,6 +456,7 @@ class StoredVersions:
             ops=frozenset(step["op"] for step in definition["steps"]),
             compares=reads_two_roots(definition) and _checks_amounts(definition["steps"]),
             one_variable=one_variable_inputs(definition),
+            compared=compared_inputs(definition),
         )
 
     @property
@@ -654,8 +667,13 @@ class StoredVersions:
             if root.rendering.groupby is None
             else root.rendering.groupby.model_dump(exclude_none=True)
         )
-        if groupby is None and path_words is not None:
-            groupby = self._implied(version)
+        if (
+            groupby is None
+            and path_words is not None
+            and version.dataset_id in self.one_variable
+            and _several_variables(version)
+        ):
+            groupby = _TOTAL
         options: dict[str, Any] = {} if groupby is None else {"groupby": groupby}
         frame = (
             dataset
@@ -682,17 +700,15 @@ class StoredVersions:
             source=version.version_id,
         )
 
-    def _implied(self, version: Version) -> dict[str, Any] | None:
-        """The `groupby` a step that takes one statistical variable reads `version` with when the
-        tree states none: the sum over every one, as v1 reads such a root
-        (`analysis_roots.implied_groupby`), or `None` where the version has data for fewer than two
-        or its records do not count them (`recorded_contributors`)."""
-        trace = (version.manifest or {}).get("trace")
-        if version.dataset_id not in self.one_variable or not isinstance(trace, Mapping):
-            return None
-        if len(recorded_contributors(trace) or ()) < 2:
-            return None
-        return {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
+    def _groupby(self, root: ResolvedRoot, version: Version) -> Mapping[str, Any] | None:
+        """The `groupby` `root` is read with: the one it was resolved with, else the total of an
+        input of several statistical variables a `compare` alone reads. The root's record does not
+        state that total: it names the rows a compare gives, and a version is named by them."""
+        if stated := root.rendering.get("groupby"):
+            return stated
+        if version.dataset_id in self.compared and _several_variables(version):
+            return _TOTAL
+        return None
 
     def rows(self, version: Version) -> int:
         """The rows of `version` (`version_rows`), which price its read."""
@@ -711,7 +727,7 @@ class StoredVersions:
         version = self.version(str(root.source))
         rows = self.rows(version)
         located = replace(LocatedRoot.of(root), rows=rows, amount_rows=self._amount_rows(version))
-        groupby = root.rendering.get("groupby")
+        groupby = self._groupby(root, version)
         if groupby is None:
             return located
         if self.compares:
@@ -769,23 +785,36 @@ class StoredVersions:
         return frame if groupby is None else self._summed(frame, version, groupby=groupby)
 
     def _summed(self, frame: Frame, version: Version, *, groupby: Mapping[str, Any]) -> Frame:
+        """`frame` of `version` summed by `groupby`. Where its variables do not add up to one total
+        (`_TOTAL`), such as two measures or codes that overlap, it is `frame` itself, whose rows
+        the step that reads them refuses, as v1 reads such a root."""
         if self.groupby_index is None:
             raise InputUnreadable("a summed root needs the code index")
-        return grouped_frame(
-            frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
-        )
+        if groupby == _TOTAL and not _one_measure(frame, self.groupby_index):
+            return frame
+        try:
+            return grouped_frame(
+                frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
+            )
+        except RollupNotSummableError:
+            if groupby != _TOTAL:
+                raise
+            return frame
 
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
-        groupby = root.rendering.get("groupby")
-        if groupby is None or not self.compares:
+        stated = root.rendering.get("groupby")
+        groupby = self._groupby(root, version)
+        if groupby is None or (stated and not self.compares):
             frame = self.root_frame(version, groupby=groupby)
+        elif _one_row_a_line(stored := self.stored_frame(version)) and not stated:
+            frame = stored
         else:
-            stored = self.stored_frame(version)
             frame = self._summed(stored, version, groupby=groupby)
-            self.summed[root.frame.content_version] = summed_amounts(
-                frame, stored, groupby=groupby, code_index=self.groupby_index
-            )
+            if self.compares:
+                self.summed[root.frame.content_version] = summed_amounts(
+                    frame, stored, groupby=groupby, code_index=self.groupby_index
+                )
         columns = {name for name, _ in _PARTY_COLUMNS} if self.ops & _PARTY_OPS else set()
         if self.ops & _LEVEL_OPS:
             columns.add(type_column(PLACE_ROLE))
@@ -908,6 +937,47 @@ def _place_type_cells(
         fields = read_entity_fields(enrichment, batch, deadline=deadline)
         batches.append(pa.array([fields.get(ref, {}).get("type") or UNTYPED for ref in batch]))
     return pa.chunked_array(batches, type=pa.string()).take(pc.index_in(places, value_set=refs))
+
+
+def _several_variables(version: Version) -> bool:
+    """Whether the records of `version` count data for two or more statistical variables."""
+    trace = (version.manifest or {}).get("trace")
+    return isinstance(trace, Mapping) and len(recorded_contributors(trace) or ()) > 1
+
+
+def _one_measure(frame: Frame, index: CodeIndex) -> bool:
+    """Whether the statistical variables of `frame` differ in the codes they state alone. Two that
+    state unlike values of any other property, such as gross and net, are two measures. The parts of
+    a composite are of unlike measures by its declaration, so each part is held to this apart."""
+    composites = [
+        composite
+        for composite in COMPOSITES
+        if composite.provenance in _distinct(frame.table, PROVENANCE_COLUMN)
+    ]
+    codes = index.declarations.keys()
+    stated: dict[object, dict[str, object]] = {}
+    for ref in _distinct(frame.table, STAT_VAR_WORD):
+        row = index.statvar_by_dcid(bare_dcid(ref))
+        if row is None:
+            return False
+        measure = {
+            "population_type": row.population_type,
+            "measured_property": row.measured_property,
+            "stat_type": row.stat_type,
+            "measurement_qualifier": row.measurement_qualifier,
+            "measurement_denominator": row.measurement_denominator,
+            **{key: code for key, code in row.constraint_properties.items() if key not in codes},
+        }
+        held = stated.setdefault(tuple(component_of(part, row) for part in composites), {})
+        if any(held.setdefault(key, value) != value for key, value in measure.items()):
+            return False
+    return True
+
+
+def _one_row_a_line(frame: Frame) -> bool:
+    """Whether each member of `frame` has one row at most in each period."""
+    keys = [*role_columns(frame), TIME_PERIOD_COLUMN]
+    return frame.table.group_by(keys).aggregate([]).num_rows == frame.num_rows
 
 
 def grouped_frame(

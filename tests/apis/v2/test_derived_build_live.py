@@ -200,7 +200,7 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
         )
     ) == [(False, True), (True, False)]
     # The manifest counts the rows of each statistical variable, which tells whether a step reads
-    # the version summed (`StoredVersions._implied`).
+    # the version summed (`build._several_variables`).
     [(trace,)] = _sql("SELECT manifest -> 'trace' FROM datasets.v2_version WHERE id = %s", input_cv)
     assert recorded_contributors(trace) == [_STAT_VAR]
     assert facts["id"] == derived_version_id(

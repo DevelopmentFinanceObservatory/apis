@@ -187,16 +187,18 @@ def left_out_codes(document: Mapping[str, Any]) -> tuple[frozenset[str], frozens
     The codes of a column add up to the total where its code system is `summable` and every dataset
     read states the column on every variable (`declared_by_every_statvar_of`). A variable with no
     code would be a part of the total that no code shows. A definition naming a variable leaves
-    nothing out. Where it names no family, a column must pass in each family of its measure."""
+    nothing out. Where it names no family, a column must pass in each family of its measure that has
+    the slots it states."""
     shape = document.get("shape")
     if not shape or "variable" in shape:
         return frozenset(), frozenset()
     measure = {key: shape[name] for key, name in SHAPE_FIELDS.items() if name in shape}
     stated = document.get("family")
+    slots = shape.get("slots", {})
     families = [
         family
         for family in enabled_rules().working.families_for({"kind": "statvar_schema", **measure})
-        if stated is None or family.id == stated
+        if (family.id == stated if stated else slots.keys() <= {*family.properties})
     ]
     if not families:
         return frozenset(), frozenset()
@@ -205,9 +207,8 @@ def left_out_codes(document: Mapping[str, Any]) -> tuple[frozenset[str], frozens
     datasets = frozenset().union(
         *(family.datasets for family in families), *(_COMPOSED_OF.get(ref, ()) for ref in named)
     )
-    columns = frozenset.union(*(family.properties for family in families)) - {
-        *shape.get("slots", {})
-    }
+    bound = {slot for slot, binding in slots.items() if binding is not None}
+    columns = frozenset.union(*(frozenset(family.properties) for family in families)) - bound
     systems = {column: _CODE_SYSTEMS[column] for column in columns & _CODE_SYSTEMS.keys()}
     adding_up = frozenset(
         column

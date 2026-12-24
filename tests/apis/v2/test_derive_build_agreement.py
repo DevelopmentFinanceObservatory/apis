@@ -672,6 +672,31 @@ def test_a_code_column_that_does_not_add_up_is_refused_until_its_codes_are_named
     assert _route_5(steps, {**_LINES, "a": _lines_of(named)})[0] is None
 
 
+def test_a_column_a_definition_states_as_open_is_one_it_leaves_out():
+    """A definition restored from version 1 states each open column as a slot with no code."""
+    slots = {"crsPurpose": None, _MODALITY: None}
+    stated = {**_KENYA, "shape": {**_KENYA["shape"], "slots": slots}}
+
+    assert _lines_of(stated).codes == _lines_of(_KENYA).codes
+    assert _route_5([_by_code("a")], {**_LINES, "a": _lines_of(stated)})[0] is None
+
+
+def test_a_definition_with_no_family_leaves_out_the_columns_of_the_families_with_its_slots():
+    """Debt and headline aid share the measure of aid by sector, and have no sector."""
+    shape = {**_KENYA["shape"], "population_type": "FinancialFlow"}
+    open_shape = {key: value for key, value in _KENYA.items() if key != "family"}
+
+    codes = {
+        name: _lines_of({**open_shape, "shape": {**shape, "slots": slots}}).codes
+        for name, slots in {"none": {}, "purpose": {"crsPurpose": None}}.items()
+    }
+
+    assert codes == {
+        "none": frozenset(),
+        "purpose": {"crsPurpose", "crsTypeOfFinance", "crsTypeOfFlow"},
+    }
+
+
 @pytest.mark.parametrize(
     ("column", "edit"),
     [("crsPurpose", "aggregate step directly over it"), (_MODALITY, f"shape.slots.{_MODALITY}")],
