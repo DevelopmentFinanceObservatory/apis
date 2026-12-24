@@ -62,10 +62,12 @@ from dfo_analysis_engine.kernel.keys import YearsHeld
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
+    Checked,
     CountedTwice,
+    Cut,
     Memberships,
     PartOfNoWhole,
-    ShareFault,
+    surer_cut,
 )
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
@@ -466,13 +468,13 @@ class Evaluation:
     `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
     order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places,
     two parties or two series that a value of the frame adds up although both include the same
-    amounts, or may (`run.amounts.counted_twice`), and names none where that could not be checked.
-    One that is `certain` is for the caller to refuse the figure on. `added_over_years` is a series
+    amounts, or may (`run.amounts.counted_twice`). One that is `certain` is for the caller to refuse
+    the figure on. `added_over_years` is a series
     held at one date that a value adds over its periods, and `part_of_no_whole` a share whose whole
     does not have its part, each a fault of its own (`run.amounts`). `amounts` is
     what each row of `frame` adds up, where the policy's `Memberships.with_result` or
-    `states_result` asks and a row does not name it itself. The three findings are `None` under the
-    first."""
+    `states_result` asks and a row does not name it itself. Each of the three is `Checked`: what was
+    found, and why the check was cut short where it was. Under the first of the two nothing is."""
 
     ref: FrameRef
     frame: Frame
@@ -482,9 +484,9 @@ class Evaluation:
     shape: VerbResult = field(repr=False)
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
-    counted_twice: CountedTwice | None
-    added_over_years: AddedOverYears | None
-    part_of_no_whole: PartOfNoWhole | None
+    counted_twice: Checked[CountedTwice]
+    added_over_years: Checked[AddedOverYears]
+    part_of_no_whole: Checked[PartOfNoWhole]
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
     amounts: Amounts | None = field(default=None, repr=False)
@@ -532,7 +534,7 @@ def evaluate(
         and may_add(recipe, root_adds=walk.root_adds)
         else None
     )
-    twice = _checked(counted_twice, walk.amounts, memberships=checking, unchecked=CountedTwice())
+    twice = _checked(counted_twice, walk.amounts, memberships=checking)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -545,15 +547,8 @@ def evaluate(
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
         counted_twice=_of_a_doubled_sum(twice, walk.amounts, memberships=checking),
-        added_over_years=_checked(
-            added_over_years, walk.amounts, memberships=checking, unchecked=AddedOverYears()
-        ),
-        part_of_no_whole=_checked(
-            part_of_no_whole,
-            walk.amounts,
-            memberships=checking,
-            unchecked=PartOfNoWhole(ShareFault.NOT_KNOWN),
-        ),
+        added_over_years=_checked(added_over_years, walk.amounts, memberships=checking),
+        part_of_no_whole=_checked(part_of_no_whole, walk.amounts, memberships=checking),
         amounts=call.amounts
         if memberships is not None and (memberships.with_result or memberships.states_result)
         else None,
@@ -569,8 +564,8 @@ def _stated_amounts(root: _Root, *, memberships: Memberships) -> Amounts | None:
         return FAILED
 
 
-class _Check[T](Protocol):
-    def __call__(self, amounts: Amounts | None, *, memberships: Memberships) -> T | None: ...
+class _Check[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](Protocol):
+    def __call__(self, amounts: Amounts | None, *, memberships: Memberships) -> Checked[T]: ...
 
 
 def _checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
@@ -578,27 +573,26 @@ def _checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
     held: Sequence[tuple[int, Amounts | None]],
     *,
     memberships: Memberships | None,
-    unchecked: T,
-) -> T | None:
+) -> Checked[T]:
     """What a `check` of `run.amounts` finds in the last of `held`, which has what the result of
-    each step adds up beside its node, inputs before the steps that read them. None without
-    `memberships`, or `unchecked`, logged, where the amounts could not be read. A caller may refuse
-    a result for a finding that is certain, and for no error, so none leaves here. The checks of one
-    evaluation report one failure."""
+    each step adds up beside its node, inputs before the steps that read them. Nothing without
+    `memberships`. A caller may refuse a result for a finding that is certain, and for no error, so
+    none leaves here: it is logged, and the check is one to make again. The checks of one evaluation
+    report one failure."""
     if memberships is None:
-        return None
+        return Checked()
     amounts = held[-1][1]
     try:
-        found = check(amounts, memberships=memberships)
-        if found is not None and found.certain:
-            found = _at_its_step(check, found, held, memberships=memberships)
+        checked = check(amounts, memberships=memberships)
+        if checked.found is not None and checked.certain:
+            checked = Checked(_at_its_step(check, checked.found, held, memberships=memberships))
     except Exception:
         logger.warning("What a result adds up could not be checked", exc_info=True)
         memberships.failed()
-        return unchecked
-    if amounts is not None and amounts.failed:
+        return Checked(cut=Cut.AGAIN)
+    if amounts is not None and amounts.cut is Cut.AGAIN:
         memberships.failed()
-    return found
+    return checked
 
 
 def _at_its_step[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
@@ -612,7 +606,7 @@ def _at_its_step[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
     has the certain fault `found`: that one, or another that a step below it has of its own.
     `found` without a node where the time is over before it is known."""
     for node, amounts in held[:-1]:
-        each = None if amounts is None else check(amounts, memberships=memberships)
+        each = check(amounts, memberships=memberships).found
         if memberships.spent():
             return found
         if each is not None and each.certain:
@@ -621,27 +615,31 @@ def _at_its_step[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
 
 
 def _of_a_doubled_sum(
-    found: CountedTwice | None,
+    checked: Checked[CountedTwice],
     held: Sequence[tuple[int, Amounts | None]],
     *,
     memberships: Memberships | None,
-) -> CountedTwice | None:
-    """`found`, what the last of `held` counts twice, or where that is possible alone and its values
-    are a mean, or the largest or smallest, of sums that surely count an amount twice, the fault of
-    the step that adds them (`run.amounts.certain_below`)."""
-    if memberships is None or found is None or found.certain or not found.dimension:
-        return found
+) -> Checked[CountedTwice]:
+    """`checked`, what the last of `held` counts twice, or where that is possible alone and its
+    values are a mean, or the largest or smallest, of sums that surely count an amount twice, the
+    fault of the step that adds them (`run.amounts.certain_below`)."""
+    if memberships is None or checked.found is None or checked.certain:
+        return checked
+    cut = checked.cut
     try:
         for node, amounts in held[:-1]:
             if memberships.spent():
+                cut = Cut.AGAIN
                 break
             below = certain_below(held[-1][1], amounts, memberships=memberships)
-            if below is not None:
-                return replace(below, node=node)
+            if below.found is not None:
+                return Checked(replace(below.found, node=node))
+            cut = surer_cut(cut, below.cut)
     except Exception:
         logger.warning("What the steps of a result add up could not be checked", exc_info=True)
         memberships.failed()
-    return found
+        cut = Cut.AGAIN
+    return Checked(checked.found, cut)
 
 
 def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:

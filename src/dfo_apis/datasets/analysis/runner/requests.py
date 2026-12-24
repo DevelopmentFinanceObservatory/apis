@@ -212,7 +212,7 @@ from dfo_analysis_engine.kernel.columnar import (
     distinct_sets,
     no_sets,
 )
-from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.kernel.memberships import Checked, CountedTwice
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
 from dfo_analysis_engine.run.anchor import ResolvedPeriods
@@ -1305,7 +1305,7 @@ class EvaluationFacts:
     execution_identity: ExecutionIdentity
     resolved_periods: ResolvedPeriods | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
-    counted_twice: CountedTwice | None = None
+    counted_twice: Checked[CountedTwice] = field(default_factory=Checked)
 
     @classmethod
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
@@ -1609,15 +1609,16 @@ def _reporter_warnings(
 
 def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
     """One `places_or_donors_overlap` warning for what the values of `evaluation` count twice
-    (`Evaluation.counted_twice`), none where they count no amount twice."""
-    if (found := evaluation.counted_twice) is None:
+    (`Evaluation.counted_twice`) or for a check that could not be made, none where they count no
+    amount twice."""
+    if (checked := evaluation.counted_twice) == Checked():
         return []
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP]
     return [
         WarningModel(
             code=PLACES_OR_DONORS_OVERLAP,
             severity=severity,
-            message=counted_twice_message(found),
+            message=counted_twice_message(checked.found),
         )
     ]
 

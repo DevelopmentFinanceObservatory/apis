@@ -207,6 +207,46 @@ named last, as a member state does for the European Union's aid. It decides whic
 finding names, and never whether there is one."""
 
 
+SHARED_AMOUNTS_RULES = 1
+"""The version of the rules by which a result is refused, or has a caution, for what its values add
+up: the checks of `run.amounts`, and the facts of series, places and parties that they are given. It
+rises with each change to what is refused or cautioned. A caller stores it with a result, so that
+one checked under earlier rules can be told."""
+
+
+class Cut(StrEnum):
+    """Why a check ended before it was done."""
+
+    AGAIN = "again"
+    """Its time was over, or something could not be read. Another run may settle it."""
+    LASTING = "lasting"
+    """Too many rows, pairs or comparisons, or facts that leave it open. Another run of the same
+    result ends the same way."""
+
+
+def surer_cut(one: Cut | None, other: Cut | None) -> Cut | None:
+    """The one of two that another run may settle, or else the one there is."""
+    return Cut.AGAIN if Cut.AGAIN in (one, other) else one or other
+
+
+@dataclass(frozen=True, slots=True)
+class Checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)]:
+    """How a check ended. With neither `found` nor `cut` there is nothing to find. A finding is
+    certain (`certain`), which leaves nothing to `cut`, or possible, and `cut` then says why a surer
+    one was not looked for to the end. With a `cut` alone the check could not be made."""
+
+    found: T | None = None
+    cut: Cut | None = None
+
+    def __post_init__(self) -> None:
+        if self.certain and self.cut is not None:
+            raise ValueError("a certain finding leaves nothing to look for")
+
+    @property
+    def certain(self) -> bool:
+        return self.found is not None and self.found.certain
+
+
 @dataclass(frozen=True, slots=True)
 class CountedRows:
     """Rows of `source` that values of a frame count: `rows` are row numbers in `source`, whose
@@ -267,11 +307,11 @@ class Amounts:
     """What the values of a frame add up: the `parts`, or `None` where it is not known. A value
     with no row in any part counts none. The parts hold row numbers alone, three a counted row, and
     share the columns of the frames they number. `divisors` are the sums the values were divided by,
-    in any step. `failed` says that an error, and no limit, left them not known."""
+    in any step. `cut` is why the parts are not known, `None` where they are."""
 
     parts: tuple[CountedRows, ...] | None
     divisors: tuple[Divisors, ...] = ()
-    failed: bool = False
+    cut: Cut | None = None
 
     @property
     def counted_rows(self) -> int:
@@ -319,7 +359,7 @@ class CountedTwice:
     """Two groups, or two series, a value adds up although both include the same amounts.
 
     `refs` are the two places or parties, one ref twice where the value adds one place's amounts
-    twice, and empty where the check could not be made. `member` is a place or party inside both,
+    twice, and empty for two series. `member` is a place or party inside both,
     which is one of the two where the other includes it, and `None` where the members of the two
     are not all known, so that they may or may not share any. `in_some_years` is the one of the two
     that `member` was in for some years only. `period` is the period of an amount both
@@ -327,7 +367,7 @@ class CountedTwice:
     adds them. `names` maps each ref to the name the caller gives it, empty until it does.
 
     `dimension` is the column the two are values of: a role column for two places or parties, the
-    `stat_var` column for two series, and empty where the check could not be made. A finding whose
+    `stat_var` column for two series. A finding whose
     amounts are of two series names them in `series`, with their `relation` (`EQUAL`, `INCLUDES`,
     `OVERLAPS` or `NOT_KNOWN`), the first being the one that includes the other. One of two series
     has no `refs`. One that has both and no `periods` is of two places or parties, and its series
@@ -384,7 +424,7 @@ class AddedOverYears:
 
     `series` is its variable, `at_one_date` what it counts and `periods` the first two of those
     added. Where the amounts of one of the two are of a variable that `series` includes, `part` is that
-    one: total debt of one year and the long-term debt of the next. `series` is empty where the check could not be made. `taken_away` says that the value
+    one: total debt of one year and the long-term debt of the next. `taken_away` says that the value
     takes them away. `certain` says that the value surely adds money again, on a fact that may
     refuse it.
 
@@ -392,9 +432,9 @@ class AddedOverYears:
     (`run.evaluate.EvaluatedStep.node`). Only a finding that is `certain` has one, and `None` says
     that it is not known."""
 
-    series: str = ""
-    at_one_date: AtOneDate = AtOneDate.NOT_KNOWN
-    periods: tuple[str, str] | tuple[()] = ()
+    series: str
+    at_one_date: AtOneDate
+    periods: tuple[str, str]
     taken_away: bool = False
     certain: bool = False
     part: str = ""
@@ -417,8 +457,7 @@ class ShareFault(StrEnum):
 class PartOfNoWhole:
     """A share whose whole does not have its part, or is not known to.
 
-    `series` are the variables of an amount of the part and of one of the whole, and empty where the
-    check could not be made. `refs` are their places or parties where those tell the two apart, or
+    `series` are the variables of an amount of the part and of one of the whole. `refs` are their places or parties where those tell the two apart, or
     that of the part alone where the whole has several. With `lacking` the whole has no amount of
     that one in the `period`. `dimension` is the role of `refs`, the `stat_var` column where the
     series tell the two apart, and empty where neither is known to. `period` is that of the part.
@@ -428,7 +467,7 @@ class PartOfNoWhole:
     that it is not known."""
 
     fault: ShareFault
-    series: tuple[str, str] | tuple[()] = ()
+    series: tuple[str, str]
     refs: tuple[str, str] | tuple[str] | tuple[()] = ()
     dimension: str = ""
     period: str = ""

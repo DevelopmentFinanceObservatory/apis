@@ -85,8 +85,10 @@ from dfo_analysis_engine.kernel.common import BREAKDOWN_PREFIX, breakdown_column
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     AtOneDate,
+    Checked,
     CountedRows,
     CountedTwice,
+    Cut,
     Memberships,
     PartOfNoWhole,
     PassesOn,
@@ -97,6 +99,7 @@ from dfo_analysis_engine.kernel.memberships import (
     ShareFault,
     VariablesRead,
     overlap_doubt,
+    surer_cut,
 )
 from dfo_analysis_engine.kernel.party_totals import PartyCells, party_overlaps
 from dfo_analysis_engine.kernel.row_codes import combined, dense, row_numbers, text_codes
@@ -183,6 +186,11 @@ class _Partners:
         for held, _ in self.not_told.get(code, ()):
             yield from held
 
+    @property
+    def unread(self) -> bool:
+        """Whether two codes may overlap only for a read that failed."""
+        return any(not why.named for held in self.not_told.values() for _, why in held)
+
     def doubts(self) -> set[int]:
         found = {beside.doubt for held in self.pairs.values() for beside in held.values()}
         return found | {why.doubt for held in self.not_told.values() for _, why in held}
@@ -267,9 +275,8 @@ def shared_amount(
     memberships: Memberships,
     taken_away: bool = False,
     beside: SeriesCheck | None = None,
-) -> CountedTwice | None:
-    """What a cell of `added` counts twice, the surest found, or `None` where nothing is known to
-    be. With `taken_away`, what it takes away twice. `beside` is the check of the same amounts by
+) -> Checked[CountedTwice]:
+    """What a cell of `added` counts twice, the surest found. With `taken_away`, what it takes away twice. `beside` is the check of the same amounts by
     their series: an overlap that an amount of another series may take away could not be checked."""
     search = _coded(added, turned=taken_away)
     if beside is not None:
@@ -278,13 +285,15 @@ def shared_amount(
     several = _on_several(search.column(_CELL), search.column(_SIDE))
     search = search.of(several)
     if not search.codes.num_rows:
-        return None
+        return Checked()
     families = _families(search, variables=memberships.variables)
     search = _of_families(_settled(search), families)
     if not search.codes.num_rows:
-        return None
-    found = _surest(search, memberships=memberships, spare=taken_away, beside=beside)
-    return replace(found, taken_away=taken_away) if found is not None and found.refs else found
+        return Checked()
+    checked = _surest(search, memberships=memberships, spare=taken_away, beside=beside)
+    if checked.found is None:
+        return checked
+    return Checked(replace(checked.found, taken_away=taken_away), checked.cut)
 
 
 def added_again(added: Sequence[Added], *, memberships: Memberships) -> CountedTwice | None:
@@ -367,14 +376,14 @@ def groups_beside(
     refs: Collection[str],
     memberships: Memberships,
     taken_away: bool = False,
-) -> set[str]:
+) -> tuple[set[str], Cut | None]:
     """The group totals of `role` that a cell of `added` adds, or with `taken_away` takes away,
     beside another party that each may include, the two alike in all else. Of what is taken away as
     well, only an equal amount leaves a group out. Those of `refs` that are group totals here are
-    among them, and once the time of the check is over they are all."""
+    among them, and they are all where the check was cut."""
     search = _settled(_coded(added, turned=taken_away))
     if role not in search.names:
-        return set()
+        return set(), None
     codes = [code for ref, code in search.held(role).items() if ref in refs]
     rows = array_kernel("is_in", search.column(role), value_set=pa.array(codes, pa.int32()))
     named = {
@@ -388,8 +397,10 @@ def groups_beside(
     alike = search.key(_CELL, *others)
     several = _on_several(alike, search.column(_SIDE))
     search, alike = search.of(several), alike.filter(several)
-    if not search.codes.num_rows or memberships.spent():
-        return named
+    if not search.codes.num_rows:
+        return named, None
+    if memberships.spent():
+        return named, Cut.AGAIN
     parties = _parties(search, role, memberships=memberships)
     partners, _ = _partners(search, role, memberships=memberships)
     totals = {
@@ -403,20 +414,20 @@ def groups_beside(
         _, _, sets = _masks(alike, search.column(role), memberships=memberships)
         for held in sets:
             if memberships.spent():
-                raise _OutOfTime
+                raise _CutShort(Cut.AGAIN)
             found |= {
                 code
                 for code in totals.keys() - found
                 if held >> code & 1 and held & may_include[code]
             }
-    except _OutOfTime:
-        return named
-    return named | {totals[code] for code in found}
+    except _CutShort as short:
+        return named, short.cut
+    return named | {totals[code] for code in found}, None
 
 
 def years_added(
     added: Sequence[Added], *, memberships: Memberships, taken_away: bool = False
-) -> AddedOverYears | None:
+) -> Checked[AddedOverYears]:
     """A series held at one date (`SeriesFacts.at_one_date`) that a cell of `added` adds in two
     periods for one place and party, the surest found, or with `taken_away` takes away so. The
     periods that a mean reads together are not added (`CountedRows.averaged`), and nor are two of
@@ -450,9 +461,11 @@ def years_added(
             found = beside
         if found is not None and found.certain:
             break
-    if memberships.spent():
-        found = found or AddedOverYears()
-    return None if found is None else replace(found, taken_away=taken_away)
+    if found is not None:
+        found = replace(found, taken_away=taken_away)
+        if found.certain:
+            return Checked(found)
+    return Checked(found, Cut.AGAIN if memberships.spent() else None)
 
 
 def _with_parts(
@@ -859,7 +872,7 @@ def _of_families(search: _Search, families: pa.Array) -> _Search:
 
 def _surest(
     search: _Search, *, memberships: Memberships, spare: bool, beside: SeriesCheck | None
-) -> CountedTwice | None:
+) -> Checked[CountedTwice]:
     """The surest amount that two sides of a cell add: first by the overlaps known, then by those
     of some years only, then by those not known. `spare` is that of `_TakenAway`."""
     names = [name for name in search.names if _can_overlap(name)]
@@ -870,7 +883,7 @@ def _surest(
     several = _on_several(kinds.filter(adds), search.column(_SIDE).filter(adds))
     near = search.of(array_kernel("is_in", kinds, value_set=kinds.filter(adds).filter(several)))
     if not near.codes.num_rows:
-        return None
+        return Checked()
     read = {name: _partners(near, name, memberships=memberships) for name in names}
     adds = array_kernel("equal", near.column(_TAKEN), 0)
     taken = _TakenAway.of(
@@ -882,28 +895,46 @@ def _surest(
     )
     crossed = None if beside is None else beside.crossed(near)
     added = near.of(adds)
-    known = True
+    cut: Cut | None = None
     for doubt in sorted({0, *(doubt for held, _ in read.values() for doubt in held.doubts())}):
         sure = {name: held.as_sure(doubt) for name, (held, _) in read.items()}
         groups = {name: sure[name].components(len(search.texts[name]) + 1) for name in names}
         found = _alike(added, names, groups=groups)
         if not found.codes.num_rows:
             continue
-        shared, all_known = _first_shared(
+        shared, each = _first_shared(
             found, names, sure, doubt=doubt, taken=taken, memberships=memberships, crossed=crossed
         )
+        cut = surer_cut(cut, each)
+        if shared is _UNREAD:
+            return Checked(cut=Cut.AGAIN)
         if shared is not None:
-            return shared
-        known = known and all_known
-    if known and not all(read_all for _, read_all in read.values()):
+            if shared.doubt:
+                cut = surer_cut(cut, _unread(read))
+            return Checked(shared, cut)
+    if cut is None and (unread := _unread(read, named=True)) is not None:
         # Any two values of a column whose overlaps were not all read may overlap.
         groups = {
-            name: held.components(size) if read_all else pa.repeat(pa.scalar(0, pa.int32()), size)
-            for name, (held, read_all) in read.items()
+            name: held.components(size)
+            if short is None
+            else pa.repeat(pa.scalar(0, pa.int32()), size)
+            for name, (held, short) in read.items()
             for size in (len(search.texts[name]) + 1,)
         }
-        known = not _alike(added, names, groups=groups).codes.num_rows
-    return None if known else CountedTwice()
+        if _alike(added, names, groups=groups).codes.num_rows:
+            cut = unread
+    return Checked(cut=cut)
+
+
+def _unread(read: Mapping[str, tuple[_Partners, Cut | None]], *, named: bool = False) -> Cut | None:
+    """Why the overlaps of some column were not all read, `None` where they were. A read that failed
+    is one cause, but with `named`, where only the overlaps that nobody asked for count."""
+    cut: Cut | None = None
+    for held, short in read.values():
+        cut = surer_cut(cut, short)
+        if held.unread and not named:
+            cut = Cut.AGAIN
+    return cut
 
 
 def _can_overlap(name: str) -> bool:
@@ -955,7 +986,7 @@ def _masks(
     whole number with the bit of every member.
 
     Raises:
-        _OutOfTime: The time of the check is over.
+        _CutShort: The time of the check is over.
     """
     held, kinds, each = _sets(groups, members)
     firsts = pa.table({"kind": kinds, "group": held}).group_by("kind")
@@ -968,7 +999,7 @@ def _masks(
     rows = pa.table({"kind": of, "one": _whole(each, "amount")})
     for batch in rows.to_batches(max_chunksize=_ROWS_AHEAD):
         if memberships.spent():
-            raise _OutOfTime
+            raise _CutShort(Cut.AGAIN)
         for kind, one in zip(*(column.to_pylist() for column in batch.columns), strict=True):
             sets[kind] |= 1 << one
     return held, kinds, sets
@@ -1038,11 +1069,11 @@ def _first_shared(
     taken: _TakenAway,
     memberships: Memberships,
     crossed: _Crossed | None,
-) -> tuple[CountedTwice | None, bool]:
+) -> tuple[CountedTwice | None, Cut | None]:
     """The first two amounts of `search` that overlap by `partners`, no less surely than `doubt`,
     and that `taken` leaves counted twice, or else the first two that do in some years only. And
-    whether the rest is known: every amount it had to compare was compared (`_MOST_STEPS`,
-    `Memberships.spent`), and none may be counted twice."""
+    why the rest is not known, `None` where every amount it had to compare was compared
+    (`_MOST_STEPS`, `Memberships.spent`), and none may be counted twice."""
     rest = _but_the_period(names)
     pairs = _Pairs(
         search=search,
@@ -1055,7 +1086,7 @@ def _first_shared(
     near = pairs.near
     in_some_years: CountedTwice | None = None
     steps = 0
-    known = True
+    cut: Cut | None = None
     for kind, held in _groups(search, rest, spent=memberships.spent):
         for periods in _met(held, partners[TIME_PERIOD_COLUMN]):
             ones, twos = (held[period] for period in periods)
@@ -1072,8 +1103,10 @@ def _first_shared(
                     }
                 steps += len(others)
                 for other in sorted(others):
-                    if steps + near.steps + taken.steps > _MOST_STEPS or memberships.spent():
-                        return in_some_years, False
+                    if memberships.spent():
+                        return in_some_years, Cut.AGAIN
+                    if steps + near.steps + taken.steps > _MOST_STEPS:
+                        return in_some_years, surer_cut(cut, Cut.LASTING)
                     if other < key and periods[0] == periods[1]:
                         continue
                     for (aside, one), (beside, two) in product(sides.items(), twos[other].items()):
@@ -1081,7 +1114,7 @@ def _first_shared(
                         unsure = None if _differ(aside, beside) else one.beside(two)
                         if unsure is None:
                             continue
-                        found, told = pairs.left_twice(
+                        found, open_for = pairs.left_twice(
                             (key, aside),
                             (other, beside),
                             periods,
@@ -1089,23 +1122,27 @@ def _first_shared(
                             held=ones,
                             unsure=bool(unsure),
                         )
-                        known = known and told
+                        cut = surer_cut(cut, open_for)
                         if found is None:
                             continue
-                        if crossed is not None and crossed(
-                            kind,
-                            pairs.cells(periods[0], key, aside),
-                            pairs.cells(periods[1], other, beside),
-                            0
-                            if away is None
-                            else len(taken.from_both(away, (key, aside), (other, beside))),
-                        ):
-                            known = False
+                        if crossed is None:
+                            across = None
+                        else:
+                            across = crossed(
+                                kind,
+                                pairs.cells(periods[0], key, aside),
+                                pairs.cells(periods[1], other, beside),
+                                0
+                                if away is None
+                                else len(taken.from_both(away, (key, aside), (other, beside))),
+                            )
+                        if across is not None:
+                            cut = surer_cut(cut, across)
                             continue
                         if found.doubt <= doubt:
-                            return found, True
+                            return found, None
                         in_some_years = in_some_years or found
-    return in_some_years, known and not memberships.spent()
+    return in_some_years, Cut.AGAIN if memberships.spent() else cut
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1153,9 +1190,9 @@ class _Pairs:
         *,
         held: _Period,
         unsure: bool,
-    ) -> tuple[CountedTwice | None, bool]:
-        """What two amounts of `periods` count twice beside what is taken `away`, and whether the
-        rest is known. They share the days from the start of the later of the two. `held` are the
+    ) -> tuple[CountedTwice | None, Cut | None]:
+        """What two amounts of `periods` count twice beside what is taken `away`, and why the rest
+        is not known, `None` where it is. They share the days from the start of the later of the two. `held` are the
         amounts of the first period. `unsure` says
         that a value may add but one of the two."""
         when, then = (self.search.text(TIME_PERIOD_COLUMN, code) or "" for code in periods)
@@ -1163,16 +1200,16 @@ class _Pairs:
         key, against = one[0], other[0]
         found = _described(self.search, self.names, key, against, self.columns, period=when)
         if found is None:
-            return None, True
-        if away is not None and not self.taken.whole:
-            return None, False
+            return None, None
+        if away is not None and self.taken.cut is not None:
+            return None, self.taken.cut
         from_both = [] if away is None else self.taken.from_both(away, one, other)
         if away is None or not from_both:
             found = _in_the_period(
                 self.search, self.names, self.columns, self.memberships, found, key, against, start
             )
-            return (None, False) if found is not None and unsure else (found, True)
-        told = bool(found.refs)
+            return (None, Cut.LASTING) if found is not None and unsure else (found, None)
+        open_for = Cut.AGAIN if found is _UNREAD else None
         # What states nothing aside is taken from the two whatever they state.
         whatever = [each for each, aside in from_both if not any(aside)]
         more = self.beside(key, against, periods, held)
@@ -1184,21 +1221,22 @@ class _Pairs:
             away.silent.setdefault(key, set()).add(against)
             away.silent.setdefault(against, set()).add(key)
         if unsure or found.doubt:
-            return None, told
+            return None, open_for
         keys = [each for each, _ in from_both]
         if self.taken.left_over(key, against, keys, None, more) is None:
-            return None, told and not self.taken.unread(keys, key, against)
+            unread = self.taken.unread(keys, key, against)
+            return None, Cut.AGAIN if unread else open_for
         found = _in_the_period(
             self.search, self.names, self.columns, self.memberships, found, key, against, start
         )
         if found is None:
-            return None, told
+            return None, open_for
         if (left := self.taken.left_over(key, against, keys, start, more)) is None:
-            return None, told
+            return None, open_for
         between, member = left
         if between == set(found.refs) and found.member not in between:
             found = replace(found, member=member)
-        return found, True
+        return found, None
 
 
 def _in_the_period(
@@ -1346,8 +1384,8 @@ class _Away:
 
 @dataclass(kw_only=True)
 class _TakenAway:
-    """The amounts of a search that are taken away, by their `_KIND` and period, and with `whole`
-    false not all that overlap them were read. With `spare`, a
+    """The amounts of a search that are taken away, by their `_KIND` and period. `cut` is why not all
+    that overlap them were read, `None` where they were. With `spare`, a
     witness need be in only one more amount than in those taken away. `steps` counts those
     compared."""
 
@@ -1356,7 +1394,7 @@ class _TakenAway:
     names: Sequence[str]
     partners: Mapping[str, _Partners]
     memberships: Memberships
-    whole: bool
+    cut: Cut | None
     spare: bool
     steps: int = 0
     _counted: dict[Hashable, tuple[set[str], str] | None] = field(default_factory=dict, init=False)
@@ -1370,7 +1408,7 @@ class _TakenAway:
         search: _Search,
         names: Sequence[str],
         *,
-        partners: Mapping[str, tuple[_Partners, bool]],
+        partners: Mapping[str, tuple[_Partners, Cut | None]],
         memberships: Memberships,
         spare: bool,
     ) -> _TakenAway:
@@ -1389,7 +1427,7 @@ class _TakenAway:
             names=rest,
             partners={name: held for name, (held, _) in partners.items()},
             memberships=memberships,
-            whole=all(read_all for _, read_all in partners.values()),
+            cut=_unread(partners, named=True),
             spare=spare,
         )
 
@@ -1559,6 +1597,11 @@ class _TakenAway:
         return None
 
 
+_UNREAD = CountedTwice()
+"""Two amounts that may overlap only for a read that failed. It stays in this module, and `_surest`
+gives `Cut.AGAIN` for it."""
+
+
 def _described(
     search: _Search,
     names: Sequence[str],
@@ -1568,8 +1611,9 @@ def _described(
     *,
     period: str,
 ) -> CountedTwice | None:
-    """The two amounts by a role they differ on, or by the first they have. `None` where they
-    differ on no role and are of two variables, which is no overlap of places or parties."""
+    """The two amounts by a role they differ on, or by the first they have, `_UNREAD` where a read
+    failed that would tell of them. `None` where they differ on no role and are of two variables,
+    which is no overlap of places or parties."""
     roles = [
         index
         for index, name in enumerate(names)
@@ -1590,7 +1634,7 @@ def _described(
     ]
     index, beside = max(found, key=lambda each: each[1].doubt)
     if not beside.named:
-        return CountedTwice()
+        return _UNREAD
     one, two = sorted(search.text(names[index], code) or "" for code in (key[index], other[index]))
     return CountedTwice(
         refs=(one, two),
@@ -1601,9 +1645,11 @@ def _described(
     )
 
 
-def _partners(search: _Search, name: str, *, memberships: Memberships) -> tuple[_Partners, bool]:
-    """The other values of the column `name` that overlap each of its values, and whether all were
-    read (`_MOST_PAIRS`, `Memberships.spent`)."""
+def _partners(
+    search: _Search, name: str, *, memberships: Memberships
+) -> tuple[_Partners, Cut | None]:
+    """The other values of the column `name` that overlap each of its values, and why not all were
+    read (`_MOST_PAIRS`, `Memberships.spent`), `None` where they were."""
     held = search.held(name)
     pairs: dict[int, dict[int, _Beside]] = {}
     not_told: dict[int, list[tuple[frozenset[int], _Beside]]] = {}
@@ -1613,17 +1659,17 @@ def _partners(search: _Search, name: str, *, memberships: Memberships) -> tuple[
         if held and scalar_kernel("any", array_kernel("equal", search.column(name), 0)).as_py():
             pairs[0] = dict.fromkeys(held.values(), _Beside())
             pairs.update({code: {0: _Beside()} for code in held.values()})
-        return partners, True
+        return partners, None
     if len(held) < 2:
-        return partners, True
+        return partners, None
     taken = 0
     for found in _overlaps(search, name, list(held), memberships=memberships):
         if memberships.spent():
-            return partners, False
+            return partners, Cut.AGAIN
         if isinstance(found, PlacesNotTold):
             taken += len(found.ones) + len(found.others)
             if taken > _MOST_PAIRS:
-                return partners, False
+                return partners, Cut.LASTING
             why = _Beside(doubt=overlap_doubt(None, None), named=found.named)
             ones, others = (
                 frozenset(held[ref] for ref in refs) for refs in (found.ones, found.others)
@@ -1634,11 +1680,11 @@ def _partners(search: _Search, name: str, *, memberships: Memberships) -> tuple[
             continue
         taken += 1
         if taken > _MOST_PAIRS:
-            return partners, False
+            return partners, Cut.LASTING
         one, other, beside = found
         pairs.setdefault(held[one], {})[held[other]] = beside
         pairs.setdefault(held[other], {})[held[one]] = beside
-    return partners, True
+    return partners, None
 
 
 def _overlaps(
@@ -1747,13 +1793,17 @@ def _parties(search: _Search, role: str, *, memberships: Memberships) -> dict[st
     return found
 
 
-type _Crossed = Callable[[int, Mapping[str, int], Mapping[str, int], int], bool]
+type _Crossed = Callable[[int, Mapping[str, int], Mapping[str, int], int], Cut | None]
 """Whether an amount of another series may take away what two amounts share, given their `_KIND`,
 the codes of each, and how many of their own series may."""
 
 
-class _OutOfTime(Exception):
+class _CutShort(Exception):
     """The time of the check, or its steps, are over."""
+
+    def __init__(self, cut: Cut) -> None:
+        super().__init__(cut)
+        self.cut = cut
 
 
 def _ranked(search: _Search) -> _Search:
@@ -1844,12 +1894,12 @@ class _Relating:
         """Each two with their relation.
 
         Raises:
-            _OutOfTime: The time of the check is over.
+            _CutShort: The time of the check is over.
         """
         held = sorted(others)
         for at, pair in enumerate(product(sorted(ones), held)):
             if at % _PAIRS_PER_CLOCK == _PAIRS_PER_CLOCK - 1 and self.spent():
-                raise _OutOfTime
+                raise _CutShort(Cut.AGAIN)
             yield pair, self.facts.relate(*pair)
 
     def widest(self, ones: frozenset[str], others: frozenset[str]) -> SeriesRelated:
@@ -1994,14 +2044,14 @@ class _Kin:
         of them asked.
 
         Raises:
-            _OutOfTime: The time of the check is over.
+            _CutShort: The time of the check is over.
         """
         if self.memberships.spent():
-            raise _OutOfTime
+            raise _CutShort(Cut.AGAIN)
         for code in _bits(mask):
             asked = self._asked.get(code, 0 if self.ways else 1 << code)
             if (new := mask & ~asked) and self.memberships.spent():
-                raise _OutOfTime
+                raise _CutShort(Cut.AGAIN)
             for other in _bits(new):
                 self._relate(*sorted((code, other)))
                 before = self._asked.get(other, 0 if self.ways else 1 << other)
@@ -2149,7 +2199,7 @@ class SeriesCheck:
         self._facts = memberships.series
         self._taken_away = taken_away
         self._steps = 0
-        self._cut = False
+        self._cut: Cut | None = None
         self._last: tuple[int, list[_Box]] | None = None
         self._reached: dict[tuple[int, int, _Key], list[tuple[_Box, _Link]]] = {}
         search = _named_once(_ranked(_coded(added, turned=taken_away)), memberships=memberships)
@@ -2172,8 +2222,8 @@ class SeriesCheck:
         self._added = self._taken = pa.table({_CELL: pa.array([], pa.int32())})
         try:
             self._read(search)
-        except _OutOfTime:
-            self._cut = True
+        except _CutShort as short:
+            self._cut = short.cut
 
     def _read(self, search: _Search) -> None:
         """Reads the boxes of the cells of `search` that have two series that may share amounts."""
@@ -2252,11 +2302,11 @@ class SeriesCheck:
         cells_held = cells_held.filter(_on_several(cells_held, parties))
         return array_kernel("or_", several, array_kernel("is_in", cells, value_set=cells_held))
 
-    def certain(self) -> CountedTwice | None:
+    def certain(self) -> Checked[CountedTwice]:
         """Two series of one box that a figure is refused for adding, with nothing taken away that
         may be in both."""
         if not self._added.num_rows:
-            return None
+            return Checked(cut=self._cut)
         plain = array_kernel(
             "and_",
             array_kernel("equal", _whole(self._added, _PART), 0),
@@ -2264,28 +2314,28 @@ class SeriesCheck:
         )
         rows = self._added.filter(plain)
         found = self._certain(rows, bilateral=False)
-        if found is not None or not self._kin.bilateral or self._donor_at is None:
+        if found.found is not None or not self._kin.bilateral or self._donor_at is None:
             return found
         donors = _whole(rows, _DONOR_ROLE)
         held = cast("list[int]", donors.unique().to_pylist())
         codes = [code for code in held if self._gives_bilaterally(code)]
         rows = rows.filter(array_kernel("is_in", donors, value_set=pa.array(codes, donors.type)))
-        return self._certain(rows, bilateral=True)
+        by_donor = self._certain(rows, bilateral=True)
+        return by_donor if by_donor.found else Checked(cut=surer_cut(found.cut, by_donor.cut))
 
-    def _certain(self, rows: pa.Table, *, bilateral: bool) -> CountedTwice | None:
+    def _certain(self, rows: pa.Table, *, bilateral: bool) -> Checked[CountedTwice]:
         """`certain` for the boxes `rows`, with `bilateral` those of donors whose aid is."""
         sure: dict[int, tuple[int, int]] = {}
         for kind, held in enumerate(self._sets):
             if self._memberships.spent():
-                # `possible` says that the check could not be made.
-                return None
+                return Checked(cut=Cut.AGAIN)
             pair = next(self._kin.sure_pairs(held, held, bilateral=bilateral), None)
             if pair is not None:
                 sure[kind] = pair
         kinds = pa.array(list(sure), _whole(rows, _SET).type)
         rows = rows.filter(array_kernel("is_in", _whole(rows, _SET), value_set=kinds))
         if not rows.num_rows:
-            return None
+            return Checked()
         if not self._taken.num_rows:
             held = set(_whole(rows, _SET).unique().to_pylist())
             one, other = min(pair for kind, pair in sure.items() if kind in held)
@@ -2294,7 +2344,7 @@ class SeriesCheck:
             value_set = pa.array(having, _whole(rows, _SET).type)
             rows = rows.filter(array_kernel("is_in", _whole(rows, _SET), value_set=value_set))
             period = scalar_kernel("min", _whole(rows, TIME_PERIOD_COLUMN)).as_py()
-            return self._of_series(self._kin.of(one, other), period, certain=True)
+            return Checked(self._of_series(self._kin.of(one, other), period, certain=True))
         self._steps = 0
         try:
             for box in self._boxes(rows):
@@ -2303,11 +2353,11 @@ class SeriesCheck:
                     if other < one:
                         continue
                     if self._stands(box, box, one, other):
-                        return self._of_series(self._kin.of(one, other), box.period, certain=True)
-        except _OutOfTime:
-            # `possible` compares the same boxes, and says so where it cannot either.
-            return None
-        return None
+                        kin = self._kin.of(one, other)
+                        return Checked(self._of_series(kin, box.period, certain=True))
+        except _CutShort as short:
+            return Checked(cut=short.cut)
+        return Checked()
 
     def _gives_bilaterally(self, donor: int) -> bool:
         if donor not in self._bilateral:
@@ -2315,14 +2365,11 @@ class SeriesCheck:
             self._bilateral[donor] = ref is not None and self._facts.gives_bilaterally(ref)
         return self._bilateral[donor]
 
-    def possible(self) -> CountedTwice | None:
+    def possible(self) -> Checked[CountedTwice]:
         """Two amounts of different series that a value may count twice, the surest found: two
-        places or parties that overlap, of series that surely do, before the rest. One that names
-        nothing where the check ended early."""
-        if self._cut:
-            return CountedTwice()
-        if not self._added.num_rows:
-            return None
+        places or parties that overlap, of series that surely do, before the rest."""
+        if self._cut is not None or not self._added.num_rows:
+            return Checked(cut=self._cut)
         best: CountedTwice | None = None
         self._steps = 0
         try:
@@ -2355,14 +2402,15 @@ class SeriesCheck:
                     if best is not None and (
                         not best.doubt or not (self._kin.sure or self._kin.bilateral)
                     ):
-                        return best
-        except _OutOfTime:
-            return best or CountedTwice()
-        return best
+                        return Checked(best, _unread(self._partners) if best.doubt else None)
+        except _CutShort as short:
+            return Checked(best, short.cut)
+        return Checked(best, None if best is None else _unread(self._partners))
 
     def crossed(self, near: _Search) -> _Crossed | None:
-        """Tells for two amounts of `near`, of one series, whether one of another may take away
-        what they share. `None` where nothing of another series is taken away."""
+        """Tells for two amounts of `near`, of one series, why what they share is open: one of
+        another may take it away, or that could not be told. `None` where nothing of another series
+        is taken away."""
         if not self._taken.num_rows:
             return None
         others = [name for name in near.names if not _can_overlap(name)]
@@ -2376,7 +2424,7 @@ class SeriesCheck:
 
         def crossed(
             kind: int, one: Mapping[str, int], other: Mapping[str, int], alike: int
-        ) -> bool:
+        ) -> Cut | None:
             shared = of_kind(kind)
             first, second = (
                 _Box(
@@ -2393,17 +2441,20 @@ class SeriesCheck:
                 own |= self._kin.same.get(code, 0)
             try:
                 count = self._taking(first, second, *codes, but=own)
-            except _OutOfTime:
-                return True
-            return count > 0 and not (self._taken_away and count + alike <= 1)
+            except _CutShort as short:
+                return short.cut
+            crosses = count > 0 and not (self._taken_away and count + alike <= 1)
+            return Cut.LASTING if crosses else None
 
         self._steps = 0
         return crossed
 
     def _step(self, count: int = 1) -> None:
         self._steps += count
-        if self._steps > _MOST_STEPS or self._memberships.spent():
-            raise _OutOfTime
+        if self._memberships.spent():
+            raise _CutShort(Cut.AGAIN)
+        if self._steps > _MOST_STEPS:
+            raise _CutShort(Cut.LASTING)
 
     def _boxes(self, rows: pa.Table) -> Iterator[_Box]:
         columns = [_CELL, TIME_PERIOD_COLUMN, _SET, _PART, _SIDE, *self._names]
@@ -2466,12 +2517,12 @@ class SeriesCheck:
         return self._taking(one, other, first, second) <= int(self._taken_away)
 
     @cached_property
-    def _partners(self) -> dict[str, tuple[_Partners, bool]]:
+    def _partners(self) -> dict[str, tuple[_Partners, Cut | None]]:
         nothing = _Partners(pairs={}, not_told={})
         return {
             name: _partners(self._search, name, memberships=self._memberships)
             if _can_overlap(name)
-            else (nothing, True)
+            else (nothing, None)
             for name in (TIME_PERIOD_COLUMN, *self._names)
         }
 
@@ -2480,13 +2531,13 @@ class SeriesCheck:
         """Whether two amounts may overlap that no `_Partners` tell of: one leaves out a column the
         other states, or not all overlaps were read."""
         return any(
-            not read_all
+            short is not None
             or (
                 name != REPORTING_ORGANISATION_COLUMN
                 and scalar_kernel("min", self._search.column(name)).as_py() == 0
                 and scalar_kernel("max", self._search.column(name)).as_py() > 0
             )
-            for name, (_, read_all) in self._partners.items()
+            for name, (_, short) in self._partners.items()
         )
 
     @cached_property
@@ -2513,10 +2564,10 @@ class SeriesCheck:
         not all were read, and `None` where they are apart."""
         if one == other:
             return _Beside()
-        partners, read_all = self._partners[name]
+        partners, short = self._partners[name]
         if (found := partners.beside(one, other)) is not None:
             return found
-        return None if one and other and read_all else _Beside(doubt=2, named=False)
+        return None if one and other and short is None else _Beside(doubt=2, named=False)
 
     def _link(self, one: _Box, other: _Box, *, ever: bool = False) -> _Link | None:
         """How two boxes may share amounts, `None` where they are apart whatever their series.
@@ -2637,7 +2688,7 @@ class SeriesCheck:
                     better = self._counted_again(box, passer, link)
                     if better is not None and better.donors:
                         return better
-        except _OutOfTime:
+        except _CutShort:
             pass
         return found
 
@@ -2776,31 +2827,39 @@ class ShareCheck:
         self._series_at = self._names.index(STAT_VAR_COLUMN)
         self._period_at = self._names.index(TIME_PERIOD_COLUMN)
         self._donor_at = self._names.index(_DONOR_ROLE) if _DONOR_ROLE in self._names else None
-        self._read: dict[str, tuple[_Partners, bool]] = {}
+        self._read: dict[str, tuple[_Partners, Cut | None]] = {}
         self._related: dict[tuple[int, int], _SeriesLie] = {}
         self._placed: dict[tuple[str, int, int, int], _Lie] = {}
         self._passing = _Passing(
             search=self._search, names=self._names, facts=self._facts, by_donor=False
         )
 
-    def found(self) -> PartOfNoWhole | None:
-        """What is wrong with a share, the surest found. One that names nothing where the check
-        ended before it was sure of anything."""
+    def found(self) -> Checked[PartOfNoWhole]:
+        """What is wrong with a share, the surest found. A whole that has no amount tells
+        nothing."""
         best: PartOfNoWhole | None = None
+        cut: Cut | None = None
         try:
             for part, whole, within in self._shares():
+                if not (whole.added or whole.in_doubt):
+                    cut = Cut.LASTING
+                    continue
                 found = self._of_share(part, whole, within=within)
                 if found is not None and found.certain:
-                    return found
+                    return Checked(found)
                 best = best or found
-        except _OutOfTime:
-            return best or PartOfNoWhole(ShareFault.NOT_KNOWN)
-        return best
+        except _CutShort as short:
+            cut = surer_cut(cut, short.cut)
+        if best is not None:
+            cut = surer_cut(cut, _unread(self._read))
+        return Checked(best, cut)
 
     def _step(self) -> None:
         self._steps += 1
-        if self._steps > _MOST_STEPS or self._memberships.spent():
-            raise _OutOfTime
+        if self._memberships.spent():
+            raise _CutShort(Cut.AGAIN)
+        if self._steps > _MOST_STEPS:
+            raise _CutShort(Cut.LASTING)
 
     def _shares(self) -> Iterator[tuple[list[_Codes], _Whole, bool]]:
         """The amounts that each share adds and that its whole is not seen to have at once, with the
@@ -2853,7 +2912,7 @@ class ShareCheck:
             if not part.codes.num_rows:
                 return
             if self._memberships.spent():
-                raise _OutOfTime
+                raise _CutShort(Cut.AGAIN)
             series = part.held(STAT_VAR_COLUMN).values()
             inside = [each for each in series if self._on_series(each, code).lie is _Lie.INSIDE]
             rows = row_numbers(part.codes.num_rows).filter(
@@ -2884,7 +2943,7 @@ class ShareCheck:
         rows = rows.sort_by([(name, "ascending") for name in columns])
         for batch in rows.to_batches(max_chunksize=_ROWS_AHEAD):
             if self._memberships.spent():
-                raise _OutOfTime
+                raise _CutShort(Cut.AGAIN)
             yield from zip(*(column.to_pylist() for column in batch.columns), strict=True)
 
     def _wholes(self, search: _Search) -> dict[int, _Whole]:
@@ -2903,8 +2962,6 @@ class ShareCheck:
         outside: tuple[_Codes, _Codes] | None = None
         unsure: tuple[_Codes, _Codes] | None = None
         every = [*whole.added, *whole.in_doubt]
-        if not every:
-            return PartOfNoWhole(ShareFault.NOT_KNOWN)
         for one in part:
             inside = self._inside(one, whole.added)
             if inside is not None:
@@ -3104,11 +3161,13 @@ class ShareCheck:
         part."""
         if name not in self._read:
             self._read[name] = _partners(self._search, name, memberships=self._memberships)
-        partners, read_all = self._read[name]
+        partners, short = self._read[name]
         mine, theirs = (self._search.text(name, code) or "" for code in (one, other))
         beside = partners.beside(one, other)
         if beside is None:
-            single = read_all and all(self._memberships.single(name, ref) for ref in (mine, theirs))
+            single = short is None and all(
+                self._memberships.single(name, ref) for ref in (mine, theirs)
+            )
             met = name in PARTY_ROLES and self._memberships.may_meet(name, mine, theirs)
             return _Lie.APART if single and not met else _Lie.NOT_KNOWN
         if self._memberships.inside(name, mine, theirs):

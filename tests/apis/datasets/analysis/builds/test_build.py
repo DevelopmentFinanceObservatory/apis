@@ -13,6 +13,7 @@ from typing import Any, cast
 import pyarrow.compute as pc
 import pytest
 
+from dfo_analysis_engine.kernel.memberships import Checked
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds import build
@@ -437,7 +438,8 @@ def _evaluated(
 def _counted_twice(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> set[str] | None:
     """The parties the values of `steps` count twice, `None` where they count none."""
     evaluation, _ = _evaluated(roles, flows, *steps)
-    return None if (found := evaluation.counted_twice) is None else set(found.refs)
+    assert evaluation.counted_twice.cut is None
+    return (found := evaluation.counted_twice.found) and set(found.refs)
 
 
 def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dict, list[dict]]:
@@ -1478,7 +1480,7 @@ def test_a_step_adds_a_total_beside_other_parties_and_names_one_it_includes(
     roles, flows, steps, values, named
 ):
     evaluation, _ = _evaluated(roles, flows, *steps)
-    found = evaluation.counted_twice
+    found = evaluation.counted_twice.found
 
     assert sorted(evaluation.frame.table.column("value").to_pylist()) == pytest.approx(values)
     assert (found and set(found.refs)) == named
@@ -1545,7 +1547,7 @@ def test_a_regional_body_beside_the_total_that_counts_it_is_named(total, body):
     flows = [(total, "1990", 10.0), (body, "1990", 4.0)]
 
     evaluation, _ = _evaluated(_RECIPIENT, flows, _sum())
-    found = evaluation.counted_twice
+    found = evaluation.counted_twice.found
 
     assert evaluation.frame.table.column("value").to_pylist() == [14]
     assert found is not None and set(found.refs) == {total, body}
@@ -1588,13 +1590,17 @@ def test_two_sums_that_share_a_party_name_it():
     both = {"as": "t", "op": "compare", "operation": "sum", "input": "one", "of": "other"}
     german, british = kept("one", "country/DEU"), kept("other", "country/GBR")
     apart, _ = _evaluated(_PROVIDER, flows, *german, *british, both)
-    assert (apart.frame.table.column("value").to_pylist(), apart.counted_twice) == ([5.0], None)
+    assert (apart.frame.table.column("value").to_pylist(), apart.counted_twice) == (
+        [5.0],
+        Checked(),
+    )
     total = kept("other", "DACCountriesTotal")
     shared, _ = _evaluated(_PROVIDER, flows, *german, *total, both)
     assert shared.frame.table.column("value").to_pylist() == [13.0]
-    assert shared.counted_twice is not None
-    assert set(shared.counted_twice.refs) == {"DACCountriesTotal", "country/DEU"}
-    assert shared.counted_twice.member == "country/DEU"
+    found = shared.counted_twice.found
+    assert found is not None
+    assert set(found.refs) == {"DACCountriesTotal", "country/DEU"}
+    assert found.member == "country/DEU"
 
 
 def test_a_total_beside_the_sum_of_members_that_equals_it_is_named():

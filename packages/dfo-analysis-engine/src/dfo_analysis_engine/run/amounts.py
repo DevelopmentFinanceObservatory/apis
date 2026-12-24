@@ -26,6 +26,7 @@ result read as a root those its definition reads when it is computed again (`ont
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import cast
@@ -44,12 +45,14 @@ from dfo_analysis_engine.kernel.common import entity_roles
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
+    Checked,
     CountedRows,
     CountedTwice,
+    Cut,
     Divisors,
     Memberships,
     PartOfNoWhole,
-    ShareFault,
+    surer_cut,
 )
 from dfo_analysis_engine.kernel.row_codes import (
     combined,
@@ -83,8 +86,8 @@ from dfo_analysis_engine.vocabulary.place_type import (
     type_column,
 )
 
-NOT_KNOWN = Amounts(parts=None)
-FAILED = Amounts(parts=None, failed=True)
+NOT_KNOWN = Amounts(parts=None, cut=Cut.LASTING)
+FAILED = Amounts(parts=None, cut=Cut.AGAIN)
 
 _MOST_A_ROW = 4
 _MOST_ANYWHERE = 1_000_000
@@ -431,77 +434,83 @@ def _parts(amounts: Amounts | None) -> tuple[CountedRows, ...]:
     return () if amounts is None or amounts.parts is None else amounts.parts
 
 
-def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
+def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Checked[CountedTwice]:
     """What a value of a frame counts twice, the surest found, given what the frame's values add up:
     in its own sum, or in one it was divided by. A row that names its one amount counts none
     twice. What a value takes away twice is found as well, such as Kenya in World less Kenya, less
     Kenya. With `Memberships.series`, so are two series that share amounts. Every sum is checked in
-    the one time `Memberships.spent` allows, and what is left when it is over could not be checked,
-    nor can a result with a sum of more amounts than `Memberships.most_rows`. A finding of two
-    parties names all the group totals the values add beside others too."""
+    the one time `Memberships.spent` allows, and a result with a sum of more amounts than
+    `Memberships.most_rows` is not checked. A finding of two parties names all the group totals the
+    values add beside others too."""
     if amounts is None:
-        return None
+        return Checked()
     if amounts.parts is None:
-        return CountedTwice()
+        return Checked(cut=amounts.cut or Cut.LASTING)
+    if memberships.spent():
+        return Checked(cut=Cut.AGAIN)
     most = memberships.most_rows
-    if memberships.spent() or (most is not None and max(amounts.sum_rows) > most):
-        return CountedTwice()
-    found = (
+    if most is not None and max(amounts.sum_rows) > most:
+        return Checked(cut=Cut.LASTING)
+    checked = (
         _of_groups(amounts, memberships=memberships)
         if memberships.series is None
         else _with_series(amounts, memberships=memberships)
     )
+    found = checked.found
     if found is None or found.certain or not found.refs or found.dimension not in PARTY_ROLES:
-        return found
-    role = found.dimension
+        return checked
     groups: set[str] = set()
+    cut = checked.cut
     for parts in _sums(amounts):
-        groups |= groups_beside(
+        beside, each = groups_beside(
             _added(parts),
-            role,
+            found.dimension,
             refs=found.refs,
             memberships=memberships,
             taken_away=found.taken_away,
         )
-    return replace(found, groups=tuple(sorted(groups)))
+        groups |= beside
+        cut = surer_cut(cut, each)
+    return Checked(replace(found, groups=tuple(sorted(groups))), cut)
 
 
-def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice | None:
+def _with_series(amounts: Amounts, *, memberships: Memberships) -> Checked[CountedTwice]:
     """What a value counts twice of one series or of two. A certain finding (`_certain`) comes
     before all others, and is looked for first, since it refuses the figure. One that is possible
     comes after two places or parties known to overlap."""
     # What a sum adds to itself is a double like any other.
     amounts = _with_marks(amounts, again=False)
-    found, checks = _certain(amounts, memberships=memberships)
-    if found is not None:
-        return found
+    sure, checks = _certain(amounts, memberships=memberships)
+    if sure.found is not None:
+        return sure
     groups = _of_groups(amounts, memberships=memberships, checks=checks)
-    if groups is not None and not groups.doubt:
-        return groups
+    best, cut = groups.found, surer_cut(sure.cut, groups.cut)
+    if best is not None and not best.doubt:
+        return Checked(best, cut)
     for held in checks:
         for check in held.values():
-            found = check.possible()
-            if found is not None and (
-                groups is None
-                or found.doubt < groups.doubt
-                or (bool(found.dimension) and not groups.dimension)
-            ):
-                groups = found
-    return groups
+            possible = check.possible()
+            cut = surer_cut(cut, possible.cut)
+            if possible.found is not None and (best is None or possible.found.doubt < best.doubt):
+                best = possible.found
+    return Checked(best, cut)
 
 
 def _certain(
     amounts: Amounts, *, memberships: Memberships
-) -> tuple[CountedTwice | None, list[_Checks]]:
+) -> tuple[Checked[CountedTwice], list[_Checks]]:
     """Two series that a value surely counts twice, or else one amount that two sums both have
     (`added_again`), and the checks of each sum by its series. What is taken away is never one,
     since only a difference takes it."""
     checks: list[_Checks] = []
     again: CountedTwice | None = None
+    cut: Cut | None = None
     for parts in _divided(amounts):
         added = _added(parts)
-        if (found := SeriesCheck(added, memberships=memberships).certain()) is not None:
-            return found, checks
+        sure = SeriesCheck(added, memberships=memberships).certain()
+        if sure.found is not None:
+            return sure, checks
+        cut = surer_cut(cut, sure.cut)
         again = again or added_again(added, memberships=memberships)
     for parts in _sums(amounts):
         added = _added(parts)
@@ -510,11 +519,13 @@ def _certain(
             taken_away: SeriesCheck(added, memberships=memberships, taken_away=taken_away)
             for taken_away in ways
         }
-        if (found := held[False].certain()) is not None:
-            return found, checks
+        sure = held[False].certain()
+        if sure.found is not None:
+            return sure, checks
+        cut = surer_cut(cut, sure.cut)
         again = again or added_again(added, memberships=memberships)
         checks.append(held)
-    return again, checks
+    return Checked(again) if again is not None else Checked(cut=cut), checks
 
 
 def _with_marks(amounts: Amounts, **marks: bool) -> Amounts:
@@ -535,35 +546,41 @@ def _with_marks(amounts: Amounts, **marks: bool) -> Amounts:
 
 def certain_below(
     amounts: Amounts | None, below: Amounts | None, *, memberships: Memberships
-) -> CountedTwice | None:
+) -> Checked[CountedTwice]:
     """What the values `below`, of a step under that of `amounts`, surely count twice and the values
     of `amounts` still do, though they are a mean of those, or the largest or smallest, and so no
-    plain sum. `None` where the double was left out on the way, or something is taken away that may
+    plain sum. Nothing where the double was left out on the way, or something is taken away that may
     have it."""
     if memberships.series is None or any(
         each is None or each.parts is None for each in (amounts, below)
     ):
-        return None
+        return Checked()
     assert amounts is not None and below is not None
-    found, _ = _certain(_with_marks(below, again=False), memberships=memberships)
-    if found is None:
-        return None
+    sure, _ = _certain(_with_marks(below, again=False), memberships=memberships)
+    if sure.found is None:
+        return sure
     read = _with_marks(amounts, again=False, in_part=False, chosen=False)
     still, _ = _certain(read, memberships=memberships)
-    if still is None or (still.series, still.refs) != (found.series, found.refs):
-        return None
-    return found
+    if still.found is None:
+        return still
+    alike = (still.found.series, still.found.refs) == (sure.found.series, sure.found.refs)
+    return sure if alike else Checked()
 
 
-def added_over_years(amounts: Amounts | None, *, memberships: Memberships) -> AddedOverYears | None:
+def added_over_years(
+    amounts: Amounts | None, *, memberships: Memberships
+) -> Checked[AddedOverYears]:
     """A series held at one date that a value of a frame adds over its periods, the surest found, in
     its own sum or in one it was divided by, or takes away so. It is a fault of its own beside
     `counted_twice`, which takes two periods for apart."""
     if amounts is None or memberships.series is None:
-        return None
-    if amounts.parts is None or memberships.spent():
-        return AddedOverYears()
+        return Checked()
+    if amounts.parts is None:
+        return Checked(cut=amounts.cut or Cut.LASTING)
+    if memberships.spent():
+        return Checked(cut=Cut.AGAIN)
     best: AddedOverYears | None = None
+    cut: Cut | None = None
     # What a quotient divides is added in part as well, so of it only a certain finding is new.
     for new, parts in (
         *((True, parts) for parts in _divided(amounts)),
@@ -571,22 +588,26 @@ def added_over_years(amounts: Amounts | None, *, memberships: Memberships) -> Ad
     ):
         for taken_away in (False, True) if any(part.taken for part in parts) else (False,):
             if memberships.spent():
-                return best or AddedOverYears()
-            found = years_added(_added(parts), memberships=memberships, taken_away=taken_away)
-            if found is not None and found.certain:
-                return found
-            best = best or (None if new else found)
-    return best
+                return Checked(best, Cut.AGAIN)
+            each = years_added(_added(parts), memberships=memberships, taken_away=taken_away)
+            if each.certain:
+                return each
+            cut = surer_cut(cut, each.cut)
+            best = best or (None if new else each.found)
+    return Checked(best, cut)
 
 
-def part_of_no_whole(amounts: Amounts | None, *, memberships: Memberships) -> PartOfNoWhole | None:
+def part_of_no_whole(
+    amounts: Amounts | None, *, memberships: Memberships
+) -> Checked[PartOfNoWhole]:
     """A share among what the values of a frame are read from whose whole does not have its part,
     the surest found."""
     if amounts is None or memberships.series is None:
-        return None
+        return Checked()
     if amounts.parts is None:
-        return PartOfNoWhole(ShareFault.NOT_KNOWN)
+        return Checked(cut=amounts.cut or Cut.LASTING)
     best: PartOfNoWhole | None = None
+    cut: Cut | None = None
     for each in amounts.divisors:
         if not each.whole:
             continue
@@ -598,7 +619,7 @@ def part_of_no_whole(amounts: Amounts | None, *, memberships: Memberships) -> Pa
             [_of_rows(part, array_kernel("is_in", part.values, value_set=held)) for part in parts]
             for parts, held in ((each.counted, shares), (each.parts, sums))
         )
-        found = ShareCheck(
+        checked = ShareCheck(
             _added(counted),
             _added(whole),
             sums=dict(
@@ -609,10 +630,11 @@ def part_of_no_whole(amounts: Amounts | None, *, memberships: Memberships) -> Pa
             ),
             memberships=memberships,
         ).found()
-        if found is not None and found.certain:
-            return found
-        best = best or found
-    return best
+        if checked.certain:
+            return checked
+        best = best or checked.found
+        cut = surer_cut(cut, checked.cut)
+    return Checked(best, cut)
 
 
 def _sums(amounts: Amounts) -> Iterator[Sequence[CountedRows]]:
@@ -644,33 +666,43 @@ type _Checks = Mapping[bool, SeriesCheck]
 
 def _of_groups(
     amounts: Amounts, *, memberships: Memberships, checks: Sequence[_Checks] = ()
-) -> CountedTwice | None:
+) -> Checked[CountedTwice]:
     """The surest two places or parties that a value counts twice. `checks` has those of each
     sum."""
-    found: list[CountedTwice | None] = []
+    held: list[Checked[CountedTwice]] = []
     for at, parts in enumerate(_sums(amounts)):
-        if any(one is not None and not one.doubt for one in found):
+        if any(_surely(each) for each in held):
             break
         if at and memberships.spent():
-            found.append(CountedTwice())
+            held.append(Checked(cut=Cut.AGAIN))
             break
-        found += _both_ways(parts, memberships=memberships, checks=checks[at] if checks else {})
-    return min((one for one in found if one is not None), key=lambda one: one.doubt, default=None)
+        held += _both_ways(parts, memberships=memberships, checks=checks[at] if checks else {})
+    cut = functools.reduce(surer_cut, (each.cut for each in held), None)
+    # Of two that are not known, the first: a sum that was not checked is as open as a named pair.
+    told = [each for each in held if each != Checked()]
+    if not told:
+        return Checked()
+    best = min(told, key=lambda each: 2 if each.found is None else each.found.doubt)
+    return Checked(best.found, cut)
+
+
+def _surely(checked: Checked[CountedTwice]) -> bool:
+    return checked.found is not None and not checked.found.doubt
 
 
 def _both_ways(
     parts: Sequence[CountedRows], *, memberships: Memberships, checks: _Checks
-) -> list[CountedTwice | None]:
+) -> list[Checked[CountedTwice]]:
     """What a sum of `parts` adds twice, and unless that is sure what it takes away twice."""
-    found = [shared_amount(_added(parts), memberships=memberships, beside=checks.get(False))]
-    if (found[0] is not None and not found[0].doubt) or not any(part.taken for part in parts):
-        return found
+    found = shared_amount(_added(parts), memberships=memberships, beside=checks.get(False))
+    if _surely(found) or not any(part.taken for part in parts):
+        return [found]
     if memberships.spent():
-        return [*found, CountedTwice()]
+        return [found, Checked(cut=Cut.AGAIN)]
     taken = shared_amount(
         _added(parts), memberships=memberships, taken_away=True, beside=checks.get(True)
     )
-    return [*found, taken]
+    return [found, taken]
 
 
 def _added(parts: Sequence[CountedRows]) -> list[Added]:

@@ -30,6 +30,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
 
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import (
+    Checked,
     CountedTwice,
     Memberships,
     PlaceOverlap,
@@ -164,7 +165,8 @@ class BuildReads(OverlapReads):
     """The check of a run that starts again where the graph fails. Each read has until `deadline`,
     the run's own, and takes none of `CHECK_BUDGET_S`, so that a slow graph is no reason to leave an
     overlap unknown. `unread` is the first error of a read, one past its byte cap included, after
-    which the run reads no more."""
+    which the run reads no more. Whether another run may settle a check is for each of them to say
+    (`dfo_analysis_engine.kernel.memberships.Checked.cut`), and `failed` is not read for it."""
 
     deadline: float | None = None
     unread: GraphReadError | None = None
@@ -263,8 +265,8 @@ def funds(donor: str, passer: str, period: str) -> bool:
 def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapReads) -> Evaluation:
     """`evaluation` with the names of the places and parties its values count twice, from `codes`
     and then the graph. One whose name is not known or cannot be read is given as its ref."""
-    found = evaluation.counted_twice
-    if found is None:
+    checked = evaluation.counted_twice
+    if (found := checked.found) is None:
         return evaluation
     refs = sorted({ref for ref in (*found.refs, found.member) if ref})
     names = {
@@ -273,13 +275,19 @@ def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapRe
         if (party := codes.parties.get(ref)) is not None and party.label
     }
     names |= reads.names([ref for ref in refs if ref not in names])
-    return replace(evaluation, counted_twice=replace(found, names=names)) if names else evaluation
+    if not names:
+        return evaluation
+    return replace(evaluation, counted_twice=Checked(replace(found, names=names), checked.cut))
 
 
-def counted_twice_message(found: CountedTwice, *, with_refs: bool = True) -> str:
-    """The words of the `places_or_donors_overlap` warning for `found`, each place or donor by its
+def counted_twice_message(found: CountedTwice | None, *, with_refs: bool = True) -> str:
+    """The words of the `places_or_donors_overlap` warning for `found`, or for a check that could not
+    be made where it is `None`, each place or donor by its
     name with its ref, or without where not `with_refs`, and by its ref alone where `found` has no
     name for it."""
+
+    if found is None:
+        return places_or_donors_overlap_message([], shared=None, in_some_years=None, period="")
 
     def shown(ref: str) -> str:
         name = found.names.get(ref, ref)
