@@ -240,9 +240,9 @@
    "x-input": "The input or step name the step reads.",
    "x-years": "How many years the step asks for. With period all, every year from the first to the last that any member has a value in. No years are stated for a step over values of several years each, such as a mean of every country's peak.",
    "x-years_present": "How many of those years any member has a value in. A year counts where any period in it has a value.",
-   "x-members": "The first 20 members with a value in fewer years than the step asks for. Each is counted over the years it has. Members that a sum, max or min adds together or picks from are not checked one by one, so a provider that stops reporting is not named in a total by recipient. Absent where the step reads several columns, which combinations then names, and where every member has every year.",
-   "x-combinations": "The first 20 combinations of members with a value in fewer years than the step asks for, where the step reads several columns.",
-   "x-count": "How many members, or combinations of members, have a value in fewer years than the step asks for."
+   "x-members": "The first 20 members with a value in only some of the years_present. A year that no member has a value in counts against none of them. Each is counted over the years it has. Members that a sum, max or min adds together or picks from are not checked one by one, so a provider that stops reporting is not named in a total by recipient. Absent where the step reads several columns, which combinations then names, and where every member has a value in each of the years_present.",
+   "x-combinations": "The first 20 combinations of members with a value in only some of the years_present, where the step reads several columns.",
+   "x-count": "How many members, or combinations of members, have a value in only some of the years_present."
   },
   "bilateral_reading_unavailable": {
    "severity": "info",
@@ -7398,7 +7398,7 @@
        ]
       },
       "then": {
-       "description": "A derived dataset states which members of a step have fewer years than it asks for.",
+       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those.",
        "properties": {
         "params": {
          "type": "object",
