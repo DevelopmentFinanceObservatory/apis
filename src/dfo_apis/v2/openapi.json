@@ -13421,6 +13421,10 @@
         "format": "date-time",
         "description": "When the component started drawing that version."
        },
+       "stale": {
+        "type": "boolean",
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and write responses."
+       },
        "fallback": {
         "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
         "oneOf": [

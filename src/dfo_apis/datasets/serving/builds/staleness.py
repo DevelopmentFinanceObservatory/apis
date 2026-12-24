@@ -213,7 +213,8 @@ def dataset_build_reason(
     """Why a build of `head`'s dataset is due, or `None` while none is: `dataset_stale_reason`,
     with every dataset the walk reaches whose `Dataset.head_kept_at` is less than
     `SCOPE_RETRY` ago counted as fresh, unless its version has rows of an excluded series."""
-    return _walk(tx, head, serving=serving, now=now, settled=lambda d: _kept_lately(d, now))
+    judged = _walk(tx, [head], serving=serving, now=now, settled=lambda d: _kept_lately(d, now))
+    return judged(head)
 
 
 def dataset_stale_reason(
@@ -233,20 +234,34 @@ def dataset_stale_reason(
     Reads inside `tx` each dataset the walk reaches once, whatever the number of input names
     that follow it or the depth at which they do: its head, its latest version and its
     definition. `head` is used as given."""
-    return _walk(tx, head, serving=serving, now=now, settled=lambda _: False)
+    return dataset_stale_reasons(tx, [head], serving=serving, now=now)[head.dataset.dataset_id]
+
+
+def dataset_stale_reasons(
+    tx: Transaction,
+    heads: Sequence[Head],
+    *,
+    serving: ServingRelease | None,
+    now: datetime,
+) -> dict[str, StaleReason | None]:
+    """`dataset_stale_reason` of each of `heads`, by dataset id. One walk answers them all, so
+    a dataset that several of them reach is read once."""
+    judged = _walk(tx, heads, serving=serving, now=now, settled=lambda _: False)
+    return {head.dataset.dataset_id: judged(head) for head in heads}
 
 
 def _walk(
     tx: Transaction,
-    head: Head,
+    given: Sequence[Head],
     *,
     serving: ServingRelease | None,
     now: datetime,
     settled: Callable[[Dataset], bool],
-) -> StaleReason | None:
+) -> Callable[[Head], StaleReason | None]:
     """The walk of `dataset_stale_reason`, with each dataset `settled` accepts fresh unless its
-    version has rows of an excluded series."""
-    heads: dict[str, Head | None] = {head.dataset.dataset_id: head}
+    version has rows of an excluded series. It returns the judgment of one head, which keeps
+    what it read for the next; `given` are heads already read."""
+    heads: dict[str, Head | None] = {head.dataset.dataset_id: head for head in given}
     reasons: dict[str, StaleReason | None] = {}
     versions = _VersionReads(tx)
 
@@ -291,7 +306,7 @@ def _walk(
                 return StaleReason.INPUT
         return reason
 
-    return judged(head)
+    return judged
 
 
 class _VersionReads:
@@ -378,6 +393,7 @@ __all__ = [
     "StaleReason",
     "dataset_build_reason",
     "dataset_stale_reason",
+    "dataset_stale_reasons",
     "release_moved",
     "serves_excluded_head",
     "stale_reason",

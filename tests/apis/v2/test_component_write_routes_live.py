@@ -11,6 +11,7 @@ from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
+from dfo_spec_kit.identity import IdentityError
 from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
@@ -20,15 +21,16 @@ from dfo_apis.presentation.components import chart, component_pass, row_projecti
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
-from dfo_apis.stores.database import provider
+from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import (
     RecordedFile,
     get_version,
     insert_version,
     insert_withdrawal,
 )
-from dfo_apis.v2 import component_render
+from dfo_apis.v2 import component_render, components
 from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
@@ -173,6 +175,99 @@ def _component_count():
     return _sql(
         "SELECT COALESCE(sum(count), 0) FROM datasets.daily_count WHERE class = 'component'"
     )[0][0]
+
+
+def test_a_current_read_states_freshness_on_what_follows_its_dataset(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+
+    def create(name, body):
+        made = client.post(
+            _PATH,
+            json={**body, "published": True},
+            headers=headers | {"Idempotency-Key": name * 16},
+        )
+        assert made.status_code == 201, made.text
+        assert "stale" not in made.json().get("drawn_on", {})
+        return made.headers["location"], made.json()["id"]
+
+    following = {"kind": "table", "source": {"dataset": rig.dataset}}
+    live, first = create("a", following)
+    _, second = create("b", {**following, "title": "Second"})
+    pinned, fixed = create(
+        "c", {**following, "source": {"dataset": rig.dataset, "version": version}}
+    )
+    note, words = create("d", {"kind": "note", "text": "Words"})
+    page, _ = create("e", {"kind": "page", "items": [first, second, fixed, words]})
+
+    made = client.get(live, headers=headers)
+    revised = _patch(client, live, {"title": "Revised"}, headers, etag=made.headers["etag"])
+    assert revised.status_code == 200, revised.text
+    assert revised.json()["drawn_on"]["version"] == version
+    assert "stale" not in revised.json()["drawn_on"]
+
+    fresh = client.get(live)
+    assert fresh.json()["drawn_on"]["stale"] is False
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
+    read_heads = []
+    get_head = v2_versions.get_head
+    monkeypatch.setattr(
+        v2_versions, "get_head", lambda tx, key: read_heads.append(key) or get_head(tx, key)
+    )
+
+    behind = client.get(live)
+    assert behind.json()["drawn_on"]["stale"] is True
+    assert behind.headers["etag"] != fresh.headers["etag"]
+    assert schema_errors("Component", behind.json()) == []
+    assert "stale" not in client.get(pinned).json()["drawn_on"]
+    assert "drawn_on" not in client.get(note).json()
+
+    # A walk that outlasts its limit costs the reader the member alone.
+    walk = components.dataset_stale_reasons
+    with monkeypatch.context() as slow:
+        slow.setattr(components, "_FRESHNESS_SECONDS", 0.3)
+        slow.setattr(
+            components,
+            "dataset_stale_reasons",
+            lambda tx, *args, **kwargs: (
+                tx.execute("SELECT pg_sleep(2)") or walk(tx, *args, **kwargs)
+            ),
+        )
+        late = client.get(live)
+    assert late.status_code == 200, late.text
+    assert late.json()["payload"] == behind.json()["payload"]
+    assert "stale" not in late.json()["drawn_on"]
+
+    def unreadable(*args: object, **kwargs: object) -> None:
+        raise IdentityError("schema_violation", "a stored definition that no longer reads")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(components, "dataset_stale_reasons", unreadable)
+        unread = client.get(live)
+    assert unread.status_code == 200, unread.text
+    assert "stale" not in unread.json()["drawn_on"]
+
+    read_heads.clear()
+    expanded = client.get(page + "?expand=items").json()
+    assert "drawn_on" not in expanded
+    stated = [item.get("drawn_on", {}).get("stale") for item in expanded["items"]]
+    assert stated == [True, True, None, None]
+    assert read_heads == [rig.dataset]
+
+    # A newer head that is fresh: the drawing is behind it until the pinned map names the drawn
+    # version as that head.
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", rig.dataset)
+    newer = "cv_" + "6" * 32
+    _publish_countries(store, rig, version, newer, ("country/KEN",))
+    assert client.get(live).json()["drawn_on"]["stale"] is True
+    with store.transaction() as tx:
+        assert insert_pinned_mapping(
+            tx, PinnedMapping(rig.dataset, version, rig.dataset, newer, support="rows_equal")
+        )
+    assert client.get(live).json()["drawn_on"]["stale"] is False
 
 
 def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off(
@@ -891,7 +986,6 @@ def test_a_stored_change_answers_while_its_label_read_hangs(
 ):
     """A label read that hangs costs a stored title edit its drawing and never its answer,
     even when the read outlasts the request, and the log names the component."""
-    from dfo_apis.v2 import components
 
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -921,7 +1015,6 @@ def test_an_owners_read_that_times_out_has_the_validator_a_takedown_needs(
 ):
     """Every form of an owner's read whose label read hangs answers 503 with the withdrawal
     validator, whichever of the read and the request gives up first."""
-    from dfo_apis.v2 import components
 
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -3138,7 +3231,6 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     from dfo_apis.presentation.components.mapping import mapped_component_id
     from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store.revisions import LivePresentationStore
-    from dfo_apis.v2 import components
     from dfo_apis.v2.component_render import LegacyFrames
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
     from dfo_data_tools.assembler.core.ports import FrameRef
