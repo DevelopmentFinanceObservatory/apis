@@ -396,7 +396,7 @@ def test_the_live_refresh_builds_no_blocked_dataset(store, jobs, buckets):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
-    assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == [dataset]
+    assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == [(dataset, "latest")]
     _take_down(store, buckets)
 
     assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == []

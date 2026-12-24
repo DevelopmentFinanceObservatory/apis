@@ -11,7 +11,7 @@ While `DFO_V2_LIVE_SLOT_PASS` is on, it then reads each dataset a version of whi
 `hold` row of kind `share` (`share_holds.held_datasets`) a build is due for by the shared rule
 (`staleness.dataset_build_reason`, with no serving release). It visits them oldest head
 observation first (`head_read_at`, a dataset with none first, then by id), and for each creates
-or joins a `latest` build at `background` priority and dispatches it at once, so a worker can
+or joins the build that is due (`staleness.due_mode`) at `background` priority and dispatches it at once, so a worker can
 run it while the rest are inserted. A slot read runs no check while the pass keeps it, so this
 build is what moves a slot over data no other caller builds. The first build the backlog cap
 refuses ends the run's builds, since every later insert meets the same cap; a build moves its

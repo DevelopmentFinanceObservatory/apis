@@ -42,7 +42,11 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
     slot_digest,
 )
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_build_reason
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    dataset_build_reason,
+    due_mode,
+)
 from dfo_apis.datasets.serving.builds.takedown import (
     API_VERSION,
     RELIST_AFTER_PURGE,
@@ -778,41 +782,39 @@ def map_components_command(
 
 def stale_live_datasets(
     store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
-) -> list[str]:
-    """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first,
-    regardless of holder kind. A dataset a block refuses (`dataset_blocks.refusing_block`) is
+) -> list[tuple[str, str]]:
+    """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first, each
+    with the mode of that build (`staleness.due_mode`), regardless of holder kind. A dataset a block refuses (`dataset_blocks.refusing_block`) is
     left out, since no build of it publishes."""
-    stale: list[v2_versions.Dataset] = []
+    stale: list[tuple[v2_versions.Dataset, str]] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
         for dataset_id in discover(tx):
             head = v2_versions.get_head(tx, dataset_id)
             if head is None or head.dataset.latest_version is None:
                 continue
-            if (
-                dataset_build_reason(tx, head, serving=None, now=now) is not None
-                and dataset_blocks.refusing_block(tx, dataset_id) is None
-            ):
-                stale.append(head.dataset)
-    stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
-    return [dataset.dataset_id for dataset in stale]
+            reason = dataset_build_reason(tx, head, serving=None, now=now)
+            if reason is not None and dataset_blocks.refusing_block(tx, dataset_id) is None:
+                stale.append((head.dataset, due_mode(reason, head.dataset)))
+    stale.sort(key=lambda d: (d[0].head_read_at is not None, d[0].head_read_at, d[0].dataset_id))
+    return [(dataset.dataset_id, mode) for dataset, mode in stale]
 
 
 def enqueue_live_refresh(
-    dataset_ids: Sequence[str],
+    due: Sequence[tuple[str, str]],
     *,
     jobs: LiveJobStore,
     task_client: TaskClient,
     refusal_event: str = "datasets_live_build_refused",
 ) -> tuple[int, int]:
-    """Join or enqueue background latest jobs. Stop when the background backlog is full."""
+    """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the background backlog is full."""
     builds = failed = 0
-    for index, dataset_id in enumerate(dataset_ids):
+    for index, (dataset_id, mode) in enumerate(due):
         try:
             job, _ = jobs.create_or_join(
                 kind="build",
                 dataset=dataset_id,
-                mode="latest",
+                mode=mode,
                 build_rule=DATASETS_CAPABILITY_VERSION,
                 estimate=Estimate(rows=0, requests=0),
                 inline=False,
@@ -824,7 +826,7 @@ def enqueue_live_refresh(
                 severity="WARNING",
                 dataset=dataset_id,
                 error=failure_text(exc),
-                left=len(dataset_ids) - index,
+                left=len(due) - index,
             )
             return builds, failed + 1
         builds += 1

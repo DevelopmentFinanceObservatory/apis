@@ -478,14 +478,17 @@ def test_the_codes_a_stored_sum_lacks_are_stated_once_where_the_rows_read_lack_t
 
 
 @pytest.mark.parametrize(
-    ("value", "named"), [(4.0, []), (8.0, ["DACAfrica"])], ids=["left-out", "kept"]
+    ("value", "chosen", "named"),
+    [(4.0, False, []), (8.0, False, ["DACAfrica"]), (4.0, True, ["DACAfrica"])],
+    ids=["left-out", "kept", "rows-chosen-by-value"],
 )
 @pytest.mark.parametrize("stored", [False, True], ids=["read", "stored-sum"])
 def test_a_group_total_that_a_sum_leaves_out_is_not_said_to_lack_a_code(
-    rig, monkeypatch, stored, value, named
+    rig, monkeypatch, stored, value, chosen, named
 ):
     """In 2024 the total has one purpose alone, and the countries have both. The sum leaves it out
-    where their figures for that purpose add up to its `value`."""
+    where their figures for that purpose add up to its `value`. A row that a later step cuts off by
+    its value may have the total all the same."""
     _, base = _recipients(rig, {"country/GHA": 1000, "country/KEN": 1000, "DACAfrica": 2000})
     assert _build(rig, base).status_code == 201
     filed = [
@@ -498,7 +501,9 @@ def test_a_group_total_that_a_sum_leaves_out_is_not_said_to_lack_a_code(
     filed += [("SV_malaria", _NORTH, "DACAfrica", year, 4.0) for year in range(2021, 2024)]
     filed.append(("SV_malaria", _NORTH, "DACAfrica", 2024, value))
     _two_purposes(rig, monkeypatch, base, filed, adds_up=False)
-    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+    where = {"column": "value", "comparison": ">", "value": 1}
+    kept = [{"as": "kept", "op": "filter", "input": "total", "where": where}] if chosen else []
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM, *kept]})
     if stored:
         assert _build(rig, derived).status_code == 201
         total = {**_SUM, "by": ["period"], "input": "sum"}
@@ -778,7 +783,8 @@ def _age(dataset_id: str, age: str) -> None:
     """Have the head of `dataset_id` as built an `age` ago."""
     _sql(
         "UPDATE datasets.v2_dataset SET head_read_at = t.at, head_sources_read_at = t.at, "
-        "head_activation_read_at = t.at FROM (SELECT now() - %s::interval AS at) AS t "
+        "head_activation_read_at = t.at, "
+        "head_kept_at = CASE WHEN head_kept_at IS NOT NULL THEN t.at END FROM (SELECT now() - %s::interval AS at) AS t "
         "WHERE dataset_id = %s",
         age,
         dataset_id,
@@ -1316,7 +1322,84 @@ def test_an_input_checked_under_earlier_rules_is_checked_again_before_it_is_read
         assert "amounts_check" in _facts_of(stored)
 
 
-def test_an_input_whose_check_gives_other_figures_is_not_called_expired(rig, monkeypatch):
+@pytest.mark.parametrize("over_cap", [False, True], ids=["guest", "guest-over-the-cap"])
+def test_a_stored_calculation_with_a_certain_fault_is_served_and_gets_its_caution(
+    rig, monkeypatch, over_cap
+):
+    """It adds the years of a debt, and was stored with no word of it."""
+    base = _of_series(rig, monkeypatch, _DEBT)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    faulty = _stored_before_the_rule(
+        rig, monkeypatch, {"inputs": {"aid": base}, "steps": [every_year]}
+    )
+    stored = _latest(rig, faulty)
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'warnings' - 'amounts_check' WHERE id = %s",
+        stored,
+    )
+    if over_cap:
+        monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 0)
+
+    _build_due(rig, faulty, served=stored)
+
+    [caution] = [
+        each for each in _facts_of(stored)["warnings"] if each["code"] == "amounts_overlap"
+    ]
+    assert caution["params"]["cause"] == "stock_added_over_years"
+    assert not _stale(rig, faulty)
+    assert _build(rig, faulty).json()["id"] == stored
+    assert _sql(
+        "SELECT request_identity->>'mode', caller FROM datasets.operation "
+        "WHERE dataset = %s AND kind = 'build' ORDER BY created_at",
+        faulty,
+    )[1:] == [(f"rebuild:{stored}", None)]
+
+
+def test_a_stored_calculation_that_cannot_be_given_again_builds_its_next_version(rig, monkeypatch):
+    base = _of_series(rig, monkeypatch, _FLOW)
+    _define_flow(rig)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    summed = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
+    assert _build(rig, summed).status_code == 201
+    stored = _latest(rig, summed)
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    _with_other_figures(monkeypatch)
+
+    _build_due(rig, summed, served=stored)
+
+    built = _build(rig, summed)
+    assert built.status_code == 201, built.text
+    assert built.json()["id"] == _latest(rig, summed) != stored
+    assert not _stale(rig, summed)
+
+
+def test_a_guest_waits_for_the_check_of_a_large_input_and_is_not_charged_for_it(rig):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    built = _build(rig, following).json()
+    _stored_rows(built["inputs"]["aid"], 1_000_000)
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", built["id"]
+    )
+    fixed = _fixed_derive(rig, (following, built["id"]))
+
+    accepted = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_JSON, "Prefer": "wait=4"}
+    )
+
+    assert accepted.status_code == 202, accepted.text
+    waiting = rig.runtime.job_store.get(accepted.json()["id"])
+    check = rig.runtime.job_store.get(waiting.waiting_on)
+    assert (check.mode, check.status, check.caller) == (f"rebuild:{built['id']}", "queued", None)
+    assert _deliver(rig, check.id).status == "succeeded"
+    assert _deliver(rig, waiting.id).status == "succeeded"
+    assert "amounts_check" in _facts_of(built["id"])
+
+
+@pytest.mark.parametrize("expired", [False, True], ids=["unexpired", "expired"])
+def test_a_fixed_input_that_cannot_be_checked_again_is_read_with_a_caution_until_it_expires(
+    rig, monkeypatch, expired
+):
     base = _of_series(rig, monkeypatch, _FLOW)
     _define_flow(rig)
     every_year = {**_SUM, "by": ["recipient"], "period": "all"}
@@ -1325,14 +1408,26 @@ def test_an_input_whose_check_gives_other_figures_is_not_called_expired(rig, mon
     stored = _latest(rig, summed)
     _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
     fixed = _fixed_derive(rig, (summed, stored))
+    if expired:
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+            "built_at = now() - interval '31 days' WHERE id = %s",
+            stored,
+        )
     _with_other_figures(monkeypatch)
 
-    refused = _build(rig, fixed)
+    answer = _build(rig, fixed)
 
-    assert refused.status_code == 410, refused.text
-    assert "was checked under earlier rules" in refused.json()["detail"]
-    [following] = refused.json()["next"]
-    assert following["href"] != f"/v2/datasets/{summed}/versions/{stored}"
+    if expired:
+        assert (answer.status_code, answer.json()["code"]) == (410, "version_expired"), answer.text
+        return
+    assert answer.status_code == 201, answer.text
+    facts = _facts_of(answer.json()["id"])
+    [caution] = [each for each in facts["warnings"] if each["code"] == "amounts_overlap"]
+    assert caution["inputs"] == ["f0"] and "params" not in caution
+    assert "tries" not in facts["amounts_check"]
+    assert not _stale(rig, fixed)
+    assert "amounts_check" not in _facts_of(stored)
 
 
 def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch, caplog):
@@ -2840,17 +2935,7 @@ def test_a_rebuild_is_admitted_by_the_input_versions_its_version_recorded(
     assert _operations() == before
 
 
-@pytest.mark.parametrize(
-    "changed",
-    [
-        "expires_at = now() - interval '1 day', built_at = now() - interval '31 days'",
-        "facts = facts - 'amounts_check'",
-    ],
-    ids=["expired", "earlier-rules"],
-)
-def test_a_fixed_derive_to_build_again_is_priced_over_its_recorded_inputs(
-    rig, monkeypatch, changed
-):
+def test_a_fixed_derive_to_build_again_is_priced_over_its_recorded_inputs(rig, monkeypatch):
     base = _base(rig)
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     built = _build(rig, following)
@@ -2858,7 +2943,11 @@ def test_a_fixed_derive_to_build_again_is_priced_over_its_recorded_inputs(
     recorded = built.json()["id"]
     fixed = _fixed_derive(rig, (following, recorded))
     _stored_rows(built.json()["inputs"]["aid"], 30)
-    _sql(f"UPDATE datasets.v2_version SET {changed} WHERE id = %s", recorded)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        recorded,
+    )
     # A fresh build of the follower would exceed the cap. Its recorded input is still fresh.
     monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
     monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=201, requests=1))

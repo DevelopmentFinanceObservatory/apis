@@ -173,6 +173,7 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
     certain_faults,
     faulty_input,
     named_refs,
+    not_checked_again,
     of_places,
     open_again,
     refused,
@@ -375,6 +376,19 @@ def _keeps_rows(step: Mapping[str, Any]) -> bool:
 def _adds_years(step: Mapping[str, Any]) -> bool:
     """Whether `step` may add up values of several years."""
     return _reduces_years(step) or (step["op"] == "aggregate" and step.get("period") == "all")
+
+
+def _chooses_by_value(step: Mapping[str, Any]) -> bool:
+    """Whether `step` keeps some rows, or one, for their values, so that a value it leaves out can
+    change its result."""
+    match step["op"]:
+        case "rank":
+            return step.get("limit") != "all"
+        case "filter":
+            return step["where"]["column"] == "value"
+        case "aggregate":
+            return step["operation"] in ("max", "min")
+    return False
 
 
 def _is_share(step: Mapping[str, Any]) -> bool:
@@ -840,9 +854,10 @@ class StoredVersions:
             map(self._subtracts, inputs.values())
         )
 
-    def check_added_codes(self, computed: Computed) -> AbsentCodes:
+    def check_added_codes(self, computed: Computed, *, chooses: bool = False) -> AbsentCodes:
         """The codes that the steps of `computed`, and the totals they read (`absent_in_totals`),
-        lack where they add codes up (`absent_codes`). A calculation among the inputs that could
+        lack where they add codes up (`absent_codes`). `chooses` says that a step chooses rows by
+        their values: one it cut off may rest on a group total, so none is taken as left out. A calculation among the inputs that could
         not be computed again (`read_inputs_again`) is not checked, and the check of its amounts
         says so.
 
@@ -2130,7 +2145,9 @@ def build_derived(
 
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
-        absent = source.check_added_codes(computed)
+        absent = source.check_added_codes(
+            computed, chooses=source.has_step(definition, versions, such=_chooses_by_value)
+        )
         if recorded.version_id is None:
             # Nothing the run resolves can make the version one that is stored.
             refuse_certain_faults(computed.evaluation, None)
@@ -2265,6 +2282,8 @@ def build_derived(
             warnings.append(overlap_warning(None, fields=fields))
         if source.adds_reporters or adds_reporters(computed.evaluation):
             warnings.append(reporters_warning())
+        if unchecked := [name for name, version in versions.items() if version.unchecked]:
+            warnings.append(not_checked_again(unchecked, sides=sides))
         warnings += source.passed_on(
             definition, versions=versions, lines=lines, own=warnings, sides=sides
         )

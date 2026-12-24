@@ -218,9 +218,9 @@ def _by_party(
 ) -> bool:
     """Whether the parties for which a calculation of `steps` lacks codes are those of its rows. One
     sum over rows of several parties names each of them, and two sums can name those of two
-    columns."""
+    columns. A position, or a place among the first, rests on the parties it was taken among."""
     sums = [step for step in steps if step["op"] == "aggregate"]
-    if len(sums) > 1 or any("of" in step for step in steps):
+    if len(sums) > 1 or any("of" in step or _reads_others(step) for step in steps):
         return False
     return lines.keys & PARTY_WORDS <= frozenset(several)
 
@@ -239,9 +239,11 @@ def _what(warning: Caution) -> tuple[str, str] | None:
             return code, ""
         case code if code in (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP):
             # The two that overlap are the same in another year and under another name. A check that
-            # could not be made names none, and its sentence says which it is.
-            members = sorted(each["id"] for each in warning.get("params", {}).get("members", ()))
-            return code, json.dumps(members or warning.get("detail"))
+            # could not be made names none, and its sentence says which it is. One series pair can have
+            # a fault in the figures, the years and the share.
+            params = warning.get("params", {})
+            members = sorted(each["id"] for each in params.get("members", ()))
+            return code, json.dumps([None, members or warning.get("detail")])
         case code if code == MEASURES_MIXED or lacks_codes(warning):
             return code, json.dumps(warning.get("params"), sort_keys=True)
     return None

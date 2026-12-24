@@ -21,7 +21,7 @@ import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from time import monotonic
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
@@ -357,7 +357,9 @@ def faulty_input(
     """The refusal to read, as the input `input_name`, a version that rests on one of `dataset_id`
     with the certain `caution`."""
     params = {
-        key: each for key, each in caution["params"].items() if key not in ("inputs", "cause")
+        key: each
+        for key, each in caution["params"].items()
+        if key not in ("inputs", "cause", "check")
     }
     return SharedAmountsRefused(
         {
@@ -389,6 +391,7 @@ def cautions(
                 "detail": _caution(fault, step=step, words=words),
                 "params": {
                     **_params(fault, step=step, words=words),
+                    "check": _check_of(fault),
                     **(
                         {"cause": str(_refusal(fault, step=step, words=words).cause)}
                         if fault.certain
@@ -406,6 +409,29 @@ def cautions(
         if checked.found is None and checked.cut is not None
     ]
     return warnings
+
+
+def _check_of(fault: Fault) -> Literal["series", "years", "share"]:
+    """Which of the three checks found `fault`."""
+    match fault:
+        case CountedTwice():
+            return "series"
+        case AddedOverYears():
+            return "years"
+    return "share"
+
+
+def not_checked_again(names: Sequence[str], *, sides: Sides) -> dict[str, object]:
+    """The `AMOUNTS_OVERLAP` warning of the inputs `names`, whose amounts were checked under earlier
+    rules and could not be checked again (`InputVersion.unchecked`)."""
+    data, one = sides.all_of(names)
+    return {
+        "code": AMOUNTS_OVERLAP,
+        "severity": AMOUNTS_OVERLAP_SEVERITY,
+        "detail": f"It could not be checked whether {data} {'counts' if one else 'count'} the same "
+        "amounts twice, so the figure may count some amounts twice.",
+        "inputs": sorted(names),
+    }
 
 
 def several_series(held: Mapping[str, Collection[str]]) -> bool:

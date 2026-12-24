@@ -85,7 +85,8 @@ it or after it:
    `checked_at` becomes the observation's `read_at`. So A, then B, then A again returns the
    head to A, and a slower attempt that read earlier and publishes late leaves it. A
    `rebuild:cv_...` job observes nothing, so it leaves the head, `checked_at` and the stale
-   mark as they were.
+   mark as they were. One that leaves the check of the head's amounts open again records that the
+   head was kept (`v2_versions.keep_head`), from when the next check counts its wait.
 7. When the observation moved the head: the stale mark cleared when it was set at or before
    the build's `read_at`. A new stale mark follows when a source the build knew by the release
    has another revision in the release the service now serves, and that release read the
@@ -125,6 +126,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
+from dfo_apis.datasets.serving.builds.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
@@ -512,6 +514,13 @@ def _publish(
         head = v2_versions.get_head(tx, built.dataset_id)
         # The dataset row was inserted above when there was none.
         assert head is not None
+        if (
+            not observed
+            and head.dataset.latest_version == built.version_id
+            and AmountsCheck.of(built.facts).tries
+        ):
+            # The wait for the next check of its amounts starts again (`staleness.open_check_due`).
+            v2_versions.keep_head(tx, dataset_id=built.dataset_id)
         succeeded = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
         )
