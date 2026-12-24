@@ -230,19 +230,21 @@ def published_recipe_record(*, spec_id: str, content_version: str, recipe: Recip
 
 
 def _root_frames(body: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
-    """The dataset and version of each root of the recipe `body` that names both."""
+    """The dataset and version of each root of the recipe `body`, with an empty text for what a
+    root leaves out (`VersionRecord.recipe_roots`)."""
     roots = body.get("roots")
-    named = [
-        root["dataset"]
-        for root in (roots if isinstance(roots, list) else [])
-        if isinstance(root, Mapping) and isinstance(root.get("dataset"), Mapping)
-    ]
-    return tuple(
-        (spec_id, version)
-        for dataset in named
-        if isinstance(spec_id := dataset.get("spec_id"), str)
-        and isinstance(version := dataset.get("content_version"), str)
-    )
+    named: list[tuple[str, str]] = []
+    for root in roots if isinstance(roots, list) else []:
+        dataset = root.get("dataset") if isinstance(root, Mapping) else None
+        held = dataset if isinstance(dataset, Mapping) else {}
+        spec_id, version = held.get("spec_id"), held.get("content_version")
+        named.append(
+            (
+                spec_id if isinstance(spec_id, str) else "",
+                version if isinstance(version, str) else "",
+            )
+        )
+    return tuple(named)
 
 
 def rows_over_ceiling(count: int, *, ceiling: int) -> OverCeilingError:

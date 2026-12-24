@@ -31,8 +31,12 @@ lands on the UTC day that spent the unit.
 Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
-`admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME] [--dry-run]
-[--source-corrected] [--accept-unnamed N] [--withdraw-live-slots]` runs by hand. It withdraws the v2 version and every
+`admin takedown cv_... --reason TEXT --serving COMMIT [--accept-other-image] [--replaced-by cv_...]
+[--by NAME] [--dry-run] [--source-corrected] [--accept-unnamed N]
+[--accept-standing ID]... [--accept-uncovered ID]... [--search-limit SECONDS]
+[--withdraw-live-slots]` runs by hand. `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1
+before it opens a store, in a dry run too, when that is not the commit of its own image, unless
+`--accept-other-image` is given. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
 named version alone, marks stale each dataset whose latest version it withdrew, ends the
 versions' unkept `hold` rows, and, for a version `admin migrate-pins` kept from a frame v1
@@ -52,10 +56,13 @@ stays in soft delete until the operator removes it, and the run's `state`: `purg
 version it reached has a purge row, else `withdrawing`, naming those versions. A version is
 `purged` once a check after the tombstones finds every registered and listed name a tombstone in
 both buckets. It exits 1 when a listing or a write failed, which a second run retries, 3 while a
-version is `withdrawing`, 4 once all are `purged` while `DFO_TAKEDOWN_COMPONENTS` is off and
-live components or pages still draw on the versions it reached, or that count could not be read,
-or shares are left for a person to settle, and 0 once all are `purged` with nothing owed. A
-second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
+version is `withdrawing`, 4 once all are `purged` while anything else is left, and 0 when nothing
+is. What is left can be a component, page or old card not withdrawn, copies at the edge not purged,
+as in every run while `DFO_TAKEDOWN_COMPONENTS` is off, shares for a person to settle, a search cut
+short, a version of either store that can hold the figures (`standing_versions`), which needs its
+own takedown or, when it can be sound, `--accept-standing` with its id or that of its dataset, or
+the v2 id of a v1 definition that cannot be worked out (`uncovered_in_v2`) and that
+`--accept-uncovered` does not name. A second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
 row is gone tombstones the objects under its prefix and nothing else. It refuses before writing
 anything, with one `datasets_maintenance_failed` line and exit 1, a `cv_` with neither a version
@@ -66,6 +73,15 @@ already withdrawn, or derived from the `cv_`. The identity that runs it needs
 object needs the delete right. Components and pages drawn on the versions, and cached copies at
 the edge, are left as they are, as the line says. `--by` names who took it down,
 `datasets-maintenance` when not given.
+
+`admin takedown DATASET@VERSION --reason TEXT --serving COMMIT` takes down a version behind `/api`
+that v2 does not hold (`takedown.take_down_api`). In one transaction it revokes every version of
+the dataset with its rows and what groups or cuts one, withdraws the ids v2 would give the rows (`refused_in_v2`),
+and blocks the dataset, with `--by` as who set it. The v2 ids are those rows bind to the dataset and
+those computed from its v1 definition (`identities.dataset_ids`), and `dataset_ids` lists each with
+whether it is blocked or refuses the rows alone. It refuses `--replaced-by`, and a version whose rows a standing v2 version has, naming in `next` the
+command for that one. It leaves the files in place. Both forms name the files of the `/api`
+versions they revoke on `datasets_takedown_files_left` lines and count them as `api_files_left`.
 
 The last line of a run that leaves anything undone, as every run does while
 `DFO_TAKEDOWN_COMPONENTS` is off, is `datasets_takedown_unfinished`, with counts of what the run did
@@ -108,10 +124,13 @@ Every run and dry run also searches for the other stored versions that may hold 
 with equal rows, versions derived from one of those, and the inputs of the version taken down. It
 names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
 that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
-and finding some leaves the exit code as it was. The run's own line counts them: `other_versions` is 0 when every
-search ran to its end and found none, and null otherwise. `other_versions_unread` and
-`other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
-search that failed or ran out of time, which leaves the exit code alone.
+and one that can hold the figures is in `standing_versions` and gives exit 4 until it is taken down
+or accepted. One with no row for a withdrawn subject (`overlaps.compare`) is counted in
+`versions_compared_clean` and named in `versions_cleared`. A dry run gives the next command in
+`command`: itself again while `versions_not_reached` is above 0, then the run. The run's own line
+counts them: `other_versions` is 0 when every search ran to its end and found none, and null
+otherwise. `other_versions_unread` and `other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
+search that failed or ran out of time, and the run exits 4. `--search-limit` gives each more.
 `other_versions_cut` is true when more were found than were listed.
 
 A version of another dataset can hold the withdrawn rows beside others, and nothing recorded ties
@@ -119,12 +138,12 @@ the two. So the run also reads the rows it withdrew, before it overwrites them, 
 with the versions that public content shows and that share a variable with them or a page with a
 version already named (`dfo_apis.maintenance.overlaps`). It names each on a
 `datasets_takedown_overlap` line, as `overlaps` with the count of withdrawn rows in it, or as
-`may_overlap` with why its rows were not compared, and what shows it on
+`may_overlap` with why the comparison did not clear it, and what shows it on
 `datasets_takedown_overlap_draws` lines. `overlaps_unread` names an error that exits 1.
 `other_versions_searched` says what both searches cover, and `other_versions_result` reads
-`nothing found` only when both ran to their end and named nothing, every withdrawn row was read and
-every share names its versions. It then also counts the public versions left out because their
-records name other variables. No command reverses a takedown, as `undo` on the line says.
+`the searches found nothing` only when both ran to their end and named nothing, every withdrawn row
+was read and every share names its versions. It then also counts the public versions left out
+because their records name other variables. It always says which version no run finds. No command reverses a takedown, as `undo` on the line says.
 
 A takedown also blocks the dataset of each version it withdraws
 (`dfo_apis.stores.database.dataset_blocks`), in the same transaction, since the source's next
@@ -136,7 +155,10 @@ the takedown is refused. `--replaced-by` alone does not say so. The line names `
 which have no block of their own that stands, though one on a dataset they are derived from still
 refuses their builds, and `versions_without_dataset`, whose dataset no row names, so nothing was blocked for them and the
 line is a `WARNING`, and says in `block_limits` what a block does not cover. The dry run names the
-datasets it `would_block`. A rerun leaves every block as it is, a lifted one included. `/api` quotes
+datasets it `would_block`, and in `would_revoke` the v1 versions of the same datasets that hold the
+withdrawn rows, which the run revokes with their groupings (`takedown_closure.api_versions`) and names in
+`revoked_pairs`. `versions_not_compared` counts those of `standing_versions` that could not be
+compared. A rerun leaves every block as it is, a lifted one included. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
 `reason_is_public`.
 
@@ -153,9 +175,10 @@ run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines
 
 `admin lift-block spec_... --reason TEXT [--by NAME] [--apply]` runs by hand, once the source is
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
-it, and marks stale each of them whose latest version is withdrawn, so the next request builds.
+it, with those of the v2 ids its v1 definition imports to, or of the v1 dataset that imports to it,
+and marks stale each of them whose latest version is withdrawn, so the next request builds.
 `/api` marks nothing stale: a dataset whose head names a version taken down answers its `410` until
-the head is past its maximum age or its source changes.
+a `POST` more than a recheck window after its last build builds it again.
 Without `--apply` it writes nothing. Its `datasets_block_lifted` line, or
 `datasets_block_lift_planned`, gives for each block the version it was set for, by whom and when,
 and `next_build`: `same_withdrawn_version` when the release the job reads gives every source the
@@ -174,6 +197,38 @@ the `live_holds` of a `/v2` version by kind, or the `/v2` version a `/api` one i
 be sound. A version it cannot judge has a `datasets_version_not_judged` line with the reasons. The
 last line, `datasets_excluded_versions_listed`, has the totals. It exits 1 when a read failed or a
 trace could not be read, and 0 otherwise.
+
+`admin mark-stale --before INSTANT (--all | [--source ID] [--variable ID] [--shape FIELD=VALUE]
+[--operation OP] [--empty]) [--apply COUNT]` runs by hand, once the rollout of a fix to the code that
+builds versions has finished. It marks stale the heads whose build began before `INSTANT` that
+match the options, and those that follow one of them through any number of derived datasets, so
+that each is built again (`dfo_apis.maintenance.mark_stale`). `--source`, `--variable` and
+`--operation` may each be repeated to match any of the values, and `--shape` to require every
+field. A head must meet every kind of option given. `--empty` leaves only the heads stored with
+no rows. Without `--apply` it only reads, in short read-only transactions with a statement time
+limit, and writes a
+`datasets_stale_marks_planned` line: `heads` to mark, of which `selected` match and `derived`
+follow, `blocked`, the heads left out because a takedown block refuses their builds,
+`blocked_stale`, the blocked heads served now that answer `410` once a dataset they follow is
+marked, `withdrawn`, the heads left out because their latest version is withdrawn though no block
+stands, `withdrawn_stale`, those of them that become stale with a dataset they follow,
+`without_source`, the heads `--source` cannot select because their build recorded none,
+`over_anonymous_rows`, the heads to mark over the anonymous row cap by their stored rows or
+those of a dataset they follow, the `live_shares` and `live_components` whose datasets become stale, the `live_rebuilds`
+the daily passes queue for them, and `backlog_max`, the count of live jobs at which a pass stops
+queueing. A `datasets_empty_heads_counted` line then counts every current head stored with no
+rows, whatever the options: the `total`, of which `growth_operation` have a growth step and
+`growth_rate_base` are base datasets of `growthRate` variables and `growth_rate_unknown` base
+datasets whose stat type is not recorded, the `unknown` heads that
+record no row count, and the `withdrawn` ones, which no other count includes. Both lines hold counts and no ids. `--apply` takes that `heads` count, marks in batches and writes the same
+line as `datasets_marked_stale` with `marked`, `locked`, the heads passed over because
+another transaction had their rows, and `blocked_since_plan`, the heads left out because a
+takedown blocked them after the count. It exits 1 when `locked` is above 0 or a statement ran past
+its time limit, and the same command then marks the rest. It refuses, with exit 1, one
+`datasets_maintenance_failed` line and no mark, when more heads than `COUNT` are to be marked,
+`INSTANT` is in the future or no option selects heads. A run cut short keeps its committed
+batches and the same command marks the rest. It reads the runtime database settings,
+`DatasetsBuildSettings`, `DFO_V2_LIVE_SLOT_PASS`, `DFO_V2_KEEPING` and `DFO_V2_COMPONENT_WRITES`.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
@@ -1182,9 +1237,10 @@ import functools
 import re
 import sys
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
-from dfo_apis.datasets.serving.builds.takedown import TAKEDOWN_TIME_LIMIT, VERSION_ID
+from dfo_apis.datasets.serving.builds.takedown import API_VERSION, TAKEDOWN_TIME_LIMIT, VERSION_ID
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
@@ -1202,6 +1258,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_reporters_combined,
 )
 from dfo_apis.maintenance.identity_snapshot import collect_identity_references_command
+from dfo_apis.maintenance.mark_stale import mark_stale_command
 from dfo_apis.maintenance.named_files import write_names_command
 from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.prove_ops import prove_ops_command
@@ -1242,6 +1299,9 @@ from dfo_apis.maintenance.upkeep import (
     takedown_command,
     withdraw_component_command,
 )
+from dfo_apis.stores.database.same_data import SEARCH_LIMIT
+from dfo_apis.stores.specs.definition import SHAPE_FIELDS
+from dfo_apis.stores.specs.derived import OPERATIONS
 from dfo_data_tools.platform.telemetry.job_output import job_entry, job_step
 
 
@@ -1265,6 +1325,28 @@ def _version_id(value: str) -> str:
     return value
 
 
+def _taken_version(value: str) -> str:
+    if VERSION_ID.fullmatch(value) is None and API_VERSION.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError(f"{value!r} is neither a cv_ id nor spec_...@cv_...")
+    return value
+
+
+_STANDING_NAME = re.compile(
+    r"(?:spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})(?:@(?:cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64}))?"
+    r"|cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64}"
+)
+
+
+def _standing_name(value: str) -> str:
+    """An `admin takedown --accept-standing` value: a version by the name a run gives it, an
+    analysis (`ops_...@ocv_...`) and a version with no record included, or the dataset of several."""
+    if _STANDING_NAME.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is no name that `standing_versions` gives, and no dataset id"
+        )
+    return value
+
+
 def cited_accept_flag(value: str) -> AcceptEntry:
     """A `DATASET_ID@VERSION_ID=REASON` flag: `cited-frames-gate --accept`, or `--accept-blocked`."""
     pair, _, reason = value.partition("=")
@@ -1272,6 +1354,23 @@ def cited_accept_flag(value: str) -> AcceptEntry:
     if not dataset_id or not version_id or not reason.strip():
         raise argparse.ArgumentTypeError(f"{value!r} is not DATASET_ID@VERSION_ID=REASON")
     return dataset_id, version_id, reason.strip()
+
+
+def _instant(value: str) -> datetime:
+    """An ISO 8601 instant with its offset from UTC."""
+    instant = datetime.fromisoformat(value)
+    if instant.tzinfo is None:
+        raise argparse.ArgumentTypeError(f"{value} has no UTC offset, such as Z")
+    return instant
+
+
+def _shape_field(value: str) -> tuple[str, str]:
+    name, _, wanted = value.partition("=")
+    if name not in SHAPE_FIELDS.values() or not wanted:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not FIELD=VALUE with FIELD one of {', '.join(SHAPE_FIELDS.values())}"
+        )
+    return name, wanted
 
 
 def _accepts_blocked(parser: argparse.ArgumentParser) -> None:
@@ -1385,13 +1484,27 @@ def build_parser() -> argparse.ArgumentParser:
     mapper.set_defaults(run=map_components_command)
     takedown = admin_tasks.add_parser(
         "takedown",
-        help="withdraw a v2 version and every version derived from it, and tombstone their files",
+        help="withdraw a v2 version and every version derived from it, and tombstone their files; "
+        "or, given as DATASET@VERSION, a version behind `/api` with every one of its dataset that "
+        "has its rows",
     )
-    takedown.add_argument("version", type=_version_id, metavar="cv_...")
+    takedown.add_argument("version", type=_taken_version, metavar="cv_... | DATASET@VERSION")
     takedown.add_argument(
         "--reason",
         required=True,
         help="why; `/api` quotes it to anyone who asks for a v1 id of the version",
+    )
+    takedown.add_argument(
+        "--serving",
+        required=True,
+        metavar="COMMIT",
+        help="the full commit the apis service names in `x-dfo-commit`; the run refuses when this "
+        "image is another one",
+    )
+    takedown.add_argument(
+        "--accept-other-image",
+        action="store_true",
+        help="run although this image is not the one that serves",
     )
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
@@ -1410,11 +1523,70 @@ def build_parser() -> argparse.ArgumentParser:
     )
     takedown.add_argument("--accept-unnamed", type=_count, default=0, metavar="N")
     takedown.add_argument(
+        "--accept-standing",
+        action="append",
+        default=[],
+        type=_standing_name,
+        metavar="VERSION | DATASET@VERSION | DATASET",
+        help="a version of `standing_versions` that you have read and leave up, by the id the run "
+        "prints, or a dataset id for every such version of it, without the entry that is "
+        "`not_searched:digest`; repeat it for each. One that holds the figures for certain is not "
+        "accepted",
+    )
+    takedown.add_argument(
+        "--accept-uncovered",
+        action="append",
+        default=[],
+        type=_dataset_id,
+        metavar="spec_...",
+        help="an id of `uncovered_in_v2` whose versions on /v2 you have read, every one; repeat it for each",
+    )
+    takedown.add_argument(
+        "--search-limit",
+        type=_seconds,
+        metavar="SECONDS",
+        help="how long each search for other versions may take, "
+        f"{int(SEARCH_LIMIT.total_seconds())} when not given; give more when "
+        "`other_versions_incomplete` says `timed_out`",
+    )
+    takedown.add_argument(
         "--withdraw-live-slots",
         action="store_true",
         help="withdraw for good the live share slots no component pass is scheduled to move",
     )
     takedown.set_defaults(run=takedown_command)
+    mark = admin_tasks.add_parser(
+        "mark-stale",
+        help="mark v2 heads built before an instant, and the heads that follow them, to be "
+        "built again; counts them unless --apply is given",
+    )
+    mark.add_argument(
+        "--before",
+        type=_instant,
+        required=True,
+        metavar="INSTANT",
+        help="when the rollout of the fix finished, such as 2026-12-22T10:00:00Z",
+    )
+    mark.add_argument("--source", action="append", default=[], help="a source the build read")
+    mark.add_argument("--variable", action="append", default=[], help="a StatVar id")
+    mark.add_argument(
+        "--shape", action="append", default=[], type=_shape_field, metavar="FIELD=VALUE"
+    )
+    mark.add_argument(
+        "--operation",
+        action="append",
+        default=[],
+        choices=OPERATIONS,
+        help="a step of a derived dataset",
+    )
+    mark.add_argument(
+        "--empty", action="store_true", help="only heads whose stored version has no rows"
+    )
+    mark.add_argument("--all", action="store_true", dest="every", help="select every head")
+    mark.add_argument(
+        "--apply", type=_count, metavar="COUNT", help="mark, unless more than COUNT are to be"
+    )
+    mark.set_defaults(run=mark_stale_command)
     lift = admin_tasks.add_parser("lift-block", help="let a dataset a takedown blocked build again")
     lift.add_argument("dataset", type=_dataset_id, metavar="spec_...")
     lift.add_argument("--reason", required=True, type=_words, help="why; stored, not served")

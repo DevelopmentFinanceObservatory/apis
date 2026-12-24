@@ -1326,6 +1326,11 @@ def test_beyond_limit_names_the_twenty_smallest_entities_cut() -> None:
     assert record.entities_truncated is True
 
 
+# Arrow's threads can free a buffer after the call that made it returns, and freeing one whose
+# pool is gone crashes the process. The module keeps the pool.
+_MEASURED = pa.proxy_memory_pool(pa.default_memory_pool())
+
+
 def test_beyond_limit_accounting_copies_no_row(monkeypatch: pytest.MonkeyPatch) -> None:
     """A top-1 rank over 20,000 entities counts the 19,999 it cuts with no
     Arrow allocation and a Python heap peak far below one machine word per
@@ -1343,12 +1348,11 @@ def test_beyond_limit_accounting_copies_no_row(monkeypatch: pytest.MonkeyPatch) 
         role_keys=["reporter"],
     )
     account = rank_module.beyond_limit_exclusion
-    proxy = pa.proxy_memory_pool(pa.default_memory_pool())
     peaks: dict[str, int] = {}
 
     def measured(*args: object, **kwargs: object) -> Exclusions:
         default = pa.default_memory_pool()
-        pa.set_memory_pool(proxy)
+        pa.set_memory_pool(_MEASURED)
         tracemalloc.start()
         try:
             return account(*args, **kwargs)
@@ -1370,7 +1374,7 @@ def test_beyond_limit_accounting_copies_no_row(monkeypatch: pytest.MonkeyPatch) 
 
     (record,) = [record for record in result.exclusions.records if record.reason == "beyond_limit"]
     assert record.row_count == entities - 1
-    assert proxy.max_memory() == 0
+    assert _MEASURED.max_memory() == 0
     assert peaks["python"] < entities
 
 

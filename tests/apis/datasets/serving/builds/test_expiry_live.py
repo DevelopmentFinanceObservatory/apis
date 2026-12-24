@@ -440,13 +440,8 @@ def _left() -> dict[str, int]:
 
 def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store):
     unused = _define(store, 1, versions=2)
-    # A withdrawn version keeps nothing, kept and held as it was.
-    withdrawn = _define(store, 2, kept_at=datetime.now(UTC))
-    _sql(
-        "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
-        "VALUES (%s, 'component', 'cmp_live')",
-        _cv(2, 0),
-    )
+    # The row of a withdrawn version says what its rows were.
+    withdrawn = _define(store, 2)
     _sql(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
         "VALUES (%s, 'ops', 'licence')",
@@ -489,6 +484,7 @@ def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store)
     assert upkeep.run_v2_retention(store=store) == 0
 
     assert _left() == {
+        withdrawn: 1,
         cited: 1,
         held: 1,
         kept: 1,
@@ -498,7 +494,7 @@ def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store)
         mapped: 1,
         pinned_map: 1,
     }
-    gone = (_cv(1, 0), _cv(1, 1), _cv(2, 0))
+    gone = (_cv(1, 0), _cv(1, 1))
     for table in ("hold", "version_source"):
         assert _sql(f"SELECT 1 FROM datasets.{table} WHERE version_id = ANY(%s)", list(gone)) == []
     # The registry rows and the withdrawal stay.
@@ -639,15 +635,11 @@ def test_the_daily_delete_leaves_a_withdrawn_chain_read_as_withdrawn(store, monk
     )
 
 
-def test_the_daily_delete_of_a_withdrawn_kept_version_leaves_its_withdrawal(
-    store, monkeypatch, request
-):
-    """A kept version that inherits its input's withdrawal is withdrawn by its own row, which
-    outlives the version row the daily delete removes."""
+def test_the_daily_delete_leaves_a_version_withdrawn_with_its_input(store, monkeypatch, request):
+    """Its row says what it was made of, and its withdrawal which version that was."""
     _enable_v2_identity(monkeypatch, request)
     root = _define(store, 1, last_used="14 months")
     derived = _derive_from(store, _cv(1, 0), of=root)
-    _sql("UPDATE datasets.v2_version SET kept_at = now() WHERE id = %s", derived)
     _withdraw_closure(_cv(1, 0), derived)
     _sql(
         "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' "
@@ -658,7 +650,7 @@ def test_the_daily_delete_of_a_withdrawn_kept_version_leaves_its_withdrawal(
     expiry.delete_unused_definitions(store)
 
     with store.transaction() as tx:
-        assert v2.get_version(tx, derived) is None
+        assert v2.get_version(tx, derived) is not None
         withdrawal = v2.get_withdrawal(tx, derived)
     assert withdrawal is not None and withdrawal.inherited_from == _cv(1, 0)
 

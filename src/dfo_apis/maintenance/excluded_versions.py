@@ -175,7 +175,7 @@ def _reference(api: Api, stored: _Stored) -> VersionReference:
 
 def _drawn_or_kept(tx: Transaction, api: Api, stored: _Stored) -> dict[str, object]:
     """The live holds of a `/v2` version by kind of holder, or for a `/api` one the `/v2` version
-    it is kept as, which is the id a takedown takes."""
+    it is kept as, which a takedown takes in its place."""
     if api == "/v2":
         holds = Counter(hold.holder_kind for hold in live_holds(tx, stored.version))
         return {"live_holds": dict(sorted(holds.items()))}

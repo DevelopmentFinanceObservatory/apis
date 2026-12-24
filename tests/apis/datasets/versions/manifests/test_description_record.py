@@ -1455,6 +1455,7 @@ _WARNING_ROWS = [
     ("empty_result", "warning", "warnings"),
     ("enrichment_unavailable", "warning", "warnings"),
     ("official_donors_read", "warning", "warnings"),
+    ("places_or_donors_overlap", "warning", "warnings"),
     ("observation_attributes_in_notes", "warning", "warnings"),
     ("members_deduplicated", "retired", None),
 ]

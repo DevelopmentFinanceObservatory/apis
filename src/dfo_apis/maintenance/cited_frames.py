@@ -138,7 +138,6 @@ from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
 from dfo_apis.datasets.serving.builds.share_holds import holder_holds, holder_slot
-from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import (
@@ -215,6 +214,7 @@ from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
@@ -759,6 +759,8 @@ def _import(
         # a staging tombstone come before it.
         _map_withdrawn(store, mapping)
         raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
+    except keeping.PairRevoked as exc:
+        raise _Refused(Action.REVOKED, failure_text(exc)) from None
     except keeping.DatasetBlocked as exc:
         raise _Refused(Action.DATASET_BLOCKED, failure_text(exc), blocked=exc.fields) from None
     except keeping.MappingConflict:

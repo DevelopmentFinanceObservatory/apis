@@ -4,6 +4,7 @@ clone with both buckets in directories."""
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -15,6 +16,8 @@ from types import SimpleNamespace
 import pytest
 from google.api_core.exceptions import Forbidden
 
+from dfo_apis.datasets.identities import dataset_ids
+from dfo_apis.datasets.identities.import_v1 import V2Ids
 from dfo_apis.datasets.serving.builds import keeping, publication
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.takedown import (
@@ -25,7 +28,8 @@ from dfo_apis.datasets.serving.builds.takedown import (
 )
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.maintenance import upkeep
+from dfo_apis.maintenance import overlaps, upkeep
+from dfo_apis.presentation.components.withdraw import TakedownImpact
 from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares, Drawings, PublicVersions
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -217,12 +221,41 @@ def test_a_second_takedown_changes_nothing(store, jobs, buckets):
     assert _dataset(store, dataset).stale_at is None
 
 
+@pytest.fixture(autouse=True)
+def imports_to_no_other_id(monkeypatch) -> None:
+    """The definition these tests register over a fake graph names a role no version 2 definition
+    has, so a run would report it as not covered. `test_unmapped_takedown_live` tests the ids a
+    definition imports to, and that report."""
+    monkeypatch.setattr(
+        dataset_ids, "_computed", lambda *_: V2Ids(imported=frozenset(), possible=frozenset())
+    )
+
+
+# The commit of the image that runs a takedown and serves.
+_COMMIT = "a" * 40
+
+
+def leave_rows_uncompared(monkeypatch) -> None:
+    """The comparison of rows finds none in any version and clears none, for a test whose files hold
+    no frame."""
+    monkeypatch.setattr(upkeep, "_sharing_rows", lambda compared: ({}, set()))
+    monkeypatch.setattr(
+        overlaps,
+        "compare",
+        lambda store, artifacts, withdrawn, candidates, **_: [
+            overlaps.Compared(each, "none", 0, 1) for each in candidates
+        ],
+    )
+
+
 @pytest.fixture
 def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, object]]]]:
     """`takedown_command` over `store` and the buckets each call names, returning its exit
     status and the lines it emitted."""
+    leave_rows_uncompared(monkeypatch)
     lines: list[dict[str, object]] = []
     current: dict[Tier, object] = {}
+    monkeypatch.setenv("DFO_BUILD_COMMIT", _COMMIT)
     monkeypatch.setattr(
         upkeep,
         "MaintenanceSettings",
@@ -234,6 +267,14 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     monkeypatch.setattr(upkeep, "LiveArtifactInventory", lambda store: None)
     # These takedowns have no Presentation store, so nothing is drawn on their versions and no
     # share shows them.
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    monkeypatch.setattr(
+        upkeep, "withdraw_drawn_on", lambda *, versions, **_: TakedownImpact(tuple(versions))
+    )
+    monkeypatch.setattr(upkeep, "_refuses_live_slots", lambda *_, **__: False)
+    monkeypatch.setattr(upkeep, "configured_purge", lambda: None)
+    monkeypatch.setattr(upkeep, "_purge_edge", lambda versions, edge: 0)
     monkeypatch.setattr(upkeep, "drawn_components", lambda store, versions: 0)
     monkeypatch.setattr(upkeep, "_drawn_rows", lambda versions: [])
     monkeypatch.setattr(upkeep, "_require_presentation_user", lambda: None)
@@ -248,12 +289,15 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         replaced_by: str | None = None,
         *,
         dry_run: bool = False,
+        serving: str = _COMMIT,
+        components: bool = True,
         **options: int,
     ) -> tuple[int, list[dict[str, object]]]:
         current.clear()
         current.update(buckets)
         lines.clear()
-        # Set on each call, since the `recover` fixture sets both too.
+        # Set on each call, since the `recover` fixture sets them too.
+        monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", str(components))
         monkeypatch.setattr(
             upkeep,
             "LiveArtifactStore",
@@ -267,6 +311,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
             reason="licence withdrawn",
             replaced_by=replaced_by,
             by="ops",
+            serving=serving,
             dry_run=dry_run,
             **options,
         )
@@ -736,6 +781,7 @@ def recover(monkeypatch, store, jobs) -> Callable[..., tuple[int, list[dict[str,
 
     def run(buckets: Mapping[Tier, DirectoryObjects]) -> tuple[int, list[dict[str, object]]]:
         lines.clear()
+        monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
         monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
         monkeypatch.setattr(
             upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
@@ -1370,3 +1416,22 @@ def test_a_failed_listing_writes_no_purge_row(store, jobs, buckets, recover):
     assert failures == 1
     assert lines[0]["failed_listings"] == [f"pinned:{_BASE}/"]
     assert _purges() == []
+
+
+def test_a_takedown_takes_the_figures_out_of_the_facts(store, jobs, buckets, command):
+    """The row of a withdrawn version stays for good, and the reason can be a licence."""
+    dataset = register_definition(build_deps(store))
+    for version in (_BASE, _REPLACEMENT):
+        _publish(store, jobs, buckets, dataset, version)
+    figures = {"preview": [{"value": 1}], "series": [{"latest": 1}], "sentence": "It is 1."}
+    _sql("UPDATE datasets.v2_version SET facts = facts || %s::jsonb", json.dumps(figures))
+
+    for dry_run, kept in ((True, {_BASE, _REPLACEMENT}), (False, {_REPLACEMENT})):
+        command(buckets, dry_run=dry_run)
+        for fact in figures:
+            rows = _sql("SELECT id FROM datasets.v2_version WHERE facts ? %s", fact)
+            assert {version for (version,) in rows} == kept
+    [(facts,)] = _sql(
+        "SELECT facts ->> 'rows_sha256' FROM datasets.v2_version WHERE id = %s", _BASE
+    )
+    assert facts

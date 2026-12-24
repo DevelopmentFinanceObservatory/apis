@@ -319,8 +319,8 @@
   {
    "pointer": "/probe/presentation-capabilities/0/headers/etag",
    "base": "\"6cda93f318f7e975\"",
-   "head": "\"52f1bfaadb61874d\"",
-   "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
+   "head": "\"1c3e0377c7906851\"",
+   "why": "The ETag of GET /api/presentation/capabilities is the hash of its document, which holds the capability_version and the catalog_version."
   },
   {
    "pointer": "/replay/presentation/capabilities/0/body/capability_version",
@@ -331,8 +331,8 @@
   {
    "pointer": "/replay/presentation/capabilities/0/headers/etag",
    "base": "\"6cda93f318f7e975\"",
-   "head": "\"52f1bfaadb61874d\"",
-   "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
+   "head": "\"1c3e0377c7906851\"",
+   "why": "The ETag of GET /api/presentation/capabilities is the hash of its document, which holds the capability_version and the catalog_version."
   },
   {
    "pointer": "/replay/presentation/capabilities/1/body/capability_version",
@@ -343,8 +343,8 @@
   {
    "pointer": "/replay/presentation/capabilities/1/headers/etag",
    "base": "\"6cda93f318f7e975\"",
-   "head": "\"52f1bfaadb61874d\"",
-   "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
+   "head": "\"1c3e0377c7906851\"",
+   "why": "The ETag of GET /api/presentation/capabilities is the hash of its document, which holds the capability_version and the catalog_version."
   },
   {
    "pointer": "/replay/presentation/component-miss/0/body/capability_version",
@@ -1539,6 +1539,468 @@
    "base": "the first and last year the answer's series hold data, and, when gaps_known is true, the years between them that none holds, whatever window the request named: a year is stated when a read of the answer under a window of that year alone counts a row. The years are those of the plan the answer builds with its window removed and no opt-in, so under latest a series whose data ended long ago sets start_year although the answer serves only its newest year. They leave out partly reported and projected years and, under a unit request, years the conversion or its exchange rates leave out (see YearsWithData). A resubmit with another window elects again unless the identity binds its provenance, measurementMethod and unit facets. Absent for a composite answer, an answer with no read plan or one read in the years a composite serves, a unit request whose conversion or exchange rates cannot be read in memory, a role-bearing answer with no coverage artifact or one lacking a served StatVar, a standard answer whose facets leave a first or last date unknown, and an answer whose series hold no year",
    "head": "the first and last year the answer's series hold data, and, when gaps_known is true, the years between them that none holds, whatever window the request named: a year is stated when a read of the answer under a window of that year alone counts a row. The years are those of the plan the answer builds with its window removed and no opt-in, so under latest a series whose data ended long ago sets start_year although the answer serves only its newest year. They leave out partly reported and projected years and, under a unit request, years the conversion or its exchange rates leave out (see YearsWithData). A resubmit with another window elects again unless the identity binds its provenance, measurementMethod and unit facets. Absent for a composite answer, an answer with no read plan or one read in the years a composite serves, a unit request whose conversion or exchange rates cannot be read in memory, an answer whose place check did not finish, a role-bearing answer with no coverage artifact or one lacking a served StatVar, a standard answer whose facets leave a first or last date unknown, and an answer whose series hold no year",
    "why": "The description names one more answer that states no years: one whose place check did not finish. The field's type is the same."
+  },
+  {
+   "pointer": "/probe/datasets-capabilities/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/probe/datasets-capabilities/0/headers/etag",
+   "base": "\"b4f389f53e4c32ed\"",
+   "head": "\"bd5eae9337c9dcbc\"",
+   "why": "The ETag is the hash of the document, which holds the capability version."
+  },
+  {
+   "pointer": "/probe/datasets-capabilities-delete/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/probe/mint-empty/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/analysis-anchor-root-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/analysis-root-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/capabilities/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/capabilities/0/headers/etag",
+   "base": "\"b4f389f53e4c32ed\"",
+   "head": "\"bd5eae9337c9dcbc\"",
+   "why": "The ETag is the hash of the document, which holds the capability version."
+  },
+  {
+   "pointer": "/replay/datasets/definition-options/0/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/definition-options/0/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/definition-options-mismatch/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/derived-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/derived-miss/1/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/derived-miss/2/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/export-frame-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/export-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/frame-publish-refused/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/frame-refresh-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/frame-refresh-refused/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/healthz/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/malformed-definition/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/malformed-file/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/malformed-id/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/malformed-observations/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/malformed-options/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/malformed-pin/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/malformed-version/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-background-tanzania/0/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-background-tanzania/0/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-background-tanzania/1/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-background-tanzania/1/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-invalid/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/0/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/0/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/1/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/1/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/2/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/2/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/5/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/5/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/8/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-two-places/0/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-two-places/0/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-queued/2/body/manifest/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-queued/2/body/manifest/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-queued/3/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-queued/3/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/operation-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/recipe-write-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/recipe-write-miss/1/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/recipe-write-miss/2/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/register-mismatch/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/stored-miss/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/presentation/frame-taken-down/0/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/presentation/frame-taken-down/0/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/presentation/frame-taken-down/5/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/presentation/mint-population-kenya/0/body/output_options/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/presentation/mint-population-kenya/0/body/trace/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/probe/presentation-capabilities/0/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/capabilities/0/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/capabilities/1/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/0/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/0/body/resolved_payload/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/1/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/1/body/resolved_payload/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/3/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/3/body/resolved_payload/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/7/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/7/body/resolved_payload/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/8/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/component/8/body/resolved_payload/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/release/0/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/0/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/0/body/resolved_payload/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/5/body/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/5/body/resolved_payload/catalog_version",
+   "base": "2026.12.5",
+   "head": "2026.12.6",
+   "why": "The component catalogue moves from 2026.12.5 to 2026.12.6 because the envelope schema admits two more caveat kinds in a description, places_or_donors_overlap and official_donors_read. `catalog_version` keeps its type."
+  },
+  {
+   "pointer": "/static/codes/datasets/place_levels_mixed/1",
+   "base": "A step would pool places or parties that hold one another's figures.",
+   "head": "A step would sum or rank places of different levels, or parties of no known kind or beside a group total that may include them.",
+   "why": "The definition says which sums and ranks the code refuses. The code, its title and its channels are the same."
   }
  ],
  "pending": []

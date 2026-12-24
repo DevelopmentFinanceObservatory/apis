@@ -734,9 +734,9 @@ def test_sse_streams_trailing_slot_options_after_response_before_done():
 
 
 def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
-    """The response event arrives before the one-second coverage probe completes.
+    """The response event arrives while the coverage probe is still running.
 
-    A completion flag avoids runner-dependent timing thresholds."""
+    The probe ends only once the response is seen, or after 30 seconds if it is awaited first."""
     import asyncio
     import threading
     from unittest.mock import patch
@@ -744,24 +744,19 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
     from search.engine.core import resolve_events
 
     real_option_coverage = standard_option_coverage
-    probe_delay = 1.0
-    probe_finished = threading.Event()
+    response_arrived = threading.Event()
+    probe_waited: list[bool] = []
 
     def _slow_option_coverage(*args, **kwargs):
-        time.sleep(probe_delay)  # Synchronous probe work incurs this delay.
-        result = real_option_coverage(*args, **kwargs)
-        probe_finished.set()
-        return result
+        probe_waited.append(response_arrived.wait(timeout=30))
+        return real_option_coverage(*args, **kwargs)
 
     monkeypatch.setattr(
         "search.engine.region.option_coverage.standard_option_coverage", _slow_option_coverage
     )
 
     async def _body():
-        t0 = time.monotonic()
-        response_seen = False
-        probe_finished_at_response: bool | None = None
-        slot_options_at: float | None = None
+        kinds: list[str] = []
         with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
             async for ev in resolve_events(
                 ResolveRequest(
@@ -773,22 +768,13 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
                 stream_slot_options=True,
                 sdmx=FakeSdmxClient(),
             ):
-                if ev.kind == "response" and not response_seen:
-                    response_seen = True
-                    probe_finished_at_response = probe_finished.is_set()
-                if ev.kind == "slot_options" and slot_options_at is None:
-                    slot_options_at = time.monotonic() - t0
+                kinds.append(ev.kind)
+                if ev.kind == "response":
+                    response_arrived.set()
 
-        assert response_seen, "expected a response event"
-        assert slot_options_at is not None, "expected the slow probe to still complete"
-        assert probe_finished_at_response is False, (
-            "the probe had already completed by the time `response` arrived -- "
-            "resolve_variable appears to be awaiting the probe before emitting it"
-        )
-        assert slot_options_at >= probe_delay, (
-            f"slot_options arrived at {slot_options_at:.2f}s, before the "
-            f"{probe_delay}s probe could have finished"
-        )
+        assert "slot_options" in kinds, "expected the held probe to still complete"
+        assert probe_waited, "expected the coverage probe to run"
+        assert all(probe_waited), "the probe was awaited before `response` was emitted"
 
     asyncio.run(_body())
 

@@ -4,6 +4,7 @@ import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
+from datetime import timedelta
 from typing import Any
 
 import rfc8785
@@ -11,7 +12,7 @@ from dfo_client_contract.analysis_summary import envelope_kind
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.run.calls import CarriedFacts
-from dfo_analysis_engine.run.evaluate import Evaluation, carried_through
+from dfo_analysis_engine.run.evaluate import Evaluation, carried_through, may_add
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import RECIPE_SCHEMA_VERSION, pair
 from dfo_apis.datasets.analysis.published import store_published_frame
@@ -20,6 +21,7 @@ from dfo_apis.datasets.analysis.recipes.store import AnswerRecord
 from dfo_apis.datasets.analysis.runner.computing import (
     ANSWER_FORMAT,
     DEFAULT_BOUNDS,
+    OVERLAP_CHECK_FORMAT,
     UNREADABLE_RECORD,
     ComputedFacts,
     Permit,
@@ -31,6 +33,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
     record_stands,
     resolve_roots,
     run_price,
+    step_call,
 )
 from dfo_apis.datasets.analysis.runner.planning import (
     compact_bytes,
@@ -173,7 +176,8 @@ def request_key(
     resolved to, so it shares its key with a request naming those versions
     (`prepare_analysis`). A request whose roots pin a file (`ResolvedRoot.pinned`) adds each
     root's pin, so it never shares a key with the request that pins none; a request that
-    pins nothing has no `pins` member."""
+    pins nothing has no `pins` member. Nor has a tree with no step that adds values an
+    `overlap_check` member (`OVERLAP_CHECK_FORMAT`)."""
     preimage = {
         "answer_format": ANSWER_FORMAT,
         "tree": _keyed_tree(working),
@@ -183,6 +187,8 @@ def request_key(
         "overlap_policy": overlap_policy_key(overlapping),
         "execution_identity": current_execution_identity().canonical_string(),
     }
+    if may_add(working, call_of=step_call):
+        preimage["overlap_check"] = OVERLAP_CHECK_FORMAT
     if any(root.pinned is not None for root in resolved):
         preimage["pins"] = [
             None if root.pinned is None else root.pinned.artifact_digest for root in resolved
@@ -251,10 +257,13 @@ class Answered:
     so a response embedding the derived manifest states the same record there
     (`doors.analysis._ready`); `None` for a record this build does not read, and for a summary
     cut to its minimal envelope, which states none, whether or not the body has the summary
-    (`MINIMAL_SUMMARY`)."""
+    (`MINIMAL_SUMMARY`). `recheck` says that a stored answer's check of what its sums count twice
+    failed `UNCHECKED_FOR` ago or longer, so a caller runs the tree again, and serves this answer
+    where that run cannot start or fails."""
 
     body: dict[str, Any]
     record: RecordRead | None
+    recheck: bool = False
 
 
 def stored_answer(
@@ -264,7 +273,7 @@ def stored_answer(
     summary: bool = True,
     on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
 ) -> dict[str, Any] | None:
-    """The body of `stored_answered`, else `None`.
+    """The body of `stored_answered`, else `None`. One due a new check is served as it is.
 
     Raises:
         As `stored_answered`.
@@ -284,8 +293,9 @@ def stored_answered(
     while its frame file is still served at the digest the body's ref names, its ref names the recipe hashes stored with the pair, and the record
     of the frame's move facts on that file's link, read under the serving stamp
     (`manifest_models.derived_frame_facts`), stands against the request's roots
-    (`record_stands`), else `None`. A record that does not stand, unread or read, is a miss
-    with or without the summary, logged with its reason. A hit's summary states the record's
+    (`record_stands`), else `None`. An answer whose check of what its sums count twice failed says
+    so once it is `UNCHECKED_FOR` old (`Answered.recheck`). A record that does not stand, unread or
+    read, is a miss with or without the summary, logged with its reason. A hit's summary states the record's
     facts (`with_record`). With `summary` false the body is read without its `summary`
     (`RecipeStore.read_answer`). A hit calls `on_hit` with the pair the body names and its
     frame file's location, which the door hands to the renewal of a file near the end of its
@@ -299,6 +309,11 @@ def stored_answered(
         stored = stores.recipe_store.read_answer(request_key=prepared.key, summary=summary)
         if stored is None:
             return None
+        basis = dict(stored.facts_basis or {})
+        recheck = False
+        if basis.pop(OVERLAP_UNCHECKED, False):
+            assert stored.recorded_at is not None  # every row read has one
+            recheck = stores.now() - stored.recorded_at >= UNCHECKED_FOR
         held = held_file(
             stores, FrameRef(spec_id=stored.spec_id, content_version=stored.content_version)
         )
@@ -320,11 +335,11 @@ def stored_answered(
             subject_id=stored.spec_id,
             artifact_digest=held.artifact_digest,
         )
-        if record is None or not record_stands(record, stored.facts_basis, prepared.resolved):
+        if record is None or not record_stands(record, basis or None, prepared.resolved):
             logger.info(
                 "datasets_analysis_facts_miss reason=%s request_key=%s spec_id=%s "
                 "content_version=%s",
-                miss_reason(record, stored.facts_basis),
+                miss_reason(record, basis or None),
                 prepared.key,
                 stored.spec_id,
                 stored.content_version,
@@ -335,8 +350,8 @@ def stored_answered(
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
-        stated = None if (stored.facts_basis or {}).get(MINIMAL_SUMMARY) else record
-        return Answered(body=body, record=stated)
+        stated = None if basis.get(MINIMAL_SUMMARY) else record
+        return Answered(body=body, record=stated, recheck=recheck)
 
 
 def run_prepared(
@@ -504,6 +519,7 @@ def _stored_run(
         source=source,
         bounds=bounds,
         latest=prepared.latest,
+        enrichment=stores.enrichment,
     )
     evaluation, roots = computed.evaluation, computed.roots
     refuse_pins_without_basis(evaluation.tree)
@@ -534,6 +550,16 @@ minimal envelope, which states no move facts, so a hit read without its summary 
 derived manifest stating none as one read with it does (`Answered`)."""
 
 
+OVERLAP_UNCHECKED = "overlap_unchecked"
+"""The member of an answer's facts basis a run sets when its check of what its sums count twice
+failed, as when the graph did not answer. It is the one member of the basis of an answer whose
+summary states no move facts."""
+
+UNCHECKED_FOR = timedelta(minutes=15)
+"""How long an answer marked `OVERLAP_UNCHECKED` is served before a request runs its tree again
+(`Answered.recheck`)."""
+
+
 def _states_minimal(body: Mapping[str, Any]) -> bool:
     """Whether `body`, an answer as computed, contains a summary reduced to its minimal envelope."""
     return envelope_kind(body["summary"]) == "minimal"
@@ -542,13 +568,15 @@ def _states_minimal(body: Mapping[str, Any]) -> bool:
 def _stored_basis(
     computed: ComputedFacts, record: RecordRead | None, *, minimal: bool
 ) -> Mapping[str, Any] | None:
-    """`computed`'s facts basis, marked `MINIMAL_SUMMARY` when `minimal`, and marked
+    """`computed`'s facts basis, marked `OVERLAP_UNCHECKED` when its check failed,
+    `MINIMAL_SUMMARY` when `minimal`, and
     `UNREADABLE_RECORD` with what its result copied from its roots when `record`, its
     record read back, is one this build cannot read."""
+    unchecked = {OVERLAP_UNCHECKED: True} if computed.overlap_check == "failed" else {}
     basis = computed.facts_basis
     if basis is None:
-        return None
-    marked = {**basis, MINIMAL_SUMMARY: True} if minimal else dict(basis)
+        return unchecked or None
+    marked = {**basis, **unchecked, **({MINIMAL_SUMMARY: True} if minimal else {})}
     if record is None or record.readable:
         return marked
     carried = carried_through(

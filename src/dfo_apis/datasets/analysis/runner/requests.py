@@ -146,7 +146,8 @@ reporters of the datasets its roots read (`request_policy`, `overlap_policy_key`
 execution identity and the answer format (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200 body under that
 key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basis
 (`facts_basis`), so a later request with the same key answers the stored body
-(`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
+(`stored_answer`) while the frame file it names is still served, reading no frame. An answer
+whose check of what its sums count twice failed is stored for 15 minutes (`UNCHECKED_FOR`). The roots'
 move facts decide no number and key nothing. A derived frame's move facts are a record stored
 for its frame file under the derived stamp (`derived_facts_stamp`), one for each stamp, so the
 two stamps a graph-index reload serves at once each keep theirs (`datasets.move_facts`),
@@ -211,6 +212,7 @@ from dfo_analysis_engine.kernel.columnar import (
     distinct_sets,
     no_sets,
 )
+from dfo_analysis_engine.kernel.memberships import CountedTwice
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
 from dfo_analysis_engine.run.anchor import ResolvedPeriods
 from dfo_analysis_engine.run.calls import (
@@ -229,6 +231,7 @@ from dfo_analysis_engine.spec.recipe import (
 )
 from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.analysis.counted_twice import counted_twice_message
 from dfo_apis.datasets.analysis.recipes.forms import (
     RECIPE_FORM,
 )
@@ -265,6 +268,7 @@ from dfo_apis.datasets.wire.models.mint import (
 from dfo_apis.datasets.wire.records.versions import VersionRecordWriter
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
+    PLACES_OR_DONORS_OVERLAP,
     REPORTERS_COMBINED,
     REPORTERS_SUMMED,
     reporters_combined_message,
@@ -1275,7 +1279,7 @@ class EvaluationFacts:
     execution identity, the latest
     period the rolling op-specs count from, `None` for a tree of fixed periods, and its steps
     (`Evaluation.steps`), which have no frame and state the reporters each step adds
-    (`analysis_warnings`)."""
+    (`analysis_warnings`), and what its values count twice (`Evaluation.counted_twice`)."""
 
     ref: FrameRef
     tree: dict[str, Any] = field(repr=False)
@@ -1284,6 +1288,7 @@ class EvaluationFacts:
     execution_identity: ExecutionIdentity
     resolved_periods: ResolvedPeriods | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
+    counted_twice: CountedTwice | None = None
 
     @classmethod
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
@@ -1295,6 +1300,7 @@ class EvaluationFacts:
             execution_identity=evaluation.execution_identity,
             resolved_periods=evaluation.resolved_periods,
             steps=tuple(evaluation.steps),
+            counted_twice=evaluation.counted_twice,
         )
 
 
@@ -1558,7 +1564,17 @@ def analysis_warnings(
     organisations side by side, counting them (`framed_reporters`): no step of the tree adds
     two of them, so the numbers stay those of reporters that must not be added together.
     `reporters_summed` already says the frame has several, so the tree raises one of the
-    two."""
+    two.
+
+    After either, `places_or_donors_overlap` when a value of the result adds two places or parties
+    that include the same amounts, or may (`_overlap_warnings`)."""
+    return [*_reporter_warnings(evaluation, roots), *_overlap_warnings(evaluation)]
+
+
+def _reporter_warnings(
+    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
+) -> list[WarningModel]:
+    """The one of `reporters_summed` and `reporters_combined` the tree raises, or none."""
     if not _tree_sums_reporters(evaluation, roots):
         return _combined_warnings(framed_reporters(evaluation))
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
@@ -1570,6 +1586,21 @@ def analysis_warnings(
             severity=severity,
             message=reporters_summed_message(),
             reporting_organisation_count=count,
+        )
+    ]
+
+
+def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
+    """One `places_or_donors_overlap` warning for what the values of `evaluation` count twice
+    (`Evaluation.counted_twice`), none where they count no amount twice."""
+    if (found := evaluation.counted_twice) is None:
+        return []
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP]
+    return [
+        WarningModel(
+            code=PLACES_OR_DONORS_OVERLAP,
+            severity=severity,
+            message=counted_twice_message(found),
         )
     ]
 

@@ -54,8 +54,8 @@ _ENGINE_DEFINITIONS: Mapping[RefusalCode, str] = {
     RefusalCode.JOIN_NO_COMMON_KEY_COLUMNS: "A join's sides share no key column.",
     RefusalCode.DERIVED_INPUT_UNUSABLE: "A step reads an input whose periods are one span.",
     RefusalCode.DERIVED_INPUT_ORDINAL: "A step reads rank positions or a ratio as amounts.",
-    RefusalCode.PLACE_LEVELS_MIXED: "A step would pool places or parties that hold one "
-    "another's figures.",
+    RefusalCode.PLACE_LEVELS_MIXED: "A step would sum or rank places of different levels, or "
+    "parties of no known kind or beside a group total that may include them.",
     RefusalCode.ROLLING_ANCHOR_UNRESOLVED: "No latest period could be established for a "
     "rolling step, or a rolling literal is not the latest period at its offset.",
     RefusalCode.ROLLING_GRAIN_UNSUPPORTED: "A rolling step's roots hold periods other than "

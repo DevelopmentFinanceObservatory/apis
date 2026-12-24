@@ -325,7 +325,10 @@ jobs:
             tests/apis/datasets/serving/builds/test_keeping_live.py \
             tests/apis/v2/test_versions_live.py \
             tests/apis/datasets/serving/builds/test_dataset_block_live.py \
+            tests/apis/datasets/serving/builds/test_takedown_closure_live.py \
             tests/apis/datasets/serving/builds/test_takedown_live.py \
+            tests/apis/datasets/serving/builds/test_takedown_oracle_live.py \
+            tests/apis/datasets/serving/builds/test_unmapped_takedown_live.py \
             tests/apis/v2/test_takedown_route_live.py \
             tests/apis/v2/test_dataset_route_live.py \
             tests/apis/v2/test_definition_route_live.py \

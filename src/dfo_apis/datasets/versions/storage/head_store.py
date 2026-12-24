@@ -36,15 +36,17 @@ from dfo_data_tools.materialise.vocabulary.trace import (
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 # A head's columns with its fingerprint kept only while its run produced its version,
-# whether its version's record has a profile whose labels were not read, and the record's
-# coverage, whose applied window `_head` reads, and trace, which names the variables and
-# provenances it read.
+# whether its version's record has a profile whose labels were not read, whether the version is
+# revoked under the head's id, and the record's coverage, whose applied window `_head` reads, and
+# trace, which names the variables and provenances it read.
 _JUDGED_HEADS = (
     "SELECT h.subject_id, h.content_version, h.confirmed_at, h.materialised_at, "
     "h.materialisation_id, "
     "CASE WHEN m.content_version = h.content_version THEN h.dependencies END AS dependencies, "
     "h.family, "
     "v.labels_incomplete IS NOT NULL AS labels_incomplete, "
+    "EXISTS (SELECT 1 FROM datasets.version_revocation x WHERE x.subject_id = h.subject_id "
+    "AND x.content_version = h.content_version) AS revoked, "
     "v.coverage, v.trace "
     "FROM datasets.subject_head h "
     "LEFT JOIN datasets.materialisation m ON m.id = h.materialisation_id "
@@ -116,6 +118,7 @@ def _head(subject_id: str, row: Mapping[str, object]) -> SubjectHead:
         dependencies=cast("Mapping[str, object] | None", row["dependencies"]),
         family=parse_recorded_family(row["family"]),
         labels_incomplete=None if labels_incomplete is None else bool(labels_incomplete),
+        revoked=bool(row["revoked"]),
         mixed_latest_window=_mixed_latest_window(row.get("coverage")),
         serves_excluded_series=serves_excluded_series(row.get("trace")),
     )

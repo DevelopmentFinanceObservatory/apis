@@ -2158,3 +2158,129 @@ def test_a_cited_frames_gate_accept_needs_a_pair_and_a_reason(value: str):
     with pytest.raises(SystemExit) as exited:
         maintenance.main([*_CITED_GATE, "--accept", value])
     assert exited.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        [],
+        ["--all", "--source", "OECD_DAC2A"],
+        ["--all", "--empty"],
+        ["--operation", "growth", "--variable", "SomeVariable"],
+        ["--shape", "stat_type=sum", "--shape", "stat_type=mean"],
+    ],
+    ids=["none", "all-and-one", "all-and-empty", "operation-of-a-base", "field-twice"],
+)
+def test_mark_stale_refuses_options_that_select_nothing_or_contradict_before_a_store_opens(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], options: list[str]
+):
+    from dfo_apis.maintenance import mark_stale
+
+    def unread() -> None:
+        raise AssertionError("the run opened the store")
+
+    monkeypatch.setattr(mark_stale, "shared_pool", unread)
+    command = ["admin", "mark-stale", "--before", "2026-12-22T10:00:00Z", "--apply", "9"]
+
+    assert maintenance.main([*command, *options]) == 1
+
+    [line] = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
+    assert (line["event"], line["task"]) == ("datasets_maintenance_failed", "mark-stale")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--before", "2026-12-22T10:00:00", "--all"],
+        ["--before", "2026-12-22T10:00:00Z", "--operation", "grow"],
+        ["--before", "2026-12-22T10:00:00Z", "--shape", "measured_property=amount"],
+    ],
+    ids=["no-offset", "unknown-operation", "unknown-shape-field"],
+)
+def test_mark_stale_takes_no_malformed_option(options: list[str]):
+    with pytest.raises(SystemExit) as exited:
+        maintenance.main(["admin", "mark-stale", *options])
+
+    assert exited.value.code == 2
+
+
+def test_mark_stale_selects_a_shape_in_either_identity_version():
+    from dfo_apis.maintenance.mark_stale import Selection
+
+    selection = Selection(shape={"measure": "amount", "population_type": "Aid"})
+    stored = [
+        {"shape": {"measure": "amount", "population_type": "Aid", "slots": {}}},
+        {
+            "shape": {
+                "kind": "statvar_schema",
+                "measured_property": "amount",
+                "population_type": "Aid",
+            }
+        },
+        {"shape": {"measure": "amount", "population_type": "Loan"}},
+        {"shape": {"kind": "stat_var", "id": "amount"}},
+        {"inputs": {"aid": "spec_a"}, "steps": [{"as": "top", "op": "rank"}]},
+    ]
+
+    assert [selection.matches((), definition) for definition in stored] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "traced", "counted"),
+    [
+        ({"shape": {"measure": "gdp", "stat_type": "growthRate"}}, False, True),
+        ({"shape": {"kind": "statvar_schema", "stat_type": "growthRate"}}, False, True),
+        ({"shape": {"variable": "SomeVariable"}}, True, True),
+        ({"shape": {"variable": "SomeVariable"}}, False, False),
+        ({"shape": {"variable": "SomeVariable"}}, None, None),
+        ({"shape": {"measure": "gdp", "stat_type": "measuredValue"}}, None, False),
+        ({"inputs": {"a": "spec_a"}, "steps": [{"op": "growth"}]}, True, False),
+    ],
+    ids=["public", "legacy", "traced", "traced-level", "unstated", "level", "derived"],
+)
+def test_a_growth_rate_base_is_named_by_its_definition_or_its_trace(
+    definition: dict[str, object], traced: bool | None, counted: bool | None
+):
+    from dfo_apis.maintenance.mark_stale import _growth_rate_base
+    from dfo_apis.stores.database.v2_versions import BuiltHead
+
+    head = BuiltHead(
+        dataset_id="spec_a",
+        head_read_at=None,
+        stale_at=None,
+        sources=(),
+        identity_bytes=b"{}",
+        rows=0,
+        withdrawn=False,
+        traced_growth_rate=traced,
+    )
+
+    assert _growth_rate_base(head, definition) is counted
+
+
+@pytest.mark.parametrize("state", ["55P03", "57014"], ids=["lock", "statement"])
+def test_mark_stale_ends_a_timed_out_run_with_one_line_and_exit_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: str
+):
+    from dfo_apis.maintenance import mark_stale
+
+    def timed_out(*args: object, **kwargs: object) -> int:
+        raise RuntimeError({"C": state})
+
+    monkeypatch.setenv("DFO_PUBLIC_SITE_URL", "https://site.invalid")
+    monkeypatch.setattr(mark_stale, "shared_pool", lambda: None)
+    monkeypatch.setattr(mark_stale, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(mark_stale, "LiveDatasetStore", lambda **kwargs: None)
+    monkeypatch.setattr(mark_stale, "run_mark_stale", timed_out)
+
+    code = maintenance.main(["admin", "mark-stale", "--before", "2026-12-22T10:00:00Z", "--all"])
+
+    [line] = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
+    assert code == 1
+    assert (line["event"], line["task"]) == ("datasets_maintenance_failed", "mark-stale")

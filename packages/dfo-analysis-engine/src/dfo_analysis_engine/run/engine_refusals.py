@@ -12,11 +12,6 @@ from dfo_analysis_engine.kernel.common import (
     UnitNotPresentError,
     UnknownEntityColumnError,
 )
-from dfo_analysis_engine.kernel.memberships import PlacesOverlapError
-from dfo_analysis_engine.kernel.party_totals import (
-    PartyTotalsUnsettledError,
-    TotalCountedAsPartyError,
-)
 from dfo_analysis_engine.paired_verbs.paired import (
     PairedNoKeyMatchedError,
     PairedUnknownColumnError,
@@ -187,9 +182,6 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             NonFiniteAggregateResultError,
             PlaceLevelsMixedError,
-            PartyTotalsUnsettledError,
-            TotalCountedAsPartyError,
-            PlacesOverlapError,
         )
     ),
     "growth": _Vocabulary(
@@ -219,7 +211,6 @@ _VERBS: Mapping[str, _Vocabulary] = {
             RankAmbiguousEntityError,
             NonFiniteAggregateResultError,
             PlaceLevelsMixedError,
-            PartyTotalsUnsettledError,
         ),
         entity="rank_by",
     ),
@@ -234,7 +225,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
     ),
     "compare": _SLICE_PAIR,
     "sum_of": _Vocabulary(
-        errors=(*_SLICE_PAIR_ERRORS, ComposedUnitSumError, PlacesOverlapError),
+        errors=(*_SLICE_PAIR_ERRORS, ComposedUnitSumError),
         unit=_SLICE_PAIR.unit,
         entity=_SLICE_PAIR.entity,
         composed="side",
@@ -254,8 +245,6 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnknownEntityColumnError,
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
-            PartyTotalsUnsettledError,
-            PlacesOverlapError,
             ComposedUnitSumError,
             UntypedCodeGroupError,
             UntypedCodeMatchError,
@@ -277,8 +266,6 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnknownEntityColumnError,
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
-            PartyTotalsUnsettledError,
-            PlacesOverlapError,
             UntypedCodeGroupError,
             UntypedCodeMatchError,
         ),
@@ -355,12 +342,6 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
             return Refusal.unit_heterogeneous(parameter=vocabulary.unit, units=list(exc.units))
         case FacetHeterogeneousError():
             return Refusal.facet_heterogeneous(axis=exc.axis, values=list(exc.values))
-        case PlacesOverlapError():
-            return Refusal.places_overlap(
-                places=exc.overlap.places,
-                shared=exc.overlap.shared,
-                in_some_years=exc.overlap.in_some_years,
-            )
         case PlaceLevelsMixedError():
             return Refusal.place_levels_mixed(
                 column=exc.column,
@@ -370,18 +351,6 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
                 member_count=exc.member_count,
                 members=list(exc.members),
             )
-        case PartyTotalsUnsettledError():
-            return Refusal.party_totals_unsettled(
-                role=exc.role,
-                total=exc.total,
-                total_value=exc.total_value,
-                period=exc.period,
-                overlapping=exc.overlapping,
-                parties_value=exc.parties_value,
-                members_known=exc.members_known,
-            )
-        case TotalCountedAsPartyError():
-            return Refusal.total_counted_as_party(role=exc.role, total=exc.total, other=exc.other)
         case ComposedUnitSumError():
             return Refusal.composed_unit_sum_unsupported(
                 verb=verb,

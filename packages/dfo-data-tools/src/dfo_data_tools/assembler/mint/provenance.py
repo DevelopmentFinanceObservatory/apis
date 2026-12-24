@@ -76,6 +76,8 @@ WARNING_KIND_BY_CODE: Mapping[str, str] = {
     # The frame sets numbers of several reporting organisations whose accounts overlap side by
     # side, so adding them can count a flow between two of them twice.
     "reporters_combined": "comparability_break",
+    # A sum or a mean adds places or donors that include the same amounts, or may.
+    "places_or_donors_overlap": "comparability_break",
     # Every facet for an observation group sits under a provenance the origin registry does not admit.
     "withheld_by_registry": "coverage_gap",
     # The origin catalogue that admitted the frame's sources is past its staleness limit.
@@ -86,6 +88,20 @@ WARNING_KIND_BY_CODE: Mapping[str, str] = {
     # of the private providers that report to the same table.
     "official_donors_read": "coverage_gap",
 }
+
+WARNINGS_AS_CAVEATS = frozenset({"places_or_donors_overlap", "official_donors_read"})
+"""The warning codes a described card states as a caveat of the same kind, since no step or
+caveat of the version's record states them and a described card has no `provenance.warnings`."""
+
+
+def warning_caveats(provenance: Mapping[str, object]) -> list[dict[str, object]]:
+    """The caveats of the `provenance` warnings whose code is in `WARNINGS_AS_CAVEATS`."""
+    warnings = cast("Sequence[Mapping[str, object]]", provenance["warnings"])
+    return [
+        {"kind": warning["code"], "text": warning["detail"]}
+        for warning in warnings
+        if warning.get("code") in WARNINGS_AS_CAVEATS
+    ]
 
 
 def _derive_source_id(*, raw_ref: str) -> str:
