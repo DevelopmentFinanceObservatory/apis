@@ -162,8 +162,9 @@ class MappedRoot:
     its frame as the build reads it (`planning.role_columns`), which name each column a step
     states, every column of that frame, which a rolling population binds, and the `year` its
     definition's window is, where that is one fixed year. `without_party_totals` says that a derived
-    build reads the dataset without the group totals of each party it leaves unbound, as a legacy
-    root with that option does."""
+    build reads the dataset without the group totals of every party it leaves unbound, as a legacy
+    root with that option does. It is false where the definition opens a party and keeps its totals
+    (`unstated_parties.parties_read_with_totals`)."""
 
     dataset_id: str
     lines: Lines

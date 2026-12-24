@@ -41,7 +41,8 @@ def years_held(
     table: pa.Table, columns: Collection[str], *, window: tuple[int, int] | None
 ) -> YearsHeld:
     """The years the rows of `table` have, for each key of `columns`. The years asked for are those
-    of `window`, both ends included, or without one every year a row is in."""
+    of `window`, both ends included, or without one every year from the first a row is in to the
+    last."""
     names = tuple(columns)
     cells = group_rows(table, (*names, TIME_PERIOD_COLUMN)).keys
     years = [period[:4] for period in cast("list[str]", cells[TIME_PERIOD_COLUMN].to_pylist())]
@@ -54,7 +55,8 @@ def years_held(
     for key, year in zip(keys, years, strict=True):
         held.setdefault(key, set()).add(year)
     present = len(set(years))
-    asked = present if window is None else window[1] - window[0] + 1
+    first, last = window or (int(min(years, default="0")), int(max(years, default="0")))
+    asked = last - first + 1
     short = sorted(key for key, found in held.items() if key and len(found) < asked)
     return YearsHeld(
         asked=asked,

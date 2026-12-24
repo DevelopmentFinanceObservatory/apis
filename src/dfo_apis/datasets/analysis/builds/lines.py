@@ -65,7 +65,9 @@ class Lines:
     `stat_var_<slot>` columns. `base` is whether the frame is a base dataset's version as
     built, which a root rendering can roll up by level. `positions` is whether the values are
     positions in a ranking, which are no amounts. `unstated` are the parties of a flow the base definition
-    neither binds nor opens, which are no columns."""
+    neither binds nor opens, which are no columns. `spans` is whether each line has one value for
+    several years, a share of such values among them: its period says where that value comes from,
+    as the year of a line's peak, and not which years the line has."""
 
     keys: frozenset[str]
     columns: frozenset[str] = frozenset()
@@ -74,6 +76,7 @@ class Lines:
     base: bool = False
     positions: bool = False
     unstated: frozenset[str] = frozenset()
+    spans: bool = False
 
     @property
     def names(self) -> frozenset[str]:
@@ -200,6 +203,12 @@ def relative_periods(step: Mapping[str, Any]) -> bool:
 def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     """The lines of the canonical step `step`, over the lines of every input and earlier
     step by name."""
+    source = inputs[step["input"]]
+    spans = source.spans or step["op"] == "growth" or years_operation(step) is not None
+    return replace(_step_lines(step, inputs), spans=spans)
+
+
+def _step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     source = inputs[step["input"]]
     match step["op"]:
         case "rank":

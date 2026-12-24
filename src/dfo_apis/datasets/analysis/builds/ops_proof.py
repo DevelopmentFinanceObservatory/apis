@@ -117,6 +117,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
+from dfo_apis.datasets.serving.builds.unstated_parties import parties_read_with_totals
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import ops_proofs, v2_versions
@@ -129,7 +130,7 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "11"
+PROOF_CHECKS = "12"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -601,7 +602,7 @@ class OpsProver:
                 columns=read[0],
                 frame_columns=read[1],
                 year=_one_year(document.get("window")),
-                without_party_totals=document.get("party_totals") != "kept",
+                without_party_totals=not parties_read_with_totals(document),
             )
             heads[dataset_id] = head.version_id
         return Inputs(roots=roots, heads=heads)

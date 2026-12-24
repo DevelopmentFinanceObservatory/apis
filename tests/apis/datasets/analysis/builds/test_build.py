@@ -845,7 +845,7 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, {"as": "s", "input": "a", **step})
     warnings = build.years_warnings(
-        build.years_lacking(evaluation, definition=definition), fields={}
+        build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)), fields={}
     )
 
     if asked is None:
@@ -863,13 +863,70 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
     assert [node["id"] for node in params["members"]] == [f"country/{code}" for code in short]
 
 
+def test_a_year_no_member_has_counts_among_all_the_years():
+    flows = [*_years("country/KEN", 2016, 2018), *_years("country/GHA", 2016, 2018)]
+    rank = {"as": "r", "op": "rank", "input": "a", "by": "value", "period": "all"}
+
+    evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
+
+    [found] = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    assert (found.asked, found.present, found.count) == (3, 2, 2)
+
+
 def test_a_value_of_years_every_member_has_carries_no_caution():
     flows = [*_years("country/KEN", 2019, 2020), *_years("country/GHA", 2019, 2020)]
     rank = {"as": "r", "op": "rank", "input": "a", "by": "value", "period": "all"}
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
 
-    assert build.years_lacking(evaluation, definition=definition) == []
+    assert build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["peaks", "shares-of-peaks"])
+def test_a_mean_of_each_members_peak_lacks_no_years(shared):
+    flows = [
+        *_years("country/KEN", 2015, value=3.0),
+        *_years("country/KEN", 2019),
+        *_years("country/GHA", 2015),
+        *_years("country/GHA", 2019, value=3.0),
+    ]
+    peak = {"op": "aggregate", "input": "a", "by": "recipient", "period": "all"}
+    steps = [{"as": "peaks", "operation": "max", **peak}]
+    if shared:
+        of_peaks = {"input": "peaks", "of": "peaks", "by": "recipient", "match": "keyed"}
+        steps.append({"as": "parts", "op": "share", **of_peaks})
+    mean = {"op": "aggregate", "by": [], "period": "all", "operation": "mean"}
+    steps.append({"as": "m", "input": steps[-1]["as"], **mean})
+
+    evaluation, definition = _evaluated(_RECIPIENT, flows, *steps)
+
+    lacking = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    # The peaks come from 2015 and 2019, and no member has a figure between them.
+    assert [entry.step for entry in lacking] == ["peaks"]
+
+
+def test_a_step_says_how_many_rows_state_no_unit(monkeypatch):
+    flows = [*_years("country/KEN", 2019, 2020), *_years("country/GHA", 2019, 2020)]
+    stored = _Flows.root_frame
+
+    def without_a_unit(self, version, *, groupby):
+        table = stored(self, version, groupby=groupby).table
+        rows = [
+            row | {"unit": None if at == 3 else "USD"} for at, row in enumerate(table.to_pylist())
+        ]
+        return frame_of_rows(tuple(table.column_names), [tuple(row.values()) for row in rows])
+
+    monkeypatch.setattr(_Flows, "root_frame", without_a_unit)
+
+    evaluation, definition = _evaluated(_RECIPIENT, flows, _sum("recipient"))
+
+    [found] = _left_out(evaluation, definition)
+    assert (found["kind"], found["rows"], found["step"], found["input"]) == (
+        "unit_missing",
+        1,
+        "t",
+        "a",
+    )
 
 
 def _in_2020(**amounts: float) -> list[_Row]:
@@ -1393,16 +1450,22 @@ def _donors_source(
     stated: dict[str, Any],
     *,
     role: str = "financingProvider",
+    totals_alone_in: tuple[str, ...] = (),
     **fields: Any,
 ) -> StoredVersions:
     """The versions of a derived build whose input, of the base definition `stated`, stores the 10
-    and 15 of two countries and a group total of 30 in the column `role`."""
+    and 15 of two countries and a group total of 30 in the column `role`, and that total alone in
+    each year of `totals_alone_in`."""
     parties = [(_TOTALS[role], 30.0), ("country/DEU", 10.0), ("country/KEN", 15.0)]
     frame = frame_of_rows(
         ("stat_var", role, "time_period", "value", "measurementMethod", "provenance", "unit"),
         [
             ("dcid:SV", party, "2020", value, None, "provenance/OECDDAC2A", "USD")
             for party, value in parties
+        ]
+        + [
+            ("dcid:SV", _TOTALS[role], year, 30.0, None, "provenance/OECDDAC2A", "USD")
+            for year in totals_alone_in
         ],
     )
     monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
@@ -1462,6 +1525,13 @@ _TO_KENYA = {"roles": {"recipient": ["country/KEN"]}}
             id="kept",
         ),
         pytest.param(
+            {"open_roles": ["recipient"], "party_totals": "kept"},
+            "financingProvider",
+            {},
+            25.0,
+            id="kept-of-the-other-party",
+        ),
+        pytest.param(
             _TO_KENYA,
             "financingProvider",
             {"keeps_unstated_totals": True},
@@ -1487,6 +1557,16 @@ def test_an_input_is_read_without_the_group_totals_of_a_party_it_leaves_unstated
     assert (source.read_bytes(version, groupby=None, rows=3) > plain) == left_out
 
 
+def test_a_cut_names_the_years_it_leaves_with_no_row(monkeypatch):
+    source = _donors_source(monkeypatch, _TO_KENYA, totals_alone_in=("1968", "1969"))
+
+    source.stored_frame(source.version(_A.version_id))
+
+    assert source.cuts[_A.version_id] == build.TotalsCut(
+        rows=3, parties=("DACCountriesTotal",), periods=("1968", "1969")
+    )
+
+
 @pytest.mark.parametrize("without", [False, True])
 def test_a_version_1_recipe_reads_the_group_totals_unless_its_root_left_them_out(
     monkeypatch, without
@@ -1499,12 +1579,13 @@ def test_a_version_1_recipe_reads_the_group_totals_unless_its_root_left_them_out
     assert sum(frame.table.column("value").to_pylist()) == (25.0 if without else 55.0)
 
 
+@pytest.mark.parametrize("periods", [(), ("1968", "1969")])
 @pytest.mark.parametrize("adds", [False, True])
-def test_the_warning_of_a_cut_names_its_totals_and_what_a_sum_covers(adds):
+def test_the_warning_of_a_cut_names_its_totals_its_lost_years_and_what_a_sum_covers(adds, periods):
     step = _sum("period") if adds else _top()
 
     [warning] = build.cut_warnings(
-        {"a": build.TotalsCut(rows=2, parties=("DACCountriesTotal",))},
+        {"a": build.TotalsCut(rows=2, parties=("DACCountriesTotal",), periods=periods)},
         definition={"steps": [step]},
         fields={"DACCountriesTotal": {"label": "DAC countries"}},
     )
@@ -1515,5 +1596,7 @@ def test_the_warning_of_a_cut_names_its_totals_and_what_a_sum_covers(adds):
         "kind": "total",
         "rows": 2,
         "input": "a",
+        **({"periods_without_rows": list(periods)} if periods else {}),
     }
     assert ("published total" in str(warning["detail"])) == adds
+    assert ("1968 and 1969" in str(warning["detail"])) == bool(periods)

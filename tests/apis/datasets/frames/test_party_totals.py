@@ -267,6 +267,24 @@ def _kept_in(
             id="totals-only-year-keeps-its-whole-total",
         ),
         pytest.param(
+            [("2021", _GATES), ("2021", _OFFICIAL), ("2021", _G7)],
+            [("2021", _OFFICIAL), ("2021", _GATES)],
+            [{"role": _PROVIDER, "provenance": _P, "entities": [_G7]}],
+            id="whole-total-beside-another-class",
+        ),
+        pytest.param(
+            [("2021", _GATES), ("2021", _GERMANY), ("2021", _OFFICIAL)],
+            [("2021", _GATES), ("2021", _GERMANY)],
+            [{"role": _PROVIDER, "provenance": _P, "entities": [_OFFICIAL]}],
+            id="whole-total-beside-an-unknown-class",
+        ),
+        pytest.param(
+            [("2021", _GATES), ("2021", _AFRICA_REGIONAL), ("2021", _OFFICIAL)],
+            [("2021", _AFRICA_REGIONAL), ("2021", _GATES)],
+            [{"role": _PROVIDER, "provenance": _P, "entities": [_OFFICIAL]}],
+            id="whole-total-beside-a-residual",
+        ),
+        pytest.param(
             [("2021", _FRANCE), ("2022", _OFFICIAL)],
             [("2021", _FRANCE), ("2022", _OFFICIAL)],
             [],
@@ -299,8 +317,9 @@ def test_a_year_holding_only_totals_keeps_its_whole_totals(
     entries: list[dict[str, object]],
 ):
     """A year in which the role holds only totals keeps the whole ones and loses the rest, and a
-    year holding another party loses every total, whole or not (India's 1968 receipts from
-    DAC2B list only the DAC total, the G7 and official donors). A role holding no other party in any year
+    year holding another party loses every total but a whole one of a known class no other party
+    has or may have (India's 1968 receipts from DAC2B list only the DAC total, the G7 and
+    official donors). A role holding no other party in any year
     keeps every total of a year without a whole one. The trace names the years each total
     stayed, a cut rebuilt from it keeps the same rows, and a cut that keeps every row leaves
     nothing out."""

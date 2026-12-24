@@ -172,8 +172,16 @@ def test_an_input_is_mapped_with_its_one_year_and_its_group_totals(monkeypatch):
         ops_proof, "input_lines", lambda tx, definition, **_: dict.fromkeys((A2, B2), _BY_RECIPIENT)
     )
     definitions = {
-        A2: {"party_totals": "kept", "window": {"kind": "range", "from": 2022, "to": 2022}},
-        B2: {"window": {"kind": "range", "from": 2015, "to": 2022}},
+        A2: {
+            "open_roles": ["recipient"],
+            "party_totals": "kept",
+            "window": {"kind": "range", "from": 2022, "to": 2022},
+        },
+        B2: {
+            "open_roles": ["place"],
+            "party_totals": "kept",
+            "window": {"kind": "range", "from": 2015, "to": 2022},
+        },
     }
     monkeypatch.setattr(
         ops_proof,
@@ -201,7 +209,8 @@ def test_an_input_is_mapped_with_its_one_year_and_its_group_totals(monkeypatch):
 
     assert isinstance(inputs, Inputs)
     assert {name: root.year for name, root in inputs.roots.items()} == {A: 2022, B: None}
-    # A derived build reads an input without group totals unless its definition keeps them.
+    # A derived build reads an input without group totals unless its definition opens a party
+    # and keeps that party's totals.
     assert {name: root.without_party_totals for name, root in inputs.roots.items()} == {
         A: False,
         B: True,

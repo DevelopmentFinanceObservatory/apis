@@ -563,20 +563,6 @@ The run is refused, with exit 1 and no mark, when more heads than that are now t
 
 Count again 30 minutes after the rollout finished, with the same options and the same `--before`. A build the old image began can run that long and publish after the first run, and a dataset it stored for the first time had no head to mark. Mark again unless `heads` is 0.
 
-#### After a rollback past a change to the steps of a calculation
-
-A stored derived definition is read as it was written, and an image older than a member of a step does not know the member. It can then build another calculation under the same `spec_` id and make it the head. An image without `period: "all"` on an `aggregate` step gives one row a year, one without `operation` on a `rank` step ranks by the sum, and one without `partition_by` ranks over every group at once. A `rank` with `period: "all"`, `limit: "all"` or a span of years fails there with `internal_error`.
-
-On a deploy, the worker moves to the new image before the apis service takes a post, as the order in [Workflow stages](#workflow-stages) has it. Keep that order in a deploy by hand: with the apis service first, a new definition can reach a worker that reads it wrongly.
-
-After a rollback to an image older than such a member, the heads it builds are wrong until they are built again, and marking them while it serves has it build them the same way. Roll forward first. Once the new image serves everywhere, run `admin mark-stale` for the two operations, with `--before` the instant that rollout finished:
-
-```sh
-datasets-maintenance admin mark-stale --before 2026-12-22T10:00:00Z --operation aggregate --operation rank
-```
-
-Then mark with `--apply` and count again 30 minutes later, as above.
-
 Choose the options by where the fault was. `--operation` selects derived datasets with that step, for a fault in the step itself. `--source`, `--variable` and `--shape FIELD=VALUE` select by what a build read, for a fault in the build of base rows, and the derived datasets that follow a selected base are marked with it, even when the base comes back with equal rows. Different options narrow the selection. `--empty` marks only the heads stored with no rows, alone or with the others: `--operation growth --empty` is the narrowest choice for the example. `--all` selects every head and cannot be combined with them.
 
 A marked dataset is built on the next request to `POST /v2/datasets/{id}/versions` from a caller allowed to build it. Until then that route stops answering some callers with the stored version. An anonymous caller gets `401` for a build over 100,000 rows or 40 source requests, and for one past the synchronous budget that no live job is building. A signed-in caller whose build needs the worker gets `503` while `backlog_max` jobs are live, a cap the daily runs below also fill. Links to stored versions keep working. Choose the narrowest options, and expect these refusals from a large `heads` or `over_anonymous_rows`. The route judges a build by its own estimate, so `over_anonymous_rows` is a guide.
@@ -590,6 +576,20 @@ The daily `reconcile-slot-holds` run queues the marked datasets that live shares
 A build that gives other rows publishes a new `cv_`, and the old version still opens at its own link until it expires. Withdraw it with `admin takedown` if nobody should read it. A dataset whose input is fixed to a version goes on reading that version, so post it again over the new one.
 
 The mark does not repair a fault in a version's facts or labels alone. The rebuild then finds equal rows, which have the same `cv_`, and an unexpired version's row and files stay as they were. A version that nothing keeps expires 30 days after publication at the latest, and the first build after that rewrites its facts and files. A kept or cited version does not expire, so no command rewrites it. Do not use `admin takedown` for this fault: it breaks the version's links, and a build that finds the same rows cannot publish a withdrawn `cv_` again unless `admin lift-block --reissue` names it.
+
+#### After a rollback past a change to the steps of a calculation
+
+A stored derived definition is read as it was written, and an image older than a member of a step does not know the member. It can then build another calculation under the same `spec_` id and make it the head. An image without `period: "all"` on an `aggregate` step gives one row a year, one without `operation` on a `rank` step ranks by the sum, one without `partition_by` ranks over every group at once, and one without `by` on a `compare` step pairs the columns the two sides name alike, so a flow stands beside the flow of the same direction in place of its reverse. A `rank` with `period: "all"`, `limit: "all"` or a span of years fails there with `internal_error`.
+
+On a deploy, the worker moves to the new image before the apis service takes a post, as the order in [Workflow stages](#workflow-stages) has it. Keep that order in a deploy by hand: with the apis service first, a new definition can reach a worker that reads it wrongly.
+
+After a rollback to an image older than such a member, the heads it builds are wrong until they are built again, and marking them while it serves has it build them the same way. Roll forward first. Once the new image serves everywhere, run `admin mark-stale` for the three operations, with `--before` the instant that rollout finished:
+
+```sh
+datasets-maintenance admin mark-stale --before 2026-12-22T10:00:00Z --operation aggregate --operation rank --operation compare
+```
+
+Then mark with `--apply` and count again 30 minutes later, as above.
 
 ### Identity map
 
