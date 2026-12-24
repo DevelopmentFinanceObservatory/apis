@@ -6225,6 +6225,42 @@ components:
       enum: [line, bar, table]
       description: How a line or bar component is shown, as lines, as bars or as a table.
 
+    ComponentLayoutPlace:
+      type: string
+      enum: [line, beside, below]
+      description: Where a card of a page stands after the card before it. line starts a new line of cards, beside stands to the right of the card before it and of any stacked with it, and below stands under the card before it, in the same stack.
+
+    ComponentLayoutCardRequest:
+      type: object
+      additionalProperties: false
+      required: [place, width, height]
+      description: The place and size of one card of a page as a request gives them. Lengths are in cells, the squares of the Studio board, 20 CSS pixels a side where the root font size is 16 pixels. A member that does not apply to the card's kind or view is stored and has no effect.
+      properties:
+        place: { $ref: "#/components/schemas/ComponentLayoutPlace" }
+        width: { type: integer, minimum: 1, maximum: 100, description: The card's width in cells. }
+        height: { type: integer, minimum: 1, maximum: 20000, description: "The card's height in cells, with its spare cells." }
+        plot_ratio: { type: number, minimum: 0.5, maximum: 6, description: "The width of a line chart's or vertical bar chart's plot over its height." }
+        row_pitch: { type: number, minimum: 0.5, maximum: 6, description: "The cells of height each category takes in a chart of horizontal bars." }
+        rows_shown: { type: integer, minimum: 1, maximum: 2000, description: The body rows a table shows before the reader asks for more. A table with fewer rows shows them all. }
+        spare: { type: integer, minimum: 0, maximum: 20000, description: "The empty cells the card is held over the height its content needs. 0 without it." }
+
+    ComponentLayoutCard:
+      type: object
+      required: [place, width, height]
+      description: The place and size of one card of a page as a response gives them, in the cells of ComponentLayoutCardRequest.
+      properties:
+        place:
+          description: Where the card stands after the card before it. A place the client does not know starts a new line.
+          anyOf:
+            - { $ref: "#/components/schemas/ComponentLayoutPlace" }
+            - { type: string }
+        width: { type: integer, minimum: 1, description: The card's width in cells. }
+        height: { type: integer, minimum: 1, description: "The card's height in cells, with its spare cells." }
+        plot_ratio: { type: number, description: "The width of a line chart's or vertical bar chart's plot over its height. The client's own default without it." }
+        row_pitch: { type: number, description: "The cells of height each category takes in a chart of horizontal bars. The client's own default without it." }
+        rows_shown: { type: integer, minimum: 1, description: The body rows a table shows before the reader asks for more. The client's own default without it. }
+        spare: { type: integer, minimum: 0, description: "The empty cells the card is held over the height its content needs. 0 without it." }
+
     ComponentSourceRequest:
       type: object
       additionalProperties: false
@@ -6266,7 +6302,7 @@ components:
     Component:
       type: object
       required: [id, kind, revision, revisions, published, listed, created_at]
-      description: A revision is the component's editing state, kind, view, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.
+      description: A revision is the component's editing state, kind, view, title, text, source, select, items, layout and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.
       properties:
         id: { $ref: "#/components/schemas/ComponentId" }
         kind:
@@ -6296,6 +6332,11 @@ components:
             oneOf:
               - $ref: "#/components/schemas/ComponentId"
               - $ref: "#/components/schemas/Component"
+        layout:
+          type: array
+          maxItems: 24
+          description: How the author of a page laid out its cards, one entry per item, in item order. Absent when the revision has none, and on every other kind. The first card starts a line whatever its place. A line wider than the reader's screen wraps, and a narrow screen shows one column in item order. A withdrawn or unpublished item keeps its entry, so the cards around it keep their places and sizes. A client may ignore the layout and show the items in one column.
+          items: { $ref: "#/components/schemas/ComponentLayoutCard" }
         live:
           type: boolean
           description: On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A page fix with require_snapshot true succeeds only when the page it saves reads false.
@@ -6396,6 +6437,11 @@ components:
           type: array
           maxItems: 24
           items: { $ref: "#/components/schemas/ComponentId" }
+        layout:
+          type: array
+          maxItems: 24
+          description: For a page only. How its cards are laid out, one entry per item, in item order. Leave it out to state no layout. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.
+          items: { $ref: "#/components/schemas/ComponentLayoutCardRequest" }
         snapshot:
           type: array
           minItems: 1
@@ -6464,6 +6510,11 @@ components:
           type: array
           maxItems: 24
           items: { $ref: "#/components/schemas/ComponentId" }
+        layout:
+          type: [array, "null"]
+          maxItems: 24
+          description: The new layout of a page, one entry per item the page has after the patch, in item order, or null to remove it. A patch that changes items, their number or their order and sends no layout removes the stored one. Any other patch keeps it, fix included. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.
+          items: { $ref: "#/components/schemas/ComponentLayoutCardRequest" }
         published: { type: boolean }
         listed: { type: boolean }
         fix:
