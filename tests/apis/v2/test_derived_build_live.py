@@ -17,6 +17,7 @@ from datetime import timedelta
 from typing import cast
 
 import httpx
+import pyarrow as pa
 import pytest
 from dfo_frame_grammar import build_frame_from_arrow
 from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
@@ -336,7 +337,7 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
     monkeypatch.setattr(line_rules, "base_lines", with_purposes)
     rig.deps = dataclasses.replace(
         rig.deps,
-        code_index=_ledger_index(absent_zero=True, dataset=source),
+        code_index=_ledger_index(absent_zero=True, dataset=source, flows=True),
         coverage=FakeCoverageService(_HELD_COVERAGE),
     )
     if stored:
@@ -360,6 +361,12 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
     assert cautions.keys() == {"reporters_summed", "coverage_below_scope"}
     # The calculation itself adds the two organisations' rows, and its input lacks Uganda.
     assert "inputs" not in cautions["reporters_summed"]
+    if not stored:
+        # The sum of the two purposes is under a name of its own, and flows add up over years.
+        every = {**_SUM, "by": ["recipient"], "period": "all"}
+        years = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [every]}))
+        assert years.status_code == 201, years.text
+        assert "amounts_overlap" not in [each["code"] for each in years.json()["warnings"]]
     assert cautions["coverage_below_scope"]["inputs"] == ["aid"]
     [place] = cautions["coverage_below_scope"]["params"]["places"]
     assert place["id"] == "country/UGA"
@@ -399,26 +406,240 @@ def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str) -> str:
     return base
 
 
-@pytest.mark.parametrize("nested", [False, True], ids=["own-step", "step-of-its-input"])
-def test_a_build_that_adds_the_years_of_a_debt_fails_and_stores_nothing(rig, monkeypatch, nested):
+@pytest.mark.parametrize("depth", [0, 1, 2], ids=["own-step", "step-of-its-input", "two-deep"])
+def test_a_build_that_adds_the_years_of_a_debt_fails_and_stores_nothing(rig, monkeypatch, depth):
+    """However deep the faulty calculation is, the problem points at the caller's own input and
+    names that calculation once."""
     base = _of_series(rig, monkeypatch, _DEBT)
     every_year = {**_SUM, "by": ["recipient"], "period": "all"}
     refusing = _derived(rig, {"inputs": {"debt": base}, "steps": [{**every_year, "input": "debt"}]})
     asked = refusing
-    if nested:
-        asked = _derived(rig, {"inputs": {"sum": refusing}, "steps": [_rank("sum")]})
+    for name in ("sum", "ranked")[:depth]:
+        asked = _derived(rig, {"inputs": {name: asked}, "steps": [_rank(name)]})
 
     built = _build(rig, asked)
 
     assert built.status_code == 422, built.text
     problem = built.json()
     assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "stock_added_over_years")
-    assert problem["pointer"] == ("/derive/inputs/sum" if nested else "/derive/steps/0")
+    assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
+    at = ("/derive/steps/0", "/derive/inputs/sum", "/derive/inputs/ranked")
+    assert problem["pointer"] == at[depth]
+    assert problem["params"].get("dataset") == (refusing if depth else None)
+    assert problem["params"]["periods"] == ["2015", "2016"]
     assert problem["params"]["step"] == "total"
     assert [each["id"] for each in problem["params"]["members"]] == [_DEBT]
     assert _DEBT not in problem["detail"]
-    assert problem["detail"].startswith("The input sum cannot be built.") is nested
+    assert problem["detail"].count("An input of this calculation") == bool(depth)
+    assert "input sum" not in problem["detail"]
     assert _sql("SELECT 1 FROM datasets.v2_version WHERE dataset_id = %s", refusing) == []
+
+
+def _stored_before_the_rule(rig, monkeypatch: pytest.MonkeyPatch, definition: dict) -> str:
+    """Build `definition` as before a build refused a certain fault, and return the dataset."""
+    derived = _derived(rig, definition)
+    with monkeypatch.context() as before:
+        before.setattr(derived_build, "certain_faults", lambda _evaluation: [])
+        built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    return derived
+
+
+@pytest.mark.parametrize("fixed", [False, True], ids=["followed", "fixed"])
+@pytest.mark.parametrize("deep", [False, True], ids=["its-input", "under-its-input"])
+def test_no_new_calculation_reads_a_stored_version_that_counts_twice(rig, monkeypatch, deep, fixed):
+    """The new one only ranks, so none of its own steps adds anything."""
+    base = _of_series(rig, monkeypatch, _DEBT)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    faulty = _stored_before_the_rule(
+        rig, monkeypatch, {"inputs": {"aid": base}, "steps": [every_year]}
+    )
+    read = faulty
+    if deep:
+        with monkeypatch.context() as before:
+            before.setattr(derived_build.StoredVersions, "certain_fault", lambda *_: None)
+            read = _derived(rig, {"inputs": {"sum": faulty}, "steps": [_rank("sum")]})
+            assert _build(rig, read).status_code == 201
+    target = {"dataset": read, "version": _latest(rig, read)} if fixed else read
+    new = _derived(rig, {"inputs": {"totals": target}, "steps": [_rank("totals", "again")]})
+
+    refused = _build(rig, new)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "stock_added_over_years")
+    assert (problem["pointer"], problem["params"]["dataset"]) == ("/derive/inputs/totals", faulty)
+    assert "counts the same money more than once" in problem["detail"]
+    assert _sql("SELECT 1 FROM datasets.v2_version WHERE dataset_id = %s", new) == []
+    # A version stored over the faulty one is still built again as it was.
+    if deep:
+        stored = _latest(rig, read)
+        job = _deliver(rig, _queued(rig, read, "ops", mode=f"rebuild:{stored}").id)
+        assert (job.status, job.result_version) == ("succeeded", stored), job.problem
+
+
+def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch):
+    """The version has not expired, and no build stated such cautions when it was stored."""
+    base = _of_series(rig, monkeypatch, _DEBT)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    derived = _stored_before_the_rule(
+        rig, monkeypatch, {"inputs": {"aid": base}, "steps": [every_year]}
+    )
+    stored = _latest(rig, derived)
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'warnings' WHERE id = %s", stored)
+
+    job = _deliver(rig, _queued(rig, derived, "ops", mode=f"rebuild:{stored}").id)
+
+    assert (job.status, job.result_version) == ("succeeded", stored), job.problem
+    [(warnings,)] = _sql(
+        "SELECT facts->'warnings' FROM datasets.v2_version WHERE dataset_id = %s", derived
+    )
+    [caution] = [each for each in warnings if each["code"] == "amounts_overlap"]
+    assert caution["params"]["cause"] == "stock_added_over_years"
+    assert caution["params"]["periods"] == ["2015", "2016"]
+
+
+def _with_other_figures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have every version read by a build hold 8 in each row."""
+    read = derived_build.read_version_frame
+
+    def others(version, *, reads):
+        frame = read(version, reads=reads)
+        table = frame.table
+        values = pa.array([8.0] * table.num_rows, type=table.schema.field("value").type)
+        at = table.column_names.index("value")
+        return dataclasses.replace(frame, table=table.set_column(at, "value", values))
+
+    monkeypatch.setattr(derived_build, "read_version_frame", others)
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["same-figures", "other-figures"])
+def test_a_rebuild_of_a_stored_version_that_counts_twice_keeps_only_its_own_figures(
+    rig, monkeypatch, same
+):
+    """The version is one that was stored before a build refused such a step."""
+    base = _of_series(rig, monkeypatch, _DEBT)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
+    with monkeypatch.context() as before:
+        before.setattr(derived_build, "certain_faults", lambda _evaluation: [])
+        first = _build(rig, derived)
+    assert first.status_code == 201, first.text
+    stored = first.json()["id"]
+    own_csv = "SELECT files #>> '{csv,object}' FROM datasets.v2_version WHERE id = %s"
+    [(lost,)] = _sql(own_csv, stored)
+    (rig.files.objects.root / lost).unlink()
+    if not same:
+        _with_other_figures(monkeypatch)
+
+    rebuilt = _build(rig, derived, stored)
+
+    if not same:
+        assert rebuilt.status_code == 422, rebuilt.text
+        assert rebuilt.json()["cause"] == "stock_added_over_years"
+        versions = _sql("SELECT id FROM datasets.v2_version WHERE dataset_id = %s", derived)
+        assert versions == [(stored,)]
+        return
+    assert rebuilt.status_code == 201, rebuilt.text
+    facts = rebuilt.json()
+    assert facts["id"] == stored
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [caution] = [each for each in facts["warnings"] if each["code"] == "amounts_overlap"]
+    assert "counts the same money more than once" in caution["detail"]
+    assert caution["params"]["inputs"] == ["aid"]
+
+
+_FLOW = "Amount_Flow_Unlisted"
+
+
+def _definitions_down(rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the graph fail the read of the definition of `_FLOW`."""
+    graph = cast("FakeMintGraphReader", rig.deps.graph)
+    answers = graph.node_arcs_many
+
+    def down(dcids, **kwargs):
+        if _FLOW in dcids and "constraintProperties" in kwargs["properties"]:
+            raise GraphReadError("the graph answered 503")
+        return answers(dcids, **kwargs)
+
+    monkeypatch.setattr(graph, "node_arcs_many", down)
+
+
+def _define_flow(rig) -> None:
+    graph = cast("FakeMintGraphReader", rig.deps.graph)
+    graph._arcs = {
+        **graph._arcs,
+        _FLOW: {
+            "typeOf": ("StatisticalVariable",),
+            "populationType": ("FinancialFlow",),
+            "measuredProperty": ("amount",),
+            "statType": ("measuredValue",),
+        },
+    }
+
+
+def test_a_failed_read_of_definitions_does_not_hold_back_new_figures(rig, monkeypatch):
+    base = _of_series(rig, monkeypatch, _FLOW)
+    _define_flow(rig)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
+    first = _build(rig, derived)
+    assert first.status_code == 201, first.text
+    _with_other_figures(monkeypatch)
+    _definitions_down(rig, monkeypatch)
+    _sql(_STALE_MARK, derived)
+
+    second = _build(rig, derived)
+
+    assert second.status_code == 201, second.text
+    assert _latest(rig, derived) == second.json()["id"] != first.json()["id"]
+    assert "amounts_overlap" in [each["code"] for each in second.json()["warnings"]]
+
+
+def test_a_caution_the_graph_did_not_settle_is_read_again_by_a_later_build(rig, monkeypatch):
+    """The graph fails the read of a variable the index lacks, and answers it later: a flow, whose
+    years add up. A calculation over the first has its caution, and loses it the same way."""
+    base = _of_series(rig, monkeypatch, _FLOW)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
+    over = _derived(rig, {"inputs": {"sum": derived}, "steps": [_rank("sum")]})
+    with monkeypatch.context() as failing:
+        _definitions_down(rig, failing)
+        first = _build(rig, over)
+    assert first.status_code == 201, first.text
+    facts = first.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [caution] = [each for each in facts["warnings"] if each["code"] == "amounts_overlap"]
+    assert caution["inputs"] == ["sum"]
+    assert not _stale(rig, over)
+    for dataset in (derived, over):
+        _sql(
+            "UPDATE datasets.v2_dataset SET head_read_at = t.at, head_sources_read_at = t.at, "
+            "head_activation_read_at = t.at, head_scope_unsettled_read_at = t.at "
+            "FROM (SELECT now() - interval '20 minutes' AS at) AS t WHERE dataset_id = %s "
+            "AND head_scope_unsettled_read_at = head_read_at",
+            dataset,
+        )
+    assert _stale(rig, over)
+    _define_flow(rig)
+
+    served = _build(rig, over)
+    [(job_id,)] = _sql(
+        "SELECT id FROM datasets.operation "
+        "WHERE dataset = %s AND kind = 'build' AND state = 'pending'",
+        over,
+    )
+    final = _deliver(rig, job_id)
+
+    assert (served.status_code, served.json()["id"]) == (200, facts["id"])
+    assert final.status == "succeeded", final.problem
+    for dataset in (derived, over):
+        assert not _stale(rig, dataset)
+        [(warnings,)] = _sql(
+            "SELECT facts->'warnings' FROM datasets.v2_version WHERE dataset_id = %s", dataset
+        )
+        assert "amounts_overlap" not in [each["code"] for each in warnings or []]
 
 
 def _recipients(
@@ -1063,8 +1284,13 @@ def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
     assert sorted((row["period"], row["value"]) for row in facts["preview"]) == rows
     assert (facts.get("resolved_periods") or {}).get("period") == latest
     # The rank from 2010 has 2 of its 7 years, and its one series lacks no year that another has.
-    # Every other step has each year it asks for.
-    missing = [warning["params"] for warning in facts.get("warnings", [])]
+    # Every other step has each year it asks for. The index and the graph have no definition of the
+    # variable, so a sum of its years says that it may be an amount at one date.
+    warnings = {warning["code"]: warning for warning in facts.get("warnings", [])}
+    sums = step["op"] != "filter" and "operation" not in step and "per_period" not in step
+    assert ("amounts_overlap" in warnings) is sums
+    warnings.pop("amounts_overlap", None)
+    missing = [warning["params"] for warning in warnings.values()]
     assert [(found["years"], found["years_present"], "count" in found) for found in missing] == (
         [(7, 2, False)] if (step.get("period") or {}) == {"from": 2010, "to": "latest"} else []
     )

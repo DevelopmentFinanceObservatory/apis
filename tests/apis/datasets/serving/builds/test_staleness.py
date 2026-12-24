@@ -244,6 +244,35 @@ def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypat
 
 
 @pytest.mark.parametrize(
+    ("dataset", "after", "stale", "due"),
+    [
+        (_SHORT, _RETRY - _SECOND, None, None),
+        (_SHORT, _RETRY, StaleReason.SCOPE_UNSETTLED, StaleReason.SCOPE_UNSETTLED),
+        (
+            _dataset(unsettled_read_at=_READ, kept_at=_READ + _RETRY),
+            _RETRY + _SECOND,
+            StaleReason.SCOPE_UNSETTLED,
+            None,
+        ),
+        (_FRESH, _DAY, None, None),
+    ],
+    ids=["within-retry", "at-retry", "tried-a-second-ago", "settled"],
+)
+def test_a_calculation_with_an_unsettled_caution_is_due_a_build_after_the_retry_window(
+    monkeypatch, dataset, after, stale, due
+):
+    version = _version(dataset.latest_version, inputs={"a": "cv_input"})
+    versions = {dataset.latest_version: version, "cv_input": _version("cv_input")}
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
+    monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {})
+    monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
+    tx, head, now = cast(Any, None), Head(dataset=dataset, sources=()), _READ + after
+
+    assert dataset_stale_reason(tx, head, serving=None, now=now) is stale
+    assert dataset_build_reason(tx, head, serving=None, now=now) is due
+
+
+@pytest.mark.parametrize(
     ("facts", "definition", "reason"),
     [
         ({}, {"roles": {"recipient": ["country/KEN"]}}, StaleReason.PARTY_TOTALS),

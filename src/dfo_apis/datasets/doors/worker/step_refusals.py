@@ -175,6 +175,8 @@ _REF_KEYS = (
 )
 # Encloses an id in a detail until its name is put beside it.
 _MARK = "\x00"
+# Encloses the id of a statistical variable, which gives way to its name.
+_VARIABLE_MARK = "\x01"
 
 
 def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
@@ -223,7 +225,17 @@ def _marked(refusal: Refusal) -> Refusal:
 
 
 def _named(detail: str, labels: Labels) -> str:
-    """`detail` with a name for each marked id that has one."""
+    """`detail` with a name for each marked id that has one. Statistical variables are one and
+    another where their names do not tell them apart."""
+    parts = detail.split(_VARIABLE_MARK)
+    if variables := list(dict.fromkeys(parts[1::2])):
+        named = labels(sorted(variables))
+        told = [name for ref in variables if (name := named.get(ref)) and name != ref]
+        apart = len(set(told)) == len(variables)
+        words = [f'"{name}"' for name in told] if apart else ["one variable", "another"]
+        called = dict(zip(variables, words, strict=False))
+        parts[1::2] = [called[ref] for ref in parts[1::2]]
+        detail = "".join(parts)
     pieces = detail.split(_MARK)
     refs = set(pieces[1::2])
     names = labels(sorted(refs)) if refs else {}
@@ -501,7 +513,7 @@ def _two_measures(
             return None
         source = str(steps[source]["input"])
     stated = " and ".join(
-        f"{value or 'not stated'} in {variable}"
+        f"{value or 'not stated'} in {_VARIABLE_MARK}{variable}{_VARIABLE_MARK}"
         for value, variable in zip(why["values"], why["variables"], strict=True)
     )
     member = SHAPE_FIELDS.get(why["property"], f"slots.{why['property']}")

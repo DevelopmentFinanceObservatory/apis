@@ -1,9 +1,11 @@
-"""What a derived build says of a step that surely counts the same amounts twice.
+"""What a derived build says of a step that counts the same amounts twice, or may.
 
 The engine finds three faults (`Evaluation.counted_twice`, `added_over_years` and
 `part_of_no_whole`): two series that share amounts, the years of an amount at one date added up, and
 a share of a total that has nothing of its part. A certain one is refused before a file is written
-(`refused`), with the words of `dfo_apis.datasets.wire.shared_amounts` and the step to change.
+(`refused`), with the words of `dfo_apis.datasets.wire.shared_amounts` and the step to change. One
+that is not certain is a caution of the version (`cautions`), and so is a certain one where a rebuild
+gives a version that is stored already.
 
 `unlisted_series` reads what the check needs of the statistical variables the code index does not
 list. It fails open to a caution: what it cannot read is not known, which refuses nothing.
@@ -15,12 +17,14 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from time import monotonic
-from typing import Any
+from typing import Any, cast
 
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
+    AtOneDate,
     CountedTwice,
     PartOfNoWhole,
+    SeriesRelation,
     ShareFault,
 )
 from dfo_analysis_engine.run.evaluate import Evaluation
@@ -28,11 +32,19 @@ from dfo_apis.datasets.analysis.builds.reader_words import Sides, listed
 from dfo_apis.datasets.analysis.builds.tree import step_names
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.wire.shared_amounts import (
+    AMOUNTS_OVERLAP,
+    AMOUNTS_OVERLAP_SEVERITY,
     Labels,
     SharedAmountsRefusal,
+    added_over_years_message,
+    amount_added_twice,
     amount_of,
+    passed_on_message,
     series_counted_twice,
+    series_overlap_message,
+    series_unchecked_message,
     share_part_outside,
+    share_unsettled_message,
     stock_added_over_years,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -44,7 +56,9 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 logger = logging.getLogger(__name__)
 
 UNLISTED_READ_S = 3.0
-"""The most seconds a build waits for the definitions of the variables its code index lacks."""
+"""The most seconds one try waits for the definitions of the variables a build's code index lacks."""
+UNLISTED_TRIES = 3
+"""How often a build asks the graph for them before its version says that it could not check."""
 
 _CONSTRAINTS = "constraintProperties"
 _TYPE_OF = "typeOf"
@@ -63,16 +77,37 @@ type Fault = CountedTwice | AddedOverYears | PartOfNoWhole
 
 def unlisted_series(
     variables: Collection[str], *, index: CodeIndex, graph: GraphReader, deadline: float | None
-) -> dict[str, SeriesDefinition]:
+) -> dict[str, SeriesDefinition] | None:
     """The definition of each of `variables`, bare dcids, that `index` does not list, as the graph
     states it. One is left out where the graph has several values of an arc of its measure, or none
-    of a constraint it declares. None is there where the graph does not answer by `deadline` or
-    within `UNLISTED_READ_S`."""
+    of a constraint it declares. `None` where the graph fails each of `UNLISTED_TRIES`, of
+    `UNLISTED_READ_S` at most, or has none left by `deadline`, so that a later build may know
+    more."""
     refs = sorted(ref for ref in variables if index.statvar_by_dcid(ref) is None)
     if not refs:
         return {}
-    ends_at = monotonic() + UNLISTED_READ_S
-    ends_at = ends_at if deadline is None else min(ends_at, deadline)
+    for tried in range(1, UNLISTED_TRIES + 1):
+        ends_at = monotonic() + UNLISTED_READ_S
+        ends_at = ends_at if deadline is None else min(ends_at, deadline)
+        try:
+            return _definitions(refs, graph=graph, ends_at=ends_at)
+        except Exception:
+            logger.warning(
+                "The definitions of %d statistical variables could not be read, try %d of %d",
+                len(refs),
+                tried,
+                UNLISTED_TRIES,
+                exc_info=True,
+            )
+            if deadline is not None and monotonic() >= deadline:
+                break
+    return None
+
+
+def _definitions(
+    refs: Sequence[str], *, graph: GraphReader, ends_at: float
+) -> dict[str, SeriesDefinition]:
+    """The definitions `unlisted_series` gives of `refs`, read by `ends_at`."""
 
     def read(dcids: Sequence[str], properties: Sequence[str]) -> Mapping[str, Any]:
         return graph.node_arcs_many(
@@ -82,21 +117,13 @@ def unlisted_series(
             deadline=ends_at,
         )
 
-    try:
-        found = {
-            ref: arcs
-            for ref, arcs in read(refs, (_TYPE_OF, *_MEASURE_ARCS.values(), _CONSTRAINTS)).items()
-            if arcs and _STATISTICAL_VARIABLE in arcs.get(_TYPE_OF, ())
-        }
-        stated = sorted({prop for arcs in found.values() for prop in arcs.get(_CONSTRAINTS, ())})
-        bound = read(sorted(found), stated) if stated else {}
-    except Exception:
-        logger.warning(
-            "The definitions of %d statistical variables could not be read",
-            len(refs),
-            exc_info=True,
-        )
-        return {}
+    found = {
+        ref: arcs
+        for ref, arcs in read(refs, (_TYPE_OF, *_MEASURE_ARCS.values(), _CONSTRAINTS)).items()
+        if arcs and _STATISTICAL_VARIABLE in arcs.get(_TYPE_OF, ())
+    }
+    stated = sorted({prop for arcs in found.values() for prop in arcs.get(_CONSTRAINTS, ())})
+    bound = read(sorted(found), stated) if stated else {}
     definitions = {}
     for ref, arcs in found.items():
         measure = {name: arcs.get(arc, ()) for name, arc in _MEASURE_ARCS.items()}
@@ -118,10 +145,20 @@ class SharedAmountsRefused(Exception):
         self.problem = problem
 
 
+def series_faults(evaluation: Evaluation) -> list[Fault]:
+    """What `evaluation` found of its series, the certain ones first, and of each kind series, then
+    years, then a share. Two places or parties that overlap are no fault of a series."""
+    twice = evaluation.counted_twice
+    if twice is not None and twice.refs and not (twice.certain or twice.donors):
+        twice = None
+    found = (twice, evaluation.added_over_years, evaluation.part_of_no_whole)
+    faults: list[Fault] = [each for each in found if each is not None]
+    return sorted(faults, key=lambda each: not each.certain)
+
+
 def certain_faults(evaluation: Evaluation) -> list[Fault]:
-    """The faults of `evaluation` that refuse it: series, then years, then a share."""
-    found = (evaluation.counted_twice, evaluation.added_over_years, evaluation.part_of_no_whole)
-    return [each for each in found if each is not None and each.certain]
+    """The faults of `evaluation` that refuse it, in the order of `series_faults`."""
+    return [each for each in series_faults(evaluation) if each.certain]
 
 
 def named_refs(faults: Collection[Fault]) -> set[str]:
@@ -188,12 +225,13 @@ class SeriesWords:
         return {"id": dataset, "label": self.label(series, step=step).strip('"') or dataset}
 
     def share_labels(self, found: PartOfNoWhole, *, step: str) -> Labels:
-        """The part and the whole, each with its place or party where those tell the two apart. The
-        two are the sides of the share where no name does."""
-        one, other = found.series or ("", "")
-        labels = self.pair(one, other, step=step) if one and other else ("", "")
-        if not all(labels):
+        """The part and the whole, each with its place or party where those tell the two apart, as
+        none that the whole lacks does. The two are the sides of the share where no name does."""
+        labels = self.pair(*found.series, step=step) if found.series else ("", "")
+        if not all(labels) or (found.lacking and labels[0] == labels[1]):
             labels = self._shared_sides(step)
+        if found.lacking:
+            return labels
         named = [
             amount_of(label, name, role=found.dimension) if (name := self.names.get(ref)) else label
             for label, ref in zip(labels, found.refs, strict=False)
@@ -241,8 +279,8 @@ class SeriesWords:
 def refused(
     faults: Sequence[Fault], *, evaluation: Evaluation, words: SeriesWords
 ) -> SharedAmountsRefused:
-    """The refusal of the first of the certain `faults`, whose `params` have the `others`, so that
-    one edit settles them all."""
+    """The refusal of the first of the certain `faults`, whose `params` have the `others`: the run
+    finds the first of each kind."""
     first, *others = [_told(fault, evaluation=evaluation, words=words) for fault in faults]
     params = {**first.pop("params"), **({"others": others} if others else {})}
     return SharedAmountsRefused(
@@ -256,63 +294,193 @@ def refused(
     )
 
 
-def _told(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> dict[str, Any]:
-    """The members of a problem that say what `fault` is, and in which step: the last where the
-    engine does not know it."""
-    steps = words.definition["steps"]
-    known = fault.node is not None
-    name = (
-        step_names(words.definition, evaluation.tree)[fault.node]
-        if fault.node is not None
-        else steps[-1]["as"]
+def of_an_input(detail: str, measure: str | None) -> str:
+    """The `detail` of the fault of a calculation of `measure`, or of none with a name, for one that
+    reads it, directly or through others."""
+    named = f' of "{measure}"' if measure else ""
+    return f"An input of this calculation is, or reads, a calculation{named} that has a fault. {detail}"
+
+
+def faulty_input(
+    caution: Mapping[str, Any], *, dataset_id: str, input_name: str, measure: str | None
+) -> SharedAmountsRefused:
+    """The refusal to read, as the input `input_name`, a version that rests on one of `dataset_id`
+    with the certain `caution`."""
+    params = {
+        key: each for key, each in caution["params"].items() if key not in ("inputs", "cause")
+    }
+    return SharedAmountsRefused(
+        {
+            "status": 422,
+            "code": "derive_step_invalid",
+            "action": "fix",
+            "cause": caution["params"]["cause"],
+            "detail": of_an_input(str(caution["detail"]), measure),
+            "pointer": f"/derive/inputs/{input_name}",
+            "params": {"dataset": dataset_id, **params},
+        }
     )
-    refusal, series, period = _refusal(fault, step=name, words=words)
-    inputs = sorted({each for ref in series for each in words.inputs(ref, step=name)})
-    where = f" The fault is in the step {name}" if known else ""
-    if where and inputs:
-        where += f", which reads {listed(inputs)}"
+
+
+def cautions(
+    faults: Sequence[Fault], *, evaluation: Evaluation, words: SeriesWords
+) -> list[dict[str, object]]:
+    """The `AMOUNTS_OVERLAP` warning of each of `faults`, and one without `params` where the check of
+    several series could not be made. The amounts of one series can overlap by their place or party
+    alone, which another warning says."""
+    found = [fault for fault in faults if fault.series]
+    warnings: list[dict[str, object]] = []
+    for fault in found:
+        step = _step_of(fault, evaluation=evaluation, words=words)
+        warnings.append(
+            {
+                "code": AMOUNTS_OVERLAP,
+                "severity": AMOUNTS_OVERLAP_SEVERITY,
+                "detail": _caution(fault, step=step, words=words),
+                "params": {
+                    **_params(fault, step=step, words=words),
+                    **(
+                        {"cause": str(_refusal(fault, step=step, words=words).cause)}
+                        if fault.certain
+                        else {}
+                    ),
+                },
+            }
+        )
+    if len(found) < len(faults) and len(frozenset().union(*words.held.values())) > 1:
+        warnings.append(
+            {
+                "code": AMOUNTS_OVERLAP,
+                "severity": AMOUNTS_OVERLAP_SEVERITY,
+                "detail": series_unchecked_message(),
+            }
+        )
+    return warnings
+
+
+_NOT_NAMED = {"financingProvider": "one donor", "financingRecipient": "one recipient"}
+"""What a sentence calls a donor or a recipient with no name. A place is one place."""
+
+
+def _caution(fault: Fault, *, step: str, words: SeriesWords) -> str:
+    """The sentence of `fault` in a version that has it."""
+    match fault:
+        case CountedTwice(periods=periods) if periods:
+            return _refusal(fault, step=step, words=words).detail
+        case CountedTwice(series=(one, other), donors=(giver, passer)):
+            labels = words.pair(one, other, step=step)
+            return passed_on_message(
+                (labels[0] or "an amount", labels[1] or "an amount"),
+                (words.names.get(giver, "one donor"), words.names.get(passer, "another donor")),
+                period=fault.period,
+                taken_away=fault.taken_away,
+            )
+        case CountedTwice(series=(one, other)):
+            return series_overlap_message(
+                words.pair(one, other, step=step),
+                fault.relation or SeriesRelation.NOT_KNOWN,
+                period=fault.period,
+                taken_away=fault.taken_away,
+                certain=fault.certain,
+            )
+        case AddedOverYears():
+            counted = {AtOneDate.MONEY: "money", AtOneDate.PEOPLE: "people"}
+            return added_over_years_message(
+                words.label(fault.series, step=step) or "a series",
+                cast(Any, counted.get(fault.at_one_date, "not_known")),
+                certain=fault.certain,
+            )
+        case PartOfNoWhole() if fault.certain:
+            return _refusal(fault, step=step, words=words).detail
+        case PartOfNoWhole():
+            part, whole = words.share_labels(fault, step=step)
+            lacking = ""
+            if fault.lacking:
+                lacking = words.names.get(fault.refs[0]) if fault.refs else None
+                lacking = lacking or _NOT_NAMED.get(fault.dimension, "one place")
+            return share_unsettled_message(
+                part,
+                whole,
+                partly=fault.fault is ShareFault.PARTLY,
+                lacking=lacking,
+                role=fault.dimension,
+                period=fault.period,
+            )
+    raise ValueError(f"{fault} has no series")
+
+
+def _step_of(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> str:
+    """The step at `fault`, the last where the engine does not know it."""
+    if fault.node is None:
+        return words.definition["steps"][-1]["as"]
+    return step_names(words.definition, evaluation.tree)[fault.node]
+
+
+def _params(fault: Fault, *, step: str, words: SeriesWords) -> dict[str, Any]:
+    """The series of `fault`, the inputs that have them, and the period where it has one."""
+    series: tuple[str, ...] = (
+        tuple(each for each in (fault.series, fault.part) if each)
+        if isinstance(fault, AddedOverYears)
+        else tuple(dict.fromkeys(fault.series))
+    )
+    period = "" if isinstance(fault, AddedOverYears) else fault.period
     return {
-        "cause": refusal.cause.value,
-        "detail": f"{refusal.detail}{where}{'.' if where else ''}",
-        "pointer": f"/derive/steps/{[step['as'] for step in steps].index(name)}",
-        "params": {
-            "step": name,
-            "inputs": inputs,
-            "members": [words.node(ref, step=name) for ref in dict.fromkeys(series)],
-            **({"period": period} if period else {}),
-        },
+        "inputs": sorted({each for ref in series for each in words.inputs(ref, step=step)}),
+        "members": [words.node(ref, step=step) for ref in series],
+        **({"period": period} if period else {}),
+        **(
+            {}
+            if isinstance(fault, PartOfNoWhole) or not fault.periods
+            else {"periods": [*fault.periods]}
+        ),
     }
 
 
-def _refusal(
-    fault: Fault, *, step: str, words: SeriesWords
-) -> tuple[SharedAmountsRefusal, tuple[str, ...], str]:
-    """The refusal of `fault`, the series it is of and their period."""
+def _told(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> dict[str, Any]:
+    """The members of a problem that say what `fault` is, and in which step."""
+    name = _step_of(fault, evaluation=evaluation, words=words)
+    refusal = _refusal(fault, step=name, words=words)
+    params = {"step": name, **_params(fault, step=name, words=words)}
+    where = "" if fault.node is None else f" The fault is in the step {name}"
+    if where and params["inputs"]:
+        where += f", which reads {listed(params['inputs'])}"
+    steps = [step["as"] for step in words.definition["steps"]]
+    return {
+        "cause": refusal.cause.value,
+        "detail": f"{refusal.detail}{where}{'.' if where else ''}",
+        "pointer": f"/derive/steps/{steps.index(name)}",
+        "params": params,
+    }
+
+
+def _refusal(fault: Fault, *, step: str, words: SeriesWords) -> SharedAmountsRefusal:
+    """The refusal of the certain `fault`."""
     match fault:
+        case CountedTwice(series=(one, _), periods=periods) if periods:
+            name = words.names.get(fault.refs[0], "") if fault.refs else ""
+            role = fault.dimension if name else ""
+            return amount_added_twice(words.label(one, step=step), periods, name=name, role=role)
         case CountedTwice(series=(one, other), relation=relation) if relation is not None:
             inputs = words.inputs(one, step=step), words.inputs(other, step=step)
-            refusal = series_counted_twice(
+            return series_counted_twice(
                 words.pair(one, other, step=step),
                 relation,
                 in_one_input=len(inputs[0]) == 1 and inputs[0] == inputs[1],
             )
-            return refusal, (one, other), fault.period
         case AddedOverYears(series=one, part=part):
             if part:
                 label, inside = words.pair(one, part, step=step)
             else:
                 label, inside = words.label(one, step=step), ""
-            refusal = stock_added_over_years(label or "a series", part=inside)
-            return refusal, (one, part) if part else (one,), ""
+            return stock_added_over_years(label or "a series", part=inside)
         case PartOfNoWhole():
             part, whole = words.share_labels(fault, step=step)
-            refusal = share_part_outside(
+            return share_part_outside(
                 part,
                 whole,
                 whole_inside_part=fault.fault is ShareFault.REVERSED,
                 coded_under_whole=words.coded_under_whole(fault),
             )
-            return refusal, fault.series, fault.period
     raise ValueError(f"{fault} is no certain fault")
 
 

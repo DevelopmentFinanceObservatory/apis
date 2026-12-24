@@ -72,7 +72,9 @@ included. It is stale as well (`StaleReason.PARTY_TOTALS`) when an input it reco
 leaves a party unstated (`unstated_parties.unstated_parties`) and its facts do not say that it read
 that input without the party's group totals. Every build states so, so the inputs of a version built
 before are the only ones read for this rule. A derived head whose only stale inputs are stale by
-rule 5 is stale by rule 5 too, and a build is due by the same walk over the inputs' due builds. An
+rule 5 is stale by rule 5 too, as is one whose build could not read what it needed of the graph to
+settle whether its figures count the same amounts twice (`Dataset.scope_unsettled`), and a build is
+due by the same walk over the inputs' due builds. An
 input fixed to a version makes the head stale by that rule on parties alone. The walk judges each dataset it reaches once,
 so its reads grow with the number of distinct datasets under the head, whatever the number of input
 names that follow each one."""
@@ -296,7 +298,9 @@ def _walk(
             input_head = head_of(input_id)
             if input_head is None or input_head.dataset.latest_version != version.inputs.get(name):
                 return StaleReason.INPUT
-        reason = None
+        # The caution of a calculation can be unsettled, as the places of a base dataset can.
+        due = dataset.scope_unsettled and now >= dataset.head_read_at + SCOPE_RETRY
+        reason = StaleReason.SCOPE_UNSETTLED if due else None
         for input_id in dict.fromkeys(followed.values()):
             input_head = head_of(input_id)
             of_input = None if input_head is None else judged(input_head)

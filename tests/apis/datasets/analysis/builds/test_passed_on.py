@@ -225,5 +225,20 @@ def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label()
     ] == ["reporters_summed", "places_or_donors_overlap"]
 
 
+def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_input_gave_its_own():
+    members = [{"id": "Debt", "label": "Debt"}]
+    inner = {
+        "code": "amounts_overlap",
+        "severity": "warn",
+        "detail": "A figure here adds up Debt.",
+        "params": {"members": members, "inputs": ["x"]},
+    }
+    own = {**inner, "params": {"members": members, "inputs": ["a"]}}
+
+    assert _passed({"a": [inner]}, _rank(), own=(own,)) == []
+    [warning] = _passed({"a": [inner]}, _rank())
+    assert (warning["inputs"], warning["params"]) == (["a"], {"members": members})
+
+
 def _pair_of(left: str, right: str) -> dict[str, Any]:
     return {"as": "t", "op": "compare", "input": left, "of": right, "operation": "sum"}

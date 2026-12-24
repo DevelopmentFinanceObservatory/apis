@@ -113,12 +113,13 @@ other failure leaves the lease to lapse, and the recovery runs the file again.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, BinaryIO, Protocol
+from typing import Any, BinaryIO, Protocol, cast
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.admission import pricing
@@ -132,11 +133,12 @@ from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
     Recorded,
     build_derived,
+    dataset_measure,
     derived_definition,
     input_lines,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
-from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused
+from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, ends_before_it_starts
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
@@ -201,7 +203,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.specs.inputs import resolved_inputs
-from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -694,12 +696,20 @@ def _base_outcome(
 
 class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
-    problem the derived job fails with."""
+    problem the derived job fails with. `dataset_id` is the dataset whose job failed with it, and
+    `None` where no job of the input did."""
 
-    def __init__(self, problem: Mapping[str, object], *, input_name: str | None = None) -> None:
+    def __init__(
+        self,
+        problem: Mapping[str, object],
+        *,
+        input_name: str | None = None,
+        dataset_id: str | None = None,
+    ) -> None:
         super().__init__(problem.get("detail"))
         self.problem = problem
         self.input_name = input_name
+        self.dataset_id = dataset_id
 
 
 class InputBuilding(Exception):
@@ -733,6 +743,7 @@ def _derived_outcome(
         definition=definition,
         recorded=recorded,
         job_store=job_store,
+        deps=deps,
         services=services,
         stop=stop,
     ):
@@ -764,7 +775,14 @@ def _derived_outcome(
         problem = failed.problem
         if is_period_gone(problem):
             problem = derived_period_gone_problem(problem, input_name=failed.input_name)
-        problem = _of_the_input(problem, input_name=failed.input_name)
+        if failed.dataset_id is not None:
+            problem = _of_the_input(
+                problem,
+                input_name=failed.input_name,
+                dataset_id=failed.dataset_id,
+                deps=deps,
+                services=services,
+            )
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
@@ -844,16 +862,48 @@ def _estimated_inputs(
     return {name: {"version": cv} for name, cv in recorded.inputs.items()}
 
 
-def _of_the_input(problem: Mapping[str, object], *, input_name: str | None) -> Mapping[str, object]:
-    """`problem` of a job that built the input `input_name`, for the job that reads it. One that
-    points at a step is about the input's definition, so it points at the input and says so."""
-    if not str(problem.get("pointer") or "").startswith("/derive/steps/"):
+def _of_the_input(
+    problem: Mapping[str, object],
+    *,
+    input_name: str | None,
+    dataset_id: str,
+    deps: DefinitionDeps,
+    services: BuildServices,
+) -> Mapping[str, object]:
+    """`problem` of the job that built `dataset_id`, the input `input_name`, for the job that reads
+    it. One that points into the input's definition points at the input here, or nowhere where it has
+    no one name. One about a step of the input names the dataset of that step, in `params` by its id
+    and in the detail by what it measures, and each reader above passes that on as it is."""
+    pointer = str(problem.get("pointer") or "")
+    if not pointer.startswith("/derive/"):
         return problem
-    told = {key: value for key, value in problem.items() if key != "pointer"}
-    if input_name is None:
-        return told
-    detail = f"The input {input_name} cannot be built. {problem['detail']}"
-    return {**told, "detail": detail, "pointer": f"/derive/inputs/{input_name}"}
+    at = {} if input_name is None else {"pointer": f"/derive/inputs/{input_name}"}
+    told = {key: value for key, value in problem.items() if key != "pointer"} | at
+    params = dict(cast("Mapping[str, Any]", problem.get("params") or {}))
+    if others := params.get("others"):
+        params["others"] = [
+            {key: value for key, value in each.items() if key != "pointer"} | at for each in others
+        ]
+    if pointer.startswith("/derive/steps/"):
+        params["dataset"] = dataset_id
+        measure = _measure_name(dataset_id, deps=deps, services=services)
+        told["detail"] = of_an_input(str(problem["detail"]), measure)
+    return {**told, "params": params} if params else told
+
+
+def _measure_name(dataset_id: str, *, deps: DefinitionDeps, services: BuildServices) -> str | None:
+    """What the dataset measures by its definition, `None` where that cannot be read."""
+
+    def definition_of(each: str) -> Mapping[str, Any]:
+        with services.store.transaction() as tx:
+            _, stored = read_stored_definitions(tx, [each])
+        return json.loads(stored[each].identity_bytes)
+
+    try:
+        return dataset_measure(dataset_id, definition_of=definition_of, index=deps.code_index)
+    except Exception:
+        logger.warning("Datasets: no name for what %s measures", dataset_id, exc_info=True)
+        return None
 
 
 def _waited_job_settled(
@@ -862,6 +912,7 @@ def _waited_job_settled(
     definition: Mapping[str, Any],
     recorded: v2_versions.Version | None,
     job_store: JobStore,
+    deps: DefinitionDeps,
     services: BuildServices,
     stop: InlineStop | None,
 ) -> bool:
@@ -879,7 +930,13 @@ def _waited_job_settled(
             problem = derived_period_gone_problem(
                 problem, input_name=_input_named_for(definition, waited, recorded)
             )
-        problem = _of_the_input(problem, input_name=_input_named_for(definition, waited, recorded))
+        problem = _of_the_input(
+            problem,
+            input_name=_input_named_for(definition, waited, recorded),
+            dataset_id=waited.dataset,
+            deps=deps,
+            services=services,
+        )
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return False
     _defer(job, waited.id, job_store=job_store, services=services, stop=stop)
@@ -1195,7 +1252,9 @@ def _input_build(
     if current.status == "succeeded" and current.result_version is not None:
         return current.result_version
     if current.status == "failed":
-        raise InputBuildFailed(problem_for(current, job.caller) or INTERNAL_ERROR)
+        raise InputBuildFailed(
+            problem_for(current, job.caller) or INTERNAL_ERROR, dataset_id=current.dataset
+        )
     if inserted and input_job.state == "pending" and services.dispatch is not None:
         # A foreground join that raised a queued background build dispatches it.
         services.dispatch(current)

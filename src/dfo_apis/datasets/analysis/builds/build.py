@@ -163,12 +163,13 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import (
-    Fault,
     SeriesWords,
-    SharedAmountsRefused,
+    cautions,
     certain_faults,
+    faulty_input,
     named_refs,
     refused,
+    series_faults,
     unlisted_series,
 )
 from dfo_apis.datasets.analysis.builds.tree import (
@@ -273,6 +274,7 @@ from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
@@ -284,7 +286,9 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
+    FileFormat,
     Lineage,
+    RecordedFile,
     Version,
     VersionSource,
 )
@@ -297,6 +301,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import component_of
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
@@ -390,6 +395,29 @@ class Measured:
     variable: str | None = None
 
 
+def _family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | None:
+    """What the base `definition` measures, by its family, `None` where that has no name."""
+    return family_label(
+        registry_projection(dict(definition), str(definition["identity_version"])),
+        index=index,
+        measure_index=current_release().views.measure_index,
+    )
+
+
+def dataset_measure(
+    dataset_id: str, *, definition_of: Callable[[str], Mapping[str, Any]], index: CodeIndex
+) -> str | None:
+    """What `dataset_id` measures by the definitions alone, as `StoredVersions.measured` finds it for
+    a version, and `None` where they name nothing."""
+    definition = definition_of(dataset_id)
+    while steps := definition.get("steps"):
+        if (kept := reader_words.kept_input(steps, steps[-1]["as"])) is None:
+            return None
+        read = definition["inputs"][kept]
+        definition = definition_of(read if isinstance(read, str) else read["dataset"])
+    return _family_name(definition, index=index)
+
+
 def measure_names(
     measured: Mapping[str, Measured], *, fields: Mapping[str, Mapping[str, str]]
 ) -> dict[str, str | None]:
@@ -446,14 +474,14 @@ class Recorded:
     periods and each `growth` start, or `None` and empty for a tree with none, and the
     `resolved_periods` document they were read from, which `resolution` carries forward.
     `keeps_unstated_totals` says that the version was computed over the group totals of the parties
-    its inputs leave unstated. `stored` says that there is such a version, which is served with a
-    caution where a new one is refused (`shared_series`)."""
+    its inputs leave unstated. `version_id` is the version the rebuild is of. A rebuild that gives it
+    again keeps its figures with a caution, where any other version is refused (`shared_series`)."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
     document: Mapping[str, Any] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
-    stored: bool = False
+    version_id: str | None = None
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
@@ -463,10 +491,10 @@ class Recorded:
         keeps = not reads_without_totals(version.facts)
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
-            return cls(keeps_unstated_totals=keeps, stored=True)
+            return cls(keeps_unstated_totals=keeps, version_id=version.version_id)
         return cls(
             keeps_unstated_totals=keeps,
-            stored=True,
+            version_id=version.version_id,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
             document=dict(resolved_periods),
@@ -819,17 +847,25 @@ class StoredVersions:
             )
         label = None
         if self.groupby_index is not None:
-            definition = dict(self._definition(stored.dataset_id))
-            label = family_label(
-                registry_projection(definition, str(definition["identity_version"])),
-                index=self.groupby_index,
-                measure_index=current_release().views.measure_index,
-            )
+            label = _family_name(self._definition(stored.dataset_id), index=self.groupby_index)
         variables = _resolved_variables(stored)
         alone = None
         if label is None and len(variables) == 1:
             alone = variables[0].removeprefix("dcid:")
         return Measured(label=label, variable=alone)
+
+    def certain_fault(self, version_id: str) -> tuple[str, Mapping[str, Any]] | None:
+        """The dataset and the caution of the first version that surely counts amounts twice, of
+        `version_id` and those it was computed from, and `None` where none says so."""
+        version = self.version(version_id)
+        for warning in cast("Sequence[Mapping[str, Any]]", version.facts.get("warnings") or ()):
+            own = warning["code"] == AMOUNTS_OVERLAP and "inputs" not in warning
+            if own and (warning.get("params") or {}).get("cause"):
+                return version.dataset_id, warning
+        for each in sorted(set(version.inputs.values())):
+            if (found := self.certain_fault(each)) is not None:
+                return found
+        return None
 
     def passed_on(
         self,
@@ -1152,6 +1188,10 @@ class StoredVersions:
         if self.keeps_unstated_totals:
             return ()
         return unstated_parties(version, definition=lambda: self._definition(version.dataset_id))
+
+    def definition_of(self, dataset_id: str) -> Mapping[str, Any]:
+        """The stored definition of `dataset_id`."""
+        return self._definition(dataset_id)
 
     def _definition(self, dataset_id: str) -> Mapping[str, Any]:
         if dataset_id not in self.definitions:
@@ -1876,8 +1916,8 @@ def build_derived(
         DefinitionNotBuildable: A summed root sums nothing.
         GraphReadError: The graph failed the check of what the values count twice, or the labels.
         InputUnreadable: An input version cannot be read.
-        SharedAmountsRefused: A step surely counts the same amounts twice, and `recorded` is of no
-            stored version.
+        SharedAmountsRefused: A step surely counts the same amounts twice, and the version is not
+            the stored one that `recorded` is of.
         As `compute_analysis` and the publication.
     """
     release = current_release()
@@ -1923,33 +1963,59 @@ def build_derived(
 
     measured = {name: source.measured(version) for name, version in versions.items()}
 
-    def amounts_refused(faults: Sequence[Fault], evaluation: Evaluation) -> SharedAmountsRefused:
-        """The refusal of the `faults` of `evaluation`, in the names the graph has."""
+    def series_refs(evaluation: Evaluation) -> list[str]:
+        """What the sentences about the series of `evaluation` name, but for the summed roots."""
         refs = {
-            bare_dcid(variable)
-            for ref in named_refs(faults)
+            variable
+            for ref in named_refs(series_faults(evaluation))
             for variable in source.summed_variables.get(bare_dcid(ref), (ref,))
         }
         refs.update(found.variable for found in measured.values() if found.variable)
-        fields = read_build_fields(deps.enrichment, sorted(refs), deadline=deps.deadline)
-        words = SeriesWords(
+        return sorted(map(bare_dcid, refs))
+
+    def series_words(sides: Sides, fields: Mapping[str, Mapping[str, str]]) -> SeriesWords:
+        held = {
+            name: source.variables_under(version.version_id) for name, version in versions.items()
+        }
+        return SeriesWords(
             definition=definition,
-            sides=Sides(definition["steps"], measure_names(measured, fields=fields)),
-            held={
-                name: source.variables_under(version.version_id)
-                for name, version in versions.items()
-            },
+            sides=sides,
+            held=held,
             stands_for=source.summed_variables,
-            names={ref: label for ref, held in fields.items() if (label := held.get("label"))},
+            names={ref: label for ref, read in fields.items() if (label := read.get("label"))},
             codes=deps.code_index,
         )
-        return refused(faults, evaluation=evaluation, words=words)
+
+    def refuse_faulty_inputs() -> None:
+        """Refuse an input whose own steps, or those under it, surely count amounts twice, as one
+        stored before a build refused them does."""
+        for name, version in sorted(versions.items()):
+            if (found := source.certain_fault(version.version_id)) is not None:
+                dataset_id, caution = found
+                measure = dataset_measure(
+                    dataset_id, definition_of=source.definition_of, index=deps.code_index
+                )
+                raise faulty_input(caution, dataset_id=dataset_id, input_name=name, measure=measure)
+
+    def refuse_certain_faults(evaluation: Evaluation, version_id: str | None) -> None:
+        """Refuse a certain fault of the inputs or of `evaluation`, whose version is `version_id`,
+        but for one that a rebuild gives again."""
+        if version_id == recorded.version_id is not None:
+            return
+        refuse_faulty_inputs()
+        faults = certain_faults(evaluation)
+        if not faults:
+            return
+        fields = read_build_fields(deps.enrichment, series_refs(evaluation), deadline=deps.deadline)
+        sides = Sides(definition["steps"], measure_names(measured, fields=fields))
+        raise refused(faults, evaluation=evaluation, words=series_words(sides, fields))
 
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
         source.refuse_absent_codes(computed)
-        if not recorded.stored and (faults := certain_faults(computed.evaluation)):
-            raise amounts_refused(faults, computed.evaluation)
+        if recorded.version_id is None:
+            # Nothing the run resolves can make the version one that is stored.
+            refuse_certain_faults(computed.evaluation, None)
         counted_twice = computed.evaluation.counted_twice
         if (unread := source.overlap_reads.unread) is not None and (
             counted_twice is None or counted_twice.doubt
@@ -1983,6 +2049,7 @@ def build_derived(
             resolved_periods=resolved,
             party_totals_left_out=without_totals,
         )
+        refuse_certain_faults(computed.evaluation, version_id)
         with services.store.transaction() as tx:
             grant = write_grants.register(
                 tx,
@@ -2009,7 +2076,7 @@ def build_derived(
         named += totals
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
-        named += [found.variable for found in measured.values() if found.variable]
+        named += series_refs(computed.evaluation)
         fields = read_build_fields(
             deps.enrichment,
             list(dict.fromkeys([*frame_refs(chunks), *named])),
@@ -2048,7 +2115,12 @@ def build_derived(
                 cast("list[str]", frame.table.column("time_period").unique().to_pylist())
             ),
         )
-        warnings = cut_warnings(cuts, sides=sides, fields=fields)
+        of_series = cautions(
+            series_faults(computed.evaluation),
+            evaluation=computed.evaluation,
+            words=series_words(sides, fields),
+        )
+        warnings = [*of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
         warnings += years_warnings(lacking, sides=sides, fields=fields)
@@ -2056,7 +2128,7 @@ def build_derived(
         warnings += measure_warnings(
             source.measures_mixed(computed.evaluation, versions), sides=sides
         )
-        if counted_twice is not None:
+        if counted_twice is not None and (counted_twice.refs or not counted_twice.series):
             warnings.append(overlap_warning(counted_twice, fields=fields))
         if source.adds_reporters or adds_reporters(computed.evaluation):
             warnings.append(reporters_warning())
@@ -2079,9 +2151,14 @@ def build_derived(
             resolved_periods=resolved,
             inputs=inputs,
             manifest=None,
+            # A caution that a later build may settle: the graph failed, or the check ran out of time.
+            scope_unsettled=(unlisted is None and bool(of_series))
+            or (counted_twice is not None and not (counted_twice.refs or counted_twice.series))
+            or _follows_unsettled(versions, store=services.store),
         )
 
     memberships = replace(source.memberships, states_result=True)
+    unlisted: dict[str, SeriesDefinition] | None = {}
     if source.compares_amounts(definition, versions):
         under = [source.variables_under(version_id) for version_id in input_ids]
         unlisted = unlisted_series(
@@ -2090,7 +2167,9 @@ def build_derived(
             graph=deps.graph,
             deadline=deps.deadline,
         )
-        memberships = replace(memberships, series=series_facts(deps.code_index, unlisted=unlisted))
+        memberships = replace(
+            memberships, series=series_facts(deps.code_index, unlisted=unlisted or {})
+        )
     with source.explains():
         built = compute_analysis(
             request,
@@ -2123,8 +2202,42 @@ def build_derived(
         built=built,
         serving=ServingRelease.of(served),
         copies=services.copies,
-        lost=lost_files(services.store, services.reads, built.version_id),
+        lost=lost_files(services.store, services.reads, built.version_id)
+        or (None if built.scope_unsettled else _recautioned_files(services.store, built)),
     )
+
+
+def _follows_unsettled(versions: Mapping[str, InputVersion], *, store: DatasetStore) -> bool:
+    """Whether one of `versions` is a calculation whose own cautions a later build may settle, and
+    with them those it passes on."""
+    with store.transaction() as tx:
+        for each in versions.values():
+            dataset = v2_versions.get_dataset(tx, each.dataset_id)
+            if (
+                dataset is not None
+                and dataset.scope_unsettled
+                and dataset.latest_version == each.version_id
+                and (row := v2_versions.get_version(tx, each.version_id)) is not None
+                and row.inputs
+            ):
+                return True
+    return False
+
+
+def _recautioned_files(
+    store: DatasetStore, built: BuiltVersion
+) -> Mapping[FileFormat, RecordedFile] | None:
+    """The files of the stored version `built` gives again with other cautions of shared amounts, so
+    that publication replaces it whole, and `None` for any other. The stored one was built while
+    the graph did not answer, or before a build stated such cautions."""
+    with store.transaction() as tx:
+        row = v2_versions.get_version(tx, built.version_id)
+
+    def said(facts: Mapping[str, object]) -> list[Mapping[str, object]]:
+        warnings = cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ())
+        return [each for each in warnings if each["code"] == AMOUNTS_OVERLAP]
+
+    return None if row is None or said(row.facts) == said(built.facts) else row.files
 
 
 @dataclass(frozen=True)

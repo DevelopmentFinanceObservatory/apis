@@ -26,6 +26,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     SERIES_WITHOUT_DATA,
     YEARS_WITHOUT_DATA,
 )
+from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_COMBINED,
@@ -113,6 +114,8 @@ def passed_on(
                 if not _holds(each, lines=lines[name], read=read[name], steps=steps):
                     continue
                 entry = {key: each[key] for key in each if key not in ("inputs", "detail")}
+                if entry["code"] == AMOUNTS_OVERLAP and "params" in entry:
+                    entry["params"] = _without_inputs(entry["params"])
                 key = json.dumps(entry, sort_keys=True)
                 found[key] = entry
                 stated = "inputs" in each
@@ -204,9 +207,17 @@ def _what(warning: Caution) -> tuple[str, str] | None:
     match warning["code"]:
         case code if code == REPORTERS_SUMMED:
             return code, ""
+        case code if code == AMOUNTS_OVERLAP:
+            params = _without_inputs(warning.get("params", {}))
+            return code, json.dumps(params, sort_keys=True)
         case code if code in (PLACES_OR_DONORS_OVERLAP, MEASURES_MIXED):
             return code, json.dumps(warning.get("params"), sort_keys=True)
     return None
+
+
+def _without_inputs(params: Mapping[str, Any]) -> dict[str, Any]:
+    """`params` less the names that only the definition they were written for has."""
+    return {key: value for key, value in params.items() if key != "inputs"}
 
 
 def _noun(step: Mapping[str, Any]) -> str:

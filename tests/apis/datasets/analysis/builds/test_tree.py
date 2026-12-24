@@ -1165,9 +1165,8 @@ _GROSS_AND_NET = (f"FinancialFlow_Gross_{_SAME_PURPOSE}", f"FinancialFlow_Net_{_
         ),
         (
             _GROSS_AND_NET,
-            f"nettingBasis is Gross in Amount_{_GROSS_AND_NET[0]} and Net in "
-            f"Amount_{_GROSS_AND_NET[1]}. Make one dataset for each measure, told apart by "
-            "shape.slots.nettingBasis.",
+            "nettingBasis is Gross in one variable and Net in another. Make one dataset for each "
+            "measure, told apart by shape.slots.nettingBasis.",
         ),
         (
             (
@@ -1324,12 +1323,17 @@ def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stor
 
     definition = {"inputs": {"a": _A.dataset_id}, "steps": [step]}
     detail = step_refusal_detail(refused.value, definition, lines={"a": lines})
-    first, second = (
-        f"Amount_FinancialFlow_{basis}_Disbursement_{_GRANT}A01_CRSPurposeCode15110_Nominal"
-        for basis in ("Gross", "Net")
+    names = {
+        f"Amount_FinancialFlow_{basis}_Disbursement_{_GRANT}A01_CRSPurposeCode15110_Nominal": name
+        for basis, name in (("Gross", "Aid paid"), ("Net", "Aid less repayments"))
+    }
+    named = step_refusal_detail(
+        refused.value, definition, lines={"a": lines}, labels=lambda _refs: names
     )
     assert detail.startswith("The step t reads two measures from a, ")
-    assert f"nettingBasis is Gross in {first} and Net in {second}" in detail
+    # Without names to tell them apart, no id of a variable is shown.
+    assert "nettingBasis is Gross in one variable and Net in another." in detail
+    assert 'Gross in "Aid paid" and Net in "Aid less repayments"' in named
     assert detail.endswith(
         "Read one dataset for each measure in place of a."
         if stored

@@ -167,7 +167,14 @@ _RECORDED = {
 
 def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_id():
     recorded = Recorded.of(
-        cast(Any, SimpleNamespace(facts={"party_totals_left_out": []}, resolved_periods=_RECORDED))
+        cast(
+            Any,
+            SimpleNamespace(
+                version_id="cv_" + "b" * 32,
+                facts={"party_totals_left_out": []},
+                resolved_periods=_RECORDED,
+            ),
+        )
     )
     # A rebuild reads under the recorded period, so its run resolves no latest period.
     rebuilt = resolution(None, recorded=recorded, growth_from=recorded.growth_from, left_out=[])
