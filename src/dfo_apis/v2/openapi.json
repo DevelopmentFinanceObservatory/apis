@@ -1845,6 +1845,7 @@
      "excluded_by_registry",
      "recipe_not_declared",
      "rate_coverage_gap",
+     "version_expired",
      "version_withdrawn",
      "version_replaced",
      "internal_error",
@@ -11712,6 +11713,25 @@
      },
      "party_totals_left_out": {
       "$ref": "#/components/schemas/VersionFactsBase/properties/party_totals_left_out"
+     },
+     "amounts_check": {
+      "type": "object",
+      "description": "Of a derived version, how the check that no value counts an amount twice ended. rules is the version of the rules it was made under. tries is how many builds left it open for a cause that a later one may not meet, absent where the last one settled it.",
+      "required": [
+       "rules"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "rules": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "tries": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+       }
+      }
      },
      "resolved_periods": {
       "$ref": "#/components/schemas/VersionFactsBase/properties/resolved_periods"

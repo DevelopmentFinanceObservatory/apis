@@ -65,7 +65,8 @@ checked against the tier limits at route 8 alone. A job resumed while it waits
 on an input's job (`waiting_on`) reads that job first: a failed one fails the job with its
 problem, a live one defers the job again, and any other outcome lets the attempt go on. The
 build then takes the version of every input (`input_versions`). A fixed input is its version,
-rebuilt from its recorded window when it has expired; a withdrawn one fails the job with its
+rebuilt from its recorded window when it has expired, and from its recorded inputs when it is a
+calculation whose amounts were checked under earlier rules (`_as_it_stands`); a withdrawn one fails the job with its
 `410` (`publication.job_withdrawal_problem`), and so does one withdrawn while the build reads it
 (`InputUnreadable`). A rebuild that returns another `cv_` fails the job with
 `410 version_expired` for that input, its `next` naming the rebuilt version. A `rebuild:cv_...` job takes each input
@@ -87,9 +88,9 @@ before it computes. A `rebuild:cv_...` job reads the inputs, the latest period a
 dataset's estimate (`admission.sync_estimate`), or for a derived dataset the sum over its
 inputs, through nested derived inputs. A followed input counts its `tree_estimate`. A fixed
 input counts the rows its stored facts record (`facts["coverage"]["rows"]`) and no requests,
-or, once expired, the larger of those rows and its dataset's `tree_estimate`, with that
-estimate's requests, since the build rebuilds it. A fixed input with no row, or whose unexpired
-facts record no row count, leaves the tree `uncounted`, which route 8 never runs inline.
+or, where the build rebuilds it, the larger of those rows and its dataset's `tree_estimate`, with
+that estimate's requests. A fixed input with no row, or one read as it stands whose facts record no
+row count, leaves the tree `uncounted`, which route 8 never runs inline.
 
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from the
 version's recorded files alone, with the same progress writes, so the lease renews while it renders.
@@ -118,7 +119,7 @@ import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, BinaryIO, Protocol, cast
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
@@ -150,6 +151,7 @@ from dfo_apis.datasets.doors.worker.step_refusals import (
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds import later_files
+from dfo_apis.datasets.serving.builds.amounts_check import checked_before
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -1113,6 +1115,12 @@ def input_versions(
     return versions
 
 
+def _as_it_stands(row: v2_versions.Version, *, now: datetime) -> bool:
+    """Whether a build reads the version `row`, a fixed input, as it is stored: it has not expired,
+    and its amounts were checked under today's rules (`amounts_check.checked_before`)."""
+    return (row.expires_at is None or row.expires_at > now) and not checked_before(row)
+
+
 def _fresh_latest(dataset_id: str, *, store: DatasetStore) -> v2_versions.Version | None:
     """The latest version of `dataset_id` while a build that follows the dataset reads it as it
     stands: unexpired, not withdrawn, and with no build of it due. `None` when that build asks for a
@@ -1178,7 +1186,7 @@ def _fixed_version(
         now = v2_versions.database_now(tx)
     if row is None or row.dataset_id != dataset_id:
         raise InputBuildFailed(VERSION_GONE)
-    if row.expires_at is None or row.expires_at > now:
+    if _as_it_stands(row, now=now):
         return InputVersion(dataset_id=dataset_id, version_id=version_id)
     rebuilt = _input_build(
         dataset_id,
@@ -1191,14 +1199,16 @@ def _fixed_version(
         stop=stop,
     )
     if rebuilt != version_id:
+        expired = row.expires_at is not None and row.expires_at <= now
         raise InputBuildFailed(
             {
                 "status": 410,
                 "code": "version_expired",
                 "action": "fix",
                 "detail": (
-                    f"Input {name}'s version {version_id} expired, and its rebuild returned "
-                    f"{rebuilt}. Fix the input to that version, or let it follow its dataset."
+                    f"Input {name}'s version {version_id} "
+                    f"{'expired' if expired else 'was checked under earlier rules'}, and its rebuild "
+                    f"returned {rebuilt}. Fix the input to that version, or let it follow its dataset."
                 ),
                 "next": [
                     {
@@ -1307,9 +1317,9 @@ def input_builds(
 ) -> set[tuple[str, str]]:
     """The dataset and mode of each build that the job of `dataset_id` in `mode` may wait on,
     through nested derived inputs: the `latest` of a followed input with no fresh version
-    (`_fresh_latest`), and the rebuild of a fixed input that has expired. An input read as it
-    stands adds nothing. Empty for a base dataset, and for the rebuild of a version with no
-    row."""
+    (`_fresh_latest`), and the rebuild of a fixed input that is not read as it stands
+    (`_as_it_stands`). An input read as it stands adds nothing. Empty for a base dataset, and for
+    the rebuild of a version with no row."""
     recorded: v2_versions.Version | None = None
     if mode.startswith(REBUILD_MODE_PREFIX):
         with store.transaction() as tx:
@@ -1335,7 +1345,7 @@ def input_builds(
                 with store.transaction() as tx:
                     row = v2_versions.get_version(tx, value["version"])
                     now = v2_versions.database_now(tx)
-                if row is None or row.expires_at is None or row.expires_at > now:
+                if row is None or _as_it_stands(row, now=now):
                     continue
                 build = (row.dataset_id, rebuild_mode(row.version_id))
             if build not in found:
@@ -1377,7 +1387,7 @@ def _inputs_estimate(
             uncounted = True
             continue
         stored_rows = _stored_rows(row)
-        if row.expires_at is None or row.expires_at > now:
+        if _as_it_stands(row, now=now):
             if stored_rows is None:
                 uncounted = True
             else:

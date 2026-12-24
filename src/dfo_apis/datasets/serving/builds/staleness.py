@@ -71,11 +71,13 @@ version is not the `cv_` the head recorded for it, or its head is stale by these
 included. It is stale as well (`StaleReason.PARTY_TOTALS`) when an input it recorded, fixed or not,
 leaves a party unstated (`unstated_parties.unstated_parties`) and its facts do not say that it read
 that input without the party's group totals. Every build states so, so the inputs of a version built
-before are the only ones read for this rule. A derived head whose only stale inputs are stale by
-rule 5 is stale by rule 5 too, as is one whose build could not read what it needed of the graph to
-settle whether its figures count the same amounts twice (`Dataset.scope_unsettled`), and a build is
-due by the same walk over the inputs' due builds. An
-input fixed to a version makes the head stale by that rule on parties alone. The walk judges each dataset it reaches once,
+before are the only ones read for this rule. And it is stale (`StaleReason.AMOUNTS_RULES`) when its
+amounts were checked for a double count under earlier rules than today's
+(`amounts_check.checked_before`). A derived head whose only stale inputs are stale by
+rule 5 is stale by rule 5 too, as is one whose build left that check open for a cause a later one
+may not meet: `SCOPE_RETRY` after it, and once `amounts_check.MOST_TRIES` builds did,
+`BASE_WINDOW` after the last. A build is due by the same walk over the inputs' due builds. An
+input fixed to a version makes the head stale by the rule on parties alone. The walk judges each dataset it reaches once,
 so its reads grow with the number of distinct datasets under the head, whatever the number of input
 names that follow each one."""
 
@@ -88,6 +90,11 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from dfo_apis.datasets.serving.builds.amounts_check import (
+    MOST_TRIES,
+    AmountsCheck,
+    checked_before,
+)
 from dfo_apis.datasets.serving.builds.unstated_parties import (
     reads_without_totals,
     unstated_parties,
@@ -122,6 +129,7 @@ class StaleReason(StrEnum):
     SCOPE_UNSETTLED = "scope_unsettled"
     INPUT = "input"
     PARTY_TOTALS = "party_totals"
+    AMOUNTS_RULES = "amounts_rules"
 
 
 @dataclass(frozen=True)
@@ -229,7 +237,7 @@ def dataset_stale_reason(
     """Why `head` is stale, or `None` while it is fresh: `EXCLUDED_SERIES` when its version has
     rows of a series the origin registry excludes, else `stale_reason` over the source revisions its
     observation read (`Head.sources`), or for a derived head its mark, its observation,
-    `PARTY_TOTALS`, then `INPUT` when an input its definition names by dataset id has another latest
+    `PARTY_TOTALS`, `AMOUNTS_RULES`, then `INPUT` when an input its definition names by dataset id has another latest
     version than the head recorded, or a stale head, and `SCOPE_UNSETTLED` when that is why each
     stale input is, as the module docstring describes.
 
@@ -293,14 +301,18 @@ def _walk(
             return StaleReason.UNOBSERVED
         if versions.adds_unstated_totals(version):
             return StaleReason.PARTY_TOTALS
+        if checked_before(version):
+            return StaleReason.AMOUNTS_RULES
         followed = versions.followed(dataset.dataset_id)
         for name, input_id in followed.items():
             input_head = head_of(input_id)
             if input_head is None or input_head.dataset.latest_version != version.inputs.get(name):
                 return StaleReason.INPUT
-        # The caution of a calculation can be unsettled, as the places of a base dataset can.
-        due = dataset.scope_unsettled and now >= dataset.head_read_at + SCOPE_RETRY
-        reason = StaleReason.SCOPE_UNSETTLED if due else None
+        reason = None
+        if tries := AmountsCheck.of(version.facts).tries:
+            wait = SCOPE_RETRY if tries < MOST_TRIES else BASE_WINDOW
+            if now >= dataset.head_read_at + wait:
+                reason = StaleReason.SCOPE_UNSETTLED
         for input_id in dict.fromkeys(followed.values()):
             input_head = head_of(input_id)
             of_input = None if input_head is None else judged(input_head)

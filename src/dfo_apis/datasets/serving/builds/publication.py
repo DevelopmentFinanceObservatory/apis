@@ -190,8 +190,7 @@ class BuiltVersion:
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
     `scope_unsettled` says whether the build took the countries with data because a read of the
-    full list of places timed out or failed (`Dependencies.scope_unsettled`), or for a calculation
-    whether a failed read of the graph left a caution of its figures unsettled. `uncut_versions` are
+    full list of places timed out or failed (`Dependencies.scope_unsettled`). `uncut_versions` are
     the ids the rows had before a definition that leaves party totals out cut them, under the
     dataset that keeps them and under this one. A takedown behind `/api` withdraws the rows under
     the ids of their own dataset, which need not be the one that keeps the totals. The withdrawal
@@ -438,9 +437,7 @@ def _publish(
             scope_unsettled=built.scope_unsettled,
         )
         problem, own = _withdrawn(
-            tx,
-            built=built,
-            keepable=() if built.inputs else _keepable(tx, job=job, observation=observation),
+            tx, built=built, keepable=_keepable(tx, job=job, observation=observation)
         )
         if problem is not None:
             return _refuse(
@@ -461,12 +458,7 @@ def _publish(
             tx, dataset_id=built.dataset_id, identity_version=identity_version
         )
         now = v2_versions.database_now(tx)
-        # The rows of a calculation are whole, whatever its cautions.
-        kept = (
-            None
-            if built.inputs
-            else _keep_full_head(tx, job=job, observation=observation, serving=serving)
-        )
+        kept = _keep_full_head(tx, job=job, observation=observation, serving=serving)
         if kept is not None:
             return kept
         written = _write_version(tx, job=job, built=built, now=now, copied=copied, lost=lost)

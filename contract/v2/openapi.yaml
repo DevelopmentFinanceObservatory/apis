@@ -647,7 +647,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/VersionRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, capacity_exhausted, not_found, dataset_unknown, dataset_not_carried_over, requested_option_unavailable, unauthenticated, invalid_api_key, forbidden, too_many_rows, rate_limited, allowance_exhausted, upstream_unavailable, upstream_version_changed, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, version_withdrawn, version_replaced, internal_error, service_unavailable, upstream_error, deadline_exceeded, identity_quarantined, rollup_not_summable, invalid_role_ref, role_incompatible, role_signature_incompatible, derive_step_invalid, unsupported_media_type]
+      x-problem-codes: [request_invalid, payload_too_large, capacity_exhausted, not_found, dataset_unknown, dataset_not_carried_over, requested_option_unavailable, unauthenticated, invalid_api_key, forbidden, too_many_rows, rate_limited, allowance_exhausted, upstream_unavailable, upstream_version_changed, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, version_expired, version_withdrawn, version_replaced, internal_error, service_unavailable, upstream_error, deadline_exceeded, identity_quarantined, rollup_not_summable, invalid_role_ref, role_incompatible, role_signature_incompatible, derive_step_invalid, unsupported_media_type]
       responses:
         "200":
           description: A version is stored. Its facts.
@@ -5812,6 +5812,14 @@ components:
         dimensions: { $ref: "#/components/schemas/VersionFactsBase/properties/dimensions" }
         warnings: { $ref: "#/components/schemas/VersionFactsBase/properties/warnings" }
         party_totals_left_out: { $ref: "#/components/schemas/VersionFactsBase/properties/party_totals_left_out" }
+        amounts_check:
+          type: object
+          description: Of a derived version, how the check that no value counts an amount twice ended. rules is the version of the rules it was made under. tries is how many builds left it open for a cause that a later one may not meet, absent where the last one settled it.
+          required: [rules]
+          additionalProperties: false
+          properties:
+            rules: { type: integer, minimum: 1 }
+            tries: { type: integer, minimum: 1, maximum: 3 }
         resolved_periods: { $ref: "#/components/schemas/VersionFactsBase/properties/resolved_periods" }
 
     VersionFactsBase:

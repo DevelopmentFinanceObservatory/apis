@@ -11710,7 +11710,8 @@
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
-            "POST /v2/components"
+            "POST /v2/components",
+            "POST /v2/datasets/{id}/versions"
           ],
           "channel": "problem_details",
           "http_status": 410

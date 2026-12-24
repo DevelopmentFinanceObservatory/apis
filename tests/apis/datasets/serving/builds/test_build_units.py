@@ -565,8 +565,10 @@ def test_every_fault_of_an_input_points_at_that_input_or_nowhere(named) -> None:
     at = "/derive/inputs/aid" if named else None
     assert (problem.get("pointer"), told.get("pointer")) == (at, at)
     assert problem["params"]["dataset"] == "ds_input"
-    assert problem["detail"].startswith("An input of this calculation")
-    assert problem["detail"].endswith(" A.")
+    # What is wrong stands between where it is and what to send in its place.
+    opening, _, advice = problem["detail"].partition(" A. ")
+    assert opening.startswith("An input of this calculation")
+    assert advice.startswith("Read another dataset at this input")
 
 
 @pytest.mark.parametrize(

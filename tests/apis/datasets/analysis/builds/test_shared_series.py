@@ -8,14 +8,23 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_analysis_engine.kernel.memberships import CountedTwice, SeriesFacts, SeriesRelation
+from dfo_analysis_engine.kernel.memberships import (
+    Checked,
+    CountedTwice,
+    Cut,
+    SeriesFacts,
+    SeriesRelation,
+)
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import (
+    Asked,
     SeriesWords,
     cautions,
     certain_faults,
     named_refs,
+    of_places,
+    open_again,
     refused,
     series_faults,
     unlisted_series,
@@ -23,6 +32,11 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import series_facts
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.wire.shared_amounts import (
+    series_unchecked_message,
+    share_unchecked_message,
+    years_unchecked_message,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -120,7 +134,7 @@ def _words(
 def _cautions(steps: list[dict[str, Any]], held: dict[str, tuple[str, list]]) -> list[Any]:
     evaluation, definition = _evaluated(steps, held)
     words = _words(definition, held)
-    return cautions(series_faults(evaluation), evaluation=evaluation, words=words)
+    return cautions(evaluation, words=words, asked=Asked(years=True, share=True))
 
 
 def _sum(name: str, source: str, *by: str) -> dict[str, Any]:
@@ -244,7 +258,7 @@ def test_one_amount_in_two_added_sums_is_refused_with_all_its_years():
     assert (problem["cause"], problem["pointer"]) == ("series_counted_twice", "/derive/steps/3")
     assert problem["params"]["periods"] == ["2020", "2021"]
     assert problem["params"]["inputs"] == ["a"]
-    assert problem["detail"].startswith('"Some series" in Kenya for every year is in two')
+    assert problem["detail"].startswith('"Some series" in Kenya is in two of the sums')
 
 
 def test_an_amount_that_two_sums_share_in_some_years_has_those_years():
@@ -270,7 +284,7 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
     problem = _problem(steps, {"a": ("Count_Unknown", _KENYA + _NIGERIA)})
 
     assert (problem["cause"], problem["pointer"]) == ("series_counted_twice", "/derive/steps/1")
-    assert problem["detail"].startswith('"Some series" for every year is in two')
+    assert problem["detail"].startswith('"Some series" is in two of the sums')
 
 
 @pytest.mark.parametrize(
@@ -353,46 +367,105 @@ def test_the_cautions_of_one_version_put_the_certain_first_then_series_before_ye
     assert ["over several years" in each["detail"] for each in found] == [False, True]
 
 
-@pytest.mark.parametrize(
-    ("fault", "said"),
-    [
-        (CountedTwice(), "It could not be checked whether the series combined here"),
-        (
-            CountedTwice(
-                series=(_DEBT, _DEBT),
-                relation=SeriesRelation.NOT_KNOWN,
-                donors=("country/KEN", "country/NGA"),
-                refs=("country/KEN", "country/NGA"),
-                dimension="financingProvider",
-            ),
-            '"Debt stocks" from Kenya and "Debt stocks" from Nigeria',
-        ),
-    ],
-    ids=["unchecked", "passed-on"],
+def _ended(**checks: Checked[Any]) -> Evaluation:
+    """An evaluation of `_TWO` whose checks found nothing, but for `checks`."""
+    evaluation, _ = _evaluated([_pair("both", "a", "b")], _TWO)
+    clean: dict[str, Checked[Any]] = {
+        "counted_twice": Checked(),
+        "added_over_years": Checked(),
+        "part_of_no_whole": Checked(),
+    }
+    return dataclasses.replace(evaluation, **{**clean, **checks})
+
+
+def _cautions_of(evaluation: Evaluation, held: dict[str, tuple[str, list]], asked: Asked) -> list:
+    _, definition = _evaluated([_pair("both", "a", "b")], held)
+    return cautions(evaluation, words=_words(definition, held), asked=asked)
+
+
+_ONE = {"a": (_DEBT, _KENYA), "b": (_DEBT, _KENYA)}
+_NEITHER = Asked(years=False, share=False)
+_DONORS = CountedTwice(
+    series=(_DEBT, _DEBT),
+    relation=SeriesRelation.NOT_KNOWN,
+    donors=("country/KEN", "country/NGA"),
+    refs=("country/KEN", "country/NGA"),
+    dimension="financingProvider",
 )
-def test_a_caution_of_no_series_or_of_two_donors(fault, said):
-    evaluation, definition = _evaluated([_pair("both", "a", "b")], _TWO, series=False)
-    found = dataclasses.replace(evaluation, counted_twice=fault)
-
-    [warning] = cautions(series_faults(found), evaluation=found, words=_words(definition, _TWO))
-
-    assert said in cast(str, warning["detail"])
-    assert ("params" in warning) is bool(fault.series)
+_PLACES = CountedTwice(refs=("country/KEN", "Earth"), dimension="observationAbout")
 
 
-def test_a_check_that_was_not_made_is_no_caution_of_one_series():
-    held = {"a": (_DEBT, _KENYA), "b": (_DEBT, _KENYA)}
-    evaluation, definition = _evaluated([_pair("both", "a", "b")], held, series=False)
-    found = dataclasses.replace(evaluation, counted_twice=CountedTwice())
+def test_the_caution_of_two_donors_names_them_and_is_no_caution_of_places():
+    ended = _ended(counted_twice=Checked(_DONORS, Cut.AGAIN))
 
-    assert cautions(series_faults(found), evaluation=found, words=_words(definition, held)) == []
+    [warning] = _cautions_of(ended, _TWO, _NEITHER)
+
+    assert '"Debt stocks" from Kenya and "Debt stocks" from Nigeria' in warning["detail"]
+    assert "params" in warning
+    assert of_places(ended) is None
+
+
+@pytest.mark.parametrize("cut", [Cut.AGAIN, Cut.LASTING])
+@pytest.mark.parametrize(
+    ("check", "held", "asked", "said"),
+    [
+        ("counted_twice", _TWO, _NEITHER, series_unchecked_message),
+        ("counted_twice", _ONE, _NEITHER, None),
+        ("added_over_years", _ONE, Asked(years=True, share=False), years_unchecked_message),
+        ("added_over_years", _ONE, _NEITHER, None),
+        ("part_of_no_whole", _ONE, Asked(years=False, share=True), share_unchecked_message),
+        ("part_of_no_whole", _ONE, _NEITHER, None),
+    ],
+    ids=["series", "one-series", "years", "no-years-added", "share", "no-share"],
+)
+def test_a_check_that_was_not_made_says_so_once_where_it_applies(cut, check, held, asked, said):
+    ended = _ended(**{check: Checked(cut=cut)})
+
+    found = _cautions_of(ended, held, asked)
+
+    assert [each["detail"] for each in found] == ([] if said is None else [said()])
+    assert not any("params" in each for each in found)
+    # A calculation that adds no years is not built again to settle the check of its years.
+    again = cut is Cut.AGAIN and (check == "counted_twice" or asked != _NEITHER)
+    assert open_again(ended, asked=asked, all_defined=True) is again
 
 
 def test_two_places_that_overlap_are_no_fault_of_a_series():
-    evaluation, _ = _evaluated([_pair("both", "a", "b")], _TWO, series=False)
-    places = CountedTwice(refs=("country/KEN", "Earth"), dimension="observationAbout")
+    ended = _ended(counted_twice=Checked(_PLACES))
 
-    assert series_faults(dataclasses.replace(evaluation, counted_twice=places)) == []
+    assert series_faults(ended) == []
+    assert of_places(ended) == _PLACES
+
+
+@pytest.mark.parametrize(
+    ("checked", "all_defined", "again"),
+    [
+        (Checked(), False, False),
+        (Checked(cut=Cut.AGAIN), True, True),
+        (Checked(_DONORS, Cut.AGAIN), True, True),
+        (Checked(cut=Cut.LASTING), True, False),
+        (Checked(_DONORS), True, False),
+        (Checked(cut=Cut.LASTING), False, True),
+        (Checked(_DONORS), False, True),
+    ],
+    ids=[
+        "nothing-found",
+        "cut-short",
+        "found-and-cut-short",
+        "not-known",
+        "possible",
+        "not-known-without-definitions",
+        "possible-without-definitions",
+    ],
+)
+@pytest.mark.parametrize("check", ["counted_twice", "added_over_years", "part_of_no_whole"])
+def test_a_later_build_is_wanted_only_where_it_may_settle_a_check(
+    check, checked, all_defined, again
+):
+    asked = Asked(years=True, share=True)
+    ended = _ended(**{check: checked})
+
+    assert open_again(ended, asked=asked, all_defined=all_defined) is again
 
 
 def test_a_run_that_asks_nothing_of_the_series_finds_no_fault():

@@ -8,7 +8,9 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.serving.builds import staleness
+from dfo_apis.datasets.serving.builds.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -243,26 +245,52 @@ def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypat
     assert staleness.serves_excluded_head(tx, dataset)
 
 
+_RULES = {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES}}
+
+
+def _open(tries: int) -> dict[str, Any]:
+    return {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES, "tries": tries}}
+
+
 @pytest.mark.parametrize(
-    ("dataset", "after", "stale", "due"),
+    ("facts", "kept", "after", "stale", "due"),
     [
-        (_SHORT, _RETRY - _SECOND, None, None),
-        (_SHORT, _RETRY, StaleReason.SCOPE_UNSETTLED, StaleReason.SCOPE_UNSETTLED),
+        (_open(1), None, _RETRY - _SECOND, None, None),
+        (_open(1), None, _RETRY, StaleReason.SCOPE_UNSETTLED, StaleReason.SCOPE_UNSETTLED),
+        (_open(2), None, _RETRY, StaleReason.SCOPE_UNSETTLED, StaleReason.SCOPE_UNSETTLED),
+        (_open(1), _READ + _RETRY, _RETRY + _SECOND, StaleReason.SCOPE_UNSETTLED, None),
+        (_open(3), None, _DAY - _SECOND, None, None),
+        (_open(3), None, _DAY, StaleReason.SCOPE_UNSETTLED, StaleReason.SCOPE_UNSETTLED),
+        (_RULES, None, _DAY, None, None),
+        ({}, None, _SECOND, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
         (
-            _dataset(unsettled_read_at=_READ, kept_at=_READ + _RETRY),
-            _RETRY + _SECOND,
-            StaleReason.SCOPE_UNSETTLED,
+            {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES - 1, "tries": 1}},
             None,
+            _SECOND,
+            StaleReason.AMOUNTS_RULES,
+            StaleReason.AMOUNTS_RULES,
         ),
-        (_FRESH, _DAY, None, None),
     ],
-    ids=["within-retry", "at-retry", "tried-a-second-ago", "settled"],
+    ids=[
+        "within-retry",
+        "at-retry",
+        "second-try",
+        "tried-a-second-ago",
+        "tried-enough",
+        "tried-enough-a-day-ago",
+        "settled",
+        "no-rules",
+        "earlier-rules",
+    ],
 )
-def test_a_calculation_with_an_unsettled_caution_is_due_a_build_after_the_retry_window(
-    monkeypatch, dataset, after, stale, due
+def test_a_calculation_is_due_a_build_by_how_its_amounts_were_checked(
+    monkeypatch, facts, kept, after, stale, due
 ):
-    version = _version(dataset.latest_version, inputs={"a": "cv_input"})
-    versions = {dataset.latest_version: version, "cv_input": _version("cv_input")}
+    dataset = _dataset(kept_at=kept)
+    latest = dataset.latest_version
+    assert latest is not None
+    version = replace(_version(latest, inputs={"a": "cv_input"}), facts=facts)
+    versions = {latest: version, "cv_input": _version("cv_input")}
     monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
     monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {})
     monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
@@ -292,7 +320,7 @@ def test_a_derived_head_computed_over_the_totals_of_an_unstated_party_is_due_a_b
     base = "spec_" + "c" * 32
     dimensions = [{"name": "financingProvider", "count": 2}]
     versions = {
-        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts=facts),
+        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts={**_RULES, **facts}),
         "cv_input": replace(
             _version("cv_input"), dataset_id=base, facts={"dimensions": dimensions}
         ),

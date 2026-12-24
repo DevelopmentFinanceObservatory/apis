@@ -166,13 +166,17 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import (
+    Asked,
     SeriesWords,
     cautions,
     certain_faults,
     faulty_input,
     named_refs,
+    of_places,
+    open_again,
     refused,
     series_faults,
+    several_series,
     unlisted_series,
 )
 from dfo_apis.datasets.analysis.builds.tree import (
@@ -235,6 +239,7 @@ from dfo_apis.datasets.render.reshape import (
     reshape_frame,
     reslice_chunks,
 )
+from dfo_apis.datasets.serving.builds.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -364,6 +369,15 @@ def _keeps_rows(step: Mapping[str, Any]) -> bool:
     return step["op"] == "filter" or (
         step["op"] == _RANK and not _reduces_years(step) and step.get("output") != "position"
     )
+
+
+def _adds_years(step: Mapping[str, Any]) -> bool:
+    """Whether `step` may add up values of several years."""
+    return _reduces_years(step) or (step["op"] == "aggregate" and step.get("period") == "all")
+
+
+def _is_share(step: Mapping[str, Any]) -> bool:
+    return step["op"] == "share" and step["operation"] == "share"
 
 
 def _adds(step: Mapping[str, Any]) -> bool:
@@ -866,6 +880,35 @@ class StoredVersions:
         if label is None and len(variables) == 1:
             alone = variables[0].removeprefix("dcid:")
         return Measured(label=label, variable=alone)
+
+    def has_step(
+        self,
+        definition: Mapping[str, Any],
+        versions: Mapping[str, InputVersion],
+        *,
+        such: Callable[[Mapping[str, Any]], bool],
+    ) -> bool:
+        """Whether a step of `definition` is `such`, or one of the calculations it is made from."""
+        if any(map(such, definition["steps"])):
+            return True
+        for version in versions.values():
+            row = self.version(version.version_id)
+            if row.inputs and self.has_step(
+                self._definition(row.dataset_id), self._recorded_inputs(row), such=such
+            ):
+                return True
+        return False
+
+    def follows_open(
+        self, definition: Mapping[str, Any], versions: Mapping[str, InputVersion]
+    ) -> bool:
+        """Whether an input that `definition` follows is a calculation whose check a later build may
+        settle, and with it the cautions it passes on. One fixed to a version stays as it is."""
+        return any(
+            isinstance(value, str)
+            and AmountsCheck.of(self.version(versions[name].version_id).facts).tries > 0
+            for name, value in definition["inputs"].items()
+        )
 
     def certain_fault(self, version_id: str) -> tuple[str, Mapping[str, Any]] | None:
         """The dataset and the caution of the first version that surely counts amounts twice, of
@@ -2043,7 +2086,7 @@ def build_derived(
         if recorded.version_id is None:
             # Nothing the run resolves can make the version one that is stored.
             refuse_certain_faults(computed.evaluation, None)
-        counted_twice = computed.evaluation.counted_twice
+        counted_twice = computed.evaluation.counted_twice.found
         if (unread := source.overlap_reads.unread) is not None and (
             counted_twice is None or counted_twice.doubt
         ):
@@ -2144,10 +2187,15 @@ def build_derived(
                 cast("list[str]", frame.table.column("time_period").unique().to_pylist())
             ),
         )
+        words = series_words(sides, fields)
+        asked = Asked(
+            years=source.has_step(definition, versions, such=_adds_years),
+            share=source.has_step(definition, versions, such=_is_share),
+        )
         of_series = cautions(
-            series_faults(computed.evaluation),
-            evaluation=computed.evaluation,
-            words=series_words(sides, fields),
+            computed.evaluation,
+            words=words,
+            asked=asked,
         )
         warnings = [*of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
@@ -2159,8 +2207,14 @@ def build_derived(
         warnings += measure_warnings(
             source.measures_mixed(computed.evaluation, versions), sides=sides
         )
-        if counted_twice is not None and (counted_twice.refs or not counted_twice.series):
-            warnings.append(overlap_warning(counted_twice, fields=fields))
+        if (places := of_places(computed.evaluation)) is not None:
+            warnings.append(overlap_warning(places, fields=fields))
+        elif (
+            counted_twice is None
+            and computed.evaluation.counted_twice.cut is not None
+            and not several_series(words.held)
+        ):
+            warnings.append(overlap_warning(None, fields=fields))
         if source.adds_reporters or adds_reporters(computed.evaluation):
             warnings.append(reporters_warning())
         warnings += source.passed_on(
@@ -2168,6 +2222,15 @@ def build_derived(
         )
         if warnings:
             facts["warnings"] = warnings
+        with services.store.transaction() as tx:
+            stored = v2_versions.get_version(tx, version_id)
+        facts[AMOUNTS_CHECK] = AmountsCheck.after(
+            stored,
+            settled=not open_again(
+                computed.evaluation, asked=asked, all_defined=unlisted is not None
+            )
+            and not source.follows_open(definition, versions),
+        ).document
         return BuiltVersion(
             dataset_id=job.dataset,
             version_id=version_id,
@@ -2182,10 +2245,6 @@ def build_derived(
             resolved_periods=resolved,
             inputs=inputs,
             manifest=None,
-            # A caution that a later build may settle: the graph failed, or the check ran out of time.
-            scope_unsettled=(unlisted is None and bool(of_series))
-            or (counted_twice is not None and not (counted_twice.refs or counted_twice.series))
-            or _follows_unsettled(versions, store=services.store),
         )
 
     memberships = replace(source.memberships, states_result=True)
@@ -2234,41 +2293,31 @@ def build_derived(
         serving=ServingRelease.of(served),
         copies=services.copies,
         lost=lost_files(services.store, services.reads, built.version_id)
-        or (None if built.scope_unsettled else _recautioned_files(services.store, built)),
+        or _recautioned_files(services.store, built),
     )
-
-
-def _follows_unsettled(versions: Mapping[str, InputVersion], *, store: DatasetStore) -> bool:
-    """Whether one of `versions` is a calculation whose own cautions a later build may settle, and
-    with them those it passes on."""
-    with store.transaction() as tx:
-        for each in versions.values():
-            dataset = v2_versions.get_dataset(tx, each.dataset_id)
-            if (
-                dataset is not None
-                and dataset.scope_unsettled
-                and dataset.latest_version == each.version_id
-                and (row := v2_versions.get_version(tx, each.version_id)) is not None
-                and row.inputs
-            ):
-                return True
-    return False
 
 
 def _recautioned_files(
     store: DatasetStore, built: BuiltVersion
 ) -> Mapping[FileFormat, RecordedFile] | None:
-    """The files of the stored version `built` gives again with other cautions of shared amounts, so
-    that publication replaces it whole, and `None` for any other. The stored one was built while
-    the graph did not answer, or before a build stated such cautions."""
+    """The files of the stored version that `built` gives again and says more of, so that publication
+    replaces it whole, and `None` for any other. It was checked under earlier rules, or states other
+    cautions of amounts that count twice. A version whose check was settled keeps what it states
+    where a later one could not be made."""
     with store.transaction() as tx:
         row = v2_versions.get_version(tx, built.version_id)
+    if row is None:
+        return None
+    before, now = AmountsCheck.of(row.facts), AmountsCheck.of(built.facts)
+    if before.rules == now.rules and now.tries and not before.tries:
+        return None
 
     def said(facts: Mapping[str, object]) -> list[Mapping[str, object]]:
         warnings = cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ())
-        return [each for each in warnings if each["code"] == AMOUNTS_OVERLAP]
+        about = (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP)
+        return [each for each in warnings if each["code"] in about]
 
-    return None if row is None or said(row.facts) == said(built.facts) else row.files
+    return None if before == now and said(row.facts) == said(built.facts) else row.files
 
 
 @dataclass(frozen=True)
@@ -2869,12 +2918,18 @@ def absent_codes_warning(
 
 
 def overlap_warning(
-    found: CountedTwice, *, fields: Mapping[str, Mapping[str, str]]
+    found: CountedTwice | None, *, fields: Mapping[str, Mapping[str, str]]
 ) -> dict[str, object]:
     """The `places_or_donors_overlap` warning for the two places or parties `found` names, with
-    their labels: one member where a value counts one place more than once, and no params where the
-    check could not be made."""
+    their labels: one member where a value counts one place more than once. `None` says that the
+    check could not be made, and gives no params."""
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP]
+    if found is None:
+        return {
+            "code": PLACES_OR_DONORS_OVERLAP,
+            "severity": severity,
+            "detail": counted_twice_message(None),
+        }
     names = {
         ref: label
         for ref in (*found.refs, found.member)

@@ -212,10 +212,12 @@ def _what(warning: Caution) -> tuple[str, str] | None:
     match warning["code"]:
         case code if code == REPORTERS_SUMMED:
             return code, ""
-        case code if code == AMOUNTS_OVERLAP:
-            params = _without_inputs(warning.get("params", {}))
-            return code, json.dumps(params, sort_keys=True)
-        case code if code in (PLACES_OR_DONORS_OVERLAP, MEASURES_MIXED) or (
+        case code if code in (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP):
+            # The two that overlap are the same in another year and under another name. A check that
+            # could not be made names none, and its sentence says which it is.
+            members = sorted(each["id"] for each in warning.get("params", {}).get("members", ()))
+            return code, json.dumps(members or warning.get("detail"))
+        case code if code == MEASURES_MIXED or (
             warning.get("params", {}).get("reasons") == [CODES_WITHOUT_DATA]
         ):
             return code, json.dumps(warning.get("params"), sort_keys=True)

@@ -46,6 +46,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfo_apis.citations import cite_as
+from dfo_apis.datasets.serving.builds.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
@@ -62,6 +63,9 @@ from dfo_apis.v2.problems import ProblemError
 # The members a route takes from the row or renders at read. The writers also store `release`
 # and `files` in the facts (`facts.files_facts`), and the route serves the row's.
 _ROW_MEMBERS = ("id", "dataset", "built_at", "release", "files")
+
+# The stored facts no route serves.
+_KEPT_BACK = (AMOUNTS_CHECK,)
 
 # Members of a version's body that the stored facts never hold.
 _RENDERED_ONLY = frozenset({"trace", "inputs"})
@@ -219,7 +223,7 @@ def version_facts(
     }
     if version.release is not None:
         body["release"] = version.release
-    body.update((k, v) for k, v in version.facts.items() if k not in _ROW_MEMBERS)
+    body.update((k, v) for k, v in version.facts.items() if k not in (*_ROW_MEMBERS, *_KEPT_BACK))
     if "series" in body:
         series = _series(version)
         end = series_from + SERIES_PAGE_SIZE

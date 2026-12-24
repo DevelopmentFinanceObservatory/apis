@@ -7,6 +7,10 @@ a share of a total that has nothing of its part. A certain one is refused before
 that is not certain is a caution of the version (`cautions`), and so is a certain one where a rebuild
 gives a version that is stored already.
 
+Each of the three checks ends in a `Checked`: a finding, or a `Cut` where it could not be made to its
+end. `cautions` has one sentence at most for each, and `open_again` says whether a later build may
+settle one.
+
 `unlisted_series` reads what the check needs of the statistical variables the code index does not
 list. It fails open to a caution: what it cannot read is not known, which refuses nothing.
 """
@@ -14,7 +18,7 @@ list. It fails open to a caution: what it cannot read is not known, which refuse
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any, cast
@@ -22,7 +26,9 @@ from typing import Any, cast
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     AtOneDate,
+    Checked,
     CountedTwice,
+    Cut,
     PartOfNoWhole,
     SeriesRelation,
     ShareFault,
@@ -44,8 +50,10 @@ from dfo_apis.datasets.wire.shared_amounts import (
     series_overlap_message,
     series_unchecked_message,
     share_part_outside,
+    share_unchecked_message,
     share_unsettled_message,
     stock_added_over_years,
+    years_unchecked_message,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
@@ -145,13 +153,52 @@ class SharedAmountsRefused(Exception):
         self.problem = problem
 
 
+@dataclass(frozen=True, slots=True)
+class Asked:
+    """What a calculation does that a check is about, of its own steps or those of a calculation it
+    reads: `years` where it may add values of several years, `share` where it takes a share."""
+
+    years: bool
+    share: bool
+
+
+def _checks(evaluation: Evaluation, asked: Asked) -> list[tuple[Checked[Any], Callable[[], str]]]:
+    """The checks of `evaluation` that say something of what the calculation does, each with the
+    sentence of one that could not be made."""
+    return [
+        (evaluation.counted_twice, series_unchecked_message),
+        *([(evaluation.added_over_years, years_unchecked_message)] if asked.years else []),
+        *([(evaluation.part_of_no_whole, share_unchecked_message)] if asked.share else []),
+    ]
+
+
+def open_again(evaluation: Evaluation, *, asked: Asked, all_defined: bool) -> bool:
+    """Whether a later build may settle what a check of `evaluation` left open: it ended for a cause
+    that another run may not meet, or it is not sure and the read of the definitions it lacked
+    failed, for which `all_defined` is false."""
+    checks = [checked for checked, _ in _checks(evaluation, asked)]
+    return any(each.cut is Cut.AGAIN for each in checks) or (
+        not all_defined
+        and any(
+            each.cut is not None or (each.found is not None and not each.certain) for each in checks
+        )
+    )
+
+
+def of_places(evaluation: Evaluation) -> CountedTwice | None:
+    """The two places or parties that a value of `evaluation` counts twice, which are no fault of a
+    series."""
+    found = evaluation.counted_twice.found
+    return found if found is not None and found not in series_faults(evaluation) else None
+
+
 def series_faults(evaluation: Evaluation) -> list[Fault]:
     """What `evaluation` found of its series, the certain ones first, and of each kind series, then
     years, then a share. Two places or parties that overlap are no fault of a series."""
-    twice = evaluation.counted_twice
+    twice = evaluation.counted_twice.found
     if twice is not None and twice.refs and not (twice.certain or twice.donors):
         twice = None
-    found = (twice, evaluation.added_over_years, evaluation.part_of_no_whole)
+    found = (twice, evaluation.added_over_years.found, evaluation.part_of_no_whole.found)
     faults: list[Fault] = [each for each in found if each is not None]
     return sorted(faults, key=lambda each: not each.certain)
 
@@ -227,7 +274,7 @@ class SeriesWords:
     def share_labels(self, found: PartOfNoWhole, *, step: str) -> Labels:
         """The part and the whole, each with its place or party where those tell the two apart, as
         none that the whole lacks does. The two are the sides of the share where no name does."""
-        labels = self.pair(*found.series, step=step) if found.series else ("", "")
+        labels = self.pair(*found.series, step=step)
         if not all(labels) or (found.lacking and labels[0] == labels[1]):
             labels = self._shared_sides(step)
         if found.lacking:
@@ -296,9 +343,12 @@ def refused(
 
 def of_an_input(detail: str, measure: str | None) -> str:
     """The `detail` of the fault of a calculation of `measure`, or of none with a name, for one that
-    reads it, directly or through others."""
+    reads it, directly or through others, and what to do there."""
     named = f' of "{measure}"' if measure else ""
-    return f"An input of this calculation is, or reads, a calculation{named} that has a fault. {detail}"
+    return (
+        f"An input of this calculation is, or reads, a calculation{named} that has a fault. {detail} "
+        "Read another dataset at this input, or derive that calculation again without the fault."
+    )
 
 
 def faulty_input(
@@ -323,14 +373,14 @@ def faulty_input(
 
 
 def cautions(
-    faults: Sequence[Fault], *, evaluation: Evaluation, words: SeriesWords
+    evaluation: Evaluation, *, words: SeriesWords, asked: Asked
 ) -> list[dict[str, object]]:
-    """The `AMOUNTS_OVERLAP` warning of each of `faults`, and one without `params` where the check of
-    several series could not be made. The amounts of one series can overlap by their place or party
-    alone, which another warning says."""
-    found = [fault for fault in faults if fault.series]
+    """The `AMOUNTS_OVERLAP` warning of each fault of a series in `evaluation`, then one without
+    `params` for each check that could not be made and says something of what the calculation does
+    (`asked`). Where one series is combined, its amounts can overlap by their place or party alone,
+    which another warning says."""
     warnings: list[dict[str, object]] = []
-    for fault in found:
+    for fault in series_faults(evaluation):
         step = _step_of(fault, evaluation=evaluation, words=words)
         warnings.append(
             {
@@ -347,15 +397,20 @@ def cautions(
                 },
             }
         )
-    if len(found) < len(faults) and len(frozenset().union(*words.held.values())) > 1:
-        warnings.append(
-            {
-                "code": AMOUNTS_OVERLAP,
-                "severity": AMOUNTS_OVERLAP_SEVERITY,
-                "detail": series_unchecked_message(),
-            }
-        )
+    checks = _checks(evaluation, asked)
+    if not several_series(words.held):
+        checks = checks[1:]
+    warnings += [
+        {"code": AMOUNTS_OVERLAP, "severity": AMOUNTS_OVERLAP_SEVERITY, "detail": message()}
+        for checked, message in checks
+        if checked.found is None and checked.cut is not None
+    ]
     return warnings
+
+
+def several_series(held: Mapping[str, Collection[str]]) -> bool:
+    """Whether the inputs that have the variables `held` have two or more between them."""
+    return len(frozenset().union(*held.values())) > 1
 
 
 _NOT_NAMED = {"financingProvider": "one donor", "financingRecipient": "one recipient"}
