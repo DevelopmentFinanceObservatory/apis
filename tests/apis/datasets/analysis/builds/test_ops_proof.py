@@ -13,7 +13,6 @@ from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar import Frame
-from dfo_frame_grammar.grammar import ComposedUnit
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.recipe import (
@@ -166,27 +165,28 @@ def test_check_2_gives_one_digest_for_the_legacy_tree_and_its_definition():
     assert sorted(set(source.reads)) == [A2, B2]
 
 
-def test_an_input_is_mapped_with_its_unit_and_its_group_totals(monkeypatch):
-    per_head = ComposedUnit(numerator="dcid:USDollar", denominator="dcid:Person")
-    heads = {A2: per_head, B2: "USD"}
+def test_an_input_is_mapped_with_its_one_year_and_its_group_totals(monkeypatch):
     columns = ("stat_var", "recipient", "time_period", "value", "unit")
     monkeypatch.setattr(ops_proof, "_mapped_dataset", lambda tx, old: {A: A2, B: B2}[old])
     monkeypatch.setattr(
-        ops_proof, "input_lines", lambda tx, definition, **_: dict.fromkeys(heads, _BY_RECIPIENT)
+        ops_proof, "input_lines", lambda tx, definition, **_: dict.fromkeys((A2, B2), _BY_RECIPIENT)
     )
-    totals = {A2: {"party_totals": "kept"}, B2: {"roles": {"recipient": ["country/KEN"]}}}
+    definitions = {
+        A2: {"party_totals": "kept", "window": {"kind": "range", "from": 2022, "to": 2022}},
+        B2: {"window": {"kind": "range", "from": 2015, "to": 2022}},
+    }
     monkeypatch.setattr(
         ops_proof,
         "read_stored_definitions",
         lambda tx, ids: (
             None,
-            {name: SimpleNamespace(identity_bytes=json.dumps(totals[name])) for name in ids},
+            {name: SimpleNamespace(identity_bytes=json.dumps(definitions[name])) for name in ids},
         ),
     )
     source = SimpleNamespace(
         groupby_index=None,
         stored_frame=lambda version: frame_of_rows(
-            columns, [("dcid:SV", "country/KEN", "2020", 1.0, heads[version.version_id])]
+            columns, [("dcid:SV", "country/KEN", "2020", 1.0, "USD")]
         ),
     )
     prover = OpsProver(
@@ -200,7 +200,7 @@ def test_an_input_is_mapped_with_its_unit_and_its_group_totals(monkeypatch):
     inputs = prover.inputs(_legacy_recipe())
 
     assert isinstance(inputs, Inputs)
-    assert {name: root.rate for name, root in inputs.roots.items()} == {A: True, B: False}
+    assert {name: root.year for name, root in inputs.roots.items()} == {A: 2022, B: None}
     # A derived build reads an input without group totals unless its definition keeps them.
     assert {name: root.without_party_totals for name, root in inputs.roots.items()} == {
         A: False,

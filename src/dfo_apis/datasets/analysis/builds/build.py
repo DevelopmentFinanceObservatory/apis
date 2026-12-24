@@ -63,8 +63,12 @@ definition that opens the party is built by default (`serving.builds.unstated_pa
 A sum also needs the members of each total, to tell whether the parties beside it stand for it
 (`dfo_analysis_engine.kernel.party_totals`). `counted_twice.total_members` gives them from the code
 index and the membership policy. The facts name each party a step left out, with how many rows
-(`left_out_warnings`), and the members one side of a share, a compare or a join has and the other
-lacks, has in other periods only, or divides by zero (`unmatched_warnings`).
+(`left_out_warnings`). Whatever else a step drops that no predicate, period or limit of it asks
+for is named too, with the reason (`keys_left_out_warnings`): the members, or some years of them, that
+one side of a share, a compare, a sum or a join lacks, a growth's members with no first or last
+year or no change to state, and a rank's with no figure in its period. A step that makes one value of
+several years states how many it asks for and which members have fewer (`years_warnings`), and is
+served whatever the share of years.
 
 No column says which places include one another either, so the evaluation asks
 `counted_twice.run_memberships` for two places or parties a value of the result counts twice, such
@@ -110,7 +114,7 @@ from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
-from dfo_analysis_engine.run.evaluate import EvaluatedStep, Evaluation, UnmatchedReason
+from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
@@ -1158,7 +1162,8 @@ def build_derived(
             frame, [name for name in frame.columns if source.temporary_fields.get(name)]
         )
         left_out = parties_left_out(computed.evaluation.steps)
-        unmatched = keys_left_out(computed.evaluation, definition=definition)
+        dropped = keys_left_out(computed.evaluation, definition=definition)
+        lacking = years_lacking(computed.evaluation, definition=definition)
         periods = computed.evaluation.resolved_periods
         resolved = resolution(
             periods,
@@ -1193,7 +1198,7 @@ def build_derived(
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
         named = [party for entry in left_out for party in entry.parties]
-        named += [ref for entry in unmatched for ref in entry.refs]
+        named += [ref for entry in (*dropped, *lacking) for ref in entry.refs]
         cuts = {
             name: source.cuts[version_id]
             for name, version_id in inputs.items()
@@ -1236,7 +1241,8 @@ def build_derived(
             facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
         warnings = cut_warnings(cuts, definition=definition, fields=fields)
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
-        warnings += unmatched_warnings(unmatched, fields=fields)
+        warnings += keys_left_out_warnings(dropped, fields=fields)
+        warnings += years_warnings(lacking, fields=fields)
         if counted_twice is not None:
             warnings.append(overlap_warning(counted_twice, fields=fields))
         if warnings:
@@ -1582,31 +1588,41 @@ def left_out_warnings(
     return warnings
 
 
-MAX_UNMATCHED_MEMBERS = 20
-"""The most members, and the most combinations of members, a warning of a kind in `_KINDS` names.
-Its `count` counts every one."""
+MAX_NAMED_MEMBERS = 20
+"""The most members, and the most combinations of members, a warning of a kind in `_KINDS` or of
+the years a step lacks names. Its `count` counts every one."""
 
 # The `kind` a `members_left_out` warning states for each reason of the engine.
-_KINDS: Mapping[UnmatchedReason, str] = {
+_KINDS: Mapping[DropReason, str] = {
     "unmatched_key": "unmatched",
     "period_unmatched": "period_unmatched",
     "zero_denominator": "zero_denominator",
+    "some_periods_unmatched": "some_periods_unmatched",
+    "some_zero_denominators": "some_zero_denominators",
+    "first_year_missing": "first_year_missing",
+    "last_year_missing": "last_year_missing",
+    "no_rate": "no_rate",
+    "no_figure_in_period": "no_figure_in_period",
+    "unit_unbound": "unit_missing",
 }
 
 
 @dataclass(frozen=True)
 class KeysLeftOut:
-    """The keys of the side `input` of the step `step` that it has no row for because of what
-    `reason` says of its other side, `other` (`evaluate.UnmatchedKeys`): how many, the first
-    `MAX_UNMATCHED_MEMBERS`, and as many `members` of them that no row of the step names."""
+    """What the step `step` leaves out of its input `input` for `reason`
+    (`evaluate.DroppedKeys`): how many keys, the first `MAX_NAMED_MEMBERS`, the `members` a warning
+    lists, and the `rows` where the step keeps other rows of a key. The members are the keys', or for
+    keys of several columns those no row of the step names. `other` is the step's `of`, where it has
+    one."""
 
     step: str
     input: str
-    other: str
+    other: str | None
     count: int
     keys: tuple[tuple[str, ...], ...]
     members: tuple[str, ...]
-    reason: UnmatchedReason
+    reason: DropReason
+    rows: int | None = None
 
     @property
     def refs(self) -> list[str]:
@@ -1614,72 +1630,206 @@ class KeysLeftOut:
         return [*self.members, *(member for key in self.keys for member in key)]
 
 
-def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[KeysLeftOut]:
-    """The keys each two-sided step of `evaluation` left out for want of a match
-    (`EvaluatedStep.unmatched`), once for each step, side and reason: a step two others read is
-    computed twice."""
+@dataclass(frozen=True)
+class YearsLacking:
+    """The step `step` makes one value of `asked` years, `present` of which have a figure, and
+    `count` keys of its input `input` have one in fewer years than asked for: the first
+    `MAX_NAMED_MEMBERS` are `keys`."""
+
+    step: str
+    input: str
+    asked: int
+    present: int
+    count: int
+    keys: tuple[tuple[str, ...], ...]
+
+    @property
+    def refs(self) -> list[str]:
+        """Every member a warning of these years names."""
+        return [member for key in self.keys for member in key]
+
+
+def _evaluated_steps(
+    evaluation: Evaluation, definition: Mapping[str, Any]
+) -> Iterator[tuple[Mapping[str, Any], EvaluatedStep]]:
+    """Each step of `evaluation` with the step of `definition` it computes. A step two others read
+    is computed twice."""
     names = step_names(definition, evaluation.tree)
     steps = {step["as"]: step for step in definition["steps"]}
-    found: dict[tuple[str, str, str], KeysLeftOut] = {}
     for evaluated in evaluation.steps:
-        step = steps[names[evaluated.node]]
-        for unmatched in evaluated.unmatched:
-            side, other = ("input", "of") if unmatched.slot == "data" else ("of", "input")
-            found[step["as"], side, unmatched.reason] = KeysLeftOut(
+        yield steps[names[evaluated.node]], evaluated
+
+
+def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[KeysLeftOut]:
+    """What each step of `evaluation` left out of its inputs with no predicate, period or limit of
+    the step asking it to (`EvaluatedStep.dropped_keys`), once for each step, side and reason."""
+    found: dict[tuple[str, str, str], KeysLeftOut] = {}
+    for step, evaluated in _evaluated_steps(evaluation, definition):
+        for dropped in evaluated.dropped_keys:
+            side, other = ("input", "of") if dropped.slot == "data" else ("of", "input")
+            keys = dropped.keys[:MAX_NAMED_MEMBERS]
+            alone = bool(keys) and len(keys[0]) == 1
+            found[step["as"], side, dropped.reason] = KeysLeftOut(
                 step=step["as"],
                 input=step[side],
-                other=step[other],
-                count=len(unmatched.keys),
-                keys=unmatched.keys[:MAX_UNMATCHED_MEMBERS],
-                members=unmatched.without_rows[:MAX_UNMATCHED_MEMBERS],
-                reason=unmatched.reason,
+                other=step.get(other),
+                count=len(dropped.keys),
+                keys=keys,
+                members=tuple(member for (member,) in keys)
+                if alone
+                else dropped.without_rows[:MAX_NAMED_MEMBERS],
+                reason=dropped.reason,
+                rows=dropped.rows,
             )
     return list(found.values())
 
 
-def unmatched_warnings(
+def years_lacking(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[YearsLacking]:
+    """The steps of `evaluation` that make one value of several years (`lines.years_operation`)
+    and lack a figure in some of them (`EvaluatedStep.years_held`), each once."""
+    found: dict[str, YearsLacking] = {}
+    for step, evaluated in _evaluated_steps(evaluation, definition):
+        held = evaluated.years_held
+        if held is None or years_operation(step) is None:
+            continue
+        if not held.short and held.present == held.asked:
+            continue
+        found[step["as"]] = YearsLacking(
+            step=step["as"],
+            input=step["input"],
+            asked=held.asked,
+            present=held.present,
+            count=len(held.short),
+            keys=tuple(
+                tuple(member for _, member in key) for key in held.short[:MAX_NAMED_MEMBERS]
+            ),
+        )
+    return list(found.values())
+
+
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _counted_keys(
+    count: int, keys: Sequence[tuple[str, ...]], fields: Mapping[str, Mapping[str, str]]
+) -> tuple[str, str]:
+    """How many keys there are, in words, and the first of them by its labels."""
+    noun = "member" if len(keys[0]) == 1 else "combination"
+    of_members = "" if len(keys[0]) == 1 else " of members"
+    example = " with ".join(_labelled(member, fields)["label"] for member in keys[0])
+    return f"{_counted(count, noun)}{of_members}", example
+
+
+def _key_params(
+    count: int,
+    keys: Sequence[tuple[str, ...]],
+    members: Sequence[str],
+    fields: Mapping[str, Mapping[str, str]],
+) -> dict[str, object]:
+    """The `members`, `combinations` and `count` of a warning that names `keys`. Keys of several
+    columns are `combinations`."""
+    params: dict[str, object] = {}
+    if members:
+        params["members"] = [_labelled(member, fields) for member in members]
+    if keys and len(keys[0]) > 1:
+        params["combinations"] = [[_labelled(member, fields) for member in key] for key in keys]
+    if keys:
+        params["count"] = count
+    return params
+
+
+def _why_left_out(entry: KeysLeftOut) -> str:
+    one = entry.count == 1
+    them, they, have = ("it", "it", "has") if one else ("them", "they", "have")
+    match entry.reason:
+        case "unmatched_key":
+            return f"{entry.other} has no match"
+        case "period_unmatched":
+            return f"{entry.input} and {entry.other} have no period in common for {them}"
+        case "zero_denominator":
+            return f"{entry.other} is zero for {them} in every period both have"
+        case "some_periods_unmatched":
+            return f"{entry.other} has no figure in those years"
+        case "some_zero_denominators":
+            return f"{entry.other} is zero in those years"
+        case "first_year_missing":
+            return f"{they} {have} no figure in its first year"
+        case "last_year_missing":
+            return f"{they} {have} no figure in its last year"
+        case "no_rate":
+            return (
+                f"it can state no change for {them}, as from or to zero, between a negative and a "
+                "positive figure, or past the largest number"
+            )
+        case "no_figure_in_period":
+            return f"{they} {have} no figure in its period"
+        case "unit_unbound":
+            return "those rows state no unit and others do"
+
+
+def keys_left_out_warnings(
     left_out: Iterable[KeysLeftOut], *, fields: Mapping[str, Mapping[str, str]]
 ) -> list[dict[str, object]]:
     """A `members_left_out` warning for each entry of `left_out`, of the kind its reason has
-    (`_KINDS`). Keys of several
-    columns are stated as `combinations`, and `members` then names those with no row at all."""
-
-    def label(member: str) -> str:
-        return fields.get(member, {}).get("label") or member
-
-    def named(members: Iterable[str]) -> list[dict[str, str]]:
-        return [{"id": member, "label": label(member)} for member in members]
-
+    (`_KINDS`). Keys of several columns are stated as `combinations`, and `members` then names
+    those with no row at all. An entry of a step that names no member states its rows alone."""
     warnings: list[dict[str, object]] = []
     for entry in left_out:
-        several = len(entry.keys[0]) > 1
-        noun = "combination of members" if several else "member"
-        if entry.count > 1:
-            noun = "combinations of members" if several else "members"
-        example = " with ".join(map(label, entry.keys[0]))
-        them = "it" if entry.count == 1 else "them"
-        why = {
-            "unmatched_key": f"{entry.other} has no match",
-            "period_unmatched": (
-                f"{entry.input} and {entry.other} have no period in common for {them}"
-            ),
-            "zero_denominator": f"{entry.other} is zero for {them} in every period both have",
-        }[entry.reason]
+        named, example = _counted_keys(entry.count, entry.keys, fields) if entry.keys else ("", "")
+        if entry.rows is None:
+            what = f"{named} of {entry.input}, such as {example},"
+        else:
+            what = f"{_counted(entry.rows, 'row')} of {entry.input}"
+            if entry.keys:
+                what += f", for {named} such as {example},"
         warnings.append(
             {
                 "code": "members_left_out",
                 "severity": "warn",
-                "detail": (
-                    f"The step {entry.step} leaves out {entry.count} {noun} of {entry.input}, "
-                    f"such as {example}, because {why}."
-                ),
+                "detail": f"The step {entry.step} leaves out {what} because {_why_left_out(entry)}.",
                 "params": {
-                    **({"members": named(entry.members)} if entry.members else {}),
-                    **({"combinations": [named(key) for key in entry.keys]} if several else {}),
+                    **_key_params(entry.count, entry.keys, entry.members, fields),
                     "kind": _KINDS[entry.reason],
                     "step": entry.step,
                     "input": entry.input,
-                    "count": entry.count,
+                    **({} if entry.rows is None else {"rows": entry.rows}),
+                },
+            }
+        )
+    return warnings
+
+
+def years_warnings(
+    lacking: Iterable[YearsLacking], *, fields: Mapping[str, Mapping[str, str]]
+) -> list[dict[str, object]]:
+    """A `date_coverage_partial` warning for each entry of `lacking`: how many years the step asks
+    for, how many have a figure, and the members with a figure in fewer."""
+    warnings: list[dict[str, object]] = []
+    for entry in lacking:
+        detail = f"The step {entry.step} makes one value of {_counted(entry.asked, 'year')}."
+        if entry.present < entry.asked:
+            have = "has" if entry.present == 1 else "have"
+            detail += f" {entry.present} of them {have} a figure in {entry.input}."
+        if entry.keys:
+            named, example = _counted_keys(entry.count, entry.keys, fields)
+            have = "has" if entry.count == 1 else "have"
+            detail += (
+                f" {named} of {entry.input}, such as {example}, {have} a figure in fewer years "
+                "than it asks for."
+            )
+        alone = bool(entry.keys) and len(entry.keys[0]) == 1
+        warnings.append(
+            {
+                "code": "date_coverage_partial",
+                "severity": "warn",
+                "detail": detail,
+                "params": {
+                    **_key_params(entry.count, entry.keys, entry.refs if alone else (), fields),
+                    "step": entry.step,
+                    "input": entry.input,
+                    "years": entry.asked,
+                    "years_present": entry.present,
                 },
             }
         )
@@ -1787,12 +1937,14 @@ __all__ = [
     "input_continuations",
     "input_lines",
     "keys_left_out",
+    "keys_left_out_warnings",
     "left_out_warnings",
     "overlap_warning",
     "parties_left_out",
     "read_version_frame",
     "resolution",
-    "unmatched_warnings",
     "version_rows",
     "without_columns",
+    "years_lacking",
+    "years_warnings",
 ]

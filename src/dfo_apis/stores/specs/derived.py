@@ -7,6 +7,7 @@ from unicodedata import normalize
 from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, with_config
+from pydantic.config import JsonDict
 from typing_extensions import TypedDict
 
 from dfo_analysis_engine.spec.op_spec import (
@@ -25,6 +26,8 @@ CategoryCode = Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_
 ThresholdString = Annotated[str, Field(max_length=MAX_ORDERED_THRESHOLD_STRING_CHARS)]
 DatasetId = Annotated[str, Field(pattern=r"^spec_[a-f0-9]{32}$")]
 MAX_PAIRS = 8
+# The most columns an `aggregate` groups by or a `rank` ranks within.
+MAX_COLUMNS = 8
 # The columns a two-sided step matches its `input` and `of` on: one column or a list, named alike
 # on both sides, or a map from each column of `input` to the column of `of` with the same members.
 Pairing = (
@@ -34,7 +37,10 @@ Pairing = (
 )
 
 
-@with_config(ConfigDict(extra="forbid", strict=True, allow_inf_nan=False))
+_CLOSED = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+@with_config(_CLOSED)
 class Closed(TypedDict):
     pass
 
@@ -81,6 +87,31 @@ class Step(Closed):
     input: Name
 
 
+# What `_canonical_rank` checks of `operation`, as the published schema states it: it goes with a
+# period of several years, which one year, the latest among them, is not.
+_OPERATION_NEEDS_YEARS: JsonDict = {
+    "dependentSchemas": {
+        "operation": {
+            "required": ["period"],
+            "properties": {
+                "period": {
+                    "anyOf": [
+                        {"const": "all"},
+                        {
+                            "type": "object",
+                            "properties": {"last": {"minimum": 2}},
+                            "required": ["last"],
+                        },
+                        {"type": "object", "required": ["from", "to"]},
+                    ]
+                }
+            },
+        }
+    }
+}
+
+
+@with_config(ConfigDict(**_CLOSED, json_schema_extra=_OPERATION_NEEDS_YEARS))
 class Rank(Step):
     op: Literal["rank"]
     by: Literal["value"]
@@ -92,14 +123,16 @@ class Rank(Step):
     operation: NotRequired[Reduction]
     per_period: NotRequired[bool]
     output: NotRequired[Literal["amount", "position"]]
-    partition_by: NotRequired[ColumnName | Annotated[list[ColumnName], Field(min_length=1)]]
+    partition_by: NotRequired[
+        ColumnName | Annotated[list[ColumnName], Field(min_length=1, max_length=MAX_COLUMNS)]
+    ]
     allow_sparse: NotRequired[bool]
 
 
 class Aggregate(Step):
     op: Literal["aggregate"]
     # Empty only beside `period: "all"`, for one figure over every line and year.
-    by: ColumnName | Level | list[ColumnName | Level]
+    by: ColumnName | Level | Annotated[list[ColumnName | Level], Field(max_length=MAX_COLUMNS)]
     operation: NotRequired[Reduction]
     period: NotRequired[Literal["all"]]
     allow_sparse: NotRequired[bool]

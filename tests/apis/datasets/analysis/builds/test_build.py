@@ -38,6 +38,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
+from tests.apis.v2.support import schema_errors
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
@@ -474,19 +475,28 @@ def _share_by_provider(source: str, match: str) -> dict:
     }
 
 
+# Uganda has a row on both sides in 2020 and on one in 2019.
+_UGANDA = ("some_periods_unmatched", "us", 1)
+
+
 @pytest.mark.parametrize(
     ("step", "left_out"),
     [
-        ({"op": "compare"}, [("input", 2, 2), ("of", 1, 1)]),
-        ({"op": "compare", "operation": "sum"}, [("input", 2, 2), ("of", 1, 1)]),
+        ({"op": "compare"}, [("unmatched", "us", 2), ("unmatched", "uk", 1), _UGANDA]),
+        (
+            {"op": "compare", "operation": "sum"},
+            [("unmatched", "us", 2), ("unmatched", "uk", 1), _UGANDA],
+        ),
         # A total no line divides by is left out of nothing.
-        ({"op": "share", "by": "recipient", "match": "keyed"}, [("input", 2, 2)]),
-        ({"op": "share", "by": "recipient", "match": "pooled"}, []),
+        (
+            {"op": "share", "by": "recipient", "match": "keyed"},
+            [("unmatched", "us", 2), _UGANDA],
+        ),
+        ({"op": "share", "by": "recipient", "match": "pooled"}, [_UGANDA]),
     ],
     ids=["compare", "sum", "share", "pooled-share"],
 )
 def test_a_step_counts_the_members_one_side_alone_has(step, left_out):
-    # Uganda has a row on both sides in 2020 alone, so its 2019 is no unmatched member.
     flows = [
         ("country/USA", "country/KEN", "2020", 1.0),
         ("country/USA", "country/TZA", "2020", 1.0),
@@ -511,20 +521,19 @@ def test_a_step_counts_the_members_one_side_alone_has(step, left_out):
         {"as": "s", "input": "us", "of": "uk", **step},
     )
 
-    warnings = build.unmatched_warnings(
+    warnings = build.keys_left_out_warnings(
         build.keys_left_out(evaluation, definition=definition),
         fields={"country/KEN": {"label": "Kenya"}},
     )
 
-    sides = {"input": "us", "of": "uk"}
     params = [warning["params"] for warning in warnings]
-    assert [
-        (found["step"], found["input"], found["count"], len(found["members"])) for found in params
-    ] == [("s", sides[side], count, named) for side, count, named in left_out]
-    if params:
+    assert [(found["kind"], found["input"], found["count"]) for found in params] == left_out
+    assert {found["step"] for found in params} == {"s"}
+    assert all(len(found["members"]) == found["count"] for found in params)
+    assert (params[-1]["rows"], params[-1]["members"][0]["id"]) == (1, "country/UGA")
+    if len(params) > 1:
         assert params[0]["members"][0] == {"id": "country/KEN", "label": "Kenya"}
-        assert params[0].keys() <= warning_params()["members_left_out"]
-        assert {found["kind"] for found in params} == {"unmatched"}
+    assert params[0].keys() <= warning_params()["members_left_out"]
 
 
 @pytest.mark.parametrize(
@@ -566,7 +575,7 @@ def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_mat
         _FLOW, flows, *steps, {"as": "s", "input": "us", "of": "uk", **step}
     )
 
-    warnings = build.unmatched_warnings(
+    warnings = build.keys_left_out_warnings(
         build.keys_left_out(evaluation, definition=definition), fields={}
     )
 
@@ -602,7 +611,7 @@ def test_a_member_a_quotient_would_divide_by_zero_is_named():
         _FLOW, flows, *steps, {**share, "match": "keyed", "operation": "quotient"}
     )
 
-    [warning] = build.unmatched_warnings(
+    [warning] = build.keys_left_out_warnings(
         build.keys_left_out(evaluation, definition=definition), fields={}
     )
     params = warning["params"]
@@ -623,7 +632,7 @@ def test_a_combination_left_out_names_no_member_that_keeps_other_rows():
     both = {"as": "s", "op": "compare", "input": "a", "of": "part"}
     evaluation, definition = _evaluated(_FLOW, flows, part, both)
 
-    [warning] = build.unmatched_warnings(
+    [warning] = build.keys_left_out_warnings(
         build.keys_left_out(evaluation, definition=definition), fields={}
     )
     params = warning["params"]
@@ -655,6 +664,212 @@ def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(opera
         ("DACCountriesTotal",)
     ]
     assert build.keys_left_out(evaluation, definition=definition) == []
+
+
+def _left_out(evaluation: Evaluation, definition: dict[str, Any]) -> list[dict]:
+    warnings = build.keys_left_out_warnings(
+        build.keys_left_out(evaluation, definition=definition), fields={}
+    )
+    for warning in warnings:
+        assert not schema_errors("Warning", warning)
+    return [warning["params"] for warning in warnings]
+
+
+def _years(party: str, *years: int, value: float = 1.0) -> list[_Row]:
+    return [(party, str(year), value) for year in years]
+
+
+@pytest.mark.parametrize("change", ["difference", "relative"])
+def test_a_growth_names_the_members_it_can_state_no_change_for(change):
+    flows = [
+        *_years("country/KEN", 2018, 2019, 2020),
+        *_years("country/GHA", 2019, 2020),
+        *_years("country/TZA", 2018, 2019),
+        *_years("country/UGA", 2016),
+        *_years("country/NGA", 2018, value=0.0),
+        *_years("country/NGA", 2020),
+    ]
+    growth = {"as": "g", "op": "growth", "input": "a", "operation": change}
+
+    evaluation, definition = _evaluated(
+        _RECIPIENT, flows, {**growth, "period": {"from": 2018, "to": 2020}}
+    )
+
+    no_rate = [("no_rate", ["country/NGA"])] if change == "relative" else []
+    assert [
+        (found["kind"], [node["id"] for node in found["members"]])
+        for found in _left_out(evaluation, definition)
+    ] == [
+        ("first_year_missing", ["country/GHA", "country/UGA"]),
+        ("last_year_missing", ["country/TZA"]),
+        *no_rate,
+    ]
+
+
+def test_a_rank_names_the_first_20_members_with_no_figure_in_its_period():
+    codes = [
+        "AFG",
+        "AGO",
+        "ALB",
+        "ARG",
+        "ARM",
+        "AZE",
+        "BDI",
+        "BEN",
+        "BFA",
+        "BGD",
+        "BIH",
+        "BLR",
+        "BOL",
+        "BRA",
+        "BTN",
+        "BWA",
+        "CAF",
+        "CHN",
+        "CIV",
+        "CMR",
+        "COD",
+        "COG",
+        "COL",
+        "COM",
+        "CPV",
+    ]
+    flows = _years("country/KEN", 2020)
+    for code in codes:
+        flows += _years(f"country/{code}", 2019)
+    rank = {"as": "r", "op": "rank", "input": "a", "by": "value", "period": 2020}
+
+    evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
+
+    [found] = _left_out(evaluation, definition)
+    assert (found["kind"], found["count"]) == ("no_figure_in_period", 25)
+    assert [node["id"] for node in found["members"]] == [f"country/{code}" for code in codes[:20]]
+
+
+@pytest.mark.parametrize(
+    ("step", "kinds"),
+    [
+        ({"op": "compare"}, [("us", 1), ("uk", 2)]),
+        ({"op": "share", "by": "recipient", "match": "keyed"}, [("us", 1)]),
+        ({"op": "join", "by": "recipient"}, [("us", 1), ("uk", 2)]),
+    ],
+    ids=["compare", "share", "join"],
+)
+def test_a_step_names_the_members_that_lose_the_years_one_side_has(step, kinds):
+    flows: list[_Row] = [
+        *(("country/USA", "country/KEN", year, 1.0) for year in ("2017", "2020")),
+        *(("country/GBR", "country/KEN", year, 1.0) for year in ("2018", "2019", "2020")),
+    ]
+    us, uk = (
+        {
+            "as": name,
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "provider", "in": [provider]},
+        }
+        for name, provider in (("us_rows", "country/USA"), ("uk_rows", "country/GBR"))
+    )
+    by_recipient = _sum("recipient", name="us", source="us_rows")
+    other = _sum("recipient", name="uk", source="uk_rows")
+    if step["op"] == "join":
+        # A join takes two variables, so its other side is a share.
+        other = {"as": "uk", "op": "share", "input": "uk_rows", "of": "uk_rows"}
+        other |= {"by": "recipient", "match": "keyed"}
+
+    evaluation, definition = _evaluated(
+        _FLOW, flows, us, uk, by_recipient, other, {"as": "s", "input": "us", "of": "uk", **step}
+    )
+
+    found = _left_out(evaluation, definition)
+    assert {entry["kind"] for entry in found} == {"some_periods_unmatched"}
+    assert [(entry["input"], entry["rows"]) for entry in found] == kinds
+    assert {node["id"] for entry in found for node in entry["members"]} == {"country/KEN"}
+
+
+def test_a_step_with_one_line_states_the_years_it_leaves_out_and_no_member():
+    flows: list[_Row] = [
+        *(("country/USA", "country/KEN", year, 1.0) for year in ("2019", "2020")),
+        ("country/GBR", "country/KEN", "2020", 1.0),
+    ]
+    steps = []
+    for name, provider in (("us", "country/USA"), ("uk", "country/GBR")):
+        where = {"column": "provider", "in": [provider]}
+        steps += [
+            {"as": f"{name}_rows", "op": "filter", "input": "a", "where": where},
+            _sum(name=name, source=f"{name}_rows"),
+        ]
+
+    evaluation, definition = _evaluated(
+        _FLOW, flows, *steps, {"as": "s", "op": "compare", "input": "us", "of": "uk"}
+    )
+
+    assert _left_out(evaluation, definition) == [
+        {"kind": "some_periods_unmatched", "step": "s", "input": "us", "rows": 1}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("step", "asked", "present", "short"),
+    [
+        ({"op": "aggregate", "by": "recipient", "period": "all"}, 4, 4, ["GHA", "NGA", "TZA"]),
+        # A mean of every place's years counts Kenya's more often than the others'.
+        (
+            {"op": "aggregate", "by": [], "period": "all", "operation": "mean"},
+            4,
+            4,
+            ["GHA", "NGA", "TZA"],
+        ),
+        ({"op": "rank", "by": "value", "period": "all"}, 4, 4, ["GHA", "NGA", "TZA"]),
+        ({"op": "rank", "by": "value", "period": {"last": 2}}, 2, 2, ["GHA", "TZA"]),
+        # No member has 2015 or 2016.
+        (
+            {"op": "rank", "by": "value", "period": {"from": 2015, "to": 2020}},
+            6,
+            4,
+            ["GHA", "KEN", "NGA", "TZA"],
+        ),
+        ({"op": "rank", "by": "value", "period": 2020}, None, None, []),
+    ],
+    ids=["sum", "mean", "rank-all", "rank-last", "rank-span", "one-year"],
+)
+def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
+    step, asked, present, short
+):
+    # Under half of the members' years are there.
+    flows = [
+        *_years("country/KEN", 2017, 2018, 2019, 2020),
+        *_years("country/GHA", 2020),
+        *_years("country/NGA", 2018),
+        *_years("country/TZA", 2019),
+    ]
+
+    evaluation, definition = _evaluated(_RECIPIENT, flows, {"as": "s", "input": "a", **step})
+    warnings = build.years_warnings(
+        build.years_lacking(evaluation, definition=definition), fields={}
+    )
+
+    if asked is None:
+        assert warnings == []
+        return
+    [warning] = warnings
+    assert not schema_errors("Warning", warning)
+    params = warning["params"]
+    assert params.keys() <= warning_params()["date_coverage_partial"]
+    assert (params["years"], params["years_present"], params["count"]) == (
+        asked,
+        present,
+        len(short),
+    )
+    assert [node["id"] for node in params["members"]] == [f"country/{code}" for code in short]
+
+
+def test_a_value_of_years_every_member_has_carries_no_caution():
+    flows = [*_years("country/KEN", 2019, 2020), *_years("country/GHA", 2019, 2020)]
+    rank = {"as": "r", "op": "rank", "input": "a", "by": "value", "period": "all"}
+
+    evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
+
+    assert build.years_lacking(evaluation, definition=definition) == []
 
 
 def _in_2020(**amounts: float) -> list[_Row]:

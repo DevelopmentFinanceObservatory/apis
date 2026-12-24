@@ -42,6 +42,7 @@
                   }
                 ]
               },
+              "maxItems": 8,
               "type": "array"
             }
           ],
@@ -489,6 +490,40 @@
     },
     "Rank": {
       "additionalProperties": false,
+      "dependentSchemas": {
+        "operation": {
+          "properties": {
+            "period": {
+              "anyOf": [
+                {
+                  "const": "all"
+                },
+                {
+                  "properties": {
+                    "last": {
+                      "minimum": 2
+                    }
+                  },
+                  "required": [
+                    "last"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "period"
+          ]
+        }
+      },
       "properties": {
         "as": {
           "minLength": 1,
@@ -594,6 +629,7 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "maxItems": 8,
               "minItems": 1,
               "type": "array"
             }

@@ -159,7 +159,8 @@ def call_verb(
     `total_members` gives each party total's members, which a rank's step counts where it
     leaves totals out of a role it ranks (`call_steps.call_step`).
     `memberships` gives the parties inside each total, by which a sum over a flow role keeps its
-    totals or leaves them out (`kernel.party_totals`), and places of any level are added up.
+    totals or leaves them out (`kernel.party_totals`), and places of any level are added up. With
+    them a sum of rank positions is refused, and a rank over several periods has no coverage floor.
     `None` reads the frame's party and place-type columns alone, and refuses what they do not
     tell apart (`kernel.common`). `with_amounts` states what each value of the result adds up,
     for the check of the last step's values (`run.amounts.counted_twice`), where that takes no
@@ -171,6 +172,11 @@ def call_verb(
     """
     check_slots(op_spec, inputs)
     first = inputs["frame_ref"]
+    if memberships is not None and (
+        isinstance(op_spec, SumOfOpSpec)
+        or (isinstance(op_spec, AggregateOpSpec) and op_spec.aggregation == "sum")
+    ):
+        require_measured([(f"the {slot}", frame) for slot, frame in inputs.items()])
     match op_spec:
         case AggregateOpSpec():
             outcome = _aggregate(
@@ -1015,9 +1021,12 @@ def _rank(
         ),
         [frame],
     )
-    call.check_coverage()
     window = result.periods_in_window
     collapses = not result.per_period and len(window) > 1
+    # A ranking whose caller states the years each value lacks (`RankResult.years_held`) is
+    # served whatever their share.
+    if memberships is None or not collapses:
+        call.check_coverage()
     by = (*call.checked.partition_by, *call.checked.rank_by)
     if result.per_period:
         by = (*by, TIME_PERIOD_COLUMN)

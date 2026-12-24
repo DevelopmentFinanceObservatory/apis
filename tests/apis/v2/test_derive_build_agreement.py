@@ -11,6 +11,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -168,6 +169,21 @@ _SHAPES = [
         id="share-in-positions",
     ),
     pytest.param(
+        [_positions(), _over(_total(), "r")],
+        "/derive/steps/1/input",
+        None,
+        id="sum-of-positions",
+    ),
+    pytest.param(
+        [_positions(), _compare("r", "a", operation="sum")],
+        "/derive/steps/1/input",
+        None,
+        id="sum-of-positions-and-amounts",
+    ),
+    pytest.param(
+        [_positions(), _over(_total(operation="mean"), "r")], None, None, id="mean-of-positions"
+    ),
+    pytest.param(
         [_total(period="all"), _change("difference", "m")],
         "/derive/steps/1/input",
         None,
@@ -299,12 +315,18 @@ def _route_5(
     return None, document
 
 
+# A derived build gives memberships. No frame here has a group of parties or overlapping places.
+_UNCHECKED = Memberships(
+    parties=lambda _ref: None, places=lambda _refs: (), party=lambda *_: PartyCells(), check=False
+)
+
+
 def _build(
     document: dict, lines: dict[str, Lines] = _LINES, frames: dict[str, object] = _FRAMES
 ) -> AnalysisRefused | None:
     try:
         request = derived_request(document, versions=_VERSIONS, lines=lines)
-        compute_analysis(request, source=_Frames(frames))
+        compute_analysis(request, source=_Frames(frames), memberships=_UNCHECKED)
     except AnalysisRefused as refused:
         return refused
     return None

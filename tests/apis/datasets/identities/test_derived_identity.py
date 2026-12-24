@@ -101,6 +101,8 @@ def test_ordered_steps():
         {"op": "rank", "by": "value", "period": "all", "output": "position", "limit": "all"},
         {"op": "rank", "by": "value", "period": "all", "per_period": True, "output": "position"},
         {"op": "rank", "by": "value", "partition_by": ["a", "a"]},
+        {"op": "rank", "by": "value", "partition_by": list("abcdefghi")},
+        {"op": "aggregate", "by": list("abcdefghi")},
         {"op": "rank", "by": "value", "partition_by": "period"},
         {"op": "aggregate", "by": []},
         {"op": "aggregate", "by": ["a", "period"], "period": "all"},

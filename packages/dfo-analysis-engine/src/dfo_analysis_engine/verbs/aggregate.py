@@ -103,6 +103,7 @@ from dfo_analysis_engine.kernel.common import (
     table_before_unitless_exclusion,
     without_party_totals,
 )
+from dfo_analysis_engine.kernel.keys import YearsHeld, years_held
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_analysis_engine.vocabulary.sums import summed_total
@@ -461,6 +462,11 @@ class AggregateResult:
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
+
+    `years_held` states, for a call that makes one value of several years, which keys have a row
+    in fewer of them than there are: the groups, or the entities behind them where a mean or a
+    call with no grouped entity counts a missing year of one of them. None where `time_period` is
+    grouped.
     """
 
     frame: Frame
@@ -484,6 +490,7 @@ class AggregateResult:
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    years_held: YearsHeld | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
@@ -803,6 +810,11 @@ def reduce_aggregate(
         reporters_summed=reporters_of(cells),
         summed_reporters=summed_sets_of(cells),
         reporter_cells=reporter_cells,
+        years_held=None
+        if TIME_PERIOD_COLUMN in key_columns
+        else years_held(
+            table, roles if aggregation == "mean" or not grouped else grouped, window=None
+        ),
     )
 
 

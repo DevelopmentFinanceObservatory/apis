@@ -47,8 +47,8 @@ in this order:
    - a `growth` over a span of periods (a `growth`, or a `rank` or `aggregate` that makes one
      value of several years, through any `filter`), and a `rank` over a span at any period but
      `latest`, since it ranks each line by its one whole span: cause `derived_input_unusable`.
-   - a `rank`, a `share` or a relative `growth` over positions in a ranking (`Lines.positions`),
-     which are no amounts: cause `derived_input_ordinal`.
+   - a `rank`, a `share`, a relative `growth`, or an `aggregate` or `compare` that adds, over
+     positions in a ranking (`Lines.positions`), which are no amounts: cause `derived_input_ordinal`.
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
      that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
    - an `aggregate` by or a `filter` on a column its input lacks, a `join` or `compare` by a
@@ -723,9 +723,11 @@ def _check_steps(
 
 
 def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: str) -> None:
-    """Refuse a `rank`, a `share` or a relative `growth` over positions in a ranking."""
-    if step["op"] not in ("rank", "share") and not (
-        step["op"] == "growth" and step["operation"] == "relative"
+    """Refuse a `rank`, a `share`, a relative `growth` or a sum over positions in a ranking."""
+    if step["op"] not in ("rank", "share") and (step["op"], step.get("operation")) not in (
+        ("growth", "relative"),
+        ("aggregate", "sum"),
+        ("compare", "sum"),
     ):
         return
     for side in ("input", "of"):
@@ -735,7 +737,7 @@ def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: s
                 cause="derived_input_ordinal",
                 detail=(
                     f"The values of {step[side]} are positions in a ranking, which can be "
-                    "subtracted and not ranked, divided or read as a relative change. Read the "
+                    "subtracted and not added, ranked, divided or read as a relative change. Read the "
                     "input of the rank step, or give the rank step a limit for amounts."
                 ),
                 pointer=f"{at}/{side}",
