@@ -104,7 +104,7 @@ _BY_MIGRATION = {
     "v2/citation_links.py": {"get_withdrawal"},
     "v2/component_render.py": {"withdrawals_of"},
     "v2/component_writes.py": {"saved_frames"},
-    "v2/components.py": {"historical_page_drawings"},
+    "v2/components.py": {"historical_page_drawings", "withdrawals_of"},
     "v2/datasets.py": {"get_withdrawal", "list_versions"},
     "v2/derive.py": {"get_withdrawal"},
     "v2/mount.py": {"saved_frames"},
