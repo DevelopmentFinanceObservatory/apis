@@ -365,6 +365,62 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
     assert place["id"] == "country/UGA"
 
 
+_DEBT = "Amount_FinancialPosition_AmountOutstanding_Nominal"
+
+
+def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str) -> str:
+    """A dataset with 4 in 2015 and in 2016 of each of `variables`, which its definition names."""
+    _, base = _recipients(rig, {"country/KEN": 1000})
+    assert _build(rig, base).status_code == 201
+    base_version = _latest(rig, base)
+    frame = frame_of_rows(
+        (
+            *("stat_var", "financingProvider", "financingRecipient", "time_period", "value"),
+            *("measurementMethod", "provenance", "unit"),
+        ),
+        [
+            (f"dcid:{variable}", "country/DEU", "country/KEN", year, 4.0, None, "OECD_DAC2A", "USD")
+            for variable in variables
+            for year in ("2015", "2016")
+        ],
+    )
+
+    def read(version, *, reads):
+        of_base = version.version_id == base_version
+        return frame if of_base else read_version_frame(version, reads=reads)
+
+    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = "
+        "jsonb_set(manifest, '{trace,resolved_stat_vars}', %s::jsonb) WHERE id = %s",
+        json.dumps([{"ref": f"dcid:{variable}"} for variable in variables]),
+        base_version,
+    )
+    return base
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["own-step", "step-of-its-input"])
+def test_a_build_that_adds_the_years_of_a_debt_fails_and_stores_nothing(rig, monkeypatch, nested):
+    base = _of_series(rig, monkeypatch, _DEBT)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    refusing = _derived(rig, {"inputs": {"debt": base}, "steps": [{**every_year, "input": "debt"}]})
+    asked = refusing
+    if nested:
+        asked = _derived(rig, {"inputs": {"sum": refusing}, "steps": [_rank("sum")]})
+
+    built = _build(rig, asked)
+
+    assert built.status_code == 422, built.text
+    problem = built.json()
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "stock_added_over_years")
+    assert problem["pointer"] == ("/derive/inputs/sum" if nested else "/derive/steps/0")
+    assert problem["params"]["step"] == "total"
+    assert [each["id"] for each in problem["params"]["members"]] == [_DEBT]
+    assert _DEBT not in problem["detail"]
+    assert problem["detail"].startswith("The input sum cannot be built.") is nested
+    assert _sql("SELECT 1 FROM datasets.v2_version WHERE dataset_id = %s", refusing) == []
+
+
 def _recipients(
     rig,
     values: dict[str, float],

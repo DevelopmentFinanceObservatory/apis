@@ -327,7 +327,13 @@ def _route_5(
 
 # A derived build gives memberships. No frame here has a group of parties or overlapping places.
 _UNCHECKED = Memberships(
-    parties=lambda _ref: None, places=lambda _refs: (), party=lambda *_: PartyCells(), check=False
+    parties=lambda _ref: None,
+    places=lambda _refs: (),
+    party=lambda *_: PartyCells(),
+    series=None,
+    single=lambda _role, _ref: False,
+    inside=lambda _role, _ref, _total: False,
+    check=False,
 )
 
 

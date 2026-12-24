@@ -136,6 +136,7 @@ from dfo_apis.datasets.analysis.builds.build import (
     input_lines,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, ends_before_it_starts
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
@@ -763,6 +764,7 @@ def _derived_outcome(
         problem = failed.problem
         if is_period_gone(problem):
             problem = derived_period_gone_problem(problem, input_name=failed.input_name)
+        problem = _of_the_input(problem, input_name=failed.input_name)
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
@@ -783,6 +785,12 @@ def _derived_outcome(
             services=services,
             progress=progress,
         )
+    except SharedAmountsRefused as refused:
+        logger.warning(
+            "Datasets job %r of %s: a step counts amounts twice: %s", job.id, job.dataset, refused
+        )
+        job_store.fail(job.id, attempt=job.attempt_count, problem=refused.problem)
+        return None
     except AnalysisRefused as refused:
         backwards = ends_before_it_starts(definition, refused)
         if refused.code is RefusalCode.OP_SPEC_INVALID and not backwards:
@@ -836,6 +844,18 @@ def _estimated_inputs(
     return {name: {"version": cv} for name, cv in recorded.inputs.items()}
 
 
+def _of_the_input(problem: Mapping[str, object], *, input_name: str | None) -> Mapping[str, object]:
+    """`problem` of a job that built the input `input_name`, for the job that reads it. One that
+    points at a step is about the input's definition, so it points at the input and says so."""
+    if not str(problem.get("pointer") or "").startswith("/derive/steps/"):
+        return problem
+    told = {key: value for key, value in problem.items() if key != "pointer"}
+    if input_name is None:
+        return told
+    detail = f"The input {input_name} cannot be built. {problem['detail']}"
+    return {**told, "detail": detail, "pointer": f"/derive/inputs/{input_name}"}
+
+
 def _waited_job_settled(
     job: Job,
     *,
@@ -859,6 +879,7 @@ def _waited_job_settled(
             problem = derived_period_gone_problem(
                 problem, input_name=_input_named_for(definition, waited, recorded)
             )
+        problem = _of_the_input(problem, input_name=_input_named_for(definition, waited, recorded))
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return False
     _defer(job, waited.id, job_store=job_store, services=services, stop=stop)

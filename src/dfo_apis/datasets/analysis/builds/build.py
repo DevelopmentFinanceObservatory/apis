@@ -162,6 +162,15 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
 )
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.shared_series import (
+    Fault,
+    SeriesWords,
+    SharedAmountsRefused,
+    certain_faults,
+    named_refs,
+    refused,
+    unlisted_series,
+)
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     compared_inputs,
@@ -182,6 +191,7 @@ from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
     counted_twice_message,
     run_memberships,
+    series_facts,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
 from dfo_apis.datasets.analysis.runner.computing import (
@@ -430,12 +440,14 @@ class Recorded:
     periods and each `growth` start, or `None` and empty for a tree with none, and the
     `resolved_periods` document they were read from, which `resolution` carries forward.
     `keeps_unstated_totals` says that the version was computed over the group totals of the parties
-    its inputs leave unstated."""
+    its inputs leave unstated. `stored` says that there is such a version, which is served with a
+    caution where a new one is refused (`shared_series`)."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
     document: Mapping[str, Any] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
+    stored: bool = False
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
@@ -445,9 +457,10 @@ class Recorded:
         keeps = not reads_without_totals(version.facts)
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
-            return cls(keeps_unstated_totals=keeps)
+            return cls(keeps_unstated_totals=keeps, stored=True)
         return cls(
             keeps_unstated_totals=keeps,
+            stored=True,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
             document=dict(resolved_periods),
@@ -645,7 +658,30 @@ class StoredVersions:
             roots=(),
             frames={},
         )
-        return replace(known, stored=self._stored_amounts)
+        return replace(
+            known,
+            stored=self._stored_amounts,
+            variables=lambda cell: frozenset(self.summed_variables.get(bare_dcid(cell), (cell,))),
+        )
+
+    def variables_under(self, version_id: str) -> frozenset[str]:
+        """The statistical variables, as bare dcids, that the version `version_id` resolved to, and
+        those of the versions it was computed from."""
+        version = self.version(version_id)
+        return frozenset(map(bare_dcid, _resolved_variables(version))).union(
+            *map(self.variables_under, version.inputs.values())
+        )
+
+    def compares_amounts(
+        self, definition: Mapping[str, Any], versions: Mapping[str, InputVersion]
+    ) -> bool:
+        """Whether a step of `definition` over `versions` checks what the values it combines add
+        up. A difference from a difference adds."""
+        steps = definition["steps"]
+        return _checks_amounts(steps) or (
+            any(step["op"] == "compare" for step in steps)
+            and any(map(self._subtracts, versions.values()))
+        )
 
     def _stored_amounts(
         self, version_id: str, frame: Frame, most_rows: int | None
@@ -678,12 +714,7 @@ class StoredVersions:
         it recorded, for what its rows add up, when a step of `definition` checks it. Each run
         holds `permit` of its own price. A version whose run cannot be made is left out, so what
         its rows add up is not known, and the result says that it could not be checked."""
-        steps = definition["steps"]
-        if _checks_amounts(steps) or (
-            any(step["op"] == "compare" for step in steps)
-            and any(map(self._subtracts, versions.values()))
-        ):
-            # A difference from a difference adds, so it compares the amounts of its two roots.
+        if self.compares_amounts(definition, versions):
             self.compares = self.compares or reads_two_roots(definition)
             self._read_again(versions, permit=permit, ledger=ledger)
             return
@@ -1824,6 +1855,8 @@ def build_derived(
         DefinitionNotBuildable: A summed root sums nothing.
         GraphReadError: The graph failed the check of what the values count twice, or the labels.
         InputUnreadable: An input version cannot be read.
+        SharedAmountsRefused: A step surely counts the same amounts twice, and `recorded` is of no
+            stored version.
         As `compute_analysis` and the publication.
     """
     release = current_release()
@@ -1867,9 +1900,35 @@ def build_derived(
     )
     build = takedown_causes.Build(read_at=read_at, knows_source=True)
 
+    measured = {name: source.measured(version) for name, version in versions.items()}
+
+    def amounts_refused(faults: Sequence[Fault], evaluation: Evaluation) -> SharedAmountsRefused:
+        """The refusal of the `faults` of `evaluation`, in the names the graph has."""
+        refs = {
+            bare_dcid(variable)
+            for ref in named_refs(faults)
+            for variable in source.summed_variables.get(bare_dcid(ref), (ref,))
+        }
+        refs.update(found.variable for found in measured.values() if found.variable)
+        fields = read_build_fields(deps.enrichment, sorted(refs), deadline=deps.deadline)
+        words = SeriesWords(
+            definition=definition,
+            sides=Sides(definition["steps"], measure_names(measured, fields=fields)),
+            held={
+                name: source.variables_under(version.version_id)
+                for name, version in versions.items()
+            },
+            stands_for=source.summed_variables,
+            names={ref: label for ref, held in fields.items() if (label := held.get("label"))},
+            codes=deps.code_index,
+        )
+        return refused(faults, evaluation=evaluation, words=words)
+
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
         source.refuse_absent_codes(computed)
+        if not recorded.stored and (faults := certain_faults(computed.evaluation)):
+            raise amounts_refused(faults, computed.evaluation)
         counted_twice = computed.evaluation.counted_twice
         if (unread := source.overlap_reads.unread) is not None and (
             counted_twice is None or counted_twice.doubt
@@ -1929,7 +1988,6 @@ def build_derived(
         named += totals
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
-        measured = {name: source.measured(version) for name, version in versions.items()}
         named += [found.variable for found in measured.values() if found.variable]
         fields = read_build_fields(
             deps.enrichment,
@@ -2002,13 +2060,23 @@ def build_derived(
             manifest=None,
         )
 
+    memberships = replace(source.memberships, states_result=True)
+    if source.compares_amounts(definition, versions):
+        under = [source.variables_under(version_id) for version_id in input_ids]
+        unlisted = unlisted_series(
+            frozenset().union(*under),
+            index=deps.code_index,
+            graph=deps.graph,
+            deadline=deps.deadline,
+        )
+        memberships = replace(memberships, series=series_facts(deps.code_index, unlisted=unlisted))
     with source.explains():
         built = compute_analysis(
             request,
             source=source,
             permit=derived_permit(deps),
             ledger=deps.materialise_ledger,
-            memberships=replace(source.memberships, states_result=True),
+            memberships=memberships,
             overlapping=overlapping_reporters(deps.code_index),
             beside=source.held_bytes,
             then=written,
