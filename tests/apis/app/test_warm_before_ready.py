@@ -63,3 +63,21 @@ def test_failed_index_prevents_readiness(skills, monkeypatch) -> None:
     with pytest.raises(RuntimeError, match="first skills index"), TestClient(app):
         pytest.fail("startup succeeded with no index")
     assert TestClient(app).get("/readyz").status_code == 503
+
+
+@pytest.mark.parametrize(("k_service", "asked"), [("dfo-apis", True), (None, False)])
+def test_only_a_cloud_run_service_asks_the_first_search(
+    monkeypatch: pytest.MonkeyPatch, k_service: str | None, asked: bool
+) -> None:
+    given: dict[str, object] = {}
+
+    def search(**kwargs: object):
+        given.update(kwargs)
+        return search_surface(graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
+
+    monkeypatch.setattr(service, "search_surface", search)
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    if k_service is not None:
+        monkeypatch.setenv("K_SERVICE", k_service)
+    service.deployed_surfaces()
+    assert given["first_search"] is asked

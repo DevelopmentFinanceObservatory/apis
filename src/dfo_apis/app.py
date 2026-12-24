@@ -26,6 +26,7 @@ ASGI app. The API app serves `GET /internal/refresh` beside its surfaces
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
@@ -326,6 +327,9 @@ def deployed_surfaces(
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
+            # Cloud Run sets `K_SERVICE` on every service. Local runs, the gates and Cloud Run
+            # jobs have none, so they ask no search of their own.
+            first_search=bool(os.environ.get("K_SERVICE")),
             stated_scope_admits=(
                 _publish_admits(datasets_settings) if flags.v2_mount_search else None
             ),

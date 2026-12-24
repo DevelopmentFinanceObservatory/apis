@@ -65,6 +65,8 @@ from dfo_apis.search.models.doors.options_door import (
     OptionsResponse,
 )
 from dfo_apis.search.models.doors.request import (
+    RawTextInput,
+    ResolveOptions,
     ResolveRequest,
 )
 from dfo_apis.search.models.doors.response import (
@@ -1709,11 +1711,73 @@ async def _warm_skills(index: SharedSkillsIndex, *, deadline: float | None) -> N
     logger.warning("Starting Search without a skills index while the background builder continues")
 
 
+_FIRST_SEARCH = "population of Kenya"
+"""The question startup resolves (`_run_first_search`). It is a common one, and its family is
+among the largest a search reads."""
+
+_FIRST_SEARCH_TIMEOUT_S = 20.0
+"""How long startup waits for the first search. With the family's walk read live it takes about
+9 s, and the service listens about 75 s into a startup probe of 240 s."""
+
+
+async def _run_first_search(
+    deps: SearchDeps,
+    request_scope: Callable[[], AbstractContextManager[None]],
+    *,
+    deadline: float | None,
+) -> None:
+    """Resolve `_FIRST_SEARCH` before the app serves, so the family tables and the member walk
+    that a process's first search fills are in memory for the first visitor. The parser and
+    Jev clients close a connection idle for 30 s, so a later visitor may dial those again.
+
+    The answer is dropped. The run reads and writes no cached response, part memo or LLM memo
+    (`pipeline_deps`), stores no definition row, and has no caller, so no allowance is spent.
+    A failure, or a cancellation raised inside the search, is logged, and the app serves. A
+    cancellation of startup itself propagates. The search ends after `_FIRST_SEARCH_TIMEOUT_S`
+    or at `deadline`, the startup's, whichever comes first, and none runs past `deadline`."""
+    started = time.monotonic()
+    limit = started + _FIRST_SEARCH_TIMEOUT_S
+    if deadline is not None:
+        limit = min(limit, deadline)
+    if limit <= started:
+        logger.warning("no startup time is left for the first search; serving without it")
+        return
+    body = ResolveRequest(
+        input=RawTextInput(query=_FIRST_SEARCH),
+        response_options=ResolveOptions(include_observations=True),
+    )
+    failure: BaseException | None = None
+    try:
+        # The request deadline stops the reads of worker threads the timeout cannot cancel.
+        with request_scope(), request_deadline(limit):
+            async with asyncio.timeout(limit - started):
+                await refresh_generation(deps)
+                await resolve_async(body, **pipeline_deps(deps, uncached=True))
+    except asyncio.CancelledError as exc:
+        # A shared read whose job was cancelled raises this with startup's task uncancelled.
+        task = asyncio.current_task()
+        if task is None or task.cancelling():
+            raise
+        failure = exc
+    except Exception as exc:
+        failure = exc
+    log_event(
+        logger,
+        logging.INFO if failure is None else logging.WARNING,
+        "search_startup_stage" if failure is None else "search_startup_stage_failed",
+        exc_info=failure,
+        stage="first_search",
+        duration_ms=round((time.monotonic() - started) * 1000),
+        **({} if failure is None else {"error": type(failure).__name__}),
+    )
+
+
 def search_surface(
     *,
     with_doors: bool = True,
     warm_before_ready: bool = False,
     warm_deadline: float | None = None,
+    first_search: bool = False,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
     admission: Admission | None = None,
@@ -1738,6 +1802,9 @@ def search_surface(
     `stated_scope_admits` registers the first-party stated-scope read at
     `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
     does not exist. This route can run with the legacy doors disabled.
+
+    With `first_search`, the lifespan resolves one fixed question before the app serves
+    (`_run_first_search`), unless the graph did not answer at startup.
 
     `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
@@ -1813,6 +1880,10 @@ def search_surface(
                 if deps_cell is not None:
                     deps_cell.set(deps, request_scope=request_scope)
                 try:
+                    # Without a conversion catalogue the graph did not answer at startup, so
+                    # a search would only wait on it.
+                    if first_search and conversions.snapshot() is not None:
+                        await _run_first_search(deps, request_scope, deadline=warm_deadline)
                     yield
                 finally:
                     if deps_cell is not None:
