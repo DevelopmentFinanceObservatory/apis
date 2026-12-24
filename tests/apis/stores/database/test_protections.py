@@ -72,6 +72,7 @@ _BY_MIGRATION = {
         "insert_withdrawal",
         "revoked_unwithdrawn",
         "set_blocks",
+        "takedown_ids",
         "unpurged",
         "withdrawals_of",
     },

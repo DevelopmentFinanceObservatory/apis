@@ -137,6 +137,12 @@ class ApiVersions:
         """Every id of `refused_by`."""
         return set().union(*self.refused_by.values())
 
+    @property
+    def recorded(self) -> set[str]:
+        """The names of the `pairs` that have a record. The version map alone knows any other, which
+        `/api` has nothing to serve or to revoke for."""
+        return set(map(pair_name, self.held))
+
     def references(self, pairs: Set[Pair] | None = None) -> set[VersionReference]:
         """The forms stored content names `pairs` by, or all it has, one under each id."""
         return {

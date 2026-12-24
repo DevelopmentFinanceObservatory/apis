@@ -2780,7 +2780,7 @@ def _plan_takedown(
             )
             pairs = set().union(*(each.pairs for each in api.values()))
             refused_in_v2, found = takedown_closure.standing_versions(tx, api, linked=dataset_ids)
-            closes = {*closure, *refused_in_v2, *("@".join(pair) for pair in pairs)}
+            closes = {*closure, *refused_in_v2}.union(*(each.recorded for each in api.values()))
             left = left_public(
                 takedown_causes.takedown_ids(tx, version, closes), version, again=again
             )

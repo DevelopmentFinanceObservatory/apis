@@ -652,11 +652,17 @@ def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
     monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
     monkeypatch.setattr(upkeep, "LiveArtifactStore", Artifacts)
     monkeypatch.setattr(upkeep, "purge_dataset_files", purge)
-    for _ in range(2):
+    # The version map names `legacy`, and no record does, so there is nothing of it to close.
+    for dry_run in (True, False, False):
         result = upkeep.takedown_command(
-            version=_INPUT, reason="withdrawn", by="operator", replaced_by=None, serving=_COMMIT
+            version=_INPUT,
+            reason="withdrawn",
+            by="operator",
+            replaced_by=None,
+            serving=_COMMIT,
+            dry_run=dry_run,
         )
-        assert result in {0, upkeep.TAKEDOWN_WITHDRAWING}
+        assert result == 0
     expected = sorted({_INPUT, _DERIVED, legacy})
     assert seen == [expected, expected]
     result = capsys.readouterr().out

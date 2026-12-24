@@ -627,7 +627,7 @@ def _withdraw_closure(
     for each in found.values():
         outcome.uncovered_in_v2 |= each.uncovered
     refused, standing = takedown_closure.standing_versions(tx, found, linked=dataset_ids)
-    names = {pair_name(pair) for api in found.values() for pair in api.pairs}
+    names = set().union(*(api.recorded for api in found.values()))
     outcome.ids = {*closure, *refused, *names}
     ids = takedown_causes.takedown_ids(tx, root, outcome.ids)
     left = outcome.left = left_public(ids, root, again=again) & {*refused, *names}
