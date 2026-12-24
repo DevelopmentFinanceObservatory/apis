@@ -72,24 +72,33 @@ def series_counted_twice(
     )
 
 
-def stock_added_over_years(label: str) -> SharedAmountsRefusal:
-    """The refusal of a step that adds the years of an amount of money held or owed at one date."""
+def stock_added_over_years(label: str, *, part: str = "") -> SharedAmountsRefusal:
+    """The refusal of a step that adds the years of an amount of money held or owed at one date.
+    `part` is the label of a series inside it, where one of the years is of that."""
+    has = f" that includes {part}" if part and part != label else ""
     return SharedAmountsRefusal(
         SharedAmountsCause.STOCK_ADDED_OVER_YEARS,
-        f"{label} is an amount at one date, so adding years counts the same money again. "
+        f"{label} is an amount at one date{has}, so adding years counts the same money again. "
         'Use the latest year, or send operation "mean".',
     )
 
 
 def share_part_outside(
-    part: str, whole: str, *, whole_inside_part: bool = False
+    part: str, whole: str, *, whole_inside_part: bool = False, coded_under_whole: bool = False
 ) -> SharedAmountsRefusal:
     """The refusal of a share whose `whole` has nothing of its `part`, or with `whole_inside_part`
-    one whose two sides are the wrong way round."""
+    one whose two sides are the wrong way round. `coded_under_whole` says that the code of the part
+    is under that of the whole, whose rows are those coded to it alone."""
     if whole_inside_part:
         fault = (
             f"{part} includes {whole}, so the total of this share is inside its part. Swap the "
             "two to get the share."
+        )
+    elif coded_under_whole:
+        fault = (
+            f"{whole} has only the amounts coded to it directly, which leave out those of {part}, "
+            "so it cannot be the total of this share. Divide by the sum of the two and of the "
+            "other codes under it."
         )
     else:
         fault = f"{part} is not part of {whole}, so it cannot be a share of that total."

@@ -118,6 +118,9 @@ class SeriesRelated:
     (`Memberships.receives_core`), whatever recipient the other names. `imputes` says of those that
     the other may count them again as their own donor's share of what the organisation gives.
 
+    `ratio` says that the two count different subjects, such as aid and the population, so that one
+    over the other is a ratio and no share of a whole.
+
     `bilateral` says that the fact is strong enough to refuse a figure only where the donor's aid is
     all bilateral (`Memberships.gives_bilaterally`), and `refuses` is then false."""
 
@@ -128,6 +131,7 @@ class SeriesRelated:
     core: tuple[bool, bool] = (False, False)
     imputes: tuple[bool, bool] = (False, False)
     bilateral: bool = False
+    ratio: bool = False
 
 
 type RelateSeries = Callable[[str, str], SeriesRelated]
@@ -159,6 +163,12 @@ of a sum, and an answer reads nothing."""
 type IsSingle = Callable[[str, str], bool]
 """Whether the place or party named last, in the role column named first, is one country or one
 party. A group is none, nor is one of which that is not known."""
+
+
+type IsInside = Callable[[str, str, str], bool]
+"""Whether the place or party named second, in the role column named first, lies in the total named
+last by what that total is, though its members are not declared: a country in the total of all
+recipients."""
 
 
 class PassesOn(StrEnum):
@@ -220,20 +230,22 @@ class Divisors:
     """The sums that values of a frame are divided by. The `values` of `parts` number the sums, and
     `sums`, beside each of `values`, is the one a value of the frame is divided by.
 
-    Where the step gave shares of a whole, `counted` is what each share counts of it. Its `values`
-    number the shares, and `shares`, beside each of `values`, is the one a value of the frame reads.
-    A ratio of two quantities has neither."""
+    `counted` is what each quotient divides, a sum of its own. Its `values` number the quotients, and
+    `quotients`, beside each of `values`, is the one a value of the frame reads. `whole` says that
+    the step gave shares, so that each sum is a whole that has what is divided."""
 
     parts: tuple[CountedRows, ...]
     sums: pa.Array
     values: pa.Array
-    counted: tuple[CountedRows, ...] = ()
-    shares: pa.Array | None = None
+    counted: tuple[CountedRows, ...]
+    quotients: pa.Array
+    whole: bool = False
 
     def read_by(self, rows: pa.Array, values: pa.Array) -> Divisors:
-        """The sums and shares of the numbered `rows` of these, read by the `values` of a frame."""
-        shares = None if self.shares is None else self.shares.take(rows)
-        return replace(self, sums=self.sums.take(rows), values=values, shares=shares)
+        """The quotients of the numbered `rows` of these, read by the `values` of a frame."""
+        return replace(
+            self, sums=self.sums.take(rows), values=values, quotients=self.quotients.take(rows)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,10 +277,7 @@ class Amounts:
         parts = [*self._all_parts(), *(part for each in self.divisors for part in each.counted)]
         numbers = [array for part in parts for array in (part.rows, part.values, part.sides)]
         numbers += [
-            array
-            for each in self.divisors
-            for array in (each.sums, each.values, each.shares)
-            if array is not None
+            array for each in self.divisors for array in (each.sums, each.values, each.quotients)
         ]
         numbers = list({id(array): array for array in numbers}.values())
         sources = {id(part.source): part.source for part in parts}
@@ -347,7 +356,8 @@ class AddedOverYears:
     """A series held at one date that a value adds over several periods, for one place and party.
 
     `series` is its variable, `at_one_date` what it counts and `periods` the first two of those
-    added. `series` is empty where the check could not be made. `taken_away` says that the value
+    added. Where the amounts of one of the two are of a variable that `series` includes, `part` is that
+    one: total debt of one year and the long-term debt of the next. `series` is empty where the check could not be made. `taken_away` says that the value
     takes them away. `certain` says that the value surely adds money again, on a fact that may
     refuse it."""
 
@@ -356,6 +366,7 @@ class AddedOverYears:
     periods: tuple[str, str] | tuple[()] = ()
     taken_away: bool = False
     certain: bool = False
+    part: str = ""
 
 
 class ShareFault(StrEnum):
@@ -404,6 +415,7 @@ class Memberships:
     which a fact of bilateral aid refuses (`SeriesRelated.bilateral`). `at_one_date` tells the
     variables whose years do not add up, and without it all do. A share is compared with its whole
     where `series` is there, and two places or parties refuse one only where each is `single`.
+    `inside` tells the parties of a total whose members are not declared.
     `failed` is called where a check cannot be made. `spent` says that the time of the check, which
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
     `with_result` asks an evaluation to state what its result adds up
@@ -429,6 +441,7 @@ class Memberships:
     gives_bilaterally: GivesBilaterally = lambda donor: False
     at_one_date: HeldAtOneDate | None = None
     single: IsSingle = lambda role, ref: False
+    inside: IsInside = lambda role, ref, total: False
     failed: Callable[[], None] = lambda: None
     spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts

@@ -50,12 +50,14 @@ from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import PARTIES_COUNTED_IN_TOTALS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.series_relations import party_inside
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
     EnrichmentLookup,
     row_party_cell,
 )
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +209,7 @@ def run_memberships(
         party=functools.partial(_party, codes),
         variables=lambda stat_var: summed.get(stat_var) or frozenset({stat_var}),
         single=lambda role, ref: is_country(ref) if role == PLACE_ROLE else parties.is_party(ref),
+        inside=functools.partial(_inside, codes),
         failed=reads.fail,
         spent=reads.spent,
     )
@@ -395,6 +398,11 @@ class _Parties:
         """Whether `ref` is one party in every dataset."""
         row = self.codes.parties.get(ref)
         return row is not None and {row.kind, *(kind for _, kind in row.dataset_kinds)} == {"party"}
+
+
+def _inside(codes: CodeIndex, role: str, ref: str, total: str) -> bool:
+    axis = role_key_axis(role)
+    return axis is not None and party_inside(ref, total, axis=axis, index=codes)
 
 
 def _party(

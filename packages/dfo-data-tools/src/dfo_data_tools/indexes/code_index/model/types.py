@@ -714,11 +714,36 @@ class DeclaredTiming:
     """What an amount or a count of `population_type` is at one date: `money` held or owed, or
     `people`, so that a sum of its years counts them again, and `nothing` for what happens in a
     period. `stating` is the property and value a variable must have for it, `None` where the
-    population type tells alone."""
+    population type tells alone, and `measured` the property it must measure, `None` for any."""
 
     population_type: str
     held: Literal["money", "people", "nothing"]
     stating: tuple[str, str] | None = None
+    measured: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CodedTiming:
+    """What the World Bank series whose codes start with one of `codes` are at one date, as
+    `DeclaredTiming.held`. The graph's definition of such a variable names its code alone. A code
+    has a topic, a subject and a unit, such as `NE_EXP_GNFS_CD`, and `units` are those of an
+    amount, one of which it must have. It is empty for a count."""
+
+    codes: tuple[str, ...]
+    held: Literal["money", "people", "nothing"]
+    units: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredWhole:
+    """The variable of a dataset that is the total of others which add only properties among
+    `parts` to its own, `stated`, by the publisher's definition `source`. One that states any
+    other property is not known to be inside."""
+
+    dataset: str
+    stated: Mapping[str, str]
+    parts: frozenset[str]
+    source: str
 
 
 @dataclass(frozen=True, slots=True)

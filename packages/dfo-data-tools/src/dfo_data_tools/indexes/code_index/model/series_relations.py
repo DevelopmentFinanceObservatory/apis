@@ -5,7 +5,10 @@ A sum of two series counts an amount twice where one series includes the other o
 they are apart on any property, and one is inside the other where no property puts it outside.
 Where a property cannot be compared the relation is not known, unless another keeps the two apart.
 
-Two series that are apart refuse a share of the one in the other by the same rule.
+Two series that are apart refuse a share of the one in the other by the same rule. Two of
+different subjects, such as aid and the national income, are compared as a `ratio`: neither is a
+part of the other, and dividing them is no share. Of a variable that the index does not list, the
+definition that the graph gives says what it can (`SeriesRelations`).
 
 The facts are data: the partitions, nestings, separate values and flow forms of
 `dfo_data_tools.indexes.code_index.model.declarations`, the `nested_within` pairs and `summable` flags
@@ -29,6 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import TypedDict
 
 from dfo_analysis_engine.kernel.memberships import (
@@ -38,6 +42,7 @@ from dfo_analysis_engine.kernel.memberships import (
     SeriesRelation,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import (
+    CODED_TIMINGS,
     COMPOSITES,
     DAC1_MULTILATERAL_ODA,
     DAC1_TOTAL_ODA,
@@ -49,11 +54,16 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     PARTITIONS,
     SEPARATES,
     TIMINGS,
+    WHOLES,
+    WORLD_BANK_RATES,
 )
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BASIS_MEASURES,
+    DAC_ALL_MULTILATERAL_RECIPIENTS,
+    DAC_ALL_RECIPIENTS,
+    DAC_DEVELOPING_COUNTRIES,
     ODA_FLOW,
     ODA_FLOW_SYSTEM,
     BasisMeasure,
@@ -67,6 +77,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 type Values = frozenset[str] | None
 """The values a series takes on one property, `None` for every value."""
@@ -99,6 +110,34 @@ _COUNTRY_PREFIX = "country/"
 _TOTALS_OF_COUNTRIES = frozenset({"DACEUMembers", "DACOtherDonorCountries"})
 """The donor totals the DAC defines as countries alone, of those that name no group
 (`PartyRow.totals`)."""
+
+_TOTALS_OF_MULTILATERALS = frozenset(
+    {
+        "AfricanDevelopmentBankGroup",
+        "DACMultilaterals",
+        "DACOtherMultilateralOrganisations",
+        "DACRegionalDevelopmentBanks",
+        "DACUnitedNations",
+        "DACWorldBank",
+        "InterAmericanDevelopmentBankGroup",
+        "WorldBankGroup",
+    }
+)
+"""The donor totals of multilateral organisations alone. `DACMultilaterals` is, with the DAC and
+the other donor countries, all there is in the total of official donors
+(`dfo_data_tools.indexes.code_index.model.declarations.WHOLE_POPULATION_TOTALS`)."""
+
+_BESIDE_DEVELOPING = frozenset(
+    {
+        "DACCentralAndEasternEuropeanCountries",
+        "DACMoreAdvancedDevelopingCountriesAndTerritories",
+        "DACNewIndependentStates",
+        "WorldBankHighIncome",
+    }
+)
+"""The recipient totals with countries that the DAC's list of developing countries leaves out."""
+
+_WORLD_BANK_PREFIX = "worldBank/"
 
 _FORMS = {declared.property: declared for declared in FLOW_FORMS}
 _MEASURE_MARKERS = frozenset({*_FORMS, *(row.flow_type[0] for row in BASIS_MEASURES)})
@@ -167,18 +206,49 @@ def codes_definition(
 class SeriesRelations:
     """Relates the statistical variables of one code index. It is the engine's `RelateSeries`
     (`dfo_analysis_engine.kernel.memberships`). Each variable is prepared once, so an answer reads
-    memory alone. A variable the index does not list gives `NOT_KNOWN`."""
+    memory alone.
 
-    def __init__(self, index: CodeIndex) -> None:
+    `unlisted` has the definitions, by dcid, of variables the index does not list, as the graph
+    gives them. Of one, the relation to another variable is known where the other is unlisted too
+    and has the same measure and all it states, as the population has the urban population. It
+    refuses nothing. That the two are of different subjects is known of any two, and all else of an
+    unlisted variable is not known."""
+
+    def __init__(
+        self, index: CodeIndex, unlisted: Mapping[str, SeriesDefinition] = MappingProxyType({})
+    ) -> None:
         self._index = index
+        self._unlisted = unlisted
         self._prepared: dict[str, _Prepared | None] = {}
 
     def __call__(self, one: str, other: str) -> SeriesFact:
         first, second = self._of(one), self._of(other)
         if first is None or second is None:
             same = one.removeprefix(_STAT_VAR_PREFIX) == other.removeprefix(_STAT_VAR_PREFIX)
-            return SeriesFact(_EQUAL if same else _NOT_KNOWN, refuses=same, labels=(one, other))
+            if same:
+                return SeriesFact(_EQUAL, refuses=True, labels=(one, other))
+            return self._of_unlisted(one, other, first, second)
         return _related(first, second, index=self._index)
+
+    def _of_unlisted(
+        self, one: str, other: str, first: _Prepared | None, second: _Prepared | None
+    ) -> SeriesFact:
+        definitions = [
+            self._unlisted.get(stat_var.removeprefix(_STAT_VAR_PREFIX))
+            if prepared is None
+            else prepared.definition
+            for stat_var, prepared in ((one, first), (other, second))
+        ]
+        mine, theirs = definitions
+        if mine is None or theirs is None:
+            return SeriesFact(_NOT_KNOWN, labels=(one, other))
+        relation = _NOT_KNOWN
+        if first is None and second is None and mine.measure == theirs.measure:
+            if mine.values.items() > theirs.values.items():
+                relation = _INSIDE
+            elif mine.values.items() < theirs.values.items():
+                relation = _INCLUDES
+        return SeriesFact(relation, ratio=_ratio(mine.measure, theirs.measure), labels=(one, other))
 
     def _of(self, stat_var: str) -> _Prepared | None:
         dcid = stat_var.removeprefix(_STAT_VAR_PREFIX)
@@ -277,13 +347,66 @@ def receives_core(recipient: str, *, index: CodeIndex) -> bool:
     return side != "bilateral"
 
 
-def at_one_date(stat_var: str, *, index: CodeIndex) -> AtOneDate:
-    """What the amounts of a variable are at one date, not known for one the index does not
-    list."""
-    row = index.statvar_by_dcid(stat_var.removeprefix(_STAT_VAR_PREFIX))
-    if row is None:
+def party_inside(party: str, total: str, *, axis: RoleAxis, index: CodeIndex) -> bool:
+    """Whether `party` lies in `total`, a DAC total whose members are not declared, by what the
+    total is of. The total of official donors has every official donor and every group of them, and
+    that of all recipients every recipient of the DAC's tables. That of developing countries, or of
+    multilateral recipients, has those of its side (`destination_side`). A private donor is in no
+    total of official ones."""
+    row, whole = index.parties.get(party), index.parties.get(total)
+    if row is None or whole is None or party == total:
+        return False
+    if axis == "origin":
+        covered = {marker.covers for marker in whole.whole}
+        return covered == {("official",)} and (
+            passes_on(party, index=index) is PassesOn.ITSELF
+            or gives_bilaterally(party, index=index)
+            or party in _TOTALS_OF_MULTILATERALS
+            or party == "DACEUMembersAndEUInstitutions"
+        )
+    if party in _BESIDE_DEVELOPING or not row.publishes("destination", (DAC2A,)):
+        return False
+    side = destination_side(row, datasets=(DAC2A,), index=index)
+    if total == DAC_ALL_RECIPIENTS:
+        return side is not None
+    sides = {DAC_DEVELOPING_COUNTRIES: "bilateral", DAC_ALL_MULTILATERAL_RECIPIENTS: "multilateral"}
+    return side is not None and side == sides.get(total)
+
+
+def at_one_date(
+    stat_var: str,
+    *,
+    index: CodeIndex,
+    unlisted: Mapping[str, SeriesDefinition] = MappingProxyType({}),
+) -> AtOneDate:
+    """What the amounts of a variable are at one date. One the index does not list is read by its
+    World Bank code, or by its definition in `unlisted`, and is else not known."""
+    dcid = stat_var.removeprefix(_STAT_VAR_PREFIX)
+    if (row := index.statvar_by_dcid(dcid)) is not None:
+        return held_at_one_date(row_five_tuple(row), row.constraint_properties)
+    if dcid.startswith(_WORLD_BANK_PREFIX):
+        return _coded_at_one_date(dcid.removeprefix(_WORLD_BANK_PREFIX))
+    if (definition := unlisted.get(dcid)) is None:
         return AtOneDate.NOT_KNOWN
-    return held_at_one_date(row_five_tuple(row), row.constraint_properties)
+    stated = {
+        prop: next(iter(values))
+        for prop, values in definition.values.items()
+        if values is not None and len(values) == 1
+    }
+    return held_at_one_date(definition.measure, stated)
+
+
+def _coded_at_one_date(code: str) -> AtOneDate:
+    """What a World Bank code counts at one date (`CODED_TIMINGS`)."""
+    segments = set(code.split("_"))
+    if segments & WORLD_BANK_RATES:
+        return AtOneDate.NOT_KNOWN
+    for timing in CODED_TIMINGS:
+        if any(f"{code}_".startswith(f"{each}_") for each in timing.codes) and (
+            not timing.units or segments & timing.units
+        ):
+            return _HELD[timing.held]
+    return AtOneDate.NOT_KNOWN
 
 
 def held_at_one_date(measure: FiveTuple, stated: Mapping[str, str]) -> AtOneDate:
@@ -296,8 +419,10 @@ def held_at_one_date(measure: FiveTuple, stated: Mapping[str, str]) -> AtOneDate
     ):
         return AtOneDate.NOT_KNOWN
     for timing in TIMINGS:
-        if timing.population_type == measure.population_type and (
-            timing.stating is None or stated.get(timing.stating[0]) == timing.stating[1]
+        if (
+            timing.population_type == measure.population_type
+            and timing.measured in (None, measure.measured_property)
+            and (timing.stating is None or stated.get(timing.stating[0]) == timing.stating[1])
         ):
             return _HELD[timing.held]
     return AtOneDate.NOT_KNOWN
@@ -530,9 +655,17 @@ def _related(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> SeriesFac
         bilateral=bilateral,
         **_passed_on(one, other, index=index),
         forms=forms,
+        ratio=_shared_quantity(one, other) is None and _ratio(first.measure, second.measure),
         dimension=dimension,
         labels=_labels(one, other, dimension, index=index),
     )
+
+
+def _ratio(one: FiveTuple, other: FiveTuple) -> bool:
+    """Whether two measures count different subjects, by their population types. A commitment and a
+    flow are of one."""
+    types = {one.population_type, other.population_type}
+    return len(types) == 2 and None not in types and not types <= _FLOWS
 
 
 class _PassedOn(TypedDict):
@@ -615,10 +748,15 @@ def _shared_quantity(one: _Prepared, other: _Prepared) -> Quantity | None:
 
 def _founds(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> Iterator[_Found]:
     """The relation of the two on each dimension they differ on."""
+    # OECD Converged Directives, paragraphs 10 and 11: bilateral aid is what a donor gives directly
+    # to a developing country or earmarks, and multilateral aid the pooled money of an institution.
+    # Imputed aid is a donor's share of what institutions give of the second.
     if {one.role, other.role} == {"bilateral", "imputed"}:
         yield _Found(_APART, True, _MEASURED_PROPERTY)
         return
     quantity = _shared_quantity(one, other)
+    # OECD Converged Directives, paragraph 22: other official flows are transactions of the official
+    # sector that do not meet the conditions for ODA.
     if quantity is not None and None not in (one.scope, other.scope) and one.scope != other.scope:
         yield _Found(_APART, True, ODA_FLOW_SYSTEM)
         return
@@ -695,8 +833,12 @@ def _inside_unstated(
     prop: str, stating: SeriesDefinition, lacking: SeriesDefinition
 ) -> _Found | None:
     """The series that states `prop` inside the one of its table that leaves it out, where a
-    partition declares the series without the property as the total."""
+    partition or a `DeclaredWhole` declares the series without the property as the total."""
     values = stating.values[prop]
+    for whole in WHOLES:
+        stated = {name: frozenset({value}) for name, value in whole.stated.items()}
+        if lacking.values == stated and lacking.datasets == {whole.dataset} and prop in whole.parts:
+            return _Found(_INSIDE, True, prop)
     partition = next(
         (each for each in PARTITIONS if each.property == prop and each.total is None), None
     )

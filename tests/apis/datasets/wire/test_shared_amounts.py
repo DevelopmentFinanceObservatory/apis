@@ -69,6 +69,20 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
         'the latest year, or send operation "mean".',
     ),
     (
+        stock_added_over_years("Total debt", part="Long-term debt"),
+        "stock_added_over_years",
+        "Total debt is an amount at one date that includes Long-term debt, so adding years counts "
+        'the same money again. Use the latest year, or send operation "mean".',
+    ),
+    (
+        share_part_outside("Medical research", "Health", coded_under_whole=True),
+        "share_part_outside",
+        "Health has only the amounts coded to it directly, which leave out those of Medical "
+        "research, so it cannot be the total of this share. Divide by the sum of the two and of "
+        "the other codes under it. To divide one by the other as a ratio, send operation "
+        '"quotient".',
+    ),
+    (
         share_part_outside("Grants", "Loans"),
         "share_part_outside",
         "Grants is not part of Loans, so it cannot be a share of that total. To divide one by the "

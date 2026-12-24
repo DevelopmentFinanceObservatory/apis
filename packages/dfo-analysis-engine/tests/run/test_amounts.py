@@ -11,6 +11,7 @@ from itertools import chain, combinations
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 
@@ -1704,6 +1705,136 @@ def test_a_sum_that_a_share_is_of_adds_no_years_of_debt():
     assert (found.series, found.certain) == ("dcid:Owed", True)
 
 
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+@pytest.mark.parametrize(
+    ("debt", "certain"),
+    [
+        (_OWED, True),
+        (_total(_ranked_over("Owed", "sum"), "mean", "stat_var"), False),
+        (_years("Owed", "2020", "2021", by="mean"), None),
+    ],
+    ids=["a-sum", "a-mean-of-sums", "a-mean"],
+)
+def test_the_years_of_a_debt_that_is_divided_are_found(verb, debt, certain):
+    """Debt over what a country earns, each over the same years, and that taken further."""
+    tree = _step(verb, debt, _years("Service", "2020", "2021"))
+    for each in (tree, _total(tree, "max", "stat_var")):
+        found = _run(each, _HELD_YEARS, at_one_date=_at_one_date).added_over_years
+
+        assert (found and (found.series, found.certain)) == (
+            None if certain is None else ("dcid:Owed", certain)
+        )
+
+
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+def test_two_series_of_one_amount_that_are_divided_are_found(verb):
+    counted = _step(verb, _both(_of("Grants", _K), _of("Total", _K)), _of("Loans", _K))
+    found = _run(counted, _EVERY_SERIES, series=_related).counted_twice
+    mean = _total(_both(_of("Grants", _K), _of("Total", _K)), "mean")
+    averaged = _run(_step(verb, mean, _of("Loans", _K)), _EVERY_SERIES, series=_related)
+
+    assert found is not None
+    assert (found.series, found.certain) == (("dcid:Total", "dcid:Grants"), True)
+    assert averaged.counted_twice is not None
+    assert not averaged.counted_twice.certain
+
+
+def test_two_shares_that_are_added_surely_count_nothing_twice():
+    """Grants and all aid, each over loans, are two shares, and the money of one is in the other."""
+    tree = _both(
+        _share(_of("Grants", _K), _of("Loans", _K)),
+        _share(_of("Total", _K), _of("Loans", _K)),
+    )
+    found = _run(tree, _EVERY_SERIES, series=_related).counted_twice
+
+    assert found is not None
+    assert (found.series, found.certain) == (("dcid:Total", "dcid:Grants"), False)
+
+
+@pytest.mark.parametrize(("place", "certain"), [(_K, True), (_N, None)])
+def test_only_a_ratio_that_is_read_tells_what_it_divides(place, certain):
+    """Kenya's debt is added over two years, and Nigeria's is of one."""
+    kept = _HELD_YEARS.table.filter(
+        pc.or_(
+            pc.equal(_HELD_YEARS.table["observationAbout"], _K),
+            pc.equal(_HELD_YEARS.table["time_period"], "2020"),
+        )
+    )
+    both_years = _kept(_ROOT, "time_period", "2020", "2021")
+    each = [
+        _total(_kept(both_years, "stat_var", series), "sum", "observationAbout")
+        for series in ("dcid:Owed", "dcid:Service")
+    ]
+    ratio = _step(
+        "quotient_of",
+        *each,
+        numerator_by=["observationAbout"],
+        denominator_by={"observationAbout": "observationAbout"},
+    )
+    tree = _total(_kept(ratio, "observationAbout", place), "max", "stat_var")
+    found = _run(tree, _built(kept), at_one_date=_at_one_date).added_over_years
+
+    assert (found and found.certain) == certain
+
+
+def _debts(one: str, other: str) -> SeriesRelated:
+    names = [each.removeprefix("dcid:") for each in (one, other)]
+    if "AllDebt" not in names:
+        return SeriesRelated(_APART, True)
+    return SeriesRelated(_INCLUDES if names[0] == "AllDebt" else SeriesRelation.INSIDE, True)
+
+
+@pytest.mark.parametrize(
+    ("kept", "part", "certain"),
+    [
+        ([("AllDebt", _K, "2020"), ("LongDebt", _K, "2021")], "LongDebt", True),
+        ([("AllDebt", _K, "2021"), ("LongDebt", _K, "2020")], "LongDebt", True),
+        ([("LongDebt", _K, "2020"), ("ShortDebt", _K, "2021")], None, None),
+        ([("AllDebt", _K, "2021"), ("LongDebt", _K, "2021")], None, None),
+        ([("AllDebt", _K, "2020"), ("LongDebt", _N, "2021")], None, None),
+        (
+            [("AllDebt", _N, "2020"), ("LongDebt", _K, "2020"), ("ShortDebt", _K, "2021")],
+            None,
+            None,
+        ),
+    ],
+)
+def test_a_debt_and_a_part_of_it_are_added_over_years(kept, part, certain):
+    source = pa.table(
+        {
+            "stat_var": [f"dcid:{series}" for series, _, _ in kept],
+            "observationAbout": [place for _, place, _ in kept],
+            "time_period": [year for _, _, year in kept],
+        }
+    )
+    count = len(kept)
+    rows, nought = pa.array(range(count), pa.int32()), pa.array([0] * count, pa.int32())
+    counted = CountedRows(source=source, rows=rows, values=nought, sides=rows)
+    known = dataclasses.replace(_KNOWN, series=_debts, at_one_date=lambda ref: AtOneDate.MONEY)
+    found = added_over_years(Amounts(parts=(counted,)), memberships=known)
+    uncited = dataclasses.replace(
+        known, series=lambda *pair: dataclasses.replace(_debts(*pair), refuses=False)
+    )
+
+    assert (found and (found.series, found.part, found.certain, found.periods)) == (
+        None if part is None else ("dcid:AllDebt", f"dcid:{part}", certain, ("2020", "2021"))
+    )
+    assert added_over_years(Amounts(parts=(counted,)), memberships=uncited) is None
+
+
+def test_a_failure_of_several_checks_is_told_once():
+    def unreadable(*refs: str) -> Any:
+        raise RuntimeError("no relation")
+
+    told: list[None] = []
+    known = {"series": unreadable, "at_one_date": unreadable, "failed": lambda: told.append(None)}
+    result = _run(_share(_of("Health", _K), _of("Total", _K)), _EVERY_SERIES, **known)
+
+    assert result.added_over_years == AddedOverYears()
+    assert result.part_of_no_whole == PartOfNoWhole(ShareFault.NOT_KNOWN)
+    assert len(told) == 1
+
+
 @pytest.mark.parametrize("check", ["added_over_years", "part_of_no_whole"])
 def test_a_check_with_no_time_left_says_so(check):
     tree = _step("share_of", _of("Health", _K), _of("Total", _K))
@@ -1897,6 +2028,47 @@ def test_a_member_that_joined_later_is_not_known_to_be_in_the_whole():
 
     assert found is not None
     assert (found.fault, found.refs, found.dimension) == (_UNKNOWN, (_F, _DAC), _DONORS)
+
+
+@pytest.mark.parametrize(("inside", "fault"), [(True, None), (False, _UNKNOWN)])
+def test_a_total_may_have_a_party_though_its_members_are_not_declared(inside, fault):
+    asked = []
+
+    def told(role: str, ref: str, total: str) -> bool:
+        asked.append((role, ref, total))
+        return inside
+
+    known = {**_SINGLE, "series": _related_of_donors, "inside": told, "parties": lambda ref: None}
+    tree = _share(_given(_ROOT, _F), _given(_ROOT, _DAC))
+    found = _run(tree, _aid_from(("Outflows",), _F, _DAC), **known).part_of_no_whole
+
+    assert (found and found.fault) == fault
+    assert asked == [(_DONORS, _F, _DAC)]
+
+
+def _by_subject(one: str, other: str) -> SeriesRelated:
+    """Loans count another subject than the rest."""
+    if ("Loans" in one) != ("Loans" in other):
+        return SeriesRelated(_NOT_KNOWN, ratio=True)
+    return _related(one, other)
+
+
+@pytest.mark.parametrize(
+    ("part", "whole", "fault"),
+    [
+        (_of("Health", _K), _of("Loans", _K), None),
+        (_of("Health", _K), _of("Loans", _N), None),
+        (_of("Health", _K), _less(_of("Loans", _K), _of("Loans", _N)), None),
+        (_of("Health", _K), _less(_of("Loans", _K), _of("Survey", _K)), _UNKNOWN),
+        (_of("Health", _K), _both(_of("Loans", _K), _of("Survey", _K)), _UNKNOWN),
+        (_both(_of("Grants", _K), _of("Survey", _K)), _of("Loans", _K), None),
+    ],
+)
+def test_an_amount_over_one_of_another_subject_is_no_share_to_ask_about(part, whole, fault):
+    known = {**_SINGLE, "series": _by_subject}
+    found = _run(_share(part, whole), _EVERY_SERIES, **known).part_of_no_whole
+
+    assert (found and found.fault) == fault
 
 
 def test_each_donor_as_a_share_of_a_group_refuses_nothing():

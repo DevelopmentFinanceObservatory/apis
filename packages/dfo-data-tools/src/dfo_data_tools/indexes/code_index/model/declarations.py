@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.code_index.model.types import (
+    CodedTiming,
     ComponentRecipe,
     CompositeDeclaration,
     DatasetDeclaration,
@@ -22,6 +23,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     DeclaredPartition,
     DeclaredSeparate,
     DeclaredTiming,
+    DeclaredWhole,
     HouseDefaultCase,
     MeasureAxis,
     NationalCurrency,
@@ -812,10 +814,74 @@ TIMINGS: tuple[DeclaredTiming, ...] = (
     DeclaredTiming("FinancialFlow", "nothing"),
     DeclaredTiming("FinancialObligation", "nothing", ("financialObligationType", "Commitment")),
     DeclaredTiming("EconomicProduction", "nothing"),
-    DeclaredTiming("EconomicActivity", "nothing", ("activitySource", "GrossDomesticProduction")),
+    DeclaredTiming("EconomicActivity", "nothing", measured="amount"),
+    DeclaredTiming("Remittance", "nothing", measured="amount"),
+    DeclaredTiming("BirthEvent", "nothing", measured="count"),
+    DeclaredTiming("MortalityEvent", "nothing", measured="count"),
     DeclaredTiming("FinancialPosition", "money"),
-    DeclaredTiming("Debt", "money"),
-    DeclaredTiming("Person", "people"),
+    DeclaredTiming("Debt", "money", measured="amount"),
+    DeclaredTiming("Person", "people", measured="count"),
+)
+
+_WORLD_BANK_AMOUNTS = frozenset({"CD", "CN", "KD", "KN"})
+"""The units of an amount of money in a World Bank code: current and constant US dollars, and
+current and constant local currency."""
+
+WORLD_BANK_RATES = frozenset({"EMPL", "FM", "PC", "PCAP", "PCD", "XD", "ZG", "ZS"})
+"""What a World Bank code has where the series is a share, a rate, an index or an amount for each
+person or worker, whatever else it has."""
+
+# The World Bank's codes by what their topic and subject count (`CodedTiming`): the national
+# accounts (NE, NV, NY), the balance of payments (BM, BN, BX), trade (TM, TX), aid, taxes,
+# spending and debt service in a period, and debt and reserves at the end of one.
+CODED_TIMINGS: tuple[CodedTiming, ...] = (
+    CodedTiming(
+        (
+            *("BM", "BN", "BX", "DC", "NE", "NV", "NY"),
+            *("DT_NFL", "DT_ODA", "DT_TDS", "GC_REV", "GC_TAX", "GC_XPN"),
+            *("MS_MIL_XPND", "TM_VAL", "TX_VAL"),
+        ),
+        "nothing",
+        _WORLD_BANK_AMOUNTS,
+    ),
+    CodedTiming(("DT_DOD", "FI_RES_TOTL", "FI_RES_XGLD", "GC_DOD"), "money", _WORLD_BANK_AMOUNTS),
+    CodedTiming(("SL_TLF_TOTL", "SM_POP_REFG", "SP_POP_TOTL", "VC_IDP_TOCV"), "people"),
+)
+
+_DEBT_PARTS = frozenset(
+    {
+        "guaranteeStatus",
+        "idsConcessionality",
+        "idsCreditorType",
+        "idsDebtorType",
+        "includesIMFCredit",
+        "maturityBand",
+    }
+)
+
+# The totals of external debt and of its service, by any debtor and creditor, maturity, guarantee
+# and terms. Arrears and undisbursed amounts are of other position types, and in neither.
+WHOLES: tuple[DeclaredWhole, ...] = (
+    DeclaredWhole(
+        dataset=IDS,
+        stated={"financialPositionType": "AmountOutstanding"},
+        parts=_DEBT_PARTS,
+        source=(
+            "World Bank IDS, DT.DOD.DECT.CD definition: total external debt is the sum of public,"
+            " publicly guaranteed, and private nonguaranteed long-term debt, use of IMF credit, and"
+            " short-term debt."
+        ),
+    ),
+    DeclaredWhole(
+        dataset=IDS,
+        stated={"financialFlowType": "ServicingPayment"},
+        parts=_DEBT_PARTS,
+        source=(
+            "World Bank IDS, DT.TDS.DECT.CD definition: total debt service is the sum of principal"
+            " repayments and interest paid on long-term debt, interest paid on short-term debt, and"
+            " repayments to the IMF."
+        ),
+    ),
 )
 
 

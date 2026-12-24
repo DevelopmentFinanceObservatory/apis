@@ -1462,13 +1462,13 @@ _NONE_KNOWN, _SOME = ShareFault.NOT_KNOWN, ShareFault.PARTLY
 @pytest.mark.parametrize(
     ("part", "whole", "fault"),
     [
-        (((_NET_ODA,), (_US,), _UGANDA), ((_NET_ODA,), (_OFFICIAL,), _UGANDA), _NONE_KNOWN),
+        (((_NET_ODA,), (_US,), _UGANDA), ((_NET_ODA,), (_OFFICIAL,), _UGANDA), None),
         (((_NET_ODA,), (_GATES,), _UGANDA), ((_NET_ODA,), (_OFFICIAL,), _UGANDA), _NONE_KNOWN),
         (((_GRANT_EQUIVALENT,), (_FRANCE,), None), ((_GRANT_EQUIVALENT,), (_DAC,), None), None),
         (
             ((_NET_ODA, _IMPUTED), (_G7,), _AFRICA),
             ((_NET_ODA, _IMPUTED), (_G7,), _DEVELOPING),
-            _NONE_KNOWN,
+            None,
         ),
         (((_NET_ODA,), (_GERMANY,), _KENYA), ((_NET_ODA,), _EVERY_DONOR, _KENYA), None),
         (((_NET_ODA,), (_US, _UK), _KENYA), ((_NET_ODA,), _EVERY_DONOR, _KENYA), None),
@@ -1479,7 +1479,7 @@ _NONE_KNOWN, _SOME = ShareFault.NOT_KNOWN, ShareFault.PARTLY
         (((_DAC1_ODA,), (_UK,), None), ((_DAC1_ODA,), (_DAC,), None), None),
         (((_NET_ODA,), (_US,), _KENYA), ((_DAC1_ODA,), (_US,), None), _NONE_KNOWN),
         (((_GROSS_ODA,), (_US,), _KENYA), ((_GROSS_ODA,), _EVERY_DONOR, _KENYA), None),
-        (((_NET_ODA,), (_US,), _NIGERIA), ((_NET_ODA,), (_OFFICIAL,), _NIGERIA), _NONE_KNOWN),
+        (((_NET_ODA,), (_US,), _NIGERIA), ((_NET_ODA,), (_OFFICIAL,), _NIGERIA), None),
         (((_EDUCATION,), (_US,), _KENYA), ((_HEALTH,), (_US,), _KENYA), ShareFault.OUTSIDE),
         (((_NET_ODA,), (_US,), _KENYA), ((_NET_ODA,), (_UK,), _KENYA), ShareFault.OUTSIDE),
         (((_NET_ODA,), (_US,), _KENYA), ((_HEALTH,), (_US,), _KENYA), ShareFault.REVERSED),
@@ -1505,9 +1505,9 @@ _NONE_KNOWN, _SOME = ShareFault.NOT_KNOWN, ShareFault.PARTLY
     ],
 )
 def test_a_share_that_people_ask_for_is_not_refused(part, whole, fault, every_series):
-    """Aid as the shares people ask for take it, and three that divide by something else. The members
-    of the official donors and of the developing countries are not all declared, so a share of
-    either is not known to be sound."""
+    """Aid as the shares people ask for take it, and three that divide by something else. A
+    private donor is in no total of official ones, and aid to one country is of a table that DAC1's
+    total does not name."""
     found = _fault_of(part, whole, index=every_series, role="financingProvider")
 
     assert found == fault

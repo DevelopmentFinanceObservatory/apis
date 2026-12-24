@@ -339,7 +339,8 @@ def years_added(
     periods for one place and party, the surest found, or with `taken_away` takes away so. The
     periods that a mean reads together are not added (`CountedRows.averaged`), and nor are two of
     which a value counts one. It is certain for money that a plain sum adds with no difference
-    between the two, where nothing taken away may be of it."""
+    between the two, where nothing taken away may be of it. Money of one period and a part of it
+    in another, by a relation of their series that refuses, are one series here."""
     search = _ranked(_coded(added, turned=taken_away))
     held = {
         code: _at_one_date(ref, memberships=memberships)
@@ -349,10 +350,69 @@ def years_added(
     series = pa.array(list(held), pa.int32())
     search = search.of(array_kernel("is_in", search.column(STAT_VAR_COLUMN), value_set=series))
     search = _settled(search.of(array_kernel("not_equal", search.column(TIME_PERIOD_COLUMN), 0)))
+    codes = search.codes.append_column(_OWN, search.column(STAT_VAR_COLUMN))
+    search = replace(search, codes=codes)
     counted = array_kernel("equal", search.column(_TAKEN), 0)
     rows, taken = search.of(counted), search.of(array_kernel("invert", counted))
-    others = [name for name in search.names if name != TIME_PERIOD_COLUMN]
-    rows = _over_periods(rows, _CELL, *others)
+    found = _again_later(rows, taken, held=held, memberships=memberships)
+    money = {code for code, kind in held.items() if kind is AtOneDate.MONEY}
+    for whole, parts in () if found and found.certain else _with_parts(money, rows, memberships):
+        if memberships.spent():
+            break
+        series = rows.column(STAT_VAR_COLUMN)
+        of_one = array_kernel("is_in", series, value_set=pa.array([whole, *parts], pa.int32()))
+        one = rows.of(of_one)
+        one = one.with_column(STAT_VAR_COLUMN, _number(whole, one.codes.num_rows))
+        beside = _again_later(one, taken, held=held, memberships=memberships, whole=whole)
+        if beside is not None and (found is None or beside.certain):
+            found = beside
+        if found is not None and found.certain:
+            break
+    if memberships.spent():
+        found = found or AddedOverYears()
+    return None if found is None else replace(found, taken_away=taken_away)
+
+
+def _with_parts(
+    codes: Collection[int], search: _Search, memberships: Memberships
+) -> Iterator[tuple[int, list[int]]]:
+    """Each series among `codes` that includes others of them, or equals them, by a relation that
+    refuses, with those."""
+    relate = memberships.series
+    if relate is None:
+        return
+    variables = {
+        code: next(iter(held))
+        for code in sorted(codes)
+        if len(held := memberships.variables(search.text(STAT_VAR_COLUMN, code) or "")) == 1
+    }
+    holds = (SeriesRelation.INCLUDES, SeriesRelation.EQUAL)
+    for whole, variable in variables.items():
+        parts = [
+            code
+            for code, other in variables.items()
+            if code != whole
+            and not memberships.spent()
+            and (related := relate(variable, other)).refuses
+            and related.relation in holds
+        ]
+        if parts:
+            yield whole, parts
+
+
+def _again_later(
+    rows: _Search,
+    taken: _Search,
+    *,
+    held: Mapping[int, AtOneDate],
+    memberships: Memberships,
+    whole: int | None = None,
+) -> AddedOverYears | None:
+    """The surest amounts of `rows` that are again those of another period, by the series that each
+    has there, given what is `taken` away. `_OWN` has the series an amount is of. With `whole`,
+    one of the two periods is of that series."""
+    others = [name for name in rows.names if name != TIME_PERIOD_COLUMN]
+    rows = _over_periods(rows, _CELL, *others, having=whole)
     if not rows.codes.num_rows:
         return None
     money = [code for code, kind in held.items() if kind is AtOneDate.MONEY]
@@ -364,25 +424,31 @@ def years_added(
     sure = rows.of(plain)
     if sure.codes.num_rows and taken.codes.num_rows:
         sure = sure.of(array_kernel("invert", _may_be_taken(sure, taken, memberships=memberships)))
-    sure = _over_periods(sure, _CELL, _DIFFERENCE, *others)
+    sure = _over_periods(sure, _CELL, _DIFFERENCE, *others, having=whole)
     certain = bool(sure.codes.num_rows)
     rows = sure if certain else rows
     # The first series, and of it the first cell and place.
     order = (STAT_VAR_COLUMN, *([_DIFFERENCE] if certain else []), _CELL)
     alike = rows.key(*order, *(name for name in others if name != STAT_VAR_COLUMN))
     at = scalar_kernel("index", alike, scalar_kernel("min", alike)).as_py()
-    periods = rows.of(array_kernel("equal", alike, alike[at])).column(TIME_PERIOD_COLUMN)
-    one, other = sorted(cast("list[int]", periods.unique().to_pylist()))[:2]
-    code = rows.column(STAT_VAR_COLUMN)[at].as_py()
+    rows = rows.of(array_kernel("equal", alike, alike[at]))
+    code = rows.column(STAT_VAR_COLUMN)[0].as_py()
+    pairs = zip(
+        *(rows.column(name).to_pylist() for name in (TIME_PERIOD_COLUMN, _OWN)), strict=True
+    )
+    by_period = sorted(set(cast("Iterator[tuple[int, int]]", pairs)))
+    one = by_period[0] if whole is None else next(each for each in by_period if each[1] == whole)
+    other = next(each for each in by_period if each[0] != one[0])
+    first, second = sorted((one[0], other[0]))
     return AddedOverYears(
         series=rows.text(STAT_VAR_COLUMN, code) or "",
         at_one_date=held[code],
         periods=(
-            rows.text(TIME_PERIOD_COLUMN, one) or "",
-            rows.text(TIME_PERIOD_COLUMN, other) or "",
+            rows.text(TIME_PERIOD_COLUMN, first) or "",
+            rows.text(TIME_PERIOD_COLUMN, second) or "",
         ),
-        taken_away=taken_away,
         certain=certain,
+        part="" if whole is None else rows.text(STAT_VAR_COLUMN, other[1]) or "",
     )
 
 
@@ -393,9 +459,10 @@ def _at_one_date(ref: str, *, memberships: Memberships) -> AtOneDate:
     return kinds.pop() if len(kinds) == 1 else AtOneDate.NOT_KNOWN
 
 
-def _over_periods(search: _Search, *names: str) -> _Search:
+def _over_periods(search: _Search, *names: str, having: int | None = None) -> _Search:
     """The amounts of `search` that agree on `names` with one of another period that was added to
-    them: not by a mean of the two, nor as one of some of which a value counts one."""
+    them: not by a mean of the two, nor as one of some of which a value counts one. With `having`,
+    those among which one is of that series (`_OWN`)."""
     if not search.codes.num_rows:
         return search
     zero = pa.scalar(0, pa.int32())
@@ -414,6 +481,9 @@ def _over_periods(search: _Search, *names: str) -> _Search:
     several = array_kernel(
         "and_", _on_several(alike, lots), _on_several(alike, search.column(TIME_PERIOD_COLUMN))
     )
+    if having is not None:
+        its = alike.filter(array_kernel("equal", search.column(_OWN), having))
+        several = array_kernel("and_", several, array_kernel("is_in", alike, value_set=its))
     return search.of(several)
 
 
@@ -2329,12 +2399,14 @@ type _Codes = tuple[int, ...]
 class _SeriesLie:
     """How the series of an amount of a part lies to that of one of its whole, whether that is
     `sure`, or so for `bilateral` aid alone, and the `ways` in which either may count money that the
-    other counts as given."""
+    other counts as given. `ratio` says that the two are of different subjects
+    (`SeriesRelated.ratio`)."""
 
     lie: _Lie
     sure: bool
     bilateral: bool = False
     ways: frozenset[_Turned] = frozenset()
+    ratio: bool = False
 
 
 @dataclass(slots=True)
@@ -2357,6 +2429,9 @@ class ShareCheck:
     where every amount of the whole is inside one of the part that differs in its series alone. A
     part of several series that together make up one of the whole, or the reverse, is not solved, so
     those and all others are not known.
+
+    An amount of another subject than every whole here has, such as aid over the national income, is
+    no part of one and is not asked about: the figure is a ratio.
 
     That a group lacks a place or a party refuses nothing, as the weaker fact: each donor as a share
     of the official ones lists private donors too."""
@@ -2418,6 +2493,16 @@ class ShareCheck:
         whole = search.of(of_whole)
         cells = pa.array(list(self._sums), pa.int32())
         sums = pa.array([each + self._above for each in self._sums.values()], pa.int32())
+        beside = whole.held(STAT_VAR_COLUMN).values()
+        ratios = [
+            code
+            for code in part.held(STAT_VAR_COLUMN).values()
+            if beside and all(self._on_series(code, other).ratio for other in beside)
+        ]
+        ratio = array_kernel(
+            "is_in", part.column(STAT_VAR_COLUMN), value_set=pa.array(ratios, pa.int32())
+        )
+        part = part.of(array_kernel("invert", ratio))
         within = set[int]()
         for held in self._held_at_once(part, whole, cells=cells, sums=sums):
             within.update(cast("list[int]", part.column(_CELL).filter(held).unique().to_pylist()))
@@ -2611,6 +2696,8 @@ class ShareCheck:
         ways = frozenset(
             turned for turned in _TURNED if any(_allowed(each, turned) for each in found.values())
         )
+        if all(each.ratio for each in found.values()):
+            return _SeriesLie(_Lie.NOT_KNOWN, False, ways=ways, ratio=True)
         lies = {pair: _on_relation(pair, each) for pair, each in found.items()}
         if all(any(lies[a, b] is _Lie.INSIDE for b in others) for a in ones):
             return _SeriesLie(_Lie.INSIDE, True, ways=ways)
@@ -2647,6 +2734,8 @@ class ShareCheck:
             single = read_all and all(self._memberships.single(name, ref) for ref in (mine, theirs))
             met = name in PARTY_ROLES and self._memberships.may_meet(name, mine, theirs)
             return _Lie.APART if single and not met else _Lie.NOT_KNOWN
+        if self._memberships.inside(name, mine, theirs):
+            return _Lie.INSIDE
         if beside.member is None or beside.doubt:
             return _Lie.NOT_KNOWN
         if beside.member != mine and not self._all_in(name, mine, theirs):

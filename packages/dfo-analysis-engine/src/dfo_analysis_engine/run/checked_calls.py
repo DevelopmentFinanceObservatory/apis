@@ -1176,7 +1176,6 @@ class _SummedSides:
                 self.numerator,
                 rows,
                 on=(*self.by, TIME_PERIOD_COLUMN),
-                in_part=True,
                 totals_beside=self.totals_beside,
             )
             self.feeds = (feed,)

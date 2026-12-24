@@ -96,7 +96,7 @@ class Feed:
     column of `rows` that each column of the result in `on` was read from. `in_part`, `taken`,
     `chosen` and `in_doubt` say how the step counts them (`CountedRows`), and `averages` that it
     takes the mean of several periods. `whole` says that the rows are the whole the values are a
-    share of (`Divisors.counted`). `adds` says that the step
+    share of (`Divisors.whole`). `adds` says that the step
     adds them to those of the feed before, which may be the same (`CountedRows.again`).
     `totals_beside` says that a group total may be among them beside parties inside it, as one that
     its members do not settle is (`kernel.party_totals`)."""
@@ -142,7 +142,8 @@ def fed(
     most_rows: int | None = None,
 ) -> Amounts:
     """The amounts each row of `result` counts, from the rows of `feeds` it matches, and those of
-    the sum of `divisor` rows it is divided by. Not known where the values count more than
+    the sum of `divisor` rows it is divided by. A quotient is no plain sum of what it divides
+    (`CountedRows.in_part`), and that sum is kept as well (`Divisors.counted`). Not known where the values count more than
     `most_rows`, or their divisors do. The inputs tell most such cases before any row is matched,
     and the rows a feed matches are counted before they are read."""
     if most_rows is not None and _rows_read(feeds) > most_rows:
@@ -161,7 +162,16 @@ def fed(
         )
         at = array_kernel("index_in", rows, value_set=cells)
         values = row_numbers(result.num_rows)
-        divisors.append(Divisors(parts=summed.parts, sums=at, values=values))
+        divisors.append(
+            Divisors(
+                parts=summed.parts,
+                sums=at,
+                values=values,
+                counted=(),
+                quotients=values,
+                whole=divisor.whole,
+            )
+        )
         for each in summed.divisors:
             joined = _paired(at, each.values, most=max(_MOST_ANYWHERE, len(at)))
             if joined is None:
@@ -245,11 +255,10 @@ def fed(
             counted, at = joined
             divisors.append(each.read_by(counted, values.take(at)))
             room -= len(counted)
-    if divisor is not None and divisor.whole:
+    if divisor is not None:
         # The first is the sum that this step divides by.
-        divisors[0] = replace(
-            divisors[0], counted=tuple(parts), shares=row_numbers(result.num_rows)
-        )
+        divisors[0] = replace(divisors[0], counted=tuple(parts))
+        parts = [replace(part, in_part=True) for part in parts]
     return Amounts(parts=tuple(parts), divisors=tuple(divisors))
 
 
@@ -410,6 +419,9 @@ def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice 
     are never one, since only a difference takes them. One that is possible comes after two places
     or parties known to overlap."""
     checks = []
+    for parts in _divided(amounts):
+        if (found := SeriesCheck(_added(parts), memberships=memberships).certain()) is not None:
+            return found
     for parts in _sums(amounts):
         added = _added(parts)
         ways = (False, True) if any(part.taken for part in parts) else (False,)
@@ -444,14 +456,18 @@ def added_over_years(amounts: Amounts | None, *, memberships: Memberships) -> Ad
     if amounts.parts is None or memberships.spent():
         return AddedOverYears()
     best: AddedOverYears | None = None
-    for parts in _sums(amounts):
+    # What a quotient divides is added in part as well, so of it only a certain finding is new.
+    for new, parts in (
+        *((True, parts) for parts in _divided(amounts)),
+        *((False, parts) for parts in _sums(amounts)),
+    ):
         for taken_away in (False, True) if any(part.taken for part in parts) else (False,):
             if memberships.spent():
                 return best or AddedOverYears()
             found = years_added(_added(parts), memberships=memberships, taken_away=taken_away)
             if found is not None and found.certain:
                 return found
-            best = best or found
+            best = best or (None if new else found)
     return best
 
 
@@ -464,10 +480,10 @@ def part_of_no_whole(amounts: Amounts | None, *, memberships: Memberships) -> Pa
         return PartOfNoWhole(ShareFault.NOT_KNOWN)
     best: PartOfNoWhole | None = None
     for each in amounts.divisors:
-        if each.shares is None:
+        if not each.whole:
             continue
         read = array_kernel("is_valid", each.sums)
-        pairs = pa.table({"share": each.shares.filter(read), "sum": each.sums.filter(read)})
+        pairs = pa.table({"share": each.quotients.filter(read), "sum": each.sums.filter(read)})
         pairs = pairs.group_by(["share", "sum"]).aggregate([])
         shares, sums = (pairs.column(name).combine_chunks() for name in ("share", "sum"))
         counted, whole = (
@@ -499,6 +515,18 @@ def _sums(amounts: Amounts) -> Iterator[Sequence[CountedRows]]:
         yield [
             _of_rows(part, array_kernel("is_in", part.values, value_set=read))
             for part in divisors.parts
+        ]
+
+
+def _divided(amounts: Amounts) -> Iterator[Sequence[CountedRows]]:
+    """The parts of the sum that each step divides, where some are added in full."""
+    for divisors in amounts.divisors:
+        if all(part.in_part for part in divisors.counted):
+            continue
+        read = divisors.quotients.unique()
+        yield [
+            _of_rows(part, array_kernel("is_in", part.values, value_set=read))
+            for part in divisors.counted
         ]
 
 

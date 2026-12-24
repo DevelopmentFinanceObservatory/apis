@@ -37,6 +37,7 @@ Every refusal is raised as `refusal.AnalysisRefused`.
 from __future__ import annotations
 
 import copy
+import functools
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -356,7 +357,7 @@ def evaluate(
     walk = _Walk(roots=roots, periods=periods, policy=policy)
     call, tree, carried = walk.derived(recipe)
     checking = (
-        memberships
+        replace(memberships, failed=functools.cache(memberships.failed))
         if memberships is not None
         and memberships.check
         and not memberships.with_result
@@ -412,7 +413,7 @@ def _checked[T](
 ) -> T | None:
     """What a `check` of `run.amounts` finds, none without `memberships`, or `unchecked`, logged,
     where the amounts could not be read. A caller may refuse a result for a finding that is certain,
-    and for no error, so none leaves here."""
+    and for no error, so none leaves here. The checks of one evaluation report one failure."""
     if memberships is None:
         return None
     try:

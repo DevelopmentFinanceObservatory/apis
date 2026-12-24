@@ -37,11 +37,13 @@ from dfo_data_tools.indexes.code_index.model.series_relations import (
     codes_definition,
     gives_bilaterally,
     held_at_one_date,
+    party_inside,
     passes_on,
     receives_core,
     relate_definitions,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
+    ANY_DATASET,
     Concept,
     DeclaredForms,
     DeclaredNesting,
@@ -49,6 +51,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     DeclaredSeparate,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
 
 APART = (SeriesRelation.APART, True)
@@ -1012,25 +1015,209 @@ def test_only_two_forms_of_one_flow_are_told_as_forms(relations: SeriesRelations
             AtOneDate.NOT_KNOWN,
         ),
         ("NoSuchVariable", AtOneDate.NOT_KNOWN),
+        ("worldBank/NE_EXP_GNFS_CD", AtOneDate.NO),
+        ("worldBank/BX_TRF_PWKR_CD_DT", AtOneDate.NO),
+        ("worldBank/NY_GNP_MKTP_CD", AtOneDate.NO),
+        ("worldBank/NY_GNP_PCAP_CD", AtOneDate.NOT_KNOWN),
+        ("worldBank/NE_EXP_GNFS_ZS", AtOneDate.NOT_KNOWN),
+        ("worldBank/FI_RES_TOTL_CD", AtOneDate.MONEY),
+        ("worldBank/FI_RES_TOTL_MO", AtOneDate.NOT_KNOWN),
+        ("worldBank/DT_DOD_DECT_CD", AtOneDate.MONEY),
+        ("worldBank/DT_DOD_DECT_GN_ZS", AtOneDate.NOT_KNOWN),
+        ("worldBank/SM_POP_REFG", AtOneDate.PEOPLE),
+        ("worldBank/SP_POP_TOTL_FE_ZS", AtOneDate.NOT_KNOWN),
+        ("worldBank/FR_INR_LEND", AtOneDate.NOT_KNOWN),
     ],
 )
 def test_what_a_variable_counts_at_one_date(index: CodeIndex, stat_var: str, held: AtOneDate):
-    assert index.statvar_by_dcid(stat_var) or stat_var == "NoSuchVariable"
+    listed = stat_var != "NoSuchVariable" and not stat_var.startswith("worldBank/")
+    assert (index.statvar_by_dcid(stat_var) is not None) is listed
     assert at_one_date(f"dcid:{stat_var}", index=index) is held
 
 
 @pytest.mark.parametrize(
-    ("population_type", "stated", "held"),
+    ("population_type", "measured", "stated", "held"),
     [
-        ("Person", {}, AtOneDate.PEOPLE),
-        ("EconomicActivity", {"activitySource": "GrossDomesticProduction"}, AtOneDate.NO),
-        ("EconomicActivity", {}, AtOneDate.NOT_KNOWN),
-        ("Debt", {}, AtOneDate.MONEY),
+        ("Person", "count", {"placeOfResidenceClassification": "Urban"}, AtOneDate.PEOPLE),
+        ("Person", "income", {}, AtOneDate.NOT_KNOWN),
+        ("Person", "lifeExpectancy", {}, AtOneDate.NOT_KNOWN),
+        ("EconomicActivity", "amount", {"activitySource": "GrossNationalIncome"}, AtOneDate.NO),
+        ("EconomicActivity", "giniIndex", {}, AtOneDate.NOT_KNOWN),
+        ("Remittance", "amount", {"transferType": "InwardRemittance"}, AtOneDate.NO),
+        ("BirthEvent", "count", {"medicalStatus": "LiveBirth"}, AtOneDate.NO),
+        ("Debt", "amount", {"debtor": "Government"}, AtOneDate.MONEY),
     ],
 )
 def test_what_a_measure_the_index_does_not_list_counts_at_one_date(
-    population_type: str, stated: Mapping[str, str], held: AtOneDate
+    index: CodeIndex,
+    population_type: str,
+    measured: str,
+    stated: Mapping[str, str],
+    held: AtOneDate,
 ):
-    measure = FiveTuple(population_type, "amount", "measuredValue", None, None)
+    measure = FiveTuple(population_type, measured, "measuredValue", None, None)
+    values = {prop: frozenset({value}) for prop, value in stated.items()}
+    unlisted = {"Unlisted": SeriesDefinition(measure=measure, values=values)}
 
     assert held_at_one_date(measure, stated) is held
+    assert at_one_date("dcid:Unlisted", index=index, unlisted=unlisted) is held
+    assert at_one_date("dcid:Unlisted", index=index) is AtOneDate.NOT_KNOWN
+
+
+_POSITION = "Amount_FinancialPosition"
+_STOCK, _DEBT_SERVICE = (
+    f"{_POSITION}_AmountOutstanding_Nominal",
+    "Amount_FinancialFlow_ServicingPayment_Nominal",
+)
+
+
+@pytest.mark.parametrize("total", [_STOCK, _DEBT_SERVICE])
+def test_the_total_of_debt_has_every_kind_of_it(
+    index: CodeIndex, relations: SeriesRelations, total: str
+):
+    """Every debtor, creditor, maturity and term, and no arrears nor amounts not yet paid out."""
+    whole = index.statvar_by_dcid(total)
+    assert whole is not None
+    kinds = [
+        row
+        for row in (*index.statvars, *index.listed_statvars)
+        if row.dcid != total
+        and row.population_type == whole.population_type
+        and row.datasets == whole.datasets
+        and row.constraint_properties.items() > whole.constraint_properties.items()
+        and row.measurement_denominator is None
+    ]
+    outside = {"currencyOfDenomination", "financingResource", "interestRateVariability"}
+    inside = [row for row in kinds if not outside & row.constraint_properties.keys()]
+    found = {row.dcid: relations(row.dcid, total) for row in inside}
+
+    assert len(inside) > 100
+    assert {(fact.relation, fact.refuses) for fact in found.values()} == {INSIDE}
+    for row in kinds:
+        if row not in inside:
+            assert (relations(row.dcid, total).relation, False) == NOT_KNOWN
+
+
+@pytest.mark.parametrize(
+    ("kind", "relation"),
+    [
+        ("AmountUndisbursed", SeriesRelation.NOT_KNOWN),
+        ("InterestArrears", SeriesRelation.NOT_KNOWN),
+        ("PrincipalArrears", SeriesRelation.INSIDE),
+    ],
+)
+def test_arrears_and_amounts_not_paid_out_refuse_nothing_beside_the_total_of_debt(
+    index: CodeIndex, relations: SeriesRelations, kind: str, relation: SeriesRelation
+):
+    """The graph has principal in arrears under the amount outstanding, and cites nothing."""
+    every = (*index.statvars, *index.listed_statvars)
+    rows = [row.dcid for row in every if row.dcid.startswith(f"{_POSITION}_{kind}_")]
+
+    assert rows
+    found = [relations(row, _STOCK) for row in rows]
+    assert {(fact.relation, fact.refuses) for fact in found} == {(relation, False)}
+
+
+def test_long_term_debt_is_not_inside_the_debt_of_one_debtor(relations: SeriesRelations):
+    """A series that itself states a debtor is no total of all debt."""
+    one = f"{_POSITION}_AmountOutstanding_IDSCreditorTypeMLAT_IDSDebtorTypePS_Nominal"
+    other = f"{_POSITION}_AmountOutstanding_IDSCreditorTypeMLAT_Nominal"
+
+    assert relations(one, other).relation is SeriesRelation.NOT_KNOWN
+
+
+def _defined(population_type: str, measured: str = "amount", **stated: str) -> SeriesDefinition:
+    return SeriesDefinition(
+        measure=FiveTuple(population_type, measured, "measuredValue", None, None),
+        values={prop: frozenset({value}) for prop, value in stated.items()},
+    )
+
+
+_UNLISTED = {
+    "Gdp": _defined("EconomicActivity", activitySource="GrossDomesticProduction"),
+    "People": _defined("Person", "count"),
+    "Urban": _defined("Person", "count", placeOfResidenceClassification="Urban"),
+    "Women": _defined("Person", "count", gender="Female"),
+    "LifeOfWomen": _defined("Person", "lifeExpectancy", gender="Female"),
+}
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "ratio"),
+    [
+        (_ODA_NET, "Gdp", True),
+        (_ODA_NET, "People", True),
+        (_STOCK, "Gdp", True),
+        ("Gdp", "People", True),
+        (_DEBT_SERVICE, _STOCK, True),
+        ("Urban", "People", False),
+        (_ODA_NET, f"{_COMMITTED}_DAC1AidType1010_Nominal", False),
+        (f"{_COMMITTED}_DebtInstrument_IDSConcessional_Nominal", _SERVICE, False),
+        (_GRANTS, _LOANS, False),
+        (_ODA_NET, "NoSuchVariable", False),
+    ],
+)
+def test_two_series_of_different_subjects_make_a_ratio(
+    index: CodeIndex, one: str, other: str, ratio: bool
+):
+    relate = SeriesRelations(index, _UNLISTED)
+
+    assert (relate(one, other).ratio, relate(other, one).ratio) == (ratio, ratio)
+
+
+def test_a_series_the_index_does_not_list_is_inside_one_that_states_less(index: CodeIndex):
+    relate = SeriesRelations(index, _UNLISTED)
+    found = [relate(*pair) for pair in (("Urban", "People"), ("People", "Urban"))]
+
+    assert [(fact.relation, fact.refuses) for fact in found] == [
+        INSIDE_CAUTION,
+        (SeriesRelation.INCLUDES, False),
+    ]
+    assert relate("Urban", "Women").relation is SeriesRelation.NOT_KNOWN
+    assert relate("LifeOfWomen", "People").relation is SeriesRelation.NOT_KNOWN
+    assert SeriesRelations(index)("Urban", "People").relation is SeriesRelation.NOT_KNOWN
+
+
+@pytest.mark.parametrize(
+    ("party", "total", "axis", "inside"),
+    [
+        ("country/DEU", "DACOfficialDonors", "origin", True),
+        ("InternationalDevelopmentAssociation", "DACOfficialDonors", "origin", True),
+        ("GroupOfSeven", "DACOfficialDonors", "origin", True),
+        ("DACMultilaterals", "DACOfficialDonors", "origin", True),
+        ("GatesFoundation", "DACOfficialDonors", "origin", False),
+        ("DACPrivateDonors", "DACOfficialDonors", "origin", False),
+        ("GatesFoundation", "DACPrivateDonors", "origin", False),
+        ("country/DEU", "DACMultilaterals", "origin", False),
+        ("country/KEN", "DACAllRecipients", "destination", True),
+        ("DACDevelopingCountries", "DACAllRecipients", "destination", True),
+        ("DACAllMultilateralRecipients", "DACAllRecipients", "destination", True),
+        ("country/KEN", "DACDevelopingCountries", "destination", True),
+        ("DACAfrica", "DACDevelopingCountries", "destination", True),
+        ("DACNewIndependentStates", "DACDevelopingCountries", "destination", False),
+        ("DACAllMultilateralRecipients", "DACDevelopingCountries", "destination", False),
+        ("DACAllRecipients", "DACDevelopingCountries", "destination", False),
+        ("country/KEN", "DACFragileStates", "destination", False),
+        ("NoSuchParty", "DACAllRecipients", "destination", False),
+    ],
+)
+def test_a_dac_total_has_the_parties_of_its_kind(
+    index: CodeIndex, party: str, total: str, axis: RoleAxis, inside: bool
+):
+    assert total in index.parties
+    assert party_inside(party, total, axis=axis, index=index) is inside
+
+
+def test_every_group_of_official_donors_is_in_their_total(index: CodeIndex):
+    groups = {
+        dcid
+        for dcid, row in index.parties.items()
+        if row.kind == "total" and row.publishes("origin", ANY_DATASET)
+    }
+    outside = {
+        group
+        for group in groups
+        if not party_inside(group, "DACOfficialDonors", axis="origin", index=index)
+    }
+
+    assert outside == {"DACOfficialDonors", "DACPrivateDonors", "PostcodeLotteryGroup"}
