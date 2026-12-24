@@ -1,30 +1,39 @@
-"""The refusal of a sum over codes whose reporting organisation has no data in a year.
+"""The refusal of a sum over codes that lacks one whose amount is not known.
 
-A derived build reads an input that keeps codes apart with one row for each code, and a later step
-adds the codes up (`summed_codes`). Where the input's dataset is one whose members report
-overlapping accounts, a code with no row counts as zero only in a year its reporting organisation
-has data for. Version 1 sums such codes as it reads the input, and refuses a total that lacks one in
-any other year (`reporter_checks.ReporterCheck.refuse_unknown_absence`). `refuse_absent_codes` makes
-the same check for the codes that a step adds up afterwards.
+A derived build reads an input that keeps codes apart with one row for each code, and a step adds
+the codes up, directly or after other steps, or over a stored calculation that keeps them apart
+(`summed_codes`). Version 1 sums such codes as it reads the input, and refuses a total that lacks
+one (`missing_members`) unless the dataset declares that a code with no row counts as zero
+(`absent_member_reads_zero`). A dataset whose members report overlapping accounts counts it as zero
+only in a year its reporting organisation has data for
+(`reporter_checks.ReporterCheck.refuse_unknown_absence`). `refuse_absent_codes` makes the same
+checks, with the same code, over the base rows that each step adds: those of the periods, parties
+and codes that the steps under it leave.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
+import pyarrow as pa
+import pyarrow.compute as pc
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, TIME_PERIOD_COLUMN
 
-from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
+from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_apis.datasets.analysis.builds.lines import VALUE
+from dfo_apis.datasets.analysis.runner.requests import PRIMARY_SLOT, SLOTS, ResolvedRoot
 from dfo_apis.datasets.frames.decode import build_decode_plan
-from dfo_apis.datasets.frames.groupby import STAT_VAR_COLUMN, roll_up_levels
+from dfo_apis.datasets.frames.groupby import STAT_VAR_COLUMN, SpliceCheck, roll_up_levels
 from dfo_apis.datasets.frames.reporter_checks import MemberCoverage, ReporterCheck
+from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX, declared_frame_composite
 from dfo_apis.datasets.render.reshape import entity_roles
+from dfo_data_tools.indexes.code_index.model.composites import components_splice
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.code_index.views.members import (
     absent_member_reads_zero,
     absent_reads_zero_in,
@@ -32,66 +41,202 @@ from dfo_data_tools.indexes.code_index.views.members import (
     reports_overlapping_accounts,
 )
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
+from dfo_data_tools.materialise.output.reshape import (
+    ExpectedPopulation,
+    classify_columns,
+    groupby_sum,
+)
+from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+
+_COMPARISONS = {
+    "gt": pc.greater,
+    "gte": pc.greater_equal,
+    "lt": pc.less,
+    "lte": pc.less_equal,
+    "eq": pc.equal,
+    "ne": pc.not_equal,
+}
 
 
 @dataclass(frozen=True)
 class SummedCodes:
-    """One step's sum over codes of an input: the code systems it keeps apart (`kept`), the depth it
-    rolls each up to (`levels`), and the codes a filter leaves of each system (`selected`)."""
+    """One step's sum over codes of a base version: the code systems it keeps apart (`kept`), the
+    depth its read rolls each up to (`levels`), and what the steps under it leave of the rows, the
+    engine's predicates by the version's columns (`predicates`)."""
 
     kept: frozenset[str]
     levels: Mapping[str, int] = field(default_factory=dict)
-    selected: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    predicates: tuple[Mapping[str, Any], ...] = ()
+
+
+@dataclass(frozen=True)
+class ComputedTree:
+    """A computed tree (`run.evaluate.Evaluation.tree`), whose periods are literal, and the roots
+    it numbers."""
+
+    tree: Mapping[str, Any]
+    roots: Sequence[ResolvedRoot]
 
 
 def summed_codes(
-    definition: Mapping[str, Any], lines: Mapping[str, Lines]
+    computed: ComputedTree, *, stored: Callable[[str], ComputedTree | None]
 ) -> dict[str, list[SummedCodes]]:
-    """The sums over codes that the steps of the canonical `definition` make of each input, whose
-    lines are `lines`. A step whose rows come through any step but a filter by member or period adds
-    the rows that step chose, so it is none of them."""
-    steps = {step["as"]: step for step in definition["steps"]}
+    """The sums over codes that the steps of `computed` make of the rows of each base version.
+    `stored` gives the tree of a version that is itself a calculation, `None` for a base version and
+    for one that is not known. A step that adds rows chosen by their value, as the first of a rank,
+    adds the codes that were chosen, so none is absent."""
     found: dict[str, list[SummedCodes]] = {}
-    for step in definition["steps"]:
-        levels = {
-            item["role"]: item["level"]
-            for item in (line_rules.by_items(step) if step["op"] == "aggregate" else ())
-            if line_rules.is_level(item)
-        }
-        for name, kept in _adding(step):
-            selected: dict[str, frozenset[str]] = {}
-            while (under := steps.get(name)) is not None:
-                if under["op"] != "filter" or (where := under["where"])["column"] == VALUE:
-                    break
-                if (column := where["column"]) != PERIOD:
-                    codes = frozenset(where["in"])
-                    selected[column] = codes & selected.get(column, codes)
-                name = under["input"]
-            if name in steps or not (slots := lines[name].slots) - kept:
-                continue
-            found.setdefault(name, []).append(
-                SummedCodes(
-                    kept=slots & kept,
-                    levels=levels,
-                    selected={slot: codes for slot, codes in selected.items() if slot in slots},
-                )
+
+    def add(under: ComputedTree, node: Mapping[str, Any], read: _Read) -> None:
+        if "root" not in node:
+            for slot, below in _below(node, read):
+                add(under, node["inputs"][slot], below)
+            return
+        root = under.roots[node["root"]]
+        version_id = root.dataset.content_version
+        if (again := stored(version_id)) is not None:
+            add(again, again.tree, read)
+            return
+        groupby = root.rendering.get("groupby") or {}
+        slots = frozenset(groupby.get("by", ())) - {TIME_PERIOD_COLUMN}
+        levels = groupby.get("levels") or {}
+        kept = frozenset(name.removeprefix(KEPT_AXIS_PREFIX) for name in read.kept) & slots
+        if slots - kept:
+            found.setdefault(version_id, []).append(
+                SummedCodes(kept=kept, levels=levels, predicates=read.predicates)
             )
+
+    def visit(node: Mapping[str, Any]) -> None:
+        if "root" in node:
+            return
+        for slot, kept in _adding(node["op_spec"]):
+            add(computed, node["inputs"][slot], _Read(kept=kept))
+        for child in node["inputs"].values():
+            visit(child)
+
+    visit(computed.tree)
     return found
 
 
-def _adding(step: Mapping[str, Any]) -> list[tuple[str, frozenset[str]]]:
-    """Each side of `step` whose rows it adds up, with the columns it keeps apart there."""
-    if step["op"] == "aggregate":
-        return [(step["input"], frozenset(line_rules.by_words(step)))]
-    if step["op"] != "share":
+@dataclass(frozen=True)
+class _Read:
+    """What a sum reads of a result: the columns it keeps apart and the predicates its rows pass,
+    both by that result's column names."""
+
+    kept: frozenset[str]
+    predicates: tuple[Mapping[str, Any], ...] = ()
+
+    def where(self, *predicates: Mapping[str, Any]) -> _Read:
+        return replace(self, predicates=(*self.predicates, *predicates))
+
+    def across(self, names: Mapping[str, str]) -> _Read:
+        """This read of one side of a step, whose column of each output column is in `names`."""
+        names = {**names, TIME_PERIOD_COLUMN: TIME_PERIOD_COLUMN}
+        return _Read(
+            kept=frozenset(names[column] for column in self.kept if column in names),
+            predicates=tuple(
+                {**each, "column": names[each["column"]]}
+                for each in self.predicates
+                if each["column"] in names
+            ),
+        )
+
+
+def _adding(op_spec: Mapping[str, Any]) -> list[tuple[str, frozenset[str]]]:
+    """Each input slot of a step whose rows it adds up, with the columns it keeps apart there."""
+    verb, parameters = op_spec["verb"], op_spec["parameters"]
+    if verb == Verb.AGGREGATE:
+        return [(PRIMARY_SLOT, frozenset(parameters["group_by"]))]
+    if verb not in (Verb.SHARE_OF, Verb.QUOTIENT_OF):
         return []
-    pairs = line_rules.pairs_of(step.get("by"))
-    keyed = step.get("match") == "keyed"
+    slot = SLOTS[verb][1]
+    assert slot is not None
     return [
-        (step["input"], frozenset(pairs)),
-        (step["of"], frozenset(pairs.values() if keyed else ())),
+        (PRIMARY_SLOT, frozenset(parameters.get("numerator_by") or ())),
+        (slot, frozenset((parameters.get("denominator_by") or {}).values())),
     ]
+
+
+def _below(node: Mapping[str, Any], read: _Read) -> list[tuple[str, _Read]]:
+    """The input slots of `node` whose rows make those `read` of its result, with what is read
+    there. None where the step chose its rows by their value."""
+    verb, parameters = node["op_spec"]["verb"], node["op_spec"]["parameters"]
+    match verb:
+        case Verb.FILTER:
+            predicates = parameters["predicates"]
+            if any(each["column"] == VALUE for each in predicates):
+                return []
+            return [(PRIMARY_SLOT, read.where(*predicates))]
+        case Verb.RANK:
+            if parameters.get("limit") is not None:
+                return []
+            window = [
+                _of_period(comparison, parameters[bound])
+                for comparison, bound in (("gte", "window_start"), ("lte", "window_end"))
+                if parameters.get(bound) is not None
+            ]
+            return [(PRIMARY_SLOT, read.where(*window))]
+        case Verb.GROWTH:
+            ends = [parameters["window_start"], parameters["window_end"]]
+            return [
+                (
+                    PRIMARY_SLOT,
+                    read.where(
+                        {"kind": "category_match", "column": TIME_PERIOD_COLUMN, "values": ends}
+                    ),
+                )
+            ]
+        case Verb.AGGREGATE:
+            kept = read.kept & frozenset(parameters["group_by"])
+            return [(PRIMARY_SLOT, replace(read, kept=kept))]
+        case Verb.SHARE_OF | Verb.QUOTIENT_OF:
+            columns, pairs = parameters.get("numerator_by"), parameters.get("denominator_by")
+        case Verb.JOIN:
+            columns = parameters["join_keys"]
+            pairs = {**{key: key for key in columns}, **(parameters.get("right_keys") or {})}
+        case _:
+            pairs = parameters.get("on") or {}
+            columns = list(pairs)
+    data, other = SLOTS[verb]
+    assert other is not None
+    sides = [(data, read.across({column: column for column in columns or ()}))]
+    # A pooled denominator is a sum of its own, the same for every row.
+    return [*sides, (other, read.across(pairs))] if pairs else sides
+
+
+def _of_period(comparison: str, period: str) -> dict[str, Any]:
+    return {
+        "kind": "ordered_threshold",
+        "column": TIME_PERIOD_COLUMN,
+        "op": comparison,
+        "value": period,
+    }
+
+
+def _kept_rows(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.Table:
+    """The `rows` that pass each of `predicates` on a column they have."""
+    for each in predicates:
+        if each["column"] not in rows.column_names:
+            continue
+        cells = rows.column(each["column"]).cast(pa.string())
+        if each["kind"] == "category_match":
+            kept = pc.is_in(cells, value_set=pa.array(each["values"], pa.string()))
+        else:
+            kept = _COMPARISONS[each["op"]](cells, pa.scalar(str(each["value"])))
+        rows = rows.filter(cast("pa.ChunkedArray", kept))
+    return rows
+
+
+def _selected(predicates: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[str]]:
+    """The codes that `predicates` leave of each code system they name."""
+    selected: dict[str, frozenset[str]] = {}
+    for each in predicates:
+        if each["column"].startswith(KEPT_AXIS_PREFIX):
+            system = each["column"].removeprefix(KEPT_AXIS_PREFIX)
+            codes = frozenset(each["values"])
+            selected[system] = codes & selected.get(system, codes)
+    return selected
 
 
 def refuse_absent_codes(
@@ -100,36 +245,48 @@ def refuse_absent_codes(
     *,
     code_index: CodeIndex,
     coverage: MemberCoverage | None,
+    resolved: Iterable[str] = (),
 ) -> None:
-    """Check each of `sums` over the stored `frame` of a base version, against the release's
-    `coverage`. A frame of any dataset but one whose members report overlapping accounts passes.
+    """Check each of `sums` over the rows it adds of the stored `frame` of a base version, against
+    the release's `coverage`. `resolved` names the `dcid:` statistical variables its definition resolved to, so
+    one with no row in any year is missed as well.
 
     Raises:
-        RollupNotSummableError: A total lacks a code in a year its reporting organisation has no
-            data for.
+        RollupNotSummableError: A total lacks a code, and the dataset does not say that it counts as
+            zero there.
     """
     table = frame.table
-    if REPORTING_ORGANISATION_COLUMN not in table.column_names:
-        return
-    dataset = next(iter(table.column(PROVENANCE_COLUMN).unique().to_pylist()), None)
-    if (
-        dataset is None
-        or not reports_overlapping_accounts(code_index, dataset)
-        or not absent_member_reads_zero(code_index, dataset)
-    ):
-        return
-    plan = build_decode_plan(frame, index=code_index)
+    plan = build_decode_plan(frame, index=code_index, extra_refs=resolved)
     if plan is None:
+        return
+    provenances = [ref for ref in table.column(PROVENANCE_COLUMN).unique().to_pylist() if ref]
+    dataset = next(iter(provenances), None)
+    reads_zero = absent_member_reads_zero(code_index, dataset)
+    overlapping = reports_overlapping_accounts(code_index, dataset)
+    if reads_zero and not (overlapping and REPORTING_ORGANISATION_COLUMN in table.column_names):
         return
     cells = [*entity_roles(frame_entity_columns(table.column_names)), TIME_PERIOD_COLUMN]
     for each in sums:
+        rows = _kept_rows(table, each.predicates)
+        selected = _selected(each.predicates)
         lookup = roll_up_levels(plan.lookup, index=code_index, levels=each.levels)
+        if not reads_zero:
+            _refuse_any_absent(
+                rows.select([STAT_VAR_COLUMN, *cells]),
+                kept=sorted(each.kept),
+                selected=selected,
+                lookup=lookup,
+                composite=declared_frame_composite(code_index, provenances),
+                code_index=code_index,
+            )
+            continue
+        assert dataset is not None
         check = ReporterCheck(
             cell_columns=cells,
             members=lookup,
             lookup=lookup,
             kept_code_systems=sorted(each.kept),
-            selection=each.selected or None,
+            selection=selected or None,
             reads_zero=partial(
                 absent_reads_zero_in,
                 code_index,
@@ -141,15 +298,73 @@ def refuse_absent_codes(
             overlapping=overlapping_reporters(code_index),
         )
         check.note(
-            table.column(STAT_VAR_COLUMN),
-            table.column(REPORTING_ORGANISATION_COLUMN),
-            table.select(cells),
+            rows.column(STAT_VAR_COLUMN),
+            rows.column(REPORTING_ORGANISATION_COLUMN),
+            rows.select(cells),
         )
         check.refuse_unknown_absence()
+
+
+def _refuse_any_absent(
+    rows: pa.Table,
+    *,
+    kept: Sequence[str],
+    selected: Mapping[str, frozenset[str]],
+    lookup: Mapping[str, Mapping[str, str]],
+    composite: CompositeDeclaration | None,
+    code_index: CodeIndex,
+) -> None:
+    """Refuse a sum over the `selected` codes of `rows` that keeps the code systems `kept` apart,
+    where one of its totals lacks a statistical variable. `rows` has the `stat_var` of each row and
+    the columns that tell one total from another beside the kept codes. A cell of a spliced `composite` has the variables of the one component that serves its year."""
+    cells = [name for name in rows.column_names if name != STAT_VAR_COLUMN]
+    if composite is not None and components_splice(composite):
+        splice = SpliceCheck(
+            composite,
+            index=code_index,
+            cell_columns=cells,
+            members=lookup,
+            lookup=lookup,
+            kept_code_systems=kept,
+            missing_reads_zero=False,
+            selection=selected or None,
+        )
+        splice.note(rows.column(STAT_VAR_COLUMN), rows.select(cells))
+        splice.refuse_missing()
+        return
+    # The codes each variable of the sum has on the kept axes.
+    members = {
+        ref: tuple(codes.get(system) for system in kept)
+        for ref, codes in lookup.items()
+        if all(codes.get(system) in chosen for system, chosen in selected.items())
+    }
+    kept_columns = [f"{STAT_VAR_COLUMN}_{system}" for system in kept]
+    held = rows.group_by([STAT_VAR_COLUMN, *cells], use_threads=False).aggregate([])
+    columns = (STAT_VAR_COLUMN, *cells, *kept_columns, VALUE)
+    groupby_sum(
+        ReshapeTable(
+            columns=columns,
+            rows=tuple(
+                (ref, *cell, *members[ref], 0.0)
+                for ref, *cell in zip(
+                    *(held.column(name).to_pylist() for name in (STAT_VAR_COLUMN, *cells)),
+                    strict=True,
+                )
+                if ref in members
+            ),
+        ),
+        axis=STAT_VAR_COLUMN,
+        classification=classify_columns(columns),
+        summable_axes=frozenset({STAT_VAR_COLUMN}),
+        expected_population=ExpectedPopulation(
+            columns=(STAT_VAR_COLUMN, *kept_columns),
+            members=frozenset((ref, *codes) for ref, codes in members.items()),
+        ),
+    )
 
 
 def _held_years(coverage: MemberCoverage) -> Any:
     return lambda provenance: coverage.index().provenance_years(provenance)
 
 
-__all__ = ["SummedCodes", "refuse_absent_codes", "summed_codes"]
+__all__ = ["ComputedTree", "SummedCodes", "refuse_absent_codes", "summed_codes"]

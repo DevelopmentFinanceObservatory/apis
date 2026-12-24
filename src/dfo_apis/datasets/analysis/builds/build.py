@@ -134,7 +134,7 @@ from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.absent_codes import (
-    SummedCodes,
+    ComputedTree,
     refuse_absent_codes,
     summed_codes,
 )
@@ -248,7 +248,7 @@ from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
-from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.runtime import enabled_rules, registry_projection
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
@@ -327,10 +327,22 @@ def _checks_amounts(steps: Sequence[Mapping[str, Any]]) -> bool:
 
 @dataclass(frozen=True)
 class _ComputedAgain:
-    """A derived version's `frame` as its definition computes it, and what its rows add up."""
+    """A derived version's `frame` as its definition computes it, what its rows add up, and the
+    `tree` that computed it."""
 
     frame: Frame
     amounts: Amounts | None
+    tree: ComputedTree
+
+
+@dataclass(frozen=True)
+class _CodeRows:
+    """The rows a base version stored, the release's `coverage` of its dataset, and the statistical
+    variables its definition `resolved` to."""
+
+    frame: Frame
+    coverage: MemberCoverage | None
+    resolved: tuple[str, ...]
 
 
 class InputUnreadable(RuntimeError):
@@ -471,9 +483,9 @@ class StoredVersions:
     `ops` are those steps' names, and `temporary_fields` tells of each column a read met whether
     the source supplied it. `cuts` has, by version, the group totals its read left out of the
     parties its definition leaves unstated, unless `keeps_unstated_totals`. `coverage` gives the
-    release's coverage, which says in what years a reporting organisation has data. `added_codes`
-    has, by version, the sums the steps make over codes its read keeps apart, each of which a read
-    checks against it (`absent_codes`), and `adds_reporters` is the versions whose own sum adds the
+    release's coverage, which says in what years a reporting organisation has data. `code_rows` has
+    each base version read with its codes apart, where `checks_codes` asks for them, by which
+    `refuse_absent_codes` checks the steps that add the codes, and `adds_reporters` is the versions whose own sum adds the
     rows of two or more reporting organisations."""
 
     store: DatasetStore
@@ -490,7 +502,8 @@ class StoredVersions:
     compares: bool = False
     keeps_unstated_totals: bool = False
     coverage: Callable[[], CoverageIndex] | None = None
-    added_codes: dict[str, list[SummedCodes]] = field(default_factory=dict)
+    checks_codes: bool = False
+    code_rows: dict[str, _CodeRows] = field(default_factory=dict)
     adds_reporters: set[str] = field(default_factory=set, init=False)
     definitions: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     cuts: dict[str, TotalsCut] = field(default_factory=dict, init=False)
@@ -513,7 +526,7 @@ class StoredVersions:
             again.frame.table.nbytes + (0 if again.amounts is None else again.amounts.nbytes)
             for again in self.computed_again.values()
             if again is not None
-        )
+        ) + sum(read.frame.table.nbytes for read in self.code_rows.values())
 
     @functools.cached_property
     def overlap_reads(self) -> BuildReads:
@@ -597,6 +610,32 @@ class StoredVersions:
             map(self._subtracts, inputs.values())
         )
 
+    def refuse_absent_codes(self, computed: Computed) -> None:
+        """Refuse `computed` where one of its steps adds codes and lacks one whose amount is not
+        known (`absent_codes`). A calculation among the inputs that could not be computed again
+        (`read_inputs_again`) is not checked, and the check of its amounts says so.
+
+        Raises:
+            RollupNotSummableError: A total lacks a code.
+        """
+
+        def stored(version_id: str) -> ComputedTree | None:
+            again = self.computed_again.get(version_id)
+            return None if again is None else again.tree
+
+        added = summed_codes(ComputedTree(computed.evaluation.tree, computed.roots), stored=stored)
+        for version_id, sums in added.items():
+            if (read := self.code_rows.get(version_id)) is None:
+                continue
+            assert self.groupby_index is not None
+            refuse_absent_codes(
+                read.frame,
+                sums,
+                code_index=self.groupby_index,
+                coverage=read.coverage,
+                resolved=read.resolved,
+            )
+
     def passed_on(
         self,
         definition: Mapping[str, Any],
@@ -609,9 +648,9 @@ class StoredVersions:
         beside its `own` (`passed_on.passed_on`)."""
         rows = {name: self.version(version.version_id) for name, version in versions.items()}
 
-        def last_step(name: str) -> str | None:
+        def last_step(name: str) -> Mapping[str, Any] | None:
             steps = self._definition(rows[name].dataset_id).get("steps")
-            return steps[-1]["as"] if steps else None
+            return steps[-1] if steps else None
 
         return passed_on(
             definition,
@@ -683,7 +722,6 @@ class StoredVersions:
             self.reading(definition),
             compares=True,
             keeps_unstated_totals=recorded.keeps_unstated_totals,
-            added_codes={},
         )
         source._read_again(versions, permit=permit, ledger=ledger)
         if (
@@ -712,7 +750,9 @@ class StoredVersions:
             memberships=replace(source.memberships, with_result=True),
             beside=self.held_bytes,
             then=lambda computed: _ComputedAgain(
-                frame=computed.evaluation.frame, amounts=computed.evaluation.amounts
+                frame=computed.evaluation.frame,
+                amounts=computed.evaluation.amounts,
+                tree=ComputedTree(computed.evaluation.tree, computed.roots),
             ),
         )
 
@@ -835,15 +875,15 @@ class StoredVersions:
         profile, trace = manifest.get("output_profile"), manifest.get("trace")
         if not isinstance(profile, Mapping) or not isinstance(trace, Mapping):
             return None
-        resolved = trace.get("resolved_stat_vars")
-        if not isinstance(resolved, list):
+        resolved = _resolved_variables(version)
+        if not resolved:
             return None
         return recorded_fold_groups(
             by=groupby["by"],
             levels=groupby.get("levels"),
             rows=rows,
             profile=OutputProfile.from_json(profile),
-            resolved_stat_var_refs=[entry["ref"] for entry in resolved],
+            resolved_stat_var_refs=resolved,
             index=self.groupby_index,
         )
 
@@ -905,19 +945,22 @@ class StoredVersions:
             raise InputUnreadable("a summed root needs the code index")
         coverage = None
         if self.coverage is not None and not version.inputs:
+            definition = dict(self._definition(version.dataset_id))
             coverage = member_coverage(
                 self.coverage,
-                identity=self._definition(version.dataset_id),
+                identity=registry_projection(definition, str(definition["identity_version"])),
                 code_index=self.groupby_index,
             )
-        if sums := self.added_codes.get(version.version_id):
-            refuse_absent_codes(frame, sums, code_index=self.groupby_index, coverage=coverage)
+        resolved = _resolved_variables(version)
+        if self.checks_codes and not version.inputs:
+            self.code_rows[version.version_id] = _CodeRows(frame, coverage, resolved)
         collapse = _grouped(
             frame,
             groupby=groupby,
             code_index=self.groupby_index,
             subject_id=version.dataset_id,
             coverage=coverage,
+            resolved=resolved,
         )
         if collapse.reporters_summed:
             self.adds_reporters.add(version.version_id)
@@ -1085,9 +1128,11 @@ def _grouped(
     code_index: CodeIndex,
     subject_id: str,
     coverage: MemberCoverage | None,
+    resolved: Collection[str] = (),
 ) -> GroupbyCollapseRendering:
     """The collapse behind `grouped_frame`, which reads a code with no row of a reporting
-    organisation as zero only in the years `coverage` has data of it.
+    organisation as zero only in the years `coverage` has data of it. `resolved` names the
+    statistical variables the definition resolved to, with rows in `frame` or none.
 
     Raises:
         DefinitionNotBuildable: The sum leaves the frame as it was, so nothing was summed.
@@ -1103,7 +1148,7 @@ def _grouped(
         reads=RenderReads(enrichment=None, parties={}, known={}, deadline=None),
         pivot_max_output_cells=0,
         code_index=code_index,
-        resolved_stat_var_refs=_distinct(table, STAT_VAR_WORD),
+        resolved_stat_var_refs=sorted({*_distinct(table, STAT_VAR_WORD), *resolved}),
         provenance_refs=_distinct(table, "provenance"),
         subject_id=subject_id,
         member_coverage=coverage,
@@ -1136,6 +1181,15 @@ def summed_amounts(
                 f"{KEPT_AXIS_PREFIX}{system}", pa.array(codes, pa.string()).take(refs.indices)
             )
     return summed_from(summed, stored, coded=table)
+
+
+def _resolved_variables(version: Version) -> tuple[str, ...]:
+    """The `dcid:` statistical variables that the trace of a base `version` records its definition
+    resolved to, none for a derived version."""
+    trace = None if version.inputs else (version.manifest or {}).get("trace")
+    if not isinstance(trace, Mapping):
+        return ()
+    return tuple(entry["ref"] for entry in trace.get("resolved_stat_vars") or ())
 
 
 def _distinct(table: Any, column: str) -> tuple[str, ...]:
@@ -1216,11 +1270,10 @@ def build_derived(
         deadline=deps.deadline,
         keeps_unstated_totals=recorded.keeps_unstated_totals,
         coverage=deps.coverage.current,
+        checks_codes=_checks_amounts(definition["steps"]),
     ).reading(definition)
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
-    for name, sums in summed_codes(definition, lines).items():
-        source.added_codes.setdefault(versions[name].version_id, []).extend(sums)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
     )
@@ -1249,6 +1302,7 @@ def build_derived(
 
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
+        source.refuse_absent_codes(computed)
         counted_twice = computed.evaluation.counted_twice
         if (unread := source.overlap_reads.unread) is not None and (
             counted_twice is None or counted_twice.doubt

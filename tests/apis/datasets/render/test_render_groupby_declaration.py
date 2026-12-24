@@ -242,8 +242,10 @@ _NORTH = "provenance/LedgerNorth"
 _SOUTH = "provenance/LedgerSouth"
 
 
-def _ledger_index(*, absent_zero: bool = False, reporters: bool = True) -> CodeIndex:
-    """`_index`'s members under `dataset/Ledger`, whose series two member provenances hold,
+def _ledger_index(
+    *, absent_zero: bool = False, reporters: bool = True, dataset: str = _LEDGER
+) -> CodeIndex:
+    """`_index`'s members under `dataset`, whose series two member provenances hold,
     reading an absent observation as zero when `absent_zero`, and declaring its members
     reporting organisations unless `reporters` is false."""
     base = _index(declares_crs_zero=False)
@@ -251,10 +253,10 @@ def _ledger_index(*, absent_zero: bool = False, reporters: bool = True) -> CodeI
         stamp=_STAMP,
         declarations=_DECLARATIONS,
         codes=(_PURPOSE_HEALTH, _PURPOSE_MALARIA),
-        statvars=tuple(replace(row, datasets=(_LEDGER,)) for row in base.statvars),
+        statvars=tuple(replace(row, datasets=(dataset,)) for row in base.statvars),
         datasets=(
             DatasetDeclaration(
-                id=_LEDGER,
+                id=dataset,
                 label="Ledger",
                 description="A test register filed by publisher.",
                 opt_in=False,
@@ -264,7 +266,7 @@ def _ledger_index(*, absent_zero: bool = False, reporters: bool = True) -> CodeI
                 members_report_overlapping_accounts=reporters,
             ),
         ),
-        dataset_members={_LEDGER: (_NORTH, _SOUTH)},
+        dataset_members={dataset: (_NORTH, _SOUTH)},
     )
 
 

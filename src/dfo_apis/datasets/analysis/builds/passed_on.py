@@ -91,12 +91,12 @@ def passed_on(
     lines: Mapping[str, Lines],
     cautions: Mapping[str, Sequence[Caution]],
     own: Sequence[Caution],
-    last_step: Callable[[str], str | None],
+    last_step: Callable[[str], Mapping[str, Any] | None],
 ) -> list[dict[str, object]]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
     each once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
-    `own` the cautions of the calculation itself, which none here repeats, and `last_step` gives the
-    name of the last step of an input that is a calculation."""
+    `own` the cautions of the calculation itself, which none here repeats, and `last_step` gives
+    the last step of an input that is a calculation."""
     read = readings(definition, lines)
     found: dict[str, tuple[dict[str, Any], list[str]]] = {}
     for name in sorted(cautions):
@@ -140,7 +140,7 @@ def _holds(
     *,
     lines: Lines,
     read: Sequence[Named],
-    last_step: Callable[[], str | None],
+    last_step: Callable[[], Mapping[str, Any] | None],
 ) -> bool:
     """Whether `caution`, of an input with `lines`, holds for a calculation that reads it as
     `read`."""
@@ -167,8 +167,17 @@ def _holds(
     [column] = columns
     if any(named.get(column, members) & members for named in read):
         return True
-    # The members a step before the last names can stand in a column the rows no longer have.
-    return not unserved and params.get("step") != last_step()
+    if unserved:
+        return False
+    last = last_step()
+    # The members a step before the last names can stand in a column the rows no longer have, and a
+    # position or a share of a total was taken among the others.
+    return last is None or params.get("step") != last["as"] or _reads_others(last)
+
+
+def _reads_others(step: Mapping[str, Any]) -> bool:
+    """Whether a row of `step` depends on the rows of other members."""
+    return step["op"] == "rank" or (step["op"] == "share" and step.get("match") != "keyed")
 
 
 def _what(warning: Caution) -> tuple[str, str] | None:

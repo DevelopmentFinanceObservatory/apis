@@ -47,7 +47,7 @@ def _passed(
     cautions: dict[str, list[dict[str, Any]]],
     *steps: dict[str, Any],
     own: tuple[dict[str, Any], ...] = (),
-    last_step: str | None = None,
+    last_step: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     inputs = {name: "spec_" + name * 32 for name in cautions}
     definition = canonical_definition(
@@ -176,12 +176,25 @@ def _step_caution(code: str, *members: str, count: int | None = None, **params: 
     ],
     ids=["other", "named", "cut-list", "other-short", "year-of-none"],
 )
-@pytest.mark.parametrize("last_step", ["last", "later"])
-def test_a_caution_about_members_the_filter_leaves_out_is_left_out(caution, holds, last_step):
+@pytest.mark.parametrize(
+    ("last_step", "alone"),
+    [
+        ({"as": "last", "op": "growth"}, True),
+        ({"as": "last", "op": "share", "match": "keyed"}, True),
+        # The members of an earlier step need not be members of the rows.
+        ({"as": "later", "op": "growth"}, False),
+        # Kenya has its position, and its share of the total, among the members with a figure.
+        ({"as": "last", "op": "rank"}, False),
+        ({"as": "last", "op": "share", "match": "pooled"}, False),
+    ],
+    ids=["growth", "keyed-share", "earlier-step", "rank", "share-of-total"],
+)
+def test_a_caution_about_members_the_filter_leaves_out_is_left_out(
+    caution, holds, last_step, alone
+):
     found = _passed({"a": [caution]}, _KENYA, last_step=last_step)
 
-    # The members of an earlier step need not be members of the rows.
-    assert len(found) == (holds or last_step == "later")
+    assert len(found) == (holds or not alone)
     assert all(warning["detail"].startswith("In a: ") for warning in found)
 
 
