@@ -4,7 +4,7 @@ import gzip
 import hashlib
 import json
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal
@@ -140,21 +140,26 @@ def unread_members(document: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(unread)
 
 
-def holds_every_place(document: Mapping[str, Any]) -> bool:
+def holds_every_place(
+    document: Mapping[str, Any], *, between_parties: Callable[[str], bool]
+) -> bool:
     """Whether the public base definition `document` reads every place its data covers: it
-    names no role, bound or open, and its measure is observed at places. A measure whose
-    families are all published by datasets of flows between parties (`_PARTY_DATASETS`) is
-    not. A definition naming a variable states no measure, and counts as observed at places."""
+    names no role, bound or open, and what it measures is observed at places. A measure is not
+    where a family of it is published by datasets of flows between parties alone
+    (`_PARTY_DATASETS`), or by those alone among the provenances the definition names. A
+    definition naming a variable states no measure, so `between_parties` answers for it."""
     shape = document.get("shape")
     if not shape or document.get("roles") or document.get("open_roles"):
         return False
     if "variable" in shape:
-        return True
+        return not between_parties(shape["variable"])
     measure = {key: shape[name] for key, name in SHAPE_FIELDS.items() if name in shape}
     families = enabled_rules().working.families_for({"kind": "statvar_schema", **measure})
     stated = document.get("family")
+    provenance = document.get("facets", {}).get("provenance")
+    named = frozenset(provenance["set"] if isinstance(provenance, dict) else [provenance])
     return not any(
-        family.datasets and family.datasets <= _PARTY_DATASETS
+        family.datasets and (family.datasets & named or family.datasets) <= _PARTY_DATASETS
         for family in families
         if stated is None or family.id == stated
     )

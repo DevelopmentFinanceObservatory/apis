@@ -416,6 +416,12 @@ _GDP = {
     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
     "shape": {**_COMMITMENTS["shape"], "population_type": "EconomicActivity"},
 }
+_PEOPLE = {
+    "family": "@Person|count|measuredValue||",
+    "shape": {"measure": "count", "population_type": "Person", "stat_type": "measuredValue"},
+}
+# A statistical variable the code index observes between parties.
+_BETWEEN = "Amount_BetweenParties"
 _PURPOSES = {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}
 
 
@@ -424,7 +430,17 @@ _PURPOSES = {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}
     [
         pytest.param(_GDP, "place", True, id="place-unnamed"),
         pytest.param({"shape": {"variable": "Count_Person"}}, "place", True, id="place-variable"),
+        pytest.param(
+            {"shape": {"variable": _BETWEEN}}, "place", False, id="place-of-a-party-variable"
+        ),
         pytest.param(_COMMITMENTS, "place", False, id="place-of-a-flow"),
+        pytest.param(_PEOPLE, "place", True, id="place-of-a-family-of-both-kinds"),
+        pytest.param(
+            {**_PEOPLE, "facets": {"provenance": "provenance/OECDDAC1"}},
+            "place",
+            False,
+            id="place-of-its-party-dataset",
+        ),
         pytest.param(_COMMITMENTS, "provider", False, id="provider-unnamed"),
         pytest.param(
             {**_COMMITMENTS, "open_roles": ["provider"]}, "provider", True, id="provider-open"
@@ -445,7 +461,10 @@ _PURPOSES = {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}
 def test_a_role_is_a_column_of_route_5_exactly_where_the_build_has_it(definition, word, is_column):
     """The frame of a base definition stated by hand: a column for the word where the build
     gives one, else the one total the definition asks for."""
-    held = base_lines({"identity_version": 2, "window": {"kind": "all"}, **definition})
+    held = base_lines(
+        {"identity_version": 2, "window": {"kind": "all"}, **definition},
+        between_parties=lambda variable: variable == _BETWEEN,
+    )
     lines = {**_LINES, "a": held}
     column = f"stat_var_{word}" if word in held.slots else word
     frame = _one_line(column if is_column else "other", _RECIPIENTS)
