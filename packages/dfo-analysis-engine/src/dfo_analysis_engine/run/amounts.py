@@ -442,7 +442,8 @@ def _outcome[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
 ) -> Checked[T]:
     """What `check` finds, given `memberships` that note each read that fails and the end of the
     time. After either, only a certain finding is the whole answer, and any other outcome is one to
-    look for again. A read that fails tells the check nothing, so it keeps what it has found."""
+    look for again. A read that fails tells the check nothing, so it keeps what it has found, and
+    any two places not read may overlap."""
     unmade = False
 
     def noted[**P](read: Callable[P, str | None]) -> Callable[P, str | None]:
@@ -464,6 +465,7 @@ def _outcome[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
                 yield found
         except ReadFailed:
             unmade = True
+            yield PlacesNotTold(frozenset(refs), frozenset(refs), named=False)
 
     def spent() -> bool:
         nonlocal unmade

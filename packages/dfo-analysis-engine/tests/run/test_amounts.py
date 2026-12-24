@@ -2640,6 +2640,18 @@ def test_a_check_with_a_read_that_fails_is_one_to_make_again(check, tree, data, 
     assert (checked.certain, checked.cut, len(told)) == (False, Cut.AGAIN, 1)
 
 
+def test_places_that_could_not_be_read_are_not_taken_for_apart():
+    """Two series of Kenya that share amounts, less one of Africa, which may have them."""
+    tree = _less(_both(_of("Total", _K), _of("Net", _K)), _of("Total", _A))
+    data = _series(("Total", _K, 5.0), ("Net", _K, 3.0), ("Total", _A, 9.0))
+    whole = _run(tree, data, **_MADE_UP).counted_twice
+    failed = _run(tree, data, unmade=True, **_MADE_UP, places=_breaks).counted_twice
+
+    assert whole.found is not None
+    assert not whole.certain
+    assert (failed.certain, failed.cut) == (False, Cut.AGAIN)
+
+
 def test_an_overlap_found_beside_a_failed_read_may_be_told_better_again():
     """Aid of the World and of a place that nobody could read."""
     known = {

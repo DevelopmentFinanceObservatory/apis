@@ -908,12 +908,15 @@ def test_every_row_that_refuses_cites_a_definition():
 
 def test_a_changed_table_raises_the_version_of_the_rules():
     """A stored result is told from one checked by other facts by `SHARED_AMOUNTS_RULES` alone. The
-    words of a citation change nothing, and whether there is one does."""
+    words of a citation change nothing. Whether there is one does, and which rows share it."""
+    sources = {"": 0}
 
     def plain(value: Any) -> Any:
         if dataclasses.is_dataclass(value):
             held = {each.name: getattr(value, each.name) for each in dataclasses.fields(value)}
-            return plain({**held, "source": bool(held["source"])} if "source" in held else held)
+            if "source" in held:
+                held["source"] = sources.setdefault(held["source"], len(sources))
+            return plain(held)
         if isinstance(value, Mapping):
             return {str(key): plain(each) for key, each in value.items()}
         if isinstance(value, set | frozenset):
@@ -922,12 +925,13 @@ def test_a_changed_table_raises_the_version_of_the_rules():
 
     names = (
         *("PARTITIONS", "NESTINGS", "TIMINGS", "CODED_TIMINGS", "SCALES", "WHOLES", "SEPARATES"),
-        *("FLOW_FORMS", "COMPOSITES", "MEMBERS_FUND"),
+        *("FLOW_FORMS", "COMPOSITES", "MEMBERS_FUND", "WORLD_BANK_RATES", "TOTAL_GROUPS"),
+        "PARTIES_COUNTED_IN_TOTALS",
     )
     tables = json.dumps([plain(getattr(declarations, name)) for name in names], sort_keys=True)
     digest = hashlib.sha256(tables.encode()).hexdigest()[:16]
 
-    assert (SHARED_AMOUNTS_RULES, digest) == (3, "90f4d51a95b4645e"), (
+    assert (SHARED_AMOUNTS_RULES, digest) == (3, "a3c48c5214b31538"), (
         "raise SHARED_AMOUNTS_RULES, then record it here with the new digest"
     )
 

@@ -777,12 +777,12 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
 # line as the sum of the codes. It adds up each column, and a column of net amounts has recoveries,
 # repayments and offsetting entries as negative amounts, so a row holds on one basis alone.
 #
-# In the figures of 2010 to 2017 the lines add up to 1015. From 2018 they do in nearly every case
-# with private sector instruments added, as flows (11030) or, from 2023, as grant equivalents
-# (11040). For 1995 to 2009 the gross lines and the unassigned aid (99999) equal the total in most
-# cases. For 1960 to 1994 they do in few, so there the definitions alone put a line inside it. No
-# gross or committed line is more than the total in any year. A net line can be, since repayments on
-# other lines lower the total.
+# In the net figures the lines add up to 1015 in 346 of 423 cases of a donor and year for 2010 to
+# 2017, and 51 of the rest publish no line. From 2018 they nearly always do with private sector
+# instruments, as flows (11030) or, from 2023, as grant equivalents (11040). With the unassigned aid
+# (99999) the gross lines do in most cases for 1995 to 2009 and in few before, where the definitions
+# alone put a line inside the total. No gross line exceeds it. The committed cost of donor experts
+# (1301) does twice, and a net line can, since repayments on other lines lower the total.
 _DAC1_LINES: tuple[tuple[bool, int, tuple[int, ...], str], ...] = (
     (
         True,
