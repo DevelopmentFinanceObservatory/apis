@@ -5,6 +5,7 @@ clone."""
 
 from __future__ import annotations
 
+import shlex
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -32,9 +33,15 @@ from dfo_apis.datasets.serving.builds.takedown import (
 )
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionWrite
-from dfo_apis.maintenance import upkeep
+from dfo_apis.maintenance import cli, upkeep
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import takedown_causes, v2_versions, withdrawals, write_grants
+from dfo_apis.stores.database import (
+    takedown_causes,
+    takedown_closure,
+    v2_versions,
+    withdrawals,
+    write_grants,
+)
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotRevoked
@@ -528,6 +535,23 @@ def _named_by(family, path: str) -> tuple[str, str, set[str]]:
     return f"{family.posted}@{_OLD}", f"{family.dataset}@{_OLD}", family.cuts
 
 
+def _parsed(printed: str) -> dict[str, object]:
+    """The arguments of `takedown_command` that the program's own parser reads from `printed`."""
+    given: dict[str, object] = {}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cli, "takedown_command", lambda **options: given.update(options) or 0)
+        assert cli.main(shlex.split(printed)[1:]) == 0
+    del given["reason"], given["by"]
+    return given
+
+
+def _issue_from_the_corrected_source(store, dataset: str) -> None:
+    """`/api` answers the cut again, from a version with other uncut rows."""
+    corrected = mint_content_version(frame_sha256=_SOUND)
+    assert _write(store, dataset, corrected, _SOUND) == "served"
+    assert _write(store, dataset, _OLD_CUT, _CUT_ROWS, base=corrected) == "served"
+
+
 @pytest.mark.parametrize("dry_run", [True, False], ids=["dry", "run"])
 @pytest.mark.parametrize("path", ["v2", "api"])
 @pytest.mark.parametrize(
@@ -538,6 +562,7 @@ def _named_by(family, path: str) -> tuple[str, str, set[str]]:
         ("named", ""),
         ("issued", ""),
         ("accepted", ""),
+        ("cut rebuilt", ""),
         ("nothing", "now"),
         ("closed", "first now"),
         ("cut issued", "first now"),
@@ -547,11 +572,13 @@ def _named_by(family, path: str) -> tuple[str, str, set[str]]:
     ],
 )
 def test_a_takedown_is_done_only_when_each_id_is_closed_or_accepted(
-    store, buckets, command, lift, family, before, corrected, path, dry_run
+    store, buckets, command, lift, family, monkeypatch, before, corrected, path, dry_run
 ):
     """`before` is what happened since the first takedown: a lift that freed the cuts, one that
-    `named` an id of the rows too, a build that `issued` that id or a cut again, or all of it accepted
-    by name. `corrected` says which run had `--source-corrected`, the `first` one or the one `now`."""
+    `named` an id of the rows too, a build that `issued` that id or a cut again, one that made the cut
+    from a corrected version, or all of it accepted by name. `corrected` says which run had
+    `--source-corrected`, the `first` one or the one `now`. A command that a run prints ends as that
+    run did, and accepts no id by a name that the operator did not give."""
     named, back, made_from = _named_by(family, path)
     cut = f"{family.dataset}@{_OLD_CUT}"
     if before != "nothing":
@@ -562,7 +589,7 @@ def test_a_takedown_is_done_only_when_each_id_is_closed_or_accepted(
     if before in ("named", "issued", "accepted"):
         lift(family.dataset, "--reissue", back, "--apply")
         left[back] = "freed"
-    elif before == "lifted":
+    elif before in ("lifted", "cut rebuilt"):
         lift(family.dataset, "--apply")
     if before in ("issued", "accepted"):
         assert _write(store, family.dataset, _OLD, _ROWS) == "served"
@@ -570,6 +597,12 @@ def test_a_takedown_is_done_only_when_each_id_is_closed_or_accepted(
     if before == "cut issued":
         assert _end(store, cut) == {cut}
         left[cut] = "public"
+    if before == "cut rebuilt":
+        _issue_from_the_corrected_source(store, family.dataset)
+        left[cut] = "public"
+        # The comparison meets it as any other public version, whose file holds no frame here.
+        met = {cut: takedown_closure.Standing("not_compared:rows", family.dataset)}
+        monkeypatch.setattr(upkeep, "_sharing_rows", lambda _: (met, set()))
     # The id of a dataset accepts none of them.
     options = {"accept_standing": [*left] if before == "accepted" else [family.dataset]}
 
@@ -591,8 +624,11 @@ def test_a_takedown_is_done_only_when_each_id_is_closed_or_accepted(
     named_on = [line for line in lines if line["event"] == "datasets_takedown_not_closed"]
     assert [line["versions"] for line in named_on] == ([left] if left else [])
     if owed:
-        (again,) = named_on[0]["commands"]
+        again, *own = named_on[0]["commands"]
         assert "--again" in again and "--source-corrected" not in again
+        # The takedown does not reach a cut whose record names another version now.
+        apart = {_parsed(each)["version"] for each in own}
+        assert (cut in apart) == (before == "cut rebuilt") and apart <= family.cuts
     if not dry_run:
         done = "purged" if path == "v2" else "revoked"
         open_now = "public" if "public" in owed.values() else "freed"
@@ -605,6 +641,48 @@ def test_a_takedown_is_done_only_when_each_id_is_closed_or_accepted(
         public = {each for each, state in left.items() if state == "public"}
         assert _closed(store, back, cut) == {back, cut} - public
         assert _blocked(store, family.dataset) == (before == "closed" and not corrected)
+    printed = [each for line in named_on for each in line["commands"]]
+    if dry_run or owed:
+        printed.append(said["command"] if dry_run else lines[-1]["command"])
+    assert printed or not (dry_run or owed)
+    typed = {*options["accept_standing"]}
+    for each in printed:
+        assert not {*_parsed(each)["accept_standing"]} & left.keys() - typed
+    if printed:
+        options = _parsed(printed[-1])
+        assert options["dry_run"] is False
+        repeated, lines = command(buckets, **options)
+        assert repeated == status
+        after = _taken(lines, dry_run=False)
+        assert after["not_closed"] == left
+        assert after["not_closed_accepted"].keys() == accepted
+
+
+def test_a_sound_cut_that_came_back_in_v2_is_accepted_by_the_name_that_is_printed(
+    store, jobs, buckets, command, lift, family
+):
+    """The `/api` record of the cut is closed still, and ties the rows of the new one to those
+    withdrawn."""
+    command(buckets, family.root)
+    lift(family.dataset, "--apply")
+    sound = base_version_id(dataset_id=family.dataset, rows_sha256=_SOUND)
+    assert isinstance(_build(store, jobs, buckets, family.dataset, sound), Published)
+    cut = base_version_id(dataset_id=family.dataset, rows_sha256=_CUT_ROWS)
+    source = {"uncut_versions": (sound,), "cut": True}
+    assert isinstance(_build(store, jobs, buckets, family.dataset, cut, **source), Published)
+
+    status, lines = command(buckets, family.root, accept_standing=[family.dataset])
+    said = _taken(lines, dry_run=False)
+    assert (status, said["standing_versions"][cut]) == (4, "cut")
+    assert cut not in said["standing_accepted"]
+    options = _parsed(lines[-1]["command"])
+    options["accept_standing"] += said["not_closed"]
+
+    status, lines = command(buckets, **options)
+
+    said = _taken(lines, dry_run=False)
+    assert (status, said["state"]) == (0, "accepted")
+    assert cut in said["standing_accepted"]
 
 
 @pytest.mark.parametrize("path", ["v2", "api"])

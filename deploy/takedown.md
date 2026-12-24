@@ -330,7 +330,7 @@ Go back to the first version. Paste the `command` of its last `datasets_takedown
 --accept-standing spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b@cv_1d2e3f405162738495a6b7c8d9e0f1a2
 ```
 
-A repeat is safe: it changes nothing that is already done. It does not close a version that a lift freed or a build published again since. It names each one and ends with [exit 4](#read-each-version-that-is-not-closed). On `/v2` it cannot read the withdrawn rows any more, so it can list a sound version for the first time, as `not_compared:rows`. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
+A repeat is safe: it changes nothing that is already done. It does not close a version that a lift freed or a build published again since. It names each one and ends with [exit 4](#read-each-version-that-is-not-closed). One thing it does close: a grouping or a cut that `/api` made, after the lift, from a version that came back. Nobody has taken that one down before, so the repeat revokes it and names it as `freed`. It answers 410 until the next question for it builds it again. On `/v2` it cannot read the withdrawn rows any more, so it can list a sound version for the first time, as `not_compared:rows`. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
 
 A version is done when its last run ends with `exit 0`. Check each version you took down. A run that leaves anything undone writes `datasets_takedown_unfinished` as its last line and ends with another status.
 
@@ -454,7 +454,7 @@ Some versions of this takedown are open. The `datasets_takedown_not_closed` line
 The run left them as they are, because it cannot tell a mistake from a version that comes back from a corrected source. Read a `public` one with `rows`, and the saved rows of a `freed` one:
 
 - If one has the wrong figure, paste each entry in `commands` of the `datasets_takedown_not_closed` line. Each is a dry run with `--again`. The run after it closes **every** version of that takedown, the sound ones too, and blocks the datasets again.
-- If all are sound, repeat the `command` of the last line with `--accept-standing NAME` for each. The id of the dataset does not accept them.
+- If all are sound, repeat the `command` of the last line with `--accept-standing NAME` for each. The id of the dataset does not accept them, and the `command` of a line leaves out each one that you have not named. A name that you add settles its entry in `standing_versions` too, also one listed there as `cut`.
 
 #### `NAME is an analysis (...) and has no takedown of its own`
 

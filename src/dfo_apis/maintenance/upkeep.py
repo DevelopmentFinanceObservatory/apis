@@ -1694,6 +1694,7 @@ def _report_ids(
     ids: Mapping[str, takedown_causes.IdState],
     closes: Collection[str],
     accepted: Collection[str],
+    standing: _StandingReport,
     next_run: _NextTakedown,
     options: Mapping[str, _Option],
 ) -> _IdsReport:
@@ -1716,14 +1717,14 @@ def _report_ids(
     commands = []
     if {*owed} & {*closes}:
         commands.append(
-            _command_line(
-                "admin",
-                "takedown",
+            _same_takedown(
                 version,
-                reason=next_run.reason,
-                by=next_run.by,
-                **{**options, "again": True, "source_corrected": False},
+                standing,
+                next_run,
+                options,
                 dry_run=True,
+                again=True,
+                source_corrected=False,
             )
         )
     commands += [
@@ -1783,9 +1784,12 @@ class _StandingReport:
     """The versions a takedown leaves that can hold its figures, each with how
     (`takedown_closure.standing_versions`). `owed` are those not accepted. A version is accepted by its
     name, or by the id of its dataset, and only when it is `_acceptable`: when it can be sound.
+    An id of the takedown that is `not_closed` is accepted by its name whatever ties it to the rows,
+    as `_report_ids` accepts it.
     `accept` is what the next run is given `--accept-standing` for: the versions this run was given,
     those that a dataset id it was given stood for, and those it cleared (`overlaps.compare`).
-    A dataset id is not repeated, since a later run can find a version of it that nobody read."""
+    A dataset id is not repeated, since a later run can find a version of it that nobody read. Nor
+    is one of `not_closed` that this run was not given by name, which only its name accepts."""
 
     fields: Mapping[str, object]
     owed: Sequence[str]
@@ -1836,10 +1840,12 @@ def _standing_report(
     others: _OthersReport,
     accepted: Collection[str],
     next_run: _NextTakedown,
+    ids: Mapping[str, takedown_causes.IdState],
 ) -> _StandingReport:
     """The report over `_standing`. The command for the next run carries the versions cleared,
-    because the files that showed it are overwritten by then."""
+    because the files that showed it are overwritten by then. `ids` are those of the takedown."""
     found, cleared = _standing(recorded, others)
+    not_closed = {each for each, it in ids.items() if it.state != "closed"}
     standing = {name: how.relation for name, how in found.items()}
     # The entry that stands for versions closed asks for a search by hand, not for a reading of
     # versions, so the id of their dataset does not accept it.
@@ -1851,9 +1857,11 @@ def _standing_report(
         and how.dataset in accepted
     }
     named = {each for each in accepted if not _is_dataset(each)}
-    taken = sorted(
-        stood_for | {name for name in named & found.keys() if _acceptable(found[name].relation)}
-    )
+
+    def by_name(name: str) -> bool:
+        return name in not_closed or _acceptable(found[name].relation)
+
+    taken = sorted(stood_for | {name for name in named & found.keys() if by_name(name)})
     owed = sorted(standing.keys() - set(taken))
     # What the id of each dataset would accept. An analysis has no takedown of its own, so the step of
     # each one says which versions to take down instead.
@@ -1924,9 +1932,7 @@ def _standing_report(
             )
         rows = other_values.get(name)
         said = f"{how}, with {rows} {_OTHER_VALUES}" if rows else how
-        return f"take down {name} as well ({said}): `{command}`" + (
-            accept if _acceptable(how) else ""
-        )
+        return f"take down {name} as well ({said}): `{command}`" + (accept if by_name(name) else "")
 
     return _StandingReport(
         {
@@ -1956,7 +1962,7 @@ def _standing_report(
             *(accept_all(dataset, names) for dataset, names in sorted(together.items())),
             *(step(name) for name in owed if not any(name in each for each in together.values())),
         ],
-        accept=sorted(named | stood_for | cleared),
+        accept=sorted(named | ((stood_for | cleared) - not_closed)),
     )
 
 
@@ -2067,6 +2073,28 @@ class _NextTakedown:
             **self.image.options,
             dry_run=True,
         )
+
+
+def _same_takedown(
+    version: str,
+    standing: _StandingReport,
+    next_run: _NextTakedown,
+    options: Mapping[str, _Option],
+    *,
+    dry_run: bool = False,
+    **changed: _Option,
+) -> str:
+    """This takedown of `version` again, with its `options` but for those `changed`. It accepts
+    `standing.accept`, so none that is not closed and that the operator did not name."""
+    return _command_line(
+        "admin",
+        "takedown",
+        version,
+        reason=next_run.reason,
+        by=next_run.by,
+        **{**options, **changed, "accept_standing": standing.accept},
+        dry_run=dry_run,
+    )
 
 
 def _report_shares(
@@ -2709,15 +2737,7 @@ def _after_dry_run(
         if again
         else "settle each version of `standing_versions` and `not_closed`, then run `command`, with "
         "`--accept-standing` for each that you have read and leave up",
-        "command": _command_line(
-            "admin",
-            "takedown",
-            version,
-            reason=next_run.reason,
-            by=next_run.by,
-            **{**options, "accept_standing": standing.accept},
-            dry_run=again,
-        ),
+        "command": _same_takedown(version, standing, next_run, options, dry_run=again),
     }
 
 
@@ -2817,9 +2837,9 @@ def _plan_takedown(
         return 1
     finally:
         close_shared_pool()
-    standing = _standing_report(found, others, accept_standing, next_run)
+    standing = _standing_report(found, others, accept_standing, next_run, ids)
     not_covered = _report_uncovered(version, uncovered, accept_uncovered)
-    not_closed = _report_ids(version, ids, closes, accept_standing, next_run, options)
+    not_closed = _report_ids(version, ids, closes, accept_standing, standing, next_run, options)
     unscheduled = slots["live_slots_unscheduled"]
     read = (
         shares.read
@@ -3146,9 +3166,9 @@ def _take_down_api(
         return 1
     finally:
         close_shared_pool()
-    standing = _standing_report(family.standing, others, accept_standing, next_run)
+    standing = _standing_report(family.standing, others, accept_standing, next_run, ids)
     not_covered = _report_uncovered(version, family.reached.uncovered, accept_uncovered)
-    not_closed = _report_ids(version, ids, family.ids, accept_standing, next_run, options)
+    not_closed = _report_ids(version, ids, family.ids, accept_standing, standing, next_run, options)
     fields = {
         "version": version,
         "base_version": root,
@@ -3231,15 +3251,8 @@ def _take_down_api(
             *cards.steps,
             *shares.steps,
         ],
-        command=_command_line(
-            "admin",
-            "takedown",
-            version,
-            reason=reason,
-            by=by,
-            # The repeat finds the version closed, so a later one is not to close it again.
-            **{**options, "accept_standing": standing.accept, "again": None},
-        ),
+        # The repeat finds the version closed, so a later one is not to close it again.
+        command=_same_takedown(version, standing, next_run, options, again=None),
     )
 
 
@@ -3527,9 +3540,11 @@ def takedown_command(
     finally:
         close_shared_pool()
     blocks = _block_fields(outcome)
-    standing = _standing_report(outcome.standing, others, accept_standing, next_run)
+    standing = _standing_report(outcome.standing, others, accept_standing, next_run, ids)
     not_covered = _report_uncovered(version, outcome.uncovered_in_v2, accept_uncovered)
-    not_closed = _report_ids(version, ids, outcome.ids, accept_standing, next_run, accepted)
+    not_closed = _report_ids(
+        version, ids, outcome.ids, accept_standing, standing, next_run, accepted
+    )
     done = [f"{len(reached)} versions are withdrawn"]
     not_done: list[_NotDone] = []
     steps = [] if components_on else [_REPEAT]
@@ -3619,14 +3634,13 @@ def takedown_command(
         done=[*done, *shares.done],
         not_done=not_done,
         steps=steps,
-        command=_command_line(
-            "admin",
-            "takedown",
+        command=_same_takedown(
             version,
-            reason=reason,
-            by=by,
+            standing,
+            next_run,
+            accepted,
             # The repeat finds the version closed, so a later one is not to close it again.
-            **{**accepted, "accept_standing": standing.accept, "again": None},
+            again=None,
             withdraw_live_slots=withdraw_live_slots,
         ),
     )
