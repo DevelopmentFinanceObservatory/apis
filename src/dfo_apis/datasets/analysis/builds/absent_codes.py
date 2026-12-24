@@ -242,6 +242,14 @@ def _selected(predicates: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[st
     return selected
 
 
+def may_lack_a_code(index: CodeIndex, dataset: str | None) -> bool:
+    """Whether a total of `dataset`, or of one not known, can lack a code of unknown amount: unless
+    it counts every code with no row as zero."""
+    return not absent_member_reads_zero(index, dataset) or reports_overlapping_accounts(
+        index, dataset
+    )
+
+
 def refuse_absent_codes(
     frame: Frame,
     sums: Iterable[SummedCodes],
@@ -264,9 +272,10 @@ def refuse_absent_codes(
         return
     provenances = [ref for ref in table.column(PROVENANCE_COLUMN).unique().to_pylist() if ref]
     dataset = next(iter(provenances), None)
+    if not may_lack_a_code(code_index, dataset):
+        return
     reads_zero = absent_member_reads_zero(code_index, dataset)
-    overlapping = reports_overlapping_accounts(code_index, dataset)
-    if reads_zero and not (overlapping and REPORTING_ORGANISATION_COLUMN in table.column_names):
+    if reads_zero and REPORTING_ORGANISATION_COLUMN not in table.column_names:
         return
     cells = [*entity_roles(frame_entity_columns(table.column_names)), TIME_PERIOD_COLUMN]
     for each in sums:

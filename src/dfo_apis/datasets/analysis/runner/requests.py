@@ -1170,10 +1170,13 @@ class LocatedRoot(ResolvedRoot):
     from the location the source found (`pricing.root_read_bytes`), `None` where the source
     located no stored frame and the root is priced by its rows. `amount_rows` is how many rows
     state what its own rows add up (`dfo_analysis_engine.kernel.memberships.Amounts`), `None`
-    where each row is an amount of its own."""
+    where each row is an amount of its own. `optional_bytes` is what its read takes beside
+    `read_bytes` where the run has room for it, `0` where it has none
+    (`computing.with_room`)."""
 
     read_bytes: int | None = field(default=None, compare=False)
     amount_rows: int | None = field(default=None, compare=False)
+    optional_bytes: int = field(default=0, compare=False)
 
     @classmethod
     def of(cls, root: ResolvedRoot, *, read_bytes: int | None = None) -> LocatedRoot:

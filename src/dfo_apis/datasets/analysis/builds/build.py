@@ -149,6 +149,7 @@ from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import (
     ComputedTree,
     SummedCodes,
+    may_lack_a_code,
     passes,
     refuse_absent_codes,
     summed_codes,
@@ -273,6 +274,7 @@ from dfo_apis.datasets.serving.builds.unstated_parties import (
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
+from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
@@ -1120,6 +1122,7 @@ class StoredVersions:
             rows=rows,
             amount_rows=self._amount_rows(version),
             read_bytes=self.read_bytes(version, groupby=groupby, rows=rows),
+            optional_bytes=self.copy_bytes(version, groupby=groupby, rows=rows),
         )
         return replace(located, amount_rows=rows) if groupby and self.compares else located
 
@@ -1136,10 +1139,28 @@ class StoredVersions:
             )
         )
         cut = pricing.PARTY_TOTALS_CUT_BYTES_PER_ROW * rows if self.unstated_parties(version) else 0
-        # A total that lacks a code is made again over a copy of the rows a filter keeps (`_total`).
-        if groupby == _TOTAL and version.dataset_id in self.filtered:
-            cut += pricing.MEASURE_COPY_BYTES_PER_ROW * rows
         return held + cut
+
+    def copy_bytes(self, version: Version, *, groupby: Mapping[str, Any] | None, rows: int) -> int:
+        """The bytes of a copy of the `rows` rows of `version`, over which a total that lacks a
+        code is made again of those a filter keeps (`_total`), `0` where none can be. A run with no
+        room for them reads without, and then a code missing in any row refuses the total."""
+        copied = groupby == _TOTAL and version.dataset_id in self.filtered
+        if not copied or not self._may_lack_a_code(version):
+            return 0
+        return pricing.MEASURE_COPY_BYTES_PER_ROW * rows
+
+    def _may_lack_a_code(self, version: Version) -> bool:
+        """Whether a total of `version` can be refused for a code of unknown amount, by the dataset
+        its trace says its rows are of (`absent_codes.may_lack_a_code`)."""
+        trace = ((self._rows_of(version) or version).manifest or {}).get("trace")
+        facets = trace.get("facets") if isinstance(trace, Mapping) else None
+        datasets = provenance_refs_of(facets or ())
+        return (
+            self.groupby_index is None
+            or not datasets
+            or any(may_lack_a_code(self.groupby_index, dataset) for dataset in datasets)
+        )
 
     def _may_sum_apart(self, version: Version) -> bool:
         """Whether a summed read of `version` may have two measures to keep apart (`_summed`):
@@ -1275,30 +1296,66 @@ class StoredVersions:
         )
         return _stacked([part.table for part in summed], roles=roles)
 
-    def _total(self, frame: Frame, version: Version, *, groupby: Mapping[str, Any]) -> Frame:
-        """`_summed`, which refuses a total that lacks a code only where a step reads it. A line that
-        every `filter` over `version` drops then has a row that states no total: the first of its
-        rows, for a latest period to count."""
+    def _total(
+        self, frame: Frame, version: Version, *, groupby: Mapping[str, Any], copies: bool
+    ) -> tuple[Frame, Mapping[str, Collection[str]]]:
+        """`_summed`, which refuses a total that lacks a code only where a step reads it if the run
+        has room for `copies` of its rows (`copy_bytes`), and in any row if not, and the variables
+        that each name of its rows stands for. A line that every `filter` over `version`
+        drops then has a row that states no total: the first of its rows, for a latest period to
+        count, under the name of the total it would be in (`_names_beside`)."""
         try:
-            return self._summed(frame, version, groupby=groupby)
+            return self._summed(frame, version, groupby=groupby), self.summed_variables
         except RollupNotSummableError as missing:
-            read = None if groupby != _TOTAL else self._rows_read(frame, version, missing)
+            read = self._rows_read(frame, version, missing) if copies else None
             if read is None:
                 raise
         kept, dropped = read
-        lines = _lines_with_rows(dropped, groupby["by"], dataset_id=version.dataset_id)
+        names = self._names_beside(kept, frame, version)
+        lines = _lines_with_rows(dropped, groupby["by"], names=names)
+        stands_for: dict[str, list[str]] = {}
+        for ref, name in names.items():
+            stands_for.setdefault(bare_dcid(name), []).append(ref)
         del read, dropped
         if not kept.num_rows:
-            return lines
+            return lines, stands_for
         summed = self._summed(kept, version, groupby=groupby)
         roles = dict.fromkeys(
             role for part in (summed, lines) for role in frame_entity_columns(part.columns)
         )
-        return _stacked([summed.table, lines.table], roles=roles)
+        return _stacked([summed.table, lines.table], roles=roles), stands_for
 
-    def _refuse_absent_totals(self, frame: Frame, version: Version) -> None:
+    def _names_beside(self, kept: Frame, frame: Frame, version: Version) -> dict[str, str]:
+        """The name for the rows of each statistical variable of `frame` beside the total of
+        `kept`, some of its rows: the one `_summed` gives the total of its measure, or one of its
+        own where `kept` has no row of that measure."""
+        assert self.groupby_index is not None
+
+        def names(rows: Frame) -> Iterator[tuple[list[str], str]]:
+            assert self.groupby_index is not None
+            refs = _distinct(rows.table, STAT_VAR_WORD)
+            of_each = _measures(refs, self.groupby_index, parts_of=rows)
+            for measure in filter(None, of_each):
+                name = f"dcid:{version.dataset_id}"
+                if len(of_each) > 1:
+                    name = f"{name}.{bare_dcid(measure[0])}"
+                yield measure, name
+
+        # The total of one variable keeps its name (`render.reshape.reshape_frame`).
+        totals = {
+            ref: name if len(measure) > 1 else ref
+            for measure, name in names(kept)
+            for ref in measure
+        }
+        found: dict[str, str] = {}
+        for measure, own in names(frame):
+            beside = next((totals[ref] for ref in measure if ref in totals), own)
+            found |= {ref: totals.get(ref, beside) for ref in measure}
+        return found
+
+    def _refuse_absent_totals(self, frame: Frame, version: Version, *, copies: bool) -> None:
         """Refuse `frame`, whose every row is its line's total, where one that a step reads lacks a
-        code as a sum may."""
+        code as a sum may, or any where the run has no room for `copies` of its rows."""
 
         def check(rows: Frame) -> None:
             for part in self._by_measure(rows, version):
@@ -1307,7 +1364,7 @@ class StoredVersions:
         try:
             check(frame)
         except RollupNotSummableError as missing:
-            read = self._rows_read(frame, version, missing)
+            read = self._rows_read(frame, version, missing) if copies else None
             if read is None:
                 raise
             check(read[0])
@@ -1537,23 +1594,26 @@ class StoredVersions:
         stated = root.rendering.get("groupby")
         groupby = self._groupby(root, version)
         stored = self._stored_once(version)
+        copies = root.optional_bytes > 0
         if groupby is None:
             frame = stored
         elif root.counted_alone:
-            frame = _lines_with_rows(stored, groupby["by"], dataset_id=version.dataset_id)
+            name = f"dcid:{version.dataset_id}"
+            names = dict.fromkeys(_distinct(stored.table, STAT_VAR_WORD), name)
+            frame = _lines_with_rows(stored, groupby["by"], names=names)
         elif not stated and _one_row_a_line(stored):
             if self.groupby_index is not None:
-                self._refuse_absent_totals(stored, version)
+                self._refuse_absent_totals(stored, version, copies=copies)
             frame = stored
         else:
-            frame = self._total(stored, version, groupby=groupby)
+            frame, stands_for = self._total(stored, version, groupby=groupby, copies=copies)
             if self.compares:
                 self.summed[root.frame.content_version] = summed_amounts(
                     frame,
                     stored,
                     groupby=groupby,
                     code_index=self.groupby_index,
-                    apart=self.summed_variables,
+                    apart=stands_for,
                 )
         columns = {name for name, _ in _PARTY_COLUMNS} if self.ops & _PARTY_OPS else set()
         if self.ops & _LEVEL_OPS:
@@ -1817,17 +1877,20 @@ def _overlapping_codes(frame: Frame, index: CodeIndex) -> str | None:
     )
 
 
-def _lines_with_rows(frame: Frame, by: Collection[str], *, dataset_id: str) -> Frame:
-    """One row of `frame` for each line and period, with no code column outside `by` and under one
-    statistical variable. A latest period is counted over the lines that have a row in it, so the
-    value of a row is the first of those it stands for."""
+def _lines_with_rows(frame: Frame, by: Collection[str], *, names: Mapping[str, str]) -> Frame:
+    """One row of `frame` for each line and period, with no code column outside `by` and under the
+    name that `names` gives its statistical variable. A latest period is counted over the lines
+    that have a row in it, so the value of a row is the first of those it stands for."""
     dropped = {
         column
         for column in frame.columns
         if column.startswith(KEPT_AXIS_PREFIX) and column.removeprefix(KEPT_AXIS_PREFIX) not in by
     }
     table = frame.table.drop([STATUS_COLUMN, *dropped])
-    label = pa.array([f"dcid:{dataset_id}"] * table.num_rows, type=pa.string())
+    refs = table.column(STAT_VAR_WORD).cast(pa.string()).combine_chunks().dictionary_encode()
+    stated = cast("list[str]", refs.dictionary.to_pylist())
+    label = pa.array([names[ref] for ref in stated], pa.string())
+    label = label.take(refs.indices)
     table = table.set_column(table.column_names.index(STAT_VAR_WORD), STAT_VAR_WORD, label)
     beside = {VALUE_COLUMN, REPORTING_ORGANISATION_COLUMN}
     groups = group_rows(table, [name for name in table.column_names if name not in beside])

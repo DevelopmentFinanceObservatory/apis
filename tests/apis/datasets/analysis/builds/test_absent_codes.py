@@ -4,6 +4,7 @@ not known (`absent_codes`), and the caution of a value that adds two organisatio
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
@@ -12,13 +13,15 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.admission import pricing
+from dfo_analysis_engine.kernel.memberships import PlaceOverlap
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.absent_codes import passes
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request, kept_by_filters
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs import runtime
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
@@ -60,10 +63,9 @@ def _identity_version_2(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     runtime.mint_version.cache_clear()
 
 
-def _definition(*steps: dict[str, Any]) -> dict[str, Any]:
-    return canonical_definition(
-        {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": list(steps)}
-    )
+def _definition(*steps: dict[str, Any], **other: InputVersion) -> dict[str, Any]:
+    inputs = {name: version.dataset_id for name, version in {"a": _A, **other}.items()}
+    return canonical_definition({"identity_version": 2, "inputs": inputs, "steps": list(steps)})
 
 
 def _sum(*by: Any, source: str = "a") -> dict[str, Any]:
@@ -89,18 +91,20 @@ def _source(
     absent_zero: bool = True,
     net: Mapping[CodeRow, tuple[str, ...]] | None = None,
     uganda: tuple[str, ...] = (),
+    reporters: bool = True,
 ) -> StoredVersions:
     """A build over the rows of Kenya that North files on health in the years `health` and South
     files on malaria from `first_year` to `last_year`. North has no data in 2024. The definition
     resolved to both, and `absent_zero` is whether the dataset counts a code with no row as zero.
     South files the purposes `net` too in the years of each, under another measure, and malaria in
-    Uganda in the years `uganda`."""
+    Uganda in the years `uganda`. `reporters` is whether the dataset says that its members report
+    overlapping accounts."""
     years = range(first_year, last_year + 1)
     rows = [
         *(("SV_health", year, 10.0, _NORTH) for year in health),
         *(("SV_malaria", str(year), 4.0, _SOUTH) for year in years),
     ]
-    index = _ledger_index(absent_zero=absent_zero)
+    index = _ledger_index(absent_zero=absent_zero, reporters=reporters)
     resolved = ["SV_health", "SV_malaria"]
     for purpose, filed in (net or {}).items():
         name = f"SV_net_{purpose.code}"
@@ -170,9 +174,10 @@ def _source(
             facts={"coverage": {"rows": len(rows)}},
             manifest={
                 "trace": {
+                    "facets": [{"axis": "provenance", "ref": _LEDGER}],
                     "resolved_stat_vars": [
                         {"ref": f"dcid:{ref}", "observation_count": 1} for ref in resolved
-                    ]
+                    ],
                 }
             },
         ),
@@ -428,11 +433,14 @@ def test_a_total_over_unnamed_codes_lacks_none_in_a_year_its_reporter_has_no_dat
         ({"uganda": _LAST}, _years(2023, name="kept"), False),
         ({"uganda": _LAST}, _years(2024, name="kept"), True),
         ({}, _years(2024, 2024, name="kept"), True),
+        ({"last_year": 2023}, _filter("provider", "country/USA"), False),
+        ({}, _filter("provider", "country/USA"), True),
     ],
     ids=[
         *("known", "one-not-known", "one-with-no-row"),
         *("dropped-place", "kept-place", "both-places"),
         *("dropped-year", "every-year", "kept-year"),
+        *("known-provider", "provider-not-known"),
     ],
 )
 @pytest.mark.parametrize(
@@ -454,7 +462,8 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
     base = _source(monkeypatch, **base)
     whole = base.stored_frame(base.versions[_A.version_id])
     [predicate] = kept_by_filters(filtered)[_A.dataset_id][0]
-    word = {"destination": "financingRecipient"}.get(predicate["column"], predicate["column"])
+    words = {"origin": "financingProvider", "destination": "financingRecipient"}
+    word = words.get(predicate["column"], predicate["column"])
     rows = whole.table.filter(passes(whole.table, [{**predicate, "column": word}]))
     left = Frame.from_table(columns=whole.columns, table=rows)
     monkeypatch.setattr(
@@ -614,14 +623,169 @@ def test_a_total_is_refused_for_a_code_missing_in_any_row_that_a_step_reads(
         assert run().evaluation.frame.table.column("value").to_pylist() == totals
 
 
-def test_a_total_under_a_filter_is_priced_with_a_copy_of_the_rows_it_keeps(monkeypatch):
+@pytest.mark.parametrize(
+    ("health", "last_year"),
+    [(("2021",), 2024), ((), 2024), (("2024",), 2025)],
+    ids=["two-codes-kept", "one-code-kept", "other-code-dropped"],
+)
+def test_a_dropped_line_counts_to_the_latest_year_as_its_total_would(
+    monkeypatch, health, last_year
+):
+    """Of the lines of Kenya and Uganda one has `last_year`, half of them, whether the sum of the
+    rows kept has the name of the dataset or of the one variable they are of."""
+    before = {"from": {"latest": 2022 - last_year}, "to": {"latest": 2023 - last_year}}
+    growth = {"as": "g", "op": "growth", "input": "recent", "operation": "difference"}
+    definition = _definition(_years(2023), {**growth, "period": before})
+    source = _source(monkeypatch, health=health, last_year=last_year, uganda=_EARLY)
+    source = source.reading(definition)
+
+    request = derived_request(definition, versions={"a": _A}, lines=_UNNAMED)
+    grown = compute_analysis(request, source=source, memberships=source.memberships)
+
+    assert set(grown.evaluation.frame.table.column("time_period").to_pylist()) == {"2022/2023"}
+
+
+@pytest.mark.parametrize("net", [None, {_SCHOOLS: ("2021",)}], ids=["one-measure", "two-measures"])
+@pytest.mark.parametrize(
+    ("last_year", "stored"),
+    [
+        (2023, {"health": ()}),
+        (2024, {"health": ()}),
+        # Kenya's row of 2024 is of health, of which the filter keeps none.
+        (2024, {"health": ("2024",), "last_year": 2023}),
+    ],
+    ids=["every-row", "rows-kept", "other-code-dropped"],
+)
+def test_an_amount_added_twice_is_found_beside_a_dropped_line(monkeypatch, last_year, stored, net):
+    """Uganda's aid in one dataset is added to that of Kenya in another, which is here a part of it,
+    in a year with rows of one measure. A total of 2024, which the filter on years drops, lacks a code."""
+    in_2022 = _years(2023, {"latest": 2022 - last_year})
+    other = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
+    definition = _definition(
+        _years(2023),
+        {**_years(2023), "input": "b", "as": "recent_b"},
+        {**_KENYA, "input": "recent", "as": "ken_all"},
+        {**in_2022, "input": "ken_all", "as": "ken"},
+        {**_IN_UGANDA, "input": "recent_b", "as": "uga_all"},
+        {**in_2022, "input": "uga_all", "as": "uga"},
+        {**_KENYA_LESS, "of": "uga", "by": ["provider"], "operation": "sum"},
+        b=other,
+    )
+    uganda = tuple(map(str, range(2021, last_year + 1)))
+    source = _source(
+        monkeypatch, **{"last_year": last_year, "uganda": uganda, "net": net, **stored}
+    )
+    source.definitions[other.dataset_id] = source.definitions[_A.dataset_id]
+    same = SimpleNamespace(**vars(source.versions[_A.version_id]))
+    same.dataset_id, same.version_id = other.dataset_id, other.version_id
+    source.versions[other.version_id] = cast(Any, same)
+    source = source.reading(definition)
+    part = PlaceOverlap(places=("country/KEN", _UGANDA), shared="country/KEN")
+    memberships = replace(source.memberships, places=lambda refs: [part])
+
+    request = derived_request(
+        definition, versions={"a": _A, "b": other}, lines=dict.fromkeys("ab", _UNNAMED["a"])
+    )
+    computed = compute_analysis(request, source=source, memberships=memberships)
+
+    assert (found := computed.evaluation.counted_twice) is not None
+    assert set(found.refs) == {"country/KEN", _UGANDA}
+
+
+@pytest.mark.parametrize(
+    ("dataset", "copied"),
+    [
+        # Every code with no row counts as zero, so no total is made again.
+        ({"reporters": False}, False),
+        ({"reporters": True}, True),
+        ({"absent_zero": False, "reporters": False}, True),
+    ],
+    ids=["zero", "zero-in-some-years", "not-known"],
+)
+def test_a_copy_of_the_rows_a_filter_keeps_is_priced_where_a_total_can_lack_a_code(
+    monkeypatch, dataset, copied
+):
     def priced(*steps):
-        source = _source(monkeypatch).reading(_definition(*steps))
-        version = source.version(_A.version_id)
-        return source.read_bytes(version, groupby=build._TOTAL, rows=1_000)
+        source = _source(monkeypatch, **dataset).reading(_definition(*steps))
+        return source.copy_bytes(
+            source.version(_A.version_id), groupby=build._TOTAL, rows=1_800_000
+        )
 
-    copied = priced(_KENYA, _sum("provider", source="ken"))
     # A step that reads every row refuses a total that lacks a code, with no copy.
-    whole = priced(_KENYA, {**_KENYA_LESS, "of": "a", "by": ["provider"]})
+    assert priced(_KENYA, {**_KENYA_LESS, "of": "a", "by": ["provider"]}) == 0
+    assert priced(_KENYA, _sum("provider", source="ken")) == copied * 630_000_000
 
-    assert copied - whole == 1_000 * pricing.MEASURE_COPY_BYTES_PER_ROW
+
+@pytest.mark.parametrize(
+    ("rows", "lacks", "total"),
+    # The worker's ledger has room for growth over these rows, and over the first with a copy.
+    [(1_600_000, True, True), (1_800_000, False, True), (1_800_000, True, False)],
+    ids=["copy-fits", "no-room-and-none-missing", "no-room"],
+)
+def test_a_calculation_with_no_room_for_a_copy_is_refused_for_a_missing_code_alone(
+    monkeypatch, rows, lacks, total
+):
+    """Uganda, which the filter drops, lacks a code in 2024 where `lacks`."""
+    definition = _definition(
+        _KENYA,
+        {"as": "g", "op": "growth", "input": "ken", "operation": "difference"}
+        | {"period": {"from": 2022, "to": 2023}},
+    )
+    source = _source(
+        monkeypatch,
+        last_year=2023,
+        uganda=_LAST if lacks else ("2023",),
+    ).reading(definition)
+    monkeypatch.setattr(StoredVersions, "rows", lambda *_: rows)
+    monkeypatch.setattr(StoredVersions, "fold_groups", lambda *_, **__: 100_000)
+    ledger = ByteLedger.single(DatasetsBuildSettings().single_holder_bytes)
+    reserved = []
+
+    def permit(price):
+        reserved.append(price.bytes)
+        return nullcontext()
+
+    def run():
+        return compute_analysis(
+            derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+            source=source,
+            memberships=source.memberships,
+            permit=permit,
+            ledger=ledger,
+        )
+
+    if total:
+        [grown] = run().evaluation.frame.table.column("value").to_pylist()
+        assert grown == 10.0
+    else:
+        with pytest.raises(RollupNotSummableError) as missing:
+            run()
+        assert missing.value.precondition == "missing_members"
+    # 1,800,000 rows and a copy of them come to 3,764,326,592 bytes.
+    assert reserved == [3_134_326_592 if rows == 1_800_000 else 3_377_326_592]
+    assert reserved[0] <= ledger.budget
+
+
+def test_totals_of_one_row_each_are_refused_for_any_missing_code_with_no_room_for_a_copy(
+    monkeypatch,
+):
+    definition = _definition(_KENYA, {**_KENYA_LESS, "of": "ken"})
+    source = _source(monkeypatch, last_year=2023, health=(), uganda=_LAST).reading(definition)
+    reserved = []
+
+    def run(ledger=None):
+        return compute_analysis(
+            derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+            source=source,
+            memberships=source.memberships,
+            permit=lambda price: nullcontext(reserved.append(price.bytes)),
+            ledger=ledger,
+        )
+
+    run()
+    run(ByteLedger.single(reserved[0]))
+    with pytest.raises(RollupNotSummableError) as missing:
+        run(ByteLedger.single(reserved[0] - 1))
+
+    assert missing.value.precondition == "missing_members"
+    assert reserved[0] == reserved[1] > reserved[2]

@@ -174,6 +174,18 @@ def own_class_cap(ledger: ByteLedger | None) -> int | None:
     return ledger.cap(caller_class())
 
 
+def has_room(price: Price, share: int, *, ledger: ByteLedger | None) -> bool:
+    """Whether an optional `share` of bytes beside `price` is within the cap of the caller in
+    context (`own_class_cap`). A holder with no room does without what the share is for."""
+    cap = own_class_cap(ledger)
+    return cap is None or price.bytes + share <= cap
+
+
+def with_shares(price: Price, shares: int) -> Price:
+    """`price` with the optional `shares` that it has room for (`has_room`)."""
+    return Price(price.bytes + shares, price.kind)
+
+
 def _over_cap(*, what: str, held: int, cap: int) -> CapacityOverCeiling:
     detail = (
         f"{what} holds {held} bytes, more than the {cap} this caller may hold on this instance."
@@ -915,6 +927,7 @@ __all__ = [
     "export_shape",
     "facts_fold_bytes",
     "facts_refill",
+    "has_room",
     "observations",
     "own_class_cap",
     "party_totals_cut_build",
@@ -925,5 +938,6 @@ __all__ = [
     "serial",
     "stat_var_read",
     "stored_frame_compare",
+    "with_shares",
     "xlsx_file",
 ]
