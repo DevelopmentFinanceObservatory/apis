@@ -111,6 +111,7 @@ from dfo_analysis_engine.kernel.common import (
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
+    KeyPairs,
     PooledParties,
     combine_exclusions,
     cross_side_differing_facet_axes,
@@ -121,7 +122,6 @@ from dfo_analysis_engine.kernel.common import (
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.paired_verbs.two_sided import (
     DenominatorByPartialError,
-    KeyPairs,
     KeyPeriods,
     NonFiniteCellError,
     ResultCoverage,
@@ -129,6 +129,7 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     denominator_key_columns,
     divide_cell,
     key_sample,
+    keys_of_totals_left_out,
     pair_periods,
     record_unmatched_keys,
     record_unmatched_periods,
@@ -329,7 +330,9 @@ class ShareOfResult:
     `keys_without_shared_period`, which pair and do not share any period with their
     group. `dropped_key_count` is their total, as
     `dfo_analysis_engine.paired_verbs.quotient_of.QuotientOfResult.dropped_key_count`
-    counts only those keys.
+    counts only those keys. `keys_of_totals_left_out` has the numerator keys
+    that name a group total this call left out of the denominator
+    (`dfo_analysis_engine.paired_verbs.two_sided.keys_of_totals_left_out`).
 
     `stat_var` labels every output row. `numerator_stat_var` and
     `denominator_stat_var` are the statistical variables each side resolved to.
@@ -372,6 +375,9 @@ class ShareOfResult:
     exclusions: Exclusions = field(default_factory=Exclusions)
     numerator_pooled: tuple[PooledParties, ...] = ()
     denominator_pooled: tuple[PooledParties, ...] = ()
+    keys_of_totals_left_out: tuple[KeyPairs, ...] = field(
+        default=(), repr=False, metadata={NOT_A_FACT: True}
+    )
     reporters_summed: int = field(default=0, metadata={NOT_A_FACT: True})
     summed_reporters: pa.Array = field(
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
@@ -682,6 +688,9 @@ def run_share_of(
     numerator_coverage_fraction = pairing.numerator_coverage_fraction
     denominator_coverage_fraction = pairing.denominator_coverage_fraction
     keys_without_shared_period = pairing.keys_without_shared_period
+    total_keys = keys_of_totals_left_out(
+        numerator_cells.keys, numerator_by, denominator.exclusions, denominator_columns
+    )
     numerator_only_periods = pairing.numerator_only_periods
     denominator_only_periods = pairing.denominator_only_periods
     del numerator, denominator, numerator_cells, denominator_cells, pairing
@@ -755,6 +764,7 @@ def run_share_of(
         denominator_coverage_fraction=denominator_coverage_fraction,
         period_shares=period_shares,
         unmatched_keys=tuple(tuple(zip(numerator_by, key, strict=True)) for key in unmatched_keys),
+        keys_of_totals_left_out=total_keys,
         keys_without_shared_period=keys_without_shared_period,
         numerator_only_periods=numerator_only_periods,
         denominator_only_periods=denominator_only_periods,

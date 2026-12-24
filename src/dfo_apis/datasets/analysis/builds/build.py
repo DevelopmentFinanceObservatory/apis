@@ -56,7 +56,8 @@ length of the run. The version stores none of them.
 A sum also needs the members of each total, to tell whether the parties beside it stand for it
 (`dfo_analysis_engine.kernel.party_totals`). `counted_twice.total_members` gives them from the code
 index and the membership policy. The facts name each party a step left out, with how many rows
-(`left_out_warnings`).
+(`left_out_warnings`), and the members one side of a share, a compare or a join has and the other
+lacks, or has in other periods only (`unmatched_warnings`).
 
 No column says which places include one another either, so the evaluation asks
 `counted_twice.run_memberships` for two places or parties a value of the result counts twice, such
@@ -102,7 +103,7 @@ from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
-from dfo_analysis_engine.run.evaluate import EvaluatedStep
+from dfo_analysis_engine.run.evaluate import EvaluatedStep, Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
@@ -127,6 +128,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     is_difference,
     path_to,
     reads_two_roots,
+    step_names,
     steps_running,
     subtree_request,
     takes_from_a_difference,
@@ -355,11 +357,14 @@ def input_lines(
     tx: Transaction,
     definition: Mapping[str, Any],
     *,
+    code_index: CodeIndex | None,
     versions: Mapping[str, InputVersion] | None = None,
 ) -> dict[str, Lines]:
     """Read each input's lines from its owner's definition. A build follows the versions
-    it reads, including nested derives. A definition check has no versions yet."""
+    it reads, including nested derives. A definition check has no versions yet. `code_index`
+    says what a statistical variable is observed at (`lines.variables_between_parties`)."""
     aliases = enabled_rules().aliases
+    between_parties = line_rules.variables_between_parties(code_index)
     cache: dict[tuple[str, str | None], Lines] = {}
 
     def lines_of(dataset_id: str, version_id: str | None = None) -> Lines:
@@ -376,7 +381,9 @@ def input_lines(
                 cache[key] = line_rules.output_lines(document, inner)
             else:
                 cache[key] = line_rules.base_lines(
-                    document, name=lambda word: column_name(word, aliases)
+                    document,
+                    between_parties=between_parties,
+                    name=lambda word: column_name(word, aliases),
                 )
         return cache[key]
 
@@ -561,7 +568,9 @@ class StoredVersions:
             definition = derived_definition(stored.get(version.dataset_id))
             if definition is None:
                 raise InputUnreadable(f"{version.dataset_id} has no derived definition")
-            return definition, input_lines(tx, definition, versions=versions)
+            return definition, input_lines(
+                tx, definition, code_index=self.groupby_index, versions=versions
+            )
 
     def _computed_again(
         self, version: Version, *, permit: Permit, ledger: ByteLedger | None
@@ -1009,7 +1018,7 @@ def build_derived(
         deadline=deps.deadline,
     ).reading(definition)
     with services.store.transaction() as tx:
-        lines = input_lines(tx, definition, versions=versions)
+        lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
     )
@@ -1044,6 +1053,7 @@ def build_derived(
             frame, [name for name in frame.columns if source.temporary_fields.get(name)]
         )
         left_out = parties_left_out(computed.evaluation.steps)
+        unmatched = keys_left_out(computed.evaluation, definition=definition)
         periods = computed.evaluation.resolved_periods
         resolved = resolution(
             periods,
@@ -1078,6 +1088,7 @@ def build_derived(
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
         named = [party for entry in left_out for party in entry.parties]
+        named += [ref for entry in unmatched for ref in entry.refs]
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
         fields = read_build_fields(
@@ -1110,6 +1121,7 @@ def build_derived(
             continuing=continuing,
         )
         warnings = left_out_warnings(left_out, definition=definition, fields=fields)
+        warnings += unmatched_warnings(unmatched, fields=fields)
         if counted_twice is not None:
             warnings.append(overlap_warning(counted_twice, fields=fields))
         if warnings:
@@ -1426,6 +1438,101 @@ def left_out_warnings(
     return warnings
 
 
+MAX_UNMATCHED_MEMBERS = 20
+"""The most members, and the most combinations of members, an `unmatched` or `period_unmatched`
+warning names. Its `count` counts every one."""
+
+
+@dataclass(frozen=True)
+class KeysLeftOut:
+    """The keys of the side `input` of the step `step` that its other side, `other`, has in no
+    period or, where `in_other_periods`, that both have in no common period: how many, the first
+    `MAX_UNMATCHED_MEMBERS`, and as many `members` of them that no row of the step names."""
+
+    step: str
+    input: str
+    other: str
+    count: int
+    keys: tuple[tuple[str, ...], ...]
+    members: tuple[str, ...]
+    in_other_periods: bool
+
+    @property
+    def refs(self) -> list[str]:
+        """Every member a warning of these keys names."""
+        return [*self.members, *(member for key in self.keys for member in key)]
+
+
+def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[KeysLeftOut]:
+    """The keys each two-sided step of `evaluation` left out for want of a match
+    (`EvaluatedStep.unmatched`), once for each step, side and reason: a step two others read is
+    computed twice."""
+    names = step_names(definition, evaluation.tree)
+    steps = {step["as"]: step for step in definition["steps"]}
+    found: dict[tuple[str, str, bool], KeysLeftOut] = {}
+    for evaluated in evaluation.steps:
+        step = steps[names[evaluated.node]]
+        for unmatched in evaluated.unmatched:
+            side, other = ("input", "of") if unmatched.slot == "data" else ("of", "input")
+            found[step["as"], side, unmatched.in_other_periods] = KeysLeftOut(
+                step=step["as"],
+                input=step[side],
+                other=step[other],
+                count=len(unmatched.keys),
+                keys=unmatched.keys[:MAX_UNMATCHED_MEMBERS],
+                members=unmatched.without_rows[:MAX_UNMATCHED_MEMBERS],
+                in_other_periods=unmatched.in_other_periods,
+            )
+    return list(found.values())
+
+
+def unmatched_warnings(
+    left_out: Iterable[KeysLeftOut], *, fields: Mapping[str, Mapping[str, str]]
+) -> list[dict[str, object]]:
+    """A `members_left_out` warning for each entry of `left_out`, of kind `unmatched`, or
+    `period_unmatched` where the two sides have the members in no common period. Keys of several
+    columns are stated as `combinations`, and `members` then names those with no row at all."""
+
+    def label(member: str) -> str:
+        return fields.get(member, {}).get("label") or member
+
+    def named(members: Iterable[str]) -> list[dict[str, str]]:
+        return [{"id": member, "label": label(member)} for member in members]
+
+    warnings: list[dict[str, object]] = []
+    for entry in left_out:
+        several = len(entry.keys[0]) > 1
+        noun = "combination of members" if several else "member"
+        if entry.count > 1:
+            noun = "combinations of members" if several else "members"
+        example = " with ".join(map(label, entry.keys[0]))
+        why = (
+            f"{entry.input} and {entry.other} have no period in common for "
+            f"{'it' if entry.count == 1 else 'them'}"
+            if entry.in_other_periods
+            else f"{entry.other} has no match"
+        )
+        warnings.append(
+            {
+                "code": "members_left_out",
+                "severity": "warn",
+                "detail": (
+                    f"The step {entry.step} leaves out {entry.count} {noun} of {entry.input}, "
+                    f"such as {example}, because {why}."
+                ),
+                "params": {
+                    **({"members": named(entry.members)} if entry.members else {}),
+                    **({"combinations": [named(key) for key in entry.keys]} if several else {}),
+                    "kind": "period_unmatched" if entry.in_other_periods else "unmatched",
+                    "step": entry.step,
+                    "input": entry.input,
+                    "count": entry.count,
+                },
+            }
+        )
+    return warnings
+
+
 def overlap_warning(
     found: CountedTwice, *, fields: Mapping[str, Mapping[str, str]]
 ) -> dict[str, object]:
@@ -1526,11 +1633,13 @@ __all__ = [
     "half_start",
     "input_continuations",
     "input_lines",
+    "keys_left_out",
     "left_out_warnings",
     "overlap_warning",
     "parties_left_out",
     "read_version_frame",
     "resolution",
+    "unmatched_warnings",
     "version_rows",
     "without_columns",
 ]

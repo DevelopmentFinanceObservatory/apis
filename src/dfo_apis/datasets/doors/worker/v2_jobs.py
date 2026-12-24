@@ -789,7 +789,7 @@ def _derived_outcome(
             # build made of them is at fault.
             raise
         with services.store.transaction() as tx:
-            lines = input_lines(tx, definition, versions=versions)
+            lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
         if refused.code is RefusalCode.PLACE_LEVELS_MIXED and refused.verb == "rank":
             raise DefinitionNotBuildable(
                 levels_mixed_detail(

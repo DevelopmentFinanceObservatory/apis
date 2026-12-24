@@ -19,12 +19,12 @@ The steps become these verbs, every column named in the engine's words (`engine_
 - `aggregate`: `aggregate` grouped by the `by` columns and `time_period`, by `operation`. A
   role at a level groups by the `stat_var_<role>` column its rolled-up root keeps.
 - `share`: `share_of`, or `quotient_of` for `operation: "quotient"`, keyed on `by` per the
-  step's `match`: `keyed` pairs the column on both sides, `pooled` divides by the total of `of`.
+  step's `match`: `keyed` pairs each column on both sides, `pooled` divides by the total of `of`.
 - `growth`: `growth` per member of the input's role columns, `change` `absolute` for
   `difference`, from `from` to `to`. A `growth` that states no `from` starts at the period
   `growth_from` gives it.
-- `compare`: `compare` (`input` less `of`), or `sum_of` for `operation: "sum"`, on the key
-  columns both sides share.
+- `compare`: `compare` (`input` less `of`), or `sum_of` for `operation: "sum"`, on the columns
+  of `by`, else the key columns both sides share (`lines.compare_pairs`).
 - `join`: `join` on `by`.
 - `filter`: `category_match` for `in`, `ordered_threshold` for a comparison, a whole number
   compared with `period` sent as the year it names.
@@ -56,7 +56,7 @@ the build that meets such data.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -87,6 +87,8 @@ _MEMBERS = {
     "predicates": "where",
     "group_by": "by",
     "join_keys": "by",
+    "right_keys": "by",
+    "on": "by",
     "numerator_by": "by",
     "denominator_by": "by",
 }
@@ -246,14 +248,17 @@ class _Builder:
             case "growth":
                 return self._step("growth", self._growth(step, source), step["input"], step=name)
             case "compare":
-                keys = sorted(source.keys & self.lines[step["of"]].keys)
-                arguments = {"on": [self._column(key, source) for key in keys]} if keys else {}
+                on = self._pairs(step, line_rules.compare_pairs(step, self.lines))
+                arguments: dict[str, Any] = {}
+                if on:
+                    arguments["on"] = on if _renames(on) else sorted(on)
                 return self._step(_verb(step), arguments, step["input"], step["of"], step=name)
             case "join":
-                column = self._column(step["by"], source)
-                return self._step(
-                    "join", {"join_keys": [column]}, step["input"], step["of"], step=name
-                )
+                keys = self._pairs(step, line_rules.pairs_of(step["by"]))
+                arguments = {"join_keys": sorted(keys)}
+                if _renames(keys):
+                    arguments["right_keys"] = keys
+                return self._step("join", arguments, step["input"], step["of"], step=name)
             case "filter":
                 return self._step(
                     "filter",
@@ -280,6 +285,11 @@ class _Builder:
 
     def _column(self, word: str, lines: Lines) -> str:
         return engine_column(word, slots=lines.slots)
+
+    def _pairs(self, step: Mapping[str, Any], pairs: Mapping[str, str]) -> dict[str, str]:
+        """The engine's columns of `pairs`, columns of the step's `input` by those of its `of`."""
+        source, of = self.lines[step["input"]], self.lines[step["of"]]
+        return {self._column(key, source): self._column(pairs[key], of) for key in sorted(pairs)}
 
     def _members(self, lines: Lines) -> list[str]:
         """The engine columns of every role column of `lines`, which name each member."""
@@ -354,11 +364,11 @@ class _Builder:
 
     def _share(self, step: Mapping[str, Any]) -> dict[str, Any]:
         arguments: dict[str, Any] = {}
-        if (by := step.get("by")) is not None:
-            column = self._column(by, self.lines[step["input"]])
-            arguments["numerator_by"] = [column]
+        if pairs := line_rules.pairs_of(step.get("by")):
+            keys = self._pairs(step, pairs)
+            arguments["numerator_by"] = sorted(keys)
             if step["match"] == "keyed":
-                arguments["denominator_by"] = {column: self._column(by, self.lines[step["of"]])}
+                arguments["denominator_by"] = keys
         return self._step(_verb(step), arguments, step["input"], step["of"], step=step["as"])
 
     def _predicate(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
@@ -392,6 +402,11 @@ class _Builder:
             "op": _THRESHOLDS[where["comparison"]],
             "value": value,
         }
+
+
+def _renames(pairs: Mapping[str, str]) -> bool:
+    """Whether one of `pairs` names two columns."""
+    return any(left != right for left, right in pairs.items())
 
 
 def _check_join(step: Mapping[str, Any]) -> None:
@@ -434,6 +449,22 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
         if (step := steps.get(step.get(side, ""))) is None:
             return None
     return step
+
+
+def step_names(definition: Mapping[str, Any], tree: Mapping[str, Any]) -> list[str]:
+    """The step of `definition` each derived node of the evaluated `tree` computes, by the node's
+    index (`run.evaluate.EvaluatedStep.node`). A step read twice is a node under each reader."""
+
+    def walk(node: Mapping[str, Any], path: tuple[str, ...]) -> Iterator[str]:
+        if "root" in node:
+            return
+        step = step_at(definition, path)
+        assert step is not None
+        yield step["as"]
+        for slot, child in node["inputs"].items():
+            yield from walk(child, (*path, slot))
+
+    return list(walk(tree, ()))
 
 
 def path_to(definition: Mapping[str, Any], name: str) -> tuple[str, ...] | None:
@@ -525,6 +556,7 @@ __all__ = [
     "path_to",
     "reads_two_roots",
     "step_at",
+    "step_names",
     "steps_running",
     "subtree_request",
     "takes_from_a_difference",

@@ -1283,10 +1283,38 @@
                       "type": "string"
                     },
                     "by": {
-                      "maxLength": 200,
-                      "minLength": 1,
-                      "title": "By",
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 8,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        {
+                          "additionalProperties": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxProperties": 8,
+                          "minProperties": 1,
+                          "propertyNames": {
+                            "maxLength": 200,
+                            "minLength": 1
+                          },
+                          "type": "object"
+                        }
+                      ],
+                      "title": "By"
                     },
                     "operation": {
                       "enum": [
@@ -1439,6 +1467,40 @@
                       "title": "Of",
                       "type": "string"
                     },
+                    "by": {
+                      "anyOf": [
+                        {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 8,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        {
+                          "additionalProperties": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxProperties": 8,
+                          "minProperties": 1,
+                          "propertyNames": {
+                            "maxLength": 200,
+                            "minLength": 1
+                          },
+                          "type": "object"
+                        }
+                      ],
+                      "title": "By"
+                    },
                     "operation": {
                       "enum": [
                         "difference",
@@ -1481,10 +1543,38 @@
                       "type": "string"
                     },
                     "by": {
-                      "maxLength": 200,
-                      "minLength": 1,
-                      "title": "By",
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "items": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 8,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        {
+                          "additionalProperties": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxProperties": 8,
+                          "minProperties": 1,
+                          "propertyNames": {
+                            "maxLength": 200,
+                            "minLength": 1
+                          },
+                          "type": "object"
+                        }
+                      ],
+                      "title": "By"
                     }
                   },
                   "required": [

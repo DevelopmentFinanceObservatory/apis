@@ -80,6 +80,13 @@ def test_ordered_steps():
         {"op": "join", "of": "base"},
         {"op": "compare", "of": "base", "operation": "product"},
         {"op": "aggregate", "by": ["a", {"role": "a", "level": 1}]},
+        {"op": "join", "of": "base", "by": []},
+        {"op": "join", "of": "base", "by": ["a", "a"]},
+        {"op": "join", "of": "base", "by": {"a": "c", "b": "c"}},
+        {"op": "join", "of": "base", "by": "period"},
+        {"op": "compare", "of": "base", "by": {"a": "period"}},
+        {"op": "share", "of": "base", "by": [str(n) for n in range(9)]},
+        {"op": "share", "of": "base", "by": {"a": "b"}, "match": "pooled"},
         {"op": "filter", "where": {"column": "n", "in": []}},
         {"op": "filter", "where": {"column": "n", "comparison": "=", "value": float("inf")}},
         {"op": "growth", "unexpected": 1},
@@ -126,11 +133,27 @@ def test_bounds_and_names():
         ({"op": "aggregate", "by": {"role": "sector", "level": 1}}, {"operation": "sum"}),
         ({"op": "rank", "by": "value"}, {"order": "desc", "limit": 10, "period": "latest"}),
         ({"op": "growth"}, {"operation": "difference", "period": {"to": "latest"}}),
+        ({"op": "share", "of": "base", "by": {"a": "b"}}, {"match": "keyed"}),
         ({"op": "growth", "period": {"from": 2015}}, {"period": {"from": 2015, "to": "latest"}}),
     ],
 )
 def test_explicit_and_implicit_defaults_have_one_id(step, defaults):
     assert restore(document(step)) == restore(document({**step, **defaults}))
+
+
+@pytest.mark.parametrize(
+    ("spellings", "stated"),
+    [
+        (["a", ["a"], {"a": "a"}], "a"),
+        ([["b", "a"], ["a", "b"], {"b": "b", "a": "a"}], ["a", "b"]),
+        ([{"b": "a", "a": "c"}, {"a": "c", "b": "a"}], {"a": "c", "b": "a"}),
+    ],
+)
+def test_each_spelling_of_the_same_pairs_has_one_id(spellings, stated):
+    stored = {restore(document({"op": "join", "of": "base", "by": by})) for by in spellings}
+
+    assert len(stored) == 1
+    assert json.loads(stored.pop())["steps"][0]["by"] == stated
 
 
 def test_v1_groupby_and_implicit_sum_match():
