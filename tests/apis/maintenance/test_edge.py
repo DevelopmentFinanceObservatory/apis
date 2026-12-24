@@ -8,9 +8,10 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from dfo_apis.maintenance import edge, upkeep
+from dfo_apis.maintenance import cli, edge, upkeep
 
 _CONFIGURATION = edge.EdgePurge(zone_id="a" * 32, token=SecretStr("local-test-token"))
+_COMMIT, _OTHER_COMMIT = "a" * 40, "b" * 40
 
 
 def test_purge_batches_tag_lists_and_uses_a_zone_token():
@@ -49,6 +50,7 @@ def test_bad_acknowledgement_fails_the_purge(response):
 
 
 def test_takedown_validates_the_purge_token_before_accessing_the_database(monkeypatch, capsys):
+    monkeypatch.setenv("DFO_BUILD_COMMIT", "a" * 40)
     monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "true")
     monkeypatch.setenv("DFO_EDGE_PURGE_DATASET_FILES", "true")
     monkeypatch.setenv("CLOUDFLARE_ZONE_ID", "a" * 32)
@@ -61,11 +63,76 @@ def test_takedown_validates_the_purge_token_before_accessing_the_database(monkey
     monkeypatch.setattr(upkeep, "shared_pool", unexpected_pool)
     assert (
         upkeep.takedown_command(
-            version="cv_" + "a" * 32, reason="withdrawn", by="operator", replaced_by=None
+            version="cv_" + "a" * 32,
+            reason="withdrawn",
+            by="operator",
+            replaced_by=None,
+            serving="a" * 40,
         )
         == 1
     )
     assert "CLOUDFLARE_PURGE_API_TOKEN" in capsys.readouterr().out
+
+
+class _StoreOpened(Exception):
+    pass
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("version", ["cv_" + "a" * 32, f"spec_{'a' * 32}@cv_{'b' * 32}"])
+@pytest.mark.parametrize(
+    ("image", "serving", "accepted", "opens"),
+    [
+        pytest.param(_COMMIT, _COMMIT, False, True, id="equal"),
+        pytest.param(_COMMIT, _OTHER_COMMIT, False, False, id="different"),
+        pytest.param(_COMMIT, _OTHER_COMMIT, True, True, id="different-accepted"),
+        pytest.param(None, _COMMIT, True, False, id="own-unknown"),
+        pytest.param(_COMMIT, _COMMIT[:12], True, False, id="short"),
+        pytest.param("unknown", "unknown", True, False, id="both-unknown"),
+    ],
+)
+def test_a_takedown_opens_a_store_only_on_the_serving_image(
+    monkeypatch, capsys, image, serving, accepted, opens, version, dry_run
+):
+    """An accepted difference is one between two known commits."""
+
+    def opened():
+        raise _StoreOpened
+
+    if image is None:
+        monkeypatch.delenv("DFO_BUILD_COMMIT", raising=False)
+    else:
+        monkeypatch.setenv("DFO_BUILD_COMMIT", image)
+    monkeypatch.setattr(upkeep, "shared_pool", opened)
+    monkeypatch.setattr(upkeep, "MaintenanceSettings", object)
+    monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
+
+    def run():
+        return upkeep.takedown_command(
+            version=version,
+            reason="withdrawn",
+            by="operator",
+            replaced_by=None,
+            serving=serving,
+            accept_other_image=accepted,
+            dry_run=dry_run,
+        )
+
+    if opens:
+        with pytest.raises(_StoreOpened):
+            run()
+        return
+    assert run() == 1
+    [line] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert line["event"] == "datasets_maintenance_failed"
+    assert (line["image_commit"], line["serving_commit"]) == (image or "unknown", serving)
+    assert line["other_image_accepted"] is accepted
+
+
+def test_the_parser_needs_the_serving_commit():
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args(["admin", "takedown", "cv_" + "a" * 32, "--reason", "test"])
+    assert refused.value.code == 2
 
 
 def test_edge_can_be_disabled_without_production_credentials(monkeypatch):

@@ -342,6 +342,14 @@ def test_the_maintenance_run_renders_from_each_read_head_within_the_total_cap(
     ]
     assert work == Counter()
 
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'licence', %s)",
+            (spec_id, head, deps.now()),
+        )
+    assert heads_read_since(store, read_since=deps.now() - timedelta(days=1)) == []
+
 
 def test_heads_read_since_lists_no_dataset_nobody_read() -> None:
     assert heads_read_since(FakeVersionRecordDatasetStore(), read_since=clock.utc_now()) == []

@@ -8,7 +8,7 @@ import pytest
 from dfo_spec_kit.identity import canonicalize
 from jsonschema import Draft202012Validator
 
-from dfo_apis.datasets.serving.builds.version_id import base_version_id, derived_version_id
+from dfo_apis.stores.database.version_id import base_version_id, derived_version_id
 
 _HERE = Path(__file__).resolve().parents[5] / "contract" / "vectors" / "version-id"
 _VECTORS = json.loads((_HERE / "version-id-vectors.json").read_text())

@@ -496,6 +496,106 @@ def mark_stale(tx: Transaction, dataset_id: str) -> bool:
     return row is not None
 
 
+@dataclass(frozen=True, slots=True)
+class BuiltHead:
+    """A dataset with a latest version, the sources its head's build read, its stored
+    definition's canonical bytes, how many rows the version has, `None` when its facts record
+    no number, whether the version is withdrawn, and for a version with no rows whether its
+    trace resolved a `growthRate` statistical variable, `None` when the trace states no
+    `stat_type` or the version has rows."""
+
+    dataset_id: str
+    head_read_at: datetime | None
+    stale_at: datetime | None
+    sources: tuple[str, ...]
+    identity_bytes: bytes
+    rows: int | None
+    withdrawn: bool
+    traced_growth_rate: bool | None
+
+
+def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
+    """Up to `limit` datasets with a latest version, in id order after `after`."""
+    rows = tx.fetch_all(
+        "SELECT d.dataset_id, d.head_read_at, d.stale_at, r.identity_bytes, "
+        "CASE jsonb_typeof(v.facts #> '{coverage,rows}') WHEN 'number' "
+        "THEN (v.facts #>> '{coverage,rows}')::numeric::bigint END AS rows, "
+        f"{withdrawn_condition('d.latest_version')} AS withdrawn, "
+        # The CASE leaves the manifest of a version with rows unread.
+        "CASE WHEN (v.facts #> '{coverage,rows}') = '0'::jsonb "
+        "THEN CASE WHEN v.manifest @? '$.trace.resolved_stat_vars[*].stat_type' "
+        "THEN v.manifest @? '$.trace.resolved_stat_vars[*].stat_type ? (@ == \"growthRate\")' "
+        "END END AS traced_growth_rate, "
+        "ARRAY(SELECT s.source FROM datasets.head_source s "
+        "WHERE s.dataset_id = d.dataset_id) AS sources "
+        "FROM datasets.v2_dataset d JOIN datasets.spec_registry r ON r.spec_id = d.dataset_id "
+        "JOIN datasets.v2_version v ON v.id = d.latest_version "
+        "WHERE d.latest_version IS NOT NULL AND d.dataset_id > %s ORDER BY d.dataset_id LIMIT %s",
+        (after, limit),
+    )
+    return [
+        BuiltHead(
+            dataset_id=cast(str, row["dataset_id"]),
+            head_read_at=cast("datetime | None", row["head_read_at"]),
+            stale_at=cast("datetime | None", row["stale_at"]),
+            sources=tuple(cast("list[str]", row["sources"])),
+            identity_bytes=cast(bytes, row["identity_bytes"]),
+            rows=cast("int | None", row["rows"]),
+            withdrawn=cast(bool, row["withdrawn"]),
+            traced_growth_rate=cast("bool | None", row["traced_growth_rate"]),
+        )
+        for row in rows
+    ]
+
+
+def due_for_mark(head: BuiltHead, *, before: datetime) -> bool:
+    """Whether `mark_heads_stale` marks `head`: its build began before `before`, and it has no
+    mark of `before` or later. A head with no read time is stale without a mark."""
+    return (
+        head.head_read_at is not None
+        and head.head_read_at < before
+        and (head.stale_at is None or head.stale_at < before)
+    )
+
+
+class Marks(NamedTuple):
+    """What `mark_heads_stale` did: how many heads it marked, and how many it left because
+    another transaction had their rows locked."""
+
+    marked: int
+    locked: int
+
+
+def mark_heads_stale(tx: Transaction, dataset_ids: Sequence[str], *, before: datetime) -> Marks:
+    """Mark stale now, in place of any mark older than `before`, each of `dataset_ids` whose
+    head's build began before `before` (`due_for_mark`) and whose latest version is not
+    withdrawn. A row another transaction has locked is passed over and counted, so no request
+    for another dataset of the batch waits on it. Replacing the older mark keeps a build that
+    began between the two from clearing it (`clear_stale`).
+
+    The update reads withdrawals again after the rows are locked. A takedown that commits its
+    withdrawal later waits for the row and marks the dataset stale itself."""
+    due = (
+        "dataset_id = ANY(%s) AND head_read_at < %s AND (stale_at IS NULL OR stale_at < %s) "
+        f"AND NOT {withdrawn_condition('latest_version')}"
+    )
+    rows = tx.fetch_all(
+        f"SELECT dataset_id FROM datasets.v2_dataset WHERE {due} "
+        "ORDER BY dataset_id FOR NO KEY UPDATE SKIP LOCKED",
+        (sorted(dataset_ids), before, before),
+    )
+    held = [cast(str, row["dataset_id"]) for row in rows]
+    left = tx.fetch_all(
+        f"SELECT dataset_id FROM datasets.v2_dataset WHERE {due} AND dataset_id <> ALL(%s)",
+        (sorted(dataset_ids), before, before, held),
+    )
+    marked = tx.fetch_all(
+        f"UPDATE datasets.v2_dataset SET stale_at = now() WHERE {due} RETURNING dataset_id",
+        (held, before, before),
+    )
+    return Marks(marked=len(marked), locked=len(left))
+
+
 def insert_version(tx: Transaction, version: Version) -> bool:
     """Write the version row. Return whether this call wrote it. A `cv_` has one row, and an
     existing row stays as it was."""
@@ -968,8 +1068,7 @@ def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
     withdrawals and stays clear of the number of datasets.
 
     A dataset whose block stands (`datasets.dataset_block`) and that has no clean latest version
-    is in the set too, since the daily delete removes the withdrawn version and the dataset's row
-    after twelve months without use, and leaves the block. A database without that table answers
+    is in the set too, as is a v1 dataset, whose versions are in no v2 table. A database without that table answers
     from the withdrawals alone."""
     blocks = tx.fetch_one("SELECT to_regclass('datasets.dataset_block') IS NOT NULL AS present")
     blocked = _BLOCKED_DATASETS if blocks is not None and blocks["present"] else ""
@@ -1275,6 +1374,17 @@ def insert_withdrawal(
         (version_id, withdrawn_by, reason, replaced_by),
     )
     return row is not None
+
+
+def drop_figures(tx: Transaction, version_ids: Sequence[str]) -> None:
+    """Take the figures out of the stored facts of the withdrawn `version_ids`: the preview rows, the
+    first, latest, lowest and highest value of each series, and the sentence. The version rows stay
+    in the store, and a read answers `410` before it opens the facts."""
+    tx.execute(
+        "UPDATE datasets.v2_version SET facts = facts - '{preview,series,sentence}'::text[] "
+        "WHERE id = ANY(%s) AND facts ?| '{preview,series,sentence}'::text[]",
+        (list(version_ids),),
+    )
 
 
 def get_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
@@ -1675,13 +1785,14 @@ _INPUT_OF_LIVE_DERIVE = (
 # `pinned_version_map` row naming it as a legacy reference's dataset (a reference resolves
 # only with its dataset), no unexpired definition row in the memo (an answer named it), no v2
 # job row and no live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A
-# version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet) or
-# has a `hold`, unless it is withdrawn: takedown wrote tombstones over a withdrawn version's
-# objects, and its withdrawal row answers for its `cv_` without the version row.
+# version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet),
+# withdrawn or has a `hold`. A withdrawn one stays because its row alone says what its rows were
+# and what it was made of, by which a repeat of the takedown finds what still has the figures
+# (`takedown_closure.standing_versions`).
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
-    f"AND NOT {_WITHDRAWN} AND (v.kept_at IS NOT NULL OR v.cited_at IS NOT NULL "
+    f"AND ({_WITHDRAWN} OR v.kept_at IS NOT NULL OR v.cited_at IS NOT NULL "
     f"OR v.delete_marked_at IS NOT NULL OR {_LIVE_HOLD})) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.id_map m WHERE m.new_id = d.dataset_id) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.pinned_version_map p "
@@ -1717,8 +1828,7 @@ def unused_definitions(tx: Transaction, *, unused_for: str, limit: int) -> list[
 def delete_definition(tx: Transaction, dataset_id: str, *, unused_for: str) -> int | None:
     """Delete the dataset row and its version rows, with their `hold` and `version_source`
     rows, when the definition may still be deleted (`_DEFINITION_UNUSED`). Return how many
-    version rows went, or `None` when it stays. The registry row and the version rows'
-    withdrawals stay.
+    version rows went, or `None` when it stays. The registry row stays.
 
     The version rows are locked before the dataset row, the order a keep, a release and
     takedown take, so a keep that commits first is found and one that comes later does not find a

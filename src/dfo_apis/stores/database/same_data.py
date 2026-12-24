@@ -13,12 +13,13 @@ versions, neither withdrawn nor revoked, may hold the same values:
 
 It compares what is recorded and reads no file. The searches by key run first, in one
 transaction, and an error there is the caller's. Each search that can read a whole table is a
-statement of its own (`SEARCHES`), stopped after `SEARCH_LIMIT`. One that fails loses its own
+statement of its own (`SEARCHES`), stopped after a limit. One that fails loses its own
 versions alone and is named in `SameData.incomplete`.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -26,9 +27,11 @@ from typing import Literal, cast
 
 from dfo_frame_grammar import mint_content_version
 
-from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database import pinned_map, takedown_closure, v2_versions
+from dfo_apis.stores.database.dataset_blocks import IdsOf
+from dfo_apis.stores.database.ops_proofs import trace_frames
 from dfo_apis.stores.database.pinned_map import VersionReference
-from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 type Why = Literal["input", "same_dataset", "equal_rows", "derived", "named_by_share"]
@@ -40,8 +43,10 @@ SEARCHES: tuple[Search, ...] = ("equal_rows", "equal_frames", "derived")
 frames by frame digest, and v2 versions by their inputs."""
 
 SEARCH_LIMIT = timedelta(seconds=20)
-"""How long each of `SEARCHES` runs before the server stops it, less than the time the client
-waits for a reply (`bounds.CONNECT_TIMEOUT_SECONDS`), so no query outlives its run."""
+"""How long each of `SEARCHES` runs before the server stops it, unless a caller gives a limit."""
+_REPLY_MARGIN = 30.0
+"""How many seconds after the limit the client still waits for the reply, so that the server ends a
+search and no query outlives its run."""
 
 _QUERY_CANCELED = "57014"
 
@@ -78,22 +83,34 @@ class SameData:
     incomplete: Mapping[str, str]
 
 
-def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> SameData:
+def find_same_data(
+    store: LiveDatasetStore,
+    root: str,
+    versions: Sequence[str],
+    *,
+    linked: IdsOf,
+    api: takedown_closure.ApiFamily | None = None,
+    limit: timedelta | None = None,
+) -> SameData:
     """The versions that may hold the data of the v2 `versions`, which a takedown of `root`
-    reaches, by the module docstring.
+    reaches, or of `api`, which a takedown of a v1 version does, by the module docstring. `linked`
+    is `takedown_closure.api_versions`'s. Each of `SEARCHES` runs for `limit`, `SEARCH_LIMIT` when
+    not given.
 
     Raises:
         Exception: A search by key failed.
     """
     taken = list(versions)
     incomplete: dict[str, str] = {}
+    seconds = (limit or SEARCH_LIMIT).total_seconds()
 
     def search(name: Search, run: Callable[[Transaction], list[Row]]) -> list[Row]:
         try:
-            with store.transaction() as tx:
+            deadline = time.monotonic() + seconds + _REPLY_MARGIN
+            with store.transaction(deadline=deadline, bound_io=True) as tx:
                 tx.execute(
                     "SELECT set_config('statement_timeout', %s, true)",
-                    (f"{int(SEARCH_LIMIT.total_seconds() * 1000)}ms",),
+                    (f"{int(seconds * 1000)}ms",),
                 )
                 return run(tx)
         except Exception as exc:
@@ -104,14 +121,19 @@ def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> S
     with store.transaction() as tx:
         rows_of, v2_datasets, placed = _taken(tx, taken)
         digests = {rows for rows in rows_of.values() if rows}
+        if api is not None:
+            v2_datasets |= api.reached.ids
+            digests |= {api.reached.rows_sha256} if api.reached.rows_sha256 else set()
+        minted = _minted(digests) | ({api.root[1]} if api is not None else set())
         datasets = v2_datasets | _v1_datasets(tx, v2_datasets)
-        inputs = _inputs(tx, root, excluded=taken)
+        # A v1 version has none, and the closure of `root` holds `root`.
+        inputs = _inputs(tx, root, excluded=taken) if api is None else []
         same_dataset = tx.fetch_all(
             f"SELECT {_VERSION} WHERE v.dataset_id = ANY(%s) AND v.id <> ALL(%s) AND {_STANDING} "
             "ORDER BY v.built_at DESC, v.id",
             (list(v2_datasets), taken),
         )
-        records = _records(tx, datasets, digests)
+        records = _records(tx, datasets, minted)
 
     equal_rows = search("equal_rows", lambda tx: _equal_rows(tx, digests, excluded=taken))
     equal_frames = search("equal_frames", lambda tx: _equal_frames(tx, digests))
@@ -130,6 +152,8 @@ def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> S
         found.setdefault(cast(str, row["id"]), ("derived", row))
 
     without_digest = [each for each in taken if not rows_of.get(each)]
+    if api is not None and api.reached.rows_sha256 is None:
+        without_digest.append("@".join(api.root))
 
     def same_rows(rows: object) -> bool | None:
         if rows in digests:
@@ -137,10 +161,11 @@ def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> S
         return None if rows is None or without_digest else False
 
     with store.transaction() as tx:
-        references = pinned_map.references_by_version(tx, [*taken, *found])
-        known = set().union(*references.values())
-        v1_versions = _v1_versions(tx, [*records, *equal_frames], datasets, known=known)
-    minted = _minted(digests)
+        references = takedown_closure.references_by_version(tx, [*taken, *found], linked=linked)
+        own = set().union(*(references[version] for version in taken))
+        own |= api.reached.references() if api is not None else set()
+        known = own.union(*references.values())
+        v1_versions = _v1_versions(tx, [*records, *equal_frames], datasets, known=known, taken=own)
     others = [
         OtherVersion(
             version=version,
@@ -165,7 +190,7 @@ def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> S
     return SameData(
         others=others,
         datasets=datasets,
-        taken=set().union(*(references[version] for version in taken)),
+        taken=own,
         unsearched=[each for each in taken if each not in placed],
         without_digest=without_digest,
         incomplete=incomplete,
@@ -271,12 +296,12 @@ def _derived_from(
     )
 
 
-def _records(tx: Transaction, datasets: Set[str], digests: Set[str]) -> list[Row]:
-    """The v1 records under `datasets`, or at the content version one of `digests` mints."""
+def _records(tx: Transaction, datasets: Set[str], minted: Set[str]) -> list[Row]:
+    """The v1 records under `datasets`, or at one of the content versions `minted`."""
     return tx.fetch_all(
         f"SELECT {_RECORD} WHERE r.subject_id = ANY(%s) OR r.content_version = ANY(%s) "
         "ORDER BY r.recorded_at DESC, r.subject_id, r.content_version",
-        (list(datasets), list(_minted(digests))),
+        (list(datasets), list(minted)),
     )
 
 
@@ -298,10 +323,11 @@ def _v1_versions(
     datasets: Set[str],
     *,
     known: Set[VersionReference],
+    taken: Set[VersionReference],
 ) -> dict[tuple[str, str], tuple[Why, str | None, set[VersionReference]]]:
     """Each v1 pair of `records` and each grouping or cut of one, with why, its frame digest
-    and the pairs that name it. It leaves out a revoked pair and one that names a version in
-    `known`."""
+    and the pairs that name it. It leaves out a revoked pair, one that names a version in `known`,
+    and an analysis of one in `taken`, which a read refuses by its recipe."""
     found: dict[tuple[str, str], tuple[Why, str | None]] = {}
 
     def add(rows: Sequence[Row], other: Why) -> None:
@@ -320,7 +346,9 @@ def _v1_versions(
             (list(subjects), list(versions)),
         )
         add(cuts, "derived")
-    refused = pinned_map.withdrawn_references(tx, found.keys())
+    refused = set(pinned_map.withdrawn_references(tx, found.keys()))
+    if frames := {pair for pair in found if pair[0].startswith("ops_")}:
+        refused |= set(trace_frames(tx, frames, taken)[0])
     posted = _posted_ids(tx, {dataset for dataset, _ in found})
     return {
         pair: (why, rows, {(each, pair[1]) for each in (pair[0], *posted.get(pair[0], ()))})

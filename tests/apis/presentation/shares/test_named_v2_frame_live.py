@@ -97,6 +97,12 @@ def _named(door: Door, route: str, share_id: str):
     )
 
 
+def _instants(retention: dict[str, object]) -> dict[str, object]:
+    """`retention` with its date as an instant, since the server's time zone sets its offset."""
+    held = retention.get("held_until")
+    return retention | ({"held_until": datetime.fromisoformat(held)} if held else {})
+
+
 _HELD_UNTIL = datetime.now(UTC) + timedelta(days=20)
 
 

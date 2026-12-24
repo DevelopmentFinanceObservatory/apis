@@ -423,7 +423,7 @@ exhaustive = True
 layers =
     cli
     identity_snapshot
-    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops | named_files
+    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops | mark_stale | named_files
     cited_gate
     pin_migration
     descriptions
@@ -976,3 +976,15 @@ ignore_imports =
     # Route 7 shares route 4's projection, whose query writes a part's member phrases as the
     # parsed door reads them (`PURPOSE_PHRASE`).
     dfo_apis.v2.answer.part_ask -> search.engine.entry.parsed_fields
+
+[importlinter:contract:takedown-closure-layers]
+name = dfo_apis.stores.database: what a takedown closes reads the version map and never the reverse
+type = layers
+containers = dfo_apis.stores.database
+layers =
+    same_data
+    takedown_closure
+    ops_proofs
+    pinned_map
+    withdrawals
+    dataset_blocks

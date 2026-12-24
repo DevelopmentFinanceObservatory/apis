@@ -1144,6 +1144,31 @@ def test_a_takedown_between_registration_and_import_answers_withdrawn(
     assert _gate_classes(store, rig, export) == {"revoked": 1}
 
 
+def test_a_pair_revoked_during_its_import_is_left_unmapped(store, tmp_path: Path, monkeypatch):
+    """A v1 takedown of the pair alone lands after its files are placed and before the version is
+    stored, so the import stores neither the version nor the map row."""
+    rig = _rig(store, tmp_path)
+    old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    place = cited_frames.place_kept_files
+
+    def revoked_first(*args, **kwargs):
+        _sql(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+            "revoked_at) VALUES (%s, %s, 'licence', now())",
+            _OLD,
+            old,
+        )
+        return place(*args, **kwargs)
+
+    monkeypatch.setattr(cited_frames, "place_kept_files", revoked_first)
+
+    run = _backfill(store, rig, _ai_copy(rig, old), export=_export((_OLD, old, _SERVED)))
+
+    assert _done(run) == [("revoked", "revoked")]
+    assert _sql("SELECT 1 FROM datasets.v2_version WHERE id = %s", imported) == []
+    assert _sql("SELECT 1 FROM datasets.pinned_version_map") == []
+
+
 @pytest.mark.parametrize("withdrawn", ["before_the_run", "at_registration", "at_staging"])
 def test_an_import_of_a_withdrawn_cv_maps_the_pair_and_revokes_its_v1_record(
     store, tmp_path: Path, monkeypatch, withdrawn

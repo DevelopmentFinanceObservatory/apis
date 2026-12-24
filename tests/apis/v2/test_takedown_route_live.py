@@ -256,20 +256,17 @@ def test_a_rebuild_distinguishes_withdrawal_from_expiry(
             rig.dataset,
         )
         delete_unused_definitions(store)
-        assert _sql("SELECT id FROM datasets.v2_version WHERE id = %s", cv) == []
-        assert (
-            _sql("SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s", rig.dataset)
-            == []
-        )
+        # The row of a withdrawn version stays, and its dataset with it.
+        assert _sql("SELECT id FROM datasets.v2_version WHERE id = %s", cv) == [(cv,)]
         restored = client.post(
             "/v2/datasets", json={"id": rig.dataset, "definition": saved.json()["definition"]}
         )
-        assert restored.status_code == 201, restored.text
+        assert restored.is_success, restored.text
 
     for body in (_rebuild(cv), "{}"):
         refused = rig.post(body=body)
         assert refused.status_code == 410, refused.text
         assert refused.json()["code"] == "version_withdrawn"
         assert working.live_names() == []
-    # The block outlives the dataset, so no request left a job.
+    # The block stands, so no request left a job.
     assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", rig.dataset) == [(0,)]

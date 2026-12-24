@@ -27,6 +27,12 @@ one of the store's few connections while it waits, and then fails with a retryab
 withdrawn base or input, and the write refuses with `SnapshotRevoked`. One that comes second
 finds what the write recorded.
 
+A build after the lift can make the withdrawn rows again. `write_version` then stores the version
+with its revocation, and the caller moves the head to it, so later reads refuse from the store and
+build nothing until the head is due for a rebuild. The build has written its files, so a
+`datasets_takedown_files_left` line names them, as the takedown's own does. `record_version`
+refuses such rows.
+
 `record_version` uses `RETURNING` to report whether its insert created the
 row. Concurrent first writes have one winner, without a racy existence read. It refuses a derived
 frame computed from a withdrawn version in the same transaction (`_refuse_withdrawn`).
@@ -94,12 +100,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from dfo_apis.datasets.frames.frame_name import link_name
+from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.versions.manifests.coverage import (
     with_held_back,
 )
@@ -137,7 +145,7 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
-from dfo_apis.stores.database import dataset_blocks, v2_versions
+from dfo_apis.stores.database import dataset_blocks, v2_versions, withdrawals
 from dfo_apis.stores.database.pinned_map import withdrawn_references
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -155,7 +163,10 @@ from dfo_apis.stores.dataset_records.snapshot import (
     with_inputs_judged,
 )
 from dfo_data_tools.description.records.facts import DescriptionRecord
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
+
+logger = logging.getLogger(__name__)
 
 Clock = Callable[[], datetime]
 
@@ -482,14 +493,44 @@ def lock_for_write(tx: Transaction) -> None:
 def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime | None) -> None:
     """Raise `BuildBlocked`, naming the version taken down, when a block refuses a build of
     `subject_id` that began reading at `read_at`, or that has yet to begin when it is `None`
-    (`dataset_blocks.refusing_block`). A write calls it under the retention lock."""
-    block = dataset_blocks.refusing_block(tx, subject_id, read_at=read_at)
+    (`dataset_blocks.refusing_block`). A block on a v2 id that the definition of `subject_id`
+    imports to refuses it too, whether or not a row binds the two (`dataset_ids`). A write calls it
+    under the retention lock."""
+    own = dataset_ids(tx, [subject_id])[subject_id].own
+    block = dataset_blocks.refusing_block(tx, subject_id, read_at=read_at, also=own)
     if block is not None:
         raise BuildBlocked(
             id=block.dataset_id,
             content_version=block.version_id,
             reason=dataset_blocks.takedown_reason(tx, block),
         )
+
+
+def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevoked | None:
+    """The refusal of `record` when a takedown withdrew the v2 version that holds its rows, or
+    those of the version it groups or cuts, under an id its definition has or, when a stored
+    version says what the rows are, can have in v2 (`dataset_ids`, `withdrawals.withdrawal_of_rows`). A takedown
+    can revoke only a v1 version that exists, and a lifted block refuses no build, so without this
+    check a build after the lift would serve the withdrawn rows again. Another dataset with equal
+    rows is not refused, and neither is a new grouping of a version recorded without a digest."""
+    if not record.subject_id.startswith("spec_"):
+        return None
+    rows, version = record.frame_sha256, record.content_version
+    if record.base_content_version is not None:
+        version = record.base_content_version
+        base = tx.fetch_one(
+            "SELECT frame_sha256 FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (record.subject_id, version),
+        )
+        rows = None if base is None else cast("str | None", base["frame_sha256"])
+    if rows is None:
+        return None
+    ids = dataset_ids(tx, [record.subject_id])[record.subject_id]
+    withdrawal = withdrawals.withdrawal_of_rows(tx, ids, rows)
+    if withdrawal is None:
+        return None
+    return SnapshotRevoked(id=record.subject_id, content_version=version, reason=withdrawal.reason)
 
 
 def _refuse_withdrawn_base(tx: Transaction, record: VersionRecord, base: str) -> None:
@@ -516,15 +557,22 @@ def _insert_version(
     trace_id: str | None,
     now: datetime,
     judged_built_at: datetime | None = None,
+    revoke_withdrawn: bool = False,
 ) -> bool:
     """Insert `record` and link its artefacts, each under the head a derived record was
-    rendered from (`base_content_version`). `True` when this call created the row.
+    rendered from (`base_content_version`). `True` when this call created the row. It refuses
+    rows that a takedown withdrew (`_withdrawal_of_rows`), so the caller holds the retention
+    lock. With `revoke_withdrawn` it stores a version with such rows and its revocation
+    together, and still refuses a grouping or cut of one.
     `judged_built_at` is the build that judged this write's record (`VersionWrite`), which
     orders the reads a rebuild stores on a version already on record
     (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
     read takes `record`'s profile when its labels were (`_refresh_labelled_profile`), and one
     whose reporter verdict was counted under another overlap policy, or none, takes
     `record`'s verdict and policy stamp (`refresh_reporter_verdict`)."""
+    withdrawn = _withdrawal_of_rows(tx, record)
+    if withdrawn is not None and not (revoke_withdrawn and record.base_content_version is None):
+        raise withdrawn
     inserted_row = tx.fetch_one(
         _INSERT_VERSION_SQL,
         (
@@ -562,6 +610,13 @@ def _insert_version(
         refresh_reporter_verdict(tx, record)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
+    if withdrawn is not None:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, trace_id, revoked_at) "
+            "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (subject_id, content_version) DO NOTHING",
+            (record.subject_id, record.content_version, withdrawn.reason, trace_id, now),
+        )
     return created
 
 
@@ -987,8 +1042,8 @@ class LiveVersionRecordWriter:
                 if record.content_version.startswith("ocv_"):
                     _refuse_withdrawn(tx, record)
                 # A dataset version on record adds no figures, so a read that renders or
-                # describes it again is not refused. A new grouping of a version that stands adds
-                # none either.
+                # describes it again is not refused under a block. A new grouping of a version
+                # that stands adds none either.
                 if created and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 elif created:
@@ -1059,7 +1114,10 @@ class LiveVersionRecordWriter:
                     trace_id=trace_id,
                     now=now,
                     judged_built_at=write.judged_built_at,
+                    revoke_withdrawn=True,
                 )
+                if created and record.base_content_version is not None:
+                    _refuse_withdrawn_base(tx, record, record.base_content_version)
                 written = WrittenVersion(created=created, state=_state(tx, record))
         except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise
@@ -1072,7 +1130,41 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         assert written is not None
+        if written.state.revocation is not None:
+            self._log_files_left(record)
         return written
+
+    def _log_files_left(self, record: VersionRecord) -> None:
+        """Name the objects of a version stored revoked and those this build wrote, which can have
+        other bytes than the file the version links. An object that a version still served needs
+        too is named apart. The version is committed, so a failed read is logged by its type and
+        changes nothing else."""
+        version = f"{record.subject_id}@{record.content_version}"
+        lines: list[dict[str, object]] = []
+        try:
+            with self._store.transaction() as tx:
+                found = withdrawals.api_objects(
+                    tx,
+                    [(record.subject_id, record.content_version)],
+                    digests={artifact.artifact_digest for artifact in record.artifacts},
+                )
+            for elsewhere in sorted(set(found.values())):
+                objects = [each for each, needed in found.items() if needed is elsewhere]
+                lines.append({"linked_elsewhere": elsewhere, "objects": objects})
+        except Exception as exc:
+            lines = [{"objects": None, "objects_unread": type(exc).__name__}]
+        for fields in lines:
+            logger.warning(
+                "Datasets build of %s stored files of a version that is taken down",
+                version,
+                extra={
+                    JSON_FIELDS_ATTR: {
+                        "event": "datasets_takedown_files_left",
+                        "version": version,
+                        **fields,
+                    }
+                },
+            )
 
     def record_artifact(
         self,

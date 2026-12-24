@@ -52,15 +52,16 @@ went (`v2_versions.end_keep`). Route 8 and an answer write it at most once per
 is true:
 
 - It has an unexpired definition row, written when an answer names it.
-- One of its versions is kept, cited, marked or has a live `hold` row.
+- One of its versions is kept, cited, marked, withdrawn or has a live `hold` row.
 - An id map row points to it or to one of its versions.
 - A v2 job row names it.
 - A stored derived definition whose dataset row stands names it, or one of its versions, in
   its `inputs`.
 
-A withdrawn version keeps nothing: takedown wrote tombstones over its objects, and its
-withdrawal row, which outlives the version row, answers for its `cv_`. The registry row stays, as registry rows
-always do. The id answers `404 dataset_unknown` (`dfo_apis.v2.known.dataset_stands`) until its
+A withdrawn version keeps its row, though takedown wrote tombstones over its objects: the row has
+the digest of its rows and its inputs, by which a repeat of the takedown finds the versions that
+still have the figures (`takedown_closure.standing_versions`). The registry row of a deleted
+definition stays, as registry rows always do. The id answers `404 dataset_unknown` (`dfo_apis.v2.known.dataset_stands`) until its
 definition is posted again, which answers `201` with the same id, or an answer names it.
 """
 

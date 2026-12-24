@@ -60,6 +60,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalog
 
 # The old id a conversation alone cites, and one that names no dataset.
 _UNPINNED = "spec_" + "3" * 32
+_COMMIT = "a" * 40
 _OPS = "ops_" + "1" * 32
 _EXPORT = "exports/conversation-frames/v1/export.jsonl"
 _CITED = f"--ai-bucket ai --conversation-export {_EXPORT} --sha256 {{export_sha256}}"
@@ -98,10 +99,15 @@ COMMANDS: dict[str, Run | str] = {
     "admin map-components": Run("--drain", idle="no card or share is saved"),
     "admin purge": Run("--question aid", idle="no answer is remembered"),
     "admin delete-expired-pinned": Run(idle="no version has expired"),
-    "admin takedown": Run("{kept} --reason test --dry-run"),
+    "admin takedown": Run(
+        f"{{kept}} --reason test --serving {_COMMIT} --dry-run",
+        exits=4,
+        because="the seeded definition has a graph role with no v2 form, so its v2 id is not known",
+    ),
     "admin lift-block": Run(
         f"{_UNPINNED} --reason test --by test", exits=1, because="the dataset has no block"
     ),
+    "admin mark-stale": Run("--all --before {now}"),
     "admin withdraw": Run(
         "comp_00000000000000000000000000 --reason test --by test",
         exits=1,
@@ -228,6 +234,7 @@ def _seed(tmp_path: Path) -> tuple[FakeGCSClient, dict[str, str]]:
         client.bucket("working").blob(name).upload_from_string(data)
     return client, {
         "tmp": str(tmp_path),
+        "now": now,
         "kept": kept,
         "export_sha256": hashlib.sha256(export).hexdigest(),
         "snapshot_sha256": hashlib.sha256(snapshot).hexdigest(),
@@ -286,6 +293,7 @@ def seeded(
         "DATASETS_ARTIFACT_BUCKET_PINNED": "pinned",
         "DFO_V2_IDENTITY": "true",
         "DFO_TAKEDOWN_COMPONENTS": "true",
+        "DFO_BUILD_COMMIT": _COMMIT,
         "DFO_EDGE_PURGE_DATASET_FILES": "false",
         "DFO_TASKS_QUEUE": "projects/p/locations/l/queues/q",
         "DFO_WORKER_URL": refused,

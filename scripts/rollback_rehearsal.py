@@ -132,6 +132,7 @@ STATE_CODES = {
         "account_pin_principals": "1021_v2_live_components.sql",
         "dataset_blocks_present": "1029_v2_dataset_block.sql",
         "dataset_blocks_in_api_present": "dataset_blocks_in_api",
+        "api_row_withdrawals_present": "withdrawn_rows_in_api",
         "share_withdrawals_present": "withdrawn_versions_in_shares",
         "share_revocations_present": "withdrawn_versions_in_shares",
         "component_card_withdrawals_present": "withdrawn_versions_in_components",
