@@ -216,7 +216,7 @@ class CountedRows:
     of the side a difference subtracts are. `chosen` says that their values chose them among others,
     as a largest value does its row, and `in_doubt` that a value counts one of the rows it has here
     and not which, as a largest value that several rows share does. `again` says that a sum added
-    the value's other side to itself. Two rows with one number of `sides` were read together and are
+    the value's other side to itself, which only a check with `Memberships.series` finds. Two rows with one number of `sides` were read together and are
     of one place, or are told apart by the step that read them, so they are no two amounts to
     compare.
 
@@ -341,7 +341,9 @@ class CountedTwice:
 
     `periods` are those of one amount that two sums added to each other both have, all of them in
     order, and empty in every other finding. The finding is then `certain`, its `series` are one
-    variable twice, `EQUAL`, and `refs` its place or party twice, or empty where it names none.
+    variable twice, `EQUAL`, and `refs` its place or party twice. They are empty where it names none,
+    or where all that the sums have of the series, of several places or parties, is added twice.
+    `in_every_period` says that the sums have the amount in no other period.
 
     `groups` are all the group totals of `dimension` that a value counts beside another party that
     each may include, in order, where the two `refs` are of a party's role: the two are the surest
@@ -365,6 +367,7 @@ class CountedTwice:
     donors: tuple[str, str] | tuple[()] = ()
     groups: tuple[str, ...] = ()
     periods: tuple[str, ...] = ()
+    in_every_period: bool = False
     node: int | None = None
 
     @property

@@ -111,6 +111,24 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
         "them counts it twice. Leave it out of one of the two, so that it is read once.",
     ),
     (
+        amount_added_twice("ODA", ["2018", "2019"], in_every_period=True),
+        "series_counted_twice",
+        "ODA for every year is in two of the sums added here, so adding them counts it twice. "
+        "Leave it out of one of the two, so that it is read once.",
+    ),
+    (
+        amount_added_twice("ODA", ["2018-01", "2018-02"], in_every_period=True),
+        "series_counted_twice",
+        "ODA for every period is in two of the sums added here, so adding them counts it twice. "
+        "Leave it out of one of the two, so that it is read once.",
+    ),
+    (
+        amount_added_twice("ODA", ["2018"], in_every_period=True),
+        "series_counted_twice",
+        "ODA for 2018 is in two of the sums added here, so adding them counts it twice. Leave it "
+        "out of one of the two, so that it is read once.",
+    ),
+    (
         amount_added_twice("ODA", ["2018", "2019", "2020", "2021"]),
         "series_counted_twice",
         "ODA for 4 periods from 2018 to 2021 is in two of the sums added here, so adding them "

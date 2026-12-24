@@ -74,14 +74,23 @@ def series_counted_twice(
 
 
 def amount_added_twice(
-    label: str, periods: Sequence[str], *, name: str = "", role: str = ""
+    label: str,
+    periods: Sequence[str],
+    *,
+    in_every_period: bool = False,
+    name: str = "",
+    role: str = "",
 ) -> SharedAmountsRefusal:
     """The refusal of a step that adds one amount of the series `label` twice, in each of
-    `periods`, as part of two sums. `name` is that of its place or party, of a `role`."""
+    `periods`, as part of two sums. `in_every_period` says that it has no other period, and `name`
+    is that of its place or party, of a `role`."""
+    when = _listed(periods)
+    if in_every_period and len(periods) > 1:
+        when = "every year" if all(len(period) == 4 for period in periods) else "every period"
     amount = amount_of(label, name, role=role) if name else label or "One amount"
     return SharedAmountsRefusal(
         SharedAmountsCause.SERIES_COUNTED_TWICE,
-        f"{_opening(amount)} for {_listed(periods)} is in two of the sums added here, so adding "
+        f"{_opening(amount)} for {when} is in two of the sums added here, so adding "
         "them counts it twice. Leave it out of one of the two, so that it is read once.",
     )
 

@@ -60,6 +60,7 @@ from dfo_analysis_engine.kernel.row_codes import (
     text_codes,
 )
 from dfo_analysis_engine.run.shared_amounts import (
+    NOUGHT,
     PROVENANCE,
     Added,
     SeriesCheck,
@@ -205,7 +206,7 @@ def fed(
         if feed.amounts is None:
             parts.append(
                 CountedRows(
-                    source=feed.rows.select(amount_columns(feed.frame)),
+                    source=_source(feed),
                     rows=rows,
                     values=values,
                     sides=_sides(feed, rows, values),
@@ -279,6 +280,18 @@ def fed(
         )
         parts = [replace(part, in_part=True) for part in parts]
     return Amounts(parts=tuple(parts), divisors=tuple(divisors))
+
+
+def _source(feed: Feed) -> pa.Table:
+    """The columns of a feed's rows that identify an amount, with which of them are 0 where any
+    is."""
+    source = feed.rows.select(amount_columns(feed.frame))
+    if VALUE_COLUMN not in feed.rows.column_names:
+        return source
+    nought = array_kernel("equal", feed.rows.column(VALUE_COLUMN).combine_chunks(), 0.0)
+    if not scalar_kernel("any", nought).as_py():
+        return source
+    return source.append_column(NOUGHT, nought)
 
 
 def _averaging(parts: Sequence[CountedRows], values: pa.Array) -> list[CountedRows]:
@@ -454,30 +467,14 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
 
 
 def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice | None:
-    """What a value counts twice of one series or of two. A certain finding comes before all others,
-    and is looked for first, since it refuses the figure: two series, or else one amount that two
-    sums both have (`added_again`). What is taken away is never one, since only a difference takes
-    it. One that is possible comes after two places
-    or parties known to overlap."""
-    checks = []
-    again: CountedTwice | None = None
-    for parts in _divided(amounts):
-        if (found := SeriesCheck(_added(parts), memberships=memberships).certain()) is not None:
-            return found
-        again = again or added_again(_added(parts), memberships=memberships)
-    for parts in _sums(amounts):
-        added = _added(parts)
-        ways = (False, True) if any(part.taken for part in parts) else (False,)
-        held = {
-            taken_away: SeriesCheck(added, memberships=memberships, taken_away=taken_away)
-            for taken_away in ways
-        }
-        if (found := held[False].certain()) is not None:
-            return found
-        again = again or added_again(added, memberships=memberships)
-        checks.append(held)
-    if again is not None:
-        return again
+    """What a value counts twice of one series or of two. A certain finding (`_certain`) comes
+    before all others, and is looked for first, since it refuses the figure. One that is possible
+    comes after two places or parties known to overlap."""
+    # What a sum adds to itself is a double like any other.
+    amounts = _with_marks(amounts, again=False)
+    found, checks = _certain(amounts, memberships=memberships)
+    if found is not None:
+        return found
     groups = _of_groups(amounts, memberships=memberships, checks=checks)
     if groups is not None and not groups.doubt:
         return groups
@@ -491,6 +488,71 @@ def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice 
             ):
                 groups = found
     return groups
+
+
+def _certain(
+    amounts: Amounts, *, memberships: Memberships
+) -> tuple[CountedTwice | None, list[_Checks]]:
+    """Two series that a value surely counts twice, or else one amount that two sums both have
+    (`added_again`), and the checks of each sum by its series. What is taken away is never one,
+    since only a difference takes it."""
+    checks: list[_Checks] = []
+    again: CountedTwice | None = None
+    for parts in _divided(amounts):
+        added = _added(parts)
+        if (found := SeriesCheck(added, memberships=memberships).certain()) is not None:
+            return found, checks
+        again = again or added_again(added, memberships=memberships)
+    for parts in _sums(amounts):
+        added = _added(parts)
+        ways = (False, True) if any(part.taken for part in parts) else (False,)
+        held = {
+            taken_away: SeriesCheck(added, memberships=memberships, taken_away=taken_away)
+            for taken_away in ways
+        }
+        if (found := held[False].certain()) is not None:
+            return found, checks
+        again = again or added_again(added, memberships=memberships)
+        checks.append(held)
+    return again, checks
+
+
+def _with_marks(amounts: Amounts, **marks: bool) -> Amounts:
+    """`amounts` with `marks` in place of those of every part."""
+
+    def marked(parts: Iterable[CountedRows]) -> tuple[CountedRows, ...]:
+        return tuple(replace(part, **marks) for part in parts)
+
+    return replace(
+        amounts,
+        parts=None if amounts.parts is None else marked(amounts.parts),
+        divisors=tuple(
+            replace(each, parts=marked(each.parts), counted=marked(each.counted))
+            for each in amounts.divisors
+        ),
+    )
+
+
+def certain_below(
+    amounts: Amounts | None, below: Amounts | None, *, memberships: Memberships
+) -> CountedTwice | None:
+    """What the values `below`, of a step under that of `amounts`, surely count twice and the values
+    of `amounts` still do, though they are a mean of those, or the largest or smallest, and so no
+    plain sum. `None` where the double was left out on the way, or something is taken away that may
+    have it."""
+    if memberships.series is None or any(
+        each is None or each.parts is None for each in (amounts, below)
+    ):
+        return None
+    assert amounts is not None and below is not None
+    found, _ = _certain(_with_marks(below, again=False), memberships=memberships)
+    if found is None:
+        return None
+    read = _with_marks(amounts, again=False, in_part=False, chosen=False)
+    still, _ = _certain(read, memberships=memberships)
+    if still is None or (still.series, still.refs) != (found.series, found.refs):
+        return None
+    return found
 
 
 def added_over_years(amounts: Amounts | None, *, memberships: Memberships) -> AddedOverYears | None:
