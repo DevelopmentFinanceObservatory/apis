@@ -49,6 +49,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem, step_refused_problem
+from dfo_apis.datasets.frames.groupby import contributing_dcids
+from dfo_apis.datasets.render.reshape import frame_rows
 from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
@@ -58,6 +60,7 @@ from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.output import formats, groupby_codes
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.frames.test_groupby import _profile
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
@@ -1272,22 +1275,45 @@ def test_a_result_counts_as_a_measure_of_its_own(names, refused):
     assert (refusal is not None) is refused
 
 
-def test_a_sum_of_two_measures_is_priced_with_a_line_for_each():
+def test_a_sum_of_two_measures_is_priced_with_a_line_for_each_and_what_keeps_them_apart():
     index = load_index(INDEX_FIXTURE)
     groupby = {"by": ["financingProvider", "time_period"], "op": "sum"}
+    rows = 100_000
 
-    def groups(*bases: str) -> int | None:
+    def priced(*bases: str) -> tuple[int, int]:
         frame = _measures_by_place(["15110"], {"KEN": bases})
         refs = [{"ref": ref} for ref in frame.table.column("stat_var").unique().to_pylist()]
         profile = _profile(within=True).to_json()
         manifest = {"output_profile": profile, "trace": {"resolved_stat_vars": refs}}
         source = _Stored({_A.version_id: frame}, index, manifest=manifest)
-        return source.fold_groups(source.version(_A.version_id), groupby, rows=100_000)
+        version = source.version(_A.version_id)
+        groups = source.fold_groups(version, groupby, rows=rows)
+        assert groups is not None
+        return groups, source.read_bytes(version, groupby=groupby, rows=rows)
 
-    one, two = groups("Gross"), groups("Gross", "Net")
+    (one, alone), (two, apart) = priced("Gross"), priced("Gross", "Net")
 
-    assert one is not None
     assert two == 2 * one
+    assert alone == pricing.grouped_read_bytes(rows, groups=one, apart=False)
+    assert apart > pricing.grouped_read_bytes(rows, groups=two, apart=False)
+
+
+@pytest.mark.parametrize("bases", [("Gross",), ("Gross", "Net")], ids=["one-measure", "two"])
+def test_a_summed_read_builds_no_row_as_python_objects(monkeypatch, bases):
+    """Its price is that of a sum in Arrow, which a tuple for each row passes."""
+    frame = _measures_by_place(["15110", "15130"], {"KEN": bases, "UGA": bases})
+    source = _Stored({_A.version_id: frame}, load_index(INDEX_FIXTURE))
+
+    def built(*_: object, **__: object) -> None:
+        raise AssertionError("the rows were built")
+
+    for module in (formats, groupby_codes):
+        monkeypatch.setattr(module, "canonical_frame_rows", built)
+    summed = source._summed(frame, source.version(_A.version_id), groupby=build._TOTAL)
+
+    assert 0 < summed.num_rows < frame.num_rows
+    # A sum that is refused names the variables, which it reads in Arrow too.
+    assert len(contributing_dcids(frame_rows(frame.columns, frame.table))) == 2 * len(bases)
 
 
 @pytest.mark.parametrize("purposes", [["15110"], ["15110", "15130"]], ids=["one-code", "two-codes"])
@@ -1925,7 +1951,7 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
         if recorded is None
         else {
             "output_profile": _profile(within=False).to_json(),
-            "trace": {"resolved_stat_vars": []},
+            "trace": _counts([frame]),
         }
     )
     located: list[LocatedRoot] = []
@@ -1950,6 +1976,10 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
     # The profile's 2 StatVars, 3 providers, 4 recipients and 5 periods bound 120 groups.
     groups = 120 if recorded == "profiled" else rows
     fold = rows * ARROW_FOLD_BYTES_PER_ROW + groups * ARROW_FOLD_BYTES_PER_GROUP
+    if recorded is None:
+        # Nothing says that its rows are of one measure.
+        fold += rows * pricing.MEASURE_COPY_BYTES_PER_ROW
+        fold += groups * pricing.MEASURE_STACK_BYTES_PER_GROUP
     assert [root.rendering.get("groupby") is not None for root in located] == [True, True]
     assert [root.read_bytes for root in located] == [
         pricing.root_read_bytes(None, rows=rows) + fold

@@ -35,6 +35,7 @@ from tests.apis.datasets.render.test_render_groupby_declaration import (
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _SCHOOLS = replace(_PURPOSE_HEALTH, dcid="dcid:CRSPurposeCode113", code="113", label="Schools")
+_WATER = replace(_PURPOSE_HEALTH, dcid="dcid:CRSPurposeCode140", code="140", label="Water")
 _EARLY = ("2021", "2022", "2023")
 _LINES = {
     "a": Lines(
@@ -107,7 +108,7 @@ def _source(
         index = CodeIndex(
             stamp=index.stamp,
             declarations=tuple(index.declarations.values()),
-            codes=(_PURPOSE_HEALTH, _PURPOSE_MALARIA, _SCHOOLS),
+            codes=(_PURPOSE_HEALTH, _PURPOSE_MALARIA, _SCHOOLS, _WATER),
             statvars=(*index.statvars, variable),
             datasets=tuple(index.datasets.values()),
             dataset_members={_LEDGER: (_NORTH, _SOUTH)},
@@ -326,6 +327,19 @@ def test_a_code_missing_of_one_measure_is_missed_beside_rows_of_another(monkeypa
         _computed(source, kept, _sum("recipient", source="kept"))
 
     assert missing.value.precondition == "missing_members"
+
+
+@pytest.mark.parametrize("absent_zero", [True, False])
+def test_a_sum_of_one_measure_passes_where_a_filter_removes_the_other(monkeypatch, absent_zero):
+    # Net aid lacks a code in two years, which the filter leaves out of the sum.
+    net = {_SCHOOLS: _EARLY[:1], _WATER: _EARLY}
+    source = _source(monkeypatch, last_year=2023, health=_EARLY, absent_zero=absent_zero, net=net)
+    kept = _filter("crsPurpose", _PURPOSE_MALARIA.dcid, _PURPOSE_HEALTH.dcid)
+
+    frame = _computed(source, kept, _sum("recipient", source="kept")).evaluation.frame
+
+    totals = {row["time_period"]: row["value"] for row in frame.table.to_pylist()}
+    assert totals == dict.fromkeys(_EARLY, 14.0)
 
 
 @pytest.mark.parametrize("filed", [_EARLY, ()], ids=["with-rows", "with-none"])
