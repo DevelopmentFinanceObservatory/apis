@@ -742,9 +742,8 @@ class StoredVersions:
         beside its `own` (`passed_on.passed_on`)."""
         rows = {name: self.version(version.version_id) for name, version in versions.items()}
 
-        def last_step(name: str) -> Mapping[str, Any] | None:
-            steps = self._definition(rows[name].dataset_id).get("steps")
-            return steps[-1] if steps else None
+        def steps_of(name: str) -> Sequence[Mapping[str, Any]]:
+            return self._definition(rows[name].dataset_id).get("steps") or ()
 
         return passed_on(
             definition,
@@ -754,7 +753,7 @@ class StoredVersions:
                 for name, row in rows.items()
             },
             own=own,
-            last_step=last_step,
+            steps_of=steps_of,
             sides=sides,
         )
 
@@ -1631,7 +1630,7 @@ def build_derived(
         left_out = parties_left_out(computed.evaluation.steps)
         dropped = keys_left_out(computed.evaluation, definition=definition)
         lacking = years_lacking(computed.evaluation, definition=definition, lines=lines)
-        short = cells_short(computed.evaluation, definition=definition)
+        short = cells_short(computed.evaluation, definition=definition, lines=lines)
         periods = computed.evaluation.resolved_periods
         resolved = resolution(
             periods,
@@ -1710,7 +1709,13 @@ def build_derived(
         )
         if not recorded.keeps_unstated_totals:
             facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
-        sides = Sides(definition["steps"], measure_names(measured, fields=fields))
+        sides = Sides(
+            definition["steps"],
+            measure_names(measured, fields=fields),
+            period=reader_words.period_word(
+                cast("list[str]", frame.table.column("time_period").unique().to_pylist())
+            ),
+        )
         warnings = cut_warnings(cuts, sides=sides, fields=fields)
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
@@ -2180,18 +2185,33 @@ def years_lacking(
 @dataclass(frozen=True)
 class CellsShort:
     """The step `step` was served though its input `input` has a figure in only `present` of the
-    `expected` combinations of its members, and of its years where `years` is set."""
+    `expected` combinations of `columns`, the words of the step's columns that count, and of years
+    where `years` is set."""
 
     step: str
     input: str
     present: int
     expected: int
+    columns: tuple[str, ...]
     years: bool
 
 
-def cells_short(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[CellsShort]:
+def _counted_columns(step: Mapping[str, Any], source: Lines) -> tuple[str, ...]:
+    """The columns whose combinations the coverage of `step` over `source` counts, sorted. A code
+    column, the engine's `stat_var_<axis>`, is none of them."""
+    if step["op"] == "rank":
+        return tuple(sorted(source.names - source.slots))
+    codes = source.slots | (source.codes if source.base else frozenset())
+    items = line_rules.by_items(step)
+    return tuple(sorted(item for item in items if isinstance(item, str) and item not in codes))
+
+
+def cells_short(
+    evaluation: Evaluation, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
+) -> list[CellsShort]:
     """The steps of `evaluation` served below the coverage floor (`EvaluatedStep.cells_short`),
-    each once."""
+    each once. `lines` are those of each input."""
+    over = line_rules.tree_lines(definition["steps"], lines)
     return list(
         {
             step["as"]: CellsShort(
@@ -2199,6 +2219,7 @@ def cells_short(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> lis
                 input=step["input"],
                 present=grid.present,
                 expected=grid.expected,
+                columns=_counted_columns(step, over[step["input"]]),
                 years=years_operation(step) is None,
             )
             for step, evaluated in _evaluated_steps(evaluation, definition)
@@ -2290,7 +2311,9 @@ def cells_warnings(short: Iterable[CellsShort], *, sides: Sides) -> list[dict[st
             {
                 "code": "combinations_missing",
                 "severity": "warn",
-                "detail": reader_words.cells_text(params, sides=sides, years=entry.years),
+                "detail": reader_words.cells_text(
+                    params, sides=sides, columns=entry.columns, years=entry.years
+                ),
                 "params": params,
             }
         )

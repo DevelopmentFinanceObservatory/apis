@@ -222,6 +222,18 @@ def relative_periods(step: Mapping[str, Any]) -> bool:
     return False
 
 
+def stated_period(step: Mapping[str, Any]) -> object | None:
+    """The period that the canonical `step` keeps of what it reads, `None` for one that keeps all."""
+    match step["op"]:
+        case "rank":
+            return None if step["period"] == "all" else step["period"]
+        case "growth":
+            return step["period"]
+        case "filter" if step["where"]["column"] == PERIOD:
+            return step["where"]
+    return None
+
+
 def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     """The lines of the canonical step `step`, over the lines of every input and earlier
     step by name."""
@@ -395,6 +407,7 @@ __all__ = [
     "pairs_of",
     "relative_periods",
     "share_match",
+    "stated_period",
     "step_lines",
     "tree_lines",
     "unpaired_keys",

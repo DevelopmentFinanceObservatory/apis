@@ -15,7 +15,8 @@ from typing import Any
 from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
-from dfo_apis.datasets.analysis.builds.lines import Lines, relative_periods
+from dfo_apis.datasets.analysis.builds.lines import Lines, relative_periods, stated_period
+from dfo_apis.datasets.analysis.builds.reader_words import period_word
 from dfo_apis.datasets.analysis.builds.tree import step_at, steps_running
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
@@ -98,9 +99,9 @@ _DETAILS: Mapping[RefusalCode, str] = {
         "then divide the sums with a share step{mean}."
     ),
     RefusalCode.COVERAGE_INSUFFICIENT: (
-        "{step} would read too few of the values its members and periods should have. Add a "
-        "filter step that keeps the members or periods with data, or set allow_sparse to true "
-        "where a missing value is no gap."
+        "{step} has figures for only {present:,} of the {expected:,} combinations of its members "
+        "and periods, fewer than half. Set its allow_sparse to true to compute it from those, or "
+        "add a filter step before it that keeps the members or periods with data."
     ),
     RefusalCode.GROWTH_GAP_YEAR: (
         "No member {step} reads has a value in both the first and the last period. Choose "
@@ -243,22 +244,9 @@ def _step_detail(
         return why
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
-    if (latest := _latest_of_sides(refusal)) is not None:
+    if (apart := _sides_apart(refusal)) is not None:
         found = next((each for each in definition["steps"] if each["as"] == name), None)
-        first, second = "one side", "the other"
-        if found is not None:
-            first, second = found["input"], found["of"]
-            if DATA_SIDE.get(verb or "") == "right":
-                first, second = second, first
-        return _sentence(
-            f"the two sides of {step} have no year in common. The latest year of {first} is "
-            f"{latest[0]}, and of {second} {latest[1]}. "
-            + (
-                "Take the latest year on both sides, or state one year that both have."
-                if found is not None and _one_side_is_relative(definition, found)
-                else "Give their inputs windows that overlap."
-            )
-        )
+        return _sentence(_no_common_period(apart, found, definition, step=step, verb=verb))
     if refusal.code is RefusalCode.STAT_VAR_UNRESOLVED and not refusal.fix.get(
         "distinct_stat_vars"
     ):
@@ -268,8 +256,11 @@ def _step_detail(
             refusal.code,
             "{step} cannot use the rows it reads. Add a filter step before it that keeps fewer.",
         )
+    present, expected = _cells(refusal)
     detail = words.format(
         step=step,
+        present=present,
+        expected=expected,
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
         mean=", or set the step's operation to mean" if verb in _REDUCING else "",
@@ -277,33 +268,83 @@ def _step_detail(
     return detail[0].upper() + detail[1:]
 
 
-def _one_side_is_relative(definition: Mapping[str, Any], step: Mapping[str, Any]) -> bool:
-    """Whether one side of the two-sided `step` alone has a period counted from the latest."""
+def _cells(refusal: Refusal) -> tuple[int, int]:
+    """The cells present and expected in the grid of a `coverage_insufficient` refusal, whose `fix`
+    states the share present, under half, and the count missing. Zeros for any other."""
+    if refusal.code is not RefusalCode.COVERAGE_INSUFFICIENT:
+        return 0, 0
+    missing = refusal.fix["skipped_cell_count"]
+    expected = round(missing / (1 - refusal.fix["realised_coverage_fraction"]))
+    return expected - missing, expected
+
+
+def _no_common_period(
+    apart: tuple[str, str, bool],
+    found: Mapping[str, Any] | None,
+    definition: Mapping[str, Any],
+    *,
+    step: str,
+    verb: str | None,
+) -> str:
+    """Why the sides of `step`, the step `found` of `definition`, match in no period, and the edit
+    that gives them one."""
+    *latest, shared = apart
+    word = period_word(latest)
+    if shared:
+        return (
+            f"no place or donor has a figure on both sides of {step} in the same {word}. Choose "
+            f"other members, or state one {word} on both sides in which the same members have "
+            "figures."
+        )
+    first, second = "one side", "the other"
+    if found is not None:
+        first, second = found["input"], found["of"]
+        if DATA_SIDE.get(verb or "") == "right":
+            first, second = second, first
+    why = (
+        f"the two sides of {step} have no {word} in common. The latest {word} of {first} is "
+        f"{latest[0]}, and of {second} {latest[1]}. "
+    )
+    sides = ([], []) if found is None else _periods_of_sides(definition, found)
+    if any(relative for relative, _ in sides[0]) != any(relative for relative, _ in sides[1]):
+        return why + f"Take the latest {word} on both sides, or state one {word} that both have."
+    if sides[0] != sides[1]:
+        return why + "State the same period on both sides, one that both have figures for."
+    return why + "Give their inputs windows that overlap."
+
+
+def _periods_of_sides(
+    definition: Mapping[str, Any], step: Mapping[str, Any]
+) -> tuple[list[tuple[bool, str]], list[tuple[bool, str]]]:
+    """The periods that the steps under each side of the two-sided `step` state, each with whether
+    it counts from the latest one."""
     steps = {each["as"]: each for each in definition["steps"]}
 
-    def relative(name: str) -> bool:
-        if (under := steps.get(name)) is None:
-            return False
-        return relative_periods(under) or any(
-            relative(under[side]) for side in ("input", "of") if side in under
-        )
+    def under(name: str) -> set[tuple[bool, str]]:
+        if (each := steps.get(name)) is None:
+            return set()
+        stated = stated_period(each)
+        own = set() if stated is None else {(relative_periods(each), str(stated))}
+        return own.union(*(under(each[side]) for side in ("input", "of") if side in each))
 
-    return relative(step["input"]) != relative(step["of"])
+    return sorted(under(step["input"])), sorted(under(step["of"]))
 
 
-def _latest_of_sides(refusal: Refusal) -> tuple[str, str] | None:
-    """The latest period of each side of a pair that shares none, `None` for any other refusal."""
+def _sides_apart(refusal: Refusal) -> tuple[str, str, bool] | None:
+    """The latest period of each side of a pair that matches in none, and whether the sides share a
+    period all the same, for unlike members. `None` for any other refusal."""
     fix = refusal.fix
     match refusal.code:
         case RefusalCode.ROLLING_ANCHOR_UNRESOLVED:
-            sides = [[period] for period in fix.get("latest_periods", ())]
+            if (latest := fix.get("latest_periods")) is None:
+                return None
+            return latest[0], latest[1], "latest_shared_period" in fix
         case RefusalCode.COMPARISON_PERIODS_DISJOINT | RefusalCode.SHARE_OF_GRAIN_MISMATCH:
             sides = [periods for key, periods in fix.items() if key.endswith("_periods")]
-        case _:
-            return None
-    if len(sides) != 2 or not all(sides):
-        return None
-    return max(sides[0]), max(sides[1])
+            if len(sides) != 2 or not all(sides):
+                return None
+            return max(sides[0]), max(sides[1]), bool({*sides[0]} & {*sides[1]})
+    return None
 
 
 def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str | None:

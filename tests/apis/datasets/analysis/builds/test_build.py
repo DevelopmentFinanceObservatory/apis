@@ -4,6 +4,7 @@ continuations a derived build reads from the versions under its inputs
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
@@ -407,7 +408,10 @@ def _lines(roles: tuple[str, ...]) -> dict[str, Lines]:
 
 
 def _evaluated(
-    roles: tuple[str, ...], flows: list[_Row], *steps: dict
+    roles: tuple[str, ...],
+    flows: list[_Row],
+    *steps: dict,
+    lines: Mapping[str, Lines] | None = None,
 ) -> tuple[Evaluation, dict[str, Any]]:
     """`steps` over `flows` as a derived build computes them, and their definition."""
     definition = canonical_definition(
@@ -416,7 +420,7 @@ def _evaluated(
     request = derived_request(
         definition,
         versions={"a": _A},
-        lines=_lines(roles),
+        lines=lines or _lines(roles),
     )
     source = flow_source(roles, flows).reading(definition)
     computed = compute_analysis(request, source=source, memberships=source.memberships)
@@ -906,7 +910,8 @@ def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present
 
     evaluation, definition = _evaluated(roles, flows, {"as": "s", "input": "a", **step})
     warnings = build.cells_warnings(
-        build.cells_short(evaluation, definition=definition), sides=_sides(definition)
+        build.cells_short(evaluation, definition=definition, lines=_lines(roles)),
+        sides=_sides(definition),
     )
 
     if present is None:
@@ -916,11 +921,17 @@ def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present
     assert not schema_errors("Warning", warning)
     assert warning["params"] == {"step": "s", "input": "a", "present": present, "expected": 9}
     assert warning["params"].keys() <= warning_params()["combinations_missing"]
+    assert warning["detail"] == "Only 3 of 9 combinations of recipient and year have a figure."
 
 
-def test_a_sum_of_few_of_its_combinations_is_refused_unless_it_allows_them():
+@pytest.mark.parametrize("met", [True, False], ids=["donors-share-recipients", "donors-apart"])
+def test_a_sum_of_few_of_its_combinations_is_refused_unless_it_allows_them(met):
+    """Also where no two donors give to one recipient, so that each sum has one row."""
+    donors = ("country/FRA", "country/DEU")
     flows = [
-        (provider, *row) for row in _SPARSE_YEARS for provider in ("country/FRA", "country/DEU")
+        (donor, *row)
+        for at, row in enumerate(_SPARSE_YEARS)
+        for donor in (donors if met else donors[at % 2 :][:1])
     ]
     step = {"as": "s", "op": "aggregate", "input": "a", "by": "recipient"}
 
@@ -928,15 +939,73 @@ def test_a_sum_of_few_of_its_combinations_is_refused_unless_it_allows_them():
         _evaluated(_FLOW, flows, step)
 
     assert refused.value.code is RefusalCode.COVERAGE_INSUFFICIENT
+    detail = step_refusal_detail(refused.value, {"steps": [step]}, lines=_lines(_FLOW))
+    assert "only 3 of the 9 combinations" in detail
+    assert "allow_sparse to true" in detail
 
 
-def test_an_aggregate_whose_every_line_has_one_row_has_no_floor_and_no_caution():
+def test_a_rank_counts_the_pairs_that_have_a_figure_and_the_years_that_anyone_has():
+    # Three pairs of the nine that the donors and recipients make, and no figure in 2018.
+    flows = [
+        ("country/FRA", *_years("country/KEN", 2017)[0]),
+        ("country/DEU", *_years("country/GHA", 2019)[0]),
+        ("country/USA", *_years("country/NGA", 2020)[0]),
+    ]
+    rank = {"as": "s", "op": "rank", "input": "a", "by": "value", "period": "all"}
+
+    evaluation, definition = _evaluated(_FLOW, flows, {**rank, "per_period": True})
+    short = build.cells_short(evaluation, definition=definition, lines=_lines(_FLOW))
+
+    [warning] = build.cells_warnings(short, sides=_sides(definition))
+    assert warning["params"] == {"step": "s", "input": "a", "present": 3, "expected": 9}
+    assert "of donor, recipient, and year" in str(warning["detail"])
+
+
+@pytest.mark.parametrize("op", ["aggregate", "rank"])
+@pytest.mark.parametrize(
+    ("years", "full"), [((2018, 2019, 2020), True), ((), False)], ids=["years", "few-years"]
+)
+def test_a_code_that_a_member_has_nothing_under_is_no_gap(years, full, op):
+    """Each recipient has one purpose of three, and the second case one year of three."""
+    roles = (*_FLOW, "stat_var_crsPurpose")
+    flows = [
+        (donor, recipient, f"purpose/{at}", str(year), 1.0)
+        for at, recipient in enumerate(("country/KEN", "country/GHA", "country/NGA"))
+        for year in (years or (2018 + at,))
+        for donor in ("country/FRA", "country/DEU")
+    ]
+    keys = frozenset({"provider", "recipient", "crsPurpose"})
+    lines = {"a": Lines(keys=keys, slots=frozenset({"crsPurpose"}))}
+    step: dict[str, Any] = {"as": "s", "op": "aggregate", "input": "a"}
+    step |= {"by": ["recipient", "crsPurpose"]}
+    if op == "rank":
+        step = {"as": "s", "op": "rank", "input": "a", "by": "value", "period": "all"}
+        step["per_period"] = True
+
+    def cells(**stated: Any) -> list[tuple[int, int, tuple[str, ...]]]:
+        evaluation, definition = _evaluated(roles, flows, step | stated, lines=lines)
+        short = build.cells_short(evaluation, definition=definition, lines=lines)
+        return [(found.present, found.expected, found.columns) for found in short]
+
+    if full:
+        assert cells() == []
+    elif op == "rank":
+        assert cells() == [(6, 18, ("provider", "recipient"))]
+    else:
+        with pytest.raises(AnalysisRefused) as refused:
+            cells()
+        assert refused.value.code is RefusalCode.COVERAGE_INSUFFICIENT
+        assert "breakdown_columns" not in refused.value.refusal.fix
+        assert cells(allow_sparse=True) == [(3, 9, ("recipient",))]
+
+
+def test_an_aggregate_with_one_row_a_line_by_its_columns_has_no_floor_and_no_caution():
     step = {"as": "s", "op": "aggregate", "input": "a", "by": "recipient"}
 
     evaluation, definition = _evaluated(_RECIPIENT, _SPARSE_YEARS, step)
 
     assert evaluation.frame.num_rows == 3
-    assert build.cells_short(evaluation, definition=definition) == []
+    assert build.cells_short(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
 
 
 def test_data_of_every_second_year_names_only_the_member_that_missed_a_round():

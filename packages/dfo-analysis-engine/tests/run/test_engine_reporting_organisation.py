@@ -292,6 +292,48 @@ def test_a_pair_with_no_latest_period_states_the_latest_of_each_side_where_they_
     assert "no period is held by at least 1/2 of the series" in refused.value.refusal.message
 
 
+@pytest.mark.parametrize(
+    ("left", "right", "states"),
+    [
+        (
+            [("A", "2024", "X"), ("B", "2022", "X")],
+            [("A", "2022", "X"), ("B", "2024", "X")],
+            {
+                "keys": {"donor": "donor"},
+                "latest_periods": ["2024", "2024"],
+                "latest_shared_period": "2024",
+            },
+        ),
+        # The donor has 2022 on both sides, though under half of its variables on the left do.
+        ([("A", "2024", "X"), ("A", "2024", "Y"), ("A", "2022", "Z")], [("A", "2022", "X")], {}),
+    ],
+    ids=["unlike-donors", "under-half-of-one-donor"],
+)
+def test_a_pair_whose_sides_have_a_year_in_common_is_not_said_to_have_none(
+    left: list[tuple[str, str, str]], right: list[tuple[str, str, str]], states: dict[str, Any]
+) -> None:
+    specs = ("spec_" + "0" * 32, "spec_" + "1" * 32)
+    roots = []
+    for spec, rows in zip(specs, (left, right), strict=True):
+        table = pa.table(
+            {
+                "stat_var": [f"dcid:{variable}" for *_, variable in rows],
+                "donor": [f"dcid:{donor}" for donor, *_ in rows],
+                "time_period": [year for _, year, _ in rows],
+                "value": [1.0] * len(rows),
+                "unit": ["dcid:USDollar"] * len(rows),
+            }
+        )
+        frame = build_frame_from_arrow(table, role_keys=["donor"])
+        roots.append((spec, admit(frame, content_version="v1")))
+    sides = tuple((RootPopulation(spec_id=spec),) for spec in specs)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        latest_period([PairingPopulation(pair=sides, keys={"donor": "donor"})], roots)
+
+    assert refused.value.refusal.fix == {"detail": "no_qualifying_period", **states}
+
+
 # `reporters_summed`: the most overlapping reporters one output value adds together. Provider A's
 # 2022 row is North's 100 and provider B's South's 80, so a total over both providers adds two
 # members' accounts.

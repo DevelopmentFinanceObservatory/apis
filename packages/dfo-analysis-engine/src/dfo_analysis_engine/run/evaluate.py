@@ -146,7 +146,7 @@ class Policy:
     `latest` rewrites each rolling literal to the latest period of the roots,
     where `False` requires it to be that period already. `coverage_floor` is the
     least share of the expected grid an `aggregate` or `rank` result covers
-    (`checked_calls.call_verb` says which steps it leaves out with `sums_by_members`), and
+    (`states_coverage` narrows it), and
     `max_frame_rows` the most rows a `join` writes. `overlapping_reporters` names
     the member provenances, as `reporting_organisation` cells have them, whose
     accounts overlap, so that a value adding rows of two or more of them counts
@@ -159,7 +159,10 @@ class Policy:
     (`Evaluation.counted_twice`). `None` checks nothing. With `sums_by_members`, every sum over a
     flow role leaves out the totals its members add up to, by the `memberships`, and adds places of
     any level (`checked_calls.call_verb`). Without it, the party and place-type columns of a frame
-    say what a sum leaves out or refuses."""
+    say what a sum leaves out or refuses. With `states_coverage`, the caller tells its reader how
+    much each step lacks (`EvaluatedStep.years_held`, `EvaluatedStep.cells_short`), so the floor
+    holds only for an `aggregate` that can add rows and does not set `allow_sparse_breakdowns`,
+    and never counts a `stat_var_<axis>` column."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -168,6 +171,7 @@ class Policy:
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     memberships: Memberships | None = None
     sums_by_members: bool = False
+    states_coverage: bool = False
 
 
 logger = logging.getLogger(__name__)
@@ -889,6 +893,7 @@ class _Walk:
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
                 memberships=memberships if self.policy.sums_by_members else None,
+                states_coverage=self.policy.states_coverage,
                 with_amounts=memberships is not None and memberships.check,
                 most_amounts=None if memberships is None else memberships.most_rows,
             )

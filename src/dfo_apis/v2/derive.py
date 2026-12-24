@@ -1020,8 +1020,7 @@ def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
         if word in lines.codes:
             return (
                 f" The dataset under {name} leaves {word} out. Add an aggregate step directly over "
-                f"that dataset by {word} and each other column to keep, and read that step here. "
-                "Set its allow_sparse to true where few codes have an amount every year."
+                f"that dataset by {word} and each other column to keep, and read that step here."
             )
         if word in lines.overlapping and codes_overlap(word):
             return (

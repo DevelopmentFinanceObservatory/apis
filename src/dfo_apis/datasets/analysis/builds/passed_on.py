@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
-from functools import partial
 from typing import Any
 
 from dfo_apis.datasets.analysis.builds import lines as line_rules
@@ -92,23 +91,25 @@ def passed_on(
     lines: Mapping[str, Lines],
     cautions: Mapping[str, Sequence[Caution]],
     own: Sequence[Caution],
-    last_step: Callable[[str], Mapping[str, Any] | None],
+    steps_of: Callable[[str], Sequence[Mapping[str, Any]]],
     sides: Sides,
 ) -> list[dict[str, object]]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
     each sentence once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
-    `own` the cautions of the calculation itself, which none here repeats, and `last_step` gives
-    the last step of an input that is a calculation. `sides` words the inputs."""
+    `own` the cautions of the calculation itself, which none here repeats, and `steps_of` gives
+    the steps of an input that is a calculation, and none for any other. `sides` words the inputs."""
     read = readings(definition, lines)
     found: dict[str, dict[str, Any]] = {}
     noun = _noun(definition["steps"][-1])
-    # The inputs of each caution, by the sentence it has, `None` for one worded from its reason.
-    of: dict[tuple[str, str | None, bool], list[str]] = {}
+    # The inputs of each caution, by the sentence it has, `None` for one worded from its reason,
+    # and by whether the input passed it on and whether it is a calculation of two sides.
+    of: dict[tuple[str, str | None, bool, bool], list[str]] = {}
     for name in sorted(cautions):
+        steps = steps_of(name) if cautions[name] else ()
+        paired = any("of" in step for step in steps)
         for caution in cautions[name]:
             for each in _apart(caution):
-                last = partial(last_step, name)
-                if not _holds(each, lines=lines[name], read=read[name], last_step=last):
+                if not _holds(each, lines=lines[name], read=read[name], steps=steps):
                     continue
                 entry = {key: each[key] for key in each if key not in ("inputs", "detail")}
                 key = json.dumps(entry, sort_keys=True)
@@ -116,10 +117,12 @@ def passed_on(
                 stated = "inputs" in each
                 worded = _worded(entry) and (not stated or sides.has_measure(name))
                 detail = None if worded else each.get("detail")
-                of.setdefault((key, detail, stated and not worded), []).append(name)
+                of.setdefault((key, detail, stated and not worded, paired), []).append(name)
     merged: dict[tuple[str, str], list[str]] = {}
-    for (key, detail, stated), names in of.items():
-        text = _detail(found[key], names, detail=detail, noun=noun, sides=sides, stated=stated)
+    for (key, detail, stated, paired), names in of.items():
+        text = _detail(
+            found[key], names, detail=detail, noun=noun, sides=sides, stated=stated, paired=paired
+        )
         merged.setdefault((key, text), []).extend(names)
     codes = {warning["code"] for warning in own} | {entry["code"] for entry in found.values()}
     repeated = {what for warning in own if (what := _what(warning)) is not None}
@@ -153,10 +156,10 @@ def _holds(
     *,
     lines: Lines,
     read: Sequence[Named],
-    last_step: Callable[[], Mapping[str, Any] | None],
+    steps: Sequence[Mapping[str, Any]],
 ) -> bool:
-    """Whether `caution`, of an input with `lines`, holds for a calculation that reads it as
-    `read`."""
+    """Whether `caution`, of an input with `lines` and `steps`, holds for a calculation that reads
+    it as `read`."""
     if caution["code"] == _LABELS_UNREAD:
         return False
     if "inputs" in caution:
@@ -182,7 +185,7 @@ def _holds(
         return True
     if unserved:
         return False
-    last = last_step()
+    last = steps[-1] if steps else None
     # The members a step before the last names can stand in a column the rows no longer have, and a
     # position or a share of a total was taken among the others.
     return last is None or params.get("step") != last["as"] or _reads_others(last)
@@ -223,12 +226,17 @@ def _detail(
     noun: str,
     sides: Sides,
     stated: bool,
+    paired: bool,
 ) -> str:
     """The sentence of the caution `entry` of the inputs `names`: worded from its reason where it
     has no `detail` of its own. A `detail` that an input passed on in turn (`stated`) says which of
-    that input's figures it is about, so it follows the input's place alone."""
+    that input's figures it is about, so it follows the input's place alone.
+    The sides that the `detail` of a calculation of two sides (`paired`) names are its own."""
     data, one = sides.all_of(names)
     if detail is not None:
+        if paired:
+            behind = "the data used here" if data == DATA else data
+            return f"In the calculation behind {behind}: {detail}"
         if stated and (data == DATA or all(map(sides.has_measure, names))):
             return detail
         return f"In {'the data used here' if data == DATA else f'the figures of {data}'}: {detail}"

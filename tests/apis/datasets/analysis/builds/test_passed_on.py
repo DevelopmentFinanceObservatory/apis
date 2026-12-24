@@ -59,7 +59,7 @@ def _passed(
         lines=dict.fromkeys(inputs, _PLACES),
         cautions=cautions,
         own=own,
-        last_step=lambda _: last_step,
+        steps_of=lambda _: () if last_step is None else (last_step,),
         sides=Sides(definition["steps"], {name: f"measure {name}" for name in inputs}),
     )
     for warning in found:
@@ -175,8 +175,18 @@ def _step_caution(code: str, *members: str, count: int | None = None, **params: 
         (_step_caution("date_coverage_partial", "country/UGA", years=5, years_present=5), False),
         # A year nobody has a figure in is missing for Kenya too.
         (_step_caution("date_coverage_partial", "country/UGA", years=5, years_present=4), True),
+        # It names no member, so the ones left can be among those that lack a figure.
+        (
+            {
+                "code": "combinations_missing",
+                "severity": "warn",
+                "detail": "Only 3 of 9 combinations of place and year have a figure.",
+                "params": {"step": "last", "input": "x", "present": 3, "expected": 9},
+            },
+            True,
+        ),
     ],
-    ids=["other", "named", "cut-list", "other-short", "year-of-none"],
+    ids=["other", "named", "cut-list", "other-short", "year-of-none", "combinations"],
 )
 @pytest.mark.parametrize(
     ("last_step", "alone"),

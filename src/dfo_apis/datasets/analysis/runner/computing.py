@@ -704,6 +704,8 @@ def _evaluated_tree(
                 total_members=party_total_members(codes, ordered),
                 memberships=memberships,
                 sums_by_members=sums_by_members,
+                # A derived version states them as warnings (`builds.build.build_derived`).
+                states_coverage=sums_by_members,
             ),
         )
     except AnalysisRefused as refused:

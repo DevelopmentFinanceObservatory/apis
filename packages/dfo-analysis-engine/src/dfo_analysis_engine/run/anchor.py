@@ -30,9 +30,10 @@ before any frame is read.
 
 Every population must match at least one root frame by dataset `spec_id`, and
 every root frame must match a population. Refusals use `rolling_anchor_unresolved`
-with the failed check in `fix["detail"]`. Where the two sides of a pairing share no
-period, `fix["latest_periods"]` has the latest period of each. Periods other than calendar years use
-`rolling_grain_unsupported`.
+with the failed check in `fix["detail"]`. Where no key of a pairing has a period on
+both sides, `fix["latest_periods"]` has the latest period of each side, and
+`fix["latest_shared_period"]` the latest that both have, for unlike keys. Periods
+other than calendar years use `rolling_grain_unsupported`.
 """
 
 from __future__ import annotations
@@ -473,27 +474,40 @@ class _Reading:
 
     def sides_apart(self, pairing: PairingPopulation) -> dict[str, Any] | None:
         """The `keys` of a `pairing` no key of which has a period on both sides, with the latest
-        period of each side as `latest_periods`. `None` for any other pairing."""
+        period of each side as `latest_periods`, and as `latest_shared_period` the latest that
+        both sides have, each for other keys. `None` for any other pairing."""
         if any(self.pseudo_series(pairing)[1].values()):
             return None
-        sides = (tuple(pairing.keys), tuple(pairing.keys.values()))
-        latest = [
-            max(
-                (
-                    period
-                    for unit in self.grouped(side, columns)
-                    for series in unit.values()
-                    for periods in series
-                    for period in periods
-                ),
-                default=None,
+        left, right = (
+            self._periods_by_key(side, columns)
+            for side, columns in zip(
+                pairing.pair, (tuple(pairing.keys), tuple(pairing.keys.values())), strict=True
             )
-            for side, columns in zip(pairing.pair, sides, strict=True)
-        ]
-        if None in latest:
+        )
+        if any(periods & right.get(key, set()) for key, periods in left.items()):
+            # Fewer than half of a key's groups have the period on each side.
+            return None
+        held = [set().union(*side.values()) for side in (left, right)]
+        if not all(held):
             # A side that is a pairing itself, whose own sides share no period.
             return None
-        return {"keys": dict(pairing.keys), "latest_periods": latest}
+        found: dict[str, Any] = {
+            "keys": dict(pairing.keys),
+            "latest_periods": [max(periods) for periods in held],
+        }
+        if shared := held[0] & held[1]:
+            found["latest_shared_period"] = max(shared)
+        return found
+
+    def _periods_by_key(
+        self, side: Sequence[Population], columns: tuple[str, ...]
+    ) -> dict[tuple[str, ...], set[str]]:
+        """Every period that a group of `side` has, by its key of `columns`."""
+        found: dict[tuple[str, ...], set[str]] = {}
+        for unit in self.grouped(side, columns):
+            for key, series in unit.items():
+                found.setdefault(key, set()).update(*series)
+        return found
 
     def _paired(self, pairing: PairingPopulation, columns: tuple[str, ...]) -> _Pseudo:
         """`pseudo_series`, computed."""

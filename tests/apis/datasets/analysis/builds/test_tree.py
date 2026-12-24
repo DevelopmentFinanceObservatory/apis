@@ -400,6 +400,54 @@ def test_a_pair_with_no_common_year_is_refused_with_the_latest_year_of_each_side
     assert ("latest year on both sides" in detail) == (len(ranked) == 1)
 
 
+def _over_ranked(side: str, period: object) -> dict:
+    return {**_rank(period, 4), "as": f"{side}1", "input": side}
+
+
+# The steps under each side, the years of Kenya and of Uganda in each input, and the edit.
+@pytest.mark.parametrize("verb", ["compare", "sum_of", "share", "quotient"])
+@pytest.mark.parametrize(
+    ("periods", "years", "says", "advises"),
+    [
+        (("latest", "latest"), ((2024, 2022), (2022, 2024)), "same year", "other members"),
+        ((None, None), ((2024, 2022), (2022, 2024)), "same year", "other members"),
+        ((2020, 2022), (None, None), "no year in common", "same period on both sides"),
+        (("latest", {"latest": -1}), (None, None), "no year in common", "same period on both"),
+        ((None, None), ((2024, 2024), (2022, 2022)), "no year in common", "windows that overlap"),
+    ],
+    ids=["latest-crossed", "crossed", "fixed-years", "offsets", "windows"],
+)
+def test_a_pair_that_matches_in_no_year_names_the_cause_and_an_edit_that_helps(
+    periods, years, says, advises, verb
+):
+    def frame(held, variable: str) -> Frame:
+        if held is None:
+            return _ending(2024, 2024, 2024, 2024, variable=variable)
+        pairs = zip(("country/KEN", "country/UGA"), held, strict=True)
+        return _frame([(place, str(year), 1.0) for place, year in pairs], variable=variable)
+
+    ranks = [
+        _over_ranked(name, period)
+        for name, period in zip("ab", periods, strict=True)
+        if period is not None
+    ]
+    on = {"input": "a1", "of": "b1"} if ranks else {"input": "a", "of": "b"}
+    definition = {
+        "inputs": {"a": _A.dataset_id, "b": _B.dataset_id},
+        "steps": [*ranks, {"as": "p", **on, **_PAIRED[verb]}],
+    }
+    lines = {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
+    request = derived_request(definition, versions={"a": _A, "b": _B}, lines=lines)
+    frames = {_A.version_id: frame(years[0], "dcid:SV"), _B.version_id: frame(years[1], "dcid:O")}
+
+    with pytest.raises(AnalysisRefused) as refused:
+        compute_analysis(request, source=_Frames(frames))
+
+    detail = step_refusal_detail(refused.value, definition, lines=lines)
+    assert says in detail
+    assert advises in detail
+
+
 def _kept(name: str, *places: str) -> dict:
     where = {"column": "recipient", "in": [f"country/{place}" for place in places]}
     return {"as": name, "op": "filter", "input": "a", "where": where}

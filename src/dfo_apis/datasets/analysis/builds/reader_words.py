@@ -7,15 +7,29 @@ count of the rest, and an input by what it measures (`Sides`).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+
+from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
 
 NAMED = 5
 """The most members a sentence names. The `params` beside it name more."""
 
 DATA = "the data"
 """What a sentence calls an input whose measure has no name, or that needs none."""
+
+_COLUMNS = {"provider": "donor"}
+"""What a sentence calls a column whose word in a definition is not the reader's."""
+
+_ORDINALS = ("first", "second", "third", "fourth", "fifth")
+
+
+def period_word(periods: Iterable[str]) -> str:
+    """What a sentence calls one of `periods`: a year, a month or a day, or a period where they are
+    not all of one kind."""
+    grains = distinct_time_grains(periods)
+    return "period" if len(grains) > 1 else next(iter(grains), "year")
 
 
 def kept_input(steps: Sequence[Mapping[str, Any]], name: str) -> str | None:
@@ -34,10 +48,11 @@ class Sides:
     """What a reader calls the inputs of a calculation of `steps`, each by one name in every
     sentence: its measure where no other input has that one, else its place in the last step of two
     sides. `measures` has the name of what each input measures, `None` where it has none or
-    several."""
+    several. `period` is what one period of the figures is called (`period_word`)."""
 
     steps: Sequence[Mapping[str, Any]]
     measures: Mapping[str, str | None]
+    period: str = "year"
 
     def called(self, name: str) -> str:
         """The input or step `name`. A step has the name of an input only where it keeps that
@@ -51,11 +66,8 @@ class Sides:
             return self.called(name), DATA
         places = _places(found)
         if step != self._two_sided()[-1]["as"]:
-            earlier = "ratio" if found["op"] == "share" else "comparison"
-            places = (
-                f"{places[0]} of an earlier {earlier}",
-                f"{places[1]} of an earlier {earlier}",
-            )
+            earlier = self._earlier(found)
+            places = f"{places[0]} of {earlier}", f"{places[1]} of {earlier}"
         measures = self._measure(found["input"]), self._measure(found["of"])
         if measures[0] == measures[1]:
             measures = None, None
@@ -93,6 +105,16 @@ class Sides:
         below = next(below for below in sides if name in below)
         return on[0] if len(below & self.measures.keys()) == 1 else f"part of {on[0]}"
 
+    def _earlier(self, step: Mapping[str, Any]) -> str:
+        """The two-sided `step`, which is not the last: the first ratio where there are several."""
+        ratio = step["op"] == "share"
+        noun = "ratio" if ratio else "comparison"
+        alike = [each["as"] for each in self._two_sided()[:-1] if (each["op"] == "share") is ratio]
+        at = alike.index(step["as"])
+        if len(alike) == 1 or at >= len(_ORDINALS):
+            return f"an earlier {noun}"
+        return f"the {_ORDINALS[at]} {noun}"
+
     def _two_sided(self) -> list[Mapping[str, Any]]:
         return [step for step in self.steps if "of" in step]
 
@@ -108,6 +130,9 @@ def _places(step: Mapping[str, Any]) -> tuple[str, str]:
     """What the `input` and the `of` of the two-sided `step` are called."""
     if step["op"] == "share":
         return "the numerator", "the denominator"
+    if step["op"] == "compare" and step.get("operation") != "sum":
+        # Which of the two the reader named first is not known here.
+        return "the side subtracted from", "the side subtracted"
     return "the first side", "the second side"
 
 
@@ -169,34 +194,34 @@ def keys_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         if names:
             what += f" for {names}"
     are = "is" if size == 1 else "are"
-    why = _why(params["kind"], mine=mine, other=other, one=size == 1)
+    why = _why(params["kind"], mine=mine, other=other, one=size == 1, period=sides.period)
     return f"{what} {are} left out, because {why}."
 
 
-def _why(kind: str, *, mine: str, other: str, one: bool) -> str:
+def _why(kind: str, *, mine: str, other: str, one: bool, period: str) -> str:
     them, they, have = ("it", "it", "has") if one else ("them", "they", "have")
     match kind:
         case "unmatched":
             return f"{other} has no figure for {them}"
         case "period_unmatched":
-            return f"{mine} and {other} have no figures for {them} in the same year"
+            return f"{mine} and {other} have no figures for {them} in the same {period}"
         case "zero_denominator":
-            return f"{other} is zero for {them} in every year that both have"
+            return f"{other} is zero for {them} in every {period} that both have"
         case "some_periods_unmatched":
-            return f"{other} has no figure for the same years"
+            return f"{other} has no figure for the same {period}s"
         case "some_zero_denominators":
-            return f"{other} is zero in those years"
+            return f"{other} is zero in those {period}s"
         case "first_year_missing":
-            return f"{they} {have} no figure for the first year"
+            return f"{they} {have} no figure for the first {period}"
         case "last_year_missing":
-            return f"{they} {have} no figure for the last year"
+            return f"{they} {have} no figure for the last {period}"
         case "no_rate":
             return (
                 f"no change can be stated for {them}, as where a figure is zero or the figures "
                 "change sign"
             )
         case "no_figure_in_period":
-            return f"{they} {have} no figure for the years ranked"
+            return f"{they} {have} no figure for the {period}s ranked"
         case "unit_missing":
             return f"{they} {'states' if one else 'state'} no unit, and other figures do"
     raise ValueError(f"no words for the kind {kind}")
@@ -216,14 +241,18 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     return text
 
 
-def cells_text(params: Mapping[str, Any], *, sides: Sides, years: bool) -> str:
-    """A step whose rows have few of the combinations of its members, and of its years if `years`."""
-    of = "its members and years" if years else "its members"
-    return sentence(
-        f"{sides.called(params['input'])} has figures for only {params['present']:,} of the "
-        f"{params['expected']:,} combinations of {of}. A missing figure is left out, and is not "
-        "counted as zero."
+def cells_text(
+    params: Mapping[str, Any], *, sides: Sides, columns: Sequence[str], years: bool
+) -> str:
+    """A step whose rows have few of the combinations of `columns`, and of its years if `years`."""
+    present, side = params["present"], sides.called(params["input"])
+    words = [_COLUMNS.get(word, word.replace("_", " ")) for word in columns]
+    text = (
+        f"Only {present:,} of {params['expected']:,} combinations of "
+        f"{listed([*words, *([sides.period] if years else [])])} "
+        f"{'has' if present == 1 else 'have'} a figure"
     )
+    return f"{text}." if side == DATA else f"{text} in {side}."
 
 
 def _members(params: Mapping[str, Any]) -> str:
@@ -254,6 +283,7 @@ __all__ = [
     "keys_text",
     "listed",
     "parties_text",
+    "period_word",
     "sentence",
     "totals_cut_text",
     "years_text",

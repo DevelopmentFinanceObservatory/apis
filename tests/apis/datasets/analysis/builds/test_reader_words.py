@@ -12,7 +12,7 @@ from dfo_analysis_engine.kernel.memberships import CountedTwice
 from dfo_analysis_engine.run.evaluate import DropReason
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
-from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.reader_words import Sides, period_word
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.stores.specs.definition import public_definition
 from tests.apis.datasets.analysis.builds.test_passed_on import _PLACES
@@ -98,9 +98,12 @@ def _own(sides: Sides) -> list[dict[str, Any]]:
         )
     warnings += build.cells_warnings(
         [
-            build.CellsShort(step, "in0", 1_600, 16_000, years == 1)
+            build.CellsShort(step, "in0", present, 16_000, columns, years)
             for step in ("step0", "step1")
-            for years in (0, 1)
+            for present, columns, years in (
+                (1, ("provider", "recipient"), False),
+                (1_600, ("place",), True),
+            )
         ],
         sides=sides,
     )
@@ -130,7 +133,7 @@ def _passed(sides: Sides, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     lines=dict.fromkeys(_MEASURES, _PLACES),
                     cautions=cautions,
                     own=(),
-                    last_step=lambda _: None,
+                    steps_of=lambda _: (),
                     sides=Sides([last], sides.measures),
                 )
             )
@@ -174,17 +177,31 @@ _GDP = '"gross domestic product"'
         ("compare", None, _MEASURES, _GDP),
         ("compare", _SUMMED, _MEASURES, _GDP),
         # Kenya can have figures that these steps leave out, so its measure is not what it lacks.
-        ("compare", _GROWN, _MEASURES, "the second side"),
-        ("compare", _ONLY_LARGE, _MEASURES, "the second side"),
+        ("compare", _GROWN, _MEASURES, "the side subtracted"),
+        ("compare", _ONLY_LARGE, _MEASURES, "the side subtracted"),
         ("share", _ONLY_GHANA, _MEASURES, "the denominator"),
-        ("compare", None, _ONE_MEASURE, "the second side"),
+        ("compare", None, _ONE_MEASURE, "the side subtracted"),
+        ("sum", None, _ONE_MEASURE, "the second side"),
+        ("join", None, _ONE_MEASURE, "the second side"),
         ("share", None, _NO_NAMES, "the denominator"),
     ],
-    ids=["input", "sum", "growth", "values", "members", "one-measure", "no-names"],
+    ids=[
+        "input",
+        "sum",
+        "growth",
+        "values",
+        "members",
+        "one-measure",
+        "sum-of-one",
+        "join",
+        "no-names",
+    ],
 )
 def test_a_side_has_the_name_of_a_measure_only_where_it_holds_all_of_it(op, under, measures, other):
     steps = [{"as": "step0", "input": "in1", **under}] if under else []
     pair = {"as": "step1", "op": op, "input": "in0", "of": "step0" if under else "in1"}
+    if op == "sum":
+        pair |= {"op": "compare", "operation": "sum"}
 
     [warning] = build.keys_left_out_warnings(
         [_dropped("unmatched_key", step="step1", keys=7, rows=None, wide=False)],
@@ -223,13 +240,18 @@ def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
     assert passed["detail"] == "The denominator has no figures for Chad."
 
 
-def _of_inputs(sides: Sides, **cautions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _of_inputs(
+    sides: Sides, *, paired: bool = False, **cautions: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """What a calculation passes on of `cautions`, whose inputs are calculations of two sides where
+    `paired`."""
+    steps = [{"as": "s", "op": "compare", "input": "x", "of": "y"}] if paired else []
     return passed_on(
         {"inputs": sides.measures, "steps": sides.steps},
         lines=dict.fromkeys(sides.measures, _PLACES),
         cautions={name: cautions.get(name, []) for name in sides.measures},
         own=(),
-        last_step=lambda _: None,
+        steps_of=lambda _: steps,
         sides=sides,
     )
 
@@ -241,11 +263,39 @@ def test_a_calculation_of_two_measures_keeps_the_sentence_it_passed_on():
     stored |= {"detail": "The first side lacks some of the series.", "inputs": ["x"]}
     pair = {"as": "p", "op": "share", "input": "in0", "of": "in1", "operation": "share"}
 
-    [passed] = _of_inputs(Sides([pair], {"in0": "net aid", "in1": None}), in1=[stored])
-    [alone] = _of_inputs(Sides([_STEPS[0]], {"in0": None}), in0=[stored])
+    ratio, one = Sides([pair], {"in0": "net aid", "in1": None}), Sides([_STEPS[0]], {"in0": None})
+    [passed] = _of_inputs(ratio, paired=True, in1=[stored])
+    [alone] = _of_inputs(one, paired=True, in0=[stored])
+    [deeper] = _of_inputs(one, in0=[alone])
 
-    assert passed["detail"] == f"In the figures of the denominator: {stored['detail']}"
-    assert alone["detail"] == stored["detail"]
+    assert passed["detail"] == f"In the calculation behind the denominator: {stored['detail']}"
+    assert alone["detail"] == f"In the calculation behind the data used here: {stored['detail']}"
+    # That input is a calculation of one side over the one whose sides these are.
+    assert deeper["detail"] == alone["detail"]
+
+
+def test_a_side_of_one_of_two_earlier_ratios_says_which():
+    ratios = [
+        {"as": f"r{at}", "op": "share", "input": f"aid{at}", "of": f"gdp{at}"} for at in (0, 1)
+    ]
+    less = {"as": "d", "op": "compare", "input": "r0", "of": "r1", "operation": "difference"}
+    names = [each[side] for each in ratios for side in ("input", "of")]
+    sides = Sides([*ratios, less], dict.fromkeys(names))
+
+    assert [sides.pair(f"r{at}", f"gdp{at}")[0] for at in (0, 1)] == [
+        "the denominator of the first ratio",
+        "the denominator of the second ratio",
+    ]
+
+
+def test_a_sentence_about_monthly_figures_names_months():
+    dropped = [_dropped("period_unmatched", step="step1", keys=1, rows=None, wide=False)]
+    word = period_word(["2020-01", "2020-02"])
+    sides = Sides(_STEPS[1:2], _ONE_MEASURE, period=word)
+
+    [warning] = build.keys_left_out_warnings(dropped, sides=sides, fields=_FIELDS)
+
+    assert "in the same month" in warning["detail"]
 
 
 def test_cautions_with_one_sentence_are_stated_once_for_every_input():

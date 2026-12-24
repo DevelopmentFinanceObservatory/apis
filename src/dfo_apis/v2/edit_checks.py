@@ -281,8 +281,7 @@ def _named_instead(role: str, *, adding_up: Collection[str]) -> str:
         return (
             f"open_roles takes provider and recipient, not {role}. Leave {role} out, and for a line "
             "for each code derive from the dataset with an aggregate step directly over it, whose "
-            f'by names {role} and each other column to keep, such as "by": ["{role}"]. Set its '
-            "allow_sparse to true where few codes have an amount every year."
+            f'by names {role} and each other column to keep, such as "by": ["{role}"].'
         )
     if codes_overlap(role):
         return (
