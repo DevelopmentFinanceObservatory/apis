@@ -26,7 +26,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import unit_codes
 
-from dfo_apis.datasets.frames.decode import build_decode_plan
+from dfo_apis.datasets.frames.decode import build_decode_plan, distinct_string_cells
 from dfo_data_tools.indexes.code_index.model.composites import (
     component_of,
     components_splice,
@@ -732,8 +732,7 @@ def contributing_dcids(table: TableLike) -> frozenset[str]:
     """
     if STAT_VAR_COLUMN not in table.columns:
         return frozenset()
-    pos = table.columns.index(STAT_VAR_COLUMN)
-    return frozenset(cast(str, row[pos]) for row in table.rows if isinstance(row[pos], str))
+    return frozenset(distinct_string_cells(table, STAT_VAR_COLUMN))
 
 
 def refuse_stat_var_collision(

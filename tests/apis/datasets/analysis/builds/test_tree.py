@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -49,6 +49,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem, step_refused_problem
+from dfo_apis.datasets.frames.groupby import contributing_dcids
+from dfo_apis.datasets.render.reshape import frame_rows
 from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
@@ -58,6 +60,7 @@ from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.output import formats, groupby_codes
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.frames.test_groupby import _profile
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
@@ -446,6 +449,139 @@ def test_a_pair_that_matches_in_no_year_names_the_cause_and_an_edit_that_helps(
     detail = step_refusal_detail(refused.value, definition, lines=lines)
     assert says in detail
     assert advises in detail
+    # No year has the same members on both sides, so none can be stated.
+    assert "state one year" not in detail
+
+
+def _over_years(operation: str) -> dict:
+    return {
+        "op": "aggregate",
+        "by": ["recipient"],
+        "operation": operation,
+        "period": "all",
+        "allow_sparse": True,
+    }
+
+
+_SUM, _MAX = _over_years("sum"), _over_years("max")
+_GROWTH = {"op": "growth", "operation": "difference"}
+_FIRST_YEARS, _LAST_YEARS = {"from": 2010, "to": 2011}, {"from": 2012, "to": 2013}
+
+
+@pytest.mark.parametrize("swapped", [False, True], ids=["", "swapped"])
+@pytest.mark.parametrize("verb", ["compare", "sum_of", "share", "quotient"])
+@pytest.mark.parametrize(
+    ("steps", "held", "says"),
+    [
+        ((None, None), (("2010",), ("2012",)), ["year in common", "windows that overlap"]),
+        ((None, None), (("2010-01",), ("2010-03",)), ["month in common", "windows that overlap"]),
+        ((None, None), (("2010",), ("2010-03",)), ["different lengths", "years", "months"]),
+        (
+            (_SUM, _SUM),
+            (("2010", "2020"), ("2012", "2020")),
+            ["cover different years", "2010 to 2020", "2012 to 2020", "same filters on period"],
+        ),
+        (
+            (_SUM, _SUM),
+            (("2010-01", "2010-05"), ("2010-03", "2010-05")),
+            ["cover different months", "2010-01 to 2010-05", "same filters on period"],
+        ),
+        # A total whose data has one year covers that year.
+        (
+            (_SUM, _SUM),
+            (("2010", "2020"), ("2020",)),
+            ["cover different years", "2010 to 2020", "covers|and \\w+ 2020", "same filters"],
+        ),
+        (
+            (_SUM, None),
+            (("2010", "2020"), ("2019", "2020")),
+            ["a1 covers 2010 to 2020", "each year"],
+        ),
+        ((_SUM, _SUM), (("2010", "2020"), ("2010-01", "2020-05")), ["different lengths"]),
+        (
+            ({**_GROWTH, "period": _FIRST_YEARS}, {**_GROWTH, "period": _LAST_YEARS}),
+            (("2010", "2011"), ("2012", "2013")),
+            ["cover different years", "2010 to 2011", "State the same period on both sides"],
+        ),
+        (
+            ({**_GROWTH, "period": _FIRST_YEARS}, None),
+            (("2010", "2011"), ("2010", "2011")),
+            ["a1 covers 2010 to 2011", "each year"],
+        ),
+        ((_MAX, _MAX), (("2010",), ("2012",)), ["a1 and b1|b1 and a1", "highest or lowest"]),
+        ((_MAX, None), (("2010",), ("2012",)), ["a1 keeps", "highest or lowest"]),
+        ((_MAX, _SUM), (("2010",), ("2010", "2012")), ["a1 keeps", "highest or lowest"]),
+    ],
+    ids=[
+        "years",
+        "months",
+        "year-month",
+        "spans",
+        "month-spans",
+        "span-of-one-year",
+        "span-years",
+        "span-month-span",
+        "growths",
+        "growth-years",
+        "peaks",
+        "peak-years",
+        "peak-span",
+    ],
+)
+def test_a_pair_that_matches_in_no_period_is_worded_by_the_kinds_of_period(
+    steps, held, says, verb, swapped
+):
+    each = {
+        name: ({"as": f"{name}1", "input": name, **step} if step else None)
+        for name, step in zip("ab", steps, strict=True)
+    }
+    sides = [f"{name}1" if step else name for name, step in each.items()]
+    if swapped:
+        sides.reverse()
+    pair = {"as": "p", "input": sides[0], "of": sides[1], **_PAIRED[verb]}
+    definition = {
+        "inputs": {"a": _A.dataset_id, "b": _B.dataset_id},
+        "steps": [*filter(None, each.values()), pair],
+    }
+    lines = {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
+    request = derived_request(definition, versions={"a": _A, "b": _B}, lines=lines)
+    frames = {
+        version.version_id: _frame(
+            [("country/KEN", period, 1.0 + at) for at, period in enumerate(periods)],
+            variable=variable,
+        )
+        for version, periods, variable in zip((_A, _B), held, ("dcid:SV", "dcid:O"), strict=True)
+    }
+
+    with pytest.raises(AnalysisRefused) as refused:
+        compute_analysis(request, source=_Frames(frames))
+
+    detail = step_refusal_detail(refused.value, definition, lines=lines)
+    for words in says:
+        assert re.search(words, detail), detail
+    assert ("in common" in detail) == (steps == (None, None) and "different lengths" not in says)
+
+
+@pytest.mark.parametrize(
+    ("periods", "says"),
+    [
+        ((["2010/2020"], ["2012/2020"]), "Read calculations that cover the same years"),
+        ((["2020"], ["2012/2020"]), "a covers 2020, and b 2012 to 2020"),
+        ((["2015", "2019"], ["2018"]), "a keeps the year of each member's highest"),
+        (([], ["2018"]), "One side of the step p has no rows"),
+    ],
+    ids=["spans", "one-year", "peaks", "empty"],
+)
+def test_a_pair_of_stored_values_over_years_is_worded_by_what_they_cover(periods, says):
+    pair = {"as": "p", "input": "a", "of": "b", **_PAIRED["sum_of"]}
+    definition = {"inputs": {"a": _A.dataset_id, "b": _B.dataset_id}, "steps": [pair]}
+    spans = replace(_BY_RECIPIENT, base=False, spans=True)
+    refusal = Refusal.comparison_periods_disjoint(left_periods=periods[0], right_periods=periods[1])
+    refused = AnalysisRefused(refusal, verb="sum_of", path=())
+
+    detail = step_refusal_detail(refused, definition, lines={"a": spans, "b": spans})
+
+    assert says in detail
 
 
 def _kept(name: str, *places: str) -> dict:
@@ -1320,22 +1456,45 @@ def test_a_result_counts_as_a_measure_of_its_own(names, refused):
     assert (refusal is not None) is refused
 
 
-def test_a_sum_of_two_measures_is_priced_with_a_line_for_each():
+def test_a_sum_of_two_measures_is_priced_with_a_line_for_each_and_what_keeps_them_apart():
     index = load_index(INDEX_FIXTURE)
     groupby = {"by": ["financingProvider", "time_period"], "op": "sum"}
+    rows = 100_000
 
-    def groups(*bases: str) -> int | None:
+    def priced(*bases: str) -> tuple[int, int]:
         frame = _measures_by_place(["15110"], {"KEN": bases})
         refs = [{"ref": ref} for ref in frame.table.column("stat_var").unique().to_pylist()]
         profile = _profile(within=True).to_json()
         manifest = {"output_profile": profile, "trace": {"resolved_stat_vars": refs}}
         source = _Stored({_A.version_id: frame}, index, manifest=manifest)
-        return source.fold_groups(source.version(_A.version_id), groupby, rows=100_000)
+        version = source.version(_A.version_id)
+        groups = source.fold_groups(version, groupby, rows=rows)
+        assert groups is not None
+        return groups, source.read_bytes(version, groupby=groupby, rows=rows)
 
-    one, two = groups("Gross"), groups("Gross", "Net")
+    (one, alone), (two, apart) = priced("Gross"), priced("Gross", "Net")
 
-    assert one is not None
     assert two == 2 * one
+    assert alone == pricing.grouped_read_bytes(rows, groups=one, apart=False)
+    assert apart > pricing.grouped_read_bytes(rows, groups=two, apart=False)
+
+
+@pytest.mark.parametrize("bases", [("Gross",), ("Gross", "Net")], ids=["one-measure", "two"])
+def test_a_summed_read_builds_no_row_as_python_objects(monkeypatch, bases):
+    """Its price is that of a sum in Arrow, which a tuple for each row passes."""
+    frame = _measures_by_place(["15110", "15130"], {"KEN": bases, "UGA": bases})
+    source = _Stored({_A.version_id: frame}, load_index(INDEX_FIXTURE))
+
+    def built(*_: object, **__: object) -> None:
+        raise AssertionError("the rows were built")
+
+    for module in (formats, groupby_codes):
+        monkeypatch.setattr(module, "canonical_frame_rows", built)
+    summed = source._summed(frame, source.version(_A.version_id), groupby=build._TOTAL)
+
+    assert 0 < summed.num_rows < frame.num_rows
+    # A sum that is refused names the variables, which it reads in Arrow too.
+    assert len(contributing_dcids(frame_rows(frame.columns, frame.table))) == 2 * len(bases)
 
 
 @pytest.mark.parametrize("purposes", [["15110"], ["15110", "15130"]], ids=["one-code", "two-codes"])
@@ -1973,7 +2132,7 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
         if recorded is None
         else {
             "output_profile": _profile(within=False).to_json(),
-            "trace": {"resolved_stat_vars": []},
+            "trace": _counts([frame]),
         }
     )
     located: list[LocatedRoot] = []
@@ -1998,6 +2157,10 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
     # The profile's 2 StatVars, 3 providers, 4 recipients and 5 periods bound 120 groups.
     groups = 120 if recorded == "profiled" else rows
     fold = rows * ARROW_FOLD_BYTES_PER_ROW + groups * ARROW_FOLD_BYTES_PER_GROUP
+    if recorded is None:
+        # Nothing says that its rows are of one measure.
+        fold += rows * pricing.MEASURE_COPY_BYTES_PER_ROW
+        fold += groups * pricing.MEASURE_STACK_BYTES_PER_GROUP
     assert [root.rendering.get("groupby") is not None for root in located] == [True, True]
     assert [root.read_bytes for root in located] == [
         pricing.root_read_bytes(None, rows=rows) + fold

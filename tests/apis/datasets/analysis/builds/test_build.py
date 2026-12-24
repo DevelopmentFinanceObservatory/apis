@@ -891,12 +891,13 @@ _SPARSE_YEARS = [
     ("step", "present"),
     [
         ({"op": "aggregate", "by": "recipient", "allow_sparse": True}, 3),
+        ({"op": "aggregate", "by": ["period", "recipient"], "allow_sparse": True}, 3),
         ({"op": "rank", "by": "value", "period": "all", "per_period": True}, 3),
         # A grid that is half full or more needs no caution.
         ({"op": "rank", "by": "value", "period": 2018}, None),
         ({"op": "rank", "by": "value", "period": "all"}, None),
     ],
-    ids=["aggregate", "each-year", "one-year", "value-of-years"],
+    ids=["aggregate", "by-period-too", "each-year", "one-year", "value-of-years"],
 )
 def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present):
     # Each place has the figures of two providers for its one year of three.

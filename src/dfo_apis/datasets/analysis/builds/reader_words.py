@@ -264,8 +264,8 @@ def measures_text(params: Mapping[str, Any], *, data: str, changes: bool) -> str
     measures = params["measures"]
     of = "" if data == DATA else f" of {data}"
     both = "the two" if len({measure["label"] for measure in measures}) == 2 else "them"
-    named = listed([" ".join((each["label"], *_when(each))) for each in measures])
-    text = f"The figures{of} are {named}, which are different measures, so"
+    named = listed([" ".join(("on", each["label"], *_when(each))) for each in measures])
+    text = f"The figures{of} rest {named}, which are different measures, so"
     if not (spans := params.get("spans", ())):
         return f"{text} a figure over years of each may mix {both}."
     shown = [f"{span['from']} to {span['to']}" for span in spans[:_NAMED_SPANS]]

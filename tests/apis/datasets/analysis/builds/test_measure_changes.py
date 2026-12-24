@@ -228,16 +228,27 @@ def test_a_figure_over_years_of_two_measures_names_its_years(case):
 
 
 @pytest.mark.parametrize(
-    ("measure", "figures"),
-    [(None, "The figures"), ("headline aid", 'The figures of "headline aid"')],
+    ("origin", "measure", "figures"),
+    [
+        ("a", None, "The figures"),
+        ("a", "headline aid", 'The figures of "headline aid"'),
+        # The figures of a stored share are percentages, which rest on the two all the same.
+        ("c", None, "The figures"),
+    ],
+    ids=["no-name", "named", "stored-share"],
 )
-def test_the_warning_names_what_each_measure_is_and_the_years_that_mix_them(measure, figures):
-    [warning] = _stated(_source(), "a", [_growth(2017, 2018)], measure=measure)
+def test_the_warning_names_what_each_measure_is_and_the_years_that_mix_them(
+    origin, measure, figures
+):
+    share = [_over_years("a", "sum", name="t") | {"by": ["period"], "period": None}]
+    share = _steps([*share, _share("t", by=None, match="pooled")])
+    source = _source(stored={"c": ("a", share)})
+    [warning] = _stated(source, origin, [{**_growth(2017, 2018), "input": origin}], measure=measure)
 
     assert warning == {
         "code": "measures_mixed",
         "severity": "warn",
-        "detail": f"{figures} are net disbursements up to 2017 and grant equivalents from 2018, "
+        "detail": f"{figures} rest on net disbursements up to 2017 and on grant equivalents from 2018, "
         "which are different measures, so the change from 2017 to 2018 mixes the two.",
         "params": {
             "measures": [
@@ -415,23 +426,23 @@ def test_a_dataset_of_one_measure_says_nothing():
     ids=["no-step-adds", "a-step-adds"],
 )
 @pytest.mark.parametrize("named", [True, False], ids=["base-known", "base-gone"])
-def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named):
-    caution = {
-        "code": "measures_mixed",
-        "severity": "warn",
-        "detail": "Two measures.",
-        "params": {"measures": []},
-    }
+@pytest.mark.parametrize("measure", ["headline aid", None], ids=["a-measure", "no-measure"])
+def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named, measure):
+    [mixed] = _mixed(NOT_KNOWN)
+    sides = Sides([], {"a": measure})
+    [caution] = measure_warnings([replace(mixed, inputs=("a",))], sides=sides)
     source = _source(stored={"e": ("a", None)}, warnings={"e": [caution]})
     if not named:
         source.composites = {_version(name).version_id: () for name in "ae"}
 
-    *_, warning = _stated(source, "e", [step])
+    [warning] = _stated(source, "e", [step], measure=measure)
 
-    assert (warning["detail"], warning["inputs"]) == (
-        "In the data used here: Two measures.",
-        ["e"],
-    )
+    if named and step["op"] == "aggregate":
+        # The calculation's own check comes to the same, and it is said once.
+        assert warning == caution
+        return
+    lead = "" if measure else "In the data used here: "
+    assert (warning["detail"], warning["inputs"]) == (f"{lead}{caution['detail']}", ["e"])
 
 
 def test_years_that_are_not_known_are_not_named():
