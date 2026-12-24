@@ -69,7 +69,8 @@ one side of a share, a compare, a sum or a join lacks, a growth's members with n
 year or no change to state, and a rank's with no figure in its period. A step that makes one value of
 several years states how many it asks for and which members have fewer (`years_warnings`), and is
 served whatever the share of years. A value that adds what two or more organisations of one register
-report says that money can be counted twice (`reporters_warning`), and a sum over codes one of them
+report says that money can be counted twice (`reporters_warning`), a value over years in which a
+dataset has two measures says that it mixes them (`measure_changes`), and a sum over codes one of them
 has no data for in a year is refused (`absent_codes`). The facts end with the cautions of the inputs
 that hold for the rows read (`passed_on`).
 
@@ -85,8 +86,9 @@ facts, so the build stores no doubt that another attempt can settle (`counted_tw
 
 Each step states what its values add up, by which the evaluation tells what the last one counts
 twice (`dfo_analysis_engine.run.amounts`). A derived version stores no such statement, so before a
-tree that adds values is priced, each derived input is computed once more from its own definition
-and recorded inputs, under a reservation of its own (`StoredVersions.read_inputs_again`). Where that
+tree that adds values, or reads a dataset of two measures, is priced, each derived input is computed
+once more from its own definition and recorded inputs, under a reservation of its own
+(`StoredVersions.read_inputs_again`). Where that
 cannot be done, what the input's values add up is not known, and the evaluation says that it could
 not be checked. A tree that adds nothing is not checked: a filter over an input that itself counts
 an amount twice gives a version with no warning, though the input's version has one.
@@ -147,6 +149,13 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     summed_codes,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
+from dfo_apis.datasets.analysis.builds.measure_changes import (
+    MEASURES_MIXED,
+    MeasuresMixed,
+    measure_warnings,
+    measures_mixed,
+    spliced_composite,
+)
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
@@ -266,6 +275,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import component_of
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.frames.statistics import (
@@ -512,6 +522,10 @@ class StoredVersions:
     ops: frozenset[str] = frozenset()
     # What the rows of each derived input add up, `None` where a row names its one amount.
     computed_again: dict[str, _ComputedAgain | None] = field(default_factory=dict)
+    # The derived inputs that could not be computed again although no step adds, by version.
+    not_read_again: set[str] = field(default_factory=set, init=False)
+    # The spliced composites each version is made from (`spliced`).
+    composites: dict[str, tuple[CompositeDeclaration, ...]] = field(default_factory=dict)
     # Whether a run may add up rows of two roots. A summed root's rows have a label of the
     # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
@@ -621,9 +635,43 @@ class StoredVersions:
             self.compares = self.compares or reads_two_roots(definition)
             self._read_again(versions, permit=permit, ledger=ledger)
             return
-        # No step adds, and what one takes away holds no difference, so nothing is checked.
+        # No step adds, and what one takes away holds no difference, so nothing is checked. A value
+        # can still rest on two measures of a dataset that its input was made from.
+        spliced = {name: each for name, each in versions.items() if self.spliced(each.version_id)}
+        if spliced:
+            self._read_again(spliced, permit=permit, ledger=ledger)
         for version in versions.values():
-            self.computed_again.setdefault(version.version_id, None)
+            if version.version_id not in self.computed_again:
+                self.computed_again[version.version_id] = None
+                self.not_read_again.add(version.version_id)
+
+    def spliced(self, version_id: str) -> tuple[CompositeDeclaration, ...]:
+        """The spliced composites the version `version_id` is made from, its inputs' included
+        (`measure_changes`). A base whose definition is gone names none."""
+        if version_id not in self.composites:
+            version = self.version(version_id)
+            if version.inputs:
+                found = [each for below in version.inputs.values() for each in self.spliced(below)]
+            else:
+                try:
+                    composite = spliced_composite(self._definition(version.dataset_id))
+                except InputUnreadable:
+                    composite = None
+                found = [] if composite is None else [composite]
+            self.composites[version_id] = tuple({each.provenance: each for each in found}.values())
+        return self.composites[version_id]
+
+    def measures_mixed(
+        self, evaluation: Evaluation, versions: Mapping[str, InputVersion]
+    ) -> list[MeasuresMixed]:
+        """What the values of `evaluation`, over `versions`, mix of the measures of a spliced
+        composite (`measure_changes.measures_mixed`)."""
+        found = [each for one in versions.values() for each in self.spliced(one.version_id)]
+        return measures_mixed(
+            evaluation.amounts,
+            frame=evaluation.frame,
+            composites={each.provenance: each for each in found}.values(),
+        )
 
     def _subtracts(self, version: InputVersion) -> bool:
         """Whether `version` is computed through a difference or a growth, its inputs included, or
@@ -660,7 +708,12 @@ class StoredVersions:
             definition,
             lines=lines,
             cautions={
-                name: cast("list[dict[str, Any]]", row.facts.get("warnings", ()))
+                name: [
+                    warning
+                    for warning in cast("list[dict[str, Any]]", row.facts.get("warnings", ()))
+                    # The version states its own, by what its rows count.
+                    if warning["code"] != MEASURES_MIXED or row.version_id in self.not_read_again
+                ]
                 for name, row in rows.items()
             },
             own=own,
@@ -1605,6 +1658,7 @@ def build_derived(
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, fields=fields)
         warnings += years_warnings(lacking, fields=fields)
+        warnings += measure_warnings(source.measures_mixed(computed.evaluation, versions))
         if counted_twice is not None:
             warnings.append(overlap_warning(counted_twice, fields=fields))
         if source.adds_reporters or adds_reporters(computed.evaluation):
@@ -1634,7 +1688,7 @@ def build_derived(
             source=source,
             permit=derived_permit(deps),
             ledger=deps.materialise_ledger,
-            memberships=source.memberships,
+            memberships=replace(source.memberships, states_result=True),
             overlapping=overlapping_reporters(deps.code_index),
             beside=source.held_bytes,
             then=written,

@@ -1842,6 +1842,17 @@ def test_an_overlap_names_its_members_or_carries_no_params():
         assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
 
 
+def test_mixed_measures_name_each_measure_and_count_their_spans():
+    bare = {"code": "measures_mixed", "severity": "warn"}
+    measures = [{"label": "net disbursements", "to": 2017}, {"label": "grants", "from": 2018}]
+    spans = {"spans": [{"from": 2017, "to": 2018}], "count": 1}
+    assert schema_errors({**bare, "params": {"measures": measures}}, "Warning") == []
+    assert schema_errors({**bare, "params": {"measures": measures, **spans}}, "Warning") == []
+    assert schema_errors(bare, "Warning")
+    for wrong in (spans, {"measures": measures[:1]}, {"measures": measures, "count": 1}):
+        assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
+
+
 def test_a_unit_per_series_warning_counts_the_variables_past_the_twentieth():
     members = [{"id": f"dc/{i}", "label": f"Variable {i}"} for i in range(21)]
     warning = {"code": "unit_per_series", "severity": "info"}

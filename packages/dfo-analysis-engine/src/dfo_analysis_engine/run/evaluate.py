@@ -425,8 +425,9 @@ class Evaluation:
     order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places or
     parties that a value of the frame adds up although both include the same amounts, or may
     (`run.amounts.counted_twice`), and names none where that could not be checked. `amounts` is
-    what each row of `frame` adds up, where the policy's `Memberships.with_result` asks and a row
-    does not name it itself, and `counted_twice` is then `None`."""
+    what each row of `frame` adds up, where the policy's `Memberships.with_result` or
+    `states_result` asks and a row does not name it itself. `counted_twice` is `None` under the
+    first."""
 
     ref: FrameRef
     frame: Frame
@@ -493,7 +494,9 @@ def evaluate(
         or not memberships.check
         or not may_add(recipe, root_adds=walk.root_adds)
         else _counted_twice(call.amounts, memberships=memberships),
-        amounts=call.amounts if memberships is not None and memberships.with_result else None,
+        amounts=call.amounts
+        if memberships is not None and (memberships.with_result or memberships.states_result)
+        else None,
     )
 
 

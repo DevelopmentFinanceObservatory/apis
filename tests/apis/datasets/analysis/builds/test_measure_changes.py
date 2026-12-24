@@ -1,0 +1,330 @@
+"""The warning of a figure that rests on two measures of one dataset (`measures_mixed`)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pyarrow as pa
+import pytest
+from dfo_frame_grammar import Frame, build_frame_from_arrow
+
+from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows, Divisors
+from dfo_analysis_engine.run.amounts import NOT_KNOWN
+from dfo_apis.datasets.analysis.builds.build import InputUnreadable, StoredVersions
+from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
+from dfo_apis.datasets.analysis.builds.measure_changes import (
+    MeasuresMixed,
+    measure_warnings,
+    measures_mixed,
+    spliced_composite,
+)
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
+from tests.apis.datasets.analysis.builds.test_place_overlaps import _dataset, _enrichment
+from tests.apis.datasets.analysis.builds.test_tree import _counts, _uk_headline_aid
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
+
+_HEADLINE = next(composite for composite in COMPOSITES if composite.kind == "spliced")
+_LINES = Lines(keys=frozenset({"provider"}), base=True)
+
+
+def _two_donors() -> Frame:
+    """The United Kingdom's headline aid from 2010, and France's as the same amounts from 2018."""
+    frame = _uk_headline_aid()
+    table = frame.table.drop(["status"])
+    rows = table.to_pylist()
+    france = [
+        {**row, "financingProvider": "country/FRA"} for row in rows if row["time_period"] >= "2018"
+    ]
+    both = type(table).from_pylist([*rows, *france], schema=table.schema)
+    return build_frame_from_arrow(both, role_keys=["financingProvider"])
+
+
+@dataclass(kw_only=True)
+class _Headline(StoredVersions):
+    """`StoredVersions` over `base`, the rows of the dataset `a` of `provenance`, and `stored`,
+    the steps of a dataset computed from another, `None` where its definition is gone."""
+
+    base: Frame
+    provenance: str = _HEADLINE.provenance
+    stored: Mapping[str, tuple[str, list[dict[str, Any]] | None]] = field(default_factory=dict)
+    warnings: Mapping[str, list[dict[str, Any]]] = field(default_factory=dict)
+
+    def version(self, version_id: str) -> Any:
+        return self.versions.setdefault(version_id, self._row(version_id))
+
+    def _row(self, version_id: str) -> Any:
+        name = version_id[-1]
+        origin = self.stored[name][0] if name in self.stored else None
+        return SimpleNamespace(
+            dataset_id=_dataset(name),
+            version_id=version_id,
+            inputs={} if origin is None else {origin: _version(origin).version_id},
+            resolved_periods=None,
+            manifest={"trace": _counts([self.base])} if origin is None else None,
+            facts={"warnings": self.warnings.get(name, [])},
+        )
+
+    def _definition(self, dataset_id: str) -> Any:
+        if dataset_id == _dataset("a"):
+            return {"facets": {"provenance": self.provenance}}
+        return {"steps": self.stored[dataset_id[-1]][1] or []}
+
+    def rows(self, version: Any) -> int:
+        return self.base.num_rows
+
+    def recorded_definition(self, version: Any, versions: Any) -> Any:
+        origin, steps = self.stored[version.dataset_id[-1]]
+        if steps is None:
+            raise InputUnreadable("gone")
+        return self.tree(origin, steps)
+
+    def tree(self, *names: Any) -> tuple[dict[str, Any], dict[str, Lines]]:
+        """The definition of the steps last in `names` over the dataset before, and its lines."""
+        origin, steps = names
+        definition = _canonical(
+            {"identity_version": 2, "inputs": {origin: _dataset(origin)}, "steps": steps}
+        )
+        if origin not in self.stored:
+            return definition, {origin: _LINES}
+        below = self.stored[origin]
+        return definition, {origin: output_lines(*self.tree(below[0], below[1] or [_YEARLY]))}
+
+    def stored_frame(self, version: Any) -> Any:
+        name = version.dataset_id[-1]
+        if name not in self.stored:
+            return self.base
+        origin, steps = self.stored[name]
+        return self.computed(origin, steps or [_YEARLY]).frame
+
+    def computed(self, origin: str, steps: list[dict[str, Any]], **asked: Any) -> Any:
+        definition, lines = self.tree(origin, steps)
+        request = derived_request(definition, versions={origin: _version(origin)}, lines=lines)
+        return compute_analysis(
+            request,
+            source=self.reading(definition),
+            memberships=replace(self.memberships, **asked),
+        ).evaluation
+
+
+def _version(name: str) -> InputVersion:
+    return InputVersion(dataset_id=_dataset(name), version_id="cv_" + name * 32)
+
+
+def _source(*, base: Frame | None = None, **stated: Any) -> _Headline:
+    return _Headline(
+        store=cast(Any, None),
+        reads={},
+        enrichment=_enrichment(),
+        groupby_index=load_index(INDEX_FIXTURE),
+        base=base or _two_donors(),
+        **stated,
+    )
+
+
+def _stated(source: _Headline, origin: str, steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The `measures_mixed` warnings of a build of `steps` over the dataset `origin`."""
+    versions = {origin: _version(origin)}
+    definition, lines = source.tree(origin, steps)
+    source.read_inputs_again(definition, versions)
+    evaluation = source.computed(origin, steps, states_result=True)
+    own = measure_warnings(source.measures_mixed(evaluation, versions))
+    passed = source.passed_on(definition, versions=versions, lines=lines, own=own)
+    return cast(Any, [each for each in (*own, *passed) if each["code"] == "measures_mixed"])
+
+
+def _spans(warnings: Sequence[Mapping[str, Any]]) -> list[tuple[int, int]]:
+    return [(span["from"], span["to"]) for each in warnings for span in each["params"]["spans"]]
+
+
+def _growth(first: int, last: int, **stated: Any) -> dict[str, Any]:
+    period = {"from": first, "to": last}
+    return {
+        "as": "g",
+        "op": "growth",
+        "input": "a",
+        "operation": "relative",
+        "period": period,
+        **stated,
+    }
+
+
+def _only(name: str, source: str, member: str) -> dict[str, Any]:
+    where = {"column": "provider", "in": [f"country/{member}"]}
+    return {"as": name, "op": "filter", "input": source, "where": where}
+
+
+def _over_years(source: str, operation: str, name: str = "m") -> dict[str, Any]:
+    return {
+        "as": name,
+        "op": "aggregate",
+        "input": source,
+        "by": ["provider"],
+        "operation": operation,
+        "period": "all",
+        "allow_sparse": True,
+    }
+
+
+_YEARLY = {"as": "y", "op": "aggregate", "input": "a", "by": ["provider"], "operation": "sum"}
+_RANK = {"as": "r", "op": "rank", "input": "g", "by": "value", "limit": "all", "period": "latest"}
+_TO_2018 = {"from": 2017, "to": 2018}
+
+
+def _share(of: str, by: str | None = "provider", **stated: Any) -> dict[str, Any]:
+    matched = {} if by is None else {"by": by}
+    return {"as": "s", "op": "share", "input": "a", "of": of, **matched, **stated}
+
+
+_MIXED = {
+    "a change across the year": ([_growth(2017, 2018)], [(2017, 2018)]),
+    "a change before it": ([_growth(2010, 2015)], []),
+    "a change after it": ([_growth(2018, 2022)], []),
+    "a mean of every year of the one donor with both": (
+        [_over_years("a", "mean")],
+        [(2010, 2025)],
+    ),
+    "a sum of the donor with one measure": (
+        [_only("f", "a", "FRA"), _over_years("f", "sum")],
+        [],
+    ),
+    "a peak, which is one year's amount": ([_over_years("a", "max")], []),
+    "a rank by the sum of a span": (
+        [{**_RANK, "input": "a", "period": {"from": 2016, "to": 2019}, "operation": "sum"}],
+        [(2016, 2019)],
+    ),
+    "a rank of one year": ([{**_RANK, "input": "a", "period": 2018}], []),
+    "each year's share of a total": (
+        [
+            {**_over_years("a", "sum", name="t"), "by": ["period"], "period": None},
+            _share("t", by=None, match="pooled"),
+        ],
+        [],
+    ),
+}
+
+
+def _steps(steps: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [{key: value for key, value in step.items() if value is not None} for step in steps]
+
+
+@pytest.mark.parametrize("case", _MIXED)
+def test_a_figure_over_years_of_two_measures_names_its_years(case):
+    steps, spans = _MIXED[case]
+
+    assert _spans(_stated(_source(), "a", _steps(steps))) == spans
+
+
+def test_the_warning_names_what_each_measure_is_and_the_years_that_mix_them():
+    [warning] = _stated(_source(), "a", [_growth(2017, 2018)])
+
+    assert warning == {
+        "code": "measures_mixed",
+        "severity": "warn",
+        "detail": "Net disbursements up to 2017 and grant equivalents from 2018 are different "
+        "measures, so the change from 2017 to 2018 mixes the two.",
+        "params": {
+            "measures": [
+                {"label": "net disbursements", "to": 2017},
+                {"label": "grant equivalents", "from": 2018},
+            ],
+            "spans": [_TO_2018],
+            "count": 1,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "spans"), [(2017, 2018, [(2017, 2018)]), (2010, 2015, [])]
+)
+def test_a_step_over_a_stored_change_says_it_again(first, last, spans):
+    """The version says it of the rows it has, with no name of an input."""
+    stored = {"c": ("a", [_growth(first, last)]), "d": ("c", [{**_RANK, "input": "c"}])}
+    source = _source(stored=stored)
+
+    for origin in stored:
+        warnings = _stated(source, origin, [{**_RANK, "input": origin}])
+        assert _spans(warnings) == spans
+        assert all("inputs" not in warning for warning in warnings)
+
+
+def test_a_rank_of_stored_means_names_the_years_each_was_made_of():
+    """A mean has no column that says which dataset its years came from."""
+    source = _source(stored={"c": ("a", [_over_years("a", "mean")])})
+
+    [warning] = _stated(source, "c", [{**_RANK, "input": "c"}])
+
+    assert _spans([warning]) == [(2010, 2025)]
+    assert "the figure from 2010 to 2025 mixes the two" in warning["detail"]
+
+
+def test_a_change_over_stored_yearly_sums_reads_the_years_of_each():
+    source = _source(stored={"f": ("a", [_YEARLY])})
+
+    assert _spans(_stated(source, "f", [_growth(2017, 2018, input="f")])) == [(2017, 2018)]
+
+
+def _mixed(amounts: Amounts) -> list[MeasuresMixed]:
+    return measures_mixed(amounts, frame=_uk_headline_aid(), composites=[_HEADLINE])
+
+
+def test_a_value_counts_the_years_of_the_sum_it_is_divided_by():
+    """The second of two values, of 2017 as the first, is divided by an amount of 2018."""
+    source = _uk_headline_aid().table
+    at = {row["time_period"]: number for number, row in enumerate(source.to_pylist())}
+
+    def counted(*years: str) -> CountedRows:
+        rows = pa.array([at[year] for year in years], pa.int32())
+        values = pa.array(range(len(years)), pa.int32())
+        return CountedRows(source=source, rows=rows, values=values, sides=values)
+
+    both = pa.array([0, 1], pa.int32())
+    amounts = Amounts(
+        parts=(counted("2017", "2017"),),
+        divisors=(Divisors(parts=(counted("2016", "2018"),), sums=both, values=both),),
+    )
+
+    assert _spans(measure_warnings(_mixed(amounts))) == [(2017, 2018)]
+
+
+def test_a_dataset_of_one_measure_says_nothing():
+    source = _source(provenance="provenance/OECD_DAC1")
+
+    assert _stated(source, "a", [_growth(2017, 2018)]) == []
+
+
+def test_what_an_input_says_stands_where_it_cannot_be_computed_again():
+    caution = {
+        "code": "measures_mixed",
+        "severity": "warn",
+        "detail": "Two measures.",
+        "params": {"measures": []},
+    }
+    source = _source(stored={"e": ("a", None)}, warnings={"e": [caution]})
+
+    [warning] = _stated(source, "e", [{**_RANK, "input": "e", "period": 2018}])
+
+    assert (warning["detail"], warning["inputs"]) == ("Two measures.", ["e"])
+
+
+def test_years_that_are_not_known_are_not_named():
+    [warning] = measure_warnings(_mixed(NOT_KNOWN))
+
+    assert "may mix the two" in str(warning["detail"])
+    assert "spans" not in cast(Any, warning["params"])
+
+
+@pytest.mark.parametrize("facet", ["{}", {"state": "value", "ref": "{}"}])
+def test_either_identity_version_names_its_composite(facet):
+    def read(ref: str) -> object:
+        bound = ref if isinstance(facet, str) else {**facet, "ref": ref}
+        return spliced_composite({"facets": {"provenance": bound}})
+
+    stacked = next(composite for composite in COMPOSITES if composite.kind != "spliced")
+    assert read(_HEADLINE.provenance) is _HEADLINE
+    assert read(stacked.provenance) is None

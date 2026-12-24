@@ -19,6 +19,7 @@ from typing import Any
 
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, Lines
+from dfo_apis.datasets.analysis.builds.measure_changes import MEASURES_MIXED
 from dfo_apis.datasets.serving.builds.facts import (
     COUNTRIES_WITH_DATA,
     PLACES_WITHOUT_DATA,
@@ -107,13 +108,15 @@ def passed_on(
                     entry = {key: value for key, value in each.items() if key != "inputs"}
                     key = json.dumps(entry, sort_keys=True)
                     found.setdefault(key, (entry, []))[1].append(name)
-    stated = {warning["code"] for warning in own} | {entry["code"] for entry, _ in found.values()}
+    own_codes = {warning["code"] for warning in own}
+    stated = own_codes | {entry["code"] for entry, _ in found.values()}
     repeated = {what for warning in own if (what := _what(warning)) is not None}
     noun = _noun(definition["steps"][-1])
     return [
         {**entry, "detail": _detail(entry, names, noun=noun), "inputs": names}
         for entry, names in found.values()
         if _what(entry) not in repeated
+        and not (entry["code"] == MEASURES_MIXED and MEASURES_MIXED in own_codes)
         # A value that adds reporters says already that the rows have several.
         and not (entry["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in stated)
     ]
@@ -203,6 +206,8 @@ def _detail(entry: Mapping[str, Any], names: Sequence[str], *, noun: str) -> str
             return f"{inputs} {'has' if one else 'have'} no data for {places}."
         case [reason] if reason == SERIES_WITHOUT_DATA:
             return f"{inputs} {'leaves' if one else 'leave'} out some of the series asked for."
+    if entry["code"] == MEASURES_MIXED:
+        return entry["detail"]
     return f"In {inputs}: {entry.get('detail', entry['code'])}"
 
 
