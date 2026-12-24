@@ -189,6 +189,7 @@ from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
+    began_reading_at,
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
@@ -203,8 +204,7 @@ from dfo_apis.datasets.wire.warnings import (
 )
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions, write_grants
-from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
     Lineage,
@@ -1009,7 +1009,7 @@ def build_derived(
         As `compute_analysis` and the publication.
     """
     release = current_release()
-    read_at = job.claimed_at if job.claimed_at is not None else utc_now()
+    read_at = began_reading_at(services.store, job)
     source = StoredVersions(
         store=services.store,
         reads=services.reads,
@@ -1038,6 +1038,7 @@ def build_derived(
     inputs = {name: version.version_id for name, version in sorted(versions.items())}
     input_ids = sorted(set(inputs.values()))
     observation = release_observation(release, read_at=read_at)
+    build = takedown_causes.Build(read_at=read_at, knows_source=True)
 
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
@@ -1078,6 +1079,7 @@ def build_derived(
                 "working",
                 attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count),
                 inputs=input_ids,
+                build=build,
             )
             sources = _input_sources(tx, inputs.values())
             continuing = input_continuations(
@@ -1106,7 +1108,7 @@ def build_derived(
                 progress=progress,
             )
         except ObjectNameTaken:
-            if fenced_withdrawal(services.store, version_id, inputs=input_ids) is None:
+            if fenced_withdrawal(services.store, version_id, inputs=input_ids, build=build) is None:
                 raise
             return _Withdrawn(version_id=version_id, sources=sources)
         facts = derived_facts(

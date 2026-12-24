@@ -323,6 +323,15 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1031_capped_place_list.sql"): RollbackApproval(
         "4b33c31449ca0594708a9a08848c04f47b30e8bf4bb98fa168f0702d3ba4f645"
     ),
+    # New tables and functions the prior image never names, a wider grant and one foreign key
+    # fewer. Its takedowns record no cause, which counts as the strictest one. A settlement it
+    # replays reads the withdrawal of the version it names, so a rollback waits until each has one.
+    (_BOOKKEEPING_TABLE, "1032_v2_takedown_cause.sql"): RollbackApproval(
+        "9cd59e571a0f3a536ae771fb83b8104df17d7284660f3202517a22957271bb61",
+        precondition="SELECT s.intent_key FROM datasets.component_settlement s "
+        "WHERE s.withdrawn_version IS NOT NULL AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w "
+        "WHERE w.version_id = s.withdrawn_version) LIMIT 1",
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
