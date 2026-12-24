@@ -99,6 +99,7 @@ from dfo_apis.datasets.serving.builds.keeping import lost_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
+    began_reading_at,
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
@@ -116,7 +117,6 @@ from dfo_apis.datasets.wire.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
-from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
@@ -291,7 +291,7 @@ def build_and_publish(
     refuses with `OverCeilingError` before any fetch, and materialisation refusals propagate,
     as does `MaterialisationCancelled` once the attempt lost its job."""
     release = current_release()
-    read_at = job.claimed_at if job.claimed_at is not None else utc_now()
+    read_at = began_reading_at(services.store, job)
     snapshot = deps.coverage.snapshot()
     query = legacy_build_definition(stored)
     estimate = sync_estimate(

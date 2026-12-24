@@ -40,7 +40,8 @@ it or after it:
    A withdrawn `cv_` whose every cause a lift freed does not refuse a build that began reading
    after the lift and knows what its rows were made from, or whose `cv_` the lift named
    (`takedown_causes.may_end`). Its inputs, and the ids of the rows it was cut from
-   (`BuiltVersion.uncut_versions`) while no lift named them, still do. Step 4 then ends the withdrawal in this transaction.
+   (`BuiltVersion.uncut_versions`) while no lift named them, still do. A lift that names an uncut id
+   frees the cut with it (`takedown_causes.uncut_withdrawal`). Step 4 then ends the withdrawal in this transaction.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -337,6 +338,16 @@ def publish_version(
                 build=built.build,
             )
             copied = True
+
+
+def began_reading_at(store: DatasetStore, job: Job) -> datetime:
+    """When the attempt of `job` began reading its sources, by the database's clock, which also
+    stamps a lift: the claim of the attempt. The time a lift freed a version is compared with it, so
+    this host's clock does not stand in for it, and a job with no claim reads the database's."""
+    if job.claimed_at is not None:
+        return job.claimed_at
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
+        return v2_versions.database_now(tx)
 
 
 def copy_to_pinned(
@@ -934,6 +945,7 @@ __all__ = [
     "Refused",
     "Superseded",
     "UnregisteredFiles",
+    "began_reading_at",
     "blocked_build_problem",
     "fenced_withdrawal",
     "job_withdrawal_problem",

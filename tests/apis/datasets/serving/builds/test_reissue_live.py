@@ -20,6 +20,7 @@ from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.publication import (
     Published,
     Refused,
+    began_reading_at,
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
@@ -39,7 +40,11 @@ from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotRevoked
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from tests.apis.datasets.serving.builds import test_build_live as builds
-from tests.apis.datasets.serving.builds._support import publish_registered
+from tests.apis.datasets.serving.builds._support import (
+    build_deps,
+    publish_registered,
+    register_definition,
+)
 from tests.apis.datasets.serving.builds.test_build_live import (
     _built,
     _claimed,
@@ -157,7 +162,7 @@ def test_a_cut_of_withdrawn_rows_returns_only_once_its_source_is_sound_or_named(
     """`/api` has the uncut rows under the dataset that leaves party totals out, so the takedown
     withdraws them under that id, and under none of the twin that keeps the totals. A build of the
     cut knows the uncut rows alone. The total is wrong, and the cut of the corrected rows is the
-    same version. When the figures were right, a lift has to name both."""
+    same version. When the figures were right, a lift names the uncut rows alone."""
     definition = {
         "facets": {
             "measurement_method": "GrantEquivalent",
@@ -205,9 +210,6 @@ def test_a_cut_of_withdrawn_rows_returns_only_once_its_source_is_sound_or_named(
     else:
         # The takedown was a mistake. No build issues the uncut rows under an id of this dataset.
         total = 900
-        lift(dataset, "--reissue", version, "--apply")
-        refused = _cut_with(store, jobs, buckets, dataset, monkeypatch)
-        assert (refused.status, _closed(store, version)) == ("failed", {version})
         whole = base_version_id(dataset_id=dataset, rows_sha256=uncut)
         lift(dataset, "--reissue", whole, "--apply")
 
@@ -488,6 +490,9 @@ def test_recover_asks_for_no_takedown_of_a_version_issued_again(store, jobs, buc
     assert isinstance(_build(store, jobs, buckets, family.dataset, family.root), Published)
     assert _closed(store, f"{family.dataset}@{_OLD}")
     assert unwithdrawn_revocations(store) == []
+    # A later revocation of the pair is no part of the takedown that ended.
+    _sql("UPDATE datasets.version_revocation SET revoked_at = now()")
+    assert [each.version_id for each in unwithdrawn_revocations(store)] == [family.root]
 
 
 _REFUSES_LIVE_SLOTS = upkeep._refuses_live_slots
@@ -507,3 +512,73 @@ def test_a_second_takedown_passes_the_check_of_live_slots(
     assert (status, _closed(store, family.root)) == (1, set())
     command(buckets, family.root, again=True)
     assert _closed(store, family.root) == {family.root}
+
+
+def _taken(lines: list[dict[str, object]], *, dry_run: bool) -> dict[str, object]:
+    event = "datasets_takedown_planned" if dry_run else "datasets_version_taken_down"
+    return next(line for line in lines if line["event"] == event)
+
+
+@pytest.mark.parametrize("path", ["v2", "api"])
+def test_a_repeat_that_leaves_an_id_issued_again_names_it_and_is_not_finished(
+    store, buckets, command, lift, family, path
+):
+    """The version named stays closed, and another id of its rows is public again. The command
+    cannot tell whether that id came back by mistake."""
+    if path == "api":
+        _leave_only_api_versions()
+        named, back = f"{family.posted}@{_OLD}", f"{family.dataset}@{_OLD}"
+    else:
+        named, back = family.root, f"{family.dataset}@{_OLD}"
+    assert command(buckets, named)[0] == 0
+    lift(family.dataset, "--reissue", back, "--apply")
+    assert _write(store, family.dataset, _OLD, _ROWS) == "served"
+
+    for dry_run in (True, False):
+        status, lines = command(buckets, named, dry_run=dry_run)
+
+        said = _taken(lines, dry_run=dry_run)
+        assert (status, said["issued_again"]) == (4, [back])
+        assert said.get("state") in (None, "issued_again")
+        (left,) = [line for line in lines if line["event"] == "datasets_takedown_issued_again"]
+        assert left["versions"] == [back]
+        assert "--again" in str(left["command"])
+    assert _closed(store, back) == set()
+    assert back in " ".join(lines[-1]["not_done"])
+    assert "--again" in " ".join(lines[-1]["next"])
+
+    status, lines = command(buckets, named, accept_standing=[back])
+    assert status == 0
+    assert _taken(lines, dry_run=False)["state"] == ("purged" if path == "v2" else "revoked")
+
+    assert command(buckets, named, again=True)[0] == 0
+    assert _closed(store, back) == {back}
+
+
+def test_a_repeat_still_lists_a_version_of_another_dataset_issued_again_before_it(
+    store, jobs, buckets, command, lift, family
+):
+    """Its rows are those withdrawn, whatever closed it once."""
+    root = family.root
+    command(buckets, root)
+    lift(family.dataset, "--reissue", root, "--apply")
+    assert isinstance(_build(store, jobs, buckets, family.dataset, root), Published)
+    other = register_definition(build_deps(store), window={"kind": "range", "start_year": 1999})
+    copy = base_version_id(dataset_id=other, rows_sha256=_ROWS)
+    assert isinstance(_build(store, jobs, buckets, other, copy), Published)
+
+    for _ in range(2):
+        status, lines = command(buckets, copy)
+        said = _taken(lines, dry_run=False)
+        assert (status, said["standing_versions"][root]) == (4, "same_rows")
+        assert root in " ".join(lines[-1]["next"])
+
+
+def test_a_build_reads_when_it_began_from_the_database_clock(store, jobs):
+    """A lift is stamped by the database, so a host whose clock is fast must not say when a build
+    began."""
+    job = _claimed(jobs, register_definition(build_deps(store)))
+    assert began_reading_at(store, job) == job.claimed_at
+    began = began_reading_at(store, replace(job, claimed_at=None))
+    [(late,)] = _sql("SELECT clock_timestamp()")
+    assert job.claimed_at < began < late

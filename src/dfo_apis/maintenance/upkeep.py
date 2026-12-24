@@ -1642,6 +1642,81 @@ def _report_uncovered(
     )
 
 
+@dataclass(frozen=True)
+class _IssuedAgainReport:
+    """The ids that a repeated takedown left open because a build issued them again
+    (`takedown.issued_since`): all of them, those `owed` a person's decision, and the `command`
+    that takes them down."""
+
+    ids: Sequence[str]
+    owed: Sequence[str]
+    command: str
+
+    @property
+    def fields(self) -> dict[str, object]:
+        return {
+            "issued_again": list(self.ids),
+            "issued_again_accepted": sorted({*self.ids} - {*self.owed}),
+        }
+
+    @property
+    def not_done(self) -> list[_NotDone]:
+        if not self.owed:
+            return []
+        return [
+            _NotDone(f"{', '.join(self.owed)} was issued again after a lift and is still public")
+        ]
+
+    @property
+    def steps(self) -> list[str]:
+        if not self.owed:
+            return []
+        accepting = " ".join(f"--accept-standing {each}" for each in self.owed)
+        return [
+            f"read each version issued again: {', '.join(self.owed)}. If one has the withdrawn "
+            f"figures, `{self.command}` plans the takedown of all of them and blocks the dataset "
+            f"again. Accept those that are sound with `{accepting}`"
+        ]
+
+
+def _report_issued_again(
+    version: str,
+    ids: Sequence[str],
+    accepted: Collection[str],
+    next_run: _NextTakedown,
+    options: Mapping[str, _Option],
+) -> _IssuedAgainReport:
+    """Name the `ids` that a repeated takedown of `version` left open, on one
+    `datasets_takedown_issued_again` line with the command that closes them. They hold the rows
+    taken down or came back rightly from a corrected source, and the run cannot tell which. An
+    operator freed each one before, so its own name, and no dataset id, puts it among the
+    `accepted`."""
+    report = _IssuedAgainReport(
+        ids=ids,
+        owed=[each for each in ids if each not in accepted],
+        command=_command_line(
+            "admin",
+            "takedown",
+            version,
+            reason=next_run.reason,
+            by=next_run.by,
+            **{**options, "again": True},
+            dry_run=True,
+        ),
+    )
+    if ids:
+        emit(
+            "datasets_takedown_issued_again",
+            severity="WARNING" if report.owed else "INFO",
+            version=version,
+            versions=list(ids),
+            accepted=sorted({*ids} - {*report.owed}),
+            state="public: a build issued each one again after a lift, and this run leaves it",
+            command=report.command,
+        )
+    return report
+
+
 def _id_effects(family: takedown_closure.ApiFamily, *, blocks: bool) -> dict[str, str]:
     """What a takedown of `family` does under each id the dataset has or can have in v2. It
     `blocks` those that name the dataset, and refuses the withdrawn rows alone under one of
@@ -1949,13 +2024,14 @@ def _report_shares(
     version: str,
     reached: Iterable[pinned_map.VersionReference],
     accept_unnamed: int,
+    issued_again: Collection[str] = (),
 ) -> _SharesReport:
     """Name the shares that show the versions in `reached` on `datasets_takedown_shares` lines.
     A share that shows an analysis frame whose inputs are not recorded has a
     `datasets_takedown_share_still_public` line too, with those frames and the command that
     removes it. `unnamed` shares, those among them, are owed a decision unless `accept_unnamed`
     is their exact count: no run can clear them, and another count means the operator has not
-    read them all."""
+    read them all. A share shows a version of `issued_again`, which this run leaves public."""
     try:
         found = shares_showing(store, reached)
     except _NoPresentationUser as exc:
@@ -1994,6 +2070,8 @@ def _report_shares(
         )
     unnamed = len(found.unnamed)
     done = [f"{len(found.affected)} shares that show these versions withhold them when read"]
+    if issued_again:
+        done[0] += ", but for those issued again"
     not_done = []
     still_public = f"{unnamed} shares that have a card no takedown can withhold are still public"
     if unnamed and unnamed == accept_unnamed:
@@ -2015,8 +2093,9 @@ def _report_shares(
 
 _NO_UNDO = (
     "no command brings a version back by itself: after `admin lift-block DATASET --reissue "
-    "VERSION`, the next build that finds the same rows issues the version again. The charts and "
-    "cards withdrawn with it stay withdrawn"
+    "VERSION`, the next build that finds the same rows issues the version again. Cards in shares "
+    "show it again then. A chart stays withdrawn when the takedown withdrew it, which it does with "
+    "DFO_TAKEDOWN_COMPONENTS on"
 )
 
 _REASON_IS_PUBLIC = (
@@ -2578,7 +2657,7 @@ def _after_dry_run(
         "not be comparable. Repeat the dry run with `command`, and add `--accept-standing` by name "
         "for each listed version you have read and leave up, until `versions_not_reached` is 0"
         if again
-        else "settle each version of `standing_versions`, then run `command`, with "
+        else "settle each version of `standing_versions` and `issued_again`, then run `command`, with "
         "`--accept-standing` for each that you have read and leave up",
         "command": _command_line(
             "admin",
@@ -2590,6 +2669,11 @@ def _after_dry_run(
             dry_run=again,
         ),
     }
+
+
+def _still_closed(pairs: Set[tuple[str, str]], left: Collection[str]) -> set[tuple[str, str]]:
+    """The v1 `pairs` a takedown closes, without those of `left`, by name, which it leaves open."""
+    return {pair for pair in pairs if "@".join(pair) not in left}
 
 
 def _plan_takedown(
@@ -2628,11 +2712,10 @@ def _plan_takedown(
             left = issued_since(
                 tx,
                 version,
-                {*refused_in_v2, *found, *("@".join(pair) for pair in pairs)},
+                {*refused_in_v2, *("@".join(pair) for pair in pairs)},
                 again=again,
             )
             refused_in_v2 = [each for each in refused_in_v2 if each not in left]
-            found = {each: how for each, how in found.items() if each not in left}
             would_revoke = {
                 pair
                 for pair in pairs - pinned_map.revoked_pairs(tx, pairs)
@@ -2652,8 +2735,8 @@ def _plan_takedown(
             slots = _unread_slots(exc)
         waiting = _waiting_fields(store, reached)
         cards = _report_old_cards(store, version, reached)
-        shares = _report_shares(store, version, reached, accept_unnamed)
-        files, files_read = _report_api_files(store, version, pairs)
+        shares = _report_shares(store, version, reached, accept_unnamed, left)
+        files, files_read = _report_api_files(store, version, _still_closed(pairs, left))
         others = _report_other_versions(
             store,
             version,
@@ -2678,6 +2761,7 @@ def _plan_takedown(
         close_shared_pool()
     standing = _standing_report(found, others, accept_standing, next_run)
     not_covered = _report_uncovered(version, uncovered, accept_uncovered)
+    came_back = _report_issued_again(version, sorted(left), accept_standing, next_run, options)
     unscheduled = slots["live_slots_unscheduled"]
     read = (
         shares.read
@@ -2694,6 +2778,7 @@ def _plan_takedown(
         if shares.owed
         or standing.owed
         or not_covered.owed
+        or came_back.owed
         or others.check
         or cards.left
         or unscheduled
@@ -2708,7 +2793,7 @@ def _plan_takedown(
         would_block=would_block,
         would_revoke=sorted(f"{dataset}@{old}" for dataset, old in would_revoke),
         refused_in_v2=refused_in_v2,
-        issued_again=sorted(left),
+        **came_back.fields,
         **standing.fields,
         **not_covered.fields,
         block_limits=_BLOCK_LIMITS,
@@ -2724,7 +2809,7 @@ def _plan_takedown(
     )
     if not read:
         return 1
-    owed = standing.owed or not_covered.owed or shares.owed or others.cut_short
+    owed = standing.owed or not_covered.owed or came_back.owed or shares.owed or others.cut_short
     return TAKEDOWN_AFTERMATH_NOT_RUN if owed else 0
 
 
@@ -2815,9 +2900,11 @@ def lift_block_command(
             each: [f"{cause.why}: {cause.root}" for cause in causes]
             for each, causes in lifted.stays_closed.items()
         },
-        withdrawals="kept: a freed id answers `410` until a build issues it again, and charts drawn "
-        "on it stay withdrawn. To free one that `stays_closed` lists as `rows`, name it with "
-        "--reissue",
+        withdrawals="kept: a freed id answers `410` until a build issues it again. Cards in shares "
+        "show it again then, and `take-down-share` removes one for good. Charts stay withdrawn when "
+        "the takedown withdrew them, which it does with DFO_TAKEDOWN_COMPONENTS on. To free an id "
+        "that `stays_closed` lists as `rows: VERSION`, name it with --reissue in a lift of the "
+        "dataset of that VERSION",
         **fields,
     )
     return 0
@@ -2928,14 +3015,12 @@ def _take_down_api(
             )
             family = outcome.family
             purged = _purge_edge(sorted({old for _, old in family.reached.pairs}), edge)
-            done = [f"{len(family.reached.pairs)} versions behind /api are revoked"]
+            closed = _still_closed(family.reached.pairs, family.issued_again)
+            done = [f"{len(closed)} versions behind /api are revoked"]
         with store.transaction() as tx:
-            would_revoke = {
-                each
-                for each in family.reached.pairs
-                - pinned_map.revoked_pairs(tx, family.reached.pairs)
-                if "@".join(each) not in family.issued_again
-            }
+            would_revoke = _still_closed(
+                family.reached.pairs, family.issued_again
+            ) - pinned_map.revoked_pairs(tx, family.reached.pairs)
             ids = {version for _, version in family.reached.pairs}
             closed_now = {version for _, version in would_revoke} | (
                 {*ids, *family.refused_in_v2}
@@ -2949,8 +3034,12 @@ def _take_down_api(
             )
         withdrawn = overlaps.read_withdrawn(store, artifacts, [family.root])
         cards = _report_old_cards(store, version, family.reached.references())
-        shares = _report_shares(store, version, family.reached.references(), accept_unnamed)
-        files, files_read = _report_api_files(store, version, family.reached.pairs)
+        shares = _report_shares(
+            store, version, family.reached.references(), accept_unnamed, family.issued_again
+        )
+        files, files_read = _report_api_files(
+            store, version, _still_closed(family.reached.pairs, family.issued_again)
+        )
         others = _report_other_versions(
             store,
             version,
@@ -2982,6 +3071,9 @@ def _take_down_api(
         close_shared_pool()
     standing = _standing_report(family.standing, others, accept_standing, next_run)
     not_covered = _report_uncovered(version, family.reached.uncovered, accept_uncovered)
+    came_back = _report_issued_again(
+        version, family.issued_again, accept_standing, next_run, options
+    )
     fields = {
         "version": version,
         "base_version": "@".join(family.root),
@@ -2990,7 +3082,7 @@ def _take_down_api(
         "undo": _NO_UNDO,
         "block_limits": _BLOCK_LIMITS,
         "refused_in_v2": family.refused_in_v2,
-        "issued_again": family.issued_again,
+        **came_back.fields,
         **standing.fields,
         "dataset_ids": _id_effects(family, blocks=not source_corrected),
         **not_covered.fields,
@@ -3006,6 +3098,7 @@ def _take_down_api(
         *_files_not_done(files_read),
         *standing.not_done,
         *not_covered.not_done,
+        *came_back.not_done,
     ]
     if outcome is not None:
         if outcome.failed:
@@ -3036,7 +3129,7 @@ def _take_down_api(
     emit(
         "datasets_version_taken_down",
         severity=severity,
-        state="revoked",
+        state="issued_again" if came_back.owed else "revoked",
         **next_run.image.fields,
         revoked_pairs=["@".join(each) for each in outcome.revoked],
         already_revoked=["@".join(each) for each in outcome.already],
@@ -3052,11 +3145,12 @@ def _take_down_api(
     )
     return _finish_takedown(
         version,
-        versions=sorted("@".join(each) for each in family.reached.pairs),
+        versions=sorted("@".join(each) for each in closed),
         done=[*done, *shares.done],
         not_done=not_done,
         steps=[
             *([] if components_on else [_REPEAT]),
+            *came_back.steps,
             *standing.steps,
             *not_covered.steps,
             *cards.steps,
@@ -3127,7 +3221,8 @@ def takedown_command(
 ) -> int:
     """Withdraw `version` and every version derived from it, and tombstone their objects in both
     buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line with
-    the run's state: `purged` when every version it reached has a purge row, else
+    the run's state: `purged` when every version it reached has a purge row, `issued_again` when
+    an id is public again that no option accepts, else
     `withdrawing`, naming those versions, and the pinned objects a tombstone replaced, whose
     old generation sits in soft delete until the operator removes it. Exits 1 when a listing
     or a tombstone write failed, which a second run retries, `TAKEDOWN_WITHDRAWING` while a
@@ -3152,8 +3247,9 @@ def takedown_command(
     (`_block_fields`). The line is at least a `WARNING` when a version names no dataset, since
     nothing could be blocked for it. A version that a lift freed, or that a build issued again since
     an earlier takedown, is refused unless `again` is given, since an operator can repeat an old
-    command. A repeat of a takedown that still stands leaves the ids issued again since, which the
-    line names in `issued_again`. With
+    command. A repeat of a takedown that still stands leaves the ids issued again since and exits
+    `TAKEDOWN_AFTERMATH_NOT_RUN`, with each named (`_report_issued_again`), unless `accept_standing`
+    names it. With
     `dry_run` it writes nothing at all (`_plan_takedown`). A run the takedown refuses, or one
     whose transaction took longer than `time_limit` seconds, writes one
     `datasets_maintenance_failed` line, the latter naming the last lock it asked for in
@@ -3313,11 +3409,13 @@ def takedown_command(
         # Last, so a run cut short while it reads them has withdrawn everything it withdraws.
         waiting = _waiting_fields(store, reached)
         cards = _report_old_cards(store, version, reached)
-        shares = _report_shares(store, version, reached, accept_unnamed)
+        shares = _report_shares(store, version, reached, accept_unnamed, outcome.issued_again)
         with store.transaction() as tx:
             api = takedown_closure.api_versions(tx, reached, linked=dataset_ids)
         pairs = set().union(*(each.pairs for each in api.values()))
-        files, files_read = _report_api_files(store, version, pairs)
+        files, files_read = _report_api_files(
+            store, version, _still_closed(pairs, outcome.issued_again)
+        )
         others = _report_other_versions(
             store,
             version,
@@ -3354,10 +3452,13 @@ def takedown_command(
     blocks = _block_fields(outcome)
     standing = _standing_report(outcome.standing, others, accept_standing, next_run)
     not_covered = _report_uncovered(version, outcome.uncovered_in_v2, accept_uncovered)
+    came_back = _report_issued_again(
+        version, outcome.issued_again, accept_standing, next_run, accepted
+    )
     done = [f"{len(reached)} versions are withdrawn"]
     not_done: list[_NotDone] = []
     steps = [] if components_on else [_REPEAT]
-    steps += [*standing.steps, *not_covered.steps]
+    steps += [*came_back.steps, *standing.steps, *not_covered.steps]
     if outcome.withdrawing:
         said = f"{len(outcome.withdrawing)} versions still have a file in a bucket"
         not_done.append(_NotDone(said, status=TAKEDOWN_WITHDRAWING))
@@ -3398,6 +3499,7 @@ def takedown_command(
         *others.not_done,
         *standing.not_done,
         *not_covered.not_done,
+        *came_back.not_done,
         *shares.not_done,
     ]
     steps += [*cards.steps, *shares.steps]
@@ -3413,7 +3515,11 @@ def takedown_command(
         else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
-        state="withdrawing" if outcome.withdrawing else "purged",
+        state="withdrawing"
+        if outcome.withdrawing
+        else "issued_again"
+        if came_back.owed
+        else "purged",
         **image.fields,
         withdrawing=outcome.withdrawing,
         withdrawn=outcome.withdrawn,
@@ -3421,7 +3527,7 @@ def takedown_command(
         stale_datasets=outcome.stale,
         revoked_pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked],
         refused_in_v2=outcome.refused_in_v2,
-        issued_again=outcome.issued_again,
+        **came_back.fields,
         **standing.fields,
         **not_covered.fields,
         tombstoned_objects=len(outcome.tombstoned),

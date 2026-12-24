@@ -187,6 +187,7 @@ from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
+    began_reading_at,
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
@@ -202,7 +203,6 @@ from dfo_apis.datasets.wire.warnings import (
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
-from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
     Lineage,
@@ -1000,7 +1000,7 @@ def build_derived(
         As `compute_analysis` and the publication.
     """
     release = current_release()
-    read_at = job.claimed_at if job.claimed_at is not None else utc_now()
+    read_at = began_reading_at(services.store, job)
     source = StoredVersions(
         store=services.store,
         reads=services.reads,

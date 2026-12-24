@@ -151,7 +151,7 @@ class ApiFamily:
     """What a takedown of one v1 version reaches (`api_family`): `named`, the pair the operator gave,
     `root`, that pair or the one it groups or cuts, what it `reached`, the ids `refused_in_v2`, and the versions `standing`, both
     as `standing_versions` gives them. `issued_again` are the ids that a repeated takedown leaves
-    out of both (`takedown.issued_since`)."""
+    open (`takedown.issued_since`), which `refused_in_v2` leaves out."""
 
     named: Pair
     root: Pair

@@ -244,8 +244,9 @@ def _refuse_repeat(tx: Transaction, names: Sequence[str], *, again: bool) -> Non
 
 
 def issued_since(tx: Transaction, root: str, names: Collection[str], *, again: bool) -> set[str]:
-    """Those of `names` that a build issued again since the takedown of `root`, which still stands.
-    A repeat of that takedown leaves them, unless `again`."""
+    """Those of `names`, ids that a takedown of `root` closes, that a build issued again and that a
+    repeat of the takedown, which still stands, leaves open unless `again`. One can have come back
+    by mistake or rightly, and the run cannot tell which, so its caller names each one."""
     if again or not takedown_causes.closed(tx, [root]):
         return set()
     return takedown_causes.issued_again(tx, names)
@@ -369,12 +370,11 @@ def _api_family(
     if held:
         raise HeldByV2(pair, held)
     _refuse_repeat(tx, [pair_name(family.named), pair_name(family.root)], again=again)
-    names = {*family.refused_in_v2, *family.standing, *map(pair_name, family.reached.pairs)}
+    names = {*family.refused_in_v2, *map(pair_name, family.reached.pairs)}
     left = issued_since(tx, pair_name(family.root), names, again=again)
     return replace(
         family,
         refused_in_v2=[each for each in family.refused_in_v2 if each not in left],
-        standing={each: how for each, how in family.standing.items() if each not in left},
         issued_again=sorted(left),
     )
 
@@ -598,15 +598,11 @@ def _withdraw_closure(
     for each in found.values():
         outcome.uncovered_in_v2 |= each.uncovered
     refused, standing = takedown_closure.standing_versions(tx, found, linked=dataset_ids)
-    names = {
-        *refused,
-        *standing,
-        *(pair_name(pair) for api in found.values() for pair in api.pairs),
-    }
+    names = {*refused, *(pair_name(pair) for api in found.values() for pair in api.pairs)}
     left = issued_since(tx, root, names, again=again)
     outcome.issued_again = sorted(left)
     outcome.refused_in_v2 = [each for each in refused if each not in left]
-    outcome.standing = {each: how for each, how in standing.items() if each not in left}
+    outcome.standing = standing
     writes = sorted([*closure, *outcome.refused_in_v2])
     waits.append(f"the write locks of {', '.join(writes)}")
     write_grants.lock_version_writes(tx, writes)

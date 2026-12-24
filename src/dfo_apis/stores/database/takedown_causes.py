@@ -168,9 +168,11 @@ def may_end(tx: Transaction, closed_id: str, build: Build) -> bool:
     """Whether the causes let `build` issue the closed `closed_id` again. Rows of a cut can come from
     a source that dropped the rest, and such a build cannot tell that the version cut from is
     withdrawn. So a build that does not know its source needs a lift that named the id, which a
-    freed `rows` cause says. It writes nothing, and is `False` for an id that is not closed."""
+    freed `rows` cause says. It writes nothing, and is `False` for an id that is not closed, and
+    for one with a block on its dataset or on that of a version that closed it."""
     row = tx.fetch_one(
         f"WITH {_CLOSINGS} SELECT datasets.takedown_freed_at(g.closed) < %s::timestamptz "
+        "AND NOT datasets.takedown_blocked(g.closed) "
         "AND (%s::boolean OR EXISTS (SELECT 1 FROM datasets.takedown_cause c "
         "WHERE c.closed = g.closed AND c.why = 'rows' AND c.set_at >= g.closed_at)) AS may "
         "FROM closing g",
@@ -185,7 +187,9 @@ def uncut_withdrawal(
     """The withdrawal that refuses a build of a cut whose uncut rows have the ids `uncut`, if any.
     A dataset that leaves party totals out issues no version of its uncut rows, so no build ends
     their withdrawal under its id. One that a lift named (`may_end`), and before which the build
-    did not read, refuses the cut no more: the operator said that the uncut rows are right."""
+    did not read, refuses the cut no more. Naming the uncut id is enough, without the cut's: the
+    cut was closed only because it was made from those rows, and the operator said that they are
+    right. It holds for every later cut of them, until another takedown closes the id."""
     build = Build(read_at=read_at, knows_source=False)
     for withdrawal in withdrawals_of(tx, sorted(uncut)):
         if not may_end(tx, withdrawal.version_id, build):
@@ -240,7 +244,8 @@ def issued_again(tx: Transaction, ids: Collection[str]) -> set[str]:
 def end(tx: Transaction, closed_id: str, *, read_at: datetime, job: str) -> bool:
     """End the withdrawal or the revocation of `closed_id` for the build `job`, which began reading
     at `read_at`, and move it to the history (`datasets.end_withdrawal`). Return `False`, with the
-    id as closed as it was, unless every cause is freed and the build began after the last lift.
+    id as closed as it was, unless every cause is freed, the build began after the last lift, and
+    no block stands on the dataset of the id or of a version that closed it.
     The caller holds the retention lock, writes the version in the same transaction, and has
     checked the blocks and the inputs itself."""
     row = tx.fetch_one(

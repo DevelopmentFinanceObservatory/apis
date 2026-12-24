@@ -23,7 +23,7 @@ from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.render.renditions import frame_file_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import component_retention, keeping
-from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.builds.takedown import lift_block, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.storage.description_store import (
     LiveDescriptionStore,
@@ -51,7 +51,7 @@ from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, SlotCh
 from dfo_apis.presentation.store.v2_component_reads import component_revision
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import same_data, v2_versions
+from dfo_apis.stores.database import same_data, takedown_causes, v2_versions
 from dfo_apis.stores.database.definition_rows import DeadlinePassed
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, NO_FACTS, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -823,7 +823,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
 
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
     given |= {"source_corrected": True, "withdraw_live_slots": True, "time_limit": 90}
-    given |= {"serving": _COMMIT, "accept_other_image": True}
+    given |= {"serving": _COMMIT, "accept_other_image": True, "again": True}
     analysis, version = "ops_" + "a" * 32, "ocv_" + "b" * 32
     given |= {"accept_standing": [_OTHER, f"{_DATASET}@{_OTHER}", _DATASET]}
     given["accept_standing"] += [f"{analysis}@{version}", analysis, version]
@@ -2394,6 +2394,49 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
             assert [
                 (issue["pointer"], issue.get("member")) for issue in refused.json()["issues"]
             ] == issues
+
+
+def test_a_card_in_a_share_shows_again_once_its_version_is_issued_again(
+    presentation, store, copies, monkeypatch, capsys
+):
+    """A stored card has no withdrawal of its own, and a chart that the takedown withdrew does."""
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    frames = FakeFrameStore()
+    _stored_card(presentation, store, frames, monkeypatch, _INPUT)
+    map_fixtures._share(presentation, "oldOneAb", version=_INPUT)
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    stored = _conversation(_chat_card("held", (_DATASET, _INPUT)))
+    with _shares_client(presentation, store, frames) as client:
+        share = _create_share(client, stored)
+
+        def shown():
+            return client.get(f"/api/presentation/shares/{share}").json()["payload"]
+
+        assert shown() == stored
+        _, lines = run()
+        [taken] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
+        charts = taken["components_withdrawn"]
+        assert charts
+        for _ in range(2):
+            _withheld_words(shown())
+            assert "stored rows of held" not in json.dumps(shown())
+            lift_block(
+                store,
+                _DATASET,
+                lifted_by="operator",
+                reason="the rows are right",
+                serving=None,
+                apply=True,
+                reissue=[_INPUT],
+            )
+        with store.transaction() as tx:
+            v2_versions.lock_retention(tx)
+            began = datetime.now(UTC) + timedelta(seconds=1)
+            assert takedown_causes.end(tx, _INPUT, read_at=began, job="build")
+
+        assert shown() == stored
+    for chart in charts:
+        assert writer_fixtures._component(presentation, chart)["withdrawn_at"] is not None
 
 
 @pytest.mark.parametrize("cause", ["owner_withdrawn", f"takedown:{_INPUT}"])

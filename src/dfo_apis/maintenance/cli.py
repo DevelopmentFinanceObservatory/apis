@@ -160,7 +160,8 @@ datasets it `would_block`, and in `would_revoke` the v1 versions of the same dat
 withdrawn rows, which the run revokes with their groupings (`takedown_closure.api_versions`) and names in
 `revoked_pairs`. `versions_not_compared` counts those of `standing_versions` that could not be
 compared. A rerun leaves every block as it is, a lifted one included, and every id that a build
-issued again since, which it names in `issued_again`. A run that names a version freed by a lift or
+issued again since. It names each on a `datasets_takedown_issued_again` line with the command that
+closes them, says `state` `issued_again`, and exits 4 until `--accept-standing` names each. A run that names a version freed by a lift or
 issued again is refused unless `--again` is given, and then closes it and blocks its dataset as a
 first run does. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
@@ -196,7 +197,11 @@ that holds the same rows, stays closed unless `--reissue` names it, as `cv_...` 
 ids free now, which answer `410` until a build issues them again, and `stays_closed` the others with
 why. A build issues a freed id again when it began reading after the lift and no version that its
 rows were made from or cut from is withdrawn. One that cannot tell what they were made from is
-refused, unless `--reissue` named the id. The charts withdrawn with a version stay withdrawn. A dataset with nothing to lift or free exits 1, as does a `--reissue` of a version that no
+refused, unless `--reissue` named the id. A lift that names the uncut rows
+of a cut frees the cut with them. Cards in shares show a version issued again, and `take-down-share`
+removes a share for good. Charts stay withdrawn when the takedown ran with
+DFO_TAKEDOWN_COMPONENTS on. An id closed for its rows by the takedown of a version of another
+dataset is freed by a lift of that dataset. A dataset with nothing to lift or free exits 1, as does a `--reissue` of a version that no
 takedown of the dataset keeps closed.
 
 `admin mark-stale --before INSTANT (--all | [--source ID] [--variable ID] [--shape FIELD=VALUE]

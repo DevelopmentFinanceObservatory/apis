@@ -347,7 +347,7 @@ def test_a_cut_of_a_version_with_no_digest_is_closed_for_its_rows(store, buckets
 
 
 @pytest.mark.skipif(not _RUNTIME, reason="set DATASET_STORE_RUNTIME_DB_USER to check its grants")
-def test_the_runtime_role_ends_a_withdrawal_only_through_the_check(store, buckets, family):
+def test_the_runtime_role_cannot_delete_a_withdrawal_or_write_its_history(store, buckets, family):
     _take_down(store, buckets, family.root)
     for statement in (
         "DELETE FROM datasets.withdrawal",
@@ -360,6 +360,43 @@ def test_the_runtime_role_ends_a_withdrawal_only_through_the_check(store, bucket
         with pytest.raises(pg8000.exceptions.DatabaseError) as denied, store.transaction() as tx:
             tx.execute(statement)
         assert denied.value.args[0]["C"] == "42501"
+
+
+def test_a_withdrawal_does_not_end_while_a_block_stands_on_a_dataset_it_concerns(
+    store, buckets, lift, family
+):
+    """The cause names a version of another dataset for the derived one. A dataset of neither, or a
+    takedown that ended before, stops nothing."""
+    _take_down(store, buckets, family.root)
+    lift(family.dataset, "--apply")
+    pair = f"{family.dataset}@{_OLD_CUT}"
+    unrelated = "spec_" + "7" * 32
+
+    def block(dataset: str) -> None:
+        _sql(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            dataset,
+            "cv_" + "7" * 32,
+        )
+
+    build = takedown_causes.Build(datetime.now(UTC) + timedelta(seconds=1), knows_source=True)
+    for dataset, closed in ((family.dataset, {_DERIVED, pair}), (family.derived, {_DERIVED})):
+        block(dataset)
+        for each in closed:
+            assert _end(store, each) == set()
+            with store.transaction() as tx:
+                assert not takedown_causes.may_end(tx, each, build)
+        _sql("DELETE FROM datasets.dataset_block WHERE lifted_at IS NULL")
+    block(unrelated)
+    _sql(
+        "INSERT INTO datasets.takedown_cause "
+        "(closed, root, why, set_by, set_at, freed_at, freed_by, free_reason) "
+        "VALUES (%s, %s, 'rows', 'ops', '2020-01-01', '2020-01-02', 'ops', 'r')",
+        _DERIVED,
+        f"{unrelated}@{_OLD}",
+    )
+    assert _end(store, _DERIVED, pair) == {_DERIVED, pair}
 
 
 def test_a_planned_takedown_of_a_freed_version_needs_again(store, buckets, lift, family):

@@ -14,11 +14,21 @@
 -- without this file closed, counts as `rows` and is not free. A cause belongs to the closing it
 -- was written with or after, so those of a closing that ended say nothing of the next one.
 --
+-- `takedown_blocked` says whether a block stands on the dataset of a closed id or of a version that
+-- closed it. It reads the dataset ids those rows name, and not the other ids of a dataset nor
+-- what a derived one is made from, which `dataset_blocks.refusing_block` reads for a build.
+--
 -- `end_withdrawal` is the only way to remove a withdrawal. A build calls it in the transaction
 -- that writes the version, under the retention lock, with the time it began reading. It checks
--- the causes and that time, then moves the withdrawal and its purge row, or the revocation, to
--- `withdrawal_ended`. It runs as its owner, since the runtime role cannot delete a withdrawal,
--- and the runtime role cannot write to the history by itself.
+-- the causes, that time and the blocks, then moves the withdrawal and its purge row, or the
+-- revocation, to `withdrawal_ended`. It runs as its owner, since the runtime role cannot delete a
+-- withdrawal, and the runtime role cannot write to the history by itself.
+--
+-- These checks stop a mistake in the code. They do not restrain the runtime role, which writes the
+-- causes, frees them and lifts blocks for the operator's commands: a session that has the role can
+-- do all three and then end a withdrawal. The function takes the time a build began reading as
+-- given, and does not check that the caller writes a version, what its rows are, or whether what
+-- they were made from is withdrawn. The builds check those.
 --
 -- `component_settlement.withdrawn_version` loses its foreign key, which would stop the move. A
 -- replayed settlement reads the history when the withdrawal has ended.
@@ -90,6 +100,30 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         ON c.closed = closed_id AND (c.freed_at IS NULL OR c.set_at >= closing.closed_at)
 $$;
 
+CREATE OR REPLACE FUNCTION datasets.takedown_blocked(closed_id text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    WITH named(id) AS (
+        SELECT closed_id
+        UNION SELECT c.root FROM datasets.takedown_cause c
+        WHERE c.closed = closed_id AND c.set_at >= COALESCE(
+            (SELECT w.withdrawn_at FROM datasets.withdrawal w WHERE w.version_id = closed_id),
+            (
+                SELECT x.revoked_at FROM datasets.version_revocation x
+                WHERE x.subject_id = split_part(closed_id, '@', 1)
+                AND x.content_version = split_part(closed_id, '@', 2)
+            )
+        )
+    ), its(dataset_id) AS (
+        SELECT split_part(n.id, '@', 1) FROM named n WHERE n.id LIKE '%@%'
+        UNION SELECT v.dataset_id FROM named n JOIN datasets.v2_version v ON v.id = n.id
+        UNION SELECT o.dataset_id FROM named n JOIN datasets.dataset_block o ON o.version_id = n.id
+    )
+    SELECT EXISTS (
+        SELECT 1 FROM datasets.dataset_block b JOIN its USING (dataset_id)
+        WHERE b.lifted_at IS NULL
+    )
+$$;
+
 CREATE OR REPLACE FUNCTION datasets.end_withdrawal(
     closed_id text, read_at timestamptz, job text
 ) RETURNS boolean
@@ -104,7 +138,7 @@ BEGIN
     AND x.content_version = split_part(closed_id, '@', 2) FOR UPDATE;
     freed := datasets.takedown_freed_at(closed_id);
     -- A NULL of either time ends nothing.
-    IF (read_at > freed) IS NOT TRUE THEN
+    IF (read_at > freed) IS NOT TRUE OR datasets.takedown_blocked(closed_id) THEN
         RETURN false;
     END IF;
     INSERT INTO datasets.withdrawal_ended (
@@ -130,8 +164,10 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION datasets.takedown_freed_at(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION datasets.takedown_blocked(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION datasets.end_withdrawal(text, timestamptz, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION datasets.takedown_freed_at(text) TO "{{RUNTIME_DB_USER}}";
+GRANT EXECUTE ON FUNCTION datasets.takedown_blocked(text) TO "{{RUNTIME_DB_USER}}";
 GRANT EXECUTE ON FUNCTION datasets.end_withdrawal(text, timestamptz, text)
     TO "{{RUNTIME_DB_USER}}";
 

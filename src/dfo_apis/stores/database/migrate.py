@@ -327,7 +327,7 @@ _ROLLBACK_SAFE = {
     # fewer. Its takedowns record no cause, which counts as the strictest one. A settlement it
     # replays reads the withdrawal of the version it names, so a rollback waits until each has one.
     (_BOOKKEEPING_TABLE, "1032_v2_takedown_cause.sql"): RollbackApproval(
-        "91891742466423b35df3241a1b8091c045d1e3bf65bc79dea2194000331677eb",
+        "17397d57326cb661e598d5467ff11ffcaf4dcbc31a4a356e56903ce60766d97d",
         precondition="SELECT s.intent_key FROM datasets.component_settlement s "
         "WHERE s.withdrawn_version IS NOT NULL AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w "
         "WHERE w.version_id = s.withdrawn_version) LIMIT 1",

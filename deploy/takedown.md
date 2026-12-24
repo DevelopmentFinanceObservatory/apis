@@ -2,7 +2,7 @@
 
 Use this guide when the API, a share, or a chart shows a figure that must not be public.
 
-A takedown removes a whole stored table, called a version. **No command puts it back at once.** The version can return only when an operator frees it and a build then finds the same rows, as in [If the takedown was a mistake](#if-the-takedown-was-a-mistake). A chart drawn on the version is withdrawn for good. To remove one drawing and leave its data public, use [component withdrawal](withdraw.md).
+A takedown removes a whole stored table, called a version. **No command puts it back at once.** The version can return only when an operator frees it and a build then finds the same rows, as in [If the takedown was a mistake](#if-the-takedown-was-a-mistake). A chart that the takedown withdraws stays withdrawn. To remove one drawing and leave its data public, use [component withdrawal](withdraw.md).
 
 Two kinds of id appear throughout. A dataset (`spec_...`) is a question, such as aid to Kenya by year. A version (`cv_...`) is one stored answer to it. One dataset can have many versions, and each can hold the wrong figure.
 
@@ -320,7 +320,7 @@ Go back to the first version. Paste the `command` of its last `datasets_takedown
 --accept-standing spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b@cv_1d2e3f405162738495a6b7c8d9e0f1a2
 ```
 
-A repeat is safe: it changes nothing that is already done. On `/v2` it cannot read the withdrawn rows any more, so it can list a sound version for the first time, as `not_compared:rows`. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
+A repeat is safe: it changes nothing that is already done, and it names a version that came back since. On `/v2` it cannot read the withdrawn rows any more, so it can list a sound version for the first time, as `not_compared:rows`. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
 
 A version is done when its last run ends with `exit 0`. Check each version you took down. A run that leaves anything undone writes `datasets_takedown_unfinished` as its last line and ends with another status.
 
@@ -339,7 +339,7 @@ curl -sL "$SITE_URL/s/$SHARE_ID" | grep -oE 'citeAs[^,]*' | sort -u
 
 If `setting` finds nothing, set `SITE_URL` to the start of the share link that was reported, `https://` and the host. The v2 website is private. For it, run `gcloud run services proxy dfo-v2-website --project="$PROJECT_ID" --region="$REGION"` in a second terminal, which needs `roles/run.invoker` on it, and use `SITE_URL=http://localhost:8080`.
 
-1. Open both addresses. Neither may show the figure. A card that says its data is not available is right, and stays so [for good](#answer-the-person-who-reported-it). If you see the figure, wait for the [time that copies last](#how-long-copies-last) and look again.
+1. Open both addresses. Neither may show the figure. A card that says its data is not available is right, and stays so [while the version is closed](#answer-the-person-who-reported-it). If you see the figure, wait for the [time that copies last](#how-long-copies-last) and look again.
 2. Read the title, the questions a person typed, and their own text cards, which a takedown leaves as they are. If one states the figure, remove the share:
 
    ```sh
@@ -366,7 +366,7 @@ Keep the incident folder, with the versions you took down, those you accepted an
 
 ### Answer the person who reported it
 
-The card stays hidden for good, after the correction too, and no command puts the right figure on it. Only a live chart named in `components_moving` on the `datasets_version_taken_down` line moves to the corrected version by itself.
+The card stays hidden while its version is closed, after the correction too, and no command puts the right figure on it. It shows again, with its old title and words, if the version itself [comes back](#if-the-takedown-was-a-mistake). That can also happen without `--reissue` to a card on a sound selection of the withdrawn rows, once a build makes it from the corrected source. If the title or the words are wrong, remove the share for good with `take-down-share`, as in step 8. Only a live chart named in `components_moving` on the `datasets_version_taken_down` line moves to the corrected version by itself.
 
 Once the dataset is built again, make a new link on the website. Anyone can do it: put the question to the search page, `/data`, check the figure, press Share, and copy the link, which has the form `/s/...`. For a chart, make it in Studio and press Share there. Open the link before you send it:
 
@@ -423,7 +423,7 @@ The API refuses the version, but one of its files was written again after the ru
 
 ### Exit 4: something is left for you
 
-The version is closed. The last line, `datasets_takedown_unfinished`, has `not_done` with what is left, `next` with the steps, and `command` to repeat after them. Find each `next` entry here by its words. After a dry run there is no such line, so use `standing_versions` as in step 6.
+The version is closed. The last line, `datasets_takedown_unfinished`, has `not_done` with what is left, `next` with the steps, and `command` to repeat after them. Find each `next` entry here by its words. After a dry run there is no such line, so use `standing_versions` as in step 6, and `issued_again`.
 
 #### `--accept-standing DATASET accepts the N versions of it`
 
@@ -432,6 +432,13 @@ The run lists several versions of one dataset. Do step 6 for each.
 #### `take down NAME as well`
 
 Do step 6 for that version. The entry offers `accept it with` only when the version can be sound.
+
+#### `read each version issued again`
+
+You repeated a takedown, and a build has made one of its versions public again since a lift. The `datasets_takedown_issued_again` line and `issued_again` name each one, and `state` reads `issued_again`. The run left them public, because it cannot tell a version that came back by mistake from one that came back from a corrected source. Read each with `rows`:
+
+- If one has the wrong figure, paste the `command` of the `datasets_takedown_issued_again` line. It is a dry run with `--again`. The run after it closes **every** version of this takedown, the sound ones too, and blocks the datasets again.
+- If all are sound, repeat the `command` of the last line with `--accept-standing NAME` for each. The id of the dataset does not accept them.
 
 #### `NAME is an analysis (...) and has no takedown of its own`
 
@@ -506,18 +513,18 @@ A version comes back under its old id in two steps: you free the id, and then a 
      --reissue cv_8d0b6f1e2a3c4d5e6f708192a3b4c5d6 --reissue "$DATASET@cv_1f2e3d4c5b6a798897a6b5c4d3e2f101"
    ```
 
-3. Read the line. `freed` names the ids that a build can issue again. `stays_closed` names the others, each with the versions that keep it closed. Free only what you listed.
+3. Read the line. `freed` names the ids that a build can issue again. `stays_closed` names the others, each with the versions that keep it closed, such as `rows: spec_...@cv_...`. Free only what you listed. If an id you want stays closed for a version of another dataset, run the lift on that dataset too, with the same `--reissue`. For a bare `cv_...`, `ids` in step 2 or your notes name its dataset.
 4. Run it again with `--apply`, and [build the datasets again](#build-the-datasets-again), those the version was made from first.
 
-A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. `--reissue` also works after the blocks are lifted.
+A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. Naming them says that they are right, so it frees each selection of them as well, now and later. `--reissue` also works after the blocks are lifted.
 
-If a version that came back must go again, add `--again` to the takedown command. Without it the run refuses, so that an old command from a log cannot close the version by accident.
+If a version that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. A run that names another version leaves this one public, names it in `issued_again`, and ends with [exit 4](#read-each-version-issued-again).
 
 | | After the lift and the build |
 | --- | --- |
 | The version, its files, and its links | Public again if you freed its id and the source gives the same rows. Otherwise they stay withdrawn |
-| Charts drawn on it, their later revisions too | Stay withdrawn. Make a new chart from a public version |
-| Cards on it in shares | Stay hidden |
+| Charts drawn on it, their later revisions too | Stay withdrawn if `DFO_TAKEDOWN_COMPONENTS` was on when the takedown ran. Make a new chart from a public version. With the setting off no chart was withdrawn, so they show again |
+| Cards on it in shares | Show again, with their old titles and words. Remove a share whose words are wrong with `take-down-share`, as in step 8 |
 | Shares you removed | Stay removed |
 | The dataset | Builds again. While the rows are those of a version that is still closed, it answers 410 |
 | Search | Shows figures again when a public version is the latest of the dataset |
@@ -595,7 +602,7 @@ If `still_refused_by` names a dataset, yours is made from that one. Lift that on
 JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --apply
 ```
 
-The line `datasets_block_lifted` confirms it. `freed` on it names versions made from the withdrawn one, such as a selection of its rows. They stay closed until a build makes them from a corrected table.
+The line `datasets_block_lifted` confirms it. `freed` on it names versions made from the withdrawn one, such as a selection of its rows. A selection stays closed until a build makes the same rows from a corrected table. A `/v2` version computed from other versions has their ids in its own, so when the correction gives an input a new id, the result gets a new id too, and the old one stays closed. Do not wait for it.
 
 ### Build the datasets again
 
