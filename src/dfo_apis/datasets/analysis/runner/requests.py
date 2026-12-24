@@ -1133,6 +1133,9 @@ class ResolvedRoot:
     # (`AnalysisRequest.anchor_roots`) is counted without the code columns that root lacks
     # (`planning.uncounted_columns`). A version 1 root leaves it off, and its run refuses.
     counted_without_codes: bool = field(default=False, compare=False)
+    # Whether only a rolling period reads the root, which counts the lines that have a row in each
+    # period and none of their values, so its source may read a sum as those lines alone.
+    counted_alone: bool = field(default=False, compare=False)
     # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)

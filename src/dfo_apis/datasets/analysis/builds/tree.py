@@ -44,8 +44,9 @@ when each is that period moved by its offset. Those inputs are the roots the eng
 rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). An input read
 beside such a step, such as a span joined to a `growth` of an annual input, has no period the
 anchor counts and stays out of it. Each is counted without the code columns an `aggregate` over it
-names (`codes`): a code with no row in a year is one with no amount, so the lines of a breakdown do
-not decide the latest year, and its total does.
+names (`codes`), and without those a derived input was broken down by (`Lines.broken_down`), so a
+definition and the same steps stored apart count one year. A code with no row in a year is one with
+no amount, so the lines of a breakdown do not decide the latest year, and its total does.
 
 The compiler refuses a step whose every build the engine would refuse, whatever the data, by
 raising `StepRefused` with an engine refusal. Each verb's arguments must parse as the engine's
@@ -151,7 +152,7 @@ def derived_request(
     body: dict[str, Any] = {"tree": builder.node(last), "latest": False}
     if builder.rolling and period is None:
         anchored = set().union(*(builder.upstream(name) for name in builder.rolling))
-        body["anchor_roots"] = [builder.root(name) for name in sorted(anchored)]
+        body["anchor_roots"] = [builder.root(name, anchors=True) for name in sorted(anchored)]
     return AnalysisRequest.model_validate(body)
 
 
@@ -238,16 +239,22 @@ class _Builder:
         *,
         levels: Mapping[str, int] | None = None,
         codes: frozenset[str] = frozenset(),
+        anchors: bool = False,
     ) -> dict[str, Any]:
         """The input `name` as a dataset root, its `groupby` stated. `codes` are the columns it
-        leaves out that the step over it names."""
+        leaves out that the step over it names. A derived input is read as it was computed, its
+        code columns included, but for the root that `anchors` a latest period, which has none of
+        the columns that a step under it broke a base down by (`Lines.broken_down`)."""
         version = self.versions[name]
         root: dict[str, Any] = {
             "spec_id": version.dataset_id,
             "content_version": version.version_id,
         }
-        kept = set(self.lines[name].slots) | set(levels or {}) | codes
-        if kept:
+        lines = self.lines[name]
+        kept = set(lines.slots) | set(levels or {}) | codes
+        if not lines.base:
+            kept -= lines.broken_down
+        if kept if lines.base else anchors and lines.broken_down:
             groupby: dict[str, Any] = {"by": sorted({TIME_PERIOD_COLUMN, *kept}), "op": "sum"}
             if levels:
                 groupby["levels"] = dict(levels)

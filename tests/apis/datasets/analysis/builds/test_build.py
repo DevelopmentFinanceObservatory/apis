@@ -378,7 +378,7 @@ class _Flows(StoredVersions):
     def rows(self, version: Any) -> int:
         return len(self.flows)
 
-    def root_frame(self, version: Any, *, groupby: Any) -> Any:
+    def stored_frame(self, version: Any) -> Any:
         columns = ("stat_var", *self.roles, "time_period", "value", "measurementMethod")
         rows = [("dcid:SV", *row, *([None] * (len(columns) - 1 - len(row)))) for row in self.flows]
         return frame_of_rows(
@@ -951,16 +951,16 @@ def test_a_mean_of_amounts_over_each_members_peak_lacks_no_years(divided):
 
 def test_a_step_says_how_many_rows_state_no_unit(monkeypatch):
     flows = [*_years("country/KEN", 2019, 2020), *_years("country/GHA", 2019, 2020)]
-    stored = _Flows.root_frame
+    stored = _Flows.stored_frame
 
-    def without_a_unit(self, version, *, groupby):
-        table = stored(self, version, groupby=groupby).table
+    def without_a_unit(self, version):
+        table = stored(self, version).table
         rows = [
             row | {"unit": None if at == 3 else "USD"} for at, row in enumerate(table.to_pylist())
         ]
         return frame_of_rows(tuple(table.column_names), [tuple(row.values()) for row in rows])
 
-    monkeypatch.setattr(_Flows, "root_frame", without_a_unit)
+    monkeypatch.setattr(_Flows, "stored_frame", without_a_unit)
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, _sum("recipient"))
 
