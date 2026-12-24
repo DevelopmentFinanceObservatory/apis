@@ -430,13 +430,13 @@ def attach_drawing(
     if version is not None and drawn is not None and drawn["version"] == version.version_id:
         drawn.update(retention(version))
     warnings = reader_warnings(version.facts) if version is not None else []
-    if component.owner_kind in {None, "guest"} and (version is None or not is_kept(version)):
+    if version is not None and component.owner_kind in {None, "guest"} and not is_kept(version):
         warning: dict[str, Any] = {
             "code": "not_kept",
             "severity": "warn",
             "detail": "This component does not keep its version.",
         }
-        if version is not None and version.expires_at is not None:
+        if version.expires_at is not None:
             warning["params"] = {
                 "version": version.version_id,
                 "expires_at": wire_time(version.expires_at),

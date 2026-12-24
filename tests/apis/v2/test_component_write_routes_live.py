@@ -474,7 +474,8 @@ def test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address(
     forwarded = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
     first = client.post(_PATH, json={"kind": "note", "title": "Relay"}, headers=forwarded)
     assert first.status_code == 201, first.text
-    assert first.json()["published"] and first.json()["warnings"][0]["code"] == "not_kept"
+    # A note draws no version, so it has none to keep.
+    assert first.json()["published"] and "warnings" not in first.json()
     # The relay's ETag is the public digest, so the curator's first write meets the conflict
     # and takes the validator from it.
     first_try = _patch(
@@ -2928,6 +2929,9 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     live = client.post(_PATH, json=card, headers=guest).json()["id"]
     *of_version, not_kept = warnings(live)
     assert (of_version, not_kept["code"]) == ([overlap, unlisted], "not_kept")
+    note = client.post(_PATH, json={"kind": "note", "text": "Aid"}, headers=guest).json()["id"]
+    notes = client.post(_PATH, json={"kind": "page", "items": [note]}, headers=guest).json()["id"]
+    assert (warnings(note), warnings(notes)) == (None, None)
     fixed = {**card, "source": {"dataset": rig.dataset, "version": first}}
     kept = client.post(_PATH, json=fixed, headers=mint()).json()["id"]
     page = client.post(_PATH, json={"kind": "page", "items": [kept]}, headers=mint()).json()["id"]

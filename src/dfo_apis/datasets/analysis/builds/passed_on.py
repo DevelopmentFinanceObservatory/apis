@@ -19,6 +19,7 @@ from typing import Any
 
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, Lines
+from dfo_apis.datasets.analysis.builds.reader_words import DATA, Sides, listed, sentence
 from dfo_apis.datasets.serving.builds.facts import (
     COUNTRIES_WITH_DATA,
     PLACES_WITHOUT_DATA,
@@ -92,13 +93,15 @@ def passed_on(
     cautions: Mapping[str, Sequence[Caution]],
     own: Sequence[Caution],
     last_step: Callable[[str], Mapping[str, Any] | None],
+    sides: Sides,
 ) -> list[dict[str, object]]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
     each once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
     `own` the cautions of the calculation itself, which none here repeats, and `last_step` gives
-    the last step of an input that is a calculation."""
+    the last step of an input that is a calculation. `sides` words the inputs."""
     read = readings(definition, lines)
     found: dict[str, tuple[dict[str, Any], list[str]]] = {}
+    nested: set[str] = set()
     for name in sorted(cautions):
         for caution in cautions[name]:
             for each in _apart(caution):
@@ -107,12 +110,18 @@ def passed_on(
                     entry = {key: value for key, value in each.items() if key != "inputs"}
                     key = json.dumps(entry, sort_keys=True)
                     found.setdefault(key, (entry, []))[1].append(name)
+                    if "inputs" in each:
+                        nested.add(key)
     stated = {warning["code"] for warning in own} | {entry["code"] for entry, _ in found.values()}
     repeated = {what for warning in own if (what := _what(warning)) is not None}
     noun = _noun(definition["steps"][-1])
     return [
-        {**entry, "detail": _detail(entry, names, noun=noun), "inputs": names}
-        for entry, names in found.values()
+        {
+            **entry,
+            "detail": _detail(entry, names, noun=noun, sides=sides, nested=key in nested),
+            "inputs": names,
+        }
+        for key, (entry, names) in found.items()
         if _what(entry) not in repeated
         # A value that adds reporters says already that the rows have several.
         and not (entry["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in stated)
@@ -197,32 +206,35 @@ def _noun(step: Mapping[str, Any]) -> str:
     return "total" if step.get("operation") == "sum" else "result"
 
 
-def _detail(entry: Mapping[str, Any], names: Sequence[str], *, noun: str) -> str:
-    inputs, one = " and ".join(names), len(names) == 1
+def _detail(
+    entry: Mapping[str, Any], names: Sequence[str], *, noun: str, sides: Sides, nested: bool
+) -> str:
+    """The sentence of the caution `entry` of the inputs `names`. One that an input passed on in
+    turn (`nested`) says already which figures it is about."""
+    data, one = sides.all_of(names)
+    has = "has" if one else "have"
     match entry.get("params", {}).get("reasons"):
         case [reason] if reason == COUNTRIES_WITH_DATA:
             return (
-                f"The {noun} covers the countries with data, not all countries, because {inputs} "
-                f"{'has' if one else 'have'} no others."
+                f"The {noun} covers the countries with data, not all countries, because {data} "
+                f"{has} no others."
             )
         case [reason] if reason == YEARS_WITHOUT_DATA:
-            return f"{inputs} {'has' if one else 'have'} data for fewer years than were asked for."
+            return sentence(f"{data} {has} figures for fewer years than were asked for.")
         case [reason] if reason == PLACES_WITHOUT_DATA:
-            places = _places(entry["params"])
-            return f"{inputs} {'has' if one else 'have'} no data for {places}."
+            return sentence(f"{data} {has} no figures for {_places(entry['params'])}.")
         case [reason] if reason == SERIES_WITHOUT_DATA:
-            return f"{inputs} {'leaves' if one else 'leave'} out some of the series asked for."
-    return f"In {inputs}: {entry.get('detail', entry['code'])}"
+            return sentence(f"{data} {has} no figures for some of the series asked for.")
+    detail = entry.get("detail") or f"A caution applies ({entry['code']})."
+    if nested:
+        return detail
+    return f"In {'the data used here' if data == DATA else f'the figures of {data}'}: {detail}"
 
 
 def _places(params: Mapping[str, Any]) -> str:
     """The places of `params` in words, with their number where not all are listed."""
     labels = [place["label"] for place in params.get("places", ())]
-    if not labels:
-        return "some of the places asked for"
-    if len(labels) < params["count"]:
-        return f"{params['count']} of the places asked for, such as {labels[0]}"
-    return " and ".join(part for part in (", ".join(labels[:-1]), labels[-1]) if part)
+    return listed(labels, total=params["count"]) if labels else "some of the places asked for"
 
 
 __all__ = ["passed_on", "readings"]

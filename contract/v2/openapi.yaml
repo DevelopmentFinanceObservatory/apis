@@ -3259,7 +3259,7 @@ components:
           anyOf:
             - { type: string, enum: [info, warn, degraded] }
             - { type: string }
-        detail: { type: string }
+        detail: { type: string, description: "The caution in words, for a reader of the figures, who can be shown it as it stands. Of a derived version it names no step and no input of the definition, which params do. It gives at most five places or donors by name, with the count of the others, and an input by what it measures." }
         params:
           type: object
           description: The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match. Under x-warning-codes.
@@ -6542,7 +6542,7 @@ components:
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Warning" }
-          description: "The warnings of the version the component draws, as the version states them, then not_kept on a component made by a guest or without a token, whose params give the version and its expires_at. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+          description: "The warnings of the version the component draws, as the version states them, then not_kept on a component that draws a version and was made by a guest or without a token, whose params give the version and its expires_at. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
         payload:
           type: object
           required: [rows]

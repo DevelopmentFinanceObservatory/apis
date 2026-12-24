@@ -8,6 +8,7 @@ import pytest
 
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
@@ -59,6 +60,7 @@ def _passed(
         cautions=cautions,
         own=own,
         last_step=lambda _: last_step,
+        sides=Sides(definition["steps"], {name: f"measure {name}" for name in inputs}),
     )
     for warning in found:
         assert not schema_errors("Warning", warning)
@@ -110,7 +112,7 @@ def test_a_caution_is_stated_once_with_the_inputs_that_carry_it_at_any_depth():
     [warning] = _passed({"a": [_COUNTRIES], "b": [nested], "c": []}, added, all_three)
 
     assert warning["inputs"] == ["a", "b"]
-    assert "because a and b have" in warning["detail"]
+    assert 'because "measure a" and "measure b" have' in warning["detail"]
 
 
 def test_each_reason_is_passed_on_apart():
@@ -195,7 +197,7 @@ def test_a_caution_about_members_the_filter_leaves_out_is_left_out(
     found = _passed({"a": [caution]}, _KENYA, last_step=last_step)
 
     assert len(found) == (holds or not alone)
-    assert all(warning["detail"].startswith("In a: ") for warning in found)
+    assert all(warning["detail"].startswith('In the figures of "measure a": ') for warning in found)
 
 
 def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label():

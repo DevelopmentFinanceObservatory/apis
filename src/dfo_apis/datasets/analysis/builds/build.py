@@ -141,6 +141,7 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import (
     ComputedTree,
     SummedCodes,
@@ -149,6 +150,7 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     compared_inputs,
@@ -267,6 +269,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import component_of
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.frames.statistics import (
@@ -349,6 +352,26 @@ class _ComputedAgain:
     frame: Frame
     amounts: Amounts | None
     tree: ComputedTree
+
+
+@dataclass(frozen=True)
+class Measured:
+    """What a base dataset measures: the `label` its definition gives it, else the one statistical
+    `variable` it has, whose name the graph gives, and neither where it has several."""
+
+    label: str | None
+    variable: str | None
+
+
+def measure_names(
+    measured: Mapping[str, Collection[Measured]], *, fields: Mapping[str, Mapping[str, str]]
+) -> dict[str, str | None]:
+    """The name of what each input of `measured` measures, `None` where it has none or several."""
+    names: dict[str, str | None] = {}
+    for name, found in measured.items():
+        labels = {each.label or fields.get(each.variable or "", {}).get("label") for each in found}
+        names[name] = labels.pop() if len(labels) == 1 else None
+    return names
 
 
 @dataclass(frozen=True)
@@ -680,6 +703,27 @@ class StoredVersions:
                 resolved=read.resolved,
             )
 
+    def measured(self, version: InputVersion) -> frozenset[Measured]:
+        """What the base datasets under `version` measure."""
+        stored = self.version(version.version_id)
+        if stored.inputs:
+            return frozenset[Measured]().union(
+                *(self.measured(below) for below in self._recorded_inputs(stored).values())
+            )
+        label = None
+        if self.groupby_index is not None:
+            definition = dict(self._definition(stored.dataset_id))
+            label = family_label(
+                registry_projection(definition, str(definition["identity_version"])),
+                index=self.groupby_index,
+                measure_index=current_release().views.measure_index,
+            )
+        variables = _resolved_variables(stored)
+        alone = None
+        if label is None and len(variables) == 1:
+            alone = variables[0].removeprefix("dcid:")
+        return frozenset({Measured(label=label, variable=alone)})
+
     def passed_on(
         self,
         definition: Mapping[str, Any],
@@ -687,6 +731,7 @@ class StoredVersions:
         versions: Mapping[str, InputVersion],
         lines: Mapping[str, Lines],
         own: Sequence[Mapping[str, Any]],
+        sides: Sides,
     ) -> list[dict[str, object]]:
         """The cautions of `versions`, the inputs of `definition`, that a version of it states
         beside its `own` (`passed_on.passed_on`)."""
@@ -705,6 +750,7 @@ class StoredVersions:
             },
             own=own,
             last_step=last_step,
+            sides=sides,
         )
 
     def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:
@@ -1625,6 +1671,8 @@ def build_derived(
         named += totals
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
+        measured = {name: source.measured(version) for name, version in versions.items()}
+        named += [each.variable for found in measured.values() for each in found if each.variable]
         fields = read_build_fields(
             deps.enrichment,
             list(dict.fromkeys([*frame_refs(chunks), *named])),
@@ -1656,15 +1704,18 @@ def build_derived(
         )
         if not recorded.keeps_unstated_totals:
             facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
-        warnings = cut_warnings(cuts, definition=definition, fields=fields)
+        sides = Sides(definition["steps"], measure_names(measured, fields=fields))
+        warnings = cut_warnings(cuts, sides=sides, fields=fields)
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
-        warnings += keys_left_out_warnings(dropped, fields=fields)
-        warnings += years_warnings(lacking, fields=fields)
+        warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
+        warnings += years_warnings(lacking, sides=sides, fields=fields)
         if counted_twice is not None:
             warnings.append(overlap_warning(counted_twice, fields=fields))
         if source.adds_reporters or adds_reporters(computed.evaluation):
             warnings.append(reporters_warning())
-        warnings += source.passed_on(definition, versions=versions, lines=lines, own=warnings)
+        warnings += source.passed_on(
+            definition, versions=versions, lines=lines, own=warnings, sides=sides
+        )
         if warnings:
             facts["warnings"] = warnings
         return BuiltVersion(
@@ -1941,57 +1992,28 @@ def _labelled(ref: str, fields: Mapping[str, Mapping[str, str]]) -> dict[str, st
 
 
 def cut_warnings(
-    cuts: Mapping[str, TotalsCut],
-    *,
-    definition: Mapping[str, Any],
-    fields: Mapping[str, Mapping[str, str]],
+    cuts: Mapping[str, TotalsCut], *, sides: Sides, fields: Mapping[str, Mapping[str, str]]
 ) -> list[dict[str, object]]:
     """A `members_left_out` warning for each input of `cuts`, by name: the group totals its read
     left out, with their labels, how many of the input's rows they are, and the periods in which
-    a line of the input had no other row. Where a step adds the parties up, it says that their sum
-    can be below a published total."""
-    adds = any(map(_adds, definition["steps"]))
+    a line of the input had no other row."""
     warnings: list[dict[str, object]] = []
     for name, cut in cuts.items():
-        members = [_labelled(party, fields) for party in cut.parties]
-        detail = (
-            f"{name} lists group totals, such as {members[0]['label']}, among parties whose amounts "
-            f"they can include. The calculation reads {name} without them. They are "
-            f"{_counted(cut.rows, 'row')} of all that {name} holds, and one figure can read fewer."
-        )
-        if cut.periods:
-            detail += (
-                f" In {_listed(cut.periods)}, {name} has only such totals for some or all of its "
-                "series, so the calculation has no row of them there."
-            )
-        if adds:
-            detail += " A sum of the other rows can come to less than a published total."
+        params: dict[str, object] = {
+            "members": [_labelled(party, fields) for party in cut.parties],
+            "kind": "total",
+            "rows": cut.rows,
+            "input": name,
+            **({"periods_without_rows": list(cut.periods)} if cut.periods else {}),
+        }
         warnings.append(
-            {
-                "code": "members_left_out",
-                "severity": "warn",
-                "detail": detail,
-                "params": {
-                    "members": members,
-                    "kind": "total",
-                    "rows": cut.rows,
-                    "input": name,
-                    **({"periods_without_rows": list(cut.periods)} if cut.periods else {}),
-                },
-            }
+            _left_out_warning(params, reader_words.totals_cut_text(params, sides=sides))
         )
     return warnings
 
 
-def _listed(names: Sequence[str]) -> str:
-    """`names` in words, with a count in place of those past the first `_LISTED`."""
-    if (more := len(names) - _LISTED) > 1:
-        return f"{', '.join(names[:_LISTED])} and {more} more periods"
-    return " and ".join(part for part in (", ".join(names[:-1]), names[-1]) if part)
-
-
-_LISTED = 10
-"""The most periods a warning's text names one by one. Its params name each."""
+def _left_out_warning(params: Mapping[str, object], detail: str) -> dict[str, object]:
+    return {"code": "members_left_out", "severity": "warn", "detail": detail, "params": params}
 
 
 def left_out_warnings(
@@ -2004,29 +2026,14 @@ def left_out_warnings(
     their kind, how many rows, and the step where one step alone runs its verb."""
     warnings: list[dict[str, object]] = []
     for entry in left_out:
-        members = [_labelled(party, fields) for party in entry.parties]
         names = steps_running(definition, entry.verb)
-        step = names[0] if len(names) == 1 else None
-        rows = f"{entry.rows} row{'' if entry.rows == 1 else 's'}"
-        why = (
-            f"of group totals, such as {members[0]['label']}, because the rows beside them can "
-            "include the same amounts"
-            if entry.kind == "total"
-            else f"of amounts that name no single member, such as {members[0]['label']}"
-        )
-        warnings.append(
-            {
-                "code": "members_left_out",
-                "severity": "warn",
-                "detail": f"{'A step' if step is None else f'The step {step}'} leaves out {rows} {why}.",
-                "params": {
-                    "members": members,
-                    "kind": entry.kind,
-                    "rows": entry.rows,
-                    **({} if step is None else {"step": step}),
-                },
-            }
-        )
+        params: dict[str, object] = {
+            "members": [_labelled(party, fields) for party in entry.parties],
+            "kind": entry.kind,
+            "rows": entry.rows,
+            **({"step": names[0]} if len(names) == 1 else {}),
+        }
+        warnings.append(_left_out_warning(params, reader_words.parties_text(params)))
     return warnings
 
 
@@ -2154,20 +2161,6 @@ def years_lacking(
     return list(found.values())
 
 
-def _counted(count: int, noun: str) -> str:
-    return f"{count} {noun}{'' if count == 1 else 's'}"
-
-
-def _counted_keys(
-    count: int, keys: Sequence[tuple[str, ...]], fields: Mapping[str, Mapping[str, str]]
-) -> tuple[str, str]:
-    """How many keys there are, in words, and the first of them by its labels."""
-    noun = "member" if len(keys[0]) == 1 else "combination"
-    of_members = "" if len(keys[0]) == 1 else " of members"
-    example = " with ".join(_labelled(member, fields)["label"] for member in keys[0])
-    return f"{_counted(count, noun)}{of_members}", example
-
-
 def _key_params(
     count: int,
     keys: Sequence[tuple[str, ...]],
@@ -2186,98 +2179,52 @@ def _key_params(
     return params
 
 
-def _why_left_out(entry: KeysLeftOut) -> str:
-    one = entry.count == 1
-    them, they, have = ("it", "it", "has") if one else ("them", "they", "have")
-    match entry.reason:
-        case "unmatched_key":
-            return f"{entry.other} has no match"
-        case "period_unmatched":
-            return f"{entry.input} and {entry.other} have no period in common for {them}"
-        case "zero_denominator":
-            return f"{entry.other} is zero for {them} in every period both have"
-        case "some_periods_unmatched":
-            return f"{entry.other} has no figure in those years"
-        case "some_zero_denominators":
-            return f"{entry.other} is zero in those years"
-        case "first_year_missing":
-            return f"{they} {have} no figure in its first year"
-        case "last_year_missing":
-            return f"{they} {have} no figure in its last year"
-        case "no_rate":
-            return (
-                f"it can state no change for {them}, as from or to zero, between a negative and a "
-                "positive figure, or past the largest number"
-            )
-        case "no_figure_in_period":
-            return f"{they} {have} no figure in its period"
-        case "unit_unbound":
-            return "those rows state no unit and others do"
-
-
 def keys_left_out_warnings(
-    left_out: Iterable[KeysLeftOut], *, fields: Mapping[str, Mapping[str, str]]
+    left_out: Iterable[KeysLeftOut],
+    *,
+    sides: Sides,
+    fields: Mapping[str, Mapping[str, str]],
 ) -> list[dict[str, object]]:
     """A `members_left_out` warning for each entry of `left_out`, of the kind its reason has
     (`_KINDS`). Keys of several columns are stated as `combinations`, and `members` then names
     those with no row at all. An entry of a step that names no member states its rows alone."""
     warnings: list[dict[str, object]] = []
     for entry in left_out:
-        named, example = _counted_keys(entry.count, entry.keys, fields) if entry.keys else ("", "")
-        if entry.rows is None:
-            what = f"{named} of {entry.input}, such as {example},"
-        else:
-            what = f"{_counted(entry.rows, 'row')} of {entry.input}"
-            if entry.keys:
-                what += f", for {named} such as {example},"
-        warnings.append(
-            {
-                "code": "members_left_out",
-                "severity": "warn",
-                "detail": f"The step {entry.step} leaves out {what} because {_why_left_out(entry)}.",
-                "params": {
-                    **_key_params(entry.count, entry.keys, entry.members, fields),
-                    "kind": _KINDS[entry.reason],
-                    "step": entry.step,
-                    "input": entry.input,
-                    **({} if entry.rows is None else {"rows": entry.rows}),
-                },
-            }
-        )
+        params = {
+            **_key_params(entry.count, entry.keys, entry.members, fields),
+            "kind": _KINDS[entry.reason],
+            "step": entry.step,
+            "input": entry.input,
+            **({} if entry.rows is None else {"rows": entry.rows}),
+        }
+        warnings.append(_left_out_warning(params, reader_words.keys_text(params, sides=sides)))
     return warnings
 
 
 def years_warnings(
-    lacking: Iterable[YearsLacking], *, fields: Mapping[str, Mapping[str, str]]
+    lacking: Iterable[YearsLacking],
+    *,
+    sides: Sides,
+    fields: Mapping[str, Mapping[str, str]],
 ) -> list[dict[str, object]]:
     """A `date_coverage_partial` warning for each entry of `lacking`: how many years the step asks
     for, how many have a figure, and the members with a figure in only some of those."""
     warnings: list[dict[str, object]] = []
     for entry in lacking:
-        detail = f"The step {entry.step} makes one value of {_counted(entry.asked, 'year')}."
-        if entry.present < entry.asked:
-            have = "has" if entry.present == 1 else "have"
-            detail += f" {entry.present} of them {have} a figure in {entry.input}."
-        if entry.keys:
-            named, example = _counted_keys(entry.count, entry.keys, fields)
-            have = "has" if entry.count == 1 else "have"
-            detail += (
-                f" {named} of {entry.input}, such as {example}, {have} a figure in only "
-                "some of the years that have one."
-            )
         alone = bool(entry.keys) and len(entry.keys[0]) == 1
+        params = {
+            **_key_params(entry.count, entry.keys, entry.refs if alone else (), fields),
+            "step": entry.step,
+            "input": entry.input,
+            "years": entry.asked,
+            "years_present": entry.present,
+        }
         warnings.append(
             {
                 "code": "date_coverage_partial",
                 "severity": "warn",
-                "detail": detail,
-                "params": {
-                    **_key_params(entry.count, entry.keys, entry.refs if alone else (), fields),
-                    "step": entry.step,
-                    "input": entry.input,
-                    "years": entry.asked,
-                    "years_present": entry.present,
-                },
+                "detail": reader_words.years_text(params, sides=sides),
+                "params": params,
             }
         )
     return warnings
@@ -2323,7 +2270,7 @@ def overlap_warning(
     return {
         "code": PLACES_OR_DONORS_OVERLAP,
         "severity": severity,
-        "detail": counted_twice_message(replace(found, names=names)),
+        "detail": counted_twice_message(replace(found, names=names), with_refs=False),
         **({"params": params} if params else {}),
     }
 

@@ -226,13 +226,14 @@ def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapRe
     return replace(evaluation, counted_twice=replace(found, names=names)) if names else evaluation
 
 
-def counted_twice_message(found: CountedTwice) -> str:
+def counted_twice_message(found: CountedTwice, *, with_refs: bool = True) -> str:
     """The words of the `places_or_donors_overlap` warning for `found`, each place or donor by its
-    name with its ref, or its ref alone where `found` has no name for it."""
+    name with its ref, or without where not `with_refs`, and by its ref alone where `found` has no
+    name for it."""
 
     def shown(ref: str) -> str:
         name = found.names.get(ref, ref)
-        return ref if name == ref else f"{name} ({ref})"
+        return f"{name} ({ref})" if with_refs and name != ref else name
 
     return places_or_donors_overlap_message(
         [shown(ref) for ref in found.refs],
