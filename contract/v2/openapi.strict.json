@@ -418,7 +418,11 @@
    "severity": "warn"
   },
   "coverage_below_scope": {
-   "severity": "warn"
+   "severity": "warn",
+   "optional-params": [
+    "reasons"
+   ],
+   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others."
   },
   "empty_result": {
    "severity": "warn"
@@ -7243,6 +7247,14 @@
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef",
       "description": "The dataset the warning is about, where it is about one, such as the dataset whose rows date_coverage_partial says do not cover the years asked."
+     },
+     "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string"
+      },
+      "description": "Of a derived version, the names of its inputs that carry this caution, which it passes on. The step and input in params are then names in the definition of that input. Absent where the caution is of the version's own build."
      }
     },
     "allOf": [
@@ -7377,6 +7389,46 @@
            "minItems": 1,
            "items": {
             "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "coverage_below_scope"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "reasons"
+         ],
+         "properties": {
+          "reasons": {
+           "type": "array",
+           "minItems": 1,
+           "uniqueItems": true,
+           "items": {
+            "type": "string",
+            "enum": [
+             "countries_with_data",
+             "years_without_data",
+             "places_without_data",
+             "series_without_data"
+            ]
            }
           }
          }
@@ -11555,7 +11607,7 @@
      },
      "warnings": {
       "type": "array",
-      "description": "The cautions of this version's own build. The version of a calculation over a stored calculation does not repeat those of its inputs, so read the warnings of each version in inputs too.",
+      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs. A version built before cautions were passed on states its own alone, and so does a calculation over one, so read the warnings of each version in inputs for those.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }
@@ -15405,7 +15457,7 @@
      },
      "warnings": {
       "type": "array",
-      "description": "The cautions of this version's own build. The version of a calculation over a stored calculation does not repeat those of its inputs, so read the warnings of each version in inputs too.",
+      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs. A version built before cautions were passed on states its own alone, and so does a calculation over one, so read the warnings of each version in inputs for those.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }

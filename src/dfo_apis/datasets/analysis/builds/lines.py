@@ -55,7 +55,7 @@ VALUE = "value"
 # analysis planner reads as the one column on that axis.
 _ENGINE_WORDS = {"provider": "origin", "recipient": "destination", PERIOD: TIME_PERIOD_COLUMN}
 _FLOW_PARTIES = frozenset({"provider", "recipient"})
-_PARTY_WORDS = _FLOW_PARTIES | {"place"}
+PARTY_WORDS = _FLOW_PARTIES | {"place"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +66,7 @@ class Lines:
     built, which a root rendering can roll up by level. `positions` is whether the values are
     positions in a ranking, which are no amounts. `unstated` are the parties of a flow the base definition
     neither binds nor opens, which are no columns. `spans` is whether each line has one value for
-    several years, a share of such values among them: its period says where that value comes from,
+    several years, or a value made with one, as a yearly amount divided by a peak: its period says where that value comes from,
     as the year of a line's peak, and not which years the line has."""
 
     keys: frozenset[str]
@@ -124,7 +124,7 @@ def base_lines(
     columns: set[str] = set()
     for role, members in definition.get("roles", {}).items():
         (keys if isinstance(members, list) and len(members) > 1 else columns).add(role_name(role))
-    slots = opened - _PARTY_WORDS
+    slots = opened - PARTY_WORDS
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
             slots.add(name(slot))
@@ -203,8 +203,11 @@ def relative_periods(step: Mapping[str, Any]) -> bool:
 def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     """The lines of the canonical step `step`, over the lines of every input and earlier
     step by name."""
-    source = inputs[step["input"]]
-    spans = source.spans or step["op"] == "growth" or years_operation(step) is not None
+    spans = (
+        any(inputs[step[side]].spans for side in ("input", "of") if side in step)
+        or step["op"] == "growth"
+        or years_operation(step) is not None
+    )
     return replace(_step_lines(step, inputs), spans=spans)
 
 
@@ -339,6 +342,7 @@ def engine_column(word: str, *, slots: frozenset[str] = frozenset()) -> str:
 
 
 __all__ = [
+    "PARTY_WORDS",
     "PERIOD",
     "VALUE",
     "Kind",

@@ -71,7 +71,11 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     source_refs_of,
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
-from dfo_apis.datasets.wire.models.manifest import Manifest, PartyTotalsLeftOutModel
+from dfo_apis.datasets.wire.models.manifest import (
+    Manifest,
+    PartyTotalsLeftOutModel,
+    WarningModel,
+)
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -106,6 +110,13 @@ PREVIEW_ROWS = 50
 
 FACTS_FORMAT = 1
 """The `facts_format` of the stored facts this module and the derived build write."""
+
+COUNTRIES_WITH_DATA = "countries_with_data"
+YEARS_WITHOUT_DATA = "years_without_data"
+PLACES_WITHOUT_DATA = "places_without_data"
+SERIES_WITHOUT_DATA = "series_without_data"
+"""The `reasons` a stored `coverage_below_scope` states: the definition names no place and the rows
+are of the countries with data alone, or the rows lack years, places or series it asks for."""
 
 # v1's warning severities the contract keeps. Every other one, `warning` and `error`, reads as
 # `warn`.
@@ -236,13 +247,15 @@ class LabelledResult:
 class Described:
     """What v1's describe stage gives a version not on record: its manifest, with no
     artefacts, the facts v1's version record stores for it (`manifest.definition_version_record`),
-    whether its rows were judged against the catalogue, and the title its description record
-    composes, `None` when the composer could not word it."""
+    whether its rows were judged against the catalogue, the title its description record
+    composes, `None` when the composer could not word it, and whether a definition that names no
+    place was served the countries with data alone."""
 
     manifest: Manifest
     facts: ManifestFacts
     judged: bool
     title: str | None
+    countries_fallback: bool
 
 
 def describe_build(
@@ -362,7 +375,13 @@ def describe_build(
     title = describers.version.title if describers.version is not None else None
     facts = record.facts
     assert isinstance(facts, ManifestFacts)
-    return Described(manifest=manifest, facts=facts, judged=judged is not None, title=title)
+    return Described(
+        manifest=manifest,
+        facts=facts,
+        judged=judged is not None,
+        title=title,
+        countries_fallback=result.countries_fallback,
+    )
 
 
 def change_facts(*, first: float, change_value: float | None) -> dict[str, float]:
@@ -664,17 +683,41 @@ def preview_facts(
     return preview
 
 
-def warning_facts(manifest: Manifest) -> list[dict[str, object]]:
+def warning_facts(
+    manifest: Manifest, *, countries_fallback: bool | None = None
+) -> list[dict[str, object]]:
     """v1's warnings, each with its code, the contract's severity and its message as
-    `detail`."""
+    `detail`. A `coverage_below_scope` states its `reasons` where `countries_fallback` says whether
+    the rows are of the countries with data alone, which no v1 warning has a field for."""
+
+    def params(warning: WarningModel) -> dict[str, object]:
+        if warning.code != "coverage_below_scope" or countries_fallback is None:
+            return {}
+        reasons = below_scope_reasons(warning, countries_fallback=countries_fallback)
+        return {"params": {"reasons": reasons}} if reasons else {}
+
     return [
         {
             "code": warning.code,
             "severity": _SEVERITIES.get(warning.severity, "warn"),
             "detail": warning.message,
+            **params(warning),
         }
         for warning in manifest.warnings
     ]
+
+
+def below_scope_reasons(warning: WarningModel, *, countries_fallback: bool) -> list[str]:
+    """Why the rows have less than the definition asks for, from the fields of a
+    `coverage_below_scope`."""
+    series = (warning.off_cadence_members, warning.out_of_window_members, warning.unserved_members)
+    held = {
+        COUNTRIES_WITH_DATA: countries_fallback,
+        YEARS_WITHOUT_DATA: warning.requested_years is not None,
+        PLACES_WITHOUT_DATA: warning.unserved_entities is not None,
+        SERIES_WITHOUT_DATA: any(members is not None for members in series),
+    }
+    return [reason for reason, stated in held.items() if stated]
 
 
 STORED_FILE_FORMATS: tuple[FileFormat, ...] = ("csv", "parquet")
@@ -736,7 +779,7 @@ def version_facts(
     facts["files"] = files_facts(files)
     facts["dimensions"] = dimension_facts(manifest)
     if manifest.warnings:
-        facts["warnings"] = warning_facts(manifest)
+        facts["warnings"] = warning_facts(manifest, countries_fallback=described.countries_fallback)
     resolved = resolved_period_facts(dependencies, fields=fields)
     if resolved is not None:
         facts["resolved_periods"] = resolved
@@ -748,8 +791,12 @@ def version_facts(
 
 
 __all__ = [
+    "COUNTRIES_WITH_DATA",
     "FACTS_FORMAT",
+    "PLACES_WITHOUT_DATA",
     "PREVIEW_ROWS",
+    "SERIES_WITHOUT_DATA",
+    "YEARS_WITHOUT_DATA",
     "Described",
     "EntityFields",
     "change_facts",

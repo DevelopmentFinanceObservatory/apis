@@ -1,0 +1,202 @@
+"""The cautions a derived version passes on from the versions it reads.
+
+A caution of an input's facts holds for a calculation over that input as well, so the
+calculation's facts state it with the names of the inputs it comes from (`passed_on`). The facts of
+an input that is itself a calculation already state what it passed on, so a caution reaches every
+calculation above it.
+
+A caution about members holds for the rows a calculation reads. A `filter` that names members
+before any step reads the others leaves the rest out (`readings`), so a caution about only those is
+left out too.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Collection, Mapping, Sequence
+from functools import partial
+from typing import Any
+
+from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, Lines
+from dfo_apis.datasets.serving.builds.facts import (
+    COUNTRIES_WITH_DATA,
+    PLACES_WITHOUT_DATA,
+    SERIES_WITHOUT_DATA,
+    YEARS_WITHOUT_DATA,
+)
+from dfo_apis.datasets.wire.warnings import (
+    PLACES_OR_DONORS_OVERLAP,
+    REPORTERS_COMBINED,
+    REPORTERS_SUMMED,
+)
+
+type Caution = Mapping[str, Any]
+type Named = Mapping[str, frozenset[str]]
+"""The members a reading is of, by column. A column it lacks is read whole."""
+
+_BELOW_SCOPE = "coverage_below_scope"
+_LABELS_UNREAD = "enrichment_unavailable"
+"""The one caution about a version's files alone: some of its labels are missing."""
+
+
+def readings(
+    definition: Mapping[str, Any], lines: Mapping[str, Lines]
+) -> dict[str, list[dict[str, frozenset[str]]]]:
+    """How the canonical `definition` reads each of its inputs, whose lines are `lines`: for every
+    path from an input to the last step, the members its filters leave of each column. A filter
+    counts where no step under it reads the other members, as a rank or a sum of them does."""
+    steps = {step["as"]: step for step in definition["steps"]}
+    over = line_rules.tree_lines(definition["steps"], lines)
+    found: dict[str, list[dict[str, frozenset[str]]]] = {name: [] for name in definition["inputs"]}
+
+    def read(name: str, named: dict[str, frozenset[str]]) -> None:
+        if name not in steps:
+            found[name].append(named)
+            return
+        step = steps[name]
+        match step["op"]:
+            case "filter":
+                where = step["where"]
+                if "in" in where:
+                    column, members = where["column"], frozenset(where["in"])
+                    named = {**named, column: members & named.get(column, members)}
+            case "rank":
+                named = _only(named, step.get("partition_by", ()))
+            case "aggregate":
+                words = [item for item in line_rules.by_items(step) if isinstance(item, str)]
+                named = _only(named, words)
+            case "share" | "compare" | "join":
+                pairs = (
+                    line_rules.compare_pairs(step, over)
+                    if step["op"] == "compare"
+                    else line_rules.pairs_of(step.get("by"))
+                )
+                named = _only(named, pairs)
+                pooled = step["op"] == "share" and step.get("match") != "keyed"
+                read(step["of"], {} if pooled else {pairs[word]: named[word] for word in named})
+        read(step["input"], named)
+
+    read(definition["steps"][-1]["as"], {})
+    return found
+
+
+def _only(named: Named, words: Collection[str]) -> dict[str, frozenset[str]]:
+    return {word: members for word, members in named.items() if word in words}
+
+
+def passed_on(
+    definition: Mapping[str, Any],
+    *,
+    lines: Mapping[str, Lines],
+    cautions: Mapping[str, Sequence[Caution]],
+    own: Sequence[Caution],
+    last_step: Callable[[str], str | None],
+) -> list[dict[str, object]]:
+    """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
+    each once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
+    `own` the cautions of the calculation itself, which none here repeats, and `last_step` gives the
+    name of the last step of an input that is a calculation."""
+    read = readings(definition, lines)
+    found: dict[str, tuple[dict[str, Any], list[str]]] = {}
+    for name in sorted(cautions):
+        for caution in cautions[name]:
+            for each in _apart(caution):
+                last = partial(last_step, name)
+                if _holds(each, lines=lines[name], read=read[name], last_step=last):
+                    entry = {key: value for key, value in each.items() if key != "inputs"}
+                    key = json.dumps(entry, sort_keys=True)
+                    found.setdefault(key, (entry, []))[1].append(name)
+    stated = {warning["code"] for warning in own} | {entry["code"] for entry, _ in found.values()}
+    repeated = {what for warning in own if (what := _what(warning)) is not None}
+    noun = _noun(definition["steps"][-1])
+    return [
+        {**entry, "detail": _detail(entry, names, noun=noun), "inputs": names}
+        for entry, names in found.values()
+        if _what(entry) not in repeated
+        # A value that adds reporters says already that the rows have several.
+        and not (entry["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in stated)
+    ]
+
+
+def _apart(caution: Caution) -> list[Caution]:
+    """`caution`, or for a `coverage_below_scope` that states its reasons, one for each: a filter
+    can clear one of them, and two inputs can have different ones."""
+    reasons = caution.get("params", {}).get("reasons", ())
+    if caution["code"] != _BELOW_SCOPE or not reasons:
+        return [caution]
+    return [
+        {
+            "code": _BELOW_SCOPE,
+            "severity": caution["severity"],
+            "params": {"reasons": [reason]},
+        }
+        for reason in reasons
+    ]
+
+
+def _holds(
+    caution: Caution,
+    *,
+    lines: Lines,
+    read: Sequence[Named],
+    last_step: Callable[[], str | None],
+) -> bool:
+    """Whether `caution`, of an input with `lines`, holds for a calculation that reads it as
+    `read`."""
+    if caution["code"] == _LABELS_UNREAD:
+        return False
+    params = caution.get("params", {})
+    if params.get("reasons") == [COUNTRIES_WITH_DATA]:
+        places = lines.names & {"place"} or lines.names & PARTY_WORDS
+        if len(places) != 1:
+            return True
+        [column] = places
+        return any(column not in named for named in read)
+    members = {member["id"] for member in params.get("members", ())}
+    if not members or len(members) != params.get("count") or len(lines.keys) != 1:
+        return True
+    if params.get("years") != params.get("years_present"):
+        return True
+    [column] = lines.keys
+    if any(named.get(column, members) & members for named in read):
+        return True
+    # The members a step before the last names can stand in a column the rows no longer have.
+    return "inputs" in caution or params.get("step") != last_step()
+
+
+def _what(warning: Caution) -> tuple[str, str] | None:
+    """What `warning` is about, where a calculation and its input can state one and the same: that a
+    value adds reporters, or counts two places twice. Any other names steps of one definition."""
+    match warning["code"]:
+        case code if code == REPORTERS_SUMMED:
+            return code, ""
+        case code if code == PLACES_OR_DONORS_OVERLAP:
+            return code, json.dumps(warning.get("params"), sort_keys=True)
+    return None
+
+
+def _noun(step: Mapping[str, Any]) -> str:
+    if step["op"] == "rank":
+        return "ranking"
+    return "total" if step.get("operation") == "sum" else "result"
+
+
+def _detail(entry: Mapping[str, Any], names: Sequence[str], *, noun: str) -> str:
+    inputs, one = " and ".join(names), len(names) == 1
+    match entry.get("params", {}).get("reasons"):
+        case [reason] if reason == COUNTRIES_WITH_DATA:
+            return (
+                f"The {noun} covers the countries with data, not all countries, because {inputs} "
+                f"{'has' if one else 'have'} no others."
+            )
+        case [reason] if reason == YEARS_WITHOUT_DATA:
+            return f"{inputs} {'has' if one else 'have'} data for fewer years than were asked for."
+        case [reason] if reason == PLACES_WITHOUT_DATA:
+            return f"{inputs} {'has' if one else 'have'} no data for some of the places asked for."
+        case [reason] if reason == SERIES_WITHOUT_DATA:
+            return f"{inputs} {'leaves' if one else 'leave'} out some of the series asked for."
+    return f"In {inputs}: {entry.get('detail', entry['code'])}"
+
+
+__all__ = ["passed_on", "readings"]

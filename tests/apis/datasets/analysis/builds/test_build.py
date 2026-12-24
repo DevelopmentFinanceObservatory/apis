@@ -905,6 +905,42 @@ def test_a_mean_of_each_members_peak_lacks_no_years(shared):
     assert [entry.step for entry in lacking] == ["peaks"]
 
 
+@pytest.mark.parametrize(
+    "divided",
+    [
+        {"op": "share", "by": "recipient", "match": "keyed"},
+        {"op": "compare", "by": "recipient"},
+    ],
+    ids=["share", "compare"],
+)
+def test_a_mean_of_amounts_over_each_members_peak_lacks_no_years(divided):
+    flows = [
+        *_years("country/KEN", 2015, value=3.0),
+        *_years("country/KEN", 2017, 2019),
+        *_years("country/GHA", 2015, 2017),
+        *_years("country/GHA", 2019, value=3.0),
+    ]
+    by_recipient = {"op": "aggregate", "input": "a", "by": "recipient"}
+    steps = [
+        {"as": "yearly", "operation": "sum", **by_recipient},
+        {"as": "peaks", "operation": "max", "period": "all", **by_recipient},
+        {"as": "parts", "input": "yearly", "of": "peaks", **divided},
+        {
+            "as": "m",
+            "op": "aggregate",
+            "input": "parts",
+            "by": "recipient",
+            "period": "all",
+            "operation": "mean",
+        },
+    ]
+
+    evaluation, definition = _evaluated(_RECIPIENT, flows, *steps)
+
+    lacking = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    assert "m" not in {entry.step for entry in lacking}
+
+
 def test_a_step_says_how_many_rows_state_no_unit(monkeypatch):
     flows = [*_years("country/KEN", 2019, 2020), *_years("country/GHA", 2019, 2020)]
     stored = _Flows.root_frame

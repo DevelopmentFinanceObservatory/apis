@@ -219,6 +219,34 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
+def test_a_calculation_passes_on_the_caution_of_its_input_at_every_depth(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    caution = {
+        "code": "coverage_below_scope",
+        "severity": "warn",
+        "detail": "The data covers less than was asked for.",
+        "params": {"reasons": ["countries_with_data"]},
+    }
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb) "
+        "RETURNING id",
+        json.dumps([caution]),
+    )
+    ranked = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    again = _derived(rig, {"inputs": {"top": ranked}, "steps": [_rank("top", "once_more")]})
+
+    built = _build(rig, again)
+
+    assert built.status_code == 201, built.text
+    facts = built.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [(first,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["inputs"]["top"])
+    for warnings, name in ((first["warnings"], "aid"), (facts["warnings"], "top")):
+        [passed] = [w for w in warnings if w["code"] == "coverage_below_scope"]
+        assert (passed["params"], passed["inputs"]) == (caution["params"], [name])
+
+
 def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
     """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016,
     and its version 2 equivalent, both served by `rig`. Return their ids."""

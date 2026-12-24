@@ -68,7 +68,10 @@ for is named too, with the reason (`keys_left_out_warnings`): the members, or so
 one side of a share, a compare, a sum or a join lacks, a growth's members with no first or last
 year or no change to state, and a rank's with no figure in its period. A step that makes one value of
 several years states how many it asks for and which members have fewer (`years_warnings`), and is
-served whatever the share of years.
+served whatever the share of years. A value that adds what two or more organisations of one register
+report says that money can be counted twice (`reporters_warning`), and a sum over codes one of them
+has no data for in a year is refused (`absent_codes`). The facts end with the cautions of the inputs
+that hold for the rows read (`passed_on`).
 
 No column says which places include one another either, so the evaluation asks
 `counted_twice.run_memberships` for two places or parties a value of the result counts twice, such
@@ -130,7 +133,13 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds.absent_codes import (
+    SummedCodes,
+    refuse_absent_codes,
+    summed_codes,
+)
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
+from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
@@ -172,7 +181,12 @@ from dfo_apis.datasets.frames.groupby import (
     roll_up_levels,
 )
 from dfo_apis.datasets.frames.party_totals import cut_party_totals, periods_without_rows
-from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX
+from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
+from dfo_apis.datasets.render.collapse import (
+    KEPT_AXIS_PREFIX,
+    GroupbyCollapseRendering,
+    member_coverage,
+)
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
@@ -217,6 +231,8 @@ from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
+    REPORTERS_SUMMED,
+    reporters_summed_message,
 )
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -235,6 +251,8 @@ from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitio
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
@@ -245,6 +263,7 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
@@ -451,7 +470,11 @@ class StoredVersions:
     are computed over, whose frames carry the columns those steps read and no version stores.
     `ops` are those steps' names, and `temporary_fields` tells of each column a read met whether
     the source supplied it. `cuts` has, by version, the group totals its read left out of the
-    parties its definition leaves unstated, unless `keeps_unstated_totals`."""
+    parties its definition leaves unstated, unless `keeps_unstated_totals`. `coverage` gives the
+    release's coverage, which says in what years a reporting organisation has data. `added_codes`
+    has, by version, the sums the steps make over codes its read keeps apart, each of which a read
+    checks against it (`absent_codes`), and `adds_reporters` is the versions whose own sum adds the
+    rows of two or more reporting organisations."""
 
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
@@ -466,6 +489,9 @@ class StoredVersions:
     # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
     keeps_unstated_totals: bool = False
+    coverage: Callable[[], CoverageIndex] | None = None
+    added_codes: dict[str, list[SummedCodes]] = field(default_factory=dict)
+    adds_reporters: set[str] = field(default_factory=set, init=False)
     definitions: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     cuts: dict[str, TotalsCut] = field(default_factory=dict, init=False)
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
@@ -571,6 +597,33 @@ class StoredVersions:
             map(self._subtracts, inputs.values())
         )
 
+    def passed_on(
+        self,
+        definition: Mapping[str, Any],
+        *,
+        versions: Mapping[str, InputVersion],
+        lines: Mapping[str, Lines],
+        own: Sequence[Mapping[str, Any]],
+    ) -> list[dict[str, object]]:
+        """The cautions of `versions`, the inputs of `definition`, that a version of it states
+        beside its `own` (`passed_on.passed_on`)."""
+        rows = {name: self.version(version.version_id) for name, version in versions.items()}
+
+        def last_step(name: str) -> str | None:
+            steps = self._definition(rows[name].dataset_id).get("steps")
+            return steps[-1]["as"] if steps else None
+
+        return passed_on(
+            definition,
+            lines=lines,
+            cautions={
+                name: cast("list[dict[str, Any]]", row.facts.get("warnings", ()))
+                for name, row in rows.items()
+            },
+            own=own,
+            last_step=last_step,
+        )
+
     def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:
         return {
             name: InputVersion(
@@ -599,6 +652,7 @@ class StoredVersions:
                 CapacityOverCeiling,
                 DefinitionNotBuildable,
                 InputUnreadable,
+                RollupNotSummableError,
             ) as exc:
                 logger.warning(
                     "What the rows of %s add up is not known: %s", version_id, type(exc).__name__
@@ -629,6 +683,7 @@ class StoredVersions:
             self.reading(definition),
             compares=True,
             keeps_unstated_totals=recorded.keeps_unstated_totals,
+            added_codes={},
         )
         source._read_again(versions, permit=permit, ledger=ledger)
         if (
@@ -848,9 +903,25 @@ class StoredVersions:
     def _summed(self, frame: Frame, version: Version, *, groupby: Mapping[str, Any]) -> Frame:
         if self.groupby_index is None:
             raise InputUnreadable("a summed root needs the code index")
-        return grouped_frame(
-            frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
+        coverage = None
+        if self.coverage is not None and not version.inputs:
+            coverage = member_coverage(
+                self.coverage,
+                identity=self._definition(version.dataset_id),
+                code_index=self.groupby_index,
+            )
+        if sums := self.added_codes.get(version.version_id):
+            refuse_absent_codes(frame, sums, code_index=self.groupby_index, coverage=coverage)
+        collapse = _grouped(
+            frame,
+            groupby=groupby,
+            code_index=self.groupby_index,
+            subject_id=version.dataset_id,
+            coverage=coverage,
         )
+        if collapse.reporters_summed:
+            self.adds_reporters.add(version.version_id)
+        return collapse.frame
 
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
@@ -1000,6 +1071,25 @@ def grouped_frame(
     for the version's members and sources.
 
     Raises:
+        As `_grouped`.
+    """
+    return _grouped(
+        frame, groupby=groupby, code_index=code_index, subject_id=subject_id, coverage=None
+    ).frame
+
+
+def _grouped(
+    frame: Frame,
+    *,
+    groupby: Mapping[str, Any],
+    code_index: CodeIndex,
+    subject_id: str,
+    coverage: MemberCoverage | None,
+) -> GroupbyCollapseRendering:
+    """The collapse behind `grouped_frame`, which reads a code with no row of a reporting
+    organisation as zero only in the years `coverage` has data of it.
+
+    Raises:
         DefinitionNotBuildable: The sum leaves the frame as it was, so nothing was summed.
         As `reshape_frame`, `rollup_not_summable` among them.
     """
@@ -1016,10 +1106,11 @@ def grouped_frame(
         resolved_stat_var_refs=_distinct(table, STAT_VAR_WORD),
         provenance_refs=_distinct(table, "provenance"),
         subject_id=subject_id,
+        member_coverage=coverage,
     )
     if result.collapse is None:
         raise DefinitionNotBuildable(f"The sum {dict(groupby)} of {subject_id} sums nothing.")
-    return result.collapse.frame
+    return result.collapse
 
 
 def summed_amounts(
@@ -1124,9 +1215,12 @@ def build_derived(
         groupby_index=deps.code_index,
         deadline=deps.deadline,
         keeps_unstated_totals=recorded.keeps_unstated_totals,
+        coverage=deps.coverage.current,
     ).reading(definition)
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
+    for name, sums in summed_codes(definition, lines).items():
+        source.added_codes.setdefault(versions[name].version_id, []).extend(sums)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
     )
@@ -1248,6 +1342,9 @@ def build_derived(
         warnings += years_warnings(lacking, fields=fields)
         if counted_twice is not None:
             warnings.append(overlap_warning(counted_twice, fields=fields))
+        if source.adds_reporters or adds_reporters(computed.evaluation):
+            warnings.append(reporters_warning())
+        warnings += source.passed_on(definition, versions=versions, lines=lines, own=warnings)
         if warnings:
             facts["warnings"] = warnings
         return BuiltVersion(
@@ -1272,6 +1369,7 @@ def build_derived(
         permit=derived_permit(deps),
         ledger=deps.materialise_ledger,
         memberships=source.memberships,
+        overlapping=overlapping_reporters(deps.code_index),
         beside=source.held_bytes,
         then=written,
     )
@@ -1862,6 +1960,18 @@ def years_warnings(
             }
         )
     return warnings
+
+
+def adds_reporters(evaluation: Evaluation) -> bool:
+    """Whether a value of a step of `evaluation` adds the rows of two or more reporting
+    organisations (`EvaluatedStep.reporters_summed`)."""
+    return any(step.reporters_summed >= 2 for step in evaluation.steps)
+
+
+def reporters_warning() -> dict[str, object]:
+    """The `reporters_summed` warning of a value that adds what several organisations report."""
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
+    return {"code": REPORTERS_SUMMED, "severity": severity, "detail": reporters_summed_message()}
 
 
 def overlap_warning(

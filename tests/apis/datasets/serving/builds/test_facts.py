@@ -8,6 +8,8 @@ import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pyarrow.parquet as pq
 import pytest
@@ -23,6 +25,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     frame_refs,
     read_build_fields,
     series_entries,
+    warning_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
     ENRICHMENT_SLICE_ROWS,
@@ -34,6 +37,7 @@ from dfo_apis.datasets.serving.builds.files import (
     read_codebook,
     write_version_files,
 )
+from dfo_apis.datasets.wire.models.manifest import Manifest, WarningModel
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.database.version_id import base_version_id
@@ -46,11 +50,13 @@ from dfo_data_tools.materialise.frames.statistics import (
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.finish import coverage_below_scope_warning
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.apis.v2.support import schema_errors
 
 _COLUMNS = ("stat_var", "provider", "recipient", "time_period", "value", "unit", "provenance")
 _ROWS = [
@@ -688,3 +694,33 @@ def test_served_files_state_bare_dcids_and_leave_the_hashed_rows_and_their_id_as
     # The canonical file, which `format=frame` serves, reproduces the id; the named one cannot.
     canonical = read_canonical_frame(stored["parquet"])
     assert stream_frame_sha256(iter((canonical,))) == rows_sha256
+
+
+@pytest.mark.parametrize("countries_fallback", [None, False, True])
+def test_a_coverage_caution_states_its_reasons(countries_fallback):
+    stated = coverage_below_scope_warning(
+        ["country/SOM"],
+        countries_fallback=bool(countries_fallback),
+        off_cadence=(),
+        out_of_window=("SV_a",),
+        unserved_members=(),
+        member_count=2,
+        years=({"start": 2020, "end": 2030}, {"start": 2020, "end": 2024}),
+    )
+    manifest = cast("Manifest", SimpleNamespace(warnings=[WarningModel.model_validate(stated)]))
+
+    [warning] = warning_facts(manifest, countries_fallback=countries_fallback)
+
+    assert not schema_errors("Warning", warning)
+    if countries_fallback is None:
+        # No v1 record tells the countries with data from every country.
+        assert "params" not in warning
+        return
+    assert warning["params"] == {
+        "reasons": [
+            *(["countries_with_data"] if countries_fallback else []),
+            "years_without_data",
+            "places_without_data",
+            "series_without_data",
+        ]
+    }
