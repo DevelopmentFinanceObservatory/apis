@@ -7,7 +7,9 @@ import contextvars
 import gc
 import logging
 import threading
+import time
 import weakref
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -225,83 +227,113 @@ def test_a_failed_release_load_gives_back_the_catalogue_lease(
     assert len(built) == 2
 
 
-class _OwnGraph(FakeGraph):
-    """The graph client the lifespan builds, on `FakeGraph`'s answers."""
-
-    @classmethod
-    def from_search_settings(cls, *_args: object, **_kwargs: object) -> _OwnGraph:
-        return cls()
-
-    def close(self) -> None: ...
-
-    def stats(self) -> dict[str, int]:
-        return {}
-
-    def clear(self) -> None: ...
-
-
-@pytest.fixture
-def own_clients(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let the lifespan build its own graph and model clients, as a deployed server does."""
-    monkeypatch.setattr(app_module, "LiveGraphClient", _OwnGraph)
-    monkeypatch.setattr(app_module._llm_mod, "warm", AsyncMock())
-    monkeypatch.setattr(app_module, "LLM", lambda **_kwargs: FakeLLM())
-
-
-def _app(*, graph_answered: bool = True, **clients: object) -> FastAPI:
+def _app(*, graph_answered: bool = True, first_search: bool = True, **options: object) -> FastAPI:
     """Search alone, with the conversion catalogue a startup that `graph_answered` loads."""
     conversions = ConversionCatalogueService()
     if graph_answered:
         conversions._catalogue = ConversionCatalogue({}, {}, {}, 2024)
     surface = app_module.search_surface(
-        sdmx=EMPTY_SDMX, conversion_catalogue=conversions, **clients
+        graph=FakeGraph(),
+        llm=FakeLLM(),
+        sdmx=EMPTY_SDMX,
+        conversion_catalogue=conversions,
+        first_search=first_search,
+        **options,
     )
     return create_app([surface])
 
 
-@pytest.mark.usefixtures("own_clients")
-@pytest.mark.parametrize("outcome", ["answers", "fails", "outlasts the limit"])
-def test_startup_asks_one_search_and_serves_whatever_its_outcome(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, outcome: str
-) -> None:
-    asked: list[dict] = []
+def _first_search_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[int, str, object]]:
+    return [
+        (level, event, fields.get("error"))
+        for event in ("search_startup_stage", "search_startup_stage_failed")
+        for level, fields in _events(caplog, event)
+        if fields["stage"] == "first_search"
+    ]
 
-    async def resolve(_body: object, **deps: object) -> None:
-        asked.append(deps)
+
+@pytest.mark.parametrize(
+    ("outcome", "error"),
+    [
+        ("answers", None),
+        ("fails", "RuntimeError"),
+        ("is cancelled inside", "CancelledError"),
+        ("outlasts the limit", "TimeoutError"),
+    ],
+)
+def test_startup_asks_one_search_and_serves_whatever_its_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    outcome: str,
+    error: str | None,
+) -> None:
+    asked: list[object] = []
+
+    async def resolve(body: object, **_deps: object) -> None:
+        asked.append(body)
         if outcome == "fails":
             raise RuntimeError("the graph is down")
+        if outcome == "is cancelled inside":
+            raise asyncio.CancelledError
         if outcome == "outlasts the limit":
             await asyncio.Event().wait()
 
     monkeypatch.setattr(app_module, "resolve_async", resolve)
     if outcome == "outlasts the limit":
         monkeypatch.setattr(app_module, "_FIRST_SEARCH_TIMEOUT_S", 0.05)
-    app = _app()
 
-    with caplog.at_level(logging.INFO, logger=app_module.__name__), TestClient(app) as client:
+    with caplog.at_level(logging.INFO, logger=app_module.__name__), TestClient(_app()) as client:
         assert len(asked) == 1
         assert client.get("/api/search/healthz").status_code == 200
 
     assert len(asked) == 1
-    lines = [
-        (level, event, fields.get("error"))
-        for event in ("search_startup_stage", "search_startup_stage_failed")
-        for level, fields in _events(caplog, event)
-        if fields["stage"] == "first_search"
+    assert _first_search_lines(caplog) == [
+        (logging.INFO, "search_startup_stage", None)
+        if error is None
+        else (logging.WARNING, "search_startup_stage_failed", error)
     ]
-    assert (
-        lines
-        == {
-            "answers": [(logging.INFO, "search_startup_stage", None)],
-            "fails": [(logging.WARNING, "search_startup_stage_failed", "RuntimeError")],
-            "outlasts the limit": [
-                (logging.WARNING, "search_startup_stage_failed", "TimeoutError")
-            ],
-        }[outcome]
-    )
 
 
-@pytest.mark.usefixtures("own_clients", "common_readings")
+def test_cancelling_startup_stops_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _app()
+
+    async def cancelled_start() -> None:
+        asking = asyncio.Event()
+
+        async def resolve(_body: object, **_deps: object) -> None:
+            asking.set()
+            await asyncio.Event().wait()
+
+        async def start() -> None:
+            async with app.router.lifespan_context(app):
+                pytest.fail("the cancelled startup served")
+
+        monkeypatch.setattr(app_module, "resolve_async", resolve)
+        starting = asyncio.create_task(start())
+        await asking.wait()
+        starting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await starting
+
+    asyncio.run(cancelled_start())
+
+
+def test_the_first_search_ends_at_the_startup_deadline(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def resolve(_body: object, **_deps: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(app_module, "resolve_async", resolve)
+    monkeypatch.setattr(app_module, "refresh_generation", AsyncMock())
+    monkeypatch.setattr(app_module, "pipeline_deps", lambda _deps, *, uncached: {})
+    started = time.monotonic()
+    asyncio.run(app_module._run_first_search(object(), nullcontext, deadline=started + 0.2))
+    assert time.monotonic() - started < app_module._FIRST_SEARCH_TIMEOUT_S / 2
+    assert [error for _, _, error in _first_search_lines(caplog)] == ["TimeoutError"]
+
+
+@pytest.mark.usefixtures("common_readings")
 def test_the_first_search_stores_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Startup leaves the response cache, the part memo and the definition rows untouched,
     and the same question from a caller then misses the cache and stores its answer."""
@@ -328,14 +360,14 @@ def test_the_first_search_stores_nothing(monkeypatch: pytest.MonkeyPatch) -> Non
         assert after.hits == 0
 
 
-@pytest.mark.usefixtures("own_clients")
-@pytest.mark.parametrize("clients", [{}, {"graph": FakeGraph()}, {"llm": FakeLLM()}])
-def test_startup_asks_no_search_without_its_own_clients_and_an_answering_graph(
-    monkeypatch: pytest.MonkeyPatch, clients: dict
-) -> None:
+@pytest.mark.parametrize(
+    "options",
+    [{"first_search": False}, {"graph_answered": False}, {"warm_deadline": 0.0}],
+    ids=["not asked for", "graph did not answer", "no startup time left"],
+)
+def test_startup_asks_no_search(monkeypatch: pytest.MonkeyPatch, options: dict) -> None:
     resolve = AsyncMock()
     monkeypatch.setattr(app_module, "resolve_async", resolve)
-    app = _app(graph_answered=bool(clients), **clients)
-    with TestClient(app):
+    with TestClient(_app(**options)):
         pass
     resolve.assert_not_awaited()
