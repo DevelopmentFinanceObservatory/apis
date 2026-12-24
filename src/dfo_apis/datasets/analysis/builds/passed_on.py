@@ -231,15 +231,18 @@ def _detail(
     paired: bool,
 ) -> str:
     """The sentence of the caution `entry` of the inputs `names`: worded from its reason where it
-    has no `detail` of its own. A `detail` that an input passed on in turn (`stated`) says which of
-    that input's figures it is about, so it follows the input's place alone.
+    has no `detail` of its own. A `detail` that an input passed on in turn (`stated`), or that is of
+    two measures, says which figures it is about, so it follows the input's place alone.
     The sides that the `detail` of a calculation of two sides (`paired`) names are its own."""
     data, one = sides.all_of(names)
     if detail is not None:
         if paired:
             behind = "the data used here" if data == DATA else data
             return f"In the calculation behind {behind}: {detail}"
-        if stated and (data == DATA or all(map(sides.has_measure, names))):
+        measured = all(map(sides.has_measure, names))
+        if (stated and (data == DATA or measured)) or (
+            entry["code"] == MEASURES_MIXED and measured
+        ):
             return detail
         return f"In {'the data used here' if data == DATA else f'the figures of {data}'}: {detail}"
     has = "has" if one else "have"

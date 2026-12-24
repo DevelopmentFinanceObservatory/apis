@@ -214,7 +214,13 @@ from dfo_apis.datasets.render.collapse import (
     GroupbyCollapseRendering,
     member_coverage,
 )
-from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
+from dfo_apis.datasets.render.reshape import (
+    RenderReads,
+    entity_roles,
+    frame_rows,
+    reshape_frame,
+    reslice_chunks,
+)
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -290,13 +296,11 @@ from dfo_data_tools.materialise.frames.statistics import (
     compute_series_statistics_table,
 )
 from dfo_data_tools.materialise.output.formats import (
-    canonical_frame_rows,
     frame_entity_columns,
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
-from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
@@ -388,10 +392,12 @@ def measure_names(
 
 @dataclass(frozen=True)
 class _CodeRows:
-    """The rows a base version stored, the release's `coverage` of its dataset, and the statistical
-    variables its definition `resolved` to."""
+    """The `frame` a base version stored, of whose rows one sum read those of `variables`, the
+    release's `coverage` of its dataset, and the statistical variables its definition `resolved` to
+    of that measure."""
 
     frame: Frame
+    variables: tuple[str, ...]
     coverage: MemberCoverage | None
     resolved: tuple[str, ...]
 
@@ -622,7 +628,7 @@ class StoredVersions:
             again.frame.table.nbytes + (0 if again.amounts is None else again.amounts.nbytes)
             for again in self.computed_again.values()
             if again is not None
-        ) + sum(read.frame.table.nbytes for of in self.code_rows.values() for read in of.values())
+        ) + sum(next(iter(of.values())).frame.table.nbytes for of in self.code_rows.values())
 
     @functools.cached_property
     def overlap_reads(self) -> BuildReads:
@@ -759,10 +765,11 @@ class StoredVersions:
 
         added = summed_codes(ComputedTree(computed.evaluation.tree, computed.roots), stored=stored)
         for version_id, sums in added.items():
-            for read in self.code_rows.get(version_id, {}).values():
+            reads = self.code_rows.get(version_id, {})
+            for read in reads.values():
                 assert self.groupby_index is not None
                 refuse_absent_codes(
-                    read.frame,
+                    read.frame if len(reads) == 1 else _rows_of(read.frame, read.variables),
                     sums,
                     code_index=self.groupby_index,
                     coverage=read.coverage,
@@ -1053,11 +1060,21 @@ class StoredVersions:
             pricing.root_read_bytes(None, rows=rows)
             if groupby is None
             else pricing.grouped_read_bytes(
-                rows, groups=self.fold_groups(version, groupby, rows=rows)
+                rows,
+                groups=self.fold_groups(version, groupby, rows=rows),
+                apart=self._may_sum_apart(version),
             )
         )
         cut = pricing.PARTY_TOTALS_CUT_BYTES_PER_ROW * rows if self.unstated_parties(version) else 0
         return held + cut
+
+    def _may_sum_apart(self, version: Version) -> bool:
+        """Whether a summed read of `version` may have two measures to keep apart (`_summed`):
+        unless its trace names statistical variables of one alone."""
+        refs = _resolved_variables(version)
+        return (
+            self.groupby_index is None or not refs or len(_measures(refs, self.groupby_index)) > 1
+        )
 
     def _amount_rows(self, version: Version) -> int | None:
         """The rows that state what the rows of `version` add up (`read_inputs_again`)."""
@@ -1159,16 +1176,23 @@ class StoredVersions:
             raise InputUnreadable("a summed root needs the code index")
         summed = []
         for part in self._by_measure(frame, version):
+            alone = part.frame is frame
             held = part.frame
-            if part.frame is frame or len(part.variables) > 1 or groupby != _TOTAL:
+            if alone or len(part.variables) > 1 or groupby != _TOTAL:
                 name = version.dataset_id
-                if part.frame is not frame:
+                if not alone:
                     name = f"{name}.{bare_dcid(part.variables[0])}"
                 self.summed_variables[name] = part.variables
+                if self.checks_codes and not version.inputs:
+                    self.code_rows.setdefault(version.version_id, {})[name] = _CodeRows(
+                        frame, part.variables, self._coverage(version), part.resolved
+                    )
                 held = self._summed_as(name, part, version, groupby=groupby)
             else:
                 self._refuse_absent(part, version)
             summed.append(held)
+            # The next measure's rows are copied once these are dropped.
+            del part, held
         if len(summed) == 1:
             return summed[0]
         roles = dict.fromkeys(
@@ -1176,10 +1200,10 @@ class StoredVersions:
         )
         return _stacked([part.table for part in summed], roles=roles)
 
-    def _by_measure(self, frame: Frame, version: Version) -> list[_OfAMeasure]:
+    def _by_measure(self, frame: Frame, version: Version) -> Iterator[_OfAMeasure]:
         """The rows of `frame` of `version` for each measure they are of (`_measures`), with the
         variables its definition resolved to of that measure, which can have no row. The rows are
-        `frame` itself where they are of one."""
+        `frame` itself where they are of one, and a copy made as each is read where they are not."""
         assert self.groupby_index is not None
         present = _distinct(frame.table, STAT_VAR_WORD)
         absent = set(_resolved_variables(version)).difference(present)
@@ -1190,7 +1214,6 @@ class StoredVersions:
             )
         }
         measures = _measures(present, self.groupby_index, parts_of=frame)
-        found = []
         for number, refs in enumerate(measures):
             own = [told[ref] for ref in refs]
             # The first has those the index lacks, as `_measures` places them.
@@ -1200,8 +1223,8 @@ class StoredVersions:
                 if told[ref] in own or (told[ref][1] is None and number == 0)
             ]
             rows = frame if len(measures) == 1 else _rows_of(frame, refs)
-            found.append(_OfAMeasure(rows, tuple(refs), (*refs, *also)))
-        return found
+            yield _OfAMeasure(rows, tuple(refs), (*refs, *also))
+            del rows
 
     def _refuse_absent(self, part: _OfAMeasure, version: Version) -> None:
         """Refuse `part`, whose every row is the total of its line, where one lacks a code as a
@@ -1242,9 +1265,6 @@ class StoredVersions:
         assert self.groupby_index is not None
         frame, resolved = part.frame, part.resolved
         coverage = self._coverage(version)
-        if self.checks_codes and not version.inputs:
-            of_version = self.code_rows.setdefault(version.version_id, {})
-            of_version[name] = _CodeRows(frame, coverage, resolved)
         try:
             collapse = _grouped(
                 frame,
@@ -1584,7 +1604,7 @@ def _rows_of(frame: Frame, refs: Collection[str]) -> Frame:
     """The rows of `frame` under the statistical variables `refs`."""
     named = frame.table.column(STAT_VAR_WORD).cast(pa.string())
     table = frame.table.filter(pc.is_in(named, value_set=pa.array(refs, pa.string())))
-    return _stacked([table], roles=frame_entity_columns(frame.columns))
+    return Frame.from_table(columns=frame.columns, table=table)
 
 
 def _stacked(tables: Sequence[pa.Table], *, roles: Collection[str]) -> Frame:
@@ -1688,9 +1708,8 @@ def _grouped(
     """
     table = frame.table
     columns = tuple(table.column_names)
-    whole = ReshapeTable(columns=columns, rows=tuple(canonical_frame_rows(table)))
     result = reshape_frame(
-        cast("Any", whole),
+        frame_rows(columns, table),
         options=MintOptions(groupby=GroupbyOptions.model_validate(dict(groupby))),
         entity_columns=entity_roles(frame_entity_columns(columns)),
         reads=RenderReads(enrichment=None, parties={}, known={}, deadline=None),
@@ -1699,6 +1718,8 @@ def _grouped(
         resolved_stat_var_refs=sorted({*_distinct(table, STAT_VAR_WORD), *resolved}),
         provenance_refs=_distinct(table, "provenance"),
         subject_id=subject_id,
+        # Slices are summed in Arrow, on which a summed read is priced (`pricing.grouped_read_bytes`).
+        frame_chunks=reslice_chunks((frame,)),
         member_coverage=coverage,
     )
     if result.collapse is None:
