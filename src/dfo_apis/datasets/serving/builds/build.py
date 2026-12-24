@@ -88,6 +88,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     frame_refs,
     preview_rows,
     read_build_fields,
+    unserved_places,
     version_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
@@ -464,7 +465,9 @@ def _build_version(
         )
     left_out_refs = _left_out_refs(left_out or ())
     fields = read_build_fields(
-        deps.enrichment, [*frame_refs(result.frame_chunks), *left_out_refs], deadline=deps.deadline
+        deps.enrichment,
+        [*frame_refs(result.frame_chunks), *left_out_refs, *unserved_places(result.warnings)],
+        deadline=deps.deadline,
     )
     price_basis = native_price_basis(
         deps.code_index,

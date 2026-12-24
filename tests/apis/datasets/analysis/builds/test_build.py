@@ -4,6 +4,7 @@ continuations a derived build reads from the versions under its inputs
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from dfo_apis.datasets.analysis.builds.build import (
     resolution,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -368,13 +370,17 @@ class _Flows(StoredVersions):
 
     def version(self, version_id: str) -> Any:
         return SimpleNamespace(
-            dataset_id=self.dataset_id, version_id=version_id, inputs={}, facts={}
+            dataset_id=self.dataset_id,
+            version_id=version_id,
+            inputs={},
+            facts={},
+            manifest=None,
         )
 
     def rows(self, version: Any) -> int:
         return len(self.flows)
 
-    def root_frame(self, version: Any, *, groupby: Any) -> Any:
+    def stored_frame(self, version: Any) -> Any:
         columns = ("stat_var", *self.roles, "time_period", "value", "measurementMethod")
         rows = [("dcid:SV", *row, *([None] * (len(columns) - 1 - len(row)))) for row in self.flows]
         return frame_of_rows(
@@ -402,7 +408,10 @@ def _lines(roles: tuple[str, ...]) -> dict[str, Lines]:
 
 
 def _evaluated(
-    roles: tuple[str, ...], flows: list[_Row], *steps: dict
+    roles: tuple[str, ...],
+    flows: list[_Row],
+    *steps: dict,
+    lines: Mapping[str, Lines] | None = None,
 ) -> tuple[Evaluation, dict[str, Any]]:
     """`steps` over `flows` as a derived build computes them, and their definition."""
     definition = canonical_definition(
@@ -411,7 +420,7 @@ def _evaluated(
     request = derived_request(
         definition,
         versions={"a": _A},
-        lines=_lines(roles),
+        lines=lines or _lines(roles),
     )
     source = flow_source(roles, flows).reading(definition)
     computed = compute_analysis(request, source=source, memberships=source.memberships)
@@ -438,6 +447,13 @@ def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dic
         build.parties_left_out(evaluation.steps), definition=definition, fields={}
     )
     return figures, warnings
+
+
+_NO_SIDES = Sides((), {})
+
+
+def _sides(definition: dict[str, Any]) -> Sides:
+    return Sides(definition["steps"], {})
 
 
 _PROVIDER = ("financingProvider",)
@@ -523,6 +539,7 @@ def test_a_step_counts_the_members_one_side_alone_has(step, left_out):
 
     warnings = build.keys_left_out_warnings(
         build.keys_left_out(evaluation, definition=definition),
+        sides=_sides(definition),
         fields={"country/KEN": {"label": "Kenya"}},
     )
 
@@ -576,7 +593,7 @@ def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_mat
     )
 
     warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), fields={}
+        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
 
     assert [
@@ -586,8 +603,6 @@ def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_mat
         ("unmatched", "us", 1, ["country/TZA"]),
         ("period_unmatched", "us", 1, ["country/KEN"]),
     ]
-    assert warnings[0]["detail"].endswith("because uk has no match.")
-    assert "no match" not in warnings[1]["detail"]
 
 
 def test_a_member_a_quotient_would_divide_by_zero_is_named():
@@ -612,7 +627,7 @@ def test_a_member_a_quotient_would_divide_by_zero_is_named():
     )
 
     [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), fields={}
+        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     params = warning["params"]
 
@@ -633,7 +648,7 @@ def test_a_combination_left_out_names_no_member_that_keeps_other_rows():
     evaluation, definition = _evaluated(_FLOW, flows, part, both)
 
     [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), fields={}
+        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     params = warning["params"]
 
@@ -668,7 +683,7 @@ def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(opera
 
 def _left_out(evaluation: Evaluation, definition: dict[str, Any]) -> list[dict]:
     warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), fields={}
+        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     for warning in warnings:
         assert not schema_errors("Warning", warning)
@@ -845,7 +860,9 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, {"as": "s", "input": "a", **step})
     warnings = build.years_warnings(
-        build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)), fields={}
+        build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)),
+        sides=_sides(definition),
+        fields={},
     )
 
     if asked is None:
@@ -861,6 +878,135 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
         len(short),
     )
     assert [node["id"] for node in params["members"]] == [f"country/{code}" for code in short]
+
+
+_SPARSE_YEARS = [
+    *_years("country/KEN", 2017),
+    *_years("country/GHA", 2018),
+    *_years("country/NGA", 2019),
+]
+
+
+@pytest.mark.parametrize(
+    ("step", "present"),
+    [
+        ({"op": "aggregate", "by": "recipient", "allow_sparse": True}, 3),
+        ({"op": "aggregate", "by": ["period", "recipient"], "allow_sparse": True}, 3),
+        ({"op": "rank", "by": "value", "period": "all", "per_period": True}, 3),
+        # A grid that is half full or more needs no caution.
+        ({"op": "rank", "by": "value", "period": 2018}, None),
+        ({"op": "rank", "by": "value", "period": "all"}, None),
+    ],
+    ids=["aggregate", "by-period-too", "each-year", "one-year", "value-of-years"],
+)
+def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present):
+    # Each place has the figures of two providers for its one year of three.
+    flows = [
+        (provider, *row) for row in _SPARSE_YEARS for provider in ("country/FRA", "country/DEU")
+    ]
+    if step["op"] == "rank":
+        flows, roles = _SPARSE_YEARS, _RECIPIENT
+    else:
+        roles = _FLOW
+
+    evaluation, definition = _evaluated(roles, flows, {"as": "s", "input": "a", **step})
+    warnings = build.cells_warnings(
+        build.cells_short(evaluation, definition=definition, lines=_lines(roles)),
+        sides=_sides(definition),
+    )
+
+    if present is None:
+        assert warnings == []
+        return
+    [warning] = warnings
+    assert not schema_errors("Warning", warning)
+    assert warning["params"] == {"step": "s", "input": "a", "present": present, "expected": 9}
+    assert warning["params"].keys() <= warning_params()["combinations_missing"]
+    assert warning["detail"] == "Only 3 of 9 combinations of recipient and year have a figure."
+
+
+@pytest.mark.parametrize("met", [True, False], ids=["donors-share-recipients", "donors-apart"])
+def test_a_sum_of_few_of_its_combinations_is_refused_unless_it_allows_them(met):
+    """Also where no two donors give to one recipient, so that each sum has one row."""
+    donors = ("country/FRA", "country/DEU")
+    flows = [
+        (donor, *row)
+        for at, row in enumerate(_SPARSE_YEARS)
+        for donor in (donors if met else donors[at % 2 :][:1])
+    ]
+    step = {"as": "s", "op": "aggregate", "input": "a", "by": "recipient"}
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _evaluated(_FLOW, flows, step)
+
+    assert refused.value.code is RefusalCode.COVERAGE_INSUFFICIENT
+    detail = step_refusal_detail(refused.value, {"steps": [step]}, lines=_lines(_FLOW))
+    assert "only 3 of the 9 combinations" in detail
+    assert "allow_sparse to true" in detail
+
+
+def test_a_rank_counts_the_pairs_that_have_a_figure_and_the_years_that_anyone_has():
+    # Three pairs of the nine that the donors and recipients make, and no figure in 2018.
+    flows = [
+        ("country/FRA", *_years("country/KEN", 2017)[0]),
+        ("country/DEU", *_years("country/GHA", 2019)[0]),
+        ("country/USA", *_years("country/NGA", 2020)[0]),
+    ]
+    rank = {"as": "s", "op": "rank", "input": "a", "by": "value", "period": "all"}
+
+    evaluation, definition = _evaluated(_FLOW, flows, {**rank, "per_period": True})
+    short = build.cells_short(evaluation, definition=definition, lines=_lines(_FLOW))
+
+    [warning] = build.cells_warnings(short, sides=_sides(definition))
+    assert warning["params"] == {"step": "s", "input": "a", "present": 3, "expected": 9}
+    assert "of donor, recipient, and year" in str(warning["detail"])
+
+
+@pytest.mark.parametrize("op", ["aggregate", "rank"])
+@pytest.mark.parametrize(
+    ("years", "full"), [((2018, 2019, 2020), True), ((), False)], ids=["years", "few-years"]
+)
+def test_a_code_that_a_member_has_nothing_under_is_no_gap(years, full, op):
+    """Each recipient has one purpose of three, and the second case one year of three."""
+    roles = (*_FLOW, "stat_var_crsPurpose")
+    flows = [
+        (donor, recipient, f"purpose/{at}", str(year), 1.0)
+        for at, recipient in enumerate(("country/KEN", "country/GHA", "country/NGA"))
+        for year in (years or (2018 + at,))
+        for donor in ("country/FRA", "country/DEU")
+    ]
+    keys = frozenset({"provider", "recipient", "crsPurpose"})
+    lines = {"a": Lines(keys=keys, slots=frozenset({"crsPurpose"}))}
+    step: dict[str, Any] = {"as": "s", "op": "aggregate", "input": "a"}
+    step |= {"by": ["recipient", "crsPurpose"]}
+    if op == "rank":
+        step = {"as": "s", "op": "rank", "input": "a", "by": "value", "period": "all"}
+        step["per_period"] = True
+
+    def cells(**stated: Any) -> list[tuple[int, int, tuple[str, ...]]]:
+        evaluation, definition = _evaluated(roles, flows, step | stated, lines=lines)
+        short = build.cells_short(evaluation, definition=definition, lines=lines)
+        return [(found.present, found.expected, found.columns) for found in short]
+
+    if full:
+        assert cells() == []
+    elif op == "rank":
+        assert cells() == [(6, 18, ("provider", "recipient"))]
+    else:
+        with pytest.raises(AnalysisRefused) as refused:
+            cells()
+        assert refused.value.code is RefusalCode.COVERAGE_INSUFFICIENT
+        assert "breakdown_columns" not in refused.value.refusal.fix
+        assert cells(allow_sparse=True) == [(3, 9, ("recipient",))]
+
+
+def test_an_aggregate_with_one_row_a_line_by_its_columns_has_no_floor_and_no_caution():
+    step = {"as": "s", "op": "aggregate", "input": "a", "by": "recipient"}
+
+    evaluation, definition = _evaluated(_RECIPIENT, _SPARSE_YEARS, step)
+
+    assert evaluation.frame.num_rows == 3
+    assert build.cells_short(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
 
 
 def test_data_of_every_second_year_names_only_the_member_that_missed_a_round():
@@ -909,18 +1055,54 @@ def test_a_mean_of_each_members_peak_lacks_no_years(shared):
     assert [entry.step for entry in lacking] == ["peaks"]
 
 
+@pytest.mark.parametrize(
+    "divided",
+    [
+        {"op": "share", "by": "recipient", "match": "keyed"},
+        {"op": "compare", "by": "recipient"},
+    ],
+    ids=["share", "compare"],
+)
+def test_a_mean_of_amounts_over_each_members_peak_lacks_no_years(divided):
+    flows = [
+        *_years("country/KEN", 2015, value=3.0),
+        *_years("country/KEN", 2017, 2019),
+        *_years("country/GHA", 2015, 2017),
+        *_years("country/GHA", 2019, value=3.0),
+    ]
+    by_recipient = {"op": "aggregate", "input": "a", "by": "recipient"}
+    steps = [
+        {"as": "yearly", "operation": "sum", **by_recipient},
+        {"as": "peaks", "operation": "max", "period": "all", **by_recipient},
+        {"as": "parts", "input": "yearly", "of": "peaks", **divided},
+        {
+            "as": "m",
+            "op": "aggregate",
+            "input": "parts",
+            "by": "recipient",
+            "period": "all",
+            "operation": "mean",
+        },
+    ]
+
+    evaluation, definition = _evaluated(_RECIPIENT, flows, *steps)
+
+    lacking = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    assert "m" not in {entry.step for entry in lacking}
+
+
 def test_a_step_says_how_many_rows_state_no_unit(monkeypatch):
     flows = [*_years("country/KEN", 2019, 2020), *_years("country/GHA", 2019, 2020)]
-    stored = _Flows.root_frame
+    stored = _Flows.stored_frame
 
-    def without_a_unit(self, version, *, groupby):
-        table = stored(self, version, groupby=groupby).table
+    def without_a_unit(self, version):
+        table = stored(self, version).table
         rows = [
             row | {"unit": None if at == 3 else "USD"} for at, row in enumerate(table.to_pylist())
         ]
         return frame_of_rows(tuple(table.column_names), [tuple(row.values()) for row in rows])
 
-    monkeypatch.setattr(_Flows, "root_frame", without_a_unit)
+    monkeypatch.setattr(_Flows, "stored_frame", without_a_unit)
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, _sum("recipient"))
 
@@ -1584,13 +1766,10 @@ def test_a_version_1_recipe_reads_the_group_totals_unless_its_root_left_them_out
 
 
 @pytest.mark.parametrize("periods", [(), ("1968", "1969")])
-@pytest.mark.parametrize("adds", [False, True])
-def test_the_warning_of_a_cut_names_its_totals_its_lost_years_and_what_a_sum_covers(adds, periods):
-    step = _sum("period") if adds else _top()
-
+def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
     [warning] = build.cut_warnings(
         {"a": build.TotalsCut(rows=2, parties=("DACCountriesTotal",), periods=periods)},
-        definition={"steps": [step]},
+        sides=_NO_SIDES,
         fields={"DACCountriesTotal": {"label": "DAC countries"}},
     )
 
@@ -1602,5 +1781,4 @@ def test_the_warning_of_a_cut_names_its_totals_its_lost_years_and_what_a_sum_cov
         "input": "a",
         **({"periods_without_rows": list(periods)} if periods else {}),
     }
-    assert ("published total" in str(warning["detail"])) == adds
     assert ("1968 and 1969" in str(warning["detail"])) == bool(periods)

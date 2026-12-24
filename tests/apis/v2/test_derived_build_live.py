@@ -12,7 +12,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from datetime import timedelta
 from typing import cast
 
@@ -27,6 +27,8 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
+from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds import measure_changes
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
@@ -46,6 +48,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_MAX_ATTEMPTS,
     rebuild_mode,
 )
+from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
@@ -65,6 +68,8 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.types import YearPeriod
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
@@ -72,12 +77,19 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
+from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_HEADER,
     _FACET,
     _STAT_VAR,
     _csv_row,
+)
+from tests.apis.datasets.render.test_render_groupby_declaration import (
+    _HELD_COVERAGE,
+    _NORTH,
+    _SOUTH,
+    _ledger_index,
 )
 from tests.apis.datasets.serving.builds._support import (
     REFRESH_DATE,
@@ -200,6 +212,10 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
             input_cv,
         )
     ) == [(False, True), (True, False)]
+    # The manifest counts the rows of each statistical variable, which tells whether a step reads
+    # the version summed (`build._several_variables`).
+    [(trace,)] = _sql("SELECT manifest -> 'trace' FROM datasets.v2_version WHERE id = %s", input_cv)
+    assert recorded_contributors(trace) == [_STAT_VAR]
     assert facts["id"] == derived_version_id(
         dataset_id=derived,
         rows_sha256=facts["rows_sha256"],
@@ -220,10 +236,147 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
-def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
-    """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016,
-    and its version 2 equivalent, both served by `rig`. Return their ids."""
+def test_a_calculation_passes_on_the_caution_of_its_input_at_every_depth(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    caution = {
+        "code": "coverage_below_scope",
+        "severity": "warn",
+        "detail": "The data covers less than was asked for.",
+        "params": {"reasons": ["countries_with_data"]},
+    }
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb) "
+        "RETURNING id",
+        json.dumps([caution]),
+    )
+    ranked = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    again = _derived(rig, {"inputs": {"top": ranked}, "steps": [_rank("top", "once_more")]})
+
+    built = _build(rig, again)
+
+    assert built.status_code == 201, built.text
+    facts = built.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [(first,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["inputs"]["top"])
+    for warnings, name in ((first["warnings"], "aid"), (facts["warnings"], "top")):
+        [passed] = [w for w in warnings if w["code"] == "coverage_below_scope"]
+        assert (passed["params"], passed["inputs"]) == (caution["params"], [name])
+
+
+def test_a_total_names_the_recipient_its_input_has_no_figure_of_at_every_depth(rig):
+    asked = ("country/ETH", "country/GHA", "country/KEN", "country/SOM", "country/UGA")
+    absent = "country/SOM"
+    _, base = _recipients(rig, {ref: 1000 for ref in asked if ref != absent}, named=asked)
+    total = {"op": "aggregate", "by": [], "period": "all", "operation": "sum"}
+    first = _derived(
+        rig, {"inputs": {"aid": base}, "steps": [{**total, "as": "t", "input": "aid"}]}
+    )
+    second = _derived(
+        rig, {"inputs": {"sum": first}, "steps": [{**total, "as": "u", "input": "sum"}]}
+    )
+
+    built = _build(rig, second)
+
+    assert built.status_code == 201, built.text
+    facts = built.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [(under,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["inputs"]["sum"])
+    for stated, name in ((under, "aid"), (facts, "sum")):
+        [caution] = [w for w in stated["warnings"] if w["code"] == "coverage_below_scope"]
+        assert caution["params"]["reasons"] == ["places_without_data"]
+        assert [place["id"] for place in caution["params"]["places"]] == [absent]
+        assert caution["inputs"] == [name]
+        assert caution["params"]["places"][0]["label"] in caution["detail"]
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["read", "stored-sum"])
+@pytest.mark.parametrize("last_year", [2023, 2024], ids=["every-code-known", "one-unknown"])
+def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caution(
+    rig, monkeypatch, last_year, stored
+):
+    """The input keeps two purposes apart: North files one up to 2023, and South files the other up
+    to `last_year`. It has no figure of Uganda, which its definition names."""
+    _, base = _recipients(rig, {"country/KEN": 1000}, named=("country/KEN", "country/UGA"))
+    assert _build(rig, base).status_code == 201
+    source = "OECD_DAC2A"  # The provenance the input's definition names.
+    frame = frame_of_rows(
+        (
+            *("stat_var", "financingProvider", "financingRecipient", "time_period", "value"),
+            *("measurementMethod", "provenance", "reporting_organisation", "unit"),
+        ),
+        [
+            (f"dcid:{code}", "country/USA", "country/KEN", str(year), 4.0, None, source, by, "USD")
+            for code, by, end in (("SV_health", _NORTH, 2023), ("SV_malaria", _SOUTH, last_year))
+            for year in range(2021, end + 1)
+        ],
+    )
+    base_version = _latest(rig, base)
+
+    def read(version, *, reads):
+        # A stored calculation is read back as its build wrote it.
+        of_base = version.version_id == base_version
+        return frame if of_base else read_version_frame(version, reads=reads)
+
+    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = "
+        "jsonb_set(manifest, '{trace,resolved_stat_vars}', %s::jsonb) WHERE id = %s",
+        json.dumps([{"ref": "dcid:SV_health"}, {"ref": "dcid:SV_malaria"}]),
+        base_version,
+    )
+    base_lines = line_rules.base_lines
+
+    def with_purposes(*args, **kwargs):
+        lines = base_lines(*args, **kwargs)
+        return dataclasses.replace(
+            lines, keys=lines.keys | {"crsPurpose"}, slots=frozenset({"crsPurpose"})
+        )
+
+    monkeypatch.setattr(line_rules, "base_lines", with_purposes)
+    rig.deps = dataclasses.replace(
+        rig.deps,
+        code_index=_ledger_index(absent_zero=True, dataset=source),
+        coverage=FakeCoverageService(_HELD_COVERAGE),
+    )
+    if stored:
+        by_purpose = {**_SUM, "by": ["crsPurpose", "recipient"]}
+        base = _derived(rig, {"inputs": {"aid": base}, "steps": [by_purpose]})
+        apart = _build(rig, base)
+        assert apart.status_code == 201, apart.text
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+
+    built = _build(rig, derived)
+
+    if last_year == 2024:
+        assert built.status_code == 422, built.text
+        assert built.json()["code"] == "rollup_not_summable"
+        assert _sql("SELECT 1 FROM datasets.v2_version WHERE dataset_id = %s", derived) == []
+        return
+    assert built.status_code == 201, built.text
+    facts = built.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    cautions = {warning["code"]: warning for warning in facts["warnings"]}
+    assert cautions.keys() == {"reporters_summed", "coverage_below_scope"}
+    # The calculation itself adds the two organisations' rows, and its input lacks Uganda.
+    assert "inputs" not in cautions["reporters_summed"]
+    assert cautions["coverage_below_scope"]["inputs"] == ["aid"]
+    [place] = cautions["coverage_below_scope"]["params"]["places"]
+    assert place["id"] == "country/UGA"
+
+
+def _recipients(
+    rig,
+    values: dict[str, float],
+    *,
+    named: tuple[str, ...] | None = None,
+    years: Mapping[str, int] | None = None,
+) -> tuple[str, str]:
+    """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016, or
+    in its year of `years`, and its version 2 equivalent, both served by `rig`. Return their ids. Their definitions name the
+    recipients `named`, of which those outside `values` have no row."""
     donor = "country/DEU"
+    given = years or {}
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -240,7 +393,10 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
     # The fake's reverse subject pages have a different type, but this test only uses forward reads.
     reader = cast("GraphReader", graph)
     index = build_coverage_index(
-        [(_STAT_VAR, "facet1", donor, recipient, [2016]) for recipient in values],
+        [
+            (_STAT_VAR, "facet1", donor, recipient, [given.get(recipient, 2016)])
+            for recipient in values
+        ],
         role_names={
             _STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
         },
@@ -251,7 +407,11 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
         },
     )
     body = _CSV_HEADER.replace(",recipient,", ",financingProvider,financingRecipient,") + "".join(
-        _csv_row(recipient=f"{donor},{recipient}", year="2016", value=str(value))
+        _csv_row(
+            recipient=f"{donor},{recipient}",
+            year=str(given.get(recipient, 2016)),
+            value=str(value),
+        )
         for recipient, value in values.items()
     )
     sdmx = SdmxClient(
@@ -277,7 +437,7 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
     )
     scope = Scope.model_validate(
         {
-            "entities": {"financingProvider": [donor], "financingRecipient": list(values)},
+            "entities": {"financingProvider": [donor], "financingRecipient": list(named or values)},
             "facets": {
                 "provenance": {"ref": "OECD_DAC2A"},
                 "measurementMethod": {"ref": "GrantEquivalent"},
@@ -293,7 +453,7 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
     public = public_definition(dict(base.identity))
-    public["roles"] = {"provider": [donor], "recipient": list(values)}
+    public["roles"] = {"provider": [donor], "recipient": list(named or values)}
     peer, canonical = prepare_definition(public, rules=enabled_rules())
     assert peer != base.spec_id
     # A definition row holds the canonical public definition its id hashes.
@@ -856,6 +1016,22 @@ def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text
 
 
+def test_a_rank_of_each_year_apart_builds_over_few_years_and_says_how_few(rig):
+    years = {"country/GHA": 2014, "country/KEN": 2015, "country/NGA": 2016}
+    _, aid = _recipients(rig, dict.fromkeys(years, 1000.0), years=years)
+    step = {**_rank("aid"), "period": "all", "per_period": True}
+
+    created = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": [step]}))
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert facts["coverage"]["rows"] == 3
+    [warning] = facts["warnings"]
+    assert warning["code"] == "combinations_missing"
+    assert warning["params"] == {"step": "top", "input": "aid", "present": 3, "expected": 9}
+
+
 def test_a_rank_that_starts_after_the_latest_year_names_its_period(rig):
     years = {"from": 2030, "to": "latest"}
     derived = _derived(
@@ -927,6 +1103,31 @@ def test_a_rank_of_a_growth_ranks_each_members_whole_span(rig):
     assert facts["coverage"]["rows"] == 1
     assert [(row["period"], row["value"]) for row in facts["preview"]] == [("2015/2016", 1000.0)]
     assert facts["resolved_periods"]["period"] == "2016"
+
+
+def test_a_change_between_two_measures_says_so_in_every_version_over_it(rig, monkeypatch):
+    """The rig's dataset is declared to change its measure between its two years."""
+    headline = next(composite for composite in COMPOSITES if composite.kind == "spliced")
+    components = [
+        dataclasses.replace(recipe, periods=YearPeriod(first=first, last=last))
+        for recipe, first, last in zip(headline.components, (None, 2016), (2015, None), strict=True)
+    ]
+    spliced = dataclasses.replace(headline, provenance="OECD_DAC2A", components=tuple(components))
+    monkeypatch.setattr(measure_changes, "DECLARED_COMPOSITES", {"OECD_DAC2A": spliced})
+    base = _base(rig)
+    grown = {"as": "grown", "op": "growth", "input": "aid"}
+
+    growth = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
+    ranked = _derived(rig, {"inputs": {"change": growth}, "steps": [_rank("change")]})
+    one_year = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+
+    for dataset_id in (growth, ranked):
+        facts = _build(rig, dataset_id).json()
+        assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+        [warning] = [each for each in facts["warnings"] if each["code"] == "measures_mixed"]
+        assert warning["params"]["spans"] == [{"from": 2015, "to": 2016}]
+        assert "inputs" not in warning
+    assert "measures_mixed" not in str(_build(rig, one_year).json().get("warnings"))
 
 
 def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig):

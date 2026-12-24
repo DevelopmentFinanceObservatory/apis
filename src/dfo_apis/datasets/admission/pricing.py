@@ -266,11 +266,26 @@ def stored_render_charge(
     return charge
 
 
-def grouped_read_bytes(rows: int, *, groups: int | None) -> int:
+# Bytes a summed read that keeps two measures apart (`builds.build.StoredVersions._summed`) has
+# above one sum of the same frame: a copy of one measure's rows, a share a row, and the sums
+# stacked in one frame, a share a group. 1,000,000 rows with 95% under one measure, in the image
+# with its allocator settings, peaked at 292 bytes a row above the price of one sum with 225,403
+# groups and at 652 with a group a row, which is about 187 a row and 465 a group. The shares are at
+# least 1.25 times those, and the one a row covers the 333 bytes that a row of that frame has.
+MEASURE_COPY_BYTES_PER_ROW = 350
+MEASURE_STACK_BYTES_PER_GROUP = 600
+
+
+def grouped_read_bytes(rows: int, *, groups: int | None, apart: bool) -> int:
     """The bytes a summed read of a stored canonical frame of `rows` rows needs: a render
     that folds every row (`config.stored_render_bytes`) and keeps `groups` groups, one a row
-    when `groups` is `None`."""
-    return stored_render_bytes(rows, folds=True, fold_max_rows=rows, groups=groups)
+    when `groups` is `None`, and where it may sum two measures `apart`, the copy of the rows of one
+    and the stack of their sums."""
+    held = stored_render_bytes(rows, folds=True, fold_max_rows=rows, groups=groups)
+    if not apart:
+        return held
+    kept = rows if groups is None else min(groups, rows)
+    return held + rows * MEASURE_COPY_BYTES_PER_ROW + kept * MEASURE_STACK_BYTES_PER_GROUP
 
 
 def render(

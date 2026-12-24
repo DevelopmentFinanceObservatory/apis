@@ -92,7 +92,6 @@ from dfo_analysis_engine.kernel.common import (
     combine_exclusions,
     entity_roles,
     facet_columns,
-    floor_grid,
     frame_keeping_role_types,
     grid_columns,
     narrow_and_resolve,
@@ -644,7 +643,7 @@ def aggregate_grid(
         floor_grid=(
             None
             if counted == group_by
-            else floor_grid(
+            else FloorGrid(
                 present=group_rows(table, tuple(dict.fromkeys(counted))).count,
                 expected=_grid_size(pre_exclusion_table, counted),
             )

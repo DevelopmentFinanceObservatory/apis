@@ -51,7 +51,9 @@ in this order:
      positions in a ranking (`Lines.positions`), which are no amounts: cause `derived_input_ordinal`.
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
      that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
-   - an `aggregate` by or a `filter` on a column its input lacks, a `join` or `compare` by a
+   - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
+     base dataset may name a code column the dataset leaves out whose codes add up to its total,
+     `lines.Lines.codes`), a `join` or `compare` by a
      column a side lacks, a `compare` that states no `by` whose sides have different key
      columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
    - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
@@ -106,7 +108,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -128,7 +130,7 @@ from dfo_apis.stores.specs.derived import (
     column_name,
 )
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
-from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
+from dfo_apis.stores.specs.runtime import codes_overlap, enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.codes import v2_code
@@ -814,7 +816,7 @@ def _check_aggregate(
     for item in step["by"]:
         word = item["role"] if line_rules.is_level(item) else item
         item_at = _by_pointer(posted, word, at=at, aliases=aliases)
-        if word != PERIOD:
+        if word != PERIOD and not source.groups_by(word):
             _check_column(word, source, name=step["input"], pointer=item_at)
         if not line_rules.is_level(item):
             continue
@@ -935,7 +937,7 @@ def _check_share(
             cause="share_of_key_unknown",
             detail=(
                 f"{step['input']} has no column {_listed(frozenset(unknown))}. Its columns: "
-                f"{_listed(source.names)}."
+                f"{_listed(source.names)}.{_edit_for(unknown, source, name=step['input'])}"
             ),
             pointer=f"{at}/by",
         )
@@ -949,6 +951,7 @@ def _check_share(
             cause="share_of_key_unknown",
             detail=(
                 f"{step['of']} has no column {_listed(lacking)}. Its columns: {_listed(of.names)}."
+                f"{_edit_for(lacking, of, name=step['of'])}"
             ),
             pointer=f"{at}/by",
         )
@@ -1002,9 +1005,36 @@ def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:
         raise ProblemError(
             "derive_step_invalid",
             cause="role_ambiguous",
-            detail=f"{name} has no column {word}. Its columns: {_listed(lines.names)}.",
+            detail=(
+                f"{name} has no column {word}. Its columns: {_listed(lines.names)}."
+                f"{_edit_for({word}, lines, name=name)}"
+            ),
             pointer=pointer,
         )
+
+
+def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
+    """The edit that gives `name` a line for each code of the first of `words` that is a code column
+    the base dataset under it leaves out, empty where none is."""
+    for word in sorted(words):
+        if word in lines.codes:
+            return (
+                f" The dataset under {name} leaves {word} out. Add an aggregate step directly over "
+                f"that dataset by {word} and each other column to keep, and read that step here."
+            )
+        if word in lines.overlapping and codes_overlap(word):
+            return (
+                f" The dataset under {name} leaves {word} out, and its codes overlap, so they do "
+                "not add up. Make one dataset for each code to read, with "
+                f"shape.slots.{word} set to that code, and leave {word} out of the steps."
+            )
+        if word in lines.overlapping:
+            return (
+                f" The dataset under {name} leaves {word} out, and its codes do not add up to the "
+                f"dataset's total. Set shape.slots.{word} of that dataset to a set of codes for a "
+                "line for each."
+            )
+    return ""
 
 
 def _check_tree(steps: Sequence[Mapping[str, Any]], *, pointer: str) -> None:

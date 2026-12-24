@@ -547,6 +547,12 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
             "unit_label": "US dollars",
         }
     ]
+    assert "warnings" not in response.json()
+
+    # Nothing keeps the figures of a guest's card, which no stored version holds.
+    store.heads[NOTE]["owner_kind"] = "guest"
+    [warning] = client.get(f"/v2/components/{NOTE}").json()["warnings"]
+    assert warning["code"] == "not_kept" and "params" not in warning
 
 
 @pytest.mark.parametrize(

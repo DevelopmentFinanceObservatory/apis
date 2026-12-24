@@ -50,7 +50,13 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
-from dfo_analysis_engine.kernel.common import Exclusions, GapReason, KeyPairs, entity_roles
+from dfo_analysis_engine.kernel.common import (
+    Exclusions,
+    FloorGrid,
+    GapReason,
+    KeyPairs,
+    entity_roles,
+)
 from dfo_analysis_engine.kernel.keys import YearsHeld
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
@@ -80,6 +86,7 @@ from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
+    AggregateOpSpec,
     OpSpecRequestVariant,
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
@@ -104,6 +111,7 @@ __all__ = [
     "DroppedKeys",
     "EvaluatedStep",
     "Evaluation",
+    "InputRefused",
     "Policy",
     "RootFrame",
     "carried_through",
@@ -133,13 +141,18 @@ class RootFrame:
     carried: CarriedFacts = field(default_factory=CarriedFacts)
 
 
+type InputRefused = Callable[[Frame], Refusal | None]
+"""The refusal of a step that puts the rows of a frame under one key, `None` where it may."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class Policy:
     """How a tree is evaluated.
 
     `latest` rewrites each rolling literal to the latest period of the roots,
     where `False` requires it to be that period already. `coverage_floor` is the
-    least share of the expected grid an `aggregate` or `rank` result covers, and
+    least share of the expected grid an `aggregate` or `rank` result covers
+    (`states_coverage` narrows it), and
     `max_frame_rows` the most rows a `join` writes. `overlapping_reporters` names
     the member provenances, as `reporting_organisation` cells have them, whose
     accounts overlap, so that a value adding rows of two or more of them counts
@@ -152,7 +165,14 @@ class Policy:
     (`Evaluation.counted_twice`). `None` checks nothing. With `sums_by_members`, every sum over a
     flow role leaves out the totals its members add up to, by the `memberships`, and adds places of
     any level (`checked_calls.call_verb`). Without it, the party and place-type columns of a frame
-    say what a sum leaves out or refuses."""
+    say what a sum leaves out or refuses. With `states_coverage`, the caller tells its reader how
+    much each step lacks (`EvaluatedStep.years_held`, `EvaluatedStep.cells_short`), so the floor
+    holds only for an `aggregate` that can add rows and does not set `allow_sparse_breakdowns`,
+    and never counts a `stat_var_<axis>` column. `input_refused` gives the refusal of a frame
+    whose rows no step may put under one key, as those of two measures. It is asked of every
+    input of every step, a stored result's as a step's, except one that keeps each variable apart
+    (`_keeps_variables`). `None` refuses none, which no policy with `sums_by_members` may
+    state."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -161,6 +181,12 @@ class Policy:
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     memberships: Memberships | None = None
     sums_by_members: bool = False
+    states_coverage: bool = False
+    input_refused: InputRefused | None = None
+
+    def __post_init__(self) -> None:
+        if self.sums_by_members and self.input_refused is None:
+            raise TypeError("a policy with sums_by_members needs input_refused")
 
 
 logger = logging.getLogger(__name__)
@@ -391,7 +417,8 @@ class EvaluatedStep:
     its call left out, each record naming every flow party it left out. `dropped_keys` is what
     it left out of its inputs with nobody asking it to (`dropped_keys`). `years_held` states how
     much of the years behind its values its rows have, where it makes one value of several years
-    (`kernel.keys.YearsHeld`)."""
+    (`kernel.keys.YearsHeld`). `cells_short` is the grid of a step served below the coverage floor
+    (`calls.VerbCall.cells_short`)."""
 
     node: int
     verb: str
@@ -404,6 +431,7 @@ class EvaluatedStep:
     exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
     dropped_keys: tuple[DroppedKeys, ...] = field(default=(), repr=False)
     years_held: YearsHeld | None = field(default=None, repr=False)
+    cells_short: FloorGrid | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -425,8 +453,9 @@ class Evaluation:
     order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places or
     parties that a value of the frame adds up although both include the same amounts, or may
     (`run.amounts.counted_twice`), and names none where that could not be checked. `amounts` is
-    what each row of `frame` adds up, where the policy's `Memberships.with_result` asks and a row
-    does not name it itself, and `counted_twice` is then `None`."""
+    what each row of `frame` adds up, where the policy's `Memberships.with_result` or
+    `states_result` asks and a row does not name it itself. `counted_twice` is `None` under the
+    first."""
 
     ref: FrameRef
     frame: Frame
@@ -493,7 +522,9 @@ def evaluate(
         or not memberships.check
         or not may_add(recipe, root_adds=walk.root_adds)
         else _counted_twice(call.amounts, memberships=memberships),
-        amounts=call.amounts if memberships is not None and memberships.with_result else None,
+        amounts=call.amounts
+        if memberships is not None and (memberships.with_result or memberships.states_result)
+        else None,
     )
 
 
@@ -697,6 +728,13 @@ def _anchor(
     )
 
 
+def _keeps_variables(op_spec: OpSpecVariant) -> bool:
+    """Whether every row of the step's result is of one statistical variable of its input."""
+    return op_spec.verb == Verb.FILTER or (
+        isinstance(op_spec, AggregateOpSpec) and STAT_VAR_COLUMN in op_spec.group_by
+    )
+
+
 def node_op_spec(
     op_spec: Mapping[str, Any], pairs: Mapping[str, Mapping[str, str]]
 ) -> OpSpecVariant:
@@ -868,6 +906,10 @@ class _Walk:
             )
         try:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
+            if (refused_by := self.policy.input_refused) and not _keeps_variables(built):
+                for slot, each in inputs.items():
+                    if (refusal := refused_by(each.frame)) is not None:
+                        raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
             call = call_verb(
                 built,
                 inputs,
@@ -880,6 +922,7 @@ class _Walk:
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
                 memberships=memberships if self.policy.sums_by_members else None,
+                states_coverage=self.policy.states_coverage,
                 with_amounts=memberships is not None and memberships.check,
                 most_amounts=None if memberships is None else memberships.most_rows,
             )
@@ -917,6 +960,7 @@ class _Walk:
                 years_held=call.result.years_held
                 if isinstance(call.result, AggregateResult | RankResult)
                 else None,
+                cells_short=call.cells_short,
             )
         )
         rule = call.carry_rule

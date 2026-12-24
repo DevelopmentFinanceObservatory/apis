@@ -188,13 +188,17 @@ class _Places(StoredVersions):
             version_id=version_id,
             inputs={} if source is None else {"a": source.replace("spec_", "cv_")},
             resolved_periods=None,
+            manifest=None,
             facts={},
         )
+
+    def _definition(self, dataset_id: str) -> Any:
+        return {}
 
     def rows(self, version: Any) -> int:
         return len(self.held.get(version.dataset_id, ()))
 
-    def root_frame(self, version: Any, *, groupby: Any) -> Any:
+    def stored_frame(self, version: Any) -> Any:
         if version.dataset_id in self.derived:
             source, steps = self.derived[version.dataset_id]
             return self.computed(source, steps or _NIGERIA_SUM)

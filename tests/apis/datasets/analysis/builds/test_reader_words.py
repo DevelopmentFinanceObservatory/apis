@@ -1,0 +1,361 @@
+"""The sentences of a calculation's warnings (`reader_words`), which name no step or input."""
+
+from __future__ import annotations
+
+import re
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.run.evaluate import DropReason
+from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds.passed_on import passed_on
+from dfo_apis.datasets.analysis.builds.reader_words import Sides, period_word
+from dfo_apis.datasets.analysis.builds.tree import InputVersion
+from dfo_apis.stores.specs.definition import public_definition
+from tests.apis.datasets.analysis.builds.test_passed_on import _PLACES
+from tests.apis.datasets.analysis.builds.test_tree import (
+    _CALCULATIONS,
+    INDEX_FIXTURE,
+    _Stored,
+    load_index,
+    v2_identity,  # noqa: F401  (a fixture)
+)
+from tests.apis.v2.support import schema_errors
+
+_NAMES = ["Kenya", "Ghana", "Togo", "Mali", "Chad", "Niger", "Benin"]
+_REFS = tuple(f"country/{name[:3].upper()}" for name in _NAMES)
+_FIELDS = {
+    "country/DEU": {"label": "Germany"},
+    **{ref: {"label": name} for ref, name in zip(_REFS, _NAMES, strict=True)},
+}
+_STEPS = [
+    {"as": "step0", "op": "growth", "input": "in0", "operation": "relative"},
+    {"as": "step1", "op": "compare", "input": "in0", "of": "in1", "operation": "difference"},
+    {"as": "step2", "op": "share", "input": "step1", "of": "in1", "operation": "share"},
+    {"as": "step3", "op": "rank", "input": "step2"},
+]
+_MEASURES = {"in0": "net aid", "in1": "gross domestic product"}
+_ONE_MEASURE = dict.fromkeys(_MEASURES, "net aid")
+_NO_NAMES = dict.fromkeys(_MEASURES)
+
+
+def _dropped(reason: DropReason, *, step: str, keys: int, rows: int | None, wide: bool) -> Any:
+    found = tuple((ref, "country/DEU")[: 1 + wide] for ref in _REFS[:keys])
+    return build.KeysLeftOut(
+        step=step,
+        input="in0" if step != "step2" else "step1",
+        other=None if step == "step0" else "in1",
+        count=keys,
+        keys=found,
+        members=() if wide else _REFS[:keys],
+        reason=reason,
+        rows=rows,
+    )
+
+
+def _own(sides: Sides) -> list[dict[str, Any]]:
+    """A warning of each kind that a build states, for one member and for seven."""
+    warnings: list[dict[str, Any]] = [build.reporters_warning()]
+    steps = {"steps": [{**step} for step in sides.steps]}
+    for size in (1, 7):
+        cuts = {
+            name: build.TotalsCut(rows=size, parties=_REFS[:size], periods=periods)
+            for name, periods in (("in0", ()), ("in1", tuple(map(str, range(2001, 2008)))))
+        }
+        warnings += build.cut_warnings(cuts, sides=sides, fields=_FIELDS)
+        warnings += build.left_out_warnings(
+            [
+                build.PartiesLeftOut(
+                    verb="rank", role="provider", kind=kind, rows=size, parties=_REFS[:size]
+                )
+                for kind in ("total", "residual")
+            ],
+            definition=steps,
+            fields=_FIELDS,
+        )
+        warnings += build.keys_left_out_warnings(
+            [
+                _dropped(reason, step=step, keys=keys, rows=rows, wide=wide)
+                for reason in build._KINDS
+                for step in ("step0", "step1", "step2")
+                for keys, rows in ((size, None), (size, 9), (0, size))
+                for wide in (False, True)
+            ],
+            sides=sides,
+            fields=_FIELDS,
+        )
+        warnings += build.years_warnings(
+            [
+                build.YearsLacking(step, "in0", 9, present, keys, tuple((r,) for r in _REFS[:keys]))
+                for step in ("step0", "step1")
+                for present, keys in ((9, size), (1, 0), (8, size))
+            ],
+            sides=sides,
+            fields=_FIELDS,
+        )
+    warnings += build.cells_warnings(
+        [
+            build.CellsShort(step, "in0", present, 16_000, columns, years)
+            for step in ("step0", "step1")
+            for present, columns, years in (
+                (1, ("provider", "recipient"), False),
+                (1_600, ("place",), True),
+            )
+        ],
+        sides=sides,
+    )
+    warnings += [
+        build.overlap_warning(found, fields=_FIELDS)
+        for found in (CountedTwice(), CountedTwice(refs=_REFS[:2], member=_REFS[1]))
+    ]
+    return cast("list[dict[str, Any]]", warnings)
+
+
+def _passed(sides: Sides, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a calculation passes on of `own`, of its scope, and of what an input passed on."""
+    scope = {"code": "coverage_below_scope", "severity": "warn", "detail": "Less was served."}
+    reasons = ["countries_with_data", "years_without_data", "series_without_data"]
+    places = [{"id": ref, "label": _FIELDS[ref]["label"]} for ref in _REFS[:5]]
+    scopes = [
+        {**scope, "params": {"reasons": reasons}},
+        {**scope, "params": {"reasons": ["places_without_data"], "places": places, "count": 7}},
+    ]
+    last = {"as": "u", "op": "compare", "input": "in0", "of": "in1", "operation": "sum"}
+    found: list[dict[str, Any]] = []
+    for cautions in ({"in0": [*own, *scopes], "in1": scopes}, {"in0": [], "in1": own}):
+        for _ in range(2):  # The second time as an input's own inputs passed them on.
+            found += (
+                passed := passed_on(
+                    {"inputs": _MEASURES, "steps": [last]},
+                    lines=dict.fromkeys(_MEASURES, _PLACES),
+                    cautions=cautions,
+                    own=(),
+                    steps_of=lambda _: (),
+                    sides=Sides([last], sides.measures),
+                )
+            )
+            cautions = {"in0": passed, "in1": []}
+    return found
+
+
+@pytest.mark.parametrize(
+    "measures", [_MEASURES, _ONE_MEASURE, _NO_NAMES], ids=["two-measures", "one", "no-names"]
+)
+def test_no_sentence_a_build_states_names_a_step_an_input_or_a_ref(measures):
+    sides = Sides(_STEPS, measures)
+    own = _own(sides)
+    stated = [*own, *_passed(sides, own)]
+
+    assert {
+        warning["params"]["kind"] for warning in own if "kind" in warning.get("params", {})
+    } == {
+        *build._KINDS.values(),
+        "total",
+        "residual",
+    }
+    for warning in stated:
+        detail = warning["detail"]
+        assert not re.search(r"\b(step|in)\d|country/|None|\s\s|\{", detail), detail
+        assert re.match(r'["A-Z0-9]', detail) and detail.endswith("."), detail
+        assert sum(name in detail for name in _NAMES) <= 5, detail
+        assert not schema_errors("Warning", warning), detail
+
+
+_GROWN = {"op": "growth", "operation": "relative"}
+_ONLY_LARGE = {"op": "filter", "where": {"column": "value", "comparison": ">", "value": 1}}
+_ONLY_GHANA = {"op": "filter", "where": {"column": "place", "in": ["country/GHA"]}}
+_SUMMED = {"op": "aggregate", "by": "place", "operation": "sum"}
+_GDP = '"gross domestic product"'
+
+
+@pytest.mark.parametrize(
+    ("op", "under", "measures", "other"),
+    [
+        ("compare", None, _MEASURES, _GDP),
+        ("compare", _SUMMED, _MEASURES, _GDP),
+        # Kenya can have figures that these steps leave out, so its measure is not what it lacks.
+        ("compare", _GROWN, _MEASURES, "the side subtracted"),
+        ("compare", _ONLY_LARGE, _MEASURES, "the side subtracted"),
+        ("share", _ONLY_GHANA, _MEASURES, "the denominator"),
+        ("compare", None, _ONE_MEASURE, "the side subtracted"),
+        ("sum", None, _ONE_MEASURE, "the second side"),
+        ("join", None, _ONE_MEASURE, "the second side"),
+        ("share", None, _NO_NAMES, "the denominator"),
+    ],
+    ids=[
+        "input",
+        "sum",
+        "growth",
+        "values",
+        "members",
+        "one-measure",
+        "sum-of-one",
+        "join",
+        "no-names",
+    ],
+)
+def test_a_side_has_the_name_of_a_measure_only_where_it_holds_all_of_it(op, under, measures, other):
+    steps = [{"as": "step0", "input": "in1", **under}] if under else []
+    pair = {"as": "step1", "op": op, "input": "in0", "of": "step0" if under else "in1"}
+    if op == "sum":
+        pair |= {"op": "compare", "operation": "sum"}
+
+    [warning] = build.keys_left_out_warnings(
+        [_dropped("unmatched_key", step="step1", keys=7, rows=None, wide=False)],
+        sides=Sides([*steps, pair], measures),
+        fields=_FIELDS,
+    )
+
+    assert warning["detail"] == (
+        "Kenya, Ghana, Togo, Mali, Chad, and 2 more are left out, because "
+        f"{other} has no figure for them."
+    )
+
+
+def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
+    """One name each for the whole calculation, by the last step that has two sides."""
+    grown = [{"as": f"g{at}", "op": "growth", "input": f"in{at}"} for at in (0, 1)]
+    ratio = {"as": "p", "op": "share", "input": "g0", "of": "g1"}
+    sides = Sides([*grown, ratio], _ONE_MEASURE)
+    cuts = {name: build.TotalsCut(rows=3, parties=_REFS[:1]) for name in _ONE_MEASURE}
+    years = [build.YearsLacking(f"g{at}", f"in{at}", 9, 8, 0, ()) for at in (0, 1)]
+    absent = {"reasons": ["places_without_data"], "places": [{"id": "x", "label": "Chad"}]}
+    caution = {"code": "coverage_below_scope", "severity": "warn", "params": {**absent, "count": 1}}
+
+    totals = build.cut_warnings(cuts, sides=sides, fields=_FIELDS)
+    lacking = build.years_warnings(years, sides=sides, fields={})
+    [passed] = _of_inputs(sides, in1=[caution])
+
+    assert [str(each["detail"]).split(" lists")[0] for each in totals] == [
+        "The numerator",
+        "The denominator",
+    ]
+    assert [
+        "of the numerator" in lacking[0]["detail"],
+        "of the denominator" in lacking[1]["detail"],
+    ]
+    assert passed["detail"] == "The denominator has no figures for Chad."
+
+
+def _of_inputs(
+    sides: Sides, *, paired: bool = False, **cautions: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """What a calculation passes on of `cautions`, whose inputs are calculations of two sides where
+    `paired`."""
+    steps = [{"as": "s", "op": "compare", "input": "x", "of": "y"}] if paired else []
+    return passed_on(
+        {"inputs": sides.measures, "steps": sides.steps},
+        lines=dict.fromkeys(sides.measures, _PLACES),
+        cautions={name: cautions.get(name, []) for name in sides.measures},
+        own=(),
+        steps_of=lambda _: steps,
+        sides=sides,
+    )
+
+
+def test_a_calculation_of_two_measures_keeps_the_sentence_it_passed_on():
+    """The input `in1` is a comparison, one side of which has no figure for a place."""
+    reasons = {"reasons": ["series_without_data"]}
+    stored = {"code": "coverage_below_scope", "severity": "warn", "params": reasons}
+    stored |= {"detail": "The first side lacks some of the series.", "inputs": ["x"]}
+    pair = {"as": "p", "op": "share", "input": "in0", "of": "in1", "operation": "share"}
+
+    ratio, one = Sides([pair], {"in0": "net aid", "in1": None}), Sides([_STEPS[0]], {"in0": None})
+    [passed] = _of_inputs(ratio, paired=True, in1=[stored])
+    [alone] = _of_inputs(one, paired=True, in0=[stored])
+    [deeper] = _of_inputs(one, in0=[alone])
+
+    assert passed["detail"] == f"In the calculation behind the denominator: {stored['detail']}"
+    assert alone["detail"] == f"In the calculation behind the data used here: {stored['detail']}"
+    # That input is a calculation of one side over the one whose sides these are.
+    assert deeper["detail"] == alone["detail"]
+
+
+def test_a_side_of_one_of_two_earlier_ratios_says_which():
+    ratios = [
+        {"as": f"r{at}", "op": "share", "input": f"aid{at}", "of": f"gdp{at}"} for at in (0, 1)
+    ]
+    less = {"as": "d", "op": "compare", "input": "r0", "of": "r1", "operation": "difference"}
+    names = [each[side] for each in ratios for side in ("input", "of")]
+    sides = Sides([*ratios, less], dict.fromkeys(names))
+
+    assert [sides.pair(f"r{at}", f"gdp{at}")[0] for at in (0, 1)] == [
+        "the denominator of the first ratio",
+        "the denominator of the second ratio",
+    ]
+
+
+def test_a_sentence_about_monthly_figures_names_months():
+    dropped = [_dropped("period_unmatched", step="step1", keys=1, rows=None, wide=False)]
+    word = period_word(["2020-01", "2020-02"])
+    sides = Sides(_STEPS[1:2], _ONE_MEASURE, period=word)
+
+    [warning] = build.keys_left_out_warnings(dropped, sides=sides, fields=_FIELDS)
+
+    assert "in the same month" in warning["detail"]
+
+
+def test_cautions_with_one_sentence_are_stated_once_for_every_input():
+    """One input has the caution itself, and the other, a calculation, passed it on in words."""
+    base = {"code": "origin_catalogue_stale", "severity": "warn", "detail": "An older copy."}
+    nested = {**base, "detail": 'In the figures of "net aid": An older copy.', "inputs": ["x"]}
+
+    [passed] = _of_inputs(Sides(_STEPS[1:2], _MEASURES), in0=[base], in1=[nested])
+
+    assert (passed["detail"], passed["inputs"]) == (nested["detail"], ["in0", "in1"])
+
+
+@pytest.mark.parametrize(
+    ("stored", "kept"),
+    [(None, True), (_SUMMED, True), (_GROWN, False), (_ONLY_LARGE, False)],
+    ids=["base", "sum", "growth", "values"],
+)
+def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable_measures(
+    stored,
+    kept,
+    v2_identity,  # noqa: F811
+):
+    aid = public_definition(_CALCULATIONS["education-aid-to-uganda"]["definitions"]["in0"])
+    people = {
+        "identity_version": 2,
+        "shape": {"variable": "Count_Person"},
+        "roles": {"about": "country/KEN"},
+        "window": {"kind": "all"},
+    }
+    source = _Stored({}, load_index(INDEX_FIXTURE), rows={"cv_a": 1, "cv_b": 1, "cv_t": 1})
+    definitions = {"cv_a": aid, "cv_b": people}
+    trace = {"resolved_stat_vars": [{"ref": "dcid:Count_Person", "observation_count": 1}]}
+    versions = {
+        at: SimpleNamespace(dataset_id=f"spec_{at}", version_id=at, inputs={}, manifest=manifest)
+        for at, manifest in (("cv_a", None), ("cv_b", {"trace": trace}))
+    }
+    versions["cv_t"] = SimpleNamespace(
+        dataset_id="spec_t", version_id="cv_t", inputs={"x": "cv_a"}, manifest=None
+    )
+    source.version = lambda version_id: versions[version_id]  # ty: ignore[invalid-assignment]
+    source.definitions = {f"spec_{at}": stated for at, stated in definitions.items()}
+    source.definitions["spec_t"] = {"steps": [{"as": "s", "input": "x", **(stored or {})}]}
+
+    measured = {
+        name: source.measured(InputVersion(dataset_id=f"spec_{at}", version_id=at))
+        for name, at in (("aid", "cv_t" if stored else "cv_a"), ("people", "cv_b"))
+    }
+    names = build.measure_names(measured, fields={"Count_Person": {"label": "Population"}})
+
+    assert names == {
+        "aid": "gross disbursements, education, official development assistance" if kept else None,
+        "people": "Population",
+    }
+
+
+def test_a_growth_over_a_total_says_that_an_amount_of_a_group_alone_is_in_neither():
+    [warning] = build.cut_warnings(
+        {"in0": build.TotalsCut(rows=3, parties=_REFS[:1])},
+        sides=Sides(_STEPS[:1], _MEASURES),
+        fields=_FIELDS,
+    )
+
+    assert "less than a published one" in str(warning["detail"])

@@ -260,10 +260,13 @@ def onto(
     return fed(frame.table, [replace(read, on=on)])
 
 
-def summed_from(frame: Frame, source: Frame, *, coded: pa.Table) -> Amounts:
+def summed_from(
+    frame: Frame, source: Frame, *, coded: pa.Table, named: str | None = None
+) -> Amounts:
     """What the rows of a root `frame` add up, sums of the rows of `source` under a variable of
-    their own. `coded` is those rows with the columns `frame` adds to them. Not known where a row of
-    either has no match."""
+    their own. `coded` is those rows with the columns `frame` adds to them. `named` is the column
+    of `coded` that holds the variable of `frame` each row is added under, where it has several. Not
+    known where a row of either has no match."""
     shared = [
         column
         for column in amount_columns(frame)
@@ -271,10 +274,13 @@ def summed_from(frame: Frame, source: Frame, *, coded: pa.Table) -> Amounts:
     ]
     if not set(entity_roles(frame)).issubset(shared):
         return NOT_KNOWN
-    mine, theirs = _codes_of(frame.table, coded, on=shared)
+    on = {column: column for column in shared}
+    if named is not None:
+        on[STAT_VAR_COLUMN] = named
+    keyed = pa.table({column: coded.column(held) for column, held in on.items()})
+    mine, theirs = _codes_of(frame.table, keyed, on=list(on))
     if not _all_in(mine, theirs) or not _all_in(theirs, mine):
         return NOT_KNOWN
-    on = {column: column for column in shared}
     return fed(frame.table, [Feed(frame=source, amounts=None, rows=coded, on=on)])
 
 

@@ -1,0 +1,1149 @@
+{
+ "africa-in-g7-aid": {
+  "definitions": {
+   "in0": {
+    "entities": {
+     "destination": [
+      "DACAfrica"
+     ],
+     "origin": [
+      "GroupOfSeven"
+     ]
+    },
+    "facets": {
+     "provenance": {
+      "ref": "provenance/ONEDAC2aBilateralAndImputedMultilateral",
+      "state": "value"
+     }
+    },
+    "identity_version": "spec1",
+    "requested_window": {
+     "end_year": 2024,
+     "kind": "range",
+     "start_year": 1975
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "ref": "DAC2aAidType206",
+       "state": "value"
+      },
+      "property": "dac2aAidType"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "dacTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Net",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   },
+   "in1": {
+    "entities": {
+     "origin": [
+      "GroupOfSeven"
+     ]
+    },
+    "facets": {
+     "provenance": {
+      "ref": "provenance/ONEDAC2aBilateralAndImputedMultilateral",
+      "state": "value"
+     }
+    },
+    "identity_version": "spec1",
+    "open_roles": [
+     "destination"
+    ],
+    "requested_window": {
+     "end_year": 2024,
+     "kind": "range",
+     "start_year": 1975
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "ref": "DAC2aAidType206",
+       "state": "value"
+      },
+      "property": "dac2aAidType"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "dacTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Net",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   }
+  },
+  "steps": [
+   {
+    "as": "step0",
+    "by": [
+     "period"
+    ],
+    "input": "in1",
+    "op": "aggregate",
+    "operation": "sum"
+   },
+   {
+    "as": "step1",
+    "input": "in0",
+    "of": "step0",
+    "op": "share",
+    "operation": "share"
+   }
+  ],
+  "totals": {
+   "in0": {
+    "1975": 2794363323.0866017,
+    "1976": 3067973798.987616,
+    "1977": 3371148219.6849303,
+    "1978": 3478693994.4145885,
+    "1979": 3518514246.7558103,
+    "1980": 3699664382.8232436,
+    "1981": 3793360558.443284,
+    "1982": 3767898726.9619045,
+    "1983": 3570670849.8941793,
+    "1984": 3814250442.107722,
+    "1985": 3740264941.756906,
+    "1986": 3627908546.062538,
+    "1987": 3731957959.326972,
+    "1988": 3592755871.5809135,
+    "1989": 3918704052.3029494,
+    "1990": 4230669358.002767,
+    "1991": 3921714138.103725,
+    "1992": 3887387179.577908,
+    "1993": 3742123422.8660717,
+    "1994": 3745622145.5378428,
+    "1995": 3493026259.081156,
+    "1996": 3327719008.046895,
+    "1997": 3621028099.233943,
+    "1998": 3331294725.9296002,
+    "1999": 3007724616.4894757,
+    "2000": 3226620616.028072,
+    "2001": 3198724314.7271256,
+    "2002": 3508940005.530757,
+    "2003": 4026581595.846828,
+    "2004": 3767828309.657844,
+    "2005": 3256744449.0665956,
+    "2006": 4666424444.712112,
+    "2007": 3828899908.684881,
+    "2008": 3711339120.613838,
+    "2009": 3837159000.508936,
+    "2010": 3775097840.765408,
+    "2011": 3846767392.3979516,
+    "2012": 4055404999.8857126,
+    "2013": 3805931949.994357,
+    "2014": 3728697304.6588364,
+    "2015": 3569965387.8380837,
+    "2016": 3365892202.7331123,
+    "2017": 3472862341.8758616,
+    "2018": 3551454489.159126,
+    "2019": 3516737189.3918757,
+    "2020": 3624961184.653166,
+    "2021": 3643622133.700472,
+    "2022": 2634748015.951579,
+    "2023": 2752665615.3423448,
+    "2024": 2738370349.1576834
+   },
+   "in1": {
+    "1975": 10000000000.0,
+    "1976": 10000000000.0,
+    "1977": 10000000000.0,
+    "1978": 10000000000.0,
+    "1979": 10000000000.0,
+    "1980": 10000000000.0,
+    "1981": 10000000000.0,
+    "1982": 10000000000.0,
+    "1983": 10000000000.0,
+    "1984": 10000000000.0,
+    "1985": 10000000000.0,
+    "1986": 10000000000.0,
+    "1987": 10000000000.0,
+    "1988": 10000000000.0,
+    "1989": 10000000000.0,
+    "1990": 10000000000.0,
+    "1991": 10000000000.0,
+    "1992": 10000000000.0,
+    "1993": 10000000000.0,
+    "1994": 10000000000.0,
+    "1995": 10000000000.0,
+    "1996": 10000000000.0,
+    "1997": 10000000000.0,
+    "1998": 10000000000.0,
+    "1999": 10000000000.0,
+    "2000": 10000000000.0,
+    "2001": 10000000000.0,
+    "2002": 10000000000.0,
+    "2003": 10000000000.0,
+    "2004": 10000000000.0,
+    "2005": 10000000000.0,
+    "2006": 10000000000.0,
+    "2007": 10000000000.0,
+    "2008": 10000000000.0,
+    "2009": 10000000000.0,
+    "2010": 10000000000.0,
+    "2011": 10000000000.0,
+    "2012": 10000000000.0,
+    "2013": 10000000000.0,
+    "2014": 10000000000.0,
+    "2015": 10000000000.0,
+    "2016": 10000000000.0,
+    "2017": 10000000000.0,
+    "2018": 10000000000.0,
+    "2019": 10000000000.0,
+    "2020": 10000000000.0,
+    "2021": 10000000000.0,
+    "2022": 10000000000.0,
+    "2023": 10000000000.0,
+    "2024": 10000000000.0
+   }
+  },
+  "version_1": {
+   "1975": 27.943633230866016,
+   "1976": 30.67973798987616,
+   "1977": 33.7114821968493,
+   "1978": 34.786939944145885,
+   "1979": 35.1851424675581,
+   "1980": 36.996643828232436,
+   "1981": 37.93360558443284,
+   "1982": 37.67898726961904,
+   "1983": 35.70670849894179,
+   "1984": 38.14250442107722,
+   "1985": 37.40264941756906,
+   "1986": 36.27908546062538,
+   "1987": 37.31957959326972,
+   "1988": 35.927558715809134,
+   "1989": 39.187040523029495,
+   "1990": 42.30669358002767,
+   "1991": 39.21714138103725,
+   "1992": 38.87387179577908,
+   "1993": 37.421234228660715,
+   "1994": 37.456221455378426,
+   "1995": 34.93026259081156,
+   "1996": 33.27719008046895,
+   "1997": 36.21028099233943,
+   "1998": 33.312947259296,
+   "1999": 30.077246164894756,
+   "2000": 32.26620616028072,
+   "2001": 31.987243147271254,
+   "2002": 35.08940005530757,
+   "2003": 40.26581595846828,
+   "2004": 37.67828309657844,
+   "2005": 32.567444490665956,
+   "2006": 46.66424444712112,
+   "2007": 38.28899908684881,
+   "2008": 37.11339120613838,
+   "2009": 38.37159000508936,
+   "2010": 37.75097840765408,
+   "2011": 38.46767392397952,
+   "2012": 40.554049998857124,
+   "2013": 38.05931949994357,
+   "2014": 37.286973046588365,
+   "2015": 35.699653878380836,
+   "2016": 33.65892202733112,
+   "2017": 34.728623418758616,
+   "2018": 35.51454489159126,
+   "2019": 35.167371893918755,
+   "2020": 36.24961184653166,
+   "2021": 36.43622133700472,
+   "2022": 26.34748015951579,
+   "2023": 27.526656153423446,
+   "2024": 27.38370349157683
+  }
+ },
+ "education-aid-to-kenya": {
+  "definitions": {
+   "in0": {
+    "entities": {
+     "destination": [
+      "country/KEN"
+     ]
+    },
+    "identity_version": "spec1",
+    "open_roles": [
+     "origin"
+    ],
+    "requested_window": {
+     "end_year": 2024,
+     "kind": "range",
+     "start_year": 1990
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsCooperationModality"
+     },
+     {
+      "binding": {
+       "ref": "CRSPurposeCode110",
+       "state": "value"
+      },
+      "property": "crsPurpose"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "CRSTypeOfFlow10",
+       "state": "value"
+      },
+      "property": "crsTypeOfFlow"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Net",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   }
+  },
+  "steps": [
+   {
+    "as": "step0",
+    "by": [
+     "period"
+    ],
+    "input": "in0",
+    "op": "aggregate",
+    "operation": "sum"
+   }
+  ],
+  "totals": {
+   "in0": {
+    "1990": 617735.0,
+    "1991": 7444.0,
+    "1992": 2019191.0,
+    "1993": 1989854.0,
+    "1994": 1612594.0,
+    "1995": 628481.0,
+    "1996": 2630561.0,
+    "1997": 8885642.0,
+    "1998": 8135830.0,
+    "1999": 7999213.0,
+    "2000": 14702831.0,
+    "2001": 13502250.0,
+    "2002": 19109594.0,
+    "2003": 88899840.0,
+    "2004": 47702178.0,
+    "2005": 38148956.0,
+    "2006": 50568588.0,
+    "2007": 115591587.0,
+    "2008": 99581808.0,
+    "2009": 90167075.0,
+    "2010": 36886832.0,
+    "2011": 54902759.0,
+    "2012": 83353010.0,
+    "2013": 88975466.0,
+    "2014": 82414613.0,
+    "2015": 86890182.0,
+    "2016": 85038992.0,
+    "2017": 92512048.0,
+    "2018": 125909565.0,
+    "2019": 92403286.0,
+    "2020": 101859537.0,
+    "2021": 86866971.0,
+    "2022": 187884134.0,
+    "2023": 103695883.0,
+    "2024": 150130436.0
+   }
+  },
+  "version_1": {
+   "1990": 617735.0,
+   "1991": 7444.0,
+   "1992": 2019191.0,
+   "1993": 1989854.0,
+   "1994": 1612594.0,
+   "1995": 628481.0,
+   "1996": 2630561.0,
+   "1997": 8885642.0,
+   "1998": 8135830.0,
+   "1999": 7999213.0,
+   "2000": 14702831.0,
+   "2001": 13502250.0,
+   "2002": 19109594.0,
+   "2003": 88899840.0,
+   "2004": 47702178.0,
+   "2005": 38148956.0,
+   "2006": 50568588.0,
+   "2007": 115591587.0,
+   "2008": 99581808.0,
+   "2009": 90167075.0,
+   "2010": 36886832.0,
+   "2011": 54902759.0,
+   "2012": 83353010.0,
+   "2013": 88975466.0,
+   "2014": 82414613.0,
+   "2015": 86890182.0,
+   "2016": 85038992.0,
+   "2017": 92512048.0,
+   "2018": 125909565.0,
+   "2019": 92403286.0,
+   "2020": 101859537.0,
+   "2021": 86866971.0,
+   "2022": 187884134.0,
+   "2023": 103695883.0,
+   "2024": 150130436.0
+  }
+ },
+ "education-aid-to-kenya-since-1990": {
+  "definitions": {
+   "in0": {
+    "entities": {
+     "destination": [
+      "country/KEN"
+     ]
+    },
+    "identity_version": "spec1",
+    "open_roles": [
+     "origin"
+    ],
+    "requested_window": {
+     "end_year": 2024,
+     "kind": "range",
+     "start_year": 1990
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsCooperationModality"
+     },
+     {
+      "binding": {
+       "ref": "CRSPurposeCode110",
+       "state": "value"
+      },
+      "property": "crsPurpose"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "CRSTypeOfFlow10",
+       "state": "value"
+      },
+      "property": "crsTypeOfFlow"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Net",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   }
+  },
+  "steps": [
+   {
+    "as": "step0",
+    "by": [
+     "period"
+    ],
+    "input": "in0",
+    "op": "aggregate",
+    "operation": "sum"
+   }
+  ],
+  "totals": {
+   "in0": {
+    "1990": 617735.0,
+    "1991": 7444.0,
+    "1992": 2019191.0,
+    "1993": 1989854.0,
+    "1994": 1612594.0,
+    "1995": 628481.0,
+    "1996": 2630561.0,
+    "1997": 8885642.0,
+    "1998": 8135830.0,
+    "1999": 7999213.0,
+    "2000": 14702831.0,
+    "2001": 13502250.0,
+    "2002": 19109594.0,
+    "2003": 88899840.0,
+    "2004": 47702178.0,
+    "2005": 38148956.0,
+    "2006": 50568588.0,
+    "2007": 115591587.0,
+    "2008": 99581808.0,
+    "2009": 90167075.0,
+    "2010": 36886832.0,
+    "2011": 54902759.0,
+    "2012": 83353010.0,
+    "2013": 88975466.0,
+    "2014": 82414613.0,
+    "2015": 86890182.0,
+    "2016": 85038992.0,
+    "2017": 92512048.0,
+    "2018": 125909565.0,
+    "2019": 92403286.0,
+    "2020": 101859537.0,
+    "2021": 86866971.0,
+    "2022": 187884134.0,
+    "2023": 103695883.0,
+    "2024": 150130436.0
+   }
+  },
+  "version_1": {
+   "1990": 617735.0,
+   "1991": 7444.0,
+   "1992": 2019191.0,
+   "1993": 1989854.0,
+   "1994": 1612594.0,
+   "1995": 628481.0,
+   "1996": 2630561.0,
+   "1997": 8885642.0,
+   "1998": 8135830.0,
+   "1999": 7999213.0,
+   "2000": 14702831.0,
+   "2001": 13502250.0,
+   "2002": 19109594.0,
+   "2003": 88899840.0,
+   "2004": 47702178.0,
+   "2005": 38148956.0,
+   "2006": 50568588.0,
+   "2007": 115591587.0,
+   "2008": 99581808.0,
+   "2009": 90167075.0,
+   "2010": 36886832.0,
+   "2011": 54902759.0,
+   "2012": 83353010.0,
+   "2013": 88975466.0,
+   "2014": 82414613.0,
+   "2015": 86890182.0,
+   "2016": 85038992.0,
+   "2017": 92512048.0,
+   "2018": 125909565.0,
+   "2019": 92403286.0,
+   "2020": 101859537.0,
+   "2021": 86866971.0,
+   "2022": 187884134.0,
+   "2023": 103695883.0,
+   "2024": 150130436.0
+  }
+ },
+ "education-aid-to-uganda": {
+  "definitions": {
+   "in0": {
+    "entities": {
+     "destination": [
+      "country/UGA"
+     ]
+    },
+    "facets": {
+     "unit": {
+      "request": {
+       "currency": "USD",
+       "prices": "current"
+      },
+      "state": "value"
+     }
+    },
+    "identity_version": "spec1",
+    "open_roles": [
+     "origin"
+    ],
+    "requested_window": {
+     "end_year": 2024,
+     "kind": "range",
+     "start_year": 2015
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsCooperationModality"
+     },
+     {
+      "binding": {
+       "ref": "CRSPurposeCode110",
+       "state": "value"
+      },
+      "property": "crsPurpose"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "CRSTypeOfFlow10",
+       "state": "value"
+      },
+      "property": "crsTypeOfFlow"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Gross",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   }
+  },
+  "steps": [
+   {
+    "as": "step0",
+    "by": [
+     "period"
+    ],
+    "input": "in0",
+    "op": "aggregate",
+    "operation": "sum"
+   }
+  ],
+  "totals": {
+   "in0": {
+    "2015": 103118789.0,
+    "2016": 99503197.0,
+    "2017": 108381378.0,
+    "2018": 128075764.0,
+    "2019": 133064597.0,
+    "2020": 124256842.0,
+    "2021": 109610300.0,
+    "2022": 153137916.0,
+    "2023": 93068356.0,
+    "2024": 107647163.0
+   }
+  },
+  "version_1": {
+   "2015": 103118789.0,
+   "2016": 99503197.0,
+   "2017": 108381378.0,
+   "2018": 128075764.0,
+   "2019": 133064597.0,
+   "2020": 124256842.0,
+   "2021": 109610300.0,
+   "2022": 153137916.0,
+   "2023": 93068356.0,
+   "2024": 107647163.0
+  }
+ },
+ "growth-of-uk-headline-aid": {
+  "definitions": {
+   "in0": {
+    "entities": {
+     "origin": [
+      "country/GBR"
+     ]
+    },
+    "facets": {
+     "provenance": {
+      "ref": "provenance/ONEOECDHeadlineODA",
+      "state": "value"
+     }
+    },
+    "identity_version": "spec1",
+    "requested_window": {
+     "end_year": 2025,
+     "kind": "range",
+     "start_year": 2010
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "ref": "DAC1AidType1010",
+       "state": "value"
+      },
+      "property": "dac1AidType"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "dacTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Net",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   }
+  },
+  "steps": [
+   {
+    "as": "step0",
+    "input": "in0",
+    "op": "growth",
+    "operation": "relative",
+    "period": {
+     "from": 2010,
+     "to": 2025
+    }
+   }
+  ],
+  "version_1": {
+   "2010/2025": 0.32177044764524854
+  }
+ },
+ "health-less-education-aid-to-uganda": {
+  "definitions": {
+   "in0": {
+    "entities": {
+     "destination": [
+      "country/UGA"
+     ]
+    },
+    "facets": {
+     "unit": {
+      "request": {
+       "currency": "USD",
+       "prices": "current"
+      },
+      "state": "value"
+     }
+    },
+    "identity_version": "spec1",
+    "open_roles": [
+     "origin"
+    ],
+    "requested_window": {
+     "end_year": 2024,
+     "kind": "range",
+     "start_year": 2015
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsCooperationModality"
+     },
+     {
+      "binding": {
+       "refs": [
+        "CRSPurposeCode120",
+        "CRSPurposeCode130"
+       ],
+       "state": "set"
+      },
+      "property": "crsPurpose"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "CRSTypeOfFlow10",
+       "state": "value"
+      },
+      "property": "crsTypeOfFlow"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Gross",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   },
+   "in1": {
+    "entities": {
+     "destination": [
+      "country/UGA"
+     ]
+    },
+    "facets": {
+     "unit": {
+      "request": {
+       "currency": "USD",
+       "prices": "current"
+      },
+      "state": "value"
+     }
+    },
+    "identity_version": "spec1",
+    "open_roles": [
+     "origin"
+    ],
+    "requested_window": {
+     "end_year": 2024,
+     "kind": "range",
+     "start_year": 2015
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsCooperationModality"
+     },
+     {
+      "binding": {
+       "ref": "CRSPurposeCode110",
+       "state": "value"
+      },
+      "property": "crsPurpose"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "CRSTypeOfFlow10",
+       "state": "value"
+      },
+      "property": "crsTypeOfFlow"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Gross",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   }
+  },
+  "steps": [
+   {
+    "as": "step0",
+    "by": [
+     "period"
+    ],
+    "input": "in0",
+    "op": "aggregate",
+    "operation": "sum"
+   },
+   {
+    "as": "step1",
+    "by": [
+     "period"
+    ],
+    "input": "in1",
+    "op": "aggregate",
+    "operation": "sum"
+   },
+   {
+    "as": "step2",
+    "input": "step0",
+    "of": "step1",
+    "op": "compare",
+    "operation": "difference"
+   }
+  ],
+  "totals": {
+   "in0": {
+    "2015": 585707784.0,
+    "2016": 744184391.0,
+    "2017": 702186587.0,
+    "2018": 764690293.0,
+    "2019": 657024789.0,
+    "2020": 817157989.0,
+    "2021": 867266658.0,
+    "2022": 982137482.0,
+    "2023": 887999328.0,
+    "2024": 790515689.0
+   },
+   "in1": {
+    "2015": 103118789.0,
+    "2016": 99503197.0,
+    "2017": 108381378.0,
+    "2018": 128075764.0,
+    "2019": 133064597.0,
+    "2020": 124256842.0,
+    "2021": 109610300.0,
+    "2022": 153137916.0,
+    "2023": 93068356.0,
+    "2024": 107647163.0
+   }
+  },
+  "version_1": {
+   "2015": 482588995.0,
+   "2016": 644681194.0,
+   "2017": 593805209.0,
+   "2018": 636614529.0,
+   "2019": 523960192.0,
+   "2020": 692901147.0,
+   "2021": 757656358.0,
+   "2022": 828999566.0,
+   "2023": 794930972.0,
+   "2024": 682868526.0
+  }
+ },
+ "malaria-aid-to-every-recipient": {
+  "definitions": {
+   "in0": {
+    "entities": {},
+    "identity_version": "spec1",
+    "requested_window": {
+     "kind": "range",
+     "start_year": 2000
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsCooperationModality"
+     },
+     {
+      "binding": {
+       "ref": "CRSPurposeCode12262",
+       "state": "value"
+      },
+      "property": "crsPurpose"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "CRSTypeOfFlow10",
+       "state": "value"
+      },
+      "property": "crsTypeOfFlow"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Gross",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   }
+  },
+  "steps": [
+   {
+    "as": "step0",
+    "by": [
+     "period"
+    ],
+    "input": "in0",
+    "op": "aggregate",
+    "operation": "sum"
+   }
+  ],
+  "totals": {
+   "in0": {
+    "2000": 23224803.0,
+    "2001": 24239106.0,
+    "2002": 25151417.0,
+    "2003": 74541215.0,
+    "2004": 156445228.0,
+    "2005": 324568833.0,
+    "2006": 443031476.0,
+    "2007": 497001223.0,
+    "2008": 898953304.0,
+    "2009": 1479954300.0,
+    "2010": 1611702460.0,
+    "2011": 1361986389.0,
+    "2012": 1775463089.0,
+    "2013": 1965721954.0,
+    "2014": 1898880489.0,
+    "2015": 1776422635.0,
+    "2016": 1888675868.0,
+    "2017": 2062945436.0,
+    "2018": 1761488076.0,
+    "2019": 2203771715.0,
+    "2020": 2186816779.0,
+    "2021": 2454072439.0,
+    "2022": 2419115008.0,
+    "2023": 2354441100.0,
+    "2024": 2239786162.0,
+    "2025": 1883900662.0
+   }
+  },
+  "version_1": {
+   "2000": 23224803.0,
+   "2001": 24239106.0,
+   "2002": 25151417.0,
+   "2003": 74541215.0,
+   "2004": 156445228.0,
+   "2005": 324568833.0,
+   "2006": 443031476.0,
+   "2007": 497001223.0,
+   "2008": 898953304.0,
+   "2009": 1479954300.0,
+   "2010": 1611702460.0,
+   "2011": 1361986389.0,
+   "2012": 1775463089.0,
+   "2013": 1965721954.0,
+   "2014": 1898880489.0,
+   "2015": 1776422635.0,
+   "2016": 1888675868.0,
+   "2017": 2062945436.0,
+   "2018": 1761488076.0,
+   "2019": 2203771715.0,
+   "2020": 2186816779.0,
+   "2021": 2454072439.0,
+   "2022": 2419115008.0,
+   "2023": 2354441100.0,
+   "2024": 2239786162.0,
+   "2025": 1883900662.0
+  }
+ }
+}

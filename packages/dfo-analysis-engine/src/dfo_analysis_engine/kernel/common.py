@@ -374,20 +374,20 @@ BREAKDOWN_PREFIX = f"{STAT_VAR_COLUMN}_"
 
 @dataclass(frozen=True, kw_only=True)
 class FloorGrid:
-    """The coverage the floor reads when `allow_sparse_breakdowns` leaves the
-    `stat_var_<axis>` columns out of the grid (`grid_columns`): the share of
-    that grid's cells present and how many are missing. A result's published
-    counts describe its cells. This decides only the floor."""
+    """The grid the coverage floor reads: how many of its `expected` cells are `present`. When
+    `allow_sparse_breakdowns` leaves the `stat_var_<axis>` columns out of it (`grid_columns`),
+    a result's published counts still describe all its cells."""
 
-    fraction: float
-    skipped_cell_count: int
+    present: int
+    expected: int
 
+    @property
+    def fraction(self) -> float:
+        return self.present / self.expected if self.expected else 1.0
 
-def floor_grid(*, present: int, expected: int) -> FloorGrid:
-    return FloorGrid(
-        fraction=present / expected if expected else 1.0,
-        skipped_cell_count=max(expected - present, 0),
-    )
+    @property
+    def skipped_cell_count(self) -> int:
+        return max(self.expected - self.present, 0)
 
 
 def breakdown_columns(columns: Iterable[str]) -> tuple[str, ...]:

@@ -208,7 +208,7 @@ class Memberships:
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
     `with_result` asks an evaluation to state what its result adds up
     (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`) in place of the check, for a caller that
-    reads the result as a root of another tree. With `check` false an evaluation does neither, for
+    reads the result as a root of another tree, and `states_result` beside it. With `check` false an evaluation does neither, for
     a caller that reads the figures alone. `most_rows` is the most amounts of one sum the check may
     hold (`Amounts.sum_rows`), and a result with a larger one could not be checked, `None` for a
     caller that bounds none."""
@@ -227,6 +227,7 @@ class Memberships:
     spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts
     with_result: bool = False
+    states_result: bool = False
     check: bool = True
     most_rows: int | None = None
 

@@ -102,7 +102,6 @@ from dfo_analysis_engine.kernel.common import (
     available_entity_columns,
     combine_exclusions,
     facet_columns,
-    floor_grid,
     frame_keeping_role_types,
     grid_columns,
     narrow_and_resolve,
@@ -1166,7 +1165,7 @@ def rank_window(
     relaxed = (
         None
         if counted == entity_columns
-        else floor_grid(
+        else FloorGrid(
             present=group_rows(table, (*counted, TIME_PERIOD_COLUMN)).count,
             expected=group_rows(pre_exclusion_table, counted).count * pre_exclusion_period_count,
         )
