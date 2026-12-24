@@ -7,17 +7,27 @@ listing of its prefixes found, in both buckets, was a tombstone, by a listing be
 `listed_at` on the database clock. The table's check refuses a listing begun before
 `withdrawn_at`.
 
+`withdrawal_of_rows` finds the withdrawal that covers a set of rows. The id of a base version is a
+digest of its dataset and its rows (`version_id.base_version_id`), so it needs no version row,
+which the rows refused in advance never had. `api_objects` names the stored objects of v1 versions,
+which a takedown revokes and whose files it leaves in place.
+
 Every function runs inside a caller's `Transaction`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import cast
 
+from dfo_frame_grammar import mint_content_version
+
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.dataset_blocks import DatasetIds
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.version_id import base_version_id
 
 
 @dataclass(frozen=True)
@@ -44,6 +54,67 @@ def unpurged(tx: Transaction, version_ids: Sequence[str] | None = None) -> list[
     return [
         Unpurged(cast(str, row["version_id"]), cast(datetime, row["withdrawn_at"])) for row in rows
     ]
+
+
+# The protection `verify-compatible` asks an image for before a rollback to it: its `/api` writes
+# refuse the rows of a withdrawn version (`version_store._withdrawal_of_rows`).
+HONOURS = "withdrawn_rows_in_api"
+
+
+def base_version_ids(datasets: Collection[str], rows_sha256: str) -> list[str]:
+    """The id of the base version with the rows `rows_sha256` under each of `datasets`, the ids of
+    one dataset. An analysis that the id map binds to it (`ops_`) has no base version."""
+    return [
+        base_version_id(dataset_id=each, rows_sha256=rows_sha256)
+        for each in sorted(datasets)
+        if each.startswith("spec_")
+    ]
+
+
+def has_figures(coverage: str, trace: str) -> str:
+    """The SQL condition that what is stored of a version says that it has a row and that its rows
+    name their provenance, given the SQL of its `coverage` and its `trace`. It is false when either
+    is not known. Equal digests of base versions prove equal figures of one source only then: every
+    empty frame with the same columns has one digest."""
+    return (
+        f"(COALESCE({coverage} @? '$.rows ? (@ > 0)', false) AND COALESCE({trace} @? "
+        """'$.facets[*] ? (@.axis == "provenance" && @.ref != null)', false))"""
+    )
+
+
+def withdrawal_of_rows(
+    tx: Transaction, ids: DatasetIds, rows_sha256: str
+) -> v2_versions.Withdrawal | None:
+    """The withdrawal that refuses a base version with the digest `rows_sha256` to the dataset with
+    `ids`: that of the same rows under any id its definition can have (`DatasetIds.possible`), or
+    under one of its own (`DatasetIds.own`) when no stored version with the digest `has_figures`.
+
+    The stored versions it looks at are every v2 one with the digest, every v1 record with the
+    digest and the id v1 mints from it, and every revoked v1 record with the digest, whatever its
+    id. A takedown revokes the record it closes, so one with an id that an older rule minted is
+    found once it is closed. A record that was never revoked is found by its id alone: no index has
+    the digest of a v1 record."""
+    found = v2_versions.withdrawals_of(tx, base_version_ids(ids.possible, rows_sha256))
+    own = {*base_version_ids(ids.own, rows_sha256)}
+    for each in found:
+        if each.version_id in own:
+            return each
+    if not found:
+        return None
+    row = tx.fetch_one(
+        "SELECT EXISTS (SELECT 1 FROM datasets.version_record WHERE content_version = %s "
+        f"AND frame_sha256 = %s AND {has_figures('coverage', 'trace')}) "
+        # `OFFSET 0` keeps the planner from a scan of every record, and `CASE` reads the trace of
+        # a record with the digest alone.
+        "OR EXISTS (SELECT 1 FROM datasets.version_revocation x CROSS JOIN LATERAL ("
+        "SELECT v.frame_sha256, v.coverage, v.trace FROM datasets.version_record v "
+        "WHERE v.subject_id = x.subject_id AND v.content_version = x.content_version OFFSET 0) r "
+        f"WHERE CASE WHEN r.frame_sha256 = %s THEN {has_figures('r.coverage', 'r.trace')} END) "
+        "OR EXISTS (SELECT 1 FROM datasets.v2_version WHERE facts ->> 'rows_sha256' = %s "
+        f"AND {has_figures("(facts -> 'coverage')", "(manifest -> 'trace')")}) AS known",
+        (mint_content_version(frame_sha256=rows_sha256), rows_sha256, rows_sha256, rows_sha256),
+    )
+    return found[0] if row is not None and row["known"] else None
 
 
 def purged_within(tx: Transaction, within: timedelta) -> list[str]:
@@ -85,6 +156,40 @@ def insert_purge(
     return row is not None
 
 
+def api_objects(
+    tx: Transaction, pairs: Collection[tuple[str, str]], *, digests: Collection[str] = ()
+) -> dict[str, bool]:
+    """The stored objects that the v1 (dataset, version) `pairs` link, and those of `digests`, by
+    `gs://` address in order. Each comes with whether a version outside `pairs` that is not
+    revoked needs it too: it links the object, or a live `artifact_reference` row of it does, as
+    for the export of a computed frame, which has no link."""
+    if not pairs:
+        return {}
+    datasets, versions = zip(*sorted(pairs), strict=True)
+    rows = tx.fetch_all(
+        "WITH taken AS (SELECT * FROM unnest(%s::text[], %s::text[]) AS n(dataset, version)), "
+        "linked AS (SELECT DISTINCT va.artifact_digest FROM datasets.version_artifact va "
+        "JOIN taken ON va.subject_id = taken.dataset "
+        "AND va.content_version = taken.version "
+        "UNION SELECT digest FROM unnest(%s::text[]) AS d(digest)), "
+        "needed AS (SELECT artifact_digest, subject_id, content_version "
+        "FROM datasets.version_artifact "
+        "UNION ALL SELECT artifact_digest, subject_id, content_version "
+        "FROM datasets.artifact_reference WHERE removed_at IS NULL) "
+        "SELECT DISTINCT 'gs://' || al.bucket || '/' || al.object_name AS object, "
+        "EXISTS (SELECT 1 FROM needed o "
+        "WHERE o.artifact_digest = al.artifact_digest "
+        "AND NOT EXISTS (SELECT 1 FROM taken WHERE taken.dataset = o.subject_id "
+        "AND taken.version = o.content_version) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.version_revocation x "
+        "WHERE x.subject_id = o.subject_id AND x.content_version = o.content_version)) "
+        "AS elsewhere FROM linked JOIN datasets.artifact_location al "
+        "ON al.artifact_digest = linked.artifact_digest ORDER BY object",
+        (list(datasets), list(versions), sorted(digests)),
+    )
+    return {cast(str, row["object"]): bool(row["elsewhere"]) for row in rows}
+
+
 def database_clock(tx: Transaction) -> datetime:
     """The database clock now (`clock_timestamp()`), the instant a listing begins."""
     row = tx.fetch_one("SELECT clock_timestamp() AS now")
@@ -94,9 +199,13 @@ def database_clock(tx: Transaction) -> datetime:
 
 __all__ = [
     "Unpurged",
+    "api_objects",
+    "base_version_ids",
     "database_clock",
+    "has_figures",
     "insert_purge",
     "purged_within",
     "unpurged",
+    "withdrawal_of_rows",
     "withdrawn_before",
 ]

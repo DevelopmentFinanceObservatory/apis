@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import cast
 
@@ -61,6 +62,20 @@ def datasets(tx: Transaction) -> list[str]:
             "SELECT DISTINCT dataset_id FROM datasets.component_live_subscription ORDER BY dataset_id"
         )
     ]
+
+
+def subscribed(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, int]:
+    """How many live components are drawn on each of `dataset_ids` that has any."""
+    if not present(tx):
+        return {}
+    return {
+        cast(str, row["dataset_id"]): cast(int, row["components"])
+        for row in tx.fetch_all(
+            "SELECT dataset_id, count(*) AS components FROM datasets.component_live_subscription "
+            "WHERE dataset_id = ANY(%s) GROUP BY dataset_id",
+            (sorted(dataset_ids),),
+        )
+    }
 
 
 def has_subscribers(tx: Transaction, dataset_id: str) -> bool:

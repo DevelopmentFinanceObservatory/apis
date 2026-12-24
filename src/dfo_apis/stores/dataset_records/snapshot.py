@@ -793,10 +793,13 @@ def with_inputs_judged(
     """`state` (`version_state_in`), with a derived frame revoked too when a version it was
     computed from, at any depth, is withdrawn (`ops_proofs.withdrawn_frame`). `recipe_roots` are
     the frames a recipe not stored yet names, each a dataset and its version, judged with the
-    frame's own."""
+    frame's own, and they say which dataset an input of the frame is of (`recipe_roots_of`)."""
     if state.revocation is not None or not content_version.startswith("ocv_"):
         return state
-    refusal = withdrawn_frame(tx, [(subject_id, content_version), *recipe_roots])
+    frame = (subject_id, content_version)
+    refusal = withdrawn_frame(
+        tx, [frame, *recipe_roots], unstored={frame: recipe_roots} if recipe_roots else {}
+    )
     if refusal is None:
         return state
     _, reason = refusal

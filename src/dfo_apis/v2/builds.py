@@ -23,14 +23,15 @@
    latest version is served at once (`Served`) while no build of it is due
    (`staleness.dataset_build_reason`) and the version has not
    expired. The check writes nothing else. A withdrawn or replaced latest version answers its
-   `410` while no build is due, expired or not, unless its dataset is blocked. Otherwise the
-   dataset builds. A takedown marks stale every dataset whose latest version it withdraws, and
+   `410` while no build is due, expired or not, unless its dataset is blocked. One is due 15
+   minutes after the last build began reading or failed (`staleness.withdrawn_head_due`),
+   whatever the release and the version's age. Otherwise the dataset builds. A takedown marks stale every dataset whose latest version it withdraws, and
    blocks it. A request that would build a blocked dataset, one derived from it, or a `rebuild`
    of a version of either answers `410 version_withdrawn`, naming the version taken down
    (`dataset_blocks.refusing_block`), before any estimate, graph read or job. Where the
    takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
-   head, clears the mark and answers that `410` (`builds.publication.publish_version`), so each
-   stale mark costs one build.
+   head, clears the mark and answers that `410` (`builds.publication.publish_version`), so a
+   stale mark costs one build, and a withdrawn version one build in 15 minutes at most.
 
    A version whose build could not read the full list of places is served the same way
    15 minutes after that build, and the request queues its repair for the worker
@@ -173,6 +174,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
     dataset_build_reason,
+    withdrawn_head_due,
 )
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
@@ -889,7 +891,8 @@ def _stored_state(
         latest = v2_versions.get_version(tx, head.dataset.latest_version)
         if latest is None:
             return None
-        due = dataset_build_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
+        now = v2_versions.database_now(tx)
+        due = dataset_build_reason(tx, head, serving=serving, now=now)
         if due is not None and due is not StaleReason.SCOPE_UNSETTLED:
             return None
         problem = version_problem(
@@ -898,6 +901,7 @@ def _stored_state(
         if problem is not None:
             if (
                 problem.code == "version_expired"
+                or withdrawn_head_due(head.dataset, now=now)
                 or dataset_blocks.refusing_block(tx, dataset_id) is not None
             ):
                 # `_admitted_job` answers for the block, whatever the withdrawn version's own code.

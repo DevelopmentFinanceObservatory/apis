@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Final
 
 from dfo_spec_kit import identity
@@ -11,6 +12,7 @@ from dfo_apis.datasets.wire.models.mint import GroupbyOptions, fold_party_totals
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES, public_definition
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.v2 import (
+    Family,
     IdentityRules,
     Taxonomy,
     canonical_projection,
@@ -116,6 +118,61 @@ def import_base(
     projection = canonical_projection(draft, rules=rules)
     doc = public_definition(projection)
     return canonicalize(doc, rules=rules)
+
+
+@dataclass(frozen=True)
+class V2Ids:
+    """The version 2 ids of one version 1 definition. `imported` are the ids its import gives,
+    with party totals kept and, when a role is open, left out. `possible` adds the id under every
+    other family of its five-tuple, which can be another source's dataset, with other rows."""
+
+    imported: frozenset[str]
+    possible: frozenset[str]
+
+
+def v2_ids(spec_id: str, definition: Mapping[str, object], rules: IdentityRules) -> V2Ids:
+    """The version 2 ids of the version 1 `definition` stored under `spec_id`. An id depends on
+    the family, which a search picks by the sources it names, so `possible` goes through the
+    families of both taxonomies of `rules`. A definition the importer does not publish
+    (`import_publishable`) has its ids too, since a definition post accepts it.
+
+    Raises:
+        `Held`: `import_base` cannot import the definition.
+    """
+    ref = Reference(key=spec_id, spec_id=spec_id, definition=dict(definition))
+    try:
+        base = import_base(ref, rules.baseline, rules.baseline, dict(rules.aliases))
+    except identity.IdentityError as error:
+        raise Held("placement_error") from error
+    query = project_v1(definition, rules)
+    totals = ("kept", "left_out") if query.get("open_roles") else (None,)
+
+    def minted(family: Family | None, party_totals: str | None) -> str:
+        doc = project_v1(definition, rules)
+        doc["identity_version"] = 2
+        if party_totals is not None:
+            doc["party_totals"] = party_totals
+        if family is not None:
+            import_v1_slots(doc, family)
+        projection = canonical_projection(doc, rules=rules)
+        return identity.mint_spec_id(canonicalize(public_definition(projection), rules=rules))
+
+    families = {
+        family.id: family
+        for taxonomy in (rules.baseline, rules.working)
+        for family in taxonomy.families_for(query["shape"])
+    }
+    chosen = families.get(json.loads(base).get("family"))
+    imported = {identity.mint_spec_id(base), *(minted(chosen, each) for each in totals)}
+    possible = set(imported)
+    for family in families.values():
+        for each in totals:
+            try:
+                possible.add(minted(family, each))
+            except identity.IdentityError:
+                # The definition names a property the family does not have.
+                continue
+    return V2Ids(imported=frozenset(imported), possible=frozenset(possible))
 
 
 def import_publishable(ref: Reference, frozen: Taxonomy, aliases: dict[str, str]) -> bytes:

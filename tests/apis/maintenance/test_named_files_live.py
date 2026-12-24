@@ -19,7 +19,7 @@ import pytest
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
-from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.builds.takedown import reconcile_withdrawn, take_down
 from dfo_apis.datasets.serving.operations.jobs import FILES_REPLACED
 from dfo_apis.maintenance import named_files
 from dfo_apis.maintenance.cli import main
@@ -289,6 +289,66 @@ def test_a_run_stopped_at_any_step_leaves_the_version_as_it_was_and_the_next_fin
 
     assert write_names(_writer(rig)).written == 1
     assert set(_version(store, before.version_id).files) == _NAMED
+
+
+@pytest.mark.parametrize(
+    ("step", "after"),
+    [
+        ("read_build_fields", True),
+        ("write_version_files", False),
+        ("write_version_files", True),
+        ("copy_to_pinned", False),
+        ("copy_to_pinned", True),
+    ],
+)
+def test_a_version_taken_down_during_the_run_has_no_live_object_and_records_none(
+    store, tmp_path: Path, monkeypatch, step, after
+):
+    rig = _rig(store, tmp_path)
+    _with_copies(rig)
+    version_id = _migrated_before_any_build(store, rig).version_id
+    buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+    do = getattr(named_files, step)
+    taken = []
+
+    def taken_down_meanwhile(*args, **kwargs):
+        done = do(*args, **kwargs) if after else None
+        if not taken:
+            taken.append(
+                take_down(
+                    store, buckets, version_id=version_id, reason="licence", withdrawn_by="test"
+                )
+            )
+        return done if after else do(*args, **kwargs)
+
+    monkeypatch.setattr(named_files, step, taken_down_meanwhile)
+
+    assert dict(write_names(_writer(rig)).left) == {"withdrawn": 1}
+
+    (outcome,) = taken
+    assert outcome.failed == []
+    for tier, bucket in buckets.items():
+        names = bucket.names(f"{version_id}/")
+        assert all(bucket.is_tombstone(name) for name in names)
+        written = [name for name in names if "/names-" in name]
+        # Every registered name has a tombstone, written before the takedown or not.
+        registered = step != "read_build_fields" and (
+            tier is Tier.working or (step == "copy_to_pinned" and after)
+        )
+        assert sorted(name.rsplit("/", 1)[1] for name in written) == (
+            ["codes.json", "data.csv", "data.parquet"] if registered else []
+        )
+    assert "data" not in _version(store, version_id).files
+    assert not _sql(
+        "SELECT id FROM datasets.operation WHERE state IN ('pending', 'running') "
+        "AND kind IN ('xlsx', 'bundle')"
+    )
+    # The check after the takedown finds a named object under a name nobody registered.
+    stray = f"{version_id}/names-stray.1/data.parquet"
+    (rig.files.objects.root / stray).parent.mkdir(parents=True)
+    (rig.files.objects.root / stray).write_bytes(b"rows")
+    checked = reconcile_withdrawn(store, buckets, tombstone=False, verified_by="test")
+    assert checked.late == [f"working:{stray}"]
 
 
 def test_a_version_kept_while_its_files_are_written_gets_them_in_the_pinned_bucket(

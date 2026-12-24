@@ -17,6 +17,7 @@ from typing import cast
 
 import httpx
 import pytest
+from dfo_frame_grammar import build_frame_from_arrow
 from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -37,7 +38,6 @@ from dfo_apis.datasets.serving.builds.staleness import (
     StaleReason,
     dataset_stale_reason,
 )
-from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_MAX,
@@ -46,9 +46,12 @@ from dfo_apis.datasets.serving.operations.jobs import (
     rebuild_mode,
 )
 from dfo_apis.datasets.wire.models.mint import Scope
-from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.maintenance import mark_stale
+from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
+from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -62,6 +65,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output.formats import frame_entity_columns
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
@@ -1663,7 +1667,7 @@ def _with_budget(rig, rows: int) -> None:
     rig.client = TestClient(app, follow_redirects=False)
 
 
-def _stored_rows(version_id: str, rows: int | None) -> None:
+def _stored_rows(version_id: str, rows: object) -> None:
     """Record `rows` as the version's stored row count, or none."""
     if rows is None:
         _sql(
@@ -2354,3 +2358,390 @@ def test_a_fixed_input_withdrawn_while_the_build_reads_it_answers_its_410(
 
     assert built.status_code == 410, built.text
     assert built.json()["code"] == "version_withdrawn"
+
+
+def _mark_stale(rig, before, *, apply: int | None = None, **selection) -> int:
+    return run_mark_stale(
+        rig.store,
+        selection=Selection(**selection),
+        before=before,
+        apply=apply,
+        backlog_max=20,
+    )
+
+
+def _clock():
+    [(now,)] = _sql("SELECT clock_timestamp()")
+    return now
+
+
+def _stale_at(dataset_id: str):
+    [(stale_at,)] = _sql(
+        "SELECT stale_at FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
+    )
+    return stale_at
+
+
+def _faulty_growth(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> tuple[str, str]:
+    """A growth dataset whose head was stored with no rows, as a faulty image stores it, and
+    that version's id. Builds after this return compute the rows."""
+    grown = {"as": "grown", "op": "growth", "input": "aid", "period": {"to": 2016}}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
+    compute = derived_build.compute_analysis
+
+    def without_rows(*args, then, **kwargs):
+        def emptied(computed):
+            frame = computed.evaluation.frame
+            table = frame.table.slice(0, 0).drop_columns(["status"])
+            empty = build_frame_from_arrow(
+                table, role_keys=frame_entity_columns(table.column_names)
+            )
+            evaluation = dataclasses.replace(computed.evaluation, frame=empty)
+            return then(dataclasses.replace(computed, evaluation=evaluation))
+
+        return compute(*args, then=emptied, **kwargs)
+
+    with monkeypatch.context() as faulty:
+        faulty.setattr(derived_build, "compute_analysis", without_rows)
+        created = _build(rig, derived)
+    assert created.status_code == 201, created.text
+    assert created.json()["coverage"]["rows"] == 0
+    return derived, created.json()["id"]
+
+
+@pytest.mark.parametrize(
+    ("selection", "marks_base"),
+    [
+        pytest.param({"operations": ["growth"]}, False, id="operation"),
+        pytest.param({"variables": ["MalariaGrantDisbursements"]}, True, id="base"),
+    ],
+)
+def test_a_growth_stored_empty_is_built_again_after_the_mark_and_its_old_version_still_opens(
+    rig, monkeypatch: pytest.MonkeyPatch, selection, marks_base
+):
+    base = _base(rig)
+    derived, empty = _faulty_growth(rig, monkeypatch, base)
+    input_version = _latest(rig, base)
+    unmarked = _build(rig, derived)
+    before = _clock()
+
+    planned = _mark_stale(rig, before, **selection)
+    untouched = _stale_at(derived)
+    marked = _mark_stale(rig, before, apply=2, **selection)
+
+    assert (unmarked.status_code, unmarked.json()["id"]) == (200, empty)
+    assert (planned, untouched) == (0, None)
+    assert marked == (2 if marks_base else 1)
+    assert (_stale_at(base) is not None) is marks_base
+    if marks_base:
+        # Another request builds the base first, to the rows it had.
+        assert _build(rig, base).json()["id"] == input_version
+        assert _stale_at(base) is None
+    rebuilt = _build(rig, derived)
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["id"] == _latest(rig, derived) != empty
+    assert rebuilt.json()["inputs"] == {"aid": input_version}
+    assert [row["value"] for row in rebuilt.json()["preview"]] == [1000.0]
+    assert _stale(rig, derived) is False
+    old = rig.client.get(f"/v2/datasets/{derived}/versions/{empty}/data?format=json")
+    assert (old.status_code, old.json()["items"]) == (200, [])
+    # What was built after the instant is left alone.
+    assert _mark_stale(rig, before, apply=0, **selection) == 0
+
+
+def test_a_new_mark_replaces_an_older_one_and_a_build_begun_before_it_does_not_clear_it(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    _sql(_STALE_MARK, base)
+    older = _stale_at(base)
+    job = _queued(rig, base, "signed-in")
+    claimed = rig.runtime.job_store.claim(job.id, submission_count=job.submission_count)
+    before = _clock()
+
+    assert _mark_stale(rig, before, apply=1, sources=["OECD_DAC2A"]) == 1
+    newer = _stale_at(base)
+    run_build_job(
+        job=claimed,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+
+    assert older < claimed.claimed_at < before <= newer
+    assert rig.runtime.job_store.get(job.id).state == "done"
+    assert _stale_at(base) == newer
+    assert _build(rig, base).status_code != 200
+    assert _stale_at(base) is None
+
+
+def test_a_mark_reaches_followers_and_live_readers_and_a_cut_run_goes_on(
+    rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "true")
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    base = _base(rig)
+    follower = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    outer = _derived(rig, {"inputs": {"inner": follower}, "steps": [_rank("inner")]})
+    assert _build(rig, outer).status_code == 201
+    fixed = _derived(
+        rig,
+        {
+            "inputs": {"aid": {"dataset": base, "version": _latest(rig, base)}},
+            "steps": [_rank("aid")],
+        },
+    )
+    assert _build(rig, fixed).status_code == 201
+    for slot in (0, 1):
+        _sql(
+            "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+            "VALUES (%s, 'share', %s)",
+            _latest(rig, outer),
+            f"share-a:{slot}",
+        )
+    before = _clock()
+    shape = {"variables": ["MalariaGrantDisbursements"]}
+    capsys.readouterr()
+
+    _mark_stale(rig, before, **shape)
+    line, _ = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
+    with pytest.raises(mark_stale.MarkRefused):
+        _mark_stale(rig, before, apply=2, **shape)
+    refused = [_stale_at(dataset) for dataset in (base, follower, outer)]
+    monkeypatch.setattr(mark_stale, "BATCH", 1)
+    write, written = v2_versions.mark_heads_stale, []
+
+    def cut(tx, batch, **kwargs):
+        if written:
+            raise RuntimeError("cut short")
+        written.extend(batch)
+        return write(tx, batch, **kwargs)
+
+    with monkeypatch.context() as cut_short:
+        cut_short.setattr(v2_versions, "mark_heads_stale", cut)
+        with pytest.raises(RuntimeError):
+            _mark_stale(rig, before, apply=3, **shape)
+    kept = _stale_at(written[0])
+
+    counts = ("heads", "selected", "derived", "live_shares", "live_rebuilds")
+    assert [line[name] for name in counts] == [3, 1, 2, 1, 1]
+    assert refused == [None, None, None]
+    assert _mark_stale(rig, before, apply=2, **shape) == 2
+    assert None not in [_stale_at(dataset) for dataset in (base, follower, outer)]
+    assert _stale_at(written[0]) == kept is not None
+    assert _stale_at(fixed) is None
+
+
+def test_a_mark_before_a_later_instant_than_now_is_refused(rig):
+    with pytest.raises(mark_stale.MarkRefused):
+        _mark_stale(rig, _clock() + timedelta(hours=1), apply=0)
+
+
+def test_a_dry_run_counts_empty_heads_without_writing_or_locking_and_empty_marks_only_those(
+    rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    base = _base(rig)
+    growth, _ = _faulty_growth(rig, monkeypatch, base)
+    ranked = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    uncounted = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", "other")]})
+    for dataset in (ranked, uncounted):
+        assert _build(rig, dataset).status_code in (200, 201)
+    _stored_rows(_latest(rig, ranked), 0)
+    _stored_rows(_latest(rig, uncounted), None)
+    assert _build(rig, base).status_code in (200, 201)
+    _stored_rows(_latest(rig, base), 0)
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = jsonb_set(manifest, "
+        "'{trace,resolved_stat_vars,0,stat_type}', '\"growthRate\"') WHERE id = %s",
+        _latest(rig, base),
+    )
+    before = _clock()
+    settings: list[tuple] = []
+    read = v2_versions.built_heads
+
+    def watched(tx, **kwargs):
+        row = tx.fetch_one(
+            "SELECT current_setting('transaction_read_only') AS read_only, "
+            "current_setting('statement_timeout') AS statement, "
+            "current_setting('lock_timeout') AS lock"
+        )
+        settings.append((row["read_only"], row["statement"], row["lock"]))
+        return read(tx, **kwargs)
+
+    monkeypatch.setattr(v2_versions, "built_heads", watched)
+    capsys.readouterr()
+
+    _mark_stale(rig, before, sources=["another-source"])
+    out = capsys.readouterr().out
+    planned, counted = [json.loads(text) for text in out.splitlines()]
+    unknown = []
+    for odd in ("'\"0\"'", "'null'"):
+        _sql(
+            "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{coverage,rows}', "
+            f"{odd}) WHERE id = %s",
+            _latest(rig, uncounted),
+        )
+        planned_odd = mark_stale.plan(rig.store, selection=Selection(), before=before)
+        unknown.append(planned_odd.empty.unknown)
+    unjudged = []
+    for manifest in (
+        "manifest #- '{trace,resolved_stat_vars,0,stat_type}'",
+        "NULL",
+    ):
+        _sql(
+            f"UPDATE datasets.v2_version SET manifest = {manifest} WHERE id = %s",
+            _latest(rig, base),
+        )
+        counts_now = mark_stale.plan(rig.store, selection=Selection(), before=before).empty
+        unjudged.append((counts_now.growth_rate_base, counts_now.growth_rate_unknown))
+    marked = _mark_stale(rig, before, apply=1, operations=["growth"], empty=True)
+    rest = _mark_stale(rig, before, apply=2, empty=True)
+
+    assert planned["heads"] == 0
+    assert counted["event"] == "datasets_empty_heads_counted"
+    counts = ("total", "growth_operation", "growth_rate_base", "unknown", "withdrawn")
+    assert [counted[name] for name in counts] == [3, 1, 1, 1, 0]
+    assert unknown == [1, 1]
+    assert counted["growth_rate_unknown"] == 0
+    assert unjudged == [(0, 1), (0, 1)]
+    assert "spec_" not in out
+    assert set(settings) == {("on", "10s", "1s")}
+    assert (marked, rest) == (1, 2)
+    assert None not in (_stale_at(growth), _stale_at(ranked), _stale_at(base))
+    assert _stale_at(uncounted) is None
+
+
+@pytest.mark.parametrize("block", ["stands", "lifted"])
+def test_a_mark_leaves_a_taken_down_head_withdrawn_and_counts_it(
+    rig, monkeypatch: pytest.MonkeyPatch, block
+):
+    base = _base(rig)
+    growth, empty = _faulty_growth(rig, monkeypatch, base)
+    _take_down(rig, empty)
+    if block == "lifted":
+        with rig.store.transaction() as tx:
+            dataset_blocks.lift(tx, growth, lifted_by="test", reason="corrected")
+    # The mark of the takedown, cleared as a rebuild to the withdrawn rows clears it.
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", growth)
+    before = _clock()
+
+    own = mark_stale.plan(rig.store, selection=Selection(operations=("growth",)), before=before)
+    wide = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    marked = _mark_stale(rig, before, apply=0, operations=["growth"], empty=True)
+    answered = _build(rig, growth)
+
+    lifted = block == "lifted"
+    assert (own.dataset_ids, own.blocked, own.withdrawn) == ([], not lifted, lifted)
+    assert (own.blocked_stale, own.withdrawn_stale) == (0, 0)
+    # The mark on the base makes the withdrawn head that follows it stale. A block refuses its build
+    # and it answers nothing now, so it counts only without one.
+    assert (wide.dataset_ids, wide.blocked, wide.withdrawn) == ([base], not lifted, lifted)
+    assert (wide.blocked_stale, wide.withdrawn_stale) == (0, lifted)
+    assert (wide.empty.total, wide.empty.growth_operation, wide.empty.withdrawn) == (0, 0, 1)
+    assert (marked, _stale_at(growth)) == (0, None)
+    assert (answered.status_code, answered.json()["code"]) == (410, "version_withdrawn")
+
+
+def test_a_mark_leaves_a_blocked_dataset_that_serves_a_clean_version(
+    rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """Its takedown was of an older version, so it answers with the latest until it is stale, and
+    then with the block's `410`. A dataset derived from it is refused with it. After the lift the
+    same command marks both."""
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "true")
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    base = _base(rig)
+    growth, empty = _faulty_growth(rig, monkeypatch, base)
+    _sql(_STALE_MARK, growth)
+    assert _build(rig, growth).status_code == 201
+    outer = _derived(rig, {"inputs": {"inner": growth}, "steps": [_rank("inner")]})
+    assert _build(rig, outer).status_code == 201
+    _sql(
+        "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+        "VALUES (%s, 'share', 'share-a:0')",
+        _latest(rig, outer),
+    )
+    before = _clock()
+    planned = mark_stale.plan(rig.store, selection=Selection(operations=("growth",)), before=before)
+    _take_down(rig, empty)
+
+    own = mark_stale.plan(rig.store, selection=Selection(operations=("growth",)), before=before)
+    wide = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    _sql(_STALE_MARK, growth)
+    one_stale = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", growth)
+    capsys.readouterr()
+    # A block set after the plan is read again before the marks.
+    with monkeypatch.context() as late:
+        late.setattr(mark_stale, "plan", lambda *args, **kwargs: planned)
+        marked = _mark_stale(rig, before, apply=2, operations=["growth"])
+    late_line = json.loads(capsys.readouterr().out)
+    served = [_build(rig, dataset).status_code for dataset in (growth, outer)]
+    marked_base = _mark_stale(rig, before, apply=1)
+    refused = _build(rig, growth)
+    with rig.store.transaction() as tx:
+        dataset_blocks.lift(tx, growth, lifted_by="test", reason="corrected")
+    after_lift = _mark_stale(rig, before, apply=2, operations=["growth"])
+
+    assert planned.dataset_ids == sorted([growth, outer])
+    assert (own.dataset_ids, own.blocked, own.blocked_stale, own.withdrawn) == ([], 2, 0, 0)
+    assert (wide.dataset_ids, wide.blocked, wide.blocked_stale) == ([base], 2, 2)
+    assert one_stale.blocked_stale == 1
+    assert (late_line["marked"], late_line["blocked_since_plan"]) == (0, 2)
+    # The daily passes queue no build a block refuses.
+    assert (wide.live_shares, wide.live_rebuilds) == (1, 0)
+    assert (marked, served) == (0, [200, 200])
+    assert marked_base == 1
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    assert after_lift == 2
+    assert _build(rig, growth).status_code in (200, 201)
+
+
+def test_a_head_withdrawn_or_locked_after_the_plan_is_not_marked(
+    rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    base = _base(rig)
+    ranked, withdrawn = (
+        _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", name)]})
+        for name in ("top", "other")
+    )
+    for dataset in (ranked, withdrawn):
+        assert _build(rig, dataset).status_code in (200, 201)
+    before = _clock()
+    planned = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    monkeypatch.setattr(mark_stale, "plan", lambda *args, **kwargs: planned)
+    _take_down(rig, _latest(rig, withdrawn))
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", withdrawn)
+    capsys.readouterr()
+
+    held = connect_live()
+    try:
+        held.cursor().execute(
+            "SELECT 1 FROM datasets.v2_dataset WHERE dataset_id = %s FOR UPDATE", (ranked,)
+        )
+        with pytest.raises(mark_stale.HeadsLocked):
+            _mark_stale(rig, before, apply=3)
+        while_held = (_stale_at(base) is not None, _stale_at(ranked))
+    finally:
+        held.close()
+    line = json.loads(capsys.readouterr().out)
+    again = _mark_stale(rig, before, apply=3)
+
+    assert len(planned.dataset_ids) == 3
+    assert (line["marked"], line["locked"]) == (1, 1)
+    assert while_held == (True, None)
+    assert again == 1
+    assert _stale_at(ranked) is not None
+    assert _stale_at(withdrawn) is None
+
+
+def test_the_plan_counts_heads_without_a_source_and_those_over_the_anonymous_rows(rig):
+    base = _base(rig)
+    ranked = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, ranked).status_code == 201
+    _stored_rows(_latest(rig, base), 100_001)
+    _sql("DELETE FROM datasets.head_source WHERE dataset_id = %s", base)
+
+    planned = mark_stale.plan(rig.store, selection=Selection(), before=_clock())
+
+    assert len(planned.dataset_ids) == 2
+    assert (planned.without_source, planned.over_anonymous_rows) == (1, 2)

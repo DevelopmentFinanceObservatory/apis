@@ -1,6 +1,6 @@
 # contract/vectors/version-id
 
-`version-id-vectors.json` records the `cv_` id of a v2 version from its members, so a client can recompute a version id from its dataset, its rows digest and, for a derived version, its inputs and resolved periods. `version-id.schema.json` is the record schema. `tests/apis/datasets/serving/builds/test_version_id_vectors.py` checks the schema, the JCS preimage and the id of every vector against `dfo_apis.datasets.serving.builds.version_id`.
+`version-id-vectors.json` records the `cv_` id of a v2 version from its members, so a client can recompute a version id from its dataset, its rows digest and, for a derived version, its inputs and resolved periods. `version-id.schema.json` is the record schema. `tests/apis/datasets/serving/builds/test_version_id_vectors.py` checks the schema, the JCS preimage and the id of every vector against `dfo_apis.stores.database.version_id`.
 
 ## Format
 

@@ -1,4 +1,4 @@
-"""The v2 `cv_` (`builds.version_id`), the files a build attempt writes (`builds.files`) through
+"""The v2 `cv_` (`stores.database.version_id`), the files a build attempt writes (`builds.files`) through
 the GCS create-only writer (`stores.artifacts.named`), a job's progress writes
 (`builds.build.JobProgress`) and the problem a refused job stores (`v2_jobs.job_problem`)."""
 
@@ -29,9 +29,9 @@ from dfo_apis.datasets.serving.builds.build import (
     version_sources,
 )
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, attempt_names, write_version_files
-from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.v2.codes import error_body, stored_problem
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue

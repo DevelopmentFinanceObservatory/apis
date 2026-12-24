@@ -31,7 +31,9 @@ it, so the `cv_`, the files, the preview, the `series_statistics`, the coverage 
 output profile and the v1 manifest all describe the cut rows (`leave_party_totals_out`). The v1
 manifest's trace lists the totals left out under `party_totals_left_out`, the key a v1 cut
 version records, and the facts name each party left out (`party_totals_left_out`). A cut that
-leaves nothing out keeps the frame, so its `cv_` is the one a `kept` definition's frame gives.
+leaves nothing out keeps the frame, so its rows are those a `kept` definition's frame gives. A
+build whose uncut rows make a withdrawn version of the `kept` definition is refused, as v1 refuses
+a cut of a withdrawn version (`BuiltVersion.uncut_version`).
 
 The version records the release id and the instant the release read the graph
 (`release_read_time`). The activation of the pointer that named the release, with `read_at`,
@@ -102,7 +104,6 @@ from dfo_apis.datasets.serving.builds.publication import (
     refuse_withdrawn,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
-from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
 from dfo_apis.datasets.serving.reads.persisted_responses import (
@@ -118,6 +119,7 @@ from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
@@ -341,7 +343,10 @@ def build_and_publish(
                 release, read_at=read_at, scope_unsettled=built.scope_unsettled
             ),
             sources=built.sources,
-            inputs=list(_recorded_inputs(job).values()),
+            inputs=[
+                *_recorded_inputs(job).values(),
+                *([built.uncut_version] if built.uncut_version is not None else []),
+            ],
         )
     # Read after the last heartbeat, so a release that flips while it writes reaches the
     # publication's revision comparison.
@@ -380,11 +385,12 @@ def build_charge(
 @dataclass(frozen=True)
 class _Withdrawn:
     """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it.
-    `scope_unsettled` is `BuiltVersion.scope_unsettled`."""
+    `scope_unsettled` and `uncut_version` are `BuiltVersion`'s."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
     scope_unsettled: bool
+    uncut_version: str | None = None
 
 
 def _build_version(
@@ -416,7 +422,13 @@ def _build_version(
         progress=progress,
     )
     left_out: tuple[PartyTotalsLeftOutModel, ...] | None = None
+    uncut_version = None
     if stored.identity.get("party_totals") == "left_out":
+        kept = other_party_totals(stored.identity_bytes)
+        assert kept is not None
+        uncut_version = base_version_id(
+            dataset_id=kept, rows_sha256=materialised.result.frame_sha256
+        )
         cut_result, left_out = leave_party_totals_out(
             materialised.result, identity=query.identity, parties=deps.code_index.parties
         )
@@ -429,7 +441,8 @@ def _build_version(
     inputs = sorted(set(_recorded_inputs(job).values()))
     # A withdrawn cv_ is refused before its bytes reach the bucket again.
     with services.store.transaction(deadline=bounded_deadline(None)) as tx:
-        grant = write_grants.register(
+        uncut = None if uncut_version is None else v2_versions.get_withdrawal(tx, uncut_version)
+        grant = uncut or write_grants.register(
             tx,
             version_id,
             "working",
@@ -441,6 +454,7 @@ def _build_version(
             version_id=version_id,
             sources=sources,
             scope_unsettled=result.dependencies.scope_unsettled,
+            uncut_version=None if uncut is None else uncut_version,
         )
     left_out_refs = _left_out_refs(left_out or ())
     fields = read_build_fields(
@@ -522,6 +536,7 @@ def _build_version(
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
         scope_unsettled=dependencies.scope_unsettled,
+        uncut_version=uncut_version,
     )
 
 

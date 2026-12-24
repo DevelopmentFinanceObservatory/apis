@@ -42,7 +42,6 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
 )
-from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.heads.kinds import spec_id
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
@@ -63,6 +62,7 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, discover_migrations, render
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
@@ -1448,6 +1448,70 @@ def test_a_repair_moves_the_short_head_and_a_failed_one_waits_with_its_staleness
         "FROM datasets.v2_dataset"
     ) == [(False,)]
     assert rig.client.get(f"/v2/datasets/{rig.dataset}").json()["latest_version"]["stale"] is False
+
+
+@pytest.mark.parametrize(
+    "reason", ["test", "lineage:cv_" + "3" * 32], ids=["own-withdrawal", "inherited"]
+)
+def test_a_withdrawn_version_with_no_block_builds_once_a_window(
+    store, tmp_path, monkeypatch, reason
+):
+    """No release, source revision or age asks for the build. One that finds the withdrawn rows
+    and one that fails each start a window of 410s, and corrected rows are served."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'test', %s)",
+        cv,
+        reason,
+    )
+
+    def window_passes() -> None:
+        _sql(
+            "UPDATE datasets.v2_dataset SET head_read_at = t.at, head_sources_read_at = t.at, "
+            "head_activation_read_at = t.at, head_kept_at = t.at "
+            "FROM (SELECT now() - interval '16 minutes' AS at) AS t WHERE dataset_id = %s",
+            rig.dataset,
+        )
+
+    def ask() -> tuple[int, str, int]:
+        """The answer's status and code, and the builds started so far."""
+        answer = rig.post()
+        ((builds_so_far,),) = _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'")
+        return answer.status_code, answer.json().get("code", ""), builds_so_far
+
+    fresh = ask()
+    window_passes()
+    refused = [ask(), ask()]
+    window_passes()
+    with monkeypatch.context() as broken:
+        broken.setattr(v2_jobs, "build_and_publish", _refuse(RuntimeError("the source is down")))
+        failed = [ask(), ask()]
+    waiting = ask()
+    window_passes()
+    _sql("DELETE FROM datasets.withdrawal")
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, built_at, read_at, "
+        "release, release_read_at, facts, files, expires_at FROM datasets.v2_version WHERE id = %s",
+        (earlier := "cv_" + "e" * 32),
+        cv,
+    )
+    _sql("UPDATE datasets.v2_dataset SET latest_version = %s", earlier)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'test', 'test')",
+        earlier,
+    )
+    corrected = rig.post()
+
+    assert fresh == (410, "version_withdrawn", 1)
+    assert refused == [(410, "version_withdrawn", 2)] * 2
+    assert failed[0][0] >= 500
+    assert failed[0][2] == 3
+    assert failed[1] == waiting == (410, "version_withdrawn", 3)
+    assert (corrected.status_code, corrected.json()["id"]) == (201, cv)
 
 
 def test_a_short_head_that_expired_builds_as_any_other(store, tmp_path):

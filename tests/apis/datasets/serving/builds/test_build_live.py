@@ -5,6 +5,7 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 from __future__ import annotations
 
 import contextlib
+import copy
 import functools
 import gc
 import hashlib
@@ -53,7 +54,6 @@ from dfo_apis.datasets.serving.builds.publication import (
     Superseded,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
-from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_MAX_ATTEMPTS,
@@ -67,6 +67,7 @@ from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
@@ -671,8 +672,13 @@ _ACTIVATION = 10
 _BUILT_FILES = {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")}
 
 
-@functools.cache
 def _built_facts() -> dict[str, object]:
+    """A copy of `_one_row_facts` that a test can change."""
+    return copy.deepcopy(_one_row_facts())
+
+
+@functools.cache
+def _one_row_facts() -> dict[str, object]:
     """The facts a production writer (`build.derived_facts`) stores for a one-row frame, so a
     `_built` version reads on route 10 as a built one does. The writer records both stored
     files and reads the bound release's code index; a call from a test's own thread binds the
@@ -707,14 +713,16 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             "release_read_at": read_at,
             "activation": _ACTIVATION,
             "files": _BUILT_FILES,
-            "facts": dict(_built_facts()),
+            "facts": _built_facts(),
             "sources": (),
             **fields,
         }
     )
 
 
-def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
+@pytest.mark.parametrize("named_by", ["inputs", "uncut_version"])
+def test_a_withdrawn_input_refuses_a_derived_version(store, jobs, named_by):
+    """The version that a definition without party totals cuts counts as an input."""
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
     input_id = "cv_" + "b" * 32
@@ -724,7 +732,11 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
     outcome = publish_registered(
         store,
         job=job,
-        built=_built(dataset, read_at=datetime.now(UTC), inputs={"x": input_id}),
+        built=_built(
+            dataset,
+            read_at=datetime.now(UTC),
+            **{named_by: {"x": input_id} if named_by == "inputs" else input_id},
+        ),
         serving=None,
     )
 
@@ -1235,6 +1247,15 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     assert left_out.facts["party_totals_left_out"] == [
         {"id": party_fixture._DAC_TOTAL, "label": party_fixture._DAC_TOTAL}
     ]
+
+    # Once the uncut rows are withdrawn, a build that leaves their totals out is refused as well.
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=kept.version_id, withdrawn_by="ops", reason="takedown")
+    again = _build_with(store, jobs, objects, _claimed(jobs, left_out.dataset_id))
+    assert again.status == "failed"
+    assert again.problem is not None
+    assert again.problem["code"] == "version_withdrawn"
+    assert kept.version_id in str(again.problem["detail"])
 
 
 # The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV,

@@ -14,8 +14,8 @@ in the same snapshot as the head they belong to.
 
 A head is stale, checked in this order, when:
 
-1. The dataset has a stale mark (`stale_at`), which a takedown and a publication whose
-   source the serving release moved write.
+1. The dataset has a stale mark (`stale_at`), which a takedown, a publication whose source the
+   serving release moved and an operator's `admin mark-stale` write.
 2. It has no observation, or its observation recorded no source revisions or no release
    activation: no build has established it, or a writer that records neither moved it
    (`Dataset.head_sources_read_at`, `Dataset.observed_activation`).
@@ -42,6 +42,13 @@ the repair rule 5 asks for (`Dataset.head_kept_at`), whatever these rules say, a
 stale by them meanwhile. So a repair that can never succeed is tried once each `SCOPE_RETRY`. Publication keeps a head
 when a build takes the countries for a head that has the full list of places, and when the
 build rule 5 asked for fails (`publication.keep_after_failure`). A later stale mark ends it.
+
+A head whose version is withdrawn answers nothing, so a build of it is also due once
+`SCOPE_RETRY` has passed since its build began reading and since the last one that failed
+(`withdrawn_head_due`), whatever the release and the head's age: a source read live can be corrected with
+no new release. A build that finds the withdrawn rows again moves `head_read_at`, and one that fails
+sets `head_kept_at`, so either is the only one of its window. A caller asks this once it has read
+the withdrawal and that no block refuses the build.
 
 A head stale by rule 5 alone still answers (`StaleReason.SCOPE_UNSETTLED`): its build is a
 repair, which route 8 queues while it serves the head.
@@ -172,6 +179,15 @@ def _kept_lately(dataset: Dataset, now: datetime) -> bool:
     return dataset.head_kept_at is not None and now < dataset.head_kept_at + SCOPE_RETRY
 
 
+def withdrawn_head_due(dataset: Dataset, *, now: datetime) -> bool:
+    """Whether a build of `dataset`, whose latest version is withdrawn and which no block
+    refuses, is due: `SCOPE_RETRY` has passed since the build that established the head
+    began reading, and since the last build that failed (`Dataset.head_kept_at`)."""
+    return not _kept_lately(dataset, now) and (
+        dataset.head_read_at is None or now >= dataset.head_read_at + SCOPE_RETRY
+    )
+
+
 def dataset_build_reason(
     tx: Transaction,
     head: Head,
@@ -285,4 +301,5 @@ __all__ = [
     "dataset_stale_reason",
     "release_moved",
     "stale_reason",
+    "withdrawn_head_due",
 ]

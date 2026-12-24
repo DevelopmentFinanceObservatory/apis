@@ -134,7 +134,6 @@ from dfo_apis.datasets.serving.builds.files import (
 )
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
-from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
 from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes
@@ -159,6 +158,7 @@ from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
@@ -883,7 +883,8 @@ def keep_planned(
             another version, which writes nothing and leaves that version's mapping to govern
             the pair. The keep would store a new version of a dataset that has a block and
             `accepts` does not name the pair, or a takedown blocked the dataset since the pair was
-            accepted (`dataset_blocked`), which writes nothing. The pinned map has the pair
+            accepted (`dataset_blocked`), which writes nothing. A takedown revoked the pair since
+            it was planned (`revoked`), which writes nothing. The pinned map has the pair
             elsewhere. Another keep is copying the version's working objects. An object under a
             kept file's name has other bytes. The keep failed.
     """
@@ -957,6 +958,8 @@ def keep_planned(
             return Outcome.MIGRATED, stage_and_keep(lost=row.files)
     except keeping.VersionWithdrawn:
         raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn") from None
+    except keeping.PairRevoked as exc:
+        raise PinSkipped(Outcome.REVOKED, failure_text(exc)) from None
     except keeping.DatasetBlocked as exc:
         raise PinSkipped(Outcome.DATASET_BLOCKED, failure_text(exc), blocked=exc.fields) from None
     except keeping.MappingConflict:
@@ -994,6 +997,7 @@ def map_pair(store: DatasetStore, mapping: PinnedMapping) -> None:
         keeping.MappingConflict: the map has the pair under another version.
         keeping.VersionWithdrawn: the version is withdrawn, and the row and its revocation are
             written.
+        keeping.PairRevoked: the pair is withdrawn and the version is not. Nothing is written.
     """
     version_id = mapping.new_version
     with store.transaction() as tx:
@@ -1006,6 +1010,8 @@ def map_pair(store: DatasetStore, mapping: PinnedMapping) -> None:
                 raise keeping.MappingConflict(mapping)
         if withdrawal is not None:
             pinned_map.revoke_pinned_pairs(tx, version_id, reason=withdrawal.reason)
+        else:
+            keeping.refuse_revoked(tx, mapping)
     if withdrawal is not None:
         raise keeping.VersionWithdrawn(version_id, withdrawal.replaced_by, reason=withdrawal.reason)
 
@@ -1036,6 +1042,7 @@ def _stage_and_keep(
 
     Raises:
         keeping.VersionWithdrawn: The version is withdrawn.
+        keeping.PairRevoked: The v1 pair is withdrawn and the version is not.
         KeepInFlight: A keep of the version is copying its working objects.
         KeptFileDiffers: A staged name holds other bytes.
     """
