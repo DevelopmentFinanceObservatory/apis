@@ -384,13 +384,14 @@ class _Prepared:
 class _Found:
     """The relation of two series on one `dimension`. `form` says that the two are forms of one
     flow there, which decides only where nothing else does. `bilateral` limits `refuses` to
-    bilateral aid (`DeclaredNesting.bilateral`)."""
+    bilateral aid, and `one_basis` to two series measured alike (`DeclaredNesting`)."""
 
     relation: SeriesRelation
     refuses: bool
     dimension: str
     form: bool = False
     bilateral: bool = False
+    one_basis: bool = False
 
 
 def passes_on(donor: str, *, index: CodeIndex) -> PassesOn:
@@ -761,12 +762,13 @@ def _related(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> SeriesFac
     # One property that surely keeps two series apart settles it, whatever the others say.
     settling = [found for found in founds if found.relation is _APART]
     forms = relation is _OVERLAPS and not _crossing(founds)
+    alike = _basis(first) == _basis(second)
     refuses = (
         relation is not _NOT_KNOWN
         and (
             any(found.refuses for found in settling)
             if settling
-            else all(found.refuses for found in founds)
+            else all(found.refuses and (alike or not found.one_basis) for found in founds)
         )
         and (relation is not _OVERLAPS or forms)
         and _one_account(one, other)
@@ -1217,9 +1219,9 @@ def _on_value(
     if (separate := _separate(prop, one, other, index=index)) is not None:
         return _Found(_APART, bool(separate.source), prop)
     if index.code_within(one, other) or other in index.value_ancestors(one):
-        return _nested(prop, one, other)
+        return _nested(prop, one, other, datasets=datasets)
     if index.code_within(other, one) or one in index.value_ancestors(other):
-        return _mirrored(_nested(prop, other, one))
+        return _mirrored(_nested(prop, other, one, datasets=datasets))
     return _Found(_NOT_KNOWN, False, prop)
 
 
@@ -1233,14 +1235,30 @@ def _separate(prop: str, one: str, other: str, *, index: CodeIndex) -> DeclaredS
     return None
 
 
-def _nested(prop: str, part: str, total: str) -> _Found:
-    """The line `part` inside `total`, which refuses where a publisher's definition says so."""
-    cited = [
-        nesting
-        for nesting in NESTINGS
-        if nesting.source and (nesting.property, nesting.part, nesting.total) == (prop, part, total)
-    ]
-    return _Found(_INSIDE, bool(cited), prop, bilateral=any(row.bilateral for row in cited))
+def _nested(prop: str, part: str, total: str, *, datasets: frozenset[str]) -> _Found:
+    """The line `part` inside `total`, which refuses where the publisher's definitions lead from the
+    one to the other, by one line or by several that each hold the one before."""
+    if any(
+        partition.source
+        and datasets & set(partition.refuses_in)
+        and (partition.property, partition.total) == (prop, total)
+        and part in {each.value for each in partition.parts}
+        for partition in PARTITIONS
+    ):
+        return _Found(_INSIDE, True, prop)
+    for row in NESTINGS:
+        if not row.source or (row.property, row.part) != (prop, part):
+            continue
+        if row.total == total:
+            return _Found(_INSIDE, True, prop, bilateral=row.bilateral, one_basis=row.one_basis)
+        above = _nested(prop, row.total, total, datasets=datasets)
+        if above.refuses:
+            return replace(
+                above,
+                bilateral=above.bilateral or row.bilateral,
+                one_basis=above.one_basis or row.one_basis,
+            )
+    return _Found(_INSIDE, False, prop)
 
 
 def _defined_in(value: str, code: str, prop: str, *, index: CodeIndex) -> bool:

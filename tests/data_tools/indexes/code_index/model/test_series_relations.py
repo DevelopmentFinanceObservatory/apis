@@ -75,6 +75,7 @@ _CRDF = "provenance/OECDClimateRelatedDevelopmentFinance"
 _GROSS = "Amount_FinancialFlow_Gross_Disbursement"
 _NET = "Amount_FinancialFlow_Net_Disbursement"
 _COMMITTED = "Amount_FinancialObligation_Commitment"
+_GRANT = "GrantEquivalent_FinancialFlow_Disbursement"
 _IMPUTED = "AttributedAmount_FinancialFlow_Gross_Disbursement"
 _GRANTS = f"{_GROSS}_DACTypeOfFinanceGrants_DAC2aAidType201_Nominal"
 _LOANS = f"{_NET}_DACTypeOfFinanceNonGrants_DAC2aAidType218_Nominal"
@@ -375,6 +376,13 @@ def relations(index: CodeIndex) -> SeriesRelations:
             "crsTypeOfFlow",
             id="oda-and-other-official-flows-of-one-table",
         ),
+        pytest.param(
+            f"{_COMMITTED}_DACTypeOfFinanceGrants_DAC1AidType1015_Nominal",
+            f"{_GROSS}_DACTypeOfFinanceNonGrants_DAC1AidType1200_Nominal",
+            APART,
+            "dacTypeOfFinance",
+            id="grants-and-non-grants-of-a-line-and-its-part-on-two-bases",
+        ),
     ],
 )
 def test_two_variables(
@@ -398,6 +406,44 @@ def test_two_variables(
     }
     assert mirrored.relation == swapped.get(found.relation, found.relation)
     assert (mirrored.refuses, mirrored.dimension) == (found.refuses, found.dimension)
+
+
+@pytest.mark.parametrize(
+    ("part", "total", "expected"),
+    [
+        pytest.param(f"{_NET}_{{1300}}", f"{_NET}_{{1015}}", INSIDE, id="modality"),
+        pytest.param(f"{_GROSS}_{{1910}}", f"{_GROSS}_{{1015}}", INSIDE, id="in-kind-donations"),
+        pytest.param(f"{_COMMITTED}_{{1902}}", f"{_COMMITTED}_{{1015}}", INSIDE, id="memo-item"),
+        pytest.param(f"{_GRANT}_{{11042}}", f"{_GRANT}_{{1015}}", INSIDE, id="grant-equivalent"),
+        pytest.param(f"{_NET}_{{1611}}", f"{_NET}_{{1015}}", INSIDE, id="by-two-lines-between"),
+        pytest.param(f"{_NET}_{{1330}}", f"{_NET}_{{1010}}", INSIDE, id="in-total-oda"),
+        pytest.param(f"{_NET}_{{1900}}", f"{_NET}_{{1015}}", INSIDE, id="recoveries"),
+        pytest.param(
+            f"{_NET}_{{1900}}", f"{_GROSS}_{{1015}}", INSIDE_CAUTION, id="recoveries-of-gross-aid"
+        ),
+        pytest.param(
+            f"{_GROSS}_{{1600}}", f"{_NET}_{{1015}}", INSIDE_CAUTION, id="gross-debt-relief-in-net"
+        ),
+        pytest.param(f"{_NET}_{{1640}}", f"{_NET}_{{1015}}", INSIDE_CAUTION, id="no-definition"),
+        pytest.param(f"{_NET}_{{11030}}", f"{_NET}_{{1015}}", INSIDE_CAUTION, id="psi-flows"),
+    ],
+)
+def test_a_dac1_line_refuses_beside_the_total_its_definition_puts_it_in(
+    index: CodeIndex,
+    relations: SeriesRelations,
+    part: str,
+    total: str,
+    expected: tuple[SeriesRelation, bool],
+):
+    one, other = (
+        name.replace("{", "DAC1AidType").replace("}", "_Nominal") for name in (part, total)
+    )
+    assert index.statvar_by_dcid(one)
+    assert index.statvar_by_dcid(other)
+    found, mirrored = relations(one, other), relations(other, one)
+
+    assert (found.relation, found.refuses) == expected
+    assert (mirrored.relation, mirrored.refuses) == (SeriesRelation.INCLUDES, expected[1])
 
 
 def test_debt_relief_refuses_only_on_the_bases_its_citation_covers(

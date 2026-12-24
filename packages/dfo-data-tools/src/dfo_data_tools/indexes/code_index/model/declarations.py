@@ -772,9 +772,126 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
 )
 
 
-# The lines whose definition puts them in total ODA, though they may overlap one another. It speaks
-# of bilateral aid only, so for another donor they give a caution. Debt relief
-# (255) has no row: DAC2a publishes it net of offsetting entries, so it need not lie in gross ODA.
+# What the directives put under bilateral ODA (1015) in DAC1, by the code of the line that holds it.
+# They add up the lines of one column, and a column of net amounts has recoveries, repayments and
+# offsetting entries as negative amounts, so a line refuses beside a total on its own basis alone.
+# The published figures of 2010 and later add up as stated. Those of earlier years leave a part of
+# bilateral ODA without a line, and each line is still no more than the total.
+_DAC1_LINES: tuple[tuple[int, tuple[int, ...], str], ...] = (
+    (
+        1015,
+        (1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 1999),
+        "OECD Converged Directives, paragraph 276: DAC1 bilateral ODA (1015) is the sum of codes"
+        " 1100 to 1900 and 1999.",
+    ),
+    (
+        1015,
+        (1910,),
+        "OECD rules for compiling aggregates from CRS++ reporting, May 2024, sheet DAC1b: bilateral"
+        " ODA (1015) is the sum of items 1 to 12, of which in-kind donations of goods (1910) are"
+        " item 9.",
+    ),
+    (
+        1015,
+        (1901, 1902, 1903, 1904, 1905, 1906),
+        "OECD Converged Directives, paragraph 329: the memo items for bilateral ODA give"
+        " information on items already included under its co-operation modalities.",
+    ),
+    (
+        1015,
+        (11016, 11017, 11040),
+        "OECD Converged Directives, paragraph 254: DAC1a bilateral ODA is the sum of bilateral"
+        " grants (11016) and the grant equivalents of bilateral loans (11017), debt relief (1600)"
+        " and private sector instruments (11040).",
+    ),
+    (
+        1100,
+        (1110, 1120),
+        "OECD Converged Directives, paragraph 277: budget support is the sum of general (1110) and"
+        " sector (1120) budget support.",
+    ),
+    (
+        1200,
+        (1210, 1220, 1230),
+        "OECD Converged Directives, paragraph 281: bilateral core support and pooled programmes"
+        " and funds (1200) are the sum of codes 1210, 1220 and 1230.",
+    ),
+    (
+        1210,
+        (1211, 1212, 1213, 1214),
+        "OECD Converged Directives, paragraph 282: core support to NGOs, partnerships and research"
+        " institutes (1210) is the sum of codes 1211, 1212, 1213 and 1214.",
+    ),
+    (
+        1300,
+        (1310, 1320),
+        "OECD Converged Directives, paragraph 292: project-type interventions (1300) are the sum of"
+        " investment (1310) and other projects (1320).",
+    ),
+    (
+        1300,
+        (1301, 1330),
+        "OECD Converged Directives, paragraphs 298 and 299: programme-based projects (1330) and the"
+        " cost of donor experts (1301) are identified within project-type interventions (1300).",
+    ),
+    (
+        1400,
+        (1410, 1420),
+        "OECD Converged Directives, paragraph 300: experts and other technical assistance (1400)"
+        " are the sum of donor country personnel (1410) and other technical assistance (1420).",
+    ),
+    (
+        1500,
+        (1510, 1520),
+        "OECD Converged Directives, paragraph 306: scholarships and student costs in donor"
+        " countries (1500) are the sum of codes 1510 and 1520.",
+    ),
+    (
+        1600,
+        (1610, 1620, 1630),
+        "OECD Converged Directives, paragraph 309: debt relief (1600) is the sum of debt"
+        " forgiveness and rescheduling (1610), other action on debt (1620), and offsetting entries"
+        " (1630).",
+    ),
+    (
+        1610,
+        (1611, 1615, 1616, 1617),
+        "OECD Converged Directives, paragraph 311: debt forgiveness and rescheduling (1610) is the"
+        " sum of ODA (1611), other official flow (1615), export credit (1616) and private (1617)"
+        " claims.",
+    ),
+    (
+        1620,
+        (1621, 1622, 1623, 1624),
+        "OECD Converged Directives, paragraph 316: other action on debt (1620) is the sum of codes"
+        " 1621, 1622, 1623 and 1624.",
+    ),
+    (
+        1800,
+        (1810, 1820),
+        "OECD Converged Directives, paragraph 320: other in-donor expenditures (1800) are the sum"
+        " of development awareness (1810) and refugees in donor countries (1820).",
+    ),
+    (
+        11017,
+        (11019, 11020, 11021, 11022),
+        "OECD Converged Directives, paragraph 256: the grant equivalents of bilateral loans (11017)"
+        " are the sum of codes 11019, 11020, 11021 and 11022.",
+    ),
+    (
+        11040,
+        (11041, 11042, 11044),
+        "OECD Converged Directives, paragraph 262: the grant equivalents of private sector"
+        " instruments (11040) are the sum of codes 11041, 11042 and 11044.",
+    ),
+)
+
+# The lines whose definition puts them in another line, though they may overlap one another. That of
+# the DAC2a lines speaks of bilateral aid only, so for another donor they give a caution. Net debt
+# relief (255) has no row, as no definition says where it lies: DAC2a publishes it net of offsetting
+# entries, so it need not lie in gross ODA. Nor have the DAC1 lines that no definition puts in a sum:
+# the memo items 1614, 1640 and 1826, private sector instruments as flows (11018, 11023, 11024 and
+# 11030), 11026, and the unassigned aid of earlier years (99999).
 NESTINGS: tuple[DeclaredNesting, ...] = (
     DeclaredNesting(
         property="dac2aAidType",
@@ -805,6 +922,17 @@ NESTINGS: tuple[DeclaredNesting, ...] = (
             " bilateral grants and gross loans."
         ),
         bilateral=True,
+    ),
+    *(
+        DeclaredNesting(
+            property="dac1AidType",
+            part=f"DAC1AidType{part}",
+            total=f"DAC1AidType{total}",
+            source=source,
+            one_basis=True,
+        )
+        for total, parts, source in _DAC1_LINES
+        for part in parts
     ),
 )
 

@@ -689,13 +689,15 @@ class DeclaredNesting:
     line `total`. Two parts of one total may count the same amount, unlike those of a
     `DeclaredPartition`. A sum of a line and its part is refused only where a row cites this, and
     with `bilateral` only for the aid of a country or of a group of countries, as the definition
-    speaks of bilateral aid alone."""
+    speaks of bilateral aid alone. With `one_basis` it is refused only where the two are measured
+    alike, both net for example, as the definition adds up each column of its table."""
 
     property: str
     part: str
     total: str
     source: str = ""
     bilateral: bool = False
+    one_basis: bool = False
 
 
 @dataclass(frozen=True, slots=True)
