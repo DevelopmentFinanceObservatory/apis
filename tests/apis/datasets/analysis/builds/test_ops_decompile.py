@@ -331,6 +331,24 @@ def test_check_1_proves_a_compiled_tree_against_its_mapped_datasets(definition):
     assert outcome == Proven(definition=_canonical({**canonical, "inputs": mapped}))
 
 
+@pytest.mark.parametrize("read_without", [False, True])
+def test_a_root_read_without_group_totals_maps_to_a_dataset_read_so(read_without):
+    canonical = _canonical(_AGGREGATE)
+    recipe = _compiled(canonical)
+    _root_options(without_party_totals=True)(recipe)
+    root_map = {
+        A: MappedRoot(dataset_id=A2, lines=SECTORS, without_party_totals=read_without),
+    }
+
+    outcome = structural_proof(recipe, root_map, rules=RULES)
+
+    if read_without:
+        assert outcome == Proven(definition=_canonical({**canonical, "inputs": {"in0": A2}}))
+    else:
+        assert isinstance(outcome, Held)
+        assert outcome.reason is HeldReason.ROOT_RENDERING
+
+
 def _params(recipe: dict) -> dict:
     return recipe["tree"]["op_spec"]["parameters"]
 
@@ -418,7 +436,6 @@ _PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "C
             ),
             HeldReason.PERIOD,
         ),
-        (_AGGREGATE, _root_options(without_party_totals=True), HeldReason.ROOT_RENDERING),
         (_AGGREGATE, _root_options(format="csv"), HeldReason.ROOT_RENDERING),
         (
             _AGGREGATE,
@@ -517,40 +534,56 @@ def _unaggregated(definition: Mapping[str, Any]) -> dict[str, Any]:
     return recipe
 
 
-def test_a_rank_with_no_window_reads_every_year():
-    recipe = _unaggregated(_ALL_RANK)
+_IN_2020 = _definition(
+    {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {"column": "period", "comparison": "=", "value": 2020},
+    },
+    {**_ALL_RANK["steps"][0], "as": "step1", "input": "step0"},
+)
 
-    outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
 
+@pytest.mark.parametrize(
+    ("definition", "window", "period"),
+    [(_ALL_RANK, 2022, 2022), (_ALL_RANK, None, None), (_IN_2020, None, 2020)],
+    ids=["window-of-one-year", "years-not-known", "filter-to-one-year"],
+)
+def test_a_rank_with_no_window_and_no_aggregation_reads_the_one_year_its_input_has(
+    definition, window, period
+):
+    root = replace(ROOT_MAP[A], year=window)
+
+    outcome = structural_proof(_unaggregated(definition), {A: root}, rules=RULES)
+
+    if period is None:
+        # A later version with a second year would add the two.
+        assert isinstance(outcome, Held)
+        assert outcome.reason is HeldReason.PERIOD
+        return
     assert isinstance(outcome, Proven)
-    [step] = outcome.definition["steps"]
-    assert (step["period"], step["limit"], "operation" in step) == ("all", "all", False)
+    step = outcome.definition["steps"][-1]
+    assert (step["period"], step["limit"], "operation" in step) == (period, "all", False)
 
 
-def test_a_rank_of_rates_with_no_window_reads_their_mean():
-    quotient = {"as": "step0", "op": "share", "input": "in0", "of": "in1", "by": "recipient"}
+@pytest.mark.parametrize(
+    ("aggregation", "opens"), [(None, True), ("sum", True), ("mean", True), ("max", False)]
+)
+def test_a_rank_of_spans_is_written_at_the_one_period_route_5_takes(aggregation, opens):
     recipe = _unaggregated(
         _definition(
-            {**quotient, "match": "keyed", "operation": "quotient"},
-            {**_ALL_RANK["steps"][0], "as": "step1", "input": "step0"},
-            inputs=_TWO,
+            {"as": "step0", "op": "growth", "input": "in0", "period": {"from": 2015, "to": 2020}},
+            {**_ALL_RANK["steps"][0], "as": "step1", "input": "step0", "period": "latest"},
         )
     )
+    _params(recipe)["aggregation"] = aggregation
 
     outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
 
-    assert isinstance(outcome, Proven)
-    assert outcome.definition["steps"][-1]["operation"] == "mean"
-
-
-@pytest.mark.parametrize(("rate", "operation"), [(True, "mean"), (False, None)])
-def test_a_rank_of_a_dataset_of_rates_with_no_window_reads_their_mean(rate, operation):
-    root = replace(ROOT_MAP[A], rate=rate)
-
-    outcome = structural_proof(_unaggregated(_ALL_RANK), {A: root}, rules=RULES)
-
-    assert isinstance(outcome, Proven)
-    assert outcome.definition["steps"][-1].get("operation") == operation
+    assert isinstance(outcome, Proven) is opens
+    if isinstance(outcome, Proven):
+        assert outcome.definition["steps"][-1]["period"] == "latest"
 
 
 def test_a_root_with_no_mapped_dataset_is_held():

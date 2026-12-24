@@ -1,13 +1,15 @@
 """The `cv_` id of a v2 version: `cv_` and the first 32 hex characters of SHA-256 over a JCS
 document whose `identity_version` is `cv3`.
 
-A base version's document is `{"identity_version": "cv3", "dataset": <dataset id>,
-"rows_sha256": <digest>}` (`base_version_id`). A derived version's adds `inputs`, the `cv_` of
-every input by input name, and `resolved_periods`, the `period`, the `rule` and, where a
-`growth` states no `from`, the `from` each such step started at, by step name, or `null` for a
-tree with no relative period (`derived_version_id`). The member sets differ, so a base and a
-derived document never collide under one separator. `left_out` is no member: its labels are
-graph text, and a renamed node would change the id of unchanged rows.
+A base version's document is `{"identity_version": "cv3", "dataset": <dataset id>, "rows_sha256":
+<digest>}` (`base_version_id`). A derived version's adds `inputs`, the `cv_` of every input by input
+name, and `resolved_periods`, the `period`, the `rule` and, where a `growth` states no `from`, the
+`from` each such step started at, by step name, or `null` for a tree with no relative period
+(`derived_version_id`). The member sets differ, so a base and a derived document never collide under
+one separator. Where an input's definition leaves a party unstated and was read without the party's
+group totals, the document has `party_totals` `left_out` as well, so the version never shares an id
+with one computed over every row. `left_out` is no member: its labels are graph text, and a renamed
+node would change the id of unchanged rows.
 
 `rows_sha256` is the SHA-256 of the canonical row bytes, the `frame1` JCS document of the rows
 (`dfo_frame_grammar.stream_frame_sha256`, the digest a materialisation reports as
@@ -49,10 +51,12 @@ def derived_version_id(
     rows_sha256: str,
     inputs: Mapping[str, str],
     resolved_periods: Mapping[str, object] | None,
+    party_totals_left_out: bool = False,
 ) -> str:
     """The `cv_` of the derived version of `dataset_id` whose canonical rows hash to
     `rows_sha256`, built from the input versions `inputs` by input name, with the
-    `HASHED_PERIODS` members of `resolved_periods`. Raises `ValueError` as `base_version_id`
+    `HASHED_PERIODS` members of `resolved_periods`, and `party_totals_left_out` where the group
+    totals of a party an input leaves unstated were not read. Raises `ValueError` as `base_version_id`
     does, and for an input that is not a `cv_` id."""
     if not inputs or any(not _VERSION.fullmatch(version) for version in inputs.values()):
         raise ValueError(f"inputs must name a cv_ version each, got {dict(inputs)!r}")
@@ -63,6 +67,8 @@ def derived_version_id(
         if resolved_periods is None
         else {key: resolved_periods[key] for key in HASHED_PERIODS if key in resolved_periods}
     )
+    if party_totals_left_out:
+        document["party_totals"] = "left_out"
     return _version_id(document)
 
 

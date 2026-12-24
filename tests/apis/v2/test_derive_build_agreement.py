@@ -11,6 +11,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -168,6 +169,21 @@ _SHAPES = [
         id="share-in-positions",
     ),
     pytest.param(
+        [_positions(), _over(_total(), "r")],
+        "/derive/steps/1/input",
+        None,
+        id="sum-of-positions",
+    ),
+    pytest.param(
+        [_positions(), _compare("r", "a", operation="sum")],
+        "/derive/steps/1/input",
+        None,
+        id="sum-of-positions-and-amounts",
+    ),
+    pytest.param(
+        [_positions(), _over(_total(operation="mean"), "r")], None, None, id="mean-of-positions"
+    ),
+    pytest.param(
         [_total(period="all"), _change("difference", "m")],
         "/derive/steps/1/input",
         None,
@@ -299,12 +315,18 @@ def _route_5(
     return None, document
 
 
+# A derived build gives memberships. No frame here has a group of parties or overlapping places.
+_UNCHECKED = Memberships(
+    parties=lambda _ref: None, places=lambda _refs: (), party=lambda *_: PartyCells(), check=False
+)
+
+
 def _build(
     document: dict, lines: dict[str, Lines] = _LINES, frames: dict[str, object] = _FRAMES
 ) -> AnalysisRefused | None:
     try:
         request = derived_request(document, versions=_VERSIONS, lines=lines)
-        compute_analysis(request, source=_Frames(frames))
+        compute_analysis(request, source=_Frames(frames), memberships=_UNCHECKED)
     except AnalysisRefused as refused:
         return refused
     return None
@@ -583,6 +605,33 @@ def test_a_role_is_a_column_of_route_5_exactly_where_the_build_has_it(definition
 
     assert (problem is None) == is_column
     assert (_build(document, lines, frames) is None) == is_column
+
+
+@pytest.mark.parametrize(
+    ("definition", "unstated"),
+    [
+        ({"roles": {"recipient": ["country/KEN"]}}, {"provider"}),
+        ({"open_roles": ["provider"]}, {"recipient"}),
+        ({}, {"provider", "recipient"}),
+        ({"open_roles": ["provider"], "roles": {"recipient": ["country/KEN"]}}, set()),
+        ({"roles": {"place": ["country/KEN"]}}, set()),
+        ({**_PEOPLE}, set()),
+    ],
+    ids=["provider", "recipient", "both", "neither", "a-place", "every-place"],
+)
+def test_a_step_that_names_a_party_the_input_leaves_unstated_is_told_to_open_it(
+    definition, unstated
+):
+    held = base_lines(
+        {"identity_version": 2, "window": {"kind": "all"}, **_COMMITMENTS, **definition},
+        between_parties=lambda variable: variable == _BETWEEN,
+    )
+    assert held.unstated == unstated
+
+    for word in ("provider", "recipient"):
+        problem, _ = _route_5([_share("a", "a", word, match="keyed")], {**_LINES, "a": held})
+
+        assert isinstance(problem, derive._PartyUnstated) == (word in unstated)
 
 
 def _of(name: str, op: str, source: str, **stated: object) -> dict:

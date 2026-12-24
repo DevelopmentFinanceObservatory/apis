@@ -778,7 +778,7 @@ def _derived_outcome(
             job=job,
             definition=definition,
             versions=versions,
-            recorded=Recorded.of(None if recorded is None else recorded.resolved_periods),
+            recorded=Recorded.of(recorded),
             deps=deps,
             services=services,
             progress=progress,
@@ -1615,14 +1615,17 @@ def step_refused_problem(
     code as its cause, or as the v2 code of a size ceiling. Its detail is in the words of
     `definition`, the `lines` of its inputs and the `labels` of what it names
     (`step_refusals.step_refusal_detail`). A step whose period ends before it starts
-    (`tree.ends_before_it_starts`) has the code of one that reads no rows."""
-    code = refused.code
-    if code is RefusalCode.OP_SPEC_INVALID:
-        code = RefusalCode.STAT_VAR_UNRESOLVED
-    ceiling = code is RefusalCode.FRAME_TOO_LARGE
+    (`tree.ends_before_it_starts`), the one invalid argument a build meets, is stored as the v2
+    problem it answers, with a cause of its own."""
+    backwards = refused.code is RefusalCode.OP_SPEC_INVALID
+    ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     return {
         "status": 422,
-        "code": code.value,
+        **(
+            {"code": "derive_step_invalid", "cause": "period_ends_before_it_starts"}
+            if backwards
+            else {"code": refused.code.value}
+        ),
         "action": "fix",
         "detail": (
             "A step's result is too large to store. Narrow its inputs, or add a filter step."

@@ -1,7 +1,10 @@
 """`staleness`: whether a dataset's head is stale, and why, and whether a build of it is due."""
 
+import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -238,3 +241,39 @@ def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypat
     assert dataset_stale_reason(tx, head, serving=None, now=now) is StaleReason.EXCLUDED_SERIES
     assert dataset_build_reason(tx, head, serving=None, now=now) is StaleReason.EXCLUDED_SERIES
     assert staleness.serves_excluded_head(tx, dataset)
+
+
+@pytest.mark.parametrize(
+    ("facts", "definition", "reason"),
+    [
+        ({}, {"roles": {"recipient": ["country/KEN"]}}, StaleReason.PARTY_TOTALS),
+        ({"party_totals_left_out": []}, {"roles": {"recipient": ["country/KEN"]}}, None),
+        ({}, {"roles": {"provider": ["DACCountries", "country/DEU"]}}, None),
+        ({}, {"open_roles": ["provider"], "party_totals": "left_out"}, None),
+    ],
+    ids=["every-row", "marked", "bound", "opened"],
+)
+def test_a_derived_head_computed_over_the_totals_of_an_unstated_party_is_due_a_build(
+    monkeypatch, facts, definition, reason
+):
+    """The input is fixed, so no input of the head is followed."""
+    dataset = _dataset()
+    latest = dataset.latest_version
+    assert latest is not None
+    base = "spec_" + "c" * 32
+    dimensions = [{"name": "financingProvider", "count": 2}]
+    versions = {
+        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts=facts),
+        "cv_input": replace(
+            _version("cv_input"), dataset_id=base, facts={"dimensions": dimensions}
+        ),
+    }
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
+    monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {})
+    stored = {base: SimpleNamespace(identity_bytes=json.dumps(definition))}
+    monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, stored))
+    head = Head(dataset=dataset, sources=())
+
+    found = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + _SECOND)
+
+    assert found is reason

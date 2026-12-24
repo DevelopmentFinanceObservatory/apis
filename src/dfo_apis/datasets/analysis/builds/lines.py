@@ -15,8 +15,10 @@ A base definition's key columns are its open roles, each role bound to more than
 each slot bound to a set of more than one node, since each member has a line. A role bound
 to one member is a column of the frame and identifies no line. A definition that names no role
 of a measure observed at places reads every place (`stores.specs.runtime.holds_every_place`),
-and its key column is `place`. A party role a definition leaves unnamed is no column, since it
-asks for the total over that role, and neither is a slot it leaves unbound. An open role that is no party
+and its key column is `place`. A party role a definition leaves unnamed is no column, though its version has a row for every
+party: the definition says nothing of it, so no step may name it (`Lines.unstated`), and a step
+reads its rows without their group totals (`serving.builds.unstated_parties`). Neither is a slot it
+leaves unbound. An open role that is no party
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
@@ -52,7 +54,8 @@ VALUE = "value"
 # by its flow axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which the
 # analysis planner reads as the one column on that axis.
 _ENGINE_WORDS = {"provider": "origin", "recipient": "destination", PERIOD: TIME_PERIOD_COLUMN}
-_PARTY_WORDS = frozenset({"provider", "recipient", "place"})
+_FLOW_PARTIES = frozenset({"provider", "recipient"})
+_PARTY_WORDS = _FLOW_PARTIES | {"place"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +64,8 @@ class Lines:
     the key columns that are open slots of a base definition, which the build keeps as
     `stat_var_<slot>` columns. `base` is whether the frame is a base dataset's version as
     built, which a root rendering can roll up by level. `positions` is whether the values are
-    positions in a ranking, which are no amounts."""
+    positions in a ranking, which are no amounts. `unstated` are the parties of a flow the base definition
+    neither binds nor opens, which are no columns."""
 
     keys: frozenset[str]
     columns: frozenset[str] = frozenset()
@@ -69,6 +73,7 @@ class Lines:
     slots: frozenset[str] = frozenset()
     base: bool = False
     positions: bool = False
+    unstated: frozenset[str] = frozenset()
 
     @property
     def names(self) -> frozenset[str]:
@@ -120,13 +125,23 @@ def base_lines(
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
             slots.add(name(slot))
-    if holds_every_place(definition, between_parties=between_parties):
+    every_place = holds_every_place(definition, between_parties=between_parties)
+    if every_place:
         keys.add("place")
+    named = keys | columns
+    # A definition that names a party measures a flow, and so does one that names no role and
+    # reads no places.
+    unstated = (
+        _FLOW_PARTIES - named
+        if named & _FLOW_PARTIES or not (named or every_place)
+        else frozenset[str]()
+    )
     return Lines(
         keys=frozenset(keys | slots),
         columns=frozenset(columns),
         slots=frozenset(slots),
         base=True,
+        unstated=unstated,
     )
 
 
@@ -243,7 +258,7 @@ def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> 
     """The lines of the last step of the canonical derived `definition`, which are the
     dataset's. A derived dataset read as an input is no base frame."""
     steps = definition["steps"]
-    return replace(tree_lines(steps, inputs)[steps[-1]["as"]], base=False)
+    return replace(tree_lines(steps, inputs)[steps[-1]["as"]], base=False, unstated=frozenset())
 
 
 def pairs_of(by: str | Sequence[str] | Mapping[str, str] | None) -> dict[str, str]:
