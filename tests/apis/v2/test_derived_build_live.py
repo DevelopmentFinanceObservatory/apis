@@ -12,7 +12,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import timedelta
 from typing import cast
 
@@ -292,21 +292,16 @@ def test_a_total_names_the_recipient_its_input_has_no_figure_of_at_every_depth(r
         assert caution["params"]["places"][0]["label"] in caution["detail"]
 
 
-@pytest.mark.parametrize("stored", [False, True], ids=["read", "stored-sum"])
-@pytest.mark.parametrize(
-    ("last_year", "adds_up"),
-    [(2023, True), (2024, True), (2024, False)],
-    ids=["every-code-known", "one-unknown", "one-unknown-of-codes-not-declared-summable"],
-)
-def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caution(
-    rig, monkeypatch, last_year, adds_up, stored
-):
-    """The input keeps two purposes apart: North files one up to 2023, and South files the other up
-    to `last_year`. It has no figure of Uganda, which its definition names. `adds_up` is whether the
-    purposes are declared to add up. Where they are not, the source does not say that a code with no
-    row is zero."""
-    _, base = _recipients(rig, {"country/KEN": 1000}, named=("country/KEN", "country/UGA"))
-    assert _build(rig, base).status_code == 201
+type _Filed = tuple[str, str, str, int, float]
+"""One row: the purpose's variable, who filed it, the recipient, the year and the value."""
+
+
+def _two_purposes(
+    rig, monkeypatch: pytest.MonkeyPatch, base: str, rows: Sequence[_Filed], *, adds_up: bool
+) -> None:
+    """Have the built version of `base` hold `rows` and keep two purposes apart. `adds_up` is
+    whether the purposes are declared to add up. Where they are not, the source does not say that a
+    code with no row is zero."""
     source = "OECD_DAC2A"  # The provenance the input's definition names.
     frame = frame_of_rows(
         (
@@ -314,9 +309,8 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
             *("measurementMethod", "provenance", "reporting_organisation", "unit"),
         ),
         [
-            (f"dcid:{code}", "country/USA", "country/KEN", str(year), 4.0, None, source, by, "USD")
-            for code, by, end in (("SV_health", _NORTH, 2023), ("SV_malaria", _SOUTH, last_year))
-            for year in range(2021, end + 1)
+            (f"dcid:{code}", "country/USA", place, str(year), value, None, source, by, "USD")
+            for code, by, place, year, value in rows
         ],
     )
     base_version = _latest(rig, base)
@@ -343,6 +337,7 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
 
     monkeypatch.setattr(line_rules, "base_lines", with_purposes)
     index = _ledger_index(absent_zero=adds_up, dataset=source, flows=True)
+    index.parties = current_release().views.code_index.parties
     purpose = dataclasses.replace(index.declarations["crsPurpose"], summable=adds_up)
     index.declarations = {**index.declarations, "crsPurpose": purpose}
     rig.deps = dataclasses.replace(
@@ -350,6 +345,29 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
         code_index=index,
         coverage=FakeCoverageService(_HELD_COVERAGE),
     )
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["read", "stored-sum"])
+@pytest.mark.parametrize(
+    ("last_year", "adds_up"),
+    [(2023, True), (2024, True), (2024, False)],
+    ids=["every-code-known", "one-unknown", "one-unknown-of-codes-not-declared-summable"],
+)
+def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caution(
+    rig, monkeypatch, last_year, adds_up, stored
+):
+    """The input keeps two purposes apart: North files one up to 2023, and South files the other up
+    to `last_year`. It has no figure of Uganda, which its definition names. `adds_up` is whether the
+    purposes are declared to add up. Where they are not, the source does not say that a code with no
+    row is zero."""
+    _, base = _recipients(rig, {"country/KEN": 1000}, named=("country/KEN", "country/UGA"))
+    assert _build(rig, base).status_code == 201
+    filed = [
+        (code, by, "country/KEN", year, 4.0)
+        for code, by, end in (("SV_health", _NORTH, 2023), ("SV_malaria", _SOUTH, last_year))
+        for year in range(2021, end + 1)
+    ]
+    _two_purposes(rig, monkeypatch, base, filed, adds_up=adds_up)
     if stored:
         by_purpose = {**_SUM, "by": ["crsPurpose", "recipient"]}
         base = _derived(rig, {"inputs": {"aid": base}, "steps": [by_purpose]})
@@ -392,6 +410,105 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
     assert cautions["coverage_below_scope"]["inputs"] == ["aid"]
     [place] = cautions["coverage_below_scope"]["params"]["places"]
     assert place["id"] == "country/UGA"
+
+
+_EVERY = {
+    "as": "total",
+    "op": "aggregate",
+    "input": "sum",
+    "by": ["period"],
+    "operation": "sum",
+}
+_BEFORE = {
+    "as": "early",
+    "op": "filter",
+    "where": {"column": "period", "comparison": "<=", "value": 2023},
+}
+
+
+def _keeps(source: str, place: str) -> dict:
+    where = {"column": "recipient", "in": [place]}
+    return {"as": "kept", "op": "filter", "input": source, "where": where}
+
+
+def _lacking(facts: dict) -> list[dict]:
+    """The params of each caution in `facts` that a sum lacks codes."""
+    found = [each.get("params", {}) for each in facts.get("warnings") or []]
+    return [params for params in found if params.get("reasons") == ["codes_without_data"]]
+
+
+@pytest.mark.parametrize(
+    ("steps", "places"),
+    [
+        ([_EVERY], ["country/KEN"]),
+        ([{**_BEFORE, "input": "sum"}, {**_EVERY, "input": "early"}], []),
+        ([_keeps("sum", "country/UGA")], []),
+        ([_keeps("sum", "country/KEN")], ["country/KEN"]),
+    ],
+    ids=["summed", "summed-to-2023", "of-another", "of-the-one"],
+)
+def test_the_codes_a_stored_sum_lacks_are_stated_once_where_the_rows_read_lack_them(
+    rig, monkeypatch, steps, places
+):
+    """Kenya has no figure on health in 2024."""
+    _, base = _recipients(rig, {"country/KEN": 1000, "country/UGA": 1000})
+    assert _build(rig, base).status_code == 201
+    filed = [
+        (code, by, place, year, 4.0)
+        for code, by in (("SV_health", _NORTH), ("SV_malaria", _SOUTH))
+        for place in ("country/KEN", "country/UGA")
+        for year in range(2021, 2025)
+        if (code, place, year) != ("SV_health", "country/KEN", 2024)
+    ]
+    _two_purposes(rig, monkeypatch, base, filed, adds_up=False)
+    summed = _derived(
+        rig, {"inputs": {"aid": base}, "steps": [{**_SUM, "by": ["recipient", "period"]}]}
+    )
+    stored = _build(rig, summed)
+    assert stored.status_code == 201, stored.text
+    [lacking] = _lacking(stored.json())
+    assert [place["id"] for place in lacking["places"]] == ["country/KEN"]
+    derived = _derived(rig, {"inputs": {"sum": summed}, "steps": steps})
+
+    built = _build(rig, derived)
+
+    assert built.status_code == 201, built.text
+    found = [[place["id"] for place in params["places"]] for params in _lacking(built.json())]
+    assert found == ([places] if places else [])
+
+
+@pytest.mark.parametrize(
+    ("value", "named"), [(4.0, []), (8.0, ["DACAfrica"])], ids=["left-out", "kept"]
+)
+@pytest.mark.parametrize("stored", [False, True], ids=["read", "stored-sum"])
+def test_a_group_total_that_a_sum_leaves_out_is_not_said_to_lack_a_code(
+    rig, monkeypatch, stored, value, named
+):
+    """In 2024 the total has one purpose alone, and the countries have both. The sum leaves it out
+    where their figures for that purpose add up to its `value`."""
+    _, base = _recipients(rig, {"country/GHA": 1000, "country/KEN": 1000, "DACAfrica": 2000})
+    assert _build(rig, base).status_code == 201
+    filed = [
+        (code, by, place, year, 2.0)
+        for code, by in (("SV_health", _NORTH), ("SV_malaria", _NORTH))
+        for place in ("country/GHA", "country/KEN")
+        for year in range(2021, 2025)
+    ]
+    filed += [("SV_health", _NORTH, "DACAfrica", year, 4.0) for year in range(2021, 2024)]
+    filed += [("SV_malaria", _NORTH, "DACAfrica", year, 4.0) for year in range(2021, 2024)]
+    filed.append(("SV_malaria", _NORTH, "DACAfrica", 2024, value))
+    _two_purposes(rig, monkeypatch, base, filed, adds_up=False)
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+    if stored:
+        assert _build(rig, derived).status_code == 201
+        total = {**_SUM, "by": ["period"], "input": "sum"}
+        derived = _derived(rig, {"inputs": {"sum": derived}, "steps": [total]})
+
+    built = _build(rig, derived)
+
+    assert built.status_code == 201, built.text
+    found = [place["id"] for params in _lacking(built.json()) for place in params["places"]]
+    assert found == named
 
 
 _DEBT = "Amount_FinancialPosition_AmountOutstanding_Nominal"

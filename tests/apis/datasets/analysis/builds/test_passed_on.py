@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 import pytest
@@ -44,11 +45,16 @@ def _growth(source: str = "a") -> dict[str, Any]:
     return {"as": "change", "op": "growth", "input": source, "period": period}
 
 
+def _pair_of(left: str, right: str) -> dict[str, Any]:
+    return {"as": "t", "op": "compare", "input": left, "of": right, "operation": "sum"}
+
+
 def _passed(
     cautions: dict[str, list[dict[str, Any]]],
     *steps: dict[str, Any],
     own: tuple[dict[str, Any], ...] = (),
     last_step: dict[str, Any] | None = None,
+    several: Collection[str] = (),
 ) -> list[dict[str, Any]]:
     inputs = {name: "spec_" + name * 32 for name in cautions}
     definition = canonical_definition(
@@ -61,6 +67,7 @@ def _passed(
         own=own,
         steps_of=lambda _: () if last_step is None else (last_step,),
         sides=Sides(definition["steps"], {name: f"measure {name}" for name in inputs}),
+        several=dict.fromkeys(inputs, several),
     )
     for warning in found:
         assert not schema_errors("Warning", warning)
@@ -228,14 +235,50 @@ def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label()
     absent = {**stated("coverage_below_scope", params=lacking), "detail": "It lacks Grants."}
 
     assert _passed({"a": [summed, absent, *cautions]}, _rank(), own=(overlap, summed, absent)) == []
-    # No filter tells which parties a sum lacks a code for.
-    ghana = {**_KENYA, "where": {"column": "place", "in": ["country/GHA"]}}
-    [passed] = _passed({"a": [absent]}, ghana)
+    [passed] = _passed({"a": [absent]}, _KENYA)
     assert passed["params"] == lacking and not schema_errors("Warning", passed)
     assert absent["detail"] in passed["detail"]
     assert [
         warning["code"] for warning in _passed({"a": [summed], "b": cautions}, _pair_of("a", "b"))
     ] == ["reporters_summed", "places_or_donors_overlap"]
+
+
+_GHANA = {**_KENYA, "where": {"column": "place", "in": ["country/GHA"]}}
+
+
+@pytest.mark.parametrize(
+    ("step", "last_step", "several", "count", "holds"),
+    [
+        (_GHANA, None, {"place"}, 1, False),
+        (_KENYA, None, {"place"}, 1, True),
+        # The parties named are of a column the rows no longer have.
+        (_GHANA, None, set(), 1, True),
+        # Some of the parties are not named.
+        (_GHANA, None, {"place"}, 6, True),
+        (_GHANA, _pair_of("a", "b"), {"place"}, 1, True),
+        (_rank(), None, {"place"}, 1, True),
+    ],
+    ids=["another", "the-one", "one-party", "not-all-named", "of-two-sides", "not-filtered"],
+)
+def test_a_filter_clears_the_codes_a_sum_lacks_for_the_parties_it_leaves_out(
+    step, last_step, several, count, holds
+):
+    lacking = {
+        "code": "coverage_below_scope",
+        "severity": "warn",
+        "detail": "It lacks Grants.",
+        "params": {
+            "reasons": ["codes_without_data"],
+            "codes": [{"id": "DAC1AidType1010", "label": "Grants"}],
+            "code_count": 1,
+            "places": [{"id": "country/KEN", "label": "Kenya"}],
+            "count": count,
+        },
+    }
+
+    found = _passed({"a": [lacking]}, step, last_step=last_step, several=several)
+
+    assert len(found) == holds
 
 
 def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_input_gave_its_own():
@@ -256,7 +299,3 @@ def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_inp
     assert len(_passed({"a": [inner]}, _rank(), own=(of_another,))) == 1
     [warning] = _passed({"a": [inner]}, _rank())
     assert (warning["inputs"], warning["params"]) == (["a"], {"members": members})
-
-
-def _pair_of(left: str, right: str) -> dict[str, Any]:
-    return {"as": "t", "op": "compare", "input": left, "of": right, "operation": "sum"}

@@ -150,6 +150,7 @@ from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import (
     AbsentCodes,
     ComputedTree,
+    LeftOut,
     SummedCodes,
     check_added_codes,
     differing_systems,
@@ -163,7 +164,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
     measures_mixed,
     spliced_composite,
 )
-from dfo_apis.datasets.analysis.builds.passed_on import passed_on
+from dfo_apis.datasets.analysis.builds.passed_on import lacks_codes, passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import (
     Asked,
@@ -402,6 +403,8 @@ class _ComputedAgain:
     frame: Frame
     amounts: Amounts | None
     tree: ComputedTree
+    # The group totals its steps left out of their sums, by role (`left_out_totals`).
+    totals: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -661,6 +664,10 @@ class StoredVersions:
     code_rows: dict[str, dict[str, _CodeRows]] = field(default_factory=dict)
     adds_reporters: set[str] = field(default_factory=set, init=False)
     absent_in_totals: AbsentCodes = field(default_factory=AbsentCodes, init=False)
+    # The calculations among the inputs whose every row the last `check_added_codes` checked.
+    codes_checked: frozenset[str] = field(default=frozenset(), init=False)
+    # The party roles that each calculation read has several members of, as a definition names them.
+    several_parties: dict[str, frozenset[str]] = field(default_factory=dict, init=False)
     definitions: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     cuts: dict[str, TotalsCut] = field(default_factory=dict, init=False)
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
@@ -847,7 +854,15 @@ class StoredVersions:
             again = self.computed_again.get(version_id)
             return None if again is None else again.tree
 
-        added = summed_codes(ComputedTree(computed.evaluation.tree, computed.roots), stored=stored)
+        added, missed = summed_codes(
+            ComputedTree(computed.evaluation.tree, computed.roots), stored=stored
+        )
+        self.codes_checked = frozenset(
+            version_id
+            for version_id, again in self.computed_again.items()
+            if again is not None and version_id not in missed
+        )
+        left_out = self._totals_left_out(computed.evaluation)
         absent = self.absent_in_totals
         for version_id, sums in added.items():
             reads = self.code_rows.get(version_id, {})
@@ -859,8 +874,22 @@ class StoredVersions:
                     code_index=self.groupby_index,
                     coverage=read.coverage,
                     resolved=read.resolved,
+                    left_out=left_out,
                 )
         return absent
+
+    def _totals_left_out(self, evaluation: Evaluation) -> LeftOut | None:
+        """The group totals that the steps of `evaluation`, and those of the calculations it reads,
+        left out of their sums, `None` where there are none or the rows it counts are not known."""
+        parties = left_out_totals(evaluation.steps)
+        for again in self.computed_again.values():
+            for role, totals in ({} if again is None else again.totals).items():
+                parties[role] = parties.get(role, frozenset()) | totals
+        amounts = evaluation.amounts
+        if not parties or amounts is None or amounts.parts is None:
+            return None
+        parts = [*amounts.parts, *(part for each in amounts.divisors for part in each.parts)]
+        return LeftOut(parties, parts)
 
     def measured(self, version: InputVersion) -> Measured:
         """What `version` measures: of a calculation, what the input it keeps the measure of does
@@ -946,15 +975,27 @@ class StoredVersions:
                 name: [
                     warning
                     for warning in cast("list[dict[str, Any]]", row.facts.get("warnings", ()))
-                    if warning["code"] != MEASURES_MIXED
-                    or not self._measures_known(row.version_id, own=own)
+                    if not self._stated_by_own(warning, row.version_id, own=own)
                 ]
                 for name, row in rows.items()
             },
             own=own,
             steps_of=steps_of,
             sides=sides,
+            several={
+                name: self.several_parties.get(row.version_id, frozenset())
+                for name, row in rows.items()
+            },
         )
+
+    def _stated_by_own(
+        self, warning: Mapping[str, Any], version_id: str, *, own: Sequence[Mapping[str, Any]]
+    ) -> bool:
+        """Whether the check of the calculation itself covered what `warning` of the input
+        `version_id` says, so that its `own` cautions alone count."""
+        if warning["code"] == MEASURES_MIXED:
+            return self._measures_known(version_id, own=own)
+        return lacks_codes(warning) and version_id in self.codes_checked
 
     def _measures_known(self, version_id: str, *, own: Sequence[Mapping[str, Any]]) -> bool:
         """Whether the measures that a value over the input `version_id` counts are known, so
@@ -1060,6 +1101,7 @@ class StoredVersions:
                 frame=computed.evaluation.frame,
                 amounts=computed.evaluation.amounts,
                 tree=ComputedTree(computed.evaluation.tree, computed.roots),
+                totals=left_out_totals(computed.evaluation.steps),
             ),
         )
 
@@ -1460,6 +1502,12 @@ class StoredVersions:
         frame = self.kept.pop(at, None)
         if frame is None:
             frame = self.stored_frame(version)
+            if version.inputs:
+                self.several_parties[at] = frozenset(
+                    line_rules.party_word(role)
+                    for role in frame_entity_columns(frame.columns)
+                    if pc.count_distinct(frame.table.column(role)).as_py() > 1
+                )
         self.unread[at] -= 1
         if self.unread[at] > 0:
             self.kept[at] = frame
@@ -2546,6 +2594,15 @@ def parties_left_out(steps: Iterable[EvaluatedStep]) -> list[PartiesLeftOut]:
     return list(found)
 
 
+def left_out_totals(steps: Iterable[EvaluatedStep]) -> dict[str, frozenset[str]]:
+    """The group totals that `steps` left out (`parties_left_out`), by role."""
+    found: dict[str, frozenset[str]] = {}
+    for each in parties_left_out(steps):
+        if each.kind == "total":
+            found[each.role] = found.get(each.role, frozenset()) | {*each.parties}
+    return found
+
+
 def _labelled(ref: str, fields: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
     return {"id": ref, "label": fields.get(ref, {}).get("label") or ref}
 
@@ -2879,6 +2936,15 @@ def _most[K](counts: Counter[K]) -> list[tuple[K, int]]:
     return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:MAX_ABSENT]
 
 
+def _kind_of_codes(codes: Iterable[str], code_index: CodeIndex) -> str:
+    """What a reader calls `codes`: types of aid where each is one."""
+    rows = [code_index.code_by_dcid(code) for code in codes]
+    kinds = {
+        None if row is None else code_index.declarations[row.code_system].plain_name for row in rows
+    }
+    return "types of aid" if kinds == {"aid type"} else "categories"
+
+
 def absent_codes_warning(
     absent: AbsentCodes, *, fields: Mapping[str, Mapping[str, str]], code_index: CodeIndex
 ) -> dict[str, object]:
@@ -2891,20 +2957,35 @@ def absent_codes_warning(
         return code if row is None else row.label
 
     codes = [{"id": code, "label": code_label(code)} for code, _ in _most(absent.codes)]
-    keys = [[_labelled(member, fields) for member in key] for key, _ in _most(absent.parties)]
+    lacking_parties = absent.parties
+    if len({len(key) for key in lacking_parties}) > 1:
+        # Two sums name the parties of different roles, so each party stands alone.
+        lacking_parties = Counter(member for key in lacking_parties for member in {*key})
+        lacking_parties = Counter({(member,): count for member, count in lacking_parties.items()})
+    keys = [[_labelled(member, fields) for member in key] for key, _ in _most(lacking_parties)]
     named: dict[str, object] = (
         {"places": [node for (node,) in keys]} if len(keys[0]) == 1 else {"combinations": keys}
     )
-    parties = [" with ".join(node["label"] for node in reversed(key)) for key in keys]
-    have = "has" if len(absent.codes) == 1 else "have"
+    parties = reader_words.listed(
+        [" with ".join(node["label"] for node in reversed(key)) for key in keys],
+        total=len(lacking_parties),
+    )
+    listed = reader_words.listed([code["label"] for code in codes], total=len(absent.codes))
+    several = _kind_of_codes(absent.codes, code_index)
+    if len(absent.codes) == 1 or len(lacking_parties) == 1:
+        have = "has" if len(absent.codes) == 1 else "have"
+        lacking = f"{listed} {have} no figure for {parties} in one or more years"
+    else:
+        # Which of the parties lacks which of the codes would be a list of pairs.
+        lacking = (
+            "some of them have no figure for some places or donors in one or more years. The "
+            f"{several} are {listed}. The places or donors are {parties}"
+        )
     return {
         "code": "coverage_below_scope",
         "severity": "warn",
         "detail": (
-            f"Some totals add up several categories, and "
-            f"{reader_words.listed([code['label'] for code in codes], total=len(absent.codes))} "
-            f"{have} no figure for {reader_words.listed(parties, total=len(absent.parties))} in "
-            "one or more years. "
+            f"Some totals add up several {several}, and {lacking}. "
             "There may have been nothing to report, or an amount may be missing from the total."
         ),
         "params": {
@@ -2912,7 +2993,7 @@ def absent_codes_warning(
             "codes": codes,
             "code_count": len(absent.codes),
             **named,
-            "count": len(absent.parties),
+            "count": len(lacking_parties),
         },
     }
 

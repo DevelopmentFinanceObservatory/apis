@@ -29,6 +29,7 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, TIME_PERIOD_COLUMN
 
+from dfo_analysis_engine.kernel.memberships import CountedRows
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.analysis.builds.lines import VALUE
 from dfo_apis.datasets.analysis.runner.requests import PRIMARY_SLOT, SLOTS, ResolvedRoot
@@ -95,6 +96,39 @@ class AbsentCodes:
 
 
 @dataclass(frozen=True)
+class LeftOut:
+    """The group totals that the steps of a calculation left out: the `parties` of each role they
+    left out somewhere, and the rows its result counts (`counted`), as `Amounts` states them. A sum leaves a total out where
+    its members add up to it, and keeps it where they do not, so the rows tell which it was."""
+
+    parties: Mapping[str, frozenset[str]]
+    counted: Sequence[CountedRows]
+
+    def taken_from(self, rows: pa.Table, *, cells: Sequence[str]) -> pa.Table:
+        """`rows` without those of a total whose cell, by the columns `cells`, none of `counted`
+        has."""
+        totals = np.zeros(rows.num_rows, dtype=bool)
+        for role, parties in self.parties.items():
+            if role in rows.column_names:
+                of_role = pc.is_in(
+                    rows.column(role).cast(pa.string()),
+                    value_set=pa.array(sorted(parties), pa.string()),
+                )
+                totals |= of_role.to_numpy(zero_copy_only=False)
+        known = all({*cells} <= {*part.source.column_names} for part in self.counted)
+        if not totals.any() or not known:
+            return rows
+        counted = [part.source.select(cells).take(part.rows) for part in self.counted]
+        texts = [
+            pa.table({name: table.column(name).cast(pa.string()) for name in cells})
+            for table in (rows, *counted)
+        ]
+        codes = row_codes(pa.concat_tables(texts), list(cells)).to_numpy(zero_copy_only=False)
+        held = np.isin(codes[: rows.num_rows], codes[rows.num_rows :])
+        return rows.filter(pa.array(held | ~totals))
+
+
+@dataclass(frozen=True)
 class ComputedTree:
     """A computed tree (`run.evaluate.Evaluation.tree`), whose periods are literal, and the roots
     it numbers."""
@@ -105,23 +139,29 @@ class ComputedTree:
 
 def summed_codes(
     computed: ComputedTree, *, stored: Callable[[str], ComputedTree | None]
-) -> dict[str, list[SummedCodes]]:
-    """The sums over codes that the steps of `computed` make of the rows of each base version.
-    `stored` gives the tree of a version that is itself a calculation, `None` for a base version and
-    for one that is not known. A step that adds rows chosen by their value, as the first of a rank,
-    adds the codes that were chosen, so none is absent."""
+) -> tuple[dict[str, list[SummedCodes]], frozenset[str]]:
+    """The sums over codes that the steps of `computed` make of the rows of each base version, and
+    the versions `computed` reads of which a row reaches its result outside those sums. `stored`
+    gives the tree of a version that is itself a calculation, `None` for a base version and for one
+    that is not known. A step that adds rows chosen by their value, as the first of a rank, adds the
+    codes that were chosen, so none is absent."""
     found: dict[str, list[SummedCodes]] = {}
 
-    def add(under: ComputedTree, node: Mapping[str, Any], read: _Read) -> None:
+    def add(under: ComputedTree, node: Mapping[str, Any], read: _Read) -> set[str]:
+        """Note the sums that a step making `read` of the result of `node` makes, and return the
+        versions of `under` with a row there that none of them adds."""
         if "root" not in node:
-            for slot, below in _below(node, read):
-                add(under, node["inputs"][slot], below)
-            return
+            below = dict(_below(node, read))
+            missed: set[str] = set()
+            for slot, child in node["inputs"].items():
+                missed |= (
+                    add(under, child, below[slot]) if slot in below else _versions(under, child)
+                )
+            return missed
         root = under.roots[node["root"]]
         version_id = root.dataset.content_version
         if (again := stored(version_id)) is not None:
-            add(again, again.tree, read)
-            return
+            return {version_id} if add(again, again.tree, read) else set()
         groupby = root.rendering.get("groupby") or {}
         slots = frozenset(groupby.get("by", ())) - {TIME_PERIOD_COLUMN}
         levels = groupby.get("levels") or {}
@@ -132,17 +172,32 @@ def summed_codes(
                     added=slots - kept, kept=kept, levels=levels, predicates=read.predicates
                 )
             )
+        # A root with no code apart is read as a total, of which these sums say nothing.
+        return set() if slots else {version_id}
 
-    def visit(node: Mapping[str, Any]) -> None:
+    def visit(node: Mapping[str, Any]) -> set[str]:
+        """Note the sums of every step of `node`, and return the versions with a row that reaches
+        its result through none of them."""
         if "root" in node:
-            return
-        for slot, kept in _adding(node["op_spec"]):
-            add(computed, node["inputs"][slot], _Read(kept=kept))
-        for child in node["inputs"].values():
-            visit(child)
+            return _versions(computed, node)
+        adding = dict(_adding(node["op_spec"]))
+        missed: set[str] = set()
+        for slot, child in node["inputs"].items():
+            below = visit(child)
+            if slot in adding:
+                below &= add(computed, child, _Read(kept=adding[slot]))
+            missed |= below
+        return missed
 
-    visit(computed.tree)
-    return found
+    missed = visit(computed.tree)
+    return found, frozenset(missed)
+
+
+def _versions(under: ComputedTree, node: Mapping[str, Any]) -> set[str]:
+    """The versions that `node` of the tree `under` is computed from."""
+    if "root" in node:
+        return {under.roots[node["root"]].dataset.content_version}
+    return {each for child in node["inputs"].values() for each in _versions(under, child)}
 
 
 @dataclass(frozen=True)
@@ -283,11 +338,13 @@ def check_added_codes(
     code_index: CodeIndex,
     coverage: MemberCoverage | None,
     resolved: Iterable[str] = (),
+    left_out: LeftOut | None = None,
 ) -> AbsentCodes:
     """Check each of `sums` over the rows it adds of the stored `frame` of a base version, against
     the release's `coverage`. `resolved` names the `dcid:` statistical variables its definition
     resolved to, so one with no row in any year is missed as well. Returns the codes absent from
-    the sums over a code system that is not declared summable.
+    the sums over a code system that is not declared summable, without the group totals `left_out`
+    of them.
 
     Raises:
         RollupNotSummableError: A total lacks a code, and the dataset does not say that it counts as
@@ -313,8 +370,9 @@ def check_added_codes(
         lookup = roll_up_levels(plan.lookup, index=code_index, levels=each.levels)
         if not each.added <= summable:
             if not reads_zero:
+                counted = rows.select([STAT_VAR_COLUMN, *cells])
                 absent |= _absent(
-                    rows.select([STAT_VAR_COLUMN, *cells]),
+                    counted if left_out is None else left_out.taken_from(counted, cells=cells),
                     each,
                     selected=selected,
                     lookup=lookup,
@@ -489,4 +547,11 @@ def _held_years(coverage: MemberCoverage) -> Any:
     return lambda provenance: coverage.index().provenance_years(provenance)
 
 
-__all__ = ["AbsentCodes", "ComputedTree", "SummedCodes", "check_added_codes", "summed_codes"]
+__all__ = [
+    "AbsentCodes",
+    "ComputedTree",
+    "LeftOut",
+    "SummedCodes",
+    "check_added_codes",
+    "summed_codes",
+]

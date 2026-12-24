@@ -100,6 +100,12 @@ class Lines:
         return word in self.names or (self.base and word in self.codes)
 
 
+def party_word(role: str) -> str:
+    """The word a definition names the party column `role` of a frame by."""
+    words = {axis: word for word, axis in _ENGINE_WORDS.items()}
+    return words.get(role_key_axis(role) or "", "place")
+
+
 def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], bool]:
     """Whether `code_index` observes a statistical variable between parties, as `base_lines`
     asks. A variable the index lacks is taken as observed at places.
@@ -405,6 +411,7 @@ __all__ = [
     "is_level",
     "output_lines",
     "pairs_of",
+    "party_word",
     "relative_periods",
     "share_match",
     "stated_period",

@@ -96,11 +96,13 @@ def passed_on(
     own: Sequence[Caution],
     steps_of: Callable[[str], Sequence[Mapping[str, Any]]],
     sides: Sides,
+    several: Mapping[str, Collection[str]],
 ) -> list[dict[str, object]]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
     each sentence once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
     `own` the cautions of the calculation itself, which none here repeats, and `steps_of` gives
-    the steps of an input that is a calculation, and none for any other. `sides` words the inputs."""
+    the steps of an input that is a calculation, and none for any other. `sides` words the inputs,
+    and `several` are the party columns each has several members of."""
     read = readings(definition, lines)
     found: dict[str, dict[str, Any]] = {}
     noun = _noun(definition["steps"][-1])
@@ -112,7 +114,13 @@ def passed_on(
         paired = any("of" in step for step in steps)
         for caution in cautions[name]:
             for each in _apart(caution):
-                if not _holds(each, lines=lines[name], read=read[name], steps=steps):
+                if not _holds(
+                    each,
+                    lines=lines[name],
+                    read=read[name],
+                    steps=steps,
+                    several=several.get(name, ()),
+                ):
                     continue
                 entry = {key: each[key] for key in each if key not in ("inputs", "detail")}
                 if entry["code"] == AMOUNTS_OVERLAP and "params" in entry:
@@ -145,7 +153,7 @@ def _apart(caution: Caution) -> list[Caution]:
     can clear one of them, and two inputs can have different ones."""
     reasons = caution.get("params", {}).get("reasons", ())
     # A sum that lacks codes states that alone, in a sentence of its own.
-    if caution["code"] != _BELOW_SCOPE or not reasons or reasons == [CODES_WITHOUT_DATA]:
+    if caution["code"] != _BELOW_SCOPE or not reasons or lacks_codes(caution):
         return [caution]
     named = {key: value for key, value in caution["params"].items() if key != "reasons"}
     return [
@@ -163,17 +171,17 @@ def _holds(
     lines: Lines,
     read: Sequence[Named],
     steps: Sequence[Mapping[str, Any]],
+    several: Collection[str],
 ) -> bool:
     """Whether `caution`, of an input with `lines` and `steps`, holds for a calculation that reads
-    it as `read`."""
+    it as `read`. `several` are the party columns the input has several members of."""
     if caution["code"] == _LABELS_UNREAD:
         return False
     if "inputs" in caution:
         # The steps of the input may have read the other members, or kept no column that names them.
         return True
     params = caution.get("params", {})
-    if params.get("reasons") == [CODES_WITHOUT_DATA]:
-        # The rows of a sum need not name the parties it lacks a code for.
+    if lacks_codes(caution) and not _by_party(steps, lines=lines, several=several):
         return True
     if params.get("reasons") == [COUNTRIES_WITH_DATA]:
         places = lines.names & {"place"} or lines.names & PARTY_WORDS
@@ -200,6 +208,23 @@ def _holds(
     return last is None or params.get("step") != last["as"] or _reads_others(last)
 
 
+def lacks_codes(caution: Caution) -> bool:
+    """Whether `caution` says that a sum lacks codes (`absent_codes`)."""
+    return caution.get("params", {}).get("reasons") == [CODES_WITHOUT_DATA]
+
+
+def _by_party(
+    steps: Sequence[Mapping[str, Any]], *, lines: Lines, several: Collection[str]
+) -> bool:
+    """Whether the parties for which a calculation of `steps` lacks codes are those of its rows. One
+    sum over rows of several parties names each of them, and two sums can name those of two
+    columns."""
+    sums = [step for step in steps if step["op"] == "aggregate"]
+    if len(sums) > 1 or any("of" in step for step in steps):
+        return False
+    return lines.keys & PARTY_WORDS <= frozenset(several)
+
+
 def _reads_others(step: Mapping[str, Any]) -> bool:
     """Whether a row of `step` depends on the rows of other members."""
     return step["op"] == "rank" or (step["op"] == "share" and step.get("match") != "keyed")
@@ -217,9 +242,7 @@ def _what(warning: Caution) -> tuple[str, str] | None:
             # could not be made names none, and its sentence says which it is.
             members = sorted(each["id"] for each in warning.get("params", {}).get("members", ()))
             return code, json.dumps(members or warning.get("detail"))
-        case code if code == MEASURES_MIXED or (
-            warning.get("params", {}).get("reasons") == [CODES_WITHOUT_DATA]
-        ):
+        case code if code == MEASURES_MIXED or lacks_codes(warning):
             return code, json.dumps(warning.get("params"), sort_keys=True)
     return None
 
@@ -239,7 +262,7 @@ def _worded(entry: Mapping[str, Any]) -> bool:
     """Whether `_detail` words `entry` from its one reason. The codes a sum lacks have a sentence of
     their own."""
     reasons = entry.get("params", {}).get("reasons")
-    return entry["code"] == _BELOW_SCOPE and bool(reasons) and reasons != [CODES_WITHOUT_DATA]
+    return entry["code"] == _BELOW_SCOPE and bool(reasons) and not lacks_codes(entry)
 
 
 def _detail(
@@ -289,4 +312,4 @@ def _places(params: Mapping[str, Any]) -> str:
     return listed(labels, total=params["count"]) if labels else "some of the places asked for"
 
 
-__all__ = ["passed_on", "readings"]
+__all__ = ["lacks_codes", "passed_on", "readings"]

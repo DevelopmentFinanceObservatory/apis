@@ -526,6 +526,52 @@ def test_the_caution_of_absent_codes_names_five_and_counts_the_rest():
 
 
 @pytest.mark.parametrize(
+    ("parties", "params", "said"),
+    [
+        (
+            [("country/KEN",)],
+            {"places": 1},
+            "several types of aid, and Bilateral and Multilateral have no figure for Kenya",
+        ),
+        (
+            [("country/KEN",), ("country/GHA",)],
+            {"places": 2},
+            "The types of aid are Bilateral and Multilateral. The places or donors are Ghana and "
+            "Kenya.",
+        ),
+        # Two sums, of which one has several donors and the other several of both.
+        (
+            [("country/USA", "country/KEN"), ("country/USA",)],
+            {"places": 2},
+            "The places or donors are USA and Kenya.",
+        ),
+    ],
+    ids=["one-party", "two", "two-sums"],
+)
+def test_codes_and_parties_are_listed_apart_where_some_pairs_have_a_figure(parties, params, said):
+    index = current_release().views.code_index
+    codes = [index.code_by_dcid(f"DAC1AidType{code}") for code in ("1015", "2000")]
+    assert None not in codes
+    names = {"DAC1AidType1015": "Bilateral", "DAC1AidType2000": "Multilateral"}
+    named = SimpleNamespace(
+        declarations=index.declarations,
+        code_by_dcid=lambda code: replace(index.code_by_dcid(code), label=names[code]),
+    )
+    labels = {"KEN": "Kenya", "GHA": "Ghana", "USA": "USA"}
+
+    warning = build.absent_codes_warning(
+        AbsentCodes(codes=Counter(list(names)), parties=Counter(parties)),
+        fields={f"country/{code}": {"label": label} for code, label in labels.items()},
+        code_index=cast(Any, named),
+    )
+
+    assert not schema_errors("Warning", warning)
+    assert said in warning["detail"]
+    assert {name: len(warning["params"][name]) for name in params} == params
+    assert warning["params"]["count"] == len(warning["params"]["places"])
+
+
+@pytest.mark.parametrize(
     ("codes", "by", "refused"),
     [
         (("1010", "1015"), (), True),
