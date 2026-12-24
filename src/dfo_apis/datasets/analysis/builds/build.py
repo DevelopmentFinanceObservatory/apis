@@ -127,6 +127,8 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.recipe import derived_nodes
+from dfo_analysis_engine.spec.rolling import flat_populations
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_ROLE,
@@ -181,6 +183,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
 )
 from dfo_apis.datasets.analysis.runner.planning import column_for, role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
+    ROLLING,
     STAT_VAR_WORD,
     AnalysisTooLarge,
     DatasetRoot,
@@ -1631,7 +1634,7 @@ def build_derived(
             periods,
             recorded=recorded,
             growth_from=growth_from,
-            left_out=[] if periods is None else _left_out(periods, request, versions),
+            left_out=_lines_left_out(computed.evaluation, versions),
         )
 
         def chunks() -> Iterator[Frame]:
@@ -1893,24 +1896,33 @@ def version_rows(version: Version, *, reads: Mapping[Tier, NamedReads]) -> int:
         raise InputUnreadable(f"the Parquet of {version.version_id} is gone") from None
 
 
-def _left_out(
-    periods: Any, request: Any, versions: Mapping[str, InputVersion]
+def _lines_left_out(
+    evaluation: Evaluation, inputs: Mapping[str, InputVersion]
 ) -> list[dict[str, str]]:
-    """Each line the latest period left out, as `{input, label}`: the input whose anchor
-    root it was read from, and its key cells but the period, joined."""
-    by_version = {version.version_id: name for name, version in versions.items()}
-    anchors = [by_version[root.content_version] for root in request.anchor_roots or ()]
-    return [
-        {
-            "input": anchors[series.root],
-            "label": ", ".join(
-                str(value)
-                for column, value in sorted(series.coordinates.items())
-                if column != TIME_PERIOD_COLUMN
-            ),
-        }
-        for series in periods.left_out
+    """Each line that the latest period of `evaluation` left out, as `{input, label}`: the input it
+    was read from, and its key cells but the period, joined. A pair that two inputs were counted
+    in names neither, and neither does a line of a dataset read as two inputs (`inputs` has the
+    inputs' versions by name)."""
+    resolved = evaluation.resolved_periods
+    if resolved is None:
+        return []
+    [populations, *_] = [
+        node["op_spec"]["parameters"][ROLLING]["population"]
+        for node in derived_nodes(evaluation.tree)
+        if isinstance(node["op_spec"]["parameters"].get(ROLLING), Mapping)
     ]
+    entries: list[dict[str, str]] = []
+    for series in resolved.left_out:
+        datasets = {each["spec_id"] for each in flat_populations([populations[series.root]])}
+        read = {version: name for name, version in inputs.items() if version.dataset_id in datasets}
+        label = ", ".join(
+            str(value)
+            for column, value in sorted(series.coordinates.items())
+            if column != TIME_PERIOD_COLUMN
+        )
+        named = {"input": next(iter(read.values()))} if len(read) == 1 else {}
+        entries.append({**named, "label": label})
+    return entries
 
 
 def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[VersionSource, ...]:

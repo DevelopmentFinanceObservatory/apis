@@ -41,7 +41,9 @@ A relative period counts from one latest period over every input a step with a r
 reads, directly or through the steps under it (`anchor_roots`), as a `RelativeYear` the runner
 fills, unless `period` gives the latest period a version recorded, which a rebuild reads under,
 when each is that period moved by its offset. Those inputs are the roots the engine counts a
-rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). An input read
+rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). Where a step matches
+two of them by columns, the engine counts each pair once, with the periods both sides have
+(`dfo_analysis_engine.spec.rolling.anchor_populations`). An input read
 beside such a step, such as a span joined to a `growth` of an annual input, has no period the
 anchor counts and stays out of it. Each is counted without the code columns an `aggregate` over it
 names (`codes`), and without those a derived input was broken down by (`Lines.broken_down`), so a
