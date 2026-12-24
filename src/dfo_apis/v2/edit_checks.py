@@ -1,5 +1,6 @@
 """The checks route 5 runs on a definition's role members, facet values and slot codes
-against the bound release, and on an edit beside applying it (`checked_edit`).
+against the bound release, on an edit beside applying it (`checked_edit`), and on whether a
+version of a definition can build (`check_buildable`).
 
 Route 5 checks every definition and edit it stores through them. Routes 4 and 7 check every
 edit they offer through `checked_edit` too (`answer.edits`), inside `checking`, so an
@@ -13,6 +14,7 @@ release's graph (`EditChecks.types`), so a page's checks read every node once, a
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
@@ -29,6 +31,8 @@ from dfo_apis.search.models.terms.role_kinds import (
     kinds_to_read,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.stores.specs.definition import PARTIES
+from dfo_apis.stores.specs.runtime import unread_members
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.edits import edited_definition
@@ -239,6 +243,41 @@ def prime(dcids: Iterable[str], *, aliases: Mapping[str, str]) -> None:
         checks.prime(dcids, aliases=aliases)
 
 
+def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
+    """Refuse the canonical public base definition `canonical` where no version of it can build
+    (`runtime.unread_members`, the members `engine_query.legacy_build_definition` refuses).
+    `pointer` gives the JSON pointer of the posted member behind a member of the definition.
+
+    `open_roles: ["place"]` is refused with them. A definition that names no place reads every
+    place, so the refusal keeps one id for that meaning.
+
+    Raises:
+        ProblemError: `422 requested_option_unavailable` at the first such member, naming the
+            edit that builds.
+    """
+    document = json.loads(canonical)
+    for member in unread_members(document):
+        if member == "open_roles":
+            opened = [role for role in document["open_roles"] if role not in PARTIES]
+            detail = " ".join(_named_instead(role) for role in opened)
+        else:
+            detail = (
+                "A version cannot be limited to figures with no provenance. Leave provenance "
+                "out of facets, or name a source."
+            )
+        raise ProblemError("requested_option_unavailable", detail=detail, pointer=pointer(member))
+
+
+def _named_instead(role: str) -> str:
+    """What a definition states in place of the open role `role`, no provider or recipient."""
+    if role == "place":
+        return "Leave place out of open_roles: a definition that names no place holds every place."
+    return (
+        f"open_roles takes provider and recipient, not {role}. For a line for each code, set "
+        f"shape.slots.{role} to a set of codes."
+    )
+
+
 def checked_edit(
     checks: EditChecks,
     base: Mapping[str, Any],
@@ -249,18 +288,25 @@ def checked_edit(
 ) -> tuple[str, bytes]:
     """The id and canonical bytes of `edit` applied to the public definition `base` of
     `base_id`, checked as route 5 checks it. The checks run in order: the codes its `set.slots` binds
-    (`check_slot_codes`), the edit itself (`edits.edited_definition`), then the role members
-    and facet values its `set` binds (`check_graph_refs`). A facet value `base` binds already is
-    accepted.
+    (`check_slot_codes`), the edit itself (`edits.edited_definition`), whether the result can
+    build (`check_buildable`), then the role members and facet values its `set` binds
+    (`check_graph_refs`). A facet value `base` binds already is accepted.
 
     Raises:
-        ProblemError: as `check_slot_codes`, `edited_definition` and `check_graph_refs`
-            raise.
+        ProblemError: as `check_slot_codes`, `edited_definition`, `check_buildable` and
+            `check_graph_refs` raise.
     """
     changes = edit.get("set", {})
     changes = changes if isinstance(changes, dict) else {}
     check_slot_codes(checks, changes.get("slots"))
     edited = edited_definition(base, edit, base_id=base_id, rules=rules)
+
+    def pointer(member: str) -> str:
+        name, _, axis = member.partition("/")
+        stated = name in changes and (not axis or axis in changes[name])
+        return f"/set/{member}" if stated else "/base"
+
+    check_buildable(edited[1], pointer=pointer)
     check_graph_refs(
         checks,
         roles=changes.get("roles"),

@@ -12,7 +12,7 @@ from collections.abc import Iterator
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -31,6 +31,7 @@ _VERSIONS = {
         ("g", "e"),
         ("p", "f"),
         ("h", "0"),
+        ("k", "1"),
     )
 }
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
@@ -41,6 +42,7 @@ _LINES = {
     "s": _BY_RECIPIENT_AND_SECTOR,
     "t": _BY_RECIPIENT_AND_SECTOR,
     "g": Lines(keys=frozenset(), columns=frozenset({"recipient"}), base=True),
+    "k": Lines(keys=frozenset(), columns=frozenset({"recipient"}), base=True),
     "h": Lines(keys=frozenset(), columns=frozenset({"place"}), base=True),
     "p": Lines(keys=frozenset({"place"}), base=True),
 }
@@ -81,6 +83,7 @@ _FRAMES = {
     _VERSIONS["t"].version_id: _by_sector("dcid:T", ("sector/110",)),
     # A group's total, whose one recipient is the group, and a measure of each place.
     _VERSIONS["g"].version_id: _one_line("recipient", ("africa",)),
+    _VERSIONS["k"].version_id: _one_line("recipient", ("africa",)),
     _VERSIONS["p"].version_id: _one_line("place", _RECIPIENTS),
     _VERSIONS["h"].version_id: _one_line("place", _RECIPIENTS[:1]),
 }
@@ -196,10 +199,15 @@ _SHAPES = [
     pytest.param(
         [_compare("a", "p", by={"recipient": "place"})], None, None, id="compare-by-a-map"
     ),
+    pytest.param(
+        [_compare("g", "k", by="recipient")], None, None, id="compare-by-a-column-of-one-member"
+    ),
 ]
 
 
-def _route_5(steps: list[dict]) -> tuple[ProblemError | None, dict]:
+def _route_5(
+    steps: list[dict], lines: dict[str, Lines] = _LINES
+) -> tuple[ProblemError | None, dict]:
     definition = {
         "identity_version": 2,
         "inputs": {name: version.dataset_id for name, version in _VERSIONS.items()},
@@ -218,7 +226,7 @@ def _route_5(steps: list[dict]) -> tuple[ProblemError | None, dict]:
     try:
         derive._check_steps(
             document,
-            _LINES,
+            lines,
             posted=steps,
             pointer="/derive",
             restored=False,
@@ -229,10 +237,12 @@ def _route_5(steps: list[dict]) -> tuple[ProblemError | None, dict]:
     return None, document
 
 
-def _build(document: dict) -> AnalysisRefused | None:
+def _build(
+    document: dict, lines: dict[str, Lines] = _LINES, frames: dict[str, object] = _FRAMES
+) -> AnalysisRefused | None:
     try:
-        request = derived_request(document, versions=_VERSIONS, lines=_LINES)
-        compute_analysis(request, source=_Frames(_FRAMES))
+        request = derived_request(document, versions=_VERSIONS, lines=lines)
+        compute_analysis(request, source=_Frames(frames))
     except AnalysisRefused as refused:
         return refused
     return None
@@ -389,3 +399,58 @@ def test_the_steps_after_a_map_name_its_columns_as_the_input_does():
     request = derived_request(document, versions=_VERSIONS, lines=_LINES)
     [row] = compute_analysis(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
     assert (row["recipient"], row["value"]) == ("country/KEN", 2020.0 - 5000.0)
+
+
+_CRS = "provenance/OECDCreditorReportingSystem"
+_COMMITMENTS = {
+    "family": f"{_CRS}@FinancialObligation|amount|measuredValue|Nominal|",
+    "shape": {
+        "measure": "amount",
+        "population_type": "FinancialObligation",
+        "stat_type": "measuredValue",
+        "measurement_qualifier": "Nominal",
+    },
+}
+_GDP = {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+    "shape": {**_COMMITMENTS["shape"], "population_type": "EconomicActivity"},
+}
+_PURPOSES = {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}
+
+
+@pytest.mark.parametrize(
+    ("definition", "word", "is_column"),
+    [
+        pytest.param(_GDP, "place", True, id="place-unnamed"),
+        pytest.param({"shape": {"variable": "Count_Person"}}, "place", True, id="place-variable"),
+        pytest.param(_COMMITMENTS, "place", False, id="place-of-a-flow"),
+        pytest.param(_COMMITMENTS, "provider", False, id="provider-unnamed"),
+        pytest.param(
+            {**_COMMITMENTS, "open_roles": ["provider"]}, "provider", True, id="provider-open"
+        ),
+        pytest.param(_COMMITMENTS, "recipient", False, id="recipient-unnamed"),
+        pytest.param(
+            {**_COMMITMENTS, "open_roles": ["recipient"]}, "recipient", True, id="recipient-open"
+        ),
+        pytest.param(_COMMITMENTS, "crsPurpose", False, id="code-column-unnamed"),
+        pytest.param(
+            {**_COMMITMENTS, "shape": {**_COMMITMENTS["shape"], "slots": _PURPOSES}},
+            "crsPurpose",
+            True,
+            id="code-column-set",
+        ),
+    ],
+)
+def test_a_role_is_a_column_of_route_5_exactly_where_the_build_has_it(definition, word, is_column):
+    """The frame of a base definition stated by hand: a column for the word where the build
+    gives one, else the one total the definition asks for."""
+    held = base_lines({"identity_version": 2, "window": {"kind": "all"}, **definition})
+    lines = {**_LINES, "a": held}
+    column = f"stat_var_{word}" if word in held.slots else word
+    frame = _one_line(column if is_column else "other", _RECIPIENTS)
+    frames = {**_FRAMES, _VERSIONS["a"].version_id: frame}
+
+    problem, document = _route_5([_share("a", "a", word, match="keyed")], lines)
+
+    assert (problem is None) == is_column
+    assert (_build(document, lines, frames) is None) == is_column

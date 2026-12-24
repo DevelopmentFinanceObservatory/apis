@@ -556,8 +556,9 @@ def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch
 
 
 def _population(rig, values: dict[str, float], places: dict[str, dict]) -> str:
-    """Register the version 2 dataset of the population of each place of `values` in 2016, served by
-    `rig` over a graph with the arcs of `places`. Return its id."""
+    """Register the version 1 dataset of the population of each place of `values` in 2016, served by
+    `rig` over a graph with the arcs of `places`. Return its id. A read that names no place gets
+    the countries of `values`, since no list of the places with data answers."""
     stat_var = "Count_Person"
     graph = FakeMintGraphReader(
         arcs={
@@ -568,6 +569,7 @@ def _population(rig, values: dict[str, float], places: dict[str, dict]) -> str:
             **places,
         },
         facets={(stat_var, place): [_FACET] for place in values},
+        child_places={("Earth", "Country"): list(values)},
     )
     reader = cast("GraphReader", graph)
     index = build_coverage_index(
@@ -586,10 +588,14 @@ def _population(rig, values: dict[str, float], places: dict[str, dict]) -> str:
     sdmx = SdmxClient(
         base_url="https://datacommons.one.org/core/api",
         transport=httpx.MockTransport(
-            lambda _: httpx.Response(
-                200,
-                text=body,
-                headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+            lambda request: (
+                httpx.Response(503)
+                if "/availability/" in request.url.path
+                else httpx.Response(
+                    200,
+                    text=body,
+                    headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+                )
             )
         ),
     )
@@ -694,6 +700,46 @@ def test_population_rank_checks_graph_place_types(rig, extra_types, expected_sta
         "country/KEN": 3000 * multiplier,
         extra: 9000 * multiplier,
     }
+
+
+def test_a_dataset_that_names_no_place_ranks_and_shares_every_place(rig):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 4000}
+    _population(rig, values, {place: {"typeOf": ("Country", "Place")} for place in values})
+    definition = {
+        "identity_version": 2,
+        "shape": {"variable": "Count_Person"},
+        "facets": {
+            "provenance": "OECD_DAC2A",
+            "measurement_method": "GrantEquivalent",
+            "unit": "USD",
+        },
+        "window": {"kind": "all"},
+    }
+    stored = rig.client.post("/v2/datasets", json={"definition": definition})
+    assert stored.status_code == 201, stored.text
+    total = {"as": "total", "op": "aggregate", "input": "all", "by": "period"}
+    share = {
+        "as": "part",
+        "op": "share",
+        "input": "all",
+        "of": "total",
+        "operation": "quotient",
+        "by": "place",
+    }
+
+    for steps, expected in (
+        ([{**_rank("all"), "limit": 2}], {"country/NGA": 4000, "country/KEN": 3000}),
+        ([total, share], {"country/GHA": 0.125, "country/KEN": 0.375, "country/NGA": 0.5}),
+    ):
+        derived = _derived(rig, {"inputs": {"all": stored.json()["id"]}, "steps": steps})
+        created = _build(rig, derived)
+
+        assert created.status_code == 201, created.text
+        with rig.store.transaction() as tx:
+            record = v2_versions.get_version(tx, created.json()["id"])
+        assert record is not None
+        frame = read_version_frame(record, reads=rig.runtime.build_services.reads)
+        assert {r["observationAbout"]: r["value"] for r in frame.table.to_pylist()} == expected
 
 
 def test_a_rank_of_a_growth_ranks_each_members_whole_span(rig):

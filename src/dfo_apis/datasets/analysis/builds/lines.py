@@ -13,7 +13,10 @@ periods:
 
 A base definition's key columns are its open roles, each role bound to more than one member and
 each slot bound to a set of more than one node, since each member has a line. A role bound
-to one member is a column of the frame and identifies no line. An open role that is no party
+to one member is a column of the frame and identifies no line. A definition that names no role
+of a measure observed at places reads every place (`stores.specs.runtime.holds_every_place`),
+and its key column is `place`. A party role a definition leaves unnamed is no column, since it
+asks for the total over that role, and neither is a slot it leaves unbound. An open role that is no party
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
@@ -35,6 +38,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.specs.definition import ROLES, public_definition
+from dfo_apis.stores.specs.runtime import holds_every_place
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 type Kind = Literal["points", "span", "ratio"]
@@ -87,6 +91,8 @@ def base_lines(definition: Mapping[str, Any], *, name: Callable[[str], str] = st
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
             slots.add(name(slot))
+    if holds_every_place(definition):
+        keys.add("place")
     return Lines(
         keys=frozenset(keys | slots),
         columns=frozenset(columns),

@@ -29,7 +29,8 @@ in this order:
    `share`, `compare` or `join` that repeats a column of a side or names `period` answers it at
    the `by`, and a `share` by a map that states `match: "pooled"` at the `match`.
 5. Lines. Each input's lines come from its stored definition, and each step's from its inputs'
-   (`lines.tree_lines`). A step the lines rule out answers `422` at its member, as
+   (`lines.tree_lines`). An input whose tree has a base definition no version of which can build
+   (`runtime.unread_members`) answers `422 requested_option_unavailable` at the input. A step the lines rule out answers `422` at its member, as
    `rollup_not_summable` or as `derive_step_invalid` with the cause named here:
 
    - an `aggregate` by a role at a level over anything but an input that is a base dataset,
@@ -92,7 +93,7 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
@@ -105,7 +106,7 @@ from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import DERIVED, PAIRED, canonical_pairing, column_name
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
-from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.codes import v2_code
@@ -117,6 +118,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -132,8 +134,10 @@ type _Target = tuple[str, str | None]
 class _Tree:
     """What the walk of one derive has read, so it reads each dataset once: each dataset id's
     resolution and stored definition, and the datasets known only by a definition row, which
-    the store promotes."""
+    the store promotes. `between_parties` says whether a statistical variable is one the bound
+    release observes between parties, which a definition naming a variable does not say."""
 
+    between_parties: Callable[[str], bool]
     targets: dict[_Target, _Target] = field(default_factory=dict)
     known: dict[str, KnownDefinition] = field(default_factory=dict)
     definitions: dict[str, dict[str, Any] | None] = field(default_factory=dict)
@@ -203,11 +207,37 @@ class _Tree:
                 }
                 self.lines[target] = line_rules.output_lines(definition, inputs)
             else:
+                if definition.get("identity_version") == 2 and unread_members(definition):
+                    raise ProblemError(
+                        "requested_option_unavailable",
+                        detail=(
+                            f"No version of {dataset_id} can build, as its definition states "
+                            f"{' and '.join(unread_members(definition))}. Post it without."
+                        ),
+                    )
                 aliases = enabled_rules().aliases
-                self.lines[target] = line_rules.base_lines(
+                lines = line_rules.base_lines(
                     definition, name=lambda word: column_name(word, aliases)
                 )
+                named = definition.get("roles") or definition.get("entities")
+                if lines.keys == {"place"} and not named:
+                    shape = cast("Mapping[str, Any]", definition["shape"])
+                    variable = shape.get("variable") or shape.get("id")
+                    if variable and self.between_parties(variable):
+                        lines = Lines(keys=frozenset(), base=True)
+                self.lines[target] = lines
         return self.lines[target]
+
+
+def _tree(runtime: DatasetsRuntime) -> _Tree:
+    """An empty tree, over the bound release's code index."""
+
+    def between_parties(variable: str) -> bool:
+        with runtime.request_scope():
+            row = runtime.definition_deps().code_index.statvar_by_dcid(variable)
+        return row is not None and any(map(role_key_axis, row.observation_properties))
+
+    return _Tree(between_parties=between_parties)
 
 
 def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, bytes]:
@@ -220,7 +250,7 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     """
     pointer = "/derive"
     inputs, steps = _checked_form(derive, pointer=pointer)
-    tree = _Tree()
+    tree = _tree(runtime)
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         resolved = {
             name: _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree)
@@ -272,7 +302,7 @@ def check_held_inputs(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -
 
 def _restored_inputs(runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str) -> _Tree:
     """The tree of the restored `inputs`, each checked as written (`_resolved_input`)."""
-    tree = _Tree()
+    tree = _tree(runtime)
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         for name, value in inputs.items():
             _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
@@ -552,10 +582,13 @@ def _check_lines(
         ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
     """
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        lines = {
-            name: tree.lines_of(tx, tree.target(tx, value))
-            for name, value in document["inputs"].items()
-        }
+        lines = {}
+        for name, value in document["inputs"].items():
+            try:
+                lines[name] = tree.lines_of(tx, tree.target(tx, value))
+            except ProblemError as problem:
+                problem.pointer = f"{pointer}/inputs/{name}"
+                raise
 
     def rollup_roles() -> frozenset[str]:
         with runtime.request_scope():
