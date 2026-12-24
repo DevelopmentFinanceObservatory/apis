@@ -2,7 +2,7 @@
 
 Use this guide when the API, a share, or a chart shows a figure that must not be public.
 
-A takedown removes a whole stored table, called a version. **No command reverses it.** A chart drawn on the version is withdrawn for good. To remove one drawing and leave its data public, use [component withdrawal](withdraw.md).
+A takedown removes a whole stored table, called a version. **No command puts it back at once.** The version can return only when an operator frees it and a build then finds the same rows, as in [If the takedown was a mistake](#if-the-takedown-was-a-mistake). A chart drawn on the version is withdrawn for good. To remove one drawing and leave its data public, use [component withdrawal](withdraw.md).
 
 Two kinds of id appear throughout. A dataset (`spec_...`) is a question, such as aid to Kenya by year. A version (`cv_...`) is one stored answer to it. One dataset can have many versions, and each can hold the wrong figure.
 
@@ -496,22 +496,35 @@ A live chart in a share moves to new data by itself. This needs `DFO_V2_COMPONEN
 
 ## If the takedown was a mistake
 
-Nothing brings the version back. Its address answers 410 for good, and the API refuses to publish the same rows again in that dataset, after a lift too. You can only let the dataset build again:
+A version comes back under its old id in two steps: you free the id, and then a build finds the same rows in the source. A lift alone brings nothing back, and until the build the address answers 410. If the source has changed since, the build publishes another version, and the old id stays closed.
 
-| | After you lift the block |
+1. List the ids that held right figures: the version you took down, and each other `cv_...` and `spec_...@cv_...` in `stays_closed` below that you want back. **Read the saved rows of each one first.** A freed id publishes its rows again without another check.
+2. Do the dry run in [Lift the block](#lift-the-block) with `--reissue` for each id. The `/v2` id and the `/api` id of one table are two ids, so name both when both were public:
+
+   ```sh
+   JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" \
+     --reissue cv_8d0b6f1e2a3c4d5e6f708192a3b4c5d6 --reissue "$DATASET@cv_1f2e3d4c5b6a798897a6b5c4d3e2f101"
+   ```
+
+3. Read the line. `freed` names the ids that a build can issue again. `stays_closed` names the others, each with the versions that keep it closed. Free only what you listed.
+4. Run it again with `--apply`, and [build the datasets again](#build-the-datasets-again), those the version was made from first.
+
+A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. `--reissue` also works after the blocks are lifted.
+
+If a version that came back must go again, add `--again` to the takedown command. Without it the run refuses, so that an old command from a log cannot close the version by accident.
+
+| | After the lift and the build |
 | --- | --- |
-| The version, its files, and its links | Stay withdrawn |
+| The version, its files, and its links | Public again if you freed its id and the source gives the same rows. Otherwise they stay withdrawn |
 | Charts drawn on it, their later revisions too | Stay withdrawn. Make a new chart from a public version |
 | Cards on it in shares | Stay hidden |
 | Shares you removed | Stay removed |
-| The dataset | Builds again. It publishes a new version once its rows differ from the withdrawn ones. While they are the same, it answers 410 |
+| The dataset | Builds again. While the rows are those of a version that is still closed, it answers 410 |
 | Search | Shows figures again when a public version is the latest of the dataset |
-
-To let the dataset build, follow the next section.
 
 ## Correct the source and lift the block
 
-A takedown blocks the dataset of each version it closes, named in `blocked_datasets` on the `datasets_version_taken_down` line. Requests that need a build answer 410 until you lift the block. If the takedown was a mistake, go to [Lift the block](#lift-the-block).
+A takedown blocks the dataset of each version it closes, named in `blocked_datasets` on the `datasets_version_taken_down` line. Requests that need a build answer 410 until you lift the block. If the takedown was a mistake, go to [the section above](#if-the-takedown-was-a-mistake).
 
 ### Have the source corrected
 
@@ -552,7 +565,7 @@ The figure is in `OBS_VALUE`, before any change of currency or price year. Compa
 
 ### Lift the block
 
-Lift it when the source is correct and the API serves the graph release with the correction, or when the takedown was a mistake. If a takedown printed `no digest of the rows of NAME is recorded`, only the block keeps the old figure off `/v2`, so be sure of the release first.
+Lift it when the source is correct and the API serves the graph release with the correction, or when the takedown was a mistake. When the figure was wrong, do not use `--reissue`: it lets the withdrawn rows be public again. If a takedown printed `no digest of the rows of NAME is recorded`, only the block keeps the old figure off `/v2`, so be sure of the release first.
 
 Write down the ids in `blocked_datasets` of all your takedowns, and work through them one at a time:
 
@@ -573,7 +586,7 @@ You need the right to run the maintenance job. On the `datasets_block_lift_plann
 | `next_build` | Do this |
 | --- | --- |
 | `source_changed` | The source has another revision. [Print the figure from the graph](#print-the-figure-from-the-graph), and lift if it is right |
-| `same_withdrawn_version` | The source has not changed. A build makes the withdrawn rows again and is refused. Wait for the correction |
+| `same_withdrawn_version` | The source has not changed. A build makes the withdrawn rows again and is refused, unless `--reissue` names the version. Wait for the correction |
 | `not_known` | The run cannot tell. [Print the figure from the graph](#print-the-figure-from-the-graph), and lift if it is right |
 
 If `still_refused_by` names a dataset, yours is made from that one. Lift that one first. Exit 1 with `has no block` or `was lifted at` means that there is nothing left to lift. Then apply it:
@@ -582,7 +595,7 @@ If `still_refused_by` names a dataset, yours is made from that one. Lift that on
 JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --apply
 ```
 
-The line `datasets_block_lifted` confirms it.
+The line `datasets_block_lifted` confirms it. `freed` on it names versions made from the withdrawn one, such as a selection of its rows. They stay closed until a build makes them from a corrected table.
 
 ### Build the datasets again
 

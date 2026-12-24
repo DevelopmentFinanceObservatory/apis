@@ -2013,7 +2013,11 @@ def _report_shares(
     )
 
 
-_NO_UNDO = "no command reverses a takedown: a withdrawal is kept for good"
+_NO_UNDO = (
+    "no command brings a version back by itself: after `admin lift-block DATASET --reissue "
+    "VERSION`, the next build that finds the same rows issues the version again. The charts and "
+    "cards withdrawn with it stay withdrawn"
+)
 
 _REASON_IS_PUBLIC = (
     "`/api` quotes the reason to anyone who asks for a v1 id of a version withdrawn, so write "

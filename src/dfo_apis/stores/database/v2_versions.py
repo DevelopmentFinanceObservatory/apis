@@ -5,13 +5,14 @@ Every function runs inside a caller's `Transaction`, so one publication transact
 insert a version, record its sources and move `latest_version` together. The functions apply
 only the rules the SQL states. A version row is written once, and only an expired one is
 rewritten, whole, from a later build, as an unkept version, or an unexpired one whose recorded
-object went missing, whole but for its retention columns, from a build of the same `cv_`
-(`replace_build`). The dataset's head moves only to an
+object went missing or whose withdrawal ended, whole but for its retention columns, from a build of
+the same `cv_` (`replace_build`). The dataset's head moves only to an
 observation no earlier than the one that established it (`observe_head`), ordered by the
 activation of the release pointer the build read under and then by the build's read
 (`1015_v2_head_activation.sql`). A holder has one
 live `hold` row on a version. A kept version has no `expires_at` while a `hold` row on it is
-live and gets one when the last ends, and a withdrawal is kept for good. Timestamps the
+live and gets one when the last ends, and a withdrawal is kept until a build
+issues the version again after a lift (`takedown_causes.end`). Timestamps the
 functions write come from the database clock, read by `database_now` where a caller passes
 them.
 """
@@ -739,8 +740,8 @@ def replace_build(
     expected: Mapping[FileFormat, RecordedFile],
 ) -> bool:
     """Write the build `version` onto the unexpired row of the same `cv_` whose `files` are
-    still `expected`, the files a repair found an object of missing: every column the build
-    wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
+    still `expected`, those a repair found an object of missing or a takedown overwrote: every
+    column the build wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
     from the old CSV goes with it. The row keeps its `kept_at`, `released_at`, `cited_at`,
     `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
     `files` moved since stays as it was, and so does an expired one. The caller locks the row

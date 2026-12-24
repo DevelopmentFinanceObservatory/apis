@@ -559,11 +559,13 @@ def lift_blocks(store: FakeVersionRecordDatasetStore) -> None:
 
 def own_blocks_only(sql: str, params: Sequence[object]) -> tuple[str, Sequence[object]]:
     """`dataset_blocks.refusing_block`'s statement over the dataset's own rows,
-    `dataset_blocks.ids_of`'s over the ids it is given, and `dataset_ids`' read of the version 1
-    definitions over none, any other statement as it is. SQLite has no lateral join to walk the
+    `dataset_blocks.ids_of`'s over the ids it is given, `dataset_ids`' read of the version 1
+    definitions over none, and `takedown_causes.may_end`'s over no lift, any other statement as it is. SQLite has no lateral join to walk the
     definitions and the id maps with, and this store has no definition registry."""
     if sql.startswith("SELECT d.spec_id, d.definition FROM datasets.spec_definition d"):
         return "SELECT NULL AS spec_id, NULL AS definition WHERE 0", ()
+    if "datasets.takedown_freed_at(" in sql:
+        return "SELECT NULL AS may WHERE 0", ()
     if sql.startswith("WITH RECURSIVE own(") and sql.endswith("SELECT named, dataset_id FROM own"):
         return "SELECT value AS named, value AS dataset_id FROM json_each(%s)", params
     if not sql.lstrip().startswith("WITH RECURSIVE tree("):

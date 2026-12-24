@@ -12,6 +12,8 @@ from it, and a lift frees it once every block of its root is lifted (`free_made_
 A freed id stays closed until a build issues it again. `freed_at` gives the time of the last lift
 for an id whose every cause is freed, by the database's own rule (`datasets.takedown_freed_at`),
 and `end` moves the closing to the history. A closed id with no cause counts as `rows`.
+`may_end` is the rule for a build: it began reading after that lift, and it knows what its rows
+were made from, whose own withdrawal then refuses it, unless the lift named the id.
 
 Every function runs inside a caller's `Transaction`, which holds the retention lock
 (`v2_versions.lock_retention`) when it writes.
@@ -24,7 +26,7 @@ from datetime import datetime
 from typing import Any, Literal, NamedTuple, cast
 
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Withdrawal
+from dfo_apis.stores.database.v2_versions import Withdrawal, withdrawals_of
 
 type Why = Literal["rows", "made_from"]
 
@@ -36,6 +38,15 @@ class Cause(NamedTuple):
     closed: str
     root: str
     why: Why
+
+
+class Build(NamedTuple):
+    """What decides whether a build may issue a freed id again: when it began reading its sources,
+    and whether it `knows_source`, the version its rows were made from or cut from. The build
+    checks that version itself."""
+
+    read_at: datetime
+    knows_source: bool
 
 
 def pair_name(pair: tuple[str, str]) -> str:
@@ -62,14 +73,19 @@ def closed(tx: Transaction, ids: Collection[str]) -> set[str]:
     return {cast(str, row["closed"]) for row in rows}
 
 
-def _record_unrecorded(tx: Transaction, ids: Collection[str], *, set_by: str) -> None:
-    """Write the `rows` cause that a closed id of `ids` with no cause counts as having."""
+def _record_unrecorded(
+    tx: Transaction, ids: Collection[str], *, set_by: str, named: bool = False
+) -> None:
+    """Write the `rows` cause that a closed id of `ids` with no cause counts as having. When a lift
+    `named` the ids, write it for one that has only `made_from` causes too, so that its freed
+    cause says that it was named (`may_end`)."""
     tx.execute(
         f"WITH {_CLOSINGS} INSERT INTO datasets.takedown_cause (closed, root, why, set_by) "
         "SELECT g.closed, g.closed, 'rows', %s FROM closing g WHERE NOT EXISTS "
         "(SELECT 1 FROM datasets.takedown_cause c WHERE c.closed = g.closed "
+        "AND (c.why = 'rows' OR NOT %s::boolean) "
         "AND (c.freed_at IS NULL OR c.set_at >= g.closed_at)) ORDER BY g.closed",
-        (sorted(ids), set_by),
+        (sorted(ids), set_by, named),
     )
 
 
@@ -128,7 +144,7 @@ def free_rows(
 ) -> None:
     """Free each `rows` cause that the closed `ids` have from one of `roots` or from their own
     takedown. One from another takedown stands."""
-    _record_unrecorded(tx, ids, set_by=freed_by)
+    _record_unrecorded(tx, ids, set_by=freed_by, named=True)
     tx.execute(
         "UPDATE datasets.takedown_cause SET freed_at = clock_timestamp(), freed_by = %s, "
         "free_reason = %s WHERE freed_at IS NULL AND why = 'rows' AND closed = ANY(%s) "
@@ -146,6 +162,35 @@ def freed_at(tx: Transaction, ids: Collection[str]) -> dict[str, datetime]:
         (sorted(set(ids)),),
     )
     return {cast(str, row["id"]): cast(datetime, row["freed_at"]) for row in rows}
+
+
+def may_end(tx: Transaction, closed_id: str, build: Build) -> bool:
+    """Whether the causes let `build` issue the closed `closed_id` again. Rows of a cut can come from
+    a source that dropped the rest, and such a build cannot tell that the version cut from is
+    withdrawn. So a build that does not know its source needs a lift that named the id, which a
+    freed `rows` cause says. It writes nothing, and is `False` for an id that is not closed."""
+    row = tx.fetch_one(
+        f"WITH {_CLOSINGS} SELECT datasets.takedown_freed_at(g.closed) < %s::timestamptz "
+        "AND (%s::boolean OR EXISTS (SELECT 1 FROM datasets.takedown_cause c "
+        "WHERE c.closed = g.closed AND c.why = 'rows' AND c.set_at >= g.closed_at)) AS may "
+        "FROM closing g",
+        ([closed_id], build.read_at, build.knows_source),
+    )
+    return row is not None and bool(row["may"])
+
+
+def uncut_withdrawal(
+    tx: Transaction, uncut: Collection[str], *, read_at: datetime
+) -> Withdrawal | None:
+    """The withdrawal that refuses a build of a cut whose uncut rows have the ids `uncut`, if any.
+    A dataset that leaves party totals out issues no version of its uncut rows, so no build ends
+    their withdrawal under its id. One that a lift named (`may_end`), and before which the build
+    did not read, refuses the cut no more: the operator said that the uncut rows are right."""
+    build = Build(read_at=read_at, knows_source=False)
+    for withdrawal in withdrawals_of(tx, sorted(uncut)):
+        if not may_end(tx, withdrawal.version_id, build):
+            return withdrawal
+    return None
 
 
 def standing(tx: Transaction, ids: Collection[str]) -> dict[str, list[Cause]]:
@@ -216,6 +261,7 @@ def last_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
 
 
 __all__ = [
+    "Build",
     "Cause",
     "Why",
     "closed",
@@ -226,7 +272,9 @@ __all__ = [
     "freed_at",
     "issued_again",
     "last_withdrawal",
+    "may_end",
     "pair_name",
     "record",
     "standing",
+    "uncut_withdrawal",
 ]

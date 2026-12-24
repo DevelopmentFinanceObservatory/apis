@@ -61,12 +61,14 @@ _BY_MIGRATION = {
         "get_withdrawal",
         "lock_version",
         "readable_replacement",
+        "uncut_withdrawal",
         "withdrawals_of",
     },
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/takedown.py": {
         "closed_with",
         "get_withdrawal",
+        "insert_purge",
         "insert_withdrawal",
         "revoked_unwithdrawn",
         "set_blocks",
@@ -122,7 +124,7 @@ _BY_STATEMENT = {
         "datasets/versions/manifests/manifest.py": {"record_version"},
     },
     "withdrawn_rows_in_api": {
-        "datasets/serving/builds/build.py": {"get_withdrawal"},
+        "datasets/serving/builds/build.py": {"uncut_withdrawal"},
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
         "datasets/serving/builds/takedown.py": {
             "api_family",

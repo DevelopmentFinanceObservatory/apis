@@ -566,9 +566,9 @@ def causes(
     closed version that groups or cuts no closed one. It is closed as `made_from` the root when it
     is derived from it, or groups or cuts a closed version. A build of such an id knows the version
     it is made from, and is refused while that is withdrawn. Nothing but its own withdrawal refuses
-    a build of `rows`, nor a v2 build of a cut of a version whose digest is not known, since the
-    uncut rows then have no withdrawal: its id is closed for its `rows` too. One id can be closed
-    for both."""
+    a build of `rows`, nor a v2 build of a cut whose uncut rows are not withdrawn under the same
+    ids, as when their digest is not known: its id is closed for its `rows` too. One id can be
+    closed for both."""
     held = {pair: how for api in found.values() for pair, how in api.held.items()}
     cuts = {pair for pair, (_, base) in held.items() if base in held}
     outright = {held[pair][0] for pair in held if pair not in cuts or pair in named}
@@ -583,14 +583,16 @@ def causes(
         uncut = {token for pair, (token, _) in api.held.items() if pair not in cuts}
         if api.token is not None:
             uncut.add(api.token)
-        # Whether the uncut rows are withdrawn in v2 under each id their cut is.
-        guarded = uncut <= api.refused_by.keys()
+        # How many ids the uncut rows are withdrawn under in v2. Each version is refused under the
+        # dataset's ids, or under all it can have, so a cut under more ids than its base is not
+        # guarded under each.
+        guarded = min((len(api.refused_by.get(token, ())) for token in uncut), default=0)
         ids = [
             (pair_name(pair), token in outright, pair in cuts)
             for pair, (token, _) in api.held.items()
         ]
         ids += [
-            (each, token in outright or not guarded, token in cut_tokens)
+            (each, token in outright or len(refused) > guarded, token in cut_tokens)
             for token, refused in api.refused_by.items()
             for each in refused
         ]

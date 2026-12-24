@@ -991,26 +991,36 @@ def _pass(
     """One pass over the version's names: those registered for it or for a build derived from
     it, and those a listing of those versions' prefixes finds, in each bucket. With
     `tombstone` set, write a tombstone under each name that is not one; without, add each
-    listed object that is not a tombstone to `live`. Return the database clock read before the
-    first listing, and whether every listing and read succeeded and every name was a
-    tombstone."""
+    listed object that is not a tombstone to `live`. A name that a build registered after a lift
+    freed the version is that build's and is left alone, as is every name once a build issued the
+    version again. Return the database clock read before the first listing, and whether every
+    listing and read succeeded and every name was a tombstone."""
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         listed_at = withdrawals.database_clock(tx)
         registered = write_grants.registered_writes(tx, version_id)
     prefixes = sorted({version_id, *(write.version_id for write in registered)})
     clean = True
-    for tier in Tier:
-        bucket = buckets[tier]
-        names = {write.object_name for write in registered if write.tier == tier.value}
-        listed: set[str] = set()
+    listings: dict[Tier, set[str]] = {tier: set() for tier in Tier}
+    for tier, listed in listings.items():
         for prefix in prefixes:
             try:
-                listed.update(bucket.names(f"{prefix}/"))
+                listed.update(buckets[tier].names(f"{prefix}/"))
             except GoogleAPICallError:
                 logger.exception("listing %s objects of %s failed", tier.value, prefix)
                 into.failed.append(f"{tier.value}:{prefix}/")
                 clean = False
-        for name in sorted(names | listed):
+    # Read after the listings: a build registers a name before it writes the object, so each object
+    # listed that a build of the freed version wrote is registered by now.
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
+        if not takedown_causes.closed(tx, [version_id]):
+            return listed_at, False
+        freed = takedown_causes.freed_at(tx, [version_id]).get(version_id)
+        rebuilt = set() if freed is None else write_grants.registered_since(tx, version_id, freed)
+    for tier, listed in listings.items():
+        bucket = buckets[tier]
+        names = {write.object_name for write in registered if write.tier == tier.value}
+        names = {name for name in names | listed if (tier.value, name) not in rebuilt}
+        for name in sorted(names):
             entry = f"{tier.value}:{name}"
             try:
                 if bucket.is_tombstone(name):

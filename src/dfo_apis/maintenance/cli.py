@@ -143,7 +143,8 @@ version already named (`dfo_apis.maintenance.overlaps`). It names each on a
 `other_versions_searched` says what both searches cover, and `other_versions_result` reads
 `the searches found nothing` only when both ran to their end and named nothing, every withdrawn row
 was read and every share names its versions. It then also counts the public versions left out
-because their records name other variables. It always says which version no run finds. No command reverses a takedown, as `undo` on the line says.
+because their records name other variables. It always says which version no run finds. `undo` on the line says how a version comes back: a lift
+that names it, then a build that finds the same rows.
 
 A takedown also blocks the dataset of each version it withdraws
 (`dfo_apis.stores.database.dataset_blocks`), in the same transaction, since the source's next
@@ -193,7 +194,9 @@ version whose blocks are now all lifted, such as a cut of it. A version that was
 that holds the same rows, stays closed unless `--reissue` names it, as `cv_...` or
 `DATASET@VERSION`, repeated for each. That also works once the blocks are lifted. `freed` lists the
 ids free now, which answer `410` until a build issues them again, and `stays_closed` the others with
-why. A dataset with nothing to lift or free exits 1, as does a `--reissue` of a version that no
+why. A build issues a freed id again when it began reading after the lift and no version that its
+rows were made from or cut from is withdrawn. One that cannot tell what they were made from is
+refused, unless `--reissue` named the id. The charts withdrawn with a version stay withdrawn. A dataset with nothing to lift or free exits 1, as does a `--reissue` of a version that no
 takedown of the dataset keeps closed.
 
 `admin mark-stale --before INSTANT (--all | [--source ID] [--variable ID] [--shape FIELD=VALUE]

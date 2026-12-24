@@ -218,12 +218,14 @@ def revoked_pairs(tx: Transaction, pairs: Set[tuple[str, str]]) -> set[tuple[str
 
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
     """Every revoked v1 pair the map maps to a v2 version with no withdrawal, by version: v1
-    does not serve the pair, and v2 serves its kept version."""
+    does not serve the pair, and v2 serves its kept version. A version that a build issued again
+    after a takedown is left out: the operator named it alone, and the pair stays revoked."""
     rows = tx.fetch_all(
         "SELECT r.subject_id, r.content_version, m.new_version FROM datasets.version_revocation r "
         "JOIN datasets.pinned_version_map m "
         "ON m.old_dataset = r.subject_id AND m.old_version = r.content_version "
         "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = m.new_version) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal_ended e WHERE e.closed = m.new_version) "
         "ORDER BY m.new_version, r.subject_id, r.content_version"
     )
     return [
