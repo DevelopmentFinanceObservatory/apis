@@ -821,12 +821,12 @@ def test_a_step_with_one_line_states_the_years_it_leaves_out_and_no_member():
         ),
         ({"op": "rank", "by": "value", "period": "all"}, 4, 4, ["GHA", "NGA", "TZA"]),
         ({"op": "rank", "by": "value", "period": {"last": 2}}, 2, 2, ["GHA", "TZA"]),
-        # No member has 2015 or 2016.
+        # No member has 2015 or 2016, and Kenya has every other year.
         (
             {"op": "rank", "by": "value", "period": {"from": 2015, "to": 2020}},
             6,
             4,
-            ["GHA", "KEN", "NGA", "TZA"],
+            ["GHA", "NGA", "TZA"],
         ),
         ({"op": "rank", "by": "value", "period": 2020}, None, None, []),
     ],
@@ -863,14 +863,18 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
     assert [node["id"] for node in params["members"]] == [f"country/{code}" for code in short]
 
 
-def test_a_year_no_member_has_counts_among_all_the_years():
-    flows = [*_years("country/KEN", 2016, 2018), *_years("country/GHA", 2016, 2018)]
+def test_data_of_every_second_year_names_only_the_member_that_missed_a_round():
+    flows = [
+        *_years("country/KEN", 2016, 2018, 2020),
+        *_years("country/GHA", 2016, 2018, 2020),
+        *_years("country/NGA", 2016, 2020),
+    ]
     rank = {"as": "r", "op": "rank", "input": "a", "by": "value", "period": "all"}
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
 
     [found] = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
-    assert (found.asked, found.present, found.count) == (3, 2, 2)
+    assert (found.asked, found.present, found.keys) == (5, 3, (("country/NGA",),))
 
 
 def test_a_value_of_years_every_member_has_carries_no_caution():

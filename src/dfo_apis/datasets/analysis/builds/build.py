@@ -1658,7 +1658,7 @@ class KeysLeftOut:
 @dataclass(frozen=True)
 class YearsLacking:
     """The step `step` makes one value of `asked` years, `present` of which have a figure, and
-    `count` keys of its input `input` have one in fewer years than asked for: the first
+    `count` keys of its input `input` have one in only some of those: the first
     `MAX_NAMED_MEMBERS` are `keys`."""
 
     step: str
@@ -1834,7 +1834,7 @@ def years_warnings(
     lacking: Iterable[YearsLacking], *, fields: Mapping[str, Mapping[str, str]]
 ) -> list[dict[str, object]]:
     """A `date_coverage_partial` warning for each entry of `lacking`: how many years the step asks
-    for, how many have a figure, and the members with a figure in fewer."""
+    for, how many have a figure, and the members with a figure in only some of those."""
     warnings: list[dict[str, object]] = []
     for entry in lacking:
         detail = f"The step {entry.step} makes one value of {_counted(entry.asked, 'year')}."
@@ -1845,8 +1845,8 @@ def years_warnings(
             named, example = _counted_keys(entry.count, entry.keys, fields)
             have = "has" if entry.count == 1 else "have"
             detail += (
-                f" {named} of {entry.input}, such as {example}, {have} a figure in fewer years "
-                "than it asks for."
+                f" {named} of {entry.input}, such as {example}, {have} a figure in only "
+                "some of the years that have one."
             )
         alone = bool(entry.keys) and len(entry.keys[0]) == 1
         warnings.append(

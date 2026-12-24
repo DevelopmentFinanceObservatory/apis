@@ -30,7 +30,8 @@ def keys_of(table: pa.Table, columns: Sequence[str]) -> tuple[KeyPairs, ...]:
 @dataclass(frozen=True, slots=True)
 class YearsHeld:
     """How much of the years behind a step's values its rows have: the years `asked`, how many of
-    them any row is in (`present`), and the sorted keys with a row in fewer than `asked`."""
+    them any row is in (`present`), and the sorted keys with a row in only some of those
+    (`short`). A year no row is in counts against no key."""
 
     asked: int
     present: int
@@ -57,7 +58,7 @@ def years_held(
     present = len(set(years))
     first, last = window or (int(min(years, default="0")), int(max(years, default="0")))
     asked = last - first + 1
-    short = sorted(key for key, found in held.items() if key and len(found) < asked)
+    short = sorted(key for key, found in held.items() if key and len(found) < present)
     return YearsHeld(
         asked=asked,
         present=present,
