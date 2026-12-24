@@ -107,6 +107,7 @@ COMMANDS: dict[str, Run | str] = {
     "admin lift-block": Run(
         f"{_UNPINNED} --reason test --by test", exits=1, because="the dataset has no block"
     ),
+    "admin list-excluded-versions": Run(),
     "admin mark-stale": Run("--all --before {now}"),
     "admin withdraw": Run(
         "comp_00000000000000000000000000 --reason test --by test",

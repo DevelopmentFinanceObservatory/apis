@@ -98,7 +98,10 @@ from dfo_data_tools.indexes.binding.catalogue import (
     note_un_blocked_places,
     record_un_read_failure,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    admitted_provenances,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     LIVE,
     OMITTED,
@@ -736,7 +739,9 @@ class OriginGraphClient:
                     if (provenance_id := facet.provenance_id) is not None
                     and (scope is None or provenance_id in scope)
                 ]
-                if variable in excluded or not catalogue.admit_series(provenances).admitted:
+                if variable in excluded or not admitted_provenances(
+                    catalogue, variable, provenances
+                ):
                     held.update(dict.fromkeys(provenances))
             if held:
                 withheld[entity] = tuple(held)

@@ -49,6 +49,7 @@ from dfo_data_tools.datacommons.sdmx.query import (
 )
 from dfo_data_tools.indexes.binding.catalogue import (
     UnReadFailure,
+    bound_catalogue,
     note_un_blocked_places,
     recording_un_blocked_places,
     un_unavailability_record,
@@ -1003,15 +1004,20 @@ _BASE_SDG_PROVENANCE = "dc/base/UN_SDG"
 _UN_WHO = "undata/p/WHO"
 _BASE_SDG_VARIABLE = "sdg/SH_DYN_MORT"
 _UN_EXCLUDED_VARIABLE = "undata/who/ODA_1_3"
+_WORLD_BANK = "dc/base/WorldBankDatasets"
+_EXCLUDED_SERIES = "worldBank/GE_EST"
+_KEPT_SERIES = "worldBank/NY_GDP_MKTP_CD"
 
 
 def _facets_by_provenance(request: httpx.Request) -> httpx.Response:
     """Each deployment's observation read: every named variable holds one facet at every
-    named entity, under WHO on the UN deployment and under the base SDG import on ours."""
+    named entity, under WHO on the UN deployment, and on ours a World Bank series under the World
+    Bank's import and any other under the base SDG import."""
     if request.method == "POST":
         payload = json.loads(request.content)
         variables, entities = payload["variable"]["dcids"], payload["entity"]["dcids"]
-        provenance = _BASE_SDG_PROVENANCE
+        world_bank = all(variable.startswith("worldBank/") for variable in variables)
+        provenance = _WORLD_BANK if world_bank else _BASE_SDG_PROVENANCE
     else:
         variables = request.url.params.get_list("variable.dcids")
         entities = request.url.params.get_list("entity.dcids")
@@ -1071,11 +1077,11 @@ _STAT_VAR_ARCS = {"typeOf": ["StatisticalVariable"], "measuredProperty": ["value
 
 
 def _both_deployments(request: httpx.Request) -> httpx.Response:
-    """Each deployment answers a node read with a StatisticalVariable's arcs for the two
+    """Each deployment answers a node read with a StatisticalVariable's arcs for the
     variables these mints name, and an observation read as `_facets_by_provenance` does."""
     if request.url.path.endswith("/v2/node"):
         nodes = json.loads(request.content)["nodes"]
-        named = {_BASE_SDG_VARIABLE, _UN_EXCLUDED_VARIABLE}
+        named = {_BASE_SDG_VARIABLE, _UN_EXCLUDED_VARIABLE, _EXCLUDED_SERIES}
         arcs = {
             arc: {"nodes": [{"dcid": v} for v in values]} for arc, values in _STAT_VAR_ARCS.items()
         }
@@ -1090,6 +1096,8 @@ def _both_deployments(request: httpx.Request) -> httpx.Response:
     [
         # Our mixer holds it only under the base provenance the UN System supersedes.
         (_BASE_SDG_VARIABLE, "excluded_by_registry"),
+        # The registry excludes this one series of an admitted provenance.
+        (_EXCLUDED_SERIES, "excluded_by_registry"),
         # A definition of a variable of an excluded series, minted before the exclusion: the
         # loaded build holds no node for it, so the door cannot resolve the member.
         (_UN_EXCLUDED_VARIABLE, "member_not_resolvable"),
@@ -1107,9 +1115,11 @@ def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, 
         provenances=[
             provenance_row(_CRS, DFO),
             provenance_row(_WDI, BASE),
+            provenance_row(_WORLD_BANK, BASE),
             provenance_row(_UN_WHO, UN_SYSTEM, segment="who"),
         ],
         withheld_variables=[_BASE_SDG_VARIABLE],
+        base_variables={_EXCLUDED_SERIES: ([_WORLD_BANK], []), _KEPT_SERIES: ([_WORLD_BANK], [])},
         un_mirror=un_mirror(
             {_UN_VARIABLE: un_variable("undata/who/SERIES-MORT_U5_RATE", name="Mortality")},
             excluded={_UN_EXCLUDED_VARIABLE: "undata/who/SERIES-ODA_1_3"},
@@ -1125,6 +1135,11 @@ def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, 
     )
     store = FakeDatasetStore()
     with graph:
+        # The control: the same provenance serves the series the registry does not exclude.
+        with bound_catalogue(snapshot):
+            facets = graph.observation_facets_batch([_KEPT_SERIES, _EXCLUDED_SERIES], [_KEN])
+        assert [facet.provenance_id for facet in facets[_KEPT_SERIES][_KEN]] == [_WORLD_BANK]
+        assert facets[_EXCLUDED_SERIES][_KEN] == []
         # The definition is built under the default catalogue, which admits everything.
         sidecar = doors._sidecar(graph, variable, (_KEN,))
         client = make_client(

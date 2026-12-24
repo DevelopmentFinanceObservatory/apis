@@ -179,6 +179,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
     UnTables,
     entry_ref,
+    without_series,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
     EMPTY_ARC_TABLES,
@@ -196,6 +197,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     UN_SYSTEM,
     DataCommons,
 )
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
     ARC_TARGETS_FILE,
     BASE_ARCS_FILE,
@@ -444,6 +446,10 @@ def load_catalogue(
     The snapshot's walk pages include the manifest's `ingestion`. The snapshot also
     summarises the base arc table alone (`CatalogueSnapshot.base_families`), which
     `max_resident_bytes` does not count.
+
+    The series the packaged registry excludes (`Registry.excluded_series`) are taken out of the
+    tables and the base summaries once the build passes its checks, so they hold with a build
+    published before the registry named them.
     """
     prefix, manifest = _read_build_manifest(base_uri, max_resident_bytes=max_resident_bytes)
     files = _read_files(prefix, manifest, ALL_FILES)
@@ -474,16 +480,22 @@ def _decode_catalogue(
             f"catalogue build {manifest.build_id!r} at {prefix!r}: {len(unheld)} successor(s) "
             f"are not admitted UN variables of the build, e.g. for {unheld[:3]!r}"
         )
+    excluded = load_registry().excluded_series()
+    served = without_series(tables, excluded)
+    refused = served.withheld_variables - served.dfo_variables
     return CatalogueSnapshot(
         manifest=manifest,
-        tables=tables,
+        tables=served,
         un=UnTables(mirror=mirror),
         arcs=arcs,
         families=families,
         walk_pages=walk_pages,
         un_system_enabled=un_system_enabled,
         # A graph release answers the DFO half of each family, which joins these.
-        base_families=summarise_table(arcs.base),
+        base_families=summarise_table(
+            {node: rows for node, rows in arcs.base.items() if node not in refused}
+        ),
+        excluded_series=excluded,
     )
 
 

@@ -124,6 +124,14 @@ class ClassExecutor:
             return None
         return Seat(executor=self, caller=caller)
 
+    def has_thread(self, caller: CallerClass) -> bool:
+        """Whether a thread is free to `caller` now, taking none. A class's seats (`seats`) are
+        not read, so `take_seat` may still refuse on an executor that has them."""
+        if self.background is not None and caller is CallerClass.background:
+            return self.background.has_thread(caller)
+        kept = self.studio_reserve if caller is CallerClass.outside else 0
+        return self.semaphore.has_leaving(kept)
+
     async def run[T](
         self,
         job: Callable[[], T],

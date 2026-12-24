@@ -180,16 +180,6 @@ base.homicide_rate:
     stat_type: measuredValue
     measurement_denominator: Count_Person
   fixed: {crimeType: MurderAndNonNegligentManslaughter}
-base.wb_idps_conflict:
-  origin: base
-  dataset: dc/base/WorldBankDatasets
-  shape: {population_type: Person, measured_property: worldBank/VC_IDP_TOCV, stat_type: measuredValue}
-  stat_vars: [worldBank/VC_IDP_TOCV]
-base.wb_control_of_corruption:
-  origin: base
-  dataset: dc/base/WorldBankDatasets
-  shape: {population_type: EconomicActivity, measured_property: worldBank/CC_EST, stat_type: measuredValue}
-  stat_vars: [worldBank/CC_EST]
 base.infant_mortality:
   origin: base
   dataset: dc/base/Kenya_Census

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.resources
+import json
 import tomllib
 from collections import Counter
 from pathlib import Path
@@ -61,6 +62,23 @@ def test_registry_holds_26_base_sources_and_14_un_agencies() -> None:
     registry = load_registry()
     assert len(registry.base) == 26
     assert {agency.provenance: agency.segment for agency in registry.un_system} == _UN_SEGMENTS
+
+
+def _summed(
+    *series: str,
+    source: str = "dc/s/WorldBank",
+    provenance: str = "dc/base/WB",
+    reason: str = "archive_copies_summed",
+    exclusions: str = "",
+    header: bool = True,
+) -> str:
+    """A base entry excluding `series` of `provenance`, or a second exclusion of the entry
+    before it with `header` off."""
+    entry = f'[[base]]\nsource = "{source}"\nlabel = "{source}"\n{exclusions}' if header else ""
+    return entry + (
+        f'[[base.series_exclusions]]\nprovenance = "{provenance}"\nreason = "{reason}"\n'
+        f"series = {json.dumps(series)}\n"
+    )
 
 
 def test_registry_records_two_supersessions_and_one_review() -> None:
@@ -234,6 +252,34 @@ def _alias(refs: str | list[str], *names: str) -> str:
 @pytest.mark.parametrize(
     ("toml", "message"),
     [
+        (_summed("worldBank/A", "worldBank/A") + _UN, "duplicate excluded base series"),
+        (
+            _summed("worldBank/A") + _summed("worldBank/A", header=False) + _UN,
+            "duplicate excluded base series",
+        ),
+        (_summed("") + _UN, r"series_exclusions\.0\.series\.0"),
+        (_summed("worldBank/A B") + _UN, r"series_exclusions\.0\.series\.0"),
+        (_summed() + _UN, r"series_exclusions\.0\.series\n  Tuple should have at least"),
+        (_summed("undata/who/A") + _UN, r"excludes UN \['undata/who/A'\]"),
+        (_summed("worldBank/A", provenance="") + _UN, r"series_exclusions\.0\.provenance"),
+        (
+            _summed("worldBank/A", provenance="provenance/OECDDAC1") + _UN,
+            r"series_exclusions\.0\.provenance",
+        ),
+        (_summed("worldBank/A", reason="other") + _UN, r"series_exclusions\.0\.reason"),
+        (
+            _summed(
+                "worldBank/A",
+                exclusions='exclusions = [{ provenance = "dc/base/WB", '
+                'reason = "superseded_by_dfo" }]\n',
+            )
+            + _UN,
+            "dc/base/WB",
+        ),
+        (
+            _summed("worldBank/A") + _summed("worldBank/B", source="dc/s/B") + _UN,
+            "source of a provenance with excluded series",
+        ),
         (_BASE + _BASE + _UN, "duplicate base source"),
         (_BASE + _UN + _UN, "duplicate UN provenance"),
         (

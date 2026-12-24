@@ -3,8 +3,9 @@ excludes: `registry.toml` is the one place those ids sit, and code reads its dec
 
 The ids are read from the packaged registry: each base provenance a UN agency supersedes,
 the prefix its variable ids carry, its successor and the id segment the successor's
-variables carry (`sdg/` reaches both `sdg/...` and `undata/sdg/...`), and each excluded UN
-series with its code, which every variable of the series starts with. A string literal holding one is a hit wherever it sits
+variables carry (`sdg/` reaches both `sdg/...` and `undata/sdg/...`), each excluded UN
+series with its code, which every variable of the series starts with, and each variable
+excluded under a base provenance. A string literal holding one is a hit wherever it sits
 in `src/` or `packages/dfo-data-tools/src/`. Docstrings and comments are not literals, and
 data files are not scanned.
 """
@@ -42,6 +43,7 @@ def _registry_ids() -> list[tuple[str, str]]:
         for exclusion in agency.exclusions:
             ids.append((exclusion.series, "excluded series"))
             ids.append((exclusion.series.rpartition(_SERIES_MARKER)[2], "excluded series code"))
+    ids.extend((variable, "excluded base series") for variable in registry.excluded_series())
     return ids
 
 
@@ -86,6 +88,7 @@ def test_the_scan_reads_supersessions_and_exclusions_from_the_packaged_registry(
         "successor agency segment",
         "excluded series",
         "excluded series code",
+        "excluded base series",
     }
 
 

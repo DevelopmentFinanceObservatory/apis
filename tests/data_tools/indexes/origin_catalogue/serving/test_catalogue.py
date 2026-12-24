@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.origin_catalogue.serving import catalogue as serving
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     BaseVariable,
     CardFacts,
@@ -17,6 +18,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     CatalogueTables,
     SeriesAdmission,
     UnTables,
+    admitted_provenances,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey, FamilySummary
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
@@ -28,6 +30,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
     CatalogueManifest,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import TOPIC_EXPAND_MAX_MEMBERS
+from tests.data_tools.indexes.origin_catalogue.excluded_series import without_excluded
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
@@ -134,6 +137,38 @@ def test_admit_series_keeps_every_origin_at_a_place_dfo_covers() -> None:
 
 def test_admit_series_with_no_facets_admits_nothing() -> None:
     assert _snapshot().admit_series([]) == SeriesAdmission(admitted=(), withheld=())
+
+
+def test_an_excluded_series_is_withheld_under_its_provenance_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`Doubled` is listed under WDI alone and `Shared` under WDI and Eurostat, which has data
+    in Kenya only. The registry excludes both under WDI, which keeps `GDP`."""
+    excluded = dict.fromkeys(("Doubled", "Shared", "Unlisted"), frozenset({WDI}))
+    monkeypatch.setattr(serving, "base_series_exclusions", lambda: excluded)
+    listing = restrictive_catalogue(
+        provenances=[provenance_row(WDI, BASE), provenance_row(EUROSTAT_GDP, BASE)],
+        base_variables={
+            "Doubled": ([WDI], ["country/KEN"]),
+            "Shared": ([WDI, EUROSTAT_GDP], ["country/KEN"]),
+            GDP: ([WDI], ["country/USA"]),
+        },
+        scan_places=["country/KEN", "country/USA"],
+    )
+    snapshot = without_excluded(listing, excluded)
+
+    for catalogue in (snapshot, listing, FakeCatalogue()):
+        assert admitted_provenances(catalogue, "Doubled", [WDI]) == frozenset()
+        assert admitted_provenances(catalogue, "Shared", [WDI, EUROSTAT_GDP]) == {EUROSTAT_GDP}
+        assert admitted_provenances(catalogue, GDP, [WDI]) == {WDI}
+    assert admitted_provenances(snapshot.scoped(frozenset({CRS})), GDP, [WDI]) == frozenset()
+    candidates = {v: snapshot.admit_candidate(v) for v in ("Doubled", "Shared", GDP, "Unlisted")}
+    assert candidates == {"Doubled": None, "Shared": BASE, GDP: BASE, "Unlisted": None}
+    assert snapshot.provenance_variables(WDI) == (GDP,)
+    assert snapshot.provenance_variables(EUROSTAT_GDP) == ("Shared",)
+    # Each provenance keeps the places its remaining variables have data at.
+    assert snapshot.tables.provenance_places == {EUROSTAT_GDP: 0b01, WDI: 0b10}
+    assert snapshot.tables.withheld_variables == {"Doubled"}
 
 
 @pytest.mark.parametrize(
