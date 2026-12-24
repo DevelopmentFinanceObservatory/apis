@@ -20,8 +20,9 @@ from dfo_apis.presentation.components import chart, component_pass, row_projecti
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
-from dfo_apis.stores.database import provider
+from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import (
     RecordedFile,
     get_version,
@@ -173,6 +174,67 @@ def _component_count():
     return _sql(
         "SELECT COALESCE(sum(count), 0) FROM datasets.daily_count WHERE class = 'component'"
     )[0][0]
+
+
+def test_a_current_read_states_freshness_on_what_follows_its_dataset(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+
+    def create(name, body):
+        made = client.post(
+            _PATH,
+            json={**body, "published": True},
+            headers=headers | {"Idempotency-Key": name * 16},
+        )
+        assert made.status_code == 201, made.text
+        return made.headers["location"], made.json()["id"]
+
+    following = {"kind": "table", "source": {"dataset": rig.dataset}}
+    live, first = create("a", following)
+    _, second = create("b", {**following, "title": "Second"})
+    pinned, fixed = create(
+        "c", {**following, "source": {"dataset": rig.dataset, "version": version}}
+    )
+    note, words = create("d", {"kind": "note", "text": "Words"})
+    page, _ = create("e", {"kind": "page", "items": [first, second, fixed, words]})
+
+    fresh = client.get(live)
+    assert fresh.json()["drawn_on"]["stale"] is False
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
+    read_heads = []
+    get_head = v2_versions.get_head
+    monkeypatch.setattr(
+        v2_versions, "get_head", lambda tx, key: read_heads.append(key) or get_head(tx, key)
+    )
+
+    behind = client.get(live)
+    assert behind.json()["drawn_on"]["stale"] is True
+    assert behind.headers["etag"] != fresh.headers["etag"]
+    assert schema_errors("Component", behind.json()) == []
+    assert "stale" not in client.get(pinned).json()["drawn_on"]
+    assert "drawn_on" not in client.get(note).json()
+
+    read_heads.clear()
+    expanded = client.get(page + "?expand=items").json()
+    assert "drawn_on" not in expanded
+    stated = [item.get("drawn_on", {}).get("stale") for item in expanded["items"]]
+    assert stated == [True, True, None, None]
+    assert read_heads == [rig.dataset]
+
+    # A newer head that is fresh: the drawing is behind it until the pinned map names the drawn
+    # version as that head.
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", rig.dataset)
+    newer = "cv_" + "6" * 32
+    _publish_countries(store, rig, version, newer, ("country/KEN",))
+    assert client.get(live).json()["drawn_on"]["stale"] is True
+    with store.transaction() as tx:
+        assert insert_pinned_mapping(
+            tx, PinnedMapping(rig.dataset, version, rig.dataset, newer, support="rows_equal")
+        )
+    assert client.get(live).json()["drawn_on"]["stale"] is False
 
 
 def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off(

@@ -25,11 +25,11 @@ import asyncio
 import functools
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
@@ -41,6 +41,7 @@ from dfo_apis.datasets.admission.principals import (
     Principals,
     granted_route_class,
 )
+from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reasons
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
@@ -63,9 +64,14 @@ from dfo_apis.presentation.store.v2_component_reads import (
     sample_components,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.pinned_map import equivalent_frame_versions
+from dfo_apis.stores.database.pinned_map import (
+    equivalent_frame_versions,
+    pinned_version_under,
+)
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.v2.builds import serving_release
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.component_compatibility import legacy_card_projection, read_legacy_card_record
@@ -404,6 +410,56 @@ def _bodiless[**P](read: Callable[P, Response]) -> Callable[P, Response]:
     return bodiless
 
 
+def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntime) -> None:
+    """State `drawn_on.stale` on each of `cards`, bodies of current reads, that follows its
+    dataset's latest version: whether the card draws another version than that one, or the
+    dataset's head is stale, by the rule route 6 states as `latest_version.stale`
+    (`staleness.dataset_stale_reasons`). A drawn version that the pinned map names as the latest
+    one (`pinned_map.pinned_version_under`) is that version. One transaction answers every card,
+    and reads each dataset once. A card whose dataset has no latest version, or a withdrawn
+    one, states nothing, as route 6 then has no `latest_version`."""
+    following = [
+        (card["drawn_on"], dataset)
+        for card in cards
+        if "drawn_on" in card
+        and (source := card.get("source") or {}).get("version") is None
+        and isinstance(dataset := source.get("dataset"), str)
+    ]
+    if not following:
+        return
+    serving = serving_release(runtime)
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        heads = [
+            head
+            for dataset in dict.fromkeys(dataset for _, dataset in following)
+            if (head := v2_versions.get_head(tx, dataset)) is not None
+            and head.dataset.latest_version is not None
+        ]
+        latest = [cast(str, head.dataset.latest_version) for head in heads]
+        withdrawn = {each.version_id for each in v2_versions.withdrawals_of(tx, latest)}
+        heads = [head for head in heads if head.dataset.latest_version not in withdrawn]
+        reasons = dataset_stale_reasons(
+            tx, heads, serving=serving, now=v2_versions.database_now(tx)
+        )
+        latest_of = {head.dataset.dataset_id: head.dataset.latest_version for head in heads}
+        # The dataset and drawn version of each card that draws the latest version's data.
+        current = set()
+        for dataset, version in dict.fromkeys(
+            (dataset, drawn["version"]) for drawn, dataset in following if dataset in latest_of
+        ):
+            mapped = (
+                None
+                if version == latest_of[dataset]
+                else pinned_version_under(tx, dataset, version)
+            )
+            if (version if mapped is None else mapped.new_version) == latest_of[dataset]:
+                current.add((dataset, version))
+    for drawn, dataset in following:
+        if dataset in reasons:
+            behind = (dataset, drawn["version"]) not in current
+            drawn["stale"] = behind or reasons[dataset] is not None
+
+
 @_bodiless
 def _get(
     *,
@@ -517,6 +573,8 @@ def _get(
     if tag:
         tags.append(tag)
     if presentation_view:
+        if not frozen_revision:
+            _state_staleness([body], runtime=runtime)
         mark_withdrawn_history([body], store=runtime.store)
         # A saved chart is a projection of the original draw, never an edit validator.
         raw = encoded(_response_body(body, chart=True))
@@ -532,6 +590,8 @@ def _get(
         body.setdefault("links", {})["image"] = image
     if "payload" in body and selected.current:
         body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
+    # The bodies a current JSON read states freshness on: the component's and its live items'.
+    live_cards = [] if frozen_revision else [body]
     if expand and selected.kind == "page":
         items: list[dict[str, Any] | str] = []
         start = next(
@@ -586,6 +646,8 @@ def _get(
             if items_bytes > ROW_ENVELOPE_BYTES:
                 raise limited(too_large)
             items.append(item_body)
+            if not frozen:
+                live_cards.append(item_body)
             if version is not None:
                 tags.append(version)
             if frozen and position in drawings:
@@ -593,6 +655,8 @@ def _get(
                 attach_saved_history(item_body, timeline, start=start, versions=historical_versions)
                 tags.extend(drawing.slot_id for drawing in timeline if drawing.slot_id is not None)
         body["items"] = items
+    if format_ == "json" and not presentation_view:
+        _state_staleness(live_cards, runtime=runtime)
     if not presentation_view:
         mark_withdrawn_history(
             [body, *(item for item in body.get("items", ()) if isinstance(item, dict))],
