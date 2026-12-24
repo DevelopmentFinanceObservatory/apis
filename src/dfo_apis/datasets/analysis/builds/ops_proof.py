@@ -68,9 +68,10 @@ from typing import Any
 
 import rfc8785
 from dfo_frame_grammar import Frame
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, ComposedUnit
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_analysis_engine.kernel.common import Units
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
@@ -126,7 +127,7 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "8"
+PROOF_CHECKS = "9"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -136,7 +137,8 @@ checks every root record's version, anchor roots included, and keys each proof b
 identity within one run; "5" computes both trees over the columns the derived build supplies
 (`StoredVersions.reading`); "6" computes the legacy tree over the columns its own roots asked
 for; "7" refuses the definition's sum over places or parties that share
-amounts; "8" computes that sum, so the definition's rows compare with the legacy tree's."""
+amounts; "8" computes that sum, so the definition's rows compare with the legacy tree's; "9"
+reads a rank that states no aggregation as the sum or mean of each line's one value."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -420,7 +422,9 @@ class OpsProver:
     rules: IdentityRules
     compute: Compute = _computed_digest
     proven: dict[str, OpsProof | Unproven] = field(default_factory=dict)
-    read_columns: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
+    read_columns: dict[str, tuple[tuple[str, ...], tuple[str, ...], bool]] = field(
+        default_factory=dict
+    )
 
     def prove(self, ops_ids: Iterable[str]) -> list[OpsOutcome]:
         """The outcome of each of `ops_ids`, in order, storing a proof per normal form it
@@ -548,7 +552,8 @@ class OpsProver:
 
     def inputs(self, body: Mapping[str, Any]) -> Inputs | Unproven:
         """The mapped dataset, lines, role columns and head of each root of `body`, or why a
-        root has none. A head's columns are read once per run (`read_columns`, by version):
+        root has none. A head's columns, and whether its values are rates, are read once per run
+        (`read_columns`, by version):
         its dataset id fixes its lines, and a version's frame never changes."""
         roots: dict[str, MappedRoot] = {}
         heads: dict[str, str] = {}
@@ -572,10 +577,16 @@ class OpsProver:
                     return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
                 except _REFUSED as exc:
                     return Unproven(_refusal_reason(exc), at=at)
-                read = (tuple(role_columns(frame)), tuple(frame.columns))
+                units = Units.of(frame.table).declared() if frame.table.num_rows else []
+                rate = any(isinstance(unit, ComposedUnit) for unit in units)
+                read = (tuple(role_columns(frame)), tuple(frame.columns), rate)
                 self.read_columns[head.version_id] = read
             roots[old] = MappedRoot(
-                dataset_id=dataset_id, lines=lines, columns=read[0], frame_columns=read[1]
+                dataset_id=dataset_id,
+                lines=lines,
+                columns=read[0],
+                frame_columns=read[1],
+                rate=read[2],
             )
             heads[dataset_id] = head.version_id
         return Inputs(roots=roots, heads=heads)

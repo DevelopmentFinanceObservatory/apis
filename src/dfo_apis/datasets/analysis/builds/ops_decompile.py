@@ -16,7 +16,8 @@ Anything the compiler never writes answers `Held` with a reason code (`HeldReaso
 place it was found: a unit or entity pin, a filter with several predicates or a predicate kind
 other than `category_match` and `ordered_threshold` (`place_level` among them), a rolling entry
 the compiler does not write, a join that states no keys, a period that is no four-digit year or
-relative window the compiler writes, a rank with no `limit`, a root read with a rendering other
+relative window the compiler writes, a rank of each period that also states an aggregation or
+reads one year, which takes a filter step before it, a root read with a rendering other
 than the `groupby` sum it writes, and two root records that name one dataset at two versions, an anchor root the
 tree does not reach among them, since a definition names each input by its dataset alone and
 reads it at one version. Each such recipe stays on the v1 path.
@@ -58,7 +59,7 @@ import copy
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, cast
@@ -85,6 +86,7 @@ from dfo_apis.datasets.analysis.builds.lines import (
     PERIOD,
     Lines,
     pairs_of,
+    step_lines,
     tree_lines,
     unpaired_keys,
 )
@@ -103,7 +105,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SLOTS,
     STAT_VAR_PREFIX,
 )
-from dfo_apis.stores.specs.derived import canonical_pairing
+from dfo_apis.stores.specs.derived import canonical_pairing, canonical_period, several_periods
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -152,12 +154,14 @@ class Proven:
 class MappedRoot:
     """The version 2 dataset a legacy root's dataset maps to, its lines, the role columns of
     its frame as the build reads it (`planning.role_columns`), which name each column a step
-    states, and every column of that frame, which a rolling population binds."""
+    states, every column of that frame, which a rolling population binds, and whether its values
+    are of one measure per another, which have no sum."""
 
     dataset_id: str
     lines: Lines
     columns: tuple[str, ...] = ()
     frame_columns: tuple[str, ...] = ()
+    rate: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +187,7 @@ _POPULATION = "population"
 _ANCHOR_ROOTS = "anchor_roots"
 _PAIR = "pair"
 _BOUNDS = ("window_start", "window_end")
+_SPARSE = "allow_sparse_breakdowns"
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
 _WORDS = {
     "origin": "provider",
@@ -197,7 +202,7 @@ _FRAME_SLOTS = frozenset({"frame_ref", "right_frame_ref", "denominator_frame_ref
 # Each verb's parameters the compiler leaves at the engine's default, with that default.
 _DEFAULTS: Mapping[str, Mapping[str, object]] = {
     Verb.AGGREGATE: {"unit": None},
-    Verb.RANK: {"unit": None, "per_period": False, "partition_by": []},
+    Verb.RANK: {"unit": None},
     Verb.GROWTH: {"unit": None},
     Verb.SHARE_OF: {
         "numerator_entity": {},
@@ -216,29 +221,42 @@ _DEFAULTS = {
 }
 # Each verb's parameters the compiler states.
 _STATED: Mapping[str, frozenset[str]] = {
-    Verb.AGGREGATE: frozenset({"group_by", "aggregation"}),
-    Verb.RANK: frozenset({"rank_by", "ascending", "limit", "aggregation", *_BOUNDS, _ROLLING}),
+    Verb.AGGREGATE: frozenset({"group_by", "aggregation", _SPARSE}),
+    Verb.RANK: frozenset(
+        {
+            "rank_by",
+            "ascending",
+            "limit",
+            "aggregation",
+            "per_period",
+            "partition_by",
+            _SPARSE,
+            *_BOUNDS,
+            _ROLLING,
+        }
+    ),
     Verb.GROWTH: frozenset({"entity_by", "change", *_BOUNDS, _ROLLING}),
     Verb.SHARE_OF: frozenset({"numerator_by", "denominator_by"}),
     Verb.QUOTIENT_OF: frozenset({"numerator_by", "denominator_by"}),
     Verb.COMPARE: frozenset({"on"}),
     Verb.SUM_OF: frozenset({"on"}),
     Verb.JOIN: frozenset({"join_keys", "right_keys"}),
-    Verb.FILTER: frozenset({"predicates"}),
+    Verb.FILTER: frozenset({"predicates", _ROLLING}),
 }
 _AGGREGATIONS = frozenset({"sum", "mean", "max", "min"})
 
 
-def decompile(recipe: Mapping[str, Any]) -> dict[str, Any] | Held:
+def decompile(recipe: Mapping[str, Any], *, rates: Collection[str] = ()) -> dict[str, Any] | Held:
     """The canonical derived definition whose compiled tree is the stored recipe body
     `recipe`'s, each input the dataset its root names, or `Held` naming the first part of the
-    recipe the compiler never writes. See the module docstring."""
+    recipe the compiler never writes. `rates` are the root datasets whose values are of one
+    measure per another, which no recipe states. See the module docstring."""
     try:
         tree = recipe["tree"]
         roots = recipe["roots"]
         if "root" in tree:
             raise _Hold(HeldReason.NO_STEP, "tree")
-        walk = _Decompiler(roots=roots)
+        walk = _Decompiler(roots=roots, rate_roots=rates)
         walk.name(tree, at="tree")
         _one_version_each(roots)
     except _Hold as hold:
@@ -266,10 +284,15 @@ def _one_version_each(roots: Sequence[Mapping[str, Any]]) -> None:
 @dataclass(kw_only=True)
 class _Decompiler:
     roots: Sequence[Mapping[str, Any]]
+    rate_roots: Collection[str] = ()
     inputs: dict[str, str] = field(default_factory=dict)
     steps: list[dict[str, Any]] = field(default_factory=list)
     by_version: dict[tuple[str, str], str] = field(default_factory=dict)
     by_node: dict[bytes, str] = field(default_factory=dict)
+    # The periods of each input and step, whose columns no rule here reads.
+    lines: dict[str, Lines] = field(default_factory=dict)
+    # The inputs and steps whose values are of one measure per another.
+    rates: set[str] = field(default_factory=set)
 
     def name(
         self, node: Mapping[str, Any], *, at: str, levels: Mapping[str, int] | None = None
@@ -283,6 +306,13 @@ class _Decompiler:
         step = self.step(node, at=at)
         name = f"step{len(self.steps)}"
         self.steps.append({"as": name, **step})
+        self.lines[name] = step_lines(step, self.lines)
+        if step["op"] == "share":
+            rate = step["operation"] == "quotient"
+        else:
+            rate = step["input"] in self.rates and step.get("operation") != "relative"
+        if rate:
+            self.rates.add(name)
         self.by_node[key] = name
         return name
 
@@ -312,6 +342,9 @@ class _Decompiler:
             known = f"in{len(self.inputs)}"
             self.by_version[version] = known
             self.inputs[known] = dataset["spec_id"]
+            self.lines[known] = Lines(keys=frozenset(), base=True)
+            if dataset["spec_id"] in self.rate_roots:
+                self.rates.add(known)
         return known
 
     def step(self, node: Mapping[str, Any], *, at: str) -> dict[str, Any]:
@@ -331,18 +364,7 @@ class _Decompiler:
             case Verb.AGGREGATE:
                 return self.aggregate(node, parameters, at=at)
             case Verb.RANK:
-                # A stored recipe leaves an unset `limit` out. A definition's rank always has
-                # one, so no definition keeps every member.
-                if (limit := parameters.get("limit")) is None:
-                    raise _Hold(HeldReason.PARAMETER, f"{within}.limit")
-                return {
-                    "op": "rank",
-                    "input": child("frame_ref"),
-                    "by": "value",
-                    "order": "asc" if parameters["ascending"] else "desc",
-                    "limit": limit,
-                    "period": _rank_period(parameters, at=within),
-                }
+                return self.rank(child("frame_ref"), parameters, at=within)
             case Verb.GROWTH:
                 bounds = _bounds(parameters, at=within)
                 if None in bounds.values():
@@ -401,8 +423,51 @@ class _Decompiler:
                 return {
                     "op": "filter",
                     "input": child("frame_ref"),
-                    "where": _where(parameters["predicates"], at=f"{within}.predicates"),
+                    "where": _where(parameters, at=within),
                 }
+
+    def rank(self, source: str, parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
+        # A stored recipe leaves an unset `limit` out.
+        limit = parameters.get("limit")
+        step: dict[str, Any] = {
+            "op": "rank",
+            "input": source,
+            "by": "value",
+            "order": "asc" if parameters["ascending"] else "desc",
+            "limit": "all" if limit is None else limit,
+        }
+        if within := parameters.get("partition_by"):
+            words = sorted(map(_word, within))
+            if len(set(words)) < len(words):
+                raise _Hold(HeldReason.PARAMETER, f"{at}.partition_by")
+            step["partition_by"] = words
+        if parameters.get(_SPARSE):
+            step["allow_sparse"] = True
+        bounds = _bounds(parameters, at=at)
+        start, end = bounds["window_start"], bounds["window_end"]
+        aggregation = parameters.get("aggregation")
+        if aggregation is not None and aggregation not in _AGGREGATIONS:
+            raise _Hold(HeldReason.PARAMETER, f"{at}.aggregation")
+        period = "all" if start is None else canonical_period({"from": start, "to": end})
+        spans = self.lines[source].kind == "span"
+        if parameters.get("per_period"):
+            if aggregation is not None:
+                raise _Hold(HeldReason.PARAMETER, f"{at}.aggregation")
+            if spans or not several_periods(period):
+                raise _Hold(HeldReason.PERIOD, at)
+            step |= {"period": period, "per_period": True}
+            return step | ({"output": "position"} if limit is None else {})
+        if spans and start is None and aggregation is None:
+            return {**step, "period": "latest"}
+        if several_periods(period):
+            if aggregation is None:
+                if start is not None:
+                    raise _Hold(HeldReason.PERIOD, at)
+                # Each line has one year, whose mean it is. A rate has no sum.
+                aggregation = "mean" if source in self.rates else "sum"
+            if aggregation != "sum":
+                step["operation"] = aggregation
+        return {**step, "period": period}
 
     def aggregate(
         self, node: Mapping[str, Any], parameters: Mapping[str, Any], *, at: str
@@ -412,8 +477,11 @@ class _Decompiler:
         if operation not in _AGGREGATIONS:
             raise _Hold(HeldReason.PARAMETER, f"{within}.aggregation")
         columns = list(parameters["group_by"])
+        options: dict[str, Any] = {}
         if TIME_PERIOD_COLUMN not in columns:
-            raise _Hold(HeldReason.PARAMETER, f"{within}.group_by")
+            options["period"] = "all"
+        if parameters.get(_SPARSE):
+            options["allow_sparse"] = True
         source = node["inputs"]["frame_ref"]
         levels = _root_levels(self.roots, source)
         by: list[str | dict[str, Any]] = []
@@ -426,10 +494,10 @@ class _Decompiler:
             else:
                 by.append(word)
         name = self.name(source, at=f"{at}.inputs.frame_ref", levels=used)
-        if not by:
-            return {"op": "aggregate", "input": name, "by": [PERIOD], "operation": operation}
+        if not by and "period" not in options:
+            by = [PERIOD]
         by.sort(key=lambda item: item if isinstance(item, str) else item["role"])
-        return {"op": "aggregate", "input": name, "by": by, "operation": operation}
+        return {"op": "aggregate", "input": name, "by": by, "operation": operation, **options}
 
 
 def _without_frames(node: Mapping[str, Any]) -> dict[str, Any]:
@@ -512,10 +580,7 @@ def _bounds(parameters: Mapping[str, Any], *, at: str) -> dict[str, object]:
     bounds: dict[str, object] = {}
     for bound in _BOUNDS:
         if (reference := overlay.get(bound)) is not None:
-            if reference.get("anchor") != "latest" or reference.get("rule") != "half1":
-                raise _Hold(HeldReason.ROLLING_ENTRY, f"{at}.{_ROLLING}.{bound}")
-            offset = reference["offset"]
-            bounds[bound] = "latest" if offset == 0 else {"latest": offset}
+            bounds[bound] = _relative(reference, at=f"{at}.{_ROLLING}.{bound}")
         elif (literal := parameters.get(bound)) is None:
             bounds[bound] = None
         elif isinstance(literal, str) and _YEAR.match(literal):
@@ -525,41 +590,29 @@ def _bounds(parameters: Mapping[str, Any], *, at: str) -> dict[str, object]:
     return bounds
 
 
-def _offset(bound: object) -> int | None:
-    if bound == "latest":
-        return 0
-    if isinstance(bound, Mapping):
-        return cast("int", bound["latest"])
-    return None
+def _relative(reference: Mapping[str, Any], *, at: str) -> object:
+    """A rolling reference as a definition states it, `"latest"` or `{"latest": k}`."""
+    if reference.get("anchor") != "latest" or reference.get("rule") != "half1":
+        raise _Hold(HeldReason.ROLLING_ENTRY, at)
+    offset = reference["offset"]
+    return "latest" if offset == 0 else {"latest": offset}
 
 
-def _rank_period(parameters: Mapping[str, Any], *, at: str) -> object:
-    """A `rank` step's `period`. No window reads a span input, which states `"latest"`. A
-    summed window from `1 - n` to the latest is `{"last": n}`. One period is that period."""
-    bounds = _bounds(parameters, at=at)
-    start, end = bounds["window_start"], bounds["window_end"]
-    aggregation = parameters.get("aggregation")
-    if start is None and end is None and aggregation is None:
-        return "latest"
-    if aggregation == "sum":
-        first, last = _offset(start), _offset(end)
-        if first is None or last != 0 or first > -1:
-            raise _Hold(HeldReason.PERIOD, at)
-        return {"last": 1 - first}
-    if aggregation is not None:
-        raise _Hold(HeldReason.PARAMETER, f"{at}.aggregation")
-    if start is None or start != end:
-        raise _Hold(HeldReason.PERIOD, at)
-    return start
-
-
-def _where(predicates: object, *, at: str) -> dict[str, Any]:
+def _where(parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
     """A `filter` step's `where` from its one predicate."""
+    overlay = parameters.get(_ROLLING)
+    if overlay is not None and (not isinstance(overlay, Mapping) or set(overlay) - {_POPULATION}):
+        raise _Hold(HeldReason.ROLLING_ENTRY, f"{at}.{_ROLLING}")
+    predicates = parameters["predicates"]
+    at = f"{at}.predicates"
     if not isinstance(predicates, list) or len(predicates) != 1:
         raise _Hold(HeldReason.SEVERAL_PREDICATES, at)
     predicate = predicates[0]
     at = f"{at}.0"
-    if predicate.get(_ROLLING) is not None:
+    reference = predicate.get(_ROLLING)
+    if reference is not None and (
+        predicate.get("kind") != "ordered_threshold" or predicate["column"] != TIME_PERIOD_COLUMN
+    ):
         raise _Hold(HeldReason.ROLLING_ENTRY, f"{at}.{_ROLLING}")
     stated = {key for key, value in predicate.items() if value is not None}
     match predicate.get("kind"):
@@ -571,11 +624,13 @@ def _where(predicates: object, *, at: str) -> dict[str, Any]:
                 raise _Hold(HeldReason.PARAMETER, f"{at}.values")
             return {"column": _word(predicate["column"]), "in": sorted(set(values))}
         case "ordered_threshold":
-            if stated != {"kind", "column", "op", "value"}:
+            if stated - {_ROLLING} != {"kind", "column", "op", "value"}:
                 raise _Hold(HeldReason.PARAMETER, at)
             column = predicate["column"]
             value = predicate["value"]
-            if column == TIME_PERIOD_COLUMN:
+            if reference is not None:
+                value = _relative(reference, at=f"{at}.{_ROLLING}")
+            elif column == TIME_PERIOD_COLUMN:
                 if not isinstance(value, str) or not _YEAR.match(value):
                     raise _Hold(HeldReason.PERIOD, f"{at}.value")
                 value = int(value)
@@ -665,6 +720,9 @@ def compiled_recipe(
             for bound in _BOUNDS:
                 if bound in parameters and parameters[bound] is None:
                     parameters[bound] = shift_period(_FILLED, overlay[bound]["offset"])
+            for predicate in parameters.get("predicates") or ():
+                if predicate["kind"] == "ordered_threshold" and predicate["value"] is None:
+                    predicate["value"] = shift_period(_FILLED, predicate[_ROLLING]["offset"])
             rolling.append(overlay)
         return {"op_spec": {"verb": str(verb), "parameters": parameters}, "inputs": slots}
 
@@ -764,7 +822,7 @@ def structural_proof(
     lines) and canonicalised under `rules`, compiled again computes the stored recipe body
     `recipe`'s tree, compared by engine normal form as the module docstring describes.
     `Proven` gives the canonical definition, `Held` why it is not."""
-    decompiled = decompile(recipe)
+    decompiled = decompile(recipe, rates={old for old, mapped in root_map.items() if mapped.rate})
     if isinstance(decompiled, Held):
         return decompiled
     roots = recipe["roots"]
@@ -906,6 +964,20 @@ def _repointed_populations(populations: object, to: Mapping[str, str], *, at: st
     return repointed
 
 
+def _reads_one_value(parameters: Mapping[str, Any]) -> bool:
+    """Whether the aggregation of a rank with `parameters` may be left unstated. A rank that
+    states none refuses a line with two rows, so over no window it gives what the sum or the
+    mean of a line's one value does, and over one year what any aggregation does. The
+    decompiler writes a stated one as it is, so leaving it out here hides no other difference."""
+    if parameters.get("per_period"):
+        return False
+    overlay = parameters.get(_ROLLING) or {}
+    start, end = (overlay.get(bound) or parameters.get(bound) for bound in _BOUNDS)
+    if start is None and end is None:
+        return parameters.get("aggregation") in (None, "sum", "mean")
+    return start == end
+
+
 def _comparable(normal: Mapping[str, Any], *, populations: bool) -> dict[str, Any]:
     """The normal form `normal` without what the roots' data gives: a root rendering's `columns`
     and `enrichment`, and the order of `anchor_roots`. Each rolling `population` is kept in
@@ -921,6 +993,8 @@ def _comparable(normal: Mapping[str, Any], *, populations: bool) -> dict[str, An
             },
         }
     parameters = dict(normal["parameters"])
+    if normal["verb"] == Verb.RANK and _reads_one_value(parameters):
+        parameters.pop("aggregation", None)
     if isinstance(overlay := parameters.get(_ROLLING), Mapping):
         kept = {key: value for key, value in overlay.items() if key != _POPULATION}
         if populations:

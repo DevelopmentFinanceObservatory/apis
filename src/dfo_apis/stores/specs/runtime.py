@@ -144,7 +144,11 @@ def holds_every_place(document: Mapping[str, Any]) -> bool:
     """Whether the public base definition `document` reads every place its data covers: it
     names no role, bound or open, and its measure is observed at places. A measure whose
     families are all published by datasets of flows between parties (`_PARTY_DATASETS`) is
-    not. A definition naming a variable states no measure, and counts as observed at places."""
+    not. A definition naming a variable states no measure, and counts as observed at places.
+
+    The build of such a definition reads the countries with data alone where the full list of
+    places is too large or cannot be read (`dfo_data_tools.materialise.reads.place_scope`), and
+    its version says so in a `coverage_below_scope` warning."""
     shape = document.get("shape")
     if not shape or document.get("roles") or document.get("open_roles"):
         return False

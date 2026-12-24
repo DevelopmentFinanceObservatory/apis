@@ -119,11 +119,72 @@ def _compare(source: str, of: str, **stated: object) -> dict:
     return {"as": "c", "op": "compare", "input": source, "of": of, **stated}
 
 
+def _over(step: dict, source: str) -> dict:
+    return {**step, "input": source}
+
+
+def _total(**stated: object) -> dict:
+    return {"as": "m", "op": "aggregate", "input": "a", "by": "recipient", **stated}
+
+
+def _positions() -> dict:
+    return {**_rank("all"), "per_period": True, "limit": "all", "output": "position"}
+
+
+def _kept_years(source: str) -> dict:
+    return _over(_filter({"column": "period", "comparison": ">=", "value": 2018}), source)
+
+
+def _change(operation: str, source: str) -> dict:
+    period = {"from": 2018, "to": 2020}
+    return {"as": "c", "op": "growth", "input": source, "operation": operation, "period": period}
+
+
 # Each shape: its steps, the pointer route 5 refuses them at (`None` where it stores them), and,
 # for a shape route 5 stores, the engine code its build refuses with (`None` where it computes).
 # The build refuses every shape route 5 refuses.
 _SHAPES = [
     pytest.param([_rank({"last": 3})], None, None, id="rank-last-3"),
+    pytest.param([_rank("all")], None, None, id="rank-every-year"),
+    pytest.param([_rank({"from": 2017, "to": "latest"})], None, None, id="rank-from-a-year"),
+    pytest.param([_total(period="all"), _over(_rank("latest"), "m")], None, None, id="rank-totals"),
+    pytest.param([_positions(), _change("difference", "r")], None, None, id="growth-of-positions"),
+    pytest.param(
+        [_positions(), _change("relative", "r")],
+        "/derive/steps/1/input",
+        None,
+        id="relative-growth-of-positions",
+    ),
+    pytest.param(
+        [_positions(), _kept_years("r"), {**_rank(2020), "input": "f", "as": "q"}],
+        "/derive/steps/2/input",
+        None,
+        id="rank-of-positions",
+    ),
+    pytest.param(
+        [_positions(), _share("r", by="recipient", match="keyed")],
+        "/derive/steps/1/of",
+        None,
+        id="share-in-positions",
+    ),
+    pytest.param(
+        [_total(period="all"), _change("difference", "m")],
+        "/derive/steps/1/input",
+        None,
+        id="growth-of-totals-over-every-year",
+    ),
+    pytest.param(
+        [_total(period="all", operation="max"), _change("difference", "m")],
+        "/derive/steps/1/input",
+        None,
+        id="growth-of-the-largest-of-every-year",
+    ),
+    pytest.param(
+        [_filter({"column": "period", "comparison": ">", "value": {"latest": -2}})],
+        None,
+        None,
+        id="filter-the-last-years",
+    ),
     pytest.param(
         [_rank({"last": 20000})], "/derive/steps/0/period", None, id="rank-last-past-bound"
     ),
@@ -369,9 +430,46 @@ def test_a_share_whose_lines_leave_two_readings_is_refused(step):
             "of",
             id="a-compare-of-other-keys",
         ),
+        *(
+            pytest.param({**_rank("all"), **stated}, "request_invalid", None, member, id=name)
+            for name, stated, member in (
+                ("no-limit-by-name", {"limit": "none"}, "limit"),
+                ("a-span-with-no-end", {"period": {"from": 2015}}, "period"),
+                ("a-span-backwards", {"period": {"from": 2016, "to": 2015}}, "period"),
+                ("an-operation-over-one-year", {"period": 2020, "operation": "mean"}, "operation"),
+                ("each-of-one-year", {"period": 2020, "per_period": True}, "period"),
+                ("each-with-an-operation", {"per_period": True, "operation": "max"}, "operation"),
+                ("each-with-no-limit", {"per_period": True, "limit": "all"}, "limit"),
+                ("positions-of-totals", {"limit": "all", "output": "position"}, "output"),
+                ("within-every-key", {"partition_by": "recipient"}, "partition_by"),
+                ("within-a-year", {"partition_by": "period"}, "partition_by"),
+            )
+        ),
+        pytest.param(
+            {**_rank("all"), "partition_by": "sector"},
+            "derive_step_invalid",
+            "role_ambiguous",
+            "partition_by",
+            id="within-a-column-the-input-lacks",
+        ),
+        *(
+            pytest.param({**_total(), **stated}, "request_invalid", None, member, id=name)
+            for name, stated, member in (
+                ("no-column", {"by": []}, "by"),
+                ("every-year-by-year", {"by": ["period"], "period": "all"}, "by"),
+                ("a-span-of-years", {"period": {"from": 2015, "to": 2020}}, "period"),
+            )
+        ),
+        pytest.param(
+            _filter({"column": "value", "comparison": ">", "value": {"latest": -1}}),
+            "request_invalid",
+            None,
+            "where/value",
+            id="a-value-counted-from-the-latest-period",
+        ),
     ],
 )
-def test_a_by_that_pairs_no_columns_is_refused_at_its_member(step, code, cause, member):
+def test_a_member_that_fits_no_other_is_refused_where_it_stands(step, code, cause, member):
     problem, _ = _route_5([step])
 
     assert problem is not None
@@ -380,6 +478,17 @@ def test_a_by_that_pairs_no_columns_is_refused_at_its_member(step, code, cause, 
         cause,
         f"/derive/steps/0/{member}",
     )
+
+
+def test_an_aggregate_over_a_span_names_the_filter_that_gives_it():
+    years = {"from": 2019, "to": 2020}
+    refused, _ = _route_5([_total(period=years)])
+    where = {"column": "period", "comparison": ">=", "value": 2019}
+    stored, _ = _route_5([_filter(where), _over(_total(period="all"), "f")])
+
+    assert refused is not None
+    assert "filter step on period" in refused.detail
+    assert stored is None
 
 
 @pytest.mark.parametrize("by", ["recipient", ["recipient"], {"recipient": "recipient"}])
@@ -629,6 +738,38 @@ _EDITS = [
         [_share("b")],
         _PEOPLE,
         id="ratio-of-a-ratio",
+    ),
+    pytest.param(
+        [_PER_HEAD, _over(_rank("all"), "q")],
+        RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
+        "or set the step's operation to mean",
+        [_PER_HEAD, {**_over(_rank("all"), "q"), "operation": "mean"}],
+        _PEOPLE,
+        id="rank-by-a-sum-of-ratios",
+    ),
+    pytest.param(
+        [_rank({"from": 2030, "to": "latest"})],
+        RefusalCode.OP_SPEC_INVALID,
+        "Choose an earlier from",
+        [_rank({"from": 2020, "to": "latest"})],
+        {},
+        id="rank-from-a-year-to-come",
+    ),
+    pytest.param(
+        [{**_total(period="all"), "by": []}, _over(_rank("latest"), "m")],
+        None,
+        "a step that keeps a column besides period",
+        [_total(period="all"), _over(_rank("latest"), "m")],
+        {},
+        id="rank-of-one-line",
+    ),
+    pytest.param(
+        [{**_over(_rank("all"), "s"), "partition_by": ["recipient", "sector"]}],
+        None,
+        "Leave out the column to rank",
+        [{**_over(_rank("all"), "s"), "partition_by": ["recipient"]}],
+        {},
+        id="rank-within-every-column",
     ),
     pytest.param(
         [_compare("a", "b", operation="sum")],

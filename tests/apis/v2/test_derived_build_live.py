@@ -702,6 +702,100 @@ def test_population_rank_checks_graph_place_types(rig, extra_types, expected_sta
     }
 
 
+def test_a_share_of_a_total_over_places_of_several_levels_is_refused_until_they_are_filtered(rig):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "africa": 9000}
+    types = {"africa": ("Continent", "Place")}
+    places = {place: {"typeOf": types.get(place, ("Country", "Place"))} for place in values}
+    people = _population(rig, values, places)
+    share = {"as": "part", "op": "share", "by": "place", "match": "pooled"}
+    countries = {"column": "place", "in": ["country/GHA", "country/KEN"]}
+    kept = {"as": "kept", "op": "filter", "input": "people", "where": countries}
+    derives = [
+        _derived(rig, {"inputs": {"people": people}, "steps": steps})
+        for steps in (
+            [{**share, "input": "people", "of": "people"}],
+            [kept, {**share, "input": "kept", "of": "kept"}],
+        )
+    ]
+
+    refused, created = (_build(rig, derived) for derived in derives)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "place_levels_mixed")
+    assert "filter step on place" in problem["detail"]
+    assert created.status_code == 201, created.text
+    assert _values_of(rig, created.json()["id"]) == [25, 75]
+
+
+# The base has one line of 1,000 in 2015 and 2,000 in 2016.
+@pytest.mark.parametrize(
+    ("step", "rows", "latest"),
+    [
+        ({"op": "aggregate", "by": [], "period": "all"}, [("2015/2016", 3000)], None),
+        (
+            {"op": "aggregate", "by": [], "period": "all", "operation": "max"},
+            [("2016", 2000)],
+            None,
+        ),
+        (
+            {"op": "rank", "by": "value", "period": {"last": 2}, "operation": "mean"},
+            [("2015/2016", 1500)],
+            "2016",
+        ),
+        (
+            {
+                "op": "rank",
+                "by": "value",
+                "period": "all",
+                "per_period": True,
+                "limit": "all",
+                "output": "position",
+            },
+            [("2015", 1), ("2016", 1)],
+            None,
+        ),
+        (
+            {
+                "op": "filter",
+                "where": {"column": "period", "comparison": "<", "value": "latest"},
+            },
+            [("2015", 1000)],
+            "2016",
+        ),
+    ],
+    ids=["sum", "largest", "rank-by-a-mean", "positions", "before-the-latest"],
+)
+def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
+    derived = _derived(
+        rig, {"inputs": {"aid": _base(rig)}, "steps": [{"as": "s", "input": "aid", **step}]}
+    )
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert sorted((row["period"], row["value"]) for row in facts["preview"]) == rows
+    assert (facts.get("resolved_periods") or {}).get("period") == latest
+    rebuilt = _build(rig, derived, facts["id"])
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text
+
+
+def test_a_rank_that_starts_after_the_latest_year_names_its_period(rig):
+    years = {"from": 2030, "to": "latest"}
+    derived = _derived(
+        rig, {"inputs": {"aid": _base(rig)}, "steps": [{**_rank("aid"), "period": years}]}
+    )
+
+    failed = _build(rig, derived)
+
+    assert failed.status_code == 422, failed.text
+    problem = failed.json()
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "stat_var_unresolved")
+    assert "Choose an earlier from" in problem["detail"]
+
+
 def test_a_dataset_that_names_no_place_ranks_and_shares_every_place(rig):
     values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 4000}
     _population(rig, values, {place: {"typeOf": ("Country", "Place")} for place in values})

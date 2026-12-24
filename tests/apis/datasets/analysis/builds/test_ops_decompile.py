@@ -6,7 +6,7 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -245,6 +245,44 @@ _ROUND_TRIPS = [
             "where": {"column": "value", "comparison": "!=", "value": 2.5},
         }
     ),
+    *(
+        _definition(
+            {"as": "step0", "op": "aggregate", "input": "in0", "period": "all", **stated},
+        )
+        for stated in (
+            {"by": "recipient", "operation": "mean"},
+            {"by": [], "allow_sparse": True},
+            {"by": [{"role": "sector", "level": 1}]},
+        )
+    ),
+    *(
+        _definition({"as": "step0", "op": "rank", "input": "in0", "by": "value", **stated})
+        for stated in (
+            {"period": "all"},
+            {"period": "all", "operation": "min", "limit": "all"},
+            {"period": {"from": 2015, "to": "latest"}, "operation": "mean"},
+            {"period": {"last": 3}, "operation": "max", "allow_sparse": True},
+            {"period": "all", "per_period": True, "limit": "all", "output": "position"},
+            {"period": {"from": 2015, "to": 2020}, "per_period": True, "limit": 3},
+            {"period": 2020, "partition_by": ["recipient"], "limit": 1},
+        )
+    ),
+    *(
+        _definition(
+            {
+                "as": "step0",
+                "op": "filter",
+                "input": "in0",
+                "where": {"column": "period", "comparison": ">=", "value": value},
+            }
+        )
+        for value in ("latest", {"latest": -4})
+    ),
+    # A rank of one figure for all years of each line, which states no aggregation.
+    _definition(
+        {"as": "step0", "op": "aggregate", "input": "in0", "by": "sector", "period": "all"},
+        {"as": "step1", "op": "rank", "input": "step0", "by": "value"},
+    ),
     # A step two later steps read, which the compiled tree computes under each.
     _definition(
         {"as": "step0", "op": "aggregate", "input": "in0", "by": "recipient"},
@@ -320,6 +358,9 @@ def _predicate(**fields: object) -> Callable[[dict], None]:
 
 _AGGREGATE = _definition({"as": "step0", "op": "aggregate", "input": "in0", "by": "recipient"})
 _LATEST_RANK = _definition({"as": "step0", "op": "rank", "input": "in0", "by": "value"})
+_ALL_RANK = _definition(
+    {"as": "step0", "op": "rank", "input": "in0", "by": "value", "period": "all"}
+)
 _COMPARE = _definition({"as": "step0", "op": "compare", "input": "in0", "of": "in1"}, inputs=_TWO)
 _JOIN = _definition(
     {"as": "step0", "op": "join", "input": "in0", "of": "in1", "by": "recipient"}, inputs=_TWO
@@ -335,10 +376,11 @@ _PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "C
     [
         (_AGGREGATE, _set(_params, "unit", {"pin": "USD"}), HeldReason.UNIT_PIN),
         (_COMPARE, _set(_params, "left_entity", {"destination": "x"}), HeldReason.ENTITY_PIN),
-        (_AGGREGATE, _set(_params, "group_by", ["destination"]), HeldReason.PARAMETER),
         (_AGGREGATE, _set(_params, "aggregation", "count"), HeldReason.PARAMETER),
-        (_LATEST_RANK, _set(_params, "partition_by", ["origin"]), HeldReason.PARAMETER),
-        (_LATEST_RANK, _set(_params, "per_period", True), HeldReason.PARAMETER),
+        # Version 2 ranks one year with no `per_period`, which gives amounts alone.
+        (_LATEST_RANK, _set(_params, "per_period", True), HeldReason.PERIOD),
+        (_ALL_RANK, _set(_params, "per_period", True), HeldReason.PARAMETER),
+        (_ALL_RANK, _set(_params, "aggregation", "median"), HeldReason.PARAMETER),
         (_AGGREGATE, _set(_params, "strict", True), HeldReason.PARAMETER),
         (
             _FILTER,
@@ -465,14 +507,50 @@ def test_two_legacy_datasets_mapped_to_one_dataset_are_held():
     assert outcome == Held(reason=HeldReason.MAPPED_TOGETHER, at="inputs")
 
 
-def test_a_rank_that_keeps_every_member_is_held_for_its_limit():
-    recipe = _recorded_rank(_RANKED)
+def _unaggregated(definition: Mapping[str, Any]) -> dict[str, Any]:
+    """The recipe `definition` compiles to, its last step a rank that states no aggregation and
+    no limit, as version 1 records the call that states neither."""
+    recipe = _compiled(_canonical(definition))
+    _params(recipe)["aggregation"] = None
     # A recorded recipe leaves out a limit the rank did not set.
-    del recipe["tree"]["op_spec"]["parameters"]["limit"]
+    del _params(recipe)["limit"]
+    return recipe
 
-    outcome = decompile(recipe)
 
-    assert outcome == Held(reason=HeldReason.PARAMETER, at="tree.op_spec.parameters.limit")
+def test_a_rank_with_no_window_reads_every_year():
+    recipe = _unaggregated(_ALL_RANK)
+
+    outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
+
+    assert isinstance(outcome, Proven)
+    [step] = outcome.definition["steps"]
+    assert (step["period"], step["limit"], "operation" in step) == ("all", "all", False)
+
+
+def test_a_rank_of_rates_with_no_window_reads_their_mean():
+    quotient = {"as": "step0", "op": "share", "input": "in0", "of": "in1", "by": "recipient"}
+    recipe = _unaggregated(
+        _definition(
+            {**quotient, "match": "keyed", "operation": "quotient"},
+            {**_ALL_RANK["steps"][0], "as": "step1", "input": "step0"},
+            inputs=_TWO,
+        )
+    )
+
+    outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
+
+    assert isinstance(outcome, Proven)
+    assert outcome.definition["steps"][-1]["operation"] == "mean"
+
+
+@pytest.mark.parametrize(("rate", "operation"), [(True, "mean"), (False, None)])
+def test_a_rank_of_a_dataset_of_rates_with_no_window_reads_their_mean(rate, operation):
+    root = replace(ROOT_MAP[A], rate=rate)
+
+    outcome = structural_proof(_unaggregated(_ALL_RANK), {A: root}, rules=RULES)
+
+    assert isinstance(outcome, Proven)
+    assert outcome.definition["steps"][-1].get("operation") == operation
 
 
 def test_a_root_with_no_mapped_dataset_is_held():

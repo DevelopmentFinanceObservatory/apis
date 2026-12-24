@@ -294,8 +294,9 @@ def sum_side(
     frame has no grain for, and (`PlaceLevelsMixedError`) if `frame`'s
     places do not share any level, whether this side sums across them or keys by them,
     as the harness's `planner.shapes` refuses either side of a share over such a frame.
-    Given `memberships`, a side sums places of any level in place of that rule, and what its
-    sums count twice is found by `dfo_analysis_engine.run.amounts`.
+    Given `memberships`, a side keys by places of any level, and a numerator sums them, what its
+    sums count twice being found by `dfo_analysis_engine.run.amounts`. A denominator refuses to
+    sum them, since every ratio over it would divide by the same amounts several times.
     A flow party that totals other parties is left out of the side, whether
     the side sums across its role or keys by it, unless `entity` binds that
     role (`without_party_totals`). A whole total beside members of other
@@ -314,6 +315,9 @@ def sum_side(
     validate_entity_columns(frame, (*entity, *by))
     if memberships is None:
         require_one_place_level(frame, role_columns(frame))
+    elif side == "denominator":
+        pooled = [column for column in role_columns(frame) if column not in (*entity, *by)]
+        require_one_place_level(frame, pooled)
     frame, party_exclusions = without_party_totals(
         frame,
         (column for column in role_columns(frame) if column not in entity),

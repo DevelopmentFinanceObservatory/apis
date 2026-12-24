@@ -11,13 +11,18 @@ column a planner's implied sum keeps (`analysis.implied_groupby`).
 
 The steps become these verbs, every column named in the engine's words (`engine_column`):
 
-- `rank`: `rank` by the input's role columns, `ascending` for `order: "asc"`, with `limit`.
-  `latest` and `{"latest": -k}` read one period, `{"last": n}` the n periods to the latest,
-  summed per member, and a year that year. Over a span (`Lines.kind`), whose lines each have
-  one row labelled with the whole span, it reads every row with no window, so each line ranks
-  by its span's value. Every member tied at the limit stays.
-- `aggregate`: `aggregate` grouped by the `by` columns and `time_period`, by `operation`. A
-  role at a level groups by the `stat_var_<role>` column its rolled-up root keeps.
+- `rank`: `rank` by the input's role columns outside `partition_by`, `ascending` for
+  `order: "asc"`, with `limit`, and with none for `"all"`. `latest` and `{"latest": -k}` read
+  one period, a year that year, `{"last": n}` the n periods to the latest, `{"from", "to"}`
+  the periods of that span, and `"all"` every period, with no window. The values of several
+  periods become one per line by `operation`, or rank apart with `per_period`, whose values
+  are positions where there is no limit. Over a span (`Lines.kind`), whose lines each have
+  one row, it reads every row with no window, so each line ranks by its span's value. Every
+  member tied at the limit stays.
+- `aggregate`: `aggregate` grouped by the `by` columns and `time_period`, by `operation`, and
+  by the `by` columns alone for `period: "all"`. A role at a level groups by the
+  `stat_var_<role>` column its rolled-up root keeps.
+- `allow_sparse` on either is `allow_sparse_breakdowns`.
 - `share`: `share_of`, or `quotient_of` for `operation: "quotient"`, keyed on `by` per the
   step's `match`: `keyed` pairs each column on both sides, `pooled` divides by the total of `of`.
 - `growth`: `growth` per member of the input's role columns, `change` `absolute` for
@@ -27,7 +32,8 @@ The steps become these verbs, every column named in the engine's words (`engine_
   of `by`, else the key columns both sides share (`lines.compare_pairs`).
 - `join`: `join` on `by`.
 - `filter`: `category_match` for `in`, `ordered_threshold` for a comparison, a whole number
-  compared with `period` sent as the year it names.
+  compared with `period` sent as the year it names, and a value counted from the latest
+  period as a relative period.
 
 A relative period counts from one latest period over every input a step with a relative period
 reads, directly or through the steps under it (`anchor_roots`), as a `RelativeYear` the runner
@@ -64,7 +70,7 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_frame_grammar.rolling import shift_period
 from pydantic import ValidationError
 
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines, engine_column
@@ -73,6 +79,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_PREFIX,
     AnalysisRequest,
 )
+from dfo_apis.stores.specs.derived import bound_offset
 
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
 # The frame pair each slot of an op-spec names while its arguments are checked, as a run names
@@ -84,6 +91,10 @@ _MEMBERS = {
     "window_end": "period",
     "rolling": "period",
     "limit": "limit",
+    "aggregation": "operation",
+    "per_period": "per_period",
+    "partition_by": "partition_by",
+    "allow_sparse_breakdowns": "allow_sparse",
     "predicates": "where",
     "group_by": "by",
     "join_keys": "by",
@@ -304,7 +315,7 @@ class _Builder:
 
     def _bound(self, bound: object, *, step: str) -> object:
         """A period or bound of the step `step` as the engine reads it."""
-        offset = line_rules.offset(bound)
+        offset = bound_offset(bound)
         if offset is None:
             return str(bound)
         if self.period is not None:
@@ -313,21 +324,33 @@ class _Builder:
         return {"anchor": "latest", "offset": offset}
 
     def _rank(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
+        within = sorted(self._column(word, source) for word in step.get("partition_by", ()))
         arguments: dict[str, Any] = {
-            "rank_by": self._members(source),
+            "rank_by": [column for column in self._members(source) if column not in within],
             "ascending": step["order"] == "asc",
-            "limit": step["limit"],
         }
+        if step["limit"] != "all":
+            arguments["limit"] = step["limit"]
+        if within:
+            arguments["partition_by"] = within
+        if step.get("allow_sparse"):
+            arguments["allow_sparse_breakdowns"] = True
         period = step["period"]
         if source.kind == "span":
             return arguments
-        name = step["as"]
+        if step.get("per_period"):
+            arguments["per_period"] = True
+        if (operation := line_rules.years_operation(step)) is not None:
+            arguments["aggregation"] = operation
+        if period == "all":
+            return arguments
+        start = end = period
         if isinstance(period, dict) and "last" in period:
-            arguments["window_start"] = self._bound({"latest": 1 - period["last"]}, step=name)
-            arguments["window_end"] = self._bound("latest", step=name)
-            arguments["aggregation"] = "sum"
-        else:
-            arguments["window_start"] = arguments["window_end"] = self._bound(period, step=name)
+            start, end = {"latest": 1 - period["last"]}, "latest"
+        elif isinstance(period, dict) and "from" in period:
+            start, end = period["from"], period["to"]
+        arguments["window_start"] = self._bound(start, step=step["as"])
+        arguments["window_end"] = self._bound(end, step=step["as"])
         return arguments
 
     def _growth(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
@@ -351,10 +374,13 @@ class _Builder:
             f"{STAT_VAR_PREFIX}{word}" if word in levels else self._column(word, source)
             for word in line_rules.by_words(step)
         ]
-        arguments = {
-            "group_by": sorted({*columns, TIME_PERIOD_COLUMN}),
+        kept = {TIME_PERIOD_COLUMN} if line_rules.years_operation(step) is None else set()
+        arguments: dict[str, Any] = {
+            "group_by": sorted({*columns} | kept),
             "aggregation": step["operation"],
         }
+        if step.get("allow_sparse"):
+            arguments["allow_sparse_breakdowns"] = True
         _check_arguments("aggregate", arguments, step=step["as"])
         return {
             "verb": "aggregate",
@@ -377,6 +403,8 @@ class _Builder:
         if "in" in where:
             return {"kind": "category_match", "column": column, "values": list(where["in"])}
         value = where["value"]
+        if where["column"] == PERIOD and bound_offset(value) is not None:
+            value = self._bound(value, step=step["as"])
         if where["column"] not in (PERIOD, VALUE):
             raise StepRefused(
                 Refusal.filter_predicate_type_mismatch(
@@ -449,6 +477,20 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
         if (step := steps.get(step.get(side, ""))) is None:
             return None
     return step
+
+
+def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:
+    """Whether `refused` is the engine's refusal of a step whose period runs backwards once the
+    latest period is known, as one from 2030 to the latest does while that is 2024. Route 5
+    stores such a step, since only a build knows the latest period, and it refuses every other
+    invalid argument (`check_steps`)."""
+    if refused.code is not RefusalCode.OP_SPEC_INVALID or refused.path is None:
+        return False
+    step = step_at(definition, refused.path)
+    period = None if step is None else step.get("period")
+    if not isinstance(period, Mapping) or not {"from", "to"} <= period.keys():
+        return False
+    return (bound_offset(period["from"]) is None) != (bound_offset(period["to"]) is None)
 
 
 def step_names(definition: Mapping[str, Any], tree: Mapping[str, Any]) -> list[str]:
@@ -550,6 +592,7 @@ __all__ = [
     "StepRefused",
     "check_steps",
     "derived_request",
+    "ends_before_it_starts",
     "growth_inputs",
     "input_root",
     "is_difference",

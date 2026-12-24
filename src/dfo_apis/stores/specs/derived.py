@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, NotRequired, get_args
 from unicodedata import normalize
 
 from dfo_spec_kit import identity
+from dfo_spec_kit.identity import IdentityError
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, with_config
 from typing_extensions import TypedDict
 
@@ -62,9 +63,17 @@ class Interval(Closed):
     to: NotRequired[Bound]
 
 
+class Span(Closed):
+    start: Annotated[Bound, Field(alias="from")]
+    to: Bound
+
+
 class Level(Closed):
     role: ColumnName
     level: Annotated[int, Field(ge=0)]
+
+
+Reduction = Literal["sum", "mean", "max", "min"]
 
 
 class Step(Closed):
@@ -77,14 +86,23 @@ class Rank(Step):
     by: Literal["value"]
     order: NotRequired[Literal["asc", "desc"]]
     # The engine's cap (`dfo_analysis_engine.spec.op_spec.MAX_RANK_LIMIT`).
-    limit: NotRequired[Annotated[int, Field(ge=1, le=1000)]]
-    period: NotRequired[Bound | Last]
+    limit: NotRequired[Annotated[int, Field(ge=1, le=1000)] | Literal["all"]]
+    period: NotRequired[Bound | Last | Span | Literal["all"]]
+    # How the years of a line become the one value it ranks by.
+    operation: NotRequired[Reduction]
+    per_period: NotRequired[bool]
+    output: NotRequired[Literal["amount", "position"]]
+    partition_by: NotRequired[ColumnName | Annotated[list[ColumnName], Field(min_length=1)]]
+    allow_sparse: NotRequired[bool]
 
 
 class Aggregate(Step):
     op: Literal["aggregate"]
-    by: ColumnName | Level | Annotated[list[ColumnName | Level], Field(min_length=1)]
-    operation: NotRequired[Literal["sum", "mean", "max", "min"]]
+    # Empty only beside `period: "all"`, for one figure over every line and year.
+    by: ColumnName | Level | list[ColumnName | Level]
+    operation: NotRequired[Reduction]
+    period: NotRequired[Literal["all"]]
+    allow_sparse: NotRequired[bool]
 
 
 class Share(Step):
@@ -122,7 +140,7 @@ class Join(Step):
 class Comparison(Closed):
     column: ColumnName
     comparison: Literal[">", ">=", "<", "<=", "=", "!="]
-    value: ThresholdString | int | float
+    value: ThresholdString | int | float | Latest
 
 
 class CodeSelection(Closed):
@@ -153,6 +171,15 @@ class DerivedDefinition(Closed):
 
 
 DERIVED = TypeAdapter(DerivedDefinition)
+
+
+class StepInvalid(IdentityError):
+    """A step whose members contradict one another: the step's index and the member at fault."""
+
+    def __init__(self, message: str, *, step: int, member: str) -> None:
+        super().__init__("schema_violation", message)
+        self.step = step
+        self.member = member
 
 
 def _nfc(value: Any) -> Any:
@@ -209,6 +236,155 @@ def canonical_pairing(
     return names[0] if len(names) == 1 else names
 
 
+def bound_offset(bound: object) -> int | None:
+    """A relative bound's offset from the latest period, `None` for a year."""
+    if bound == "latest":
+        return 0
+    if isinstance(bound, Mapping) and "latest" in bound:
+        return bound["latest"]
+    return None
+
+
+def canonical_bound(bound: Any) -> Any:
+    """`bound` with the latest period in its one spelling, `"latest"`."""
+    return "latest" if bound_offset(bound) == 0 else bound
+
+
+def canonical_period(period: Any) -> Any:
+    """The one form of a rank's `period`: the last n periods as `{"last": n}`, a span of one
+    period as that period, and the latest period as `"latest"`."""
+    if period == {"last": 1}:
+        return "latest"
+    if not isinstance(period, Mapping) or "from" not in period:
+        return canonical_bound(period)
+    start, end = canonical_bound(period["from"]), canonical_bound(period["to"])
+    if start == end:
+        return start
+    first = bound_offset(start)
+    if end == "latest" and first is not None:
+        return {"last": 1 - first}
+    return {"from": start, "to": end}
+
+
+def several_periods(period: object) -> bool:
+    """Whether a rank's canonical `period` holds more than one period."""
+    return period == "all" or (isinstance(period, Mapping) and "latest" not in period)
+
+
+def runs_backwards(start: object, end: object) -> bool:
+    """Whether the bound `start` is after `end`, where the two alone say so."""
+    first, last = bound_offset(start), bound_offset(end)
+    if isinstance(start, int) and isinstance(end, int):
+        return start > end
+    return first is not None and last is not None and first > last
+
+
+def _canonical_rank(step: dict, *, index: int, aliases: Mapping[str, str]) -> None:
+    def refuse(message: str, member: str) -> StepInvalid:
+        return StepInvalid(message, step=index, member=member)
+
+    step.setdefault("order", "desc")
+    step.setdefault("limit", 10)
+    stated = "period" in step
+    period = step.setdefault("period", "latest")
+    if (
+        isinstance(period, dict)
+        and "from" in period
+        and runs_backwards(period["from"], period["to"])
+    ):
+        raise refuse("A rank's from is not after its to", "period")
+    period = step["period"] = canonical_period(period)
+    several = several_periods(period)
+    per_period = step.get("per_period", False)
+    if per_period and not several:
+        raise refuse(
+            "A rank with per_period ranks each year of a span, so its period is a span, the last "
+            "years or all",
+            "period" if stated else "per_period",
+        )
+    if "operation" in step and (per_period or not several):
+        raise refuse(
+            "A rank's operation makes one value of several years. With per_period or one year, "
+            "each line has one value already, so leave operation out",
+            "operation",
+        )
+    if step.get("output") == "position":
+        if not per_period or step["limit"] != "all":
+            raise refuse(
+                'A rank gives positions with per_period true and limit "all" alone', "output"
+            )
+    elif per_period and step["limit"] == "all":
+        raise refuse(
+            'A rank of every line in each year gives positions. Send output "position", or a '
+            "limit for the amounts of the first lines",
+            "limit",
+        )
+    if step.get("operation") == "sum":
+        del step["operation"]
+    if step.get("output") == "amount":
+        del step["output"]
+    if not per_period:
+        step.pop("per_period", None)
+    if "partition_by" in step:
+        words = step["partition_by"]
+        words = [
+            column_name(word, aliases) for word in ([words] if isinstance(words, str) else words)
+        ]
+        if len(set(words)) < len(words):
+            raise refuse("A partition_by names each column once", "partition_by")
+        if "period" in words:
+            raise refuse(
+                "A partition_by names no period. Send per_period true to rank each year apart",
+                "partition_by",
+            )
+        step["partition_by"] = sorted(words)
+
+
+def _canonical_aggregate(step: dict, *, index: int, aliases: Mapping[str, str]) -> None:
+    step.setdefault("operation", "sum")
+    if not isinstance(step["by"], list):
+        step["by"] = [step["by"]]
+    for i, item in enumerate(step["by"]):
+        if isinstance(item, str):
+            step["by"][i] = column_name(item, aliases)
+        else:
+            item["role"] = column_name(item["role"], aliases)
+    groups = {item if isinstance(item, str) else item["role"]: item for item in step["by"]}
+    if len(groups) != len(step["by"]):
+        raise invalid("Duplicate grouping role")
+    if step.get("period") == "all":
+        if "period" in groups:
+            raise StepInvalid(
+                'An aggregate with period "all" gives one row for all years, so its by names no '
+                "period",
+                step=index,
+                member="by",
+            )
+    elif not groups:
+        raise StepInvalid(
+            'An aggregate names a column in by, unless its period is "all"',
+            step=index,
+            member="by",
+        )
+    step["by"] = [groups[role] for role in sorted(groups)]
+
+
+def _canonical_filter(step: dict, *, index: int, aliases: Mapping[str, str]) -> None:
+    where = step["where"]
+    where["column"] = column_name(where["column"], aliases)
+    # Only the code-list form names nodes. Comparison values are literals.
+    if "in" in where:
+        where["in"] = sorted({aliases.get(code, code) for code in where["in"]})
+    elif isinstance(where["value"], dict):
+        if where["column"] != "period":
+            raise StepInvalid(
+                "A value counted from the latest period is compared with period alone",
+                step=index,
+                member="where/value",
+            )
+        where["value"] = canonical_bound(where["value"])
+
+
 def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
     """Resolve references in declaration order. Relative periods stay symbolic."""
     try:
@@ -217,7 +393,7 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
     except ValidationError as error:
         raise invalid("Invalid derived definition") from error
     available = set(result["inputs"])
-    for step in result["steps"]:
+    for index, step in enumerate(result["steps"]):
         if step["input"] not in available or ("of" in step and step["of"] not in available):
             raise invalid("An input must name a dataset or an earlier step")
         if step["as"] in available:
@@ -225,39 +401,18 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
         available.add(step["as"])
         match step["op"]:
             case "rank":
-                step.setdefault("order", "desc")
-                step.setdefault("limit", 10)
-                # A one-period window contains only the shared latest anchor.
-                if step.setdefault("period", "latest") in ({"latest": 0}, {"last": 1}):
-                    step["period"] = "latest"
+                _canonical_rank(step, index=index, aliases=aliases)
             case "growth":
                 step.setdefault("operation", "difference")
                 period = step.setdefault("period", {})
                 period.setdefault("to", "latest")
                 for bound in ("from", "to"):
-                    if period.get(bound) == {"latest": 0}:
-                        period[bound] = "latest"
+                    if bound in period:
+                        period[bound] = canonical_bound(period[bound])
             case "aggregate":
-                step.setdefault("operation", "sum")
-                if not isinstance(step["by"], list):
-                    step["by"] = [step["by"]]
-                for i, item in enumerate(step["by"]):
-                    if isinstance(item, str):
-                        step["by"][i] = column_name(item, aliases)
-                    else:
-                        item["role"] = column_name(item["role"], aliases)
-                groups = {
-                    item if isinstance(item, str) else item["role"]: item for item in step["by"]
-                }
-                if len(groups) != len(step["by"]):
-                    raise invalid("Duplicate grouping role")
-                step["by"] = [groups[role] for role in sorted(groups)]
+                _canonical_aggregate(step, index=index, aliases=aliases)
             case "filter":
-                where = step["where"]
-                where["column"] = column_name(where["column"], aliases)
-                # Only the code-list form names nodes. Comparison values are literals.
-                if "in" in where:
-                    where["in"] = sorted({aliases.get(code, code) for code in where["in"]})
+                _canonical_filter(step, index=index, aliases=aliases)
             case "share":
                 step.setdefault("operation", "share")
                 if (
@@ -269,6 +424,8 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
                 step.setdefault("operation", "difference")
         if step["op"] in PAIRED and "by" in step:
             step["by"] = canonical_pairing(step["by"], aliases)
+        if step.get("allow_sparse") is False:
+            del step["allow_sparse"]
     try:
         return identity.canonicalize(result)
     except ValueError as error:

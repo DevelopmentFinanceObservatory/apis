@@ -574,6 +574,36 @@ def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_mat
     assert "no match" not in warnings[1]["detail"]
 
 
+def test_a_member_a_quotient_would_divide_by_zero_is_named():
+    flows: list[_Row] = [
+        ("country/USA", "country/KEN", "2020", 1.0),
+        ("country/USA", "country/UGA", "2020", 1.0),
+        ("country/GBR", "country/KEN", "2020", 0.0),
+        ("country/GBR", "country/UGA", "2020", 2.0),
+    ]
+    steps = [
+        {
+            "as": name,
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "provider", "in": [provider]},
+        }
+        for name, provider in (("us", "country/USA"), ("uk", "country/GBR"))
+    ]
+    share = {"as": "s", "op": "share", "input": "us", "of": "uk", "by": "recipient"}
+    evaluation, definition = _evaluated(
+        _FLOW, flows, *steps, {**share, "match": "keyed", "operation": "quotient"}
+    )
+
+    [warning] = build.unmatched_warnings(
+        build.keys_left_out(evaluation, definition=definition), fields={}
+    )
+    params = warning["params"]
+
+    assert (params["kind"], params["input"], params["count"]) == ("zero_denominator", "us", 1)
+    assert [member["id"] for member in params["members"]] == ["country/KEN"]
+
+
 def test_a_combination_left_out_names_no_member_that_keeps_other_rows():
     flows: list[_Row] = [
         ("country/FRA", "country/KEN", "2020", 5.0),

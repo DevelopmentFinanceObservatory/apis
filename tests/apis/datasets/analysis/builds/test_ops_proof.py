@@ -6,12 +6,14 @@ a normal form's proof (`ops_proof.ineligible`, `ops_proof.live_recipe`)."""
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import ComposedUnit
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.recipe import (
@@ -20,6 +22,7 @@ from dfo_analysis_engine.spec.recipe import (
     normal_form_hash,
     rolling_places,
 )
+from dfo_apis.datasets.analysis.builds import ops_proof
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.ops_decompile import HeldReason, MappedRoot, Proven
@@ -51,6 +54,7 @@ from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
 from dfo_apis.stores.database.ops_proofs import StoredRecipe
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_build import flow_source
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _BY_RECIPIENT,
@@ -160,6 +164,34 @@ def test_check_2_gives_one_digest_for_the_legacy_tree_and_its_definition():
     assert legacy.startswith("out_")
     # Both runs read the mapped datasets at their heads, never the legacy roots.
     assert sorted(set(source.reads)) == [A2, B2]
+
+
+def test_an_input_in_a_composed_unit_is_read_as_one_of_rates(monkeypatch):
+    per_head = ComposedUnit(numerator="dcid:USDollar", denominator="dcid:Person")
+    heads = {A2: per_head, B2: "USD"}
+    columns = ("stat_var", "recipient", "time_period", "value", "unit")
+    monkeypatch.setattr(ops_proof, "_mapped_dataset", lambda tx, old: {A: A2, B: B2}[old])
+    monkeypatch.setattr(
+        ops_proof, "input_lines", lambda tx, definition, **_: dict.fromkeys(heads, _BY_RECIPIENT)
+    )
+    source = SimpleNamespace(
+        groupby_index=None,
+        stored_frame=lambda version: frame_of_rows(
+            columns, [("dcid:SV", "country/KEN", "2020", 1.0, heads[version.version_id])]
+        ),
+    )
+    prover = OpsProver(
+        store=cast(Any, SimpleNamespace(transaction=nullcontext)),
+        source=cast(Any, source),
+        release="r",
+        rules=cast(Any, None),
+    )
+    monkeypatch.setattr(prover, "_head", lambda tx, name: SimpleNamespace(version_id=name))
+
+    inputs = prover.inputs(_legacy_recipe())
+
+    assert isinstance(inputs, Inputs)
+    assert {name: root.rate for name, root in inputs.roots.items()} == {A: True, B: False}
 
 
 def test_check_2_gives_two_digests_when_the_rows_read_differ():

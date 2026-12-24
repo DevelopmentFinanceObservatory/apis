@@ -50,14 +50,14 @@ one of whose inputs is withdrawn.
 
 The engine leaves a party that totals other parties out of a sum, a rank or a share, and reads
 which parties those are from columns the canonical frame does not store. `StoredVersions.reading`
-supplies them for the steps that read them (`_PARTY_OPS`), and a rank's place types, for the
-length of the run. The version stores none of them.
+supplies them for the steps that read them (`_PARTY_OPS`), and the place types a rank and a
+share read (`_LEVEL_OPS`), for the length of the run. The version stores none of them.
 
 A sum also needs the members of each total, to tell whether the parties beside it stand for it
 (`dfo_analysis_engine.kernel.party_totals`). `counted_twice.total_members` gives them from the code
 index and the membership policy. The facts name each party a step left out, with how many rows
 (`left_out_warnings`), and the members one side of a share, a compare or a join has and the other
-lacks, or has in other periods only (`unmatched_warnings`).
+lacks, has in other periods only, or divides by zero (`unmatched_warnings`).
 
 No column says which places include one another either, so the evaluation asks
 `counted_twice.run_memberships` for two places or parties a value of the result counts twice, such
@@ -103,7 +103,7 @@ from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
-from dfo_analysis_engine.run.evaluate import EvaluatedStep, Evaluation
+from dfo_analysis_engine.run.evaluate import EvaluatedStep, Evaluation, UnmatchedReason
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
@@ -119,7 +119,7 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
@@ -251,6 +251,9 @@ _RANK = "rank"
 # refuse several parties whose kinds the frame lacks. `growth`, `compare`, `join` and `filter`
 # read no kind.
 _PARTY_OPS = frozenset({_RANK, "aggregate", "share"})
+# The steps whose verbs refuse places of several levels: a rank of them, and a share whose `of`
+# sums them, which a keyed share does over each column it does not match on.
+_LEVEL_OPS = frozenset({_RANK, "share"})
 # The party columns those verbs read: a party's kind, and the class and whole cells that decide
 # which totals add up beside other parties.
 _PARTY_COLUMNS = (
@@ -260,14 +263,16 @@ _PARTY_COLUMNS = (
 )
 
 
-def _sums_periods(step: Mapping[str, Any]) -> bool:
-    """Whether `step` ranks by the sum of the last periods of its input."""
-    return step["op"] == _RANK and isinstance(step["period"], Mapping) and "last" in step["period"]
+def _reduces_years(step: Mapping[str, Any]) -> bool:
+    """Whether `step` ranks each line by one value of several years."""
+    return step["op"] == _RANK and years_operation(step) is not None
 
 
 def _keeps_rows(step: Mapping[str, Any]) -> bool:
     """Whether `step` keeps rows of its input, each naming the one amount it counts."""
-    return step["op"] == "filter" or (step["op"] == _RANK and not _sums_periods(step))
+    return step["op"] == "filter" or (
+        step["op"] == _RANK and not _reduces_years(step) and step.get("output") != "position"
+    )
 
 
 def _adds(step: Mapping[str, Any]) -> bool:
@@ -275,7 +280,7 @@ def _adds(step: Mapping[str, Any]) -> bool:
     return (
         step["op"] in ("aggregate", "share")
         or (step["op"] == "compare" and step["operation"] == "sum")
-        or _sums_periods(step)
+        or _reduces_years(step)
     )
 
 
@@ -754,7 +759,7 @@ class StoredVersions:
                 frame, stored, groupby=groupby, code_index=self.groupby_index
             )
         columns = {name for name, _ in _PARTY_COLUMNS} if self.ops & _PARTY_OPS else set()
-        if _RANK in self.ops:
+        if self.ops & _LEVEL_OPS:
             columns.add(type_column(PLACE_ROLE))
         return self._described(frame, columns)
 
@@ -1430,14 +1435,21 @@ def left_out_warnings(
 
 
 MAX_UNMATCHED_MEMBERS = 20
-"""The most members, and the most combinations of members, an `unmatched` or `period_unmatched`
-warning names. Its `count` counts every one."""
+"""The most members, and the most combinations of members, a warning of a kind in `_KINDS` names.
+Its `count` counts every one."""
+
+# The `kind` a `members_left_out` warning states for each reason of the engine.
+_KINDS: Mapping[UnmatchedReason, str] = {
+    "unmatched_key": "unmatched",
+    "period_unmatched": "period_unmatched",
+    "zero_denominator": "zero_denominator",
+}
 
 
 @dataclass(frozen=True)
 class KeysLeftOut:
-    """The keys of the side `input` of the step `step` that its other side, `other`, has in no
-    period or, where `in_other_periods`, that both have in no common period: how many, the first
+    """The keys of the side `input` of the step `step` that it has no row for because of what
+    `reason` says of its other side, `other` (`evaluate.UnmatchedKeys`): how many, the first
     `MAX_UNMATCHED_MEMBERS`, and as many `members` of them that no row of the step names."""
 
     step: str
@@ -1446,7 +1458,7 @@ class KeysLeftOut:
     count: int
     keys: tuple[tuple[str, ...], ...]
     members: tuple[str, ...]
-    in_other_periods: bool
+    reason: UnmatchedReason
 
     @property
     def refs(self) -> list[str]:
@@ -1460,19 +1472,19 @@ def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> l
     computed twice."""
     names = step_names(definition, evaluation.tree)
     steps = {step["as"]: step for step in definition["steps"]}
-    found: dict[tuple[str, str, bool], KeysLeftOut] = {}
+    found: dict[tuple[str, str, str], KeysLeftOut] = {}
     for evaluated in evaluation.steps:
         step = steps[names[evaluated.node]]
         for unmatched in evaluated.unmatched:
             side, other = ("input", "of") if unmatched.slot == "data" else ("of", "input")
-            found[step["as"], side, unmatched.in_other_periods] = KeysLeftOut(
+            found[step["as"], side, unmatched.reason] = KeysLeftOut(
                 step=step["as"],
                 input=step[side],
                 other=step[other],
                 count=len(unmatched.keys),
                 keys=unmatched.keys[:MAX_UNMATCHED_MEMBERS],
                 members=unmatched.without_rows[:MAX_UNMATCHED_MEMBERS],
-                in_other_periods=unmatched.in_other_periods,
+                reason=unmatched.reason,
             )
     return list(found.values())
 
@@ -1480,8 +1492,8 @@ def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> l
 def unmatched_warnings(
     left_out: Iterable[KeysLeftOut], *, fields: Mapping[str, Mapping[str, str]]
 ) -> list[dict[str, object]]:
-    """A `members_left_out` warning for each entry of `left_out`, of kind `unmatched`, or
-    `period_unmatched` where the two sides have the members in no common period. Keys of several
+    """A `members_left_out` warning for each entry of `left_out`, of the kind its reason has
+    (`_KINDS`). Keys of several
     columns are stated as `combinations`, and `members` then names those with no row at all."""
 
     def label(member: str) -> str:
@@ -1497,12 +1509,14 @@ def unmatched_warnings(
         if entry.count > 1:
             noun = "combinations of members" if several else "members"
         example = " with ".join(map(label, entry.keys[0]))
-        why = (
-            f"{entry.input} and {entry.other} have no period in common for "
-            f"{'it' if entry.count == 1 else 'them'}"
-            if entry.in_other_periods
-            else f"{entry.other} has no match"
-        )
+        them = "it" if entry.count == 1 else "them"
+        why = {
+            "unmatched_key": f"{entry.other} has no match",
+            "period_unmatched": (
+                f"{entry.input} and {entry.other} have no period in common for {them}"
+            ),
+            "zero_denominator": f"{entry.other} is zero for {them} in every period both have",
+        }[entry.reason]
         warnings.append(
             {
                 "code": "members_left_out",
@@ -1514,7 +1528,7 @@ def unmatched_warnings(
                 "params": {
                     **({"members": named(entry.members)} if entry.members else {}),
                     **({"combinations": [named(key) for key in entry.keys]} if several else {}),
-                    "kind": "period_unmatched" if entry.in_other_periods else "unmatched",
+                    "kind": _KINDS[entry.reason],
                     "step": entry.step,
                     "input": entry.input,
                     "count": entry.count,

@@ -209,18 +209,22 @@ def may_add(
 _EXACT = Policy()
 
 
+type UnmatchedReason = Literal["unmatched_key", "period_unmatched", "zero_denominator"]
+
+
 @dataclass(frozen=True, slots=True)
 class UnmatchedKeys:
     """The sorted `keys` of the input `slot` of a two-sided verb that its result has no row for,
-    each the members it names in the order of the columns the verb pairs. The other input has none
-    of them in any period or, where `in_other_periods`, both have them in no common period, which
-    the `data` slot alone states. `without_rows` are the members of `keys` no row of the result
+    each the members it names in the order of the columns the verb pairs. By `reason`, the other
+    input has none of them in any period (`unmatched_key`), both have them in no common period
+    (`period_unmatched`), or the denominator is zero in every period both have them in
+    (`zero_denominator`). The `data` slot alone states the last two. `without_rows` are the members of `keys` no row of the result
     names, in key order."""
 
     slot: Literal["data", "other"]
     keys: tuple[tuple[str, ...], ...]
     without_rows: tuple[str, ...]
-    in_other_periods: bool = False
+    reason: UnmatchedReason = "unmatched_key"
 
 
 def unmatched_keys(result: object, *, sides: Mapping[str, str] | None) -> list[UnmatchedKeys]:
@@ -230,6 +234,7 @@ def unmatched_keys(result: object, *, sides: Mapping[str, str] | None) -> list[U
     denominator. `sides` maps `data` and `other` to the engine sides, `None` for a verb whose
     `data` is its left side."""
     totals: frozenset[KeyPairs] = frozenset()
+    over_zero = result.keys_with_zero_denominator if isinstance(result, QuotientOfResult) else ()
     match result:
         case ShareOfResult() | QuotientOfResult():
             by_side: dict[str, Sequence[KeyPairs]] = {"left": result.unmatched_keys}
@@ -239,14 +244,15 @@ def unmatched_keys(result: object, *, sides: Mapping[str, str] | None) -> list[U
         case _:
             return []
     named = sides or {"data": "left", "other": "right"}
-    found: list[tuple[Literal["data", "other"], Sequence[KeyPairs], bool]] = [
-        ("data", by_side.get(named["data"], ()), False),
-        ("other", by_side.get(named["other"], ()), False),
-        ("data", result.keys_without_shared_period, True),
+    found: list[tuple[Literal["data", "other"], Sequence[KeyPairs], UnmatchedReason]] = [
+        ("data", by_side.get(named["data"], ()), "unmatched_key"),
+        ("other", by_side.get(named["other"], ()), "unmatched_key"),
+        ("data", result.keys_without_shared_period, "period_unmatched"),
+        ("data", over_zero, "zero_denominator"),
     ]
     held: set[object] | None = None
     unmatched = []
-    for slot, pairs, in_other_periods in found:
+    for slot, pairs, reason in found:
         keys = sorted(
             tuple(member for _, member in key) for key in pairs if key and key not in totals
         )
@@ -266,7 +272,7 @@ def unmatched_keys(result: object, *, sides: Mapping[str, str] | None) -> list[U
                 without_rows=tuple(
                     dict.fromkeys(member for key in keys for member in key if member not in held)
                 ),
-                in_other_periods=in_other_periods,
+                reason=reason,
             )
         )
     return unmatched
@@ -287,8 +293,7 @@ class EvaluatedStep:
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
     result's rows set side by side (`calls.VerbCall.framed_reporters`). `exclusions` are the rows
     its call left out, each record naming every flow party it left out. `unmatched` are the
-    keys one input of a two-sided verb has and the other lacks in every period
-    (`unmatched_keys`)."""
+    keys of a two-sided verb's inputs that its result has no row for (`unmatched_keys`)."""
 
     node: int
     verb: str

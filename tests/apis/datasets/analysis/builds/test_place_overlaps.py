@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run import shared_amounts
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis import counted_twice
@@ -197,9 +198,12 @@ class _Places(StoredVersions):
             source, steps = self.derived[version.dataset_id]
             return self.computed(source, steps or _NIGERIA_SUM)
         variable = self.variables.get(version.dataset_id, "dcid:SV")
+        held = self.held[version.dataset_id]
+        # A row of four cells states a reporter after its place.
+        named = ("observationAbout", "reporter")[: len(held[0]) - 2]
         return frame_of_rows(
-            ("stat_var", "observationAbout", "time_period", "value", "unit"),
-            [(variable, *row, "USD") for row in self.held[version.dataset_id]],
+            ("stat_var", *named, "time_period", "value", "unit"),
+            [(variable, *row, "USD") for row in held],
         )
 
     def computed(self, source: str, steps: list[dict[str, Any]]) -> Any:
@@ -329,29 +333,47 @@ def _refs(found: CountedTwice | None) -> set[str] | None:
             {"EasternAfrica", "WorldBankLowIncome"},
         ),
         (_in("2020", (_NO_LIST, 5.0), _KENYA), [_sum()], [8], {_NO_LIST, "country/KEN"}),
-        (
-            _in("2020", _KENYA, _WORLD),
-            [
-                _only("k", "country/KEN"),
-                {
-                    "as": "s",
-                    "op": "share",
-                    "operation": "share",
-                    "input": "k",
-                    "of": "a",
-                    "match": "pooled",
-                },
-            ],
-            [pytest.approx(100 * 3 / 103)],
-            {"Earth", "country/KEN"},
-        ),
     ],
-    ids=["sum", "mean", "regions-that-share-a-country", "no-list", "the-side-a-share-divides-by"],
+    ids=["sum", "mean", "regions-that-share-a-country", "no-list"],
 )
 def test_a_step_adds_up_places_that_share_amounts_and_names_them(rows, steps, values, named):
     built, found = _built(rows, steps=steps, lines=_BY_PLACE)
 
     assert (built, _refs(found)) == (values, named)
+
+
+@pytest.mark.parametrize("operation", ["share", "quotient"])
+def test_a_share_divides_by_the_sum_of_places_of_one_level_alone(operation):
+    share = {**_share("s", "k", "a"), "operation": operation}
+    steps = [_only("k", "country/KEN"), share]
+
+    values, found = _built(_in("2020", _KENYA, _NIGERIA), steps=steps, lines=_BY_PLACE)
+    codes = []
+    # The graph states no type for the second place.
+    for other in (_WORLD, ("country/ZZZ", 100.0)):
+        with pytest.raises(AnalysisRefused) as refused:
+            _built(_in("2020", _KENYA, other), steps=steps, lines=_BY_PLACE)
+        codes.append(refused.value.code)
+
+    assert values == [pytest.approx((100 if operation == "share" else 1) * 3 / 7)]
+    assert found is None
+    assert codes == [RefusalCode.PLACE_LEVELS_MIXED] * 2
+
+
+def test_a_keyed_quotient_divides_by_the_places_of_one_level_it_does_not_match_on():
+    lines = Lines(keys=frozenset({"place", "reporter"}), base=True)
+    quotient = {**_share("s", "a", "b"), "operation": "quotient", "by": "reporter"}
+    steps = [{**quotient, "match": "keyed"}]
+    numerator = [("country/KEN", "country/USA", "2020", 14.0)]
+
+    def over(*places: tuple[str, float]) -> list[float]:
+        of = [(place, "country/USA", "2020", value) for place, value in places]
+        return _built(cast(Any, numerator), cast(Any, of), steps=steps, lines=lines)[0]
+
+    assert over(_KENYA, _NIGERIA) == [2]
+    with pytest.raises(AnalysisRefused) as refused:
+        over(_KENYA, _WORLD)
+    assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
 
 
 def test_a_compare_adds_one_place_of_each_input_and_names_two_that_share_amounts():
