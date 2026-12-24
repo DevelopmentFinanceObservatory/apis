@@ -13,14 +13,18 @@ periods:
 
 A base definition's key columns are its open roles, each role bound to more than one member and
 each slot bound to a set of more than one node, since each member has a line. A role bound
-to one member is a column of the frame and identifies no line. An open role that is no party
+to one member is a column of the frame and identifies no line. A definition that names no role
+of a measure observed at places reads every place (`stores.specs.runtime.holds_every_place`),
+and its key column is `place`. A party role a definition leaves unnamed is no column, since it
+asks for the total over that role, and neither is a slot it leaves unbound. An open role that is no party
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
-them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` keeps the keys both
-sides share, and `join` gives the union. Route 5 reads them to refuse a step the definition alone
-rules out, and the derived build reads them for each step's engine arguments, so both read the
-same lines.
+them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` gives the columns it
+matches its sides on (`compare_pairs`), and `join` gives its `by`. Each two-sided step names a
+column its sides call by two names as its `input` does (`pairs_of`). Route 5 reads them to refuse a
+step the definition alone rules out, and the derived build reads them for each step's engine
+arguments, so both read the same lines.
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.specs.definition import ROLES, public_definition
+from dfo_apis.stores.specs.runtime import holds_every_place
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 type Kind = Literal["points", "span", "ratio"]
@@ -66,8 +72,32 @@ class Lines:
         return self.keys | self.columns
 
 
-def base_lines(definition: Mapping[str, Any], *, name: Callable[[str], str] = str) -> Lines:
-    """The lines of a public or legacy base definition, with the deployment's column aliases."""
+def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], bool]:
+    """Whether `code_index` observes a statistical variable between parties, as `base_lines`
+    asks. A variable the index lacks is taken as observed at places.
+
+    Raises:
+        ValueError: from the answer, where there is no index to ask.
+    """
+
+    def between_parties(variable: str) -> bool:
+        if code_index is None:
+            raise ValueError(f"No code index says what {variable} is observed at")
+        row = code_index.statvar_by_dcid(variable)
+        return row is not None and any(map(role_key_axis, row.observation_properties))
+
+    return between_parties
+
+
+def base_lines(
+    definition: Mapping[str, Any],
+    *,
+    between_parties: Callable[[str], bool],
+    name: Callable[[str], str] = str,
+) -> Lines:
+    """The lines of a public or legacy base definition, with the deployment's column aliases.
+    `between_parties` says whether a statistical variable is observed between parties, so that
+    it has no `place` column (`variables_between_parties`)."""
     legacy = definition.get("identity_version") == SPEC1
     if legacy:
         definition = public_definition(dict(definition))
@@ -86,6 +116,8 @@ def base_lines(definition: Mapping[str, Any], *, name: Callable[[str], str] = st
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
             slots.add(name(slot))
+    if holds_every_place(definition, between_parties=between_parties):
+        keys.add("place")
     return Lines(
         keys=frozenset(keys | slots),
         columns=frozenset(columns),
@@ -152,20 +184,20 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
             keys = frozenset(by_words(step))
             return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
         case "share":
-            by = step.get("by")
-            keys = frozenset({by}) if by else frozenset()
+            keys = frozenset(pairs_of(step.get("by")))
             return Lines(keys=keys, kind="ratio", slots=source.slots & keys)
         case "compare":
             # Compare and sum emit only the roles they pair on.
-            keys = source.keys & inputs[step["of"]].keys
+            keys = frozenset(compare_pairs(step, inputs))
             return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
         case "join":
-            other = inputs[step["of"]]
+            # A join emits only the roles it matches on, a column with one member among them.
+            names = frozenset(pairs_of(step["by"]))
             return Lines(
-                keys=source.keys | other.keys,
-                columns=source.columns | other.columns,
+                keys=names & source.keys,
+                columns=names - source.keys,
                 kind=source.kind,
-                slots=source.slots | other.slots,
+                slots=source.slots & names,
             )
     raise ValueError(f"unknown op {step['op']!r}")
 
@@ -185,13 +217,51 @@ def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> 
     return replace(tree_lines(steps, inputs)[steps[-1]["as"]], base=False)
 
 
-def share_match(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str | None:
-    """How a `share` by `by` matches its `of`: `keyed` when `of` has the `by` column, else
-    `pooled`. `None` for a share with no `by`."""
-    by = step.get("by")
+def pairs_of(by: str | Sequence[str] | Mapping[str, str] | None) -> dict[str, str]:
+    """The columns a two-sided step's `by` matches: each column of `input` with the column of `of`
+    that has the same members, none where it states no `by`."""
     if by is None:
-        return None
-    return "keyed" if by in lines[step["of"]].names else "pooled"
+        return {}
+    if isinstance(by, str):
+        return {by: by}
+    if isinstance(by, Mapping):
+        return dict(by)
+    return {word: word for word in by}
+
+
+def compare_pairs(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> dict[str, str]:
+    """The columns a `compare` matches its sides on: its `by`, else each key column both share."""
+    if "by" in step:
+        return pairs_of(step["by"])
+    return {key: key for key in lines[step["input"]].keys & lines[step["of"]].keys}
+
+
+def unpaired_keys(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> dict[str, frozenset[str]]:
+    """The key columns of `input` and of `of` a `compare` matches on nothing, by side, a side with
+    none left out. A line of such a side has no one line to be compared with."""
+    pairs = compare_pairs(step, lines)
+    left_out = {
+        "input": lines[step["input"]].keys - pairs.keys(),
+        "of": lines[step["of"]].keys - {*pairs.values()},
+    }
+    return {side: keys for side, keys in left_out.items() if keys}
+
+
+def share_match(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str | None:
+    """How a `share` by the columns of `by`, named alike on both sides, that states no `match`
+    matches its `of`: `keyed` when each is a key column of `of`, and `pooled` when a total is the
+    only thing `of` can be. That is an `of` whose every column is a column of the input other
+    than `by`'s, or a single line under an input with one member of each.
+
+    `None` when the lines leave two readings: `of` has some of the columns, or one member of one,
+    which may be a group of the input's members or one of them, or a column the input lacks,
+    which may be one of `by` under another name."""
+    by, source, of = pairs_of(step["by"]).keys(), lines[step["input"]], lines[step["of"]]
+    if by <= of.keys:
+        return "keyed"
+    if of.names <= source.names - by or not (of.keys or by & source.keys):
+        return "pooled"
+    return None
 
 
 def expanded_nodes(steps: Sequence[Mapping[str, Any]]) -> int:
@@ -223,13 +293,17 @@ __all__ = [
     "base_lines",
     "by_items",
     "by_words",
+    "compare_pairs",
     "engine_column",
     "expanded_nodes",
     "is_level",
     "offset",
     "output_lines",
+    "pairs_of",
     "relative_periods",
     "share_match",
     "step_lines",
     "tree_lines",
+    "unpaired_keys",
+    "variables_between_parties",
 ]

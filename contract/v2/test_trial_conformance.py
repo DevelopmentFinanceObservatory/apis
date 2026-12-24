@@ -1811,6 +1811,10 @@ def test_a_warning_that_names_members_carries_them():
         bare = {"code": code, "severity": "warn"}
         assert schema_errors(bare, "Warning"), code
         assert schema_errors({**bare, "params": members}, "Warning") == [], code
+    left_out = {"code": "members_left_out", "severity": "warn"}
+    pairs = {"combinations": [[*members["members"], {"id": "country/FRA", "label": "France"}]]}
+    assert schema_errors({**left_out, "params": pairs}, "Warning") == []
+    assert schema_errors({**left_out, "params": {"kind": "unmatched"}}, "Warning")
     for code in ("sums_components", "splices_components"):
         bare = {"code": code, "severity": "info"}
         assert schema_errors(bare, "Warning") == [], code

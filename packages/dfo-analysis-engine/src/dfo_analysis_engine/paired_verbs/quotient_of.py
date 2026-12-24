@@ -82,6 +82,7 @@ from dfo_analysis_engine.kernel.common import (
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
+    KeyPairs,
     PooledParties,
     agreed_facets,
     combine_exclusions,
@@ -93,7 +94,6 @@ from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.paired_verbs.two_sided import (
     Cells,
     Key,
-    KeyPairs,
     KeyPeriods,
     NonFiniteCellError,
     ResultCoverage,
@@ -103,6 +103,7 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     denominator_key_columns,
     divide_cell,
     key_sample,
+    keys_of_totals_left_out,
     pair_periods,
     period_names,
     record_cells,
@@ -233,7 +234,9 @@ class QuotientOfResult:
     `keys_without_shared_period`, which pair and do not share any period with their
     group; and `keys_with_zero_denominator`, whose every shared period has a
     zero denominator. `dropped_key_count` is their total, and with the keys
-    in `period_quotients` they are every numerator key.
+    in `period_quotients` they are every numerator key. `keys_of_totals_left_out`
+    has the numerator keys that name a group total this call left out of the
+    denominator (`dfo_analysis_engine.paired_verbs.two_sided.keys_of_totals_left_out`).
     `zero_denominator_cells` are the matched cells left out, whether or not
     their key has another row. `coverage` counts the keys and periods the
     result has and the entities each period's denominator sums
@@ -288,6 +291,9 @@ class QuotientOfResult:
     exclusions: Exclusions = field(default_factory=Exclusions)
     numerator_pooled: tuple[PooledParties, ...] = ()
     denominator_pooled: tuple[PooledParties, ...] = ()
+    keys_of_totals_left_out: tuple[KeyPairs, ...] = field(
+        default=(), repr=False, metadata={NOT_A_FACT: True}
+    )
     reporters_summed: int = field(default=0, metadata={NOT_A_FACT: True})
     summed_reporters: pa.Array = field(
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
@@ -551,6 +557,9 @@ def run_quotient_of(
         denominator.facet_selections,
     )
     warnings = (*numerator.warnings, *denominator.warnings, *facet_warnings)
+    total_keys = keys_of_totals_left_out(
+        numerator.cells.keys, numerator_by, denominator.exclusions, denominator_columns
+    )
     del numerator, denominator, kept_cells, kept_groups
 
     count = len(pairing.matched) - len(zero_cells)
@@ -631,6 +640,7 @@ def run_quotient_of(
         denominator_coverage_fraction=pairing.denominator_coverage_fraction,
         period_quotients=tuple(period_quotients),
         unmatched_keys=tuple(tuple(zip(numerator_by, key, strict=True)) for key in unmatched_keys),
+        keys_of_totals_left_out=total_keys,
         keys_without_shared_period=pairing.keys_without_shared_period,
         keys_with_zero_denominator=tuple(
             tuple(zip(numerator_by, key, strict=True)) for key in keys_with_zero_denominator

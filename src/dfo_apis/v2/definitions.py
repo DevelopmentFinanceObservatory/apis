@@ -49,6 +49,12 @@ such as a spoken name, under any role, or a node of a kind its flow role does no
 graph has no node for answers `422 requested_option_unavailable` at its axis, such as
 `/set/facets/unit`.
 
+A definition no version of which can build is refused in every form but a trusted restore
+(`edit_checks.check_buildable`): `422 requested_option_unavailable` at `open_roles` for an open
+role other than provider and recipient, and at `facets/provenance` for a null provenance. The
+detail says what to state instead, which for `place` is nothing, since a definition that names
+no place holds every place.
+
 Every form stores through `builds.store_definition`, the store and registry problems route 8's
 promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
 dataset this call stored, its registry row or its dataset row, answers `201` with `Location`, so
@@ -135,7 +141,13 @@ from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definition
 from dfo_apis.v2.derive import check_held_inputs, check_restored, derive_definition
-from dfo_apis.v2.edit_checks import EditChecks, check_graph_refs, checked_edit, edit_checks
+from dfo_apis.v2.edit_checks import (
+    EditChecks,
+    check_buildable,
+    check_graph_refs,
+    checked_edit,
+    edit_checks,
+)
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
@@ -225,6 +237,7 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             dataset_id, canonical = supplied_id, held
         else:
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
+            check_buildable(canonical, pointer=lambda member: f"/definition/{member}")
         if stated is not None:
             with runtime.request_scope():
                 check_graph_refs(
@@ -416,7 +429,9 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
     else:
         base = _options_definition(runtime, known, options)
     if "set" not in body and "clear" not in body:
-        return _canonical(base, supplied_id=None, pointer="/options")
+        dataset_id, canonical = _canonical(base, supplied_id=None, pointer="/options")
+        check_buildable(canonical, pointer=lambda _: "/base")
+        return dataset_id, canonical
     with runtime.request_scope():
         return checked_edit(
             stored_edit_checks(runtime), base, body, base_id=dataset_id, rules=enabled_rules()
@@ -457,6 +472,7 @@ def _whole_edited(
     request = checked_whole(body["whole"])
     definition, member = whole_definition(runtime, _edit_base(runtime, base_id), request)
     dataset_id, canonical = _canonical(definition, supplied_id=None, pointer="/whole")
+    check_buildable(canonical, pointer=lambda _: "/base")
     return dataset_id, canonical, member
 
 

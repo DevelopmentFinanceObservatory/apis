@@ -564,7 +564,11 @@ class OpsProver:
                 head = self._head(tx, dataset_id)
                 if head is None:
                     return Unproven(ProofReason.INPUT_UNBUILT, at=at)
-                lines = input_lines(tx, {"inputs": {dataset_id: dataset_id}})[dataset_id]
+                lines = input_lines(
+                    tx,
+                    {"inputs": {dataset_id: dataset_id}},
+                    code_index=self.source.groupby_index,
+                )[dataset_id]
             if (read := self.read_columns.get(head.version_id)) is None:
                 try:
                     frame = self._frame(head, lines, dataset_id)

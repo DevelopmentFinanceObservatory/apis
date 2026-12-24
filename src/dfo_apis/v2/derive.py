@@ -25,9 +25,12 @@ in this order:
    its `410` at the input whose tree holds it.
 4. The definition. The canonicaliser (`v2.prepare_definition`, `derived.canonical_derived`)
    refuses a step of the wrong form, a step whose `input` or `of` names neither an input nor an
-   earlier step, and a name used twice, with `400 request_invalid` at the step.
+   earlier step, and a name used twice, with `400 request_invalid` at the step. A `by` of a
+   `share`, `compare` or `join` that repeats a column of a side or names `period` answers it at
+   the `by`, and a `share` by a map that states `match: "pooled"` at the `match`.
 5. Lines. Each input's lines come from its stored definition, and each step's from its inputs'
-   (`lines.tree_lines`). A step the lines rule out answers `422` at its member, as
+   (`lines.tree_lines`). An input whose tree has a base definition no version of which can build
+   (`runtime.unread_members`) answers `422 requested_option_unavailable` at the input. A step the lines rule out answers `422` at its member, as
    `rollup_not_summable` or as `derive_step_invalid` with the cause named here:
 
    - an `aggregate` by a role at a level over anything but an input that is a base dataset,
@@ -37,13 +40,22 @@ in this order:
    - a `growth` over a span of periods (a `growth`, or a `rank` over `{"last": n}` with n of 2
      or more, through any `filter`), and a `rank` over a span at any period but `latest`, since
      it ranks each line by its one whole span: cause `derived_input_unusable`.
-   - an `aggregate` by, a `join` by or a `filter` on a column its input lacks, and a
-     `compare` whose sides have different key columns: cause `role_ambiguous`.
-   - a `share` by a column its input lacks: cause `share_of_key_unknown`.
+   - an `aggregate` by or a `filter` on a column its input lacks, a `join` or `compare` by a
+     column a side lacks, a `compare` that states no `by` whose sides have different key
+     columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
+   - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
+     one that states no `match` where its lines leave two readings (`lines.share_match`): cause
+     `share_of_key_unknown`.
 
-   A `share` by `by` states how it matches `of` (`match`): `keyed` when `of` has the `by`
-   column, else `pooled`. A posted `match` that differs, or one on a share with no `by`,
-   answers `400 request_invalid`.
+   A `compare` whose `by` is every key column of both sides, each under one name, is stored
+   with no `by`, the form that says the same.
+
+   A `share` by `by` states how it matches `of` (`match`): `keyed` divides each line by the
+   line of `of` with the same `by`, `pooled` by the total of `of`. A posted `match` stands. A
+   share by a map is `keyed`. Any other that posts none gets the one its lines decide: `keyed`
+   when each column of `by` is a key column of `of`, `pooled` when `of` can only be a total. A
+   `match` on a share with no `by` answers
+   `400 request_invalid`.
 6. The tree. A `growth` whose `from` is not before its `to`, a step no later step reads other
    than the last, and a tree that expands past `max_nodes` analysis nodes, a step read twice
    counted twice (`lines.expanded_nodes`), answer `400 request_invalid`.
@@ -71,7 +83,8 @@ definition as written, with no input replaced, since its bytes must hash to its 
 of the bytes the registry holds under its id runs the input and depth checks alone
 (`check_held_inputs`). An old id
 among its inputs is checked as the dataset it moved to unless the original dataset still
-owns the fixed version. A `share` by `by` must state the `match` its lines give.
+owns the fixed version. A `share` by `by` must state its `match`, and a `compare` that matches
+every key column of both sides under one name no `by`.
 """
 
 from __future__ import annotations
@@ -91,9 +104,9 @@ from dfo_apis.datasets.analysis.builds.tree import StepRefused, check_steps
 from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.specs.derived import DERIVED, column_name
+from dfo_apis.stores.specs.derived import DERIVED, PAIRED, canonical_pairing, column_name
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
-from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.codes import v2_code
@@ -120,8 +133,10 @@ type _Target = tuple[str, str | None]
 class _Tree:
     """What the walk of one derive has read, so it reads each dataset once: each dataset id's
     resolution and stored definition, and the datasets known only by a definition row, which
-    the store promotes."""
+    the store promotes. `between_parties` says whether a statistical variable is one the bound
+    release observes between parties, which a definition naming a variable does not say."""
 
+    between_parties: Callable[[str], bool]
     targets: dict[_Target, _Target] = field(default_factory=dict)
     known: dict[str, KnownDefinition] = field(default_factory=dict)
     definitions: dict[str, dict[str, Any] | None] = field(default_factory=dict)
@@ -191,11 +206,32 @@ class _Tree:
                 }
                 self.lines[target] = line_rules.output_lines(definition, inputs)
             else:
+                if definition.get("identity_version") == 2 and unread_members(definition):
+                    raise ProblemError(
+                        "requested_option_unavailable",
+                        detail=(
+                            f"No version of {dataset_id} can build, as its definition states "
+                            f"{' and '.join(unread_members(definition))}. Post it without."
+                        ),
+                    )
                 aliases = enabled_rules().aliases
                 self.lines[target] = line_rules.base_lines(
-                    definition, name=lambda word: column_name(word, aliases)
+                    definition,
+                    between_parties=self.between_parties,
+                    name=lambda word: column_name(word, aliases),
                 )
         return self.lines[target]
+
+
+def _tree(runtime: DatasetsRuntime) -> _Tree:
+    """An empty tree, over the bound release's code index."""
+
+    def between_parties(variable: str) -> bool:
+        with runtime.request_scope():
+            code_index = runtime.definition_deps().code_index
+            return line_rules.variables_between_parties(code_index)(variable)
+
+    return _Tree(between_parties=between_parties)
 
 
 def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, bytes]:
@@ -208,7 +244,7 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     """
     pointer = "/derive"
     inputs, steps = _checked_form(derive, pointer=pointer)
-    tree = _Tree()
+    tree = _tree(runtime)
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         resolved = {
             name: _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree)
@@ -260,7 +296,7 @@ def check_held_inputs(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -
 
 def _restored_inputs(runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str) -> _Tree:
     """The tree of the restored `inputs`, each checked as written (`_resolved_input`)."""
-    tree = _Tree()
+    tree = _tree(runtime)
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         for name, value in inputs.items():
             _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
@@ -459,8 +495,23 @@ def _canonical(definition: Mapping[str, Any], *, pointer: str) -> tuple[str, byt
             "The derive does not match the derived definition schema.",
             pointer=_schema_pointer(error, pointer=pointer),
         ) from None
+    rules = enabled_rules()
+    for index, step in enumerate(definition["steps"]):
+        if step["op"] not in PAIRED or "by" not in step:
+            continue
+        at = f"{pointer}/steps/{index}"
+        try:
+            canonical_pairing(step["by"], rules.aliases)
+        except IdentityError as exc:
+            raise _invalid(f"{exc}.", pointer=f"{at}/by") from None
+        if isinstance(step["by"], dict) and step.get("match") == "pooled":
+            raise _invalid(
+                "A share by a map of columns divides each line by its own line of of, so it is "
+                "keyed.",
+                pointer=f"{at}/match",
+            )
     try:
-        return prepare_definition(definition, rules=enabled_rules())
+        return prepare_definition(definition, rules=rules)
     except IdentityError as exc:
         raise _invalid(str(exc), pointer=pointer) from None
 
@@ -525,10 +576,13 @@ def _check_lines(
         ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
     """
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        lines = {
-            name: tree.lines_of(tx, tree.target(tx, value))
-            for name, value in document["inputs"].items()
-        }
+        lines = {}
+        for name, value in document["inputs"].items():
+            try:
+                lines[name] = tree.lines_of(tx, tree.target(tx, value))
+            except ProblemError as problem:
+                problem.pointer = f"{pointer}/inputs/{name}"
+                raise
 
     def rollup_roles() -> frozenset[str]:
         with runtime.request_scope():
@@ -554,7 +608,7 @@ def _check_steps(
     rollup_roles: Callable[[], frozenset[str]],
 ) -> None:
     """The checks of the module docstring's steps 5 to 7 over the input lines `inputs`, which
-    state each share's `match` in `document`. A `restored` definition must state the `match`
+    state each share's `match` in `document`. A `restored` definition states it
     already. `rollup_roles` gives the roles an `aggregate` may roll up by level.
 
     Raises:
@@ -575,22 +629,11 @@ def _check_steps(
                     step, posted_step, source, at=at, aliases=aliases, rollup_roles=rollup_roles
                 )
             case "share":
-                _check_share(step, posted_step, lines, at=at, restored=restored)
+                _check_share(step, lines, at=at, restored=restored)
             case "compare":
-                if source.keys != lines[step["of"]].keys:
-                    raise ProblemError(
-                        "derive_step_invalid",
-                        cause="role_ambiguous",
-                        detail=(
-                            f"{step['input']} has the key columns {_listed(source.keys)} and "
-                            f"{step['of']} has {_listed(lines[step['of']].keys)}. A compare "
-                            "matches sides with the same key columns."
-                        ),
-                        pointer=f"{at}/of",
-                    )
+                _check_compare(step, lines, at=at, restored=restored)
             case "join":
-                for side in (step["input"], step["of"]):
-                    _check_column(step["by"], lines[side], name=side, pointer=f"{at}/by")
+                _check_pairs(step, lines, at=at)
             case "filter":
                 column = step["where"]["column"]
                 if column not in (PERIOD, VALUE):
@@ -697,33 +740,129 @@ def _check_aggregate(
             )
 
 
+def _check_pairs(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: str) -> None:
+    """Refuse a `join` or `compare` by a column a side lacks."""
+    for left, right in line_rules.pairs_of(step["by"]).items():
+        for side, word in ((step["input"], left), (step["of"], right)):
+            _check_column(word, lines[side], name=side, pointer=f"{at}/by")
+
+
+def _check_compare(
+    step: dict[str, Any], lines: Mapping[str, Lines], *, at: str, restored: bool
+) -> None:
+    """Refuse a `compare` that leaves a key column of a side unmatched, or whose `by` names a
+    column a side lacks, and drop a `by` that says what a compare with none does."""
+    source, of = lines[step["input"]], lines[step["of"]]
+    stated = "by" in step
+    if stated:
+        _check_pairs(step, lines, at=at)
+    if line_rules.unpaired_keys(step, lines):
+        raise ProblemError(
+            "derive_step_invalid",
+            cause="role_ambiguous",
+            detail=(
+                f"{step['input']} has the key columns {_listed(source.keys)} and "
+                f"{step['of']} has {_listed(of.keys)}. A compare matches every key column of "
+                f"both sides. {_compare_edit(step, lines)}"
+            ),
+            pointer=f"{at}/by" if stated else f"{at}/of",
+        )
+    if stated and not isinstance(step["by"], dict) and source.keys == of.keys:
+        if line_rules.pairs_of(step["by"]).keys() != source.keys:
+            return
+        if restored:
+            raise _invalid(
+                "A stored compare on every key column of both sides states no by.",
+                pointer=f"{at}/by",
+            )
+        del step["by"]
+
+
+def _compare_edit(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str:
+    """The edit that lets `step`, a compare that leaves a key column unmatched, match every one."""
+    sides = sorted((step["input"], step["of"]), key=lambda side: len(lines[side].keys))
+    fewer, more = (lines[side].keys for side in sides)
+    if len(fewer) == len(more):
+        return (
+            "Send a by that maps each key column of the input to the column of of with the same "
+            "members."
+        )
+    if not fewer:
+        return (
+            f"Add an aggregate step over {sides[1]} by period alone, and compare that step with "
+            "no by."
+        )
+    if fewer < more:
+        return (
+            f"Add an aggregate step over {sides[1]} by {_listed(fewer)}, and compare that step "
+            "with no by."
+        )
+    return (
+        f"Add an aggregate step over {sides[1]} that keeps {len(fewer)} of its key columns, and "
+        "compare that step by a map of each key column of the input to the column of of with the "
+        "same members."
+    )
+
+
 def _check_share(
     step: dict[str, Any],
-    posted: Any,
     lines: Mapping[str, Lines],
     *,
     at: str,
     restored: bool,
 ) -> None:
-    """Refuse a `share` by a column its input lacks, and state its `match`."""
-    by = step.get("by")
-    if by is not None and by not in lines[step["input"]].names:
+    """Refuse a `share` by a column its input lacks or whose match with `of` is unknown, and
+    state its `match`."""
+    pairs = line_rules.pairs_of(step.get("by"))
+    if not pairs:
+        if "match" in step:
+            raise _invalid("A share with no by states no match.", pointer=f"{at}/match")
+        return
+    source, of = lines[step["input"]], lines[step["of"]]
+    if unknown := pairs.keys() - source.names:
         raise ProblemError(
             "derive_step_invalid",
             cause="share_of_key_unknown",
             detail=(
-                f"{step['input']} has no column {by}. Its columns: "
-                f"{_listed(lines[step['input']].names)}."
+                f"{step['input']} has no column {_listed(frozenset(unknown))}. Its columns: "
+                f"{_listed(source.names)}."
             ),
             pointer=f"{at}/by",
         )
-    match = line_rules.share_match(step, lines)
-    stated = posted.get("match") if isinstance(posted, dict) else None
-    if (stated is not None or restored) and stated != match:
-        expected = "no match" if match is None else f"match {match!r}"
-        raise _invalid(f"This share states {expected}.", pointer=f"{at}/match")
-    if match is not None:
-        step["match"] = match
+    if restored and "match" not in step:
+        raise _invalid("A stored share by a column states its match.", pointer=f"{at}/match")
+    match = step.get("match") or line_rules.share_match(step, lines)
+    lacking = frozenset(pairs.values()) - of.names
+    if lacking and isinstance(step["by"], dict):
+        raise ProblemError(
+            "derive_step_invalid",
+            cause="share_of_key_unknown",
+            detail=(
+                f"{step['of']} has no column {_listed(lacking)}. Its columns: {_listed(of.names)}."
+            ),
+            pointer=f"{at}/by",
+        )
+    if match is None or (match == "keyed" and lacking):
+        unkeyed = _listed(frozenset(pairs.values()) - of.keys)
+        # A map needs a column of `of` for each of `by`, one of them under another name.
+        mapped = (
+            f"a by that maps each column of the input to the column of {step['of']} with the same "
+            "members, "
+            if len(of.names) >= len(pairs) and of.names - pairs.keys()
+            else ""
+        )
+        raise ProblemError(
+            "derive_step_invalid",
+            cause="share_of_key_unknown",
+            detail=(
+                f"{step['of']} has no key column {unkeyed}. Its key columns: {_listed(of.keys)}. "
+                f'Its other columns: {_listed(of.columns)}. Send match "pooled" to divide every '
+                f"line by the total of {step['of']}, {mapped}or an of with a line for each "
+                f"{unkeyed}."
+            ),
+            pointer=f"{at}/of",
+        )
+    step["match"] = match
 
 
 def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:

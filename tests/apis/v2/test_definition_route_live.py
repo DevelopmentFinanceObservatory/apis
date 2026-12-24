@@ -18,6 +18,7 @@ from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_v
 from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.analysis.builds.build import input_lines
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
@@ -1114,12 +1115,12 @@ def test_an_aggregate_by_a_level_that_cannot_roll_up_answers_rollup_not_summable
 
 
 def _levelled(level: str) -> dict:
-    """The members that make a definition over `_FLOW`'s shape keep one line per code of the
-    code system `level`, with `recipient` bound to one member."""
+    """The members that make a definition of a flow keep one line per code of two of the code
+    system `level`, with `recipient` bound to one member."""
+    measure = {**_FLOW["shape"], "measure": "amountMobilised"}
     return {
-        "shape": _FLOW["shape"],
-        "family": "test-flow",
-        "open_roles": ["provider", level],
+        "shape": {**measure, "slots": {level: {"set": ["Education", "Health"]}}},
+        "open_roles": ["provider"],
     }
 
 
@@ -1189,6 +1190,8 @@ def _levelled(level: str) -> dict:
             "/0/where/column",
         ),
         ([{"as": "c", "op": "compare", "input": "f", "of": "k"}], "role_ambiguous", "/0/of"),
+        ([_share("f", "k", by="provider")], "share_of_key_unknown", "/0/of"),
+        ([_share("v", "v", by="place")], "share_of_key_unknown", "/0/by"),
     ],
     ids=[
         "growth-of-growth",
@@ -1203,6 +1206,8 @@ def _levelled(level: str) -> dict:
         "join-by-a-column-one-side-lacks",
         "filter-on-a-missing-column",
         "compare-of-other-keys",
+        "share-of-a-total-that-may-hold-the-column",
+        "share-by-place-of-a-variable-between-parties",
     ],
 )
 def test_a_step_its_input_lines_rule_out_answers_422_at_its_member(
@@ -1210,10 +1215,12 @@ def test_a_step_its_input_lines_rule_out_answers_422_at_its_member(
 ):
     level = _level_axis()
     flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    between = get_index().statvars[0].dcid
     inputs = {
         "f": flow,
         "k": _stored(client, _V2_DEFINITION),
         "l": _stored(client, {**_V2_DEFINITION, **_levelled(level)}),
+        "v": _stored(client, {**_V2_DEFINITION, "roles": {}, "shape": {"variable": between}}),
         "grown_input": _derived(client, {"f": flow}, [_growth("f")]),
     }
     body = json.loads(json.dumps(_derive(inputs, steps)).replace("LEVEL", level))
@@ -1228,20 +1235,92 @@ def test_a_step_its_input_lines_rule_out_answers_422_at_its_member(
     assert _sql("SELECT count(*) FROM datasets.spec_registry") == registered
 
 
+def test_a_build_reads_the_lines_a_derive_was_posted_under(
+    client: TestClient, store: LiveDatasetStore
+):
+    """A variable between parties that names no role has no line for each place, at posting
+    and in the build, where every other variable has one."""
+    index = get_index()
+    between = index.statvars[0].dcid
+    inputs = {
+        name: _stored(client, {**_V2_DEFINITION, "roles": {}, "shape": {"variable": variable}})
+        for name, variable in {"v": between, "p": "Test_AtPlaces"}.items()
+    }
+    by_place = [{"as": "t", "op": "aggregate", "input": "INPUT", "by": "place"}]
+
+    with store.transaction() as tx:
+        lines = input_lines(tx, {"inputs": inputs}, code_index=index)
+
+    assert {name: set(held.keys) for name, held in lines.items()} == {"v": set(), "p": {"place"}}
+    for name, status in {"v": 422, "p": 201}.items():
+        steps = [{**by_place[0], "input": name}]
+        response = client.post("/v2/datasets", json=_derive({name: inputs[name]}, steps))
+        assert response.status_code == status
+
+
+@pytest.mark.parametrize(
+    ("members", "member", "named"),
+    [
+        ({"open_roles": ["place"]}, "open_roles", "Leave place out"),
+        ({"open_roles": ["provider", "sector"]}, "open_roles", "shape.slots.sector"),
+        ({"facets": {"provenance": None}}, "facets/provenance", "provenance"),
+    ],
+    ids=["open-place", "open-code-column", "null-provenance"],
+)
+def test_a_definition_no_version_of_which_can_build_is_refused(
+    client: TestClient, store: LiveDatasetStore, members: dict, member: str, named: str
+):
+    base = {**{k: v for k, v in _FLOW.items() if k != "open_roles"}, "family": "test-flow"}
+    base_id = _stored(client, base)
+    unbuildable = {**base, **members}
+    dataset_id, canonical = _canonical(unbuildable)
+    # Stored by an answer, so a derive and an edit can name it.
+    _store_definition(store, dataset_id, canonical)
+    registered = _sql("SELECT count(*) FROM datasets.spec_registry")
+
+    for body, pointer in (
+        ({"definition": unbuildable}, f"/definition/{member}"),
+        ({"id": dataset_id, "definition": canonical}, f"/definition/{member}"),
+        ({"base": base_id, "set": members}, f"/set/{member}"),
+        (
+            {"base": dataset_id, "set": {"window": {"kind": "range", "from": 2020}}},
+            "/base",
+        ),
+        (_derive({"a": dataset_id}), "/derive/inputs/a"),
+    ):
+        response = client.post("/v2/datasets", json=body)
+        problem = _problem(response, 422, "requested_option_unavailable")
+        assert problem["pointer"] == pointer
+        if pointer != "/derive/inputs/a":
+            assert named in problem["detail"]
+    assert _sql("SELECT count(*) FROM datasets.spec_registry") == registered
+
+    cleared = "open_roles." + members["open_roles"][-1] if "open_roles" in members else None
+    body = {"base": dataset_id, "clear": [cleared or "facets.provenance"]}
+    assert client.post("/v2/datasets", json=body).status_code in (200, 201)
+
+
 def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: TestClient):
     flow = _stored(client, {**_FLOW, "family": "test-flow"})
     single = _stored(client, _V2_DEFINITION)
     steps = [
         _share("f", "f", by="provider", name="keyed"),
-        _share("f", "k", by="provider", name="pooled"),
+        {"as": "total", "op": "aggregate", "input": "f", "by": "period"},
+        _share("f", "total", by="provider", name="pooled"),
+        {**_share("f", "k", by="provider", name="stated"), "match": "pooled"},
         {"as": "both", "op": "join", "input": "keyed", "of": "pooled", "by": "provider"},
+        {"as": "all", "op": "join", "input": "both", "of": "stated", "by": "provider"},
     ]
 
     stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single}, steps))
 
     assert stored.status_code == 201, stored.text
     definition = stored.json()["definition"]
-    assert [step.get("match") for step in definition["steps"]] == ["keyed", "pooled", None]
+    assert [step.get("match") for step in definition["steps"] if step["op"] == "share"] == [
+        "keyed",
+        "pooled",
+        "pooled",
+    ]
     unstated = json.loads(json.dumps(definition))
     del unstated["steps"][0]["match"]
     restore = {"id": _canonical(unstated)[0], "definition": unstated}
@@ -1253,6 +1332,20 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
         ).status_code
         == 200
     )
+
+
+def test_a_stored_compare_on_every_key_column_states_no_by(client: TestClient):
+    flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    step = {"as": "c", "op": "compare", "input": "f", "of": "f", "operation": "sum"}
+    posted = _derive({"f": flow}, [{**step, "by": {"provider": "provider"}}])
+
+    definition = client.post("/v2/datasets", json=posted).json()["definition"]
+
+    assert definition["steps"] == [step]
+    stated = {**definition, "steps": [{**step, "by": "provider"}]}
+    restore = {"id": _canonical(stated)[0], "definition": stated}
+    problem = _problem(client.post("/v2/datasets", json=restore), 400, "request_invalid")
+    assert problem["pointer"] == "/definition/steps/0/by"
 
 
 def _stored(client: TestClient, definition: dict) -> str:
@@ -1325,7 +1418,7 @@ def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
     base_id = _stored(client, base)
     body = {
         "base": base_id,
-        "set": {"roles": {"provider": ["country/FRA"]}, "facets": {"provenance": None}},
+        "set": {"roles": {"provider": ["country/FRA"]}, "facets": {"measurement_method": None}},
         "clear": ["open_roles.provider", "roles.recipient"],
     }
 
@@ -1334,7 +1427,7 @@ def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
     assert response.status_code == 201, response.text
     definition = response.json()["definition"]
     assert definition["roles"] == {"provider": ["country/FRA"]}
-    assert definition["facets"] == {"provenance": None}
+    assert definition["facets"] == {"measurement_method": None}
     assert "open_roles" not in definition
     assert "party_totals" not in definition
 

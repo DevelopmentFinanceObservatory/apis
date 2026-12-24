@@ -218,7 +218,8 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
         if remaining <= 0:
             break
         await asyncio.sleep(min(POLL_SECONDS, remaining))
-        if deadline - time.monotonic() <= 0:
+        # A sleep to the deadline can end a fraction of a millisecond before it.
+        if remaining < POLL_SECONDS or deadline - time.monotonic() <= 0:
             break
         try:
             current = await asyncio.wait_for(

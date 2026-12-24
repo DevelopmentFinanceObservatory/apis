@@ -23,6 +23,14 @@ ColumnName = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS
 CategoryCode = Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)]
 ThresholdString = Annotated[str, Field(max_length=MAX_ORDERED_THRESHOLD_STRING_CHARS)]
 DatasetId = Annotated[str, Field(pattern=r"^spec_[a-f0-9]{32}$")]
+MAX_PAIRS = 8
+# The columns a two-sided step matches its `input` and `of` on: one column or a list, named alike
+# on both sides, or a map from each column of `input` to the column of `of` with the same members.
+Pairing = (
+    ColumnName
+    | Annotated[list[ColumnName], Field(min_length=1, max_length=MAX_PAIRS)]
+    | Annotated[dict[ColumnName, ColumnName], Field(min_length=1, max_length=MAX_PAIRS)]
+)
 
 
 @with_config(ConfigDict(extra="forbid", strict=True, allow_inf_nan=False))
@@ -82,10 +90,11 @@ class Aggregate(Step):
 class Share(Step):
     op: Literal["share"]
     of: Name
-    by: NotRequired[ColumnName]
+    by: NotRequired[Pairing]
     operation: NotRequired[Literal["share", "quotient"]]
-    # How a share by `by` matches `of`: `keyed` on `by` when `of` has that column, `pooled`
-    # over the whole of `of` when it does not. Route 5 states it from the inputs' lines.
+    # How a share by `by` divides: `keyed` by the line of `of` with the same `by`, `pooled` by
+    # the total of `of`. A map is keyed. Route 5 states it from the inputs' lines for any other
+    # `by` whose caller does not.
     match: NotRequired[Literal["keyed", "pooled"]]
 
 
@@ -98,13 +107,16 @@ class Growth(Step):
 class Compare(Step):
     op: Literal["compare"]
     of: Name
+    # Left out where the sides have the same key columns and match on all of them, which route 5
+    # reads from their lines.
+    by: NotRequired[Pairing]
     operation: NotRequired[Literal["difference", "sum"]]
 
 
 class Join(Step):
     op: Literal["join"]
     of: Name
-    by: ColumnName
+    by: Pairing
 
 
 class Comparison(Closed):
@@ -130,6 +142,8 @@ OPERATIONS: tuple[str, ...] = tuple(
     get_args(step.__annotations__["op"])[0] for step in get_args(get_args(Operation)[0])
 )
 """Every `op` a step can have."""
+PAIRED = frozenset({"share", "compare", "join"})
+"""The `op` of each step whose `by` pairs columns of `input` and `of` (`Pairing`)."""
 
 
 class DerivedDefinition(Closed):
@@ -168,6 +182,33 @@ def column_name(name: str, aliases: Mapping[str, str]) -> str:
     return aliases.get(name, name)
 
 
+def canonical_pairing(
+    by: str | list[str] | Mapping[str, str], aliases: Mapping[str, str]
+) -> str | list[str] | dict[str, str]:
+    """The one form of the pairs `by` states: the column for one pair of the same name, a sorted
+    list for several, and a map where a pair names two columns.
+
+    Raises:
+        IdentityError: `by` repeats a column on either side, or names `period`, which every
+            step matches.
+    """
+    if isinstance(by, str):
+        stated = [(by, by)]
+    elif isinstance(by, list):
+        stated = [(word, word) for word in by]
+    else:
+        stated = list(by.items())
+    pairs = {column_name(left, aliases): column_name(right, aliases) for left, right in stated}
+    if len(pairs) < len(stated) or len({*pairs.values()}) < len(stated):
+        raise invalid("A by names each column of a side once")
+    if "period" in pairs or "period" in pairs.values():
+        raise invalid("A by names no period, which every step matches")
+    if any(left != right for left, right in pairs.items()):
+        return pairs
+    names = sorted(pairs)
+    return names[0] if len(names) == 1 else names
+
+
 def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
     """Resolve references in declaration order. Relative periods stay symbolic."""
     try:
@@ -182,8 +223,6 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
         if step["as"] in available:
             raise invalid("Duplicate input or step name")
         available.add(step["as"])
-        if step["op"] != "rank" and isinstance(step.get("by"), str):
-            step["by"] = column_name(step["by"], aliases)
         match step["op"]:
             case "rank":
                 step.setdefault("order", "desc")
@@ -221,8 +260,15 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
                     where["in"] = sorted({aliases.get(code, code) for code in where["in"]})
             case "share":
                 step.setdefault("operation", "share")
+                if (
+                    isinstance(step.get("by"), dict)
+                    and step.setdefault("match", "keyed") != "keyed"
+                ):
+                    raise invalid("A share by a map of columns is keyed")
             case "compare":
                 step.setdefault("operation", "difference")
+        if step["op"] in PAIRED and "by" in step:
+            step["by"] = canonical_pairing(step["by"], aliases)
     try:
         return identity.canonicalize(result)
     except ValueError as error:

@@ -32,8 +32,8 @@ _NO_ROWS = (
 _DETAILS: Mapping[RefusalCode, str] = {
     RefusalCode.STAT_VAR_UNRESOLVED: (
         "{step} reads rows of more than one variable, which it cannot put into one figure. Bind "
-        "the slots that tell the variables apart in the input's definition, or add variable to "
-        "the step's by."
+        "the slots that tell the variables apart in the input's definition, or read an input of "
+        "a join step in place of the join."
     ),
     RefusalCode.UNIT_HETEROGENEOUS: (
         "{step} reads values in more than one unit. State one unit in the input's definition."
@@ -68,11 +68,11 @@ _DETAILS: Mapping[RefusalCode, str] = {
     ),
     RefusalCode.SHARE_OF_KEY_UNMATCHED: (
         "No member {step} divides is on the side it divides by. Use inputs that have the same "
-        "members, or set match to pooled to divide by the total of the other side."
+        "members, or {pooled} to divide by the total of the other side."
     ),
     RefusalCode.QUOTIENT_OF_NO_KEY_MATCHED: (
         "No member {step} divides is on the side it divides by. Use inputs that have the same "
-        "members, or set match to pooled to divide by the total of the other side."
+        "members, or {pooled} to divide by the total of the other side."
     ),
     RefusalCode.SHARE_OF_ZERO_DENOMINATOR: (
         "The side {step} divides by adds up to zero in {period}. Add a filter step that leaves "
@@ -240,8 +240,27 @@ def _step_detail(
             refusal.code,
             "{step} cannot use the rows it reads. Add a filter step before it that keeps fewer.",
         )
-    detail = words.format(step=step, period=refusal.fix.get("time_period", "one period"))
+    detail = words.format(
+        step=step,
+        period=refusal.fix.get("time_period", "one period"),
+        pooled=_pooled_edit(name, definition),
+    )
     return detail[0].upper() + detail[1:]
+
+
+def _pooled_edit(name: str | None, definition: Mapping[str, Any]) -> str:
+    """The edit that makes the share `name` of `definition`, or any where it names none, pooled.
+    A share by a map is keyed, so its `by` changes as well."""
+    mapped = any(
+        isinstance(step.get("by"), Mapping)
+        for step in definition["steps"]
+        if step["op"] == "share" and name in (None, step["as"])
+    )
+    return (
+        "set by to the input's columns alone, with no map, and match to pooled,"
+        if mapped
+        else "set match to pooled"
+    )
 
 
 def _step_words(verb: str | None, definition: Mapping[str, Any]) -> str:

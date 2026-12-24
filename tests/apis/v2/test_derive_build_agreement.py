@@ -11,10 +11,11 @@ from collections.abc import Iterator
 
 import pytest
 
-from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.doors.worker import step_refusals
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.problems import ProblemError
@@ -23,7 +24,16 @@ from tests.apis.datasets.analysis.builds.test_tree import _Frames
 
 _VERSIONS = {
     name: InputVersion(dataset_id=f"spec_{letter * 32}", version_id=f"cv_{letter * 32}")
-    for name, letter in (("a", "a"), ("b", "b"), ("s", "c"), ("t", "d"))
+    for name, letter in (
+        ("a", "a"),
+        ("b", "b"),
+        ("s", "c"),
+        ("t", "d"),
+        ("g", "e"),
+        ("p", "f"),
+        ("h", "0"),
+        ("k", "1"),
+    )
 }
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 _BY_RECIPIENT_AND_SECTOR = Lines(keys=frozenset({"recipient", "sector"}), base=True)
@@ -32,6 +42,10 @@ _LINES = {
     "b": _BY_RECIPIENT,
     "s": _BY_RECIPIENT_AND_SECTOR,
     "t": _BY_RECIPIENT_AND_SECTOR,
+    "g": Lines(keys=frozenset(), columns=frozenset({"recipient"}), base=True),
+    "k": Lines(keys=frozenset(), columns=frozenset({"recipient"}), base=True),
+    "h": Lines(keys=frozenset(), columns=frozenset({"place"}), base=True),
+    "p": Lines(keys=frozenset({"place"}), base=True),
 }
 _RECIPIENTS = ("country/KEN", "country/UGA")
 
@@ -55,11 +69,24 @@ def _by_sector(stat_var: str, sectors: tuple[str, ...]) -> object:
     )
 
 
+def _one_line(role: str, codes: tuple[str, ...]) -> object:
+    """One row of 5,000 in 2020 for each of `codes` in the column `role`."""
+    return frame_of_rows(
+        ("stat_var", role, "time_period", "value", "unit"),
+        [("dcid:G", code, "2020", 5000.0, "USD") for code in codes],
+    )
+
+
 _FRAMES = {
     _VERSIONS["a"].version_id: _flat("dcid:A", range(2016, 2024)),
     _VERSIONS["b"].version_id: _flat("dcid:B", range(2016, 2021)),
     _VERSIONS["s"].version_id: _by_sector("dcid:S", ("sector/110", "sector/120")),
     _VERSIONS["t"].version_id: _by_sector("dcid:T", ("sector/110",)),
+    # A group's total, whose one recipient is the group, and a measure of each place.
+    _VERSIONS["g"].version_id: _one_line("recipient", ("africa",)),
+    _VERSIONS["k"].version_id: _one_line("recipient", ("africa",)),
+    _VERSIONS["p"].version_id: _one_line("place", _RECIPIENTS),
+    _VERSIONS["h"].version_id: _one_line("place", _RECIPIENTS[:1]),
 }
 
 
@@ -81,6 +108,15 @@ def _filter(where: dict) -> dict:
 
 def _join(left: str, right: str) -> dict:
     return {"as": "j", "op": "join", "input": left, "of": right, "by": "recipient"}
+
+
+def _share(of: str, source: str = "a", by: object = "recipient", **stated: str) -> dict:
+    step = {"as": "q", "op": "share", "input": source, "of": of, "operation": "quotient"}
+    return {**step, "by": by, **stated}
+
+
+def _compare(source: str, of: str, **stated: object) -> dict:
+    return {"as": "c", "op": "compare", "input": source, "of": of, **stated}
 
 
 # Each shape: its steps, the pointer route 5 refuses them at (`None` where it stores them), and,
@@ -149,10 +185,30 @@ _SHAPES = [
     pytest.param([_join("t", "b")], None, None, id="join-key-beyond-by-one-member"),
     pytest.param([_join("s", "b")], None, "role_ambiguous", id="join-key-beyond-by-two-members"),
     pytest.param([_join("a", "a")], "/derive/steps/0/of", None, id="join-with-itself"),
+    pytest.param(
+        [{**_join("a", "p"), "by": {"recipient": "place"}}], None, None, id="join-by-a-map"
+    ),
+    pytest.param(
+        [{**_join("s", "t"), "by": ["sector", "recipient"]}], None, None, id="join-by-two-columns"
+    ),
+    pytest.param(
+        [{**_join("a", "p"), "by": {"place": "recipient"}}],
+        "/derive/steps/0/by",
+        None,
+        id="join-by-a-map-the-wrong-way-round",
+    ),
+    pytest.param(
+        [_compare("a", "p", by={"recipient": "place"})], None, None, id="compare-by-a-map"
+    ),
+    pytest.param(
+        [_compare("g", "k", by="recipient")], None, None, id="compare-by-a-column-of-one-member"
+    ),
 ]
 
 
-def _route_5(steps: list[dict]) -> tuple[ProblemError | None, dict]:
+def _route_5(
+    steps: list[dict], lines: dict[str, Lines] = _LINES
+) -> tuple[ProblemError | None, dict]:
     definition = {
         "identity_version": 2,
         "inputs": {name: version.dataset_id for name, version in _VERSIONS.items()},
@@ -171,7 +227,7 @@ def _route_5(steps: list[dict]) -> tuple[ProblemError | None, dict]:
     try:
         derive._check_steps(
             document,
-            _LINES,
+            lines,
             posted=steps,
             pointer="/derive",
             restored=False,
@@ -182,10 +238,12 @@ def _route_5(steps: list[dict]) -> tuple[ProblemError | None, dict]:
     return None, document
 
 
-def _build(document: dict) -> AnalysisRefused | None:
+def _build(
+    document: dict, lines: dict[str, Lines] = _LINES, frames: dict[str, object] = _FRAMES
+) -> AnalysisRefused | None:
     try:
-        request = derived_request(document, versions=_VERSIONS, lines=_LINES)
-        compute_analysis(request, source=_Frames(_FRAMES))
+        request = derived_request(document, versions=_VERSIONS, lines=lines)
+        compute_analysis(request, source=_Frames(frames))
     except AnalysisRefused as refused:
         return refused
     return None
@@ -203,3 +261,498 @@ def test_route_5_refuses_a_derive_exactly_when_every_build_of_it_refuses(
         assert refused is not None
     else:
         assert (None if refused is None else refused.code.value) == build_refusal
+
+
+@pytest.mark.parametrize(
+    ("step", "match", "value"),
+    [
+        pytest.param(_share("a"), "keyed", 1.0, id="of-keyed-by-the-column"),
+        pytest.param(_share("a", match="pooled"), "pooled", 0.5, id="pooled-stated"),
+        pytest.param(
+            _share("g", match="pooled"), "pooled", 2020 / 5000, id="one-member-pooled-stated"
+        ),
+        pytest.param(_share("h", "g"), "pooled", 1.0, id="one-line-of-one-line"),
+        pytest.param(_share("a", "s", "sector"), "pooled", 2 / 4040, id="of-keys-the-input-has"),
+        pytest.param(
+            _share("p", match="pooled"), "pooled", 2020 / 10000, id="another-key-pooled-stated"
+        ),
+        pytest.param(
+            _share("p", by={"recipient": "place"}), "keyed", 2020 / 5000, id="another-key-mapped"
+        ),
+        pytest.param(
+            _share("a", "s", ["sector", "recipient"], match="pooled"),
+            "pooled",
+            1 / 4040,
+            id="two-columns-pooled-stated",
+        ),
+        pytest.param(_share("t", "t", ["sector", "recipient"]), "keyed", 1.0, id="two-columns"),
+    ],
+)
+def test_a_share_divides_each_line_by_the_total_its_match_names(step, match, value):
+    problem, document = _route_5([step])
+
+    assert problem is None
+    assert document["steps"][0]["match"] == match
+    request = derived_request(document, versions=_VERSIONS, lines=_LINES)
+    rows = compute_analysis(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
+    in_2020 = [row["value"] for row in rows if row["time_period"] == "2020"]
+    assert in_2020
+    assert in_2020 == [pytest.approx(value)] * len(in_2020)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        pytest.param(_share("p"), id="of-keyed-by-another-column"),
+        pytest.param(_share("g"), id="of-one-member-of-the-column"),
+        pytest.param(_share("h"), id="of-one-member-of-another-column"),
+        pytest.param(_share("p", match="keyed"), id="keyed-without-the-column"),
+        pytest.param(_share("a", "s", ["sector", "recipient"]), id="of-keyed-by-one-of-two"),
+    ],
+)
+def test_a_share_whose_lines_leave_two_readings_is_refused(step):
+    problem, _ = _route_5([step])
+
+    assert problem is not None
+    assert (problem.code, problem.cause) == (
+        "derive_step_invalid",
+        "share_of_key_unknown",
+    )
+    assert problem.pointer == "/derive/steps/0/of"
+
+
+@pytest.mark.parametrize(
+    ("step", "code", "cause", "member"),
+    [
+        pytest.param(
+            _share("p", by={"recipient": "place"}, match="pooled"),
+            "request_invalid",
+            None,
+            "match",
+            id="a-map-pooled",
+        ),
+        pytest.param(
+            _share("b", by={"recipient": "place"}),
+            "derive_step_invalid",
+            "share_of_key_unknown",
+            "by",
+            id="a-map-to-a-column-of-lacks",
+        ),
+        pytest.param(
+            {**_join("a", "b"), "by": ["recipient", "recipient"]},
+            "request_invalid",
+            None,
+            "by",
+            id="a-repeated-column",
+        ),
+        pytest.param(
+            {**_join("a", "b"), "by": ["recipient", "period"]},
+            "request_invalid",
+            None,
+            "by",
+            id="period",
+        ),
+        pytest.param(
+            {**_join("a", "b"), "by": []}, "request_invalid", None, "by", id="an-empty-list"
+        ),
+        pytest.param(
+            _compare("s", "p", by={"recipient": "place"}),
+            "derive_step_invalid",
+            "role_ambiguous",
+            "by",
+            id="a-compare-that-leaves-a-key-out",
+        ),
+        pytest.param(
+            _compare("a", "p"),
+            "derive_step_invalid",
+            "role_ambiguous",
+            "of",
+            id="a-compare-of-other-keys",
+        ),
+    ],
+)
+def test_a_by_that_pairs_no_columns_is_refused_at_its_member(step, code, cause, member):
+    problem, _ = _route_5([step])
+
+    assert problem is not None
+    assert (problem.code, problem.cause, problem.pointer) == (
+        code,
+        cause,
+        f"/derive/steps/0/{member}",
+    )
+
+
+@pytest.mark.parametrize("by", ["recipient", ["recipient"], {"recipient": "recipient"}])
+def test_a_compare_by_every_key_both_sides_share_is_stored_with_no_by(by):
+    assert _route_5([_compare("a", "b", by=by)])[1] == _route_5([_compare("a", "b")])[1]
+
+
+def test_the_steps_after_a_map_name_its_columns_as_the_input_does():
+    kept = {"column": "recipient", "in": ["country/KEN"]}
+    steps = [
+        _compare("a", "p", by={"recipient": "place"}),
+        {"as": "f", "op": "filter", "input": "c", "where": kept},
+    ]
+
+    problem, document = _route_5(steps)
+
+    assert problem is None
+    request = derived_request(document, versions=_VERSIONS, lines=_LINES)
+    [row] = compute_analysis(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
+    assert (row["recipient"], row["value"]) == ("country/KEN", 2020.0 - 5000.0)
+
+
+_CRS = "provenance/OECDCreditorReportingSystem"
+_COMMITMENTS = {
+    "family": f"{_CRS}@FinancialObligation|amount|measuredValue|Nominal|",
+    "shape": {
+        "measure": "amount",
+        "population_type": "FinancialObligation",
+        "stat_type": "measuredValue",
+        "measurement_qualifier": "Nominal",
+    },
+}
+_GDP = {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+    "shape": {**_COMMITMENTS["shape"], "population_type": "EconomicActivity"},
+}
+_PEOPLE = {
+    "family": "@Person|count|measuredValue||",
+    "shape": {"measure": "count", "population_type": "Person", "stat_type": "measuredValue"},
+}
+# A statistical variable the code index observes between parties.
+_BETWEEN = "Amount_BetweenParties"
+_PURPOSES = {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}
+
+
+@pytest.mark.parametrize(
+    ("definition", "word", "is_column"),
+    [
+        pytest.param(_GDP, "place", True, id="place-unnamed"),
+        pytest.param({"shape": {"variable": "Count_Person"}}, "place", True, id="place-variable"),
+        pytest.param(
+            {"shape": {"variable": _BETWEEN}}, "place", False, id="place-of-a-party-variable"
+        ),
+        pytest.param(_COMMITMENTS, "place", False, id="place-of-a-flow"),
+        pytest.param(_PEOPLE, "place", True, id="place-of-a-family-of-both-kinds"),
+        pytest.param(
+            {**_PEOPLE, "facets": {"provenance": "provenance/OECDDAC1"}},
+            "place",
+            False,
+            id="place-of-its-party-dataset",
+        ),
+        pytest.param(_COMMITMENTS, "provider", False, id="provider-unnamed"),
+        pytest.param(
+            {**_COMMITMENTS, "open_roles": ["provider"]}, "provider", True, id="provider-open"
+        ),
+        pytest.param(_COMMITMENTS, "recipient", False, id="recipient-unnamed"),
+        pytest.param(
+            {**_COMMITMENTS, "open_roles": ["recipient"]}, "recipient", True, id="recipient-open"
+        ),
+        pytest.param(_COMMITMENTS, "crsPurpose", False, id="code-column-unnamed"),
+        pytest.param(
+            {**_COMMITMENTS, "shape": {**_COMMITMENTS["shape"], "slots": _PURPOSES}},
+            "crsPurpose",
+            True,
+            id="code-column-set",
+        ),
+    ],
+)
+def test_a_role_is_a_column_of_route_5_exactly_where_the_build_has_it(definition, word, is_column):
+    """The frame of a base definition stated by hand: a column for the word where the build
+    gives one, else the one total the definition asks for."""
+    held = base_lines(
+        {"identity_version": 2, "window": {"kind": "all"}, **definition},
+        between_parties=lambda variable: variable == _BETWEEN,
+    )
+    lines = {**_LINES, "a": held}
+    column = f"stat_var_{word}" if word in held.slots else word
+    frame = _one_line(column if is_column else "other", _RECIPIENTS)
+    frames = {**_FRAMES, _VERSIONS["a"].version_id: frame}
+
+    problem, document = _route_5([_share("a", "a", word, match="keyed")], lines)
+
+    assert (problem is None) == is_column
+    assert (_build(document, lines, frames) is None) == is_column
+
+
+def _of(name: str, op: str, source: str, **stated: object) -> dict:
+    return {"as": name, "op": op, "input": source, **stated}
+
+
+def _measured(stat_var: str, role: str, rows: list[tuple[str, str, float]], unit: str) -> object:
+    return frame_of_rows(
+        ("stat_var", role, "time_period", "value", "unit"),
+        [(stat_var, code, year, value, unit) for code, year, value in rows],
+    )
+
+
+def _without(year: int, source: str) -> dict:
+    where = {"column": "period", "comparison": "!=", "value": year}
+    return _of(f"{source}_kept", "filter", source, where=where)
+
+
+_ELSEWHERE = {"p": _one_line("place", ("country/GHA", "country/TZA"))}
+_NONE_IN_2020 = {
+    "b": _measured(
+        "dcid:B", "recipient", [("country/KEN", "2019", 2.0), ("country/KEN", "2020", 0.0)], "USD"
+    )
+}
+_PEOPLE = {"p": _measured("dcid:P", "place", [("country/KEN", "2020", 10.0)], "Person")}
+_HUGE = {
+    name: _measured(
+        f"dcid:{name}",
+        "recipient",
+        [("country/KEN", "2020", 1.7e308), ("country/UGA", "2020", 1.0)],
+        "USD",
+    )
+    for name in ("a", "b")
+}
+_PER_HEAD = _share("p", by={"recipient": "place"})
+_JOINED = _of("j", "join", "a", of="b", by="recipient")
+
+# Each refusal of a share, a compare or a join that names an edit of the steps: the refused steps,
+# the code of a build's refusal (`None` for route 5's), the words that name the edit, the steps
+# after it, and the frames other than `_FRAMES`.
+_EDITS = [
+    pytest.param(
+        [_share("p")], None, 'match "pooled"', [_share("p", match="pooled")], {}, id="share-pooled"
+    ),
+    pytest.param(
+        [_share("p")],
+        None,
+        "a by that maps",
+        [_share("p", by={"recipient": "place"})],
+        {},
+        id="share-by-a-map",
+    ),
+    pytest.param(
+        [_share("p")],
+        None,
+        "an of with a line for each recipient",
+        [_share("b")],
+        {},
+        id="share-of",
+    ),
+    pytest.param(
+        [_share("b", by={"recipient": "place"})],
+        None,
+        "Its columns: recipient",
+        [_share("b", by={"recipient": "recipient"})],
+        {},
+        id="share-by-a-column-of-has",
+    ),
+    pytest.param(
+        [_share("p", by={"recipient": "place"}, match="pooled")],
+        None,
+        "it is keyed",
+        [_share("p", by={"recipient": "place"}, match="keyed")],
+        {},
+        id="share-by-a-map-is-keyed",
+    ),
+    pytest.param(
+        [_compare("a", "p")],
+        None,
+        "a by that maps each key column",
+        [_compare("a", "p", by={"recipient": "place"})],
+        {},
+        id="compare-by-a-map",
+    ),
+    pytest.param(
+        [_compare("s", "a")],
+        None,
+        "an aggregate step over s by recipient",
+        [_of("each", "aggregate", "s", by="recipient"), _compare("each", "a")],
+        {},
+        id="compare-with-fewer-columns",
+    ),
+    pytest.param(
+        [_compare("p", "s", by={"place": "recipient"})],
+        None,
+        "an aggregate step over s that keeps 1 of its key columns",
+        [
+            _of("each", "aggregate", "s", by="recipient"),
+            _compare("p", "each", by={"place": "recipient"}),
+        ],
+        {},
+        id="compare-with-fewer-columns-of-other-names",
+    ),
+    pytest.param(
+        [_compare("a", "g")],
+        None,
+        "an aggregate step over a by period alone",
+        [_of("all", "aggregate", "a", by="period"), _compare("all", "g")],
+        {},
+        id="compare-with-one-line",
+    ),
+    pytest.param(
+        [_join("a", "a")], None, "two different inputs", [_join("a", "b")], {}, id="join-itself"
+    ),
+    pytest.param(
+        [_join("a", "p")],
+        None,
+        "Its columns: place",
+        [{**_join("a", "p"), "by": {"recipient": "place"}}],
+        {},
+        id="join-by-a-column-of-has",
+    ),
+    *(
+        pytest.param(
+            [_share("p", by={"recipient": "place"}, operation=operation)],
+            code,
+            "set by to the input's columns alone",
+            [_share("p", match="pooled", operation=operation)],
+            _ELSEWHERE,
+            id=f"{operation}-by-a-map-matches-nothing",
+        )
+        for operation, code in (
+            ("share", RefusalCode.SHARE_OF_KEY_UNMATCHED),
+            ("quotient", RefusalCode.QUOTIENT_OF_NO_KEY_MATCHED),
+        )
+    ),
+    pytest.param(
+        [_share("b", match="keyed")],
+        RefusalCode.QUOTIENT_OF_NO_KEY_MATCHED,
+        "or set match to pooled",
+        [_share("b", match="pooled")],
+        {"b": _one_line("recipient", ("country/GHA",))},
+        id="share-matches-nothing",
+    ),
+    pytest.param(
+        [_share("b", operation="share")],
+        RefusalCode.SHARE_OF_ZERO_DENOMINATOR,
+        "a filter step that leaves that period out of both sides",
+        [
+            _without(2020, "a"),
+            _without(2020, "b"),
+            _share("b_kept", "a_kept", operation="share"),
+        ],
+        _NONE_IN_2020,
+        id="share-of-zero",
+    ),
+    pytest.param(
+        [_PER_HEAD, {**_PER_HEAD, "as": "r"}, _compare("q", "r", operation="sum")],
+        RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
+        "Add up each measure first, then divide the sums",
+        [
+            _compare("a", "b", operation="sum"),
+            _share("p", "c", by={"recipient": "place"}),
+        ],
+        _PEOPLE,
+        id="sum-of-ratios",
+    ),
+    pytest.param(
+        [_PER_HEAD, {**_share("b", "q"), "as": "r"}],
+        RefusalCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED,
+        "Divide the figures the ratio was made from",
+        [_share("b")],
+        _PEOPLE,
+        id="ratio-of-a-ratio",
+    ),
+    pytest.param(
+        [_compare("a", "b", operation="sum")],
+        RefusalCode.NON_FINITE_RESULT,
+        "a filter step that leaves those rows out",
+        [
+            *(
+                _of(
+                    f"{name}_kept",
+                    "filter",
+                    name,
+                    where={"column": "value", "comparison": "<", "value": 1e300},
+                )
+                for name in ("a", "b")
+            ),
+            _compare("a_kept", "b_kept", operation="sum"),
+        ],
+        _HUGE,
+        id="sum-too-large",
+    ),
+    pytest.param(
+        [_join("s", "b")],
+        RefusalCode.ROLE_AMBIGUOUS,
+        "an aggregate step before it",
+        [_of("each", "aggregate", "s", by="recipient"), _join("each", "b")],
+        {},
+        id="join-of-several-rows",
+    ),
+    pytest.param(
+        [_join("a", "b")],
+        RefusalCode.JOIN_OUTPUT_COLLISION,
+        "Join two different variables",
+        [{**_join("a", "p"), "by": {"recipient": "place"}}],
+        {"b": _flat("dcid:A", range(2016, 2021))},
+        id="join-of-one-variable",
+    ),
+    pytest.param(
+        [_JOINED, _share("a", "j")],
+        RefusalCode.STAT_VAR_UNRESOLVED,
+        "read an input of a join step in place of the join",
+        [_share("a", "b")],
+        {},
+        id="share-of-a-join",
+    ),
+]
+# The codes whose words name another input or an edit of an input's definition, and those no
+# share, compare or join refuses with.
+_NO_EDIT_OF_A_TWO_SIDED_STEP = {
+    RefusalCode.UNIT_HETEROGENEOUS,
+    RefusalCode.CROSS_FRAME_UNIT_MISMATCH,
+    RefusalCode.CROSS_FRAME_UNIT_UNBOUND,
+    RefusalCode.FACET_HETEROGENEOUS,
+    RefusalCode.CROSS_FRAME_FACET_MISMATCH,
+    RefusalCode.COMPARISON_PERIODS_DISJOINT,
+    RefusalCode.SHARE_OF_GRAIN_MISMATCH,
+    RefusalCode.COMPARE_NO_KEY_MATCHED,
+    RefusalCode.SUM_OF_NO_KEY_MATCHED,
+    RefusalCode.QUOTIENT_OF_ZERO_DENOMINATOR,
+    RefusalCode.JOIN_NO_COMMON_KEY_COLUMNS,
+    RefusalCode.COVERAGE_INSUFFICIENT,
+    RefusalCode.GROWTH_GAP_YEAR,
+    RefusalCode.MIXED_TIME_GRAIN,
+    RefusalCode.FILTER_PREDICATE_TYPE_MISMATCH,
+    RefusalCode.FILTER_UNIT_CONVERSION_UNSUPPORTED,
+    RefusalCode.DERIVED_INPUT_ORDINAL,
+    RefusalCode.DERIVED_INPUT_UNUSABLE,
+    RefusalCode.ROLLING_ANCHOR_UNRESOLVED,
+    RefusalCode.ROLLING_GRAIN_UNSUPPORTED,
+    RefusalCode.ROLLING_POPULATIONS_DIFFER,
+    RefusalCode.BREAKDOWN_LABEL_AMBIGUOUS,
+}
+
+
+@pytest.mark.parametrize(("steps", "code", "words", "edited", "frames"), _EDITS)
+def test_the_edit_a_two_sided_refusal_names_is_stored_and_computes(
+    steps, code, words, edited, frames
+):
+    held = {**_FRAMES, **{_VERSIONS[name].version_id: frame for name, frame in frames.items()}}
+    problem, document = _route_5(steps)
+    if code is None:
+        assert problem is not None
+        detail = problem.detail
+    else:
+        assert problem is None
+        refused = _build(document, frames=held)
+        assert refused is not None and refused.code is code
+        detail = step_refusals.step_refusal_detail(refused, document, lines=_LINES)
+    # The words tie the edit below to the text a caller reads.
+    assert words in detail
+
+    problem, document = _route_5(edited)
+
+    assert problem is None
+    assert _build(document, frames=held) is None
+
+
+def test_every_detail_of_a_refused_step_has_its_edit_checked():
+    checked = {case.values[1] for case in _EDITS} - {None}
+    assert checked | _NO_EDIT_OF_A_TWO_SIDED_STEP == set(step_refusals._DETAILS)
+    assert not checked & _NO_EDIT_OF_A_TWO_SIDED_STEP
+
+
+@pytest.mark.parametrize("of", ["g", "h"])
+def test_a_share_is_told_of_a_map_only_where_the_of_input_has_a_column_for_it(of):
+    problem, _ = _route_5([_share(of)])
+
+    assert problem is not None and problem.detail is not None
+    assert ("maps" in problem.detail) == (of == "h")

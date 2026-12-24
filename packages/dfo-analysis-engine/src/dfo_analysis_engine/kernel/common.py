@@ -162,6 +162,9 @@ DATA_GAP_REASONS: frozenset[ExclusionReason] = frozenset(
     }
 )
 
+# One key as its `(column, value)` pairs, in the key columns' order; `()` for an un-keyed call.
+type KeyPairs = tuple[tuple[str, str], ...]
+
 # One observation group a record dropped: its `(column, value)` coordinates and its row count.
 type SeriesRows = tuple[tuple[tuple[str, str], ...], int]
 

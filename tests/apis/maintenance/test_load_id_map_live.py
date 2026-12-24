@@ -737,7 +737,7 @@ def _record(
     recipe, the `ops_` id and the frame's content version."""
     derived = json.loads(prepare_definition(derive, rules=rules)[1])
     with store.transaction() as tx:
-        lines = input_lines(tx, derived)
+        lines = input_lines(tx, derived, code_index=source.groupby_index)
     computed = compute_analysis(
         derived_request(
             derived,

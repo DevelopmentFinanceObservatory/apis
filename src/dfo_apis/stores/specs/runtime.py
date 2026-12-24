@@ -4,7 +4,7 @@ import gzip
 import hashlib
 import json
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal
@@ -16,7 +16,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.stores.specs.definition import (
     ENGINE_ROLES,
+    PARTIES,
     ROLES,
+    SHAPE_FIELDS,
     engine_definition,
     public_definition,
 )
@@ -31,9 +33,13 @@ from dfo_apis.stores.specs.v2 import (
     select_family,
     unpublished_sources,
 )
+from dfo_data_tools.indexes.code_index.model.declarations import DATASETS, IDS
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 logger = logging.getLogger(__name__)
+
+_PARTY_DATASETS = frozenset({*(dataset.id for dataset in DATASETS), IDS})
+"""The datasets whose every variable is observed between parties and none at a place."""
 
 
 class IdentitySettings(BaseSettings):
@@ -120,6 +126,43 @@ def public_identity_schema() -> dict:
         return value
 
     return inline(schema)
+
+
+def unread_members(document: Mapping[str, Any]) -> tuple[str, ...]:
+    """The members of the public base definition `document` that the engine projection cannot
+    hold, so no version of it builds: `open_roles` for an open role other than provider and
+    recipient, and `facets/provenance` for a null provenance."""
+    unread = []
+    if set(document.get("open_roles", ())) - PARTIES:
+        unread.append("open_roles")
+    if document.get("facets", {}).get("provenance", False) is None:
+        unread.append("facets/provenance")
+    return tuple(unread)
+
+
+def holds_every_place(
+    document: Mapping[str, Any], *, between_parties: Callable[[str], bool]
+) -> bool:
+    """Whether the public base definition `document` reads every place its data covers: it
+    names no role, bound or open, and what it measures is observed at places. A measure is not
+    where a family of it is published by datasets of flows between parties alone
+    (`_PARTY_DATASETS`), or by those alone among the provenances the definition names. A
+    definition naming a variable states no measure, so `between_parties` answers for it."""
+    shape = document.get("shape")
+    if not shape or document.get("roles") or document.get("open_roles"):
+        return False
+    if "variable" in shape:
+        return not between_parties(shape["variable"])
+    measure = {key: shape[name] for key, name in SHAPE_FIELDS.items() if name in shape}
+    families = enabled_rules().working.families_for({"kind": "statvar_schema", **measure})
+    stated = document.get("family")
+    provenance = document.get("facets", {}).get("provenance")
+    named = frozenset(provenance["set"] if isinstance(provenance, dict) else [provenance])
+    return not any(
+        family.datasets and (family.datasets & named or family.datasets) <= _PARTY_DATASETS
+        for family in families
+        if stated is None or family.id == stated
+    )
 
 
 def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -308,12 +351,7 @@ def registry_projection(document: dict, version: str) -> dict:
     if version != "2":
         raise identity.IdentityError("unsupported_identity_version", "Unknown registry version")
     enabled_rules()  # Refuses while identity version 2 is disabled.
-    if (
-        "inputs" in document
-        or "steps" in document
-        or set(document.get("open_roles", ())) - {"provider", "recipient"}
-        or document.get("facets", {}).get("provenance", False) is None
-    ):
+    if "inputs" in document or "steps" in document or unread_members(document):
         return document
     projection = engine_definition(document)
     # The engine names sort apart from the public ones (provider is origin, recipient is

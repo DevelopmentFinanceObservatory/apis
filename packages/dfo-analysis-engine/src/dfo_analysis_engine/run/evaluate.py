@@ -38,9 +38,9 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Literal
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
@@ -49,8 +49,11 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
-from dfo_analysis_engine.kernel.common import Exclusions
+from dfo_analysis_engine.kernel.common import Exclusions, KeyPairs, entity_roles
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
+from dfo_analysis_engine.paired_verbs.paired import PairedResult
+from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
+from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.amounts import FAILED, counted_twice
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
@@ -87,12 +90,14 @@ from dfo_analysis_engine.spec.op_spec import (
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
+from dfo_analysis_engine.verbs.join import JoinResult
 
 __all__ = [
     "EvaluatedStep",
     "Evaluation",
     "Policy",
     "RootFrame",
+    "UnmatchedKeys",
     "carried_through",
     "evaluate",
     "latest_period_of",
@@ -204,6 +209,69 @@ def may_add(
 _EXACT = Policy()
 
 
+@dataclass(frozen=True, slots=True)
+class UnmatchedKeys:
+    """The sorted `keys` of the input `slot` of a two-sided verb that its result has no row for,
+    each the members it names in the order of the columns the verb pairs. The other input has none
+    of them in any period or, where `in_other_periods`, both have them in no common period, which
+    the `data` slot alone states. `without_rows` are the members of `keys` no row of the result
+    names, in key order."""
+
+    slot: Literal["data", "other"]
+    keys: tuple[tuple[str, ...], ...]
+    without_rows: tuple[str, ...]
+    in_other_periods: bool = False
+
+
+def unmatched_keys(result: object, *, sides: Mapping[str, str] | None) -> list[UnmatchedKeys]:
+    """The unmatched keys of each input of a two-sided verb's `result`, an input with none left
+    out. A ratio has those of its numerator alone, since a denominator no numerator asks for is
+    left out of nothing, and none that names a group total its own call left out of the
+    denominator. `sides` maps `data` and `other` to the engine sides, `None` for a verb whose
+    `data` is its left side."""
+    totals: frozenset[KeyPairs] = frozenset()
+    match result:
+        case ShareOfResult() | QuotientOfResult():
+            by_side: dict[str, Sequence[KeyPairs]] = {"left": result.unmatched_keys}
+            totals = frozenset(result.keys_of_totals_left_out)
+        case PairedResult() | JoinResult():
+            by_side = {"left": result.left_unmatched_keys, "right": result.right_unmatched_keys}
+        case _:
+            return []
+    named = sides or {"data": "left", "other": "right"}
+    found: list[tuple[Literal["data", "other"], Sequence[KeyPairs], bool]] = [
+        ("data", by_side.get(named["data"], ()), False),
+        ("other", by_side.get(named["other"], ()), False),
+        ("data", result.keys_without_shared_period, True),
+    ]
+    held: set[object] | None = None
+    unmatched = []
+    for slot, pairs, in_other_periods in found:
+        keys = sorted(
+            tuple(member for _, member in key) for key in pairs if key and key not in totals
+        )
+        if not keys:
+            continue
+        if held is None:
+            table = result.frame.table
+            held = {
+                member
+                for column in entity_roles(result.frame)
+                for member in table.column(column).unique().to_pylist()
+            }
+        unmatched.append(
+            UnmatchedKeys(
+                slot=slot,
+                keys=tuple(keys),
+                without_rows=tuple(
+                    dict.fromkeys(member for key in keys for member in key if member not in held)
+                ),
+                in_other_periods=in_other_periods,
+            )
+        )
+    return unmatched
+
+
 @dataclass(frozen=True, kw_only=True)
 class EvaluatedStep:
     """One derived node's call: `node`, its index in `recipe.derived_nodes`
@@ -218,7 +286,9 @@ class EvaluatedStep:
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
     result's rows set side by side (`calls.VerbCall.framed_reporters`). `exclusions` are the rows
-    its call left out, each record naming every flow party it left out."""
+    its call left out, each record naming every flow party it left out. `unmatched` are the
+    keys one input of a two-sided verb has and the other lacks in every period
+    (`unmatched_keys`)."""
 
     node: int
     verb: str
@@ -229,6 +299,7 @@ class EvaluatedStep:
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     framed_reporters: frozenset[str] = frozenset()
     exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
+    unmatched: tuple[UnmatchedKeys, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -731,6 +802,7 @@ class _Walk:
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
                 exclusions=call.result.exclusions,
+                unmatched=tuple(unmatched_keys(call.result, sides=call.sides)),
             )
         )
         rule = call.carry_rule
