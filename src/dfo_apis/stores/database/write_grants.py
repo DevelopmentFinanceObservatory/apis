@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal, cast
 
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import takedown_causes, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Withdrawal
 
@@ -94,12 +94,16 @@ def register(
     tier: WriteTier,
     names: Collection[str],
     inputs: Collection[str] = (),
+    *,
+    build: takedown_causes.Build | None = None,
 ) -> WriteGrant | Withdrawal:
     """Register `names` for writing under `version_id` in the `tier` bucket and return the
     grant, or the withdrawal (`v2_versions.get_withdrawal`) of `version_id`, else of the first
     of `inputs` by id, when one is withdrawn, with nothing registered. It takes the retention
     lock shared (`v2_versions.lock_retention`), then the write lock of the version and of each
-    input, so call it before any other lock in `tx`.
+    input, so call it before any other lock in `tx`. A withdrawal of `version_id` that `build` may
+    end (`takedown_causes.may_end`) does not refuse it. It stands until the build is published, so
+    one that fails before that leaves the version withdrawn.
 
     Raises:
         ValueError: A name lies outside `{version_id}/`.
@@ -112,7 +116,9 @@ def register(
     v2_versions.lock_retention(tx)
     lock_version_writes(tx, [version_id, *input_ids])
     own = v2_versions.get_withdrawal(tx, version_id)
-    if own is not None:
+    if own is not None and not (
+        build is not None and takedown_causes.may_end(tx, version_id, build)
+    ):
         return own
     for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
         return withdrawal
@@ -146,6 +152,16 @@ def registered_writes(tx: Transaction, version_id: str) -> list[RegisteredWrite]
         )
         for row in rows
     ]
+
+
+def registered_since(tx: Transaction, version_id: str, since: datetime) -> set[tuple[str, str]]:
+    """The (tier, name) of each name `registered_writes` gives that was registered after `since`."""
+    rows = tx.fetch_all(
+        "SELECT tier, object_name FROM datasets.version_write "
+        "WHERE (version_id = %s OR inputs @> ARRAY[%s]::text[]) AND registered_at > %s",
+        (version_id, version_id, since),
+    )
+    return {(cast(str, row["tier"]), cast(str, row["object_name"])) for row in rows}
 
 
 def earliest_registration(
@@ -254,6 +270,7 @@ __all__ = [
     "lock_version_writes",
     "orphaned_versions",
     "register",
+    "registered_since",
     "registered_writes",
     "renew_stale",
 ]

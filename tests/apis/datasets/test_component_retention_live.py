@@ -16,6 +16,7 @@ import pytest
 
 from dfo_apis.datasets.serving.builds import component_retention, keeping, permanent_bytes
 from dfo_apis.datasets.serving.builds.component_retention import Write
+from dfo_apis.stores.database import takedown_causes
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -445,6 +446,12 @@ def test_takedown_after_reserve_keeps_count_but_refuses_citation(store, copies):
     result = _settle(store, _CITE)
     assert result.state == "withdrawn"
     assert result.withdrawal.version_id == _INPUT
+    assert _settle(store, _CITE) == result
+    with store.transaction() as tx:
+        # A lift freed the version, and a build issued it again.
+        takedown_causes.free_rows(tx, [_INPUT], [], freed_by="operator", reason="corrected")
+        later = v2.database_now(tx) + timedelta(seconds=1)
+        assert takedown_causes.end(tx, _INPUT, read_at=later, job="job_1")
     assert _settle(store, _CITE) == result
     assert _counts(store) == {("account", "component"): 1, ("account", "cite"): 1}
     assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()

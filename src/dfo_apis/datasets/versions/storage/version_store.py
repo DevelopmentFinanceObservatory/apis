@@ -27,7 +27,9 @@ one of the store's few connections while it waits, and then fails with a retryab
 withdrawn base or input, and the write refuses with `SnapshotRevoked`. One that comes second
 finds what the write recorded.
 
-A build after the lift can make the withdrawn rows again. `write_version` then stores the version
+A build after the lift can make the withdrawn rows again. A version whose every cause the lift
+freed is issued again (`_end_revocation`): its revocation moves to the history in the transaction
+that writes it. For any other, `write_version` stores the version
 with its revocation, and the caller moves the head to it, so later reads refuse from the store and
 build nothing until the head is due for a rebuild. The build has written its files, so a
 `datasets_takedown_files_left` line names them, as the takedown's own does. `record_version`
@@ -145,9 +147,10 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
-from dfo_apis.stores.database import dataset_blocks, v2_versions, withdrawals
+from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions, withdrawals
 from dfo_apis.stores.database.pinned_map import withdrawn_references
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.takedown_causes import pair_name
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     VERSION_FACT_COLUMNS,
@@ -512,7 +515,9 @@ def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevok
     version says what the rows are, can have in v2 (`dataset_ids`, `withdrawals.withdrawal_of_rows`). A takedown
     can revoke only a v1 version that exists, and a lifted block refuses no build, so without this
     check a build after the lift would serve the withdrawn rows again. Another dataset with equal
-    rows is not refused, and neither is a new grouping of a version recorded without a digest."""
+    rows is not refused, and neither is a new grouping of a version recorded without a digest. A
+    version that a build issued again has withdrawn rows by the operator's choice, so neither it nor
+    a grouping of it is refused for them."""
     if not record.subject_id.startswith("spec_"):
         return None
     rows, version = record.frame_sha256, record.content_version
@@ -528,7 +533,9 @@ def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevok
         return None
     ids = dataset_ids(tx, [record.subject_id])[record.subject_id]
     withdrawal = withdrawals.withdrawal_of_rows(tx, ids, rows)
-    if withdrawal is None:
+    if withdrawal is None or takedown_causes.issued_again(
+        tx, [pair_name((record.subject_id, version))]
+    ):
         return None
     return SnapshotRevoked(id=record.subject_id, content_version=version, reason=withdrawal.reason)
 
@@ -548,6 +555,51 @@ def _refuse_withdrawn_base(tx: Transaction, record: VersionRecord, base: str) ->
         content_version=base,
         reason=None if row is None else cast("str | None", row["reason"]),
     )
+
+
+def _revoked(tx: Transaction, record: VersionRecord) -> bool:
+    """Whether the version of `record` is revoked: one read by key, before the reads of its causes
+    and of the clock that few writes need."""
+    return (
+        tx.fetch_one(
+            "SELECT 1 AS revoked FROM datasets.version_revocation "
+            "WHERE subject_id = %s AND content_version = %s",
+            (record.subject_id, record.content_version),
+        )
+        is not None
+    )
+
+
+def _end_revocation(tx: Transaction, record: VersionRecord, *, read_at: datetime | None) -> bool:
+    """End the revocation of the version of `record` for a build that began reading at `read_at`,
+    when a lift freed its every cause (`takedown_causes.may_end`), and return whether it did. The
+    caller refuses a withdrawn base in the same transaction. The rows of a grouping whose base has
+    no digest on record can be those withdrawn, so its revocation stays. A version on record keeps
+    its facts and takes the base of `record`, since a read refuses a grouping of a revoked base."""
+    key = (record.subject_id, record.content_version)
+    base = record.base_content_version
+    if read_at is None or not takedown_causes.may_end(
+        tx, pair_name(key), takedown_causes.Build(read_at=read_at, knows_source=base is not None)
+    ):
+        return False
+    if (
+        base is not None
+        and tx.fetch_one(
+            "SELECT 1 AS known FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s AND frame_sha256 IS NOT NULL",
+            (record.subject_id, base),
+        )
+        is None
+    ):
+        return False
+    if not takedown_causes.end(tx, pair_name(key), read_at=read_at, job="/api"):
+        return False
+    tx.execute(
+        "UPDATE datasets.version_record SET base_content_version = %s, frame_summed = %s "
+        "WHERE subject_id = %s AND content_version = %s",
+        (base, record.frame_summed, *key),
+    )
+    return True
 
 
 def _insert_version(
@@ -1038,13 +1090,20 @@ class LiveVersionRecordWriter:
         try:
             with self._store.transaction() as tx:
                 lock_for_write(tx)
+                # A grouping is made from a stored version, which this transaction checks, so it
+                # is as new as the transaction.
+                issued_again = (
+                    record.base_content_version is not None
+                    and _revoked(tx, record)
+                    and _end_revocation(tx, record, read_at=v2_versions.database_now(tx))
+                )
                 created = _insert_version(tx, record, trace_id=trace_id, now=recorded_at)
                 if record.content_version.startswith("ocv_"):
                     _refuse_withdrawn(tx, record)
                 # A dataset version on record adds no figures, so a read that renders or
                 # describes it again is not refused under a block. A new grouping of a version
                 # that stands adds none either.
-                if created and record.base_content_version is not None:
+                if (created or issued_again) and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 elif created:
                     refuse_blocked_build(tx, record.subject_id, read_at=None)
@@ -1108,6 +1167,9 @@ class LiveVersionRecordWriter:
             with self._store.transaction() as tx:
                 lock_for_write(tx)
                 refuse_blocked_build(tx, record.subject_id, read_at=write.read_at)
+                issued_again = _revoked(tx, record) and _end_revocation(
+                    tx, record, read_at=write.read_at
+                )
                 created = _insert_version(
                     tx,
                     record,
@@ -1116,7 +1178,7 @@ class LiveVersionRecordWriter:
                     judged_built_at=write.judged_built_at,
                     revoke_withdrawn=True,
                 )
-                if created and record.base_content_version is not None:
+                if (created or issued_again) and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 written = WrittenVersion(created=created, state=_state(tx, record))
         except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
