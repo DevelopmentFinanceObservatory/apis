@@ -65,6 +65,8 @@ from dfo_apis.search.models.doors.options_door import (
     OptionsResponse,
 )
 from dfo_apis.search.models.doors.request import (
+    RawTextInput,
+    ResolveOptions,
     ResolveRequest,
 )
 from dfo_apis.search.models.doors.response import (
@@ -1709,6 +1711,51 @@ async def _warm_skills(index: SharedSkillsIndex, *, deadline: float | None) -> N
     logger.warning("Starting Search without a skills index while the background builder continues")
 
 
+_FIRST_SEARCH = "population of Kenya"
+"""The question startup resolves (`_run_first_search`). It is a common one, and its family is
+among the largest a search reads."""
+
+_FIRST_SEARCH_TIMEOUT_S = 20.0
+"""How long startup waits for the first search. With the family's walk read live it takes about
+9 s, and the service listens about 75 s into a startup probe of 240 s."""
+
+
+async def _run_first_search(
+    deps: SearchDeps, request_scope: Callable[[], AbstractContextManager[None]]
+) -> None:
+    """Resolve `_FIRST_SEARCH` before the app serves, so the upstream connections, the family
+    tables and the member walk that a process's first search fills are in memory for the
+    first visitor. Runs on the serving loop, whose connections later requests reuse.
+
+    The answer is dropped. The run reads and writes no cached response, part memo or LLM memo
+    (`pipeline_deps`), stores no definition row, and has no caller, so no allowance is spent.
+    A failure or `_FIRST_SEARCH_TIMEOUT_S` passing is logged, and the app serves."""
+    started = time.monotonic()
+    deadline = started + _FIRST_SEARCH_TIMEOUT_S
+    body = ResolveRequest(
+        input=RawTextInput(query=_FIRST_SEARCH),
+        response_options=ResolveOptions(include_observations=True),
+    )
+    failure: Exception | None = None
+    try:
+        # The request deadline stops the reads of worker threads the timeout cannot cancel.
+        with request_scope(), request_deadline(deadline):
+            async with asyncio.timeout(_FIRST_SEARCH_TIMEOUT_S):
+                await refresh_generation(deps)
+                await resolve_async(body, **pipeline_deps(deps, uncached=True))
+    except Exception as exc:
+        failure = exc
+    log_event(
+        logger,
+        logging.INFO if failure is None else logging.WARNING,
+        "search_startup_stage" if failure is None else "search_startup_stage_failed",
+        exc_info=failure,
+        stage="first_search",
+        duration_ms=round((time.monotonic() - started) * 1000),
+        **({} if failure is None else {"error": type(failure).__name__}),
+    )
+
+
 def search_surface(
     *,
     with_doors: bool = True,
@@ -1738,6 +1785,9 @@ def search_surface(
     `stated_scope_admits` registers the first-party stated-scope read at
     `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
     does not exist. This route can run with the legacy doors disabled.
+
+    The lifespan resolves one fixed question before the app serves (`_run_first_search`) when
+    it built the graph and model clients itself and the graph answered.
 
     `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
@@ -1810,6 +1860,10 @@ def search_surface(
                     await _warm_skills(deps.skills_index, deadline=warm_deadline)
                 SEARCH_DEPS_SLOT.set(app, deps)
                 variable_breadth = deps.variable_breadth
+                # Clients a caller injects are its own to read. Without a conversion catalogue
+                # the graph did not answer at startup, so a search would only wait on it.
+                if graph is None and llm is None and conversions.snapshot() is not None:
+                    await _run_first_search(deps, request_scope)
                 if deps_cell is not None:
                     deps_cell.set(deps, request_scope=request_scope)
                 try:
