@@ -47,8 +47,8 @@ from dfo_frame_grammar import Frame, array_kernel
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 
 from dfo_analysis_engine.kernel.columnar import positions
-from dfo_analysis_engine.kernel.common import FACT_WHEN_KNOWN, FACT_WHEN_SET, NOT_A_FACT
-from dfo_analysis_engine.paired_verbs.two_sided import KeyPairs, KeyPeriods
+from dfo_analysis_engine.kernel.common import FACT_WHEN_KNOWN, FACT_WHEN_SET, NOT_A_FACT, KeyPairs
+from dfo_analysis_engine.paired_verbs.two_sided import KeyPeriods
 from dfo_analysis_engine.verbs.join import MatchedKeys
 from dfo_analysis_engine.verbs.rank import Ranking
 

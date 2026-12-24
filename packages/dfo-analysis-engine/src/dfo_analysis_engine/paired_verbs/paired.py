@@ -70,6 +70,7 @@ from dfo_analysis_engine.kernel.common import (
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
+    KeyPairs,
     agreed_facets,
     combine_exclusions,
     facet_columns,
@@ -79,7 +80,6 @@ from dfo_analysis_engine.kernel.common import (
 from dfo_analysis_engine.paired_verbs.two_sided import (
     CellCodes,
     Key,
-    KeyPairs,
     KeyPeriods,
     PeriodPairing,
     key_sample,

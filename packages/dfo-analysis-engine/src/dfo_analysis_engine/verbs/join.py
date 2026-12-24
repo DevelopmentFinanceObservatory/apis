@@ -75,6 +75,7 @@ from dfo_analysis_engine.kernel.common import (
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
+    KeyPairs,
     available_entity_columns,
     combine_exclusions,
     frame_keeping_role_types,
@@ -83,7 +84,6 @@ from dfo_analysis_engine.kernel.common import (
     require_single_stat_var,
     role_columns,
 )
-from dfo_analysis_engine.paired_verbs.two_sided import KeyPairs
 from dfo_analysis_engine.verbs.aggregate import (
     refuse_untyped_code_groups,
     refuse_untyped_code_matches,

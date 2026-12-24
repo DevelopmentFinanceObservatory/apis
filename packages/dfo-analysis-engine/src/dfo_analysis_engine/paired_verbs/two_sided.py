@@ -48,6 +48,7 @@ from dfo_analysis_engine.kernel.common import (
     ExclusionReason,
     Exclusions,
     FacetSelection,
+    KeyPairs,
     PooledParties,
     combine_exclusions,
     entity_roles,
@@ -73,9 +74,6 @@ type Side = Literal["numerator", "denominator"]
 # One key's `by` values, in `numerator_by`'s order; `()` for an un-keyed
 # call or a pooled denominator.
 type Key = tuple[str, ...]
-# One key as its `(column, value)` pairs, in `numerator_by`'s order; `()` for
-# an un-keyed call or a pooled denominator.
-type KeyPairs = tuple[tuple[str, str], ...]
 # One key and the sorted periods present on only one side.
 type KeyPeriods = tuple[KeyPairs, tuple[str, ...]]
 

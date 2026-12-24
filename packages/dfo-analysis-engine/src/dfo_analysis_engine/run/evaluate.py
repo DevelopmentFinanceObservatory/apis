@@ -49,12 +49,11 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
-from dfo_analysis_engine.kernel.common import Exclusions
+from dfo_analysis_engine.kernel.common import Exclusions, KeyPairs
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
 from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
-from dfo_analysis_engine.paired_verbs.two_sided import KeyPairs
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.amounts import FAILED, counted_twice
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period

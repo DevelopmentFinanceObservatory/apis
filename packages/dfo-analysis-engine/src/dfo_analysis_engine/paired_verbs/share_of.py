@@ -111,6 +111,7 @@ from dfo_analysis_engine.kernel.common import (
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
+    KeyPairs,
     PooledParties,
     combine_exclusions,
     cross_side_differing_facet_axes,
@@ -121,7 +122,6 @@ from dfo_analysis_engine.kernel.common import (
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.paired_verbs.two_sided import (
     DenominatorByPartialError,
-    KeyPairs,
     KeyPeriods,
     NonFiniteCellError,
     ResultCoverage,
