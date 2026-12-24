@@ -158,7 +158,10 @@ line is a `WARNING`, and says in `block_limits` what a block does not cover. The
 datasets it `would_block`, and in `would_revoke` the v1 versions of the same datasets that hold the
 withdrawn rows, which the run revokes with their groupings (`takedown_closure.api_versions`) and names in
 `revoked_pairs`. `versions_not_compared` counts those of `standing_versions` that could not be
-compared. A rerun leaves every block as it is, a lifted one included. `/api` quotes
+compared. A rerun leaves every block as it is, a lifted one included, and every id that a build
+issued again since, which it names in `issued_again`. A run that names a version freed by a lift or
+issued again is refused unless `--again` is given, and then closes it and blocks its dataset as a
+first run does. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
 `reason_is_public`.
 
@@ -173,7 +176,7 @@ writes a `datasets_blocked_import_accepted` `WARNING` line with the reason and t
 `blocked_by`, and refuses a block set after that line. An entry whose pair no block refused in the
 run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines have `dry_run`.
 
-`admin lift-block spec_... --reason TEXT [--by NAME] [--apply]` runs by hand, once the source is
+`admin lift-block spec_... --reason TEXT [--by NAME] [--reissue VERSION] [--apply]` runs by hand, once the source is
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
 it, with those of the v2 ids its v1 definition imports to, or of the v1 dataset that imports to it,
 and marks stale each of them whose latest version is withdrawn, so the next request builds.
@@ -185,7 +188,13 @@ and `next_build`: `same_withdrawn_version` when the release the job reads gives 
 revision the withdrawn version read, so a build makes that version again and is refused,
 `source_changed` when a source has another revision, which does not prove that the figures are
 gone, and `not_known` otherwise, as for a v1 version. `still_refused_by` names a block on a dataset it is derived from.
-The withdrawals stay. A dataset with no block exits 1.
+The withdrawals stay. The lift frees each id that a takedown closed because it was made from a
+version whose blocks are now all lifted, such as a cut of it. A version that was named, or an id
+that holds the same rows, stays closed unless `--reissue` names it, as `cv_...` or
+`DATASET@VERSION`, repeated for each. That also works once the blocks are lifted. `freed` lists the
+ids free now, which answer `410` until a build issues them again, and `stays_closed` the others with
+why. A dataset with nothing to lift or free exits 1, as does a `--reissue` of a version that no
+takedown of the dataset keeps closed.
 
 `admin mark-stale --before INSTANT (--all | [--source ID] [--variable ID] [--shape FIELD=VALUE]
 [--operation OP] [--empty]) [--apply COUNT]` runs by hand, once the rollout of a fix to the code that
@@ -1503,6 +1512,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="the source no longer has the withdrawn figures, so block no dataset",
     )
     takedown.add_argument(
+        "--again",
+        action="store_true",
+        help="take down a version that a lift freed or a build issued again since an earlier "
+        "takedown; without this the run refuses one",
+    )
+    takedown.add_argument(
         "--time-limit",
         type=_seconds,
         default=int(TAKEDOWN_TIME_LIMIT.total_seconds()),
@@ -1579,6 +1594,15 @@ def build_parser() -> argparse.ArgumentParser:
     lift.add_argument("dataset", type=_dataset_id, metavar="spec_...")
     lift.add_argument("--reason", required=True, type=_words, help="why; stored, not served")
     lift.add_argument("--by", default="datasets-maintenance", type=_words)
+    lift.add_argument(
+        "--reissue",
+        action="append",
+        default=[],
+        type=_taken_version,
+        metavar="cv_... | DATASET@VERSION",
+        help="a version taken down, or one closed because it holds the same rows, that a build may "
+        "issue again; repeat it for each",
+    )
     lift.add_argument("--apply", action="store_true", help="lift it; without this, a dry run")
     lift.set_defaults(run=lift_block_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")

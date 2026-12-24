@@ -347,6 +347,22 @@ def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path,
     assert _rollback_across(tmp_path, name, setup) == []
 
 
+@pytest.mark.parametrize("withdrawn", [True, False])
+def test_rollback_across_takedown_causes_waits_for_settlements_of_ended_withdrawals(
+    tmp_path, withdrawn
+):
+    """The prior image replays a settlement with the withdrawal alone."""
+    name = "1032_v2_takedown_cause.sql"
+    setup = (
+        "CREATE TABLE datasets.component_settlement (intent_key text, withdrawn_version text);"
+        "CREATE TABLE datasets.withdrawal (version_id text);"
+        "INSERT INTO datasets.component_settlement VALUES ('other', NULL), ('edit', 'cv');"
+    )
+    setup += "INSERT INTO datasets.withdrawal VALUES ('cv');" * withdrawn
+    expected = [] if withdrawn else [("precondition_rows", name)]
+    assert _rollback_across(tmp_path, name, setup) == expected
+
+
 def test_identical_store_is_read_only(run_image):
     assert run_image([_BASE], [_row(_BASE, 0)]) == []
 

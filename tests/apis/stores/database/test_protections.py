@@ -65,6 +65,7 @@ _BY_MIGRATION = {
     },
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/takedown.py": {
+        "closed_with",
         "get_withdrawal",
         "insert_withdrawal",
         "revoked_unwithdrawn",

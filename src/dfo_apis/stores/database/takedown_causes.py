@@ -1,0 +1,232 @@
+"""Rows of `datasets.takedown_cause` and `datasets.withdrawal_ended`
+(`1032_v2_takedown_cause.sql`): why each id was closed by a takedown, what a lift freed, and the
+closings that ended.
+
+An id is closed by a `withdrawal` row or by a `version_revocation` row. Here it is one text: a v2
+version by its `cv_`, a v1 one as `DATASET@VERSION` (`pair_name`). A takedown records a `Cause` for
+each id it closes (`record`). `rows` is the version named, or one that holds the same rows, and
+only a lift that names the id frees it (`free_rows`). `made_from` is one derived from it or cut
+from it, and a lift frees it once every block of its root is lifted (`free_made_from`).
+`takedown_closure.causes` tells the two apart.
+
+A freed id stays closed until a build issues it again. `freed_at` gives the time of the last lift
+for an id whose every cause is freed, by the database's own rule (`datasets.takedown_freed_at`),
+and `end` moves the closing to the history. A closed id with no cause counts as `rows`.
+
+Every function runs inside a caller's `Transaction`, which holds the retention lock
+(`v2_versions.lock_retention`) when it writes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable
+from datetime import datetime
+from typing import Any, Literal, NamedTuple, cast
+
+from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.v2_versions import Withdrawal
+
+type Why = Literal["rows", "made_from"]
+
+
+class Cause(NamedTuple):
+    """Why the id `closed` is closed: the takedown of the version `root`, for its `rows` or as one
+    `made_from` it."""
+
+    closed: str
+    root: str
+    why: Why
+
+
+def pair_name(pair: tuple[str, str]) -> str:
+    """The name of the v1 (dataset, version) `pair`."""
+    return "@".join(pair)
+
+
+# Each id of an array that is closed now, and since when.
+_CLOSINGS = """
+    closing AS (
+        SELECT n.id AS closed, COALESCE(w.withdrawn_at, x.revoked_at) AS closed_at
+        FROM (SELECT DISTINCT id FROM unnest(%s::text[]) AS given(id)) n
+        LEFT JOIN datasets.withdrawal w ON w.version_id = n.id
+        LEFT JOIN datasets.version_revocation x ON x.subject_id = split_part(n.id, '@', 1)
+            AND x.content_version = split_part(n.id, '@', 2)
+        WHERE w.version_id IS NOT NULL OR x.subject_id IS NOT NULL
+    )
+"""
+
+
+def closed(tx: Transaction, ids: Collection[str]) -> set[str]:
+    """Those of `ids` that are withdrawn or revoked now."""
+    rows = tx.fetch_all(f"WITH {_CLOSINGS} SELECT closed FROM closing", (sorted(ids),))
+    return {cast(str, row["closed"]) for row in rows}
+
+
+def _record_unrecorded(tx: Transaction, ids: Collection[str], *, set_by: str) -> None:
+    """Write the `rows` cause that a closed id of `ids` with no cause counts as having."""
+    tx.execute(
+        f"WITH {_CLOSINGS} INSERT INTO datasets.takedown_cause (closed, root, why, set_by) "
+        "SELECT g.closed, g.closed, 'rows', %s FROM closing g WHERE NOT EXISTS "
+        "(SELECT 1 FROM datasets.takedown_cause c WHERE c.closed = g.closed "
+        "AND (c.freed_at IS NULL OR c.set_at >= g.closed_at)) ORDER BY g.closed",
+        (sorted(ids), set_by),
+    )
+
+
+def record(
+    tx: Transaction,
+    causes: Iterable[Cause],
+    *,
+    set_by: str,
+    closed_now: Collection[str],
+    again: bool = False,
+) -> None:
+    """Record why a takedown closed each id of `causes`, leaving out an id that is not closed.
+    `closed_now` are the ids whose withdrawal or revocation this run wrote. For any other, a cause
+    a lift freed stays freed, so a repeated takedown closes nothing again, unless `again`. One
+    that was closed before with no cause gets the `rows` one it counts as having."""
+    named = sorted(set(causes))
+    if not named:
+        return
+    ids = {cause.closed for cause in named}
+    _record_unrecorded(tx, ids - set(closed_now), set_by=set_by)
+    closing, roots, whys = zip(*named, strict=True)
+    tx.execute(
+        f"WITH {_CLOSINGS} INSERT INTO datasets.takedown_cause (closed, root, why, set_by) "
+        "SELECT n.closed, n.root, n.why, %s "
+        "FROM unnest(%s::text[], %s::text[], %s::text[]) AS n(closed, root, why) "
+        "JOIN closing g ON g.closed = n.closed "
+        "WHERE n.closed = ANY(%s) OR NOT EXISTS (SELECT 1 FROM datasets.takedown_cause c "
+        "WHERE c.closed = n.closed AND c.root = n.root AND c.why = n.why "
+        "AND c.set_at >= g.closed_at) ORDER BY n.closed, n.root, n.why "
+        "ON CONFLICT (closed, root, why) WHERE freed_at IS NULL DO NOTHING",
+        (
+            sorted(ids),
+            set_by,
+            list(closing),
+            list(roots),
+            list(whys),
+            sorted(ids if again else closed_now),
+        ),
+    )
+
+
+def free_made_from(tx: Transaction, roots: Collection[str], *, freed_by: str, reason: str) -> None:
+    """Free each `made_from` cause of the `roots` that have a block and none that stands. A root is
+    blocked under its `cv_`, or for a v1 version under its dataset."""
+    tx.execute(
+        "UPDATE datasets.takedown_cause c SET freed_at = clock_timestamp(), freed_by = %s, "
+        "free_reason = %s WHERE c.freed_at IS NULL AND c.why = 'made_from' AND c.root = ANY(%s) "
+        "AND (SELECT bool_and(b.lifted_at IS NOT NULL) FROM datasets.dataset_block b "
+        "WHERE c.root IN (b.version_id, b.dataset_id || '@' || b.version_id))",
+        (freed_by, reason, sorted(roots)),
+    )
+
+
+def free_rows(
+    tx: Transaction, ids: Collection[str], roots: Collection[str], *, freed_by: str, reason: str
+) -> None:
+    """Free each `rows` cause that the closed `ids` have from one of `roots` or from their own
+    takedown. One from another takedown stands."""
+    _record_unrecorded(tx, ids, set_by=freed_by)
+    tx.execute(
+        "UPDATE datasets.takedown_cause SET freed_at = clock_timestamp(), freed_by = %s, "
+        "free_reason = %s WHERE freed_at IS NULL AND why = 'rows' AND closed = ANY(%s) "
+        "AND (root = closed OR root = ANY(%s))",
+        (freed_by, reason, sorted(ids), sorted(roots)),
+    )
+
+
+def freed_at(tx: Transaction, ids: Collection[str]) -> dict[str, datetime]:
+    """When the last lift freed each closed id of `ids` whose every cause is freed. An id that is
+    left out may not be issued: a cause stands, or it is not closed."""
+    rows = tx.fetch_all(
+        "SELECT id, freed_at FROM (SELECT id, datasets.takedown_freed_at(id) AS freed_at "
+        "FROM unnest(%s::text[]) AS given(id)) f WHERE freed_at IS NOT NULL",
+        (sorted(set(ids)),),
+    )
+    return {cast(str, row["id"]): cast(datetime, row["freed_at"]) for row in rows}
+
+
+def standing(tx: Transaction, ids: Collection[str]) -> dict[str, list[Cause]]:
+    """The causes that keep each closed id of `ids` closed, by id. An id with no cause has the
+    `rows` one it counts as having, and one whose every cause is freed is left out."""
+    rows = tx.fetch_all(
+        f"WITH {_CLOSINGS} SELECT g.closed, COALESCE(c.root, g.closed) AS root, "
+        "COALESCE(c.why, 'rows') AS why FROM closing g LEFT JOIN datasets.takedown_cause c "
+        "ON c.closed = g.closed AND c.freed_at IS NULL "
+        "WHERE datasets.takedown_freed_at(g.closed) IS NULL ORDER BY closed, root, why",
+        (sorted(ids),),
+    )
+    found: dict[str, list[Cause]] = {}
+    for row in rows:
+        cause = Cause(**cast("dict[str, Any]", dict(row)))
+        found.setdefault(cause.closed, []).append(cause)
+    return found
+
+
+def closed_with(tx: Transaction, roots: Collection[str], datasets: Collection[str]) -> set[str]:
+    """Every id closed now that the takedowns of `roots` closed, or that is a version of
+    `datasets`. A takedown writes all its rows at one instant, which finds those with no cause."""
+    named = sorted(roots)
+    rows = tx.fetch_all(
+        f"WITH {_CLOSINGS} SELECT c.closed FROM datasets.takedown_cause c WHERE c.root = ANY(%s) "
+        "UNION SELECT version_id FROM datasets.withdrawal "
+        "WHERE withdrawn_at IN (SELECT closed_at FROM closing) "
+        "UNION SELECT subject_id || '@' || content_version FROM datasets.version_revocation "
+        "WHERE subject_id = ANY(%s) OR revoked_at IN (SELECT closed_at FROM closing) "
+        "UNION SELECT w.version_id FROM datasets.withdrawal w JOIN datasets.v2_version v "
+        "ON v.id = w.version_id WHERE v.dataset_id = ANY(%s)",
+        (named, named, sorted(datasets), sorted(datasets)),
+    )
+    return closed(tx, {cast(str, row["closed"]) for row in rows})
+
+
+def issued_again(tx: Transaction, ids: Collection[str]) -> set[str]:
+    """Those of `ids` that a build issued again after a takedown, and that are not closed now."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT closed FROM datasets.withdrawal_ended WHERE closed = ANY(%s)",
+        (sorted(ids),),
+    )
+    ended = {cast(str, row["closed"]) for row in rows}
+    return ended - closed(tx, ended)
+
+
+def end(tx: Transaction, closed_id: str, *, read_at: datetime, job: str) -> bool:
+    """End the withdrawal or the revocation of `closed_id` for the build `job`, which began reading
+    at `read_at`, and move it to the history (`datasets.end_withdrawal`). Return `False`, with the
+    id as closed as it was, unless every cause is freed and the build began after the last lift.
+    The caller holds the retention lock, writes the version in the same transaction, and has
+    checked the blocks and the inputs itself."""
+    row = tx.fetch_one(
+        "SELECT datasets.end_withdrawal(%s, %s::timestamptz, %s) AS ended",
+        (closed_id, read_at, job),
+    )
+    return row is not None and bool(row["ended"])
+
+
+def last_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
+    """The last withdrawal of `version_id` that ended, or `None`."""
+    row = tx.fetch_one(
+        "SELECT closed AS version_id, withdrawn_by, reason, withdrawn_at, replaced_by "
+        "FROM datasets.withdrawal_ended WHERE closed = %s ORDER BY id DESC LIMIT 1",
+        (version_id,),
+    )
+    return None if row is None else Withdrawal(**cast("dict[str, Any]", dict(row)))
+
+
+__all__ = [
+    "Cause",
+    "Why",
+    "closed",
+    "closed_with",
+    "end",
+    "free_made_from",
+    "free_rows",
+    "freed_at",
+    "issued_again",
+    "last_withdrawal",
+    "pair_name",
+    "record",
+    "standing",
+]

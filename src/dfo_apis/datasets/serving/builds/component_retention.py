@@ -18,7 +18,12 @@ from typing import Literal, cast
 from dfo_apis.datasets.serving.builds import keeping, permanent_bytes
 from dfo_apis.datasets.serving.operations.jobs import insert_pass_job, pass_fingerprint
 from dfo_apis.stores.artifacts.named import NamedCopies
-from dfo_apis.stores.database import component_counts, component_live, v2_versions
+from dfo_apis.stores.database import (
+    component_counts,
+    component_live,
+    takedown_causes,
+    v2_versions,
+)
 from dfo_apis.stores.database.component_counts import Count
 from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -210,7 +215,12 @@ def settle(
             result = Settlement("refunded")
         elif row["state"] != "reserved":
             withdrawal_id = cast(str | None, row["withdrawn_version"])
-            withdrawal = v2_versions.get_withdrawal(tx, withdrawal_id) if withdrawal_id else None
+            withdrawal = None
+            if withdrawal_id:
+                # A build can have issued the version again since, which leaves the settlement.
+                withdrawal = v2_versions.get_withdrawal(
+                    tx, withdrawal_id
+                ) or takedown_causes.last_withdrawal(tx, withdrawal_id)
             result = Settlement(cast(SettlementState, row["state"]), withdrawal)
         else:
             result, total = _finish_reservation(

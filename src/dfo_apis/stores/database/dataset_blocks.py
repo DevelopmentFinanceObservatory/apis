@@ -6,8 +6,9 @@ A takedown writes one row per version it withdraws, in the transaction that writ
 withdrawal of a v2 version or the revocation of a v1 one (`set_blocks`), with the retention lock
 held exclusive. A row is keyed by the dataset and the version together, since two v1 datasets
 can have the same `cv_`, the digest of their rows alone. A dataset is blocked while
-one of its rows is not lifted. Only `lift` lifts one, and nothing deletes one, so a block
-outlives the dataset, the version and their definitions.
+one of its rows is not lifted. Only `lift` lifts one, only a takedown that withdraws the version
+again ends the lift, and nothing deletes one, so a block outlives the dataset, the version and
+their definitions.
 
 A version 1 definition can have version 2 ids that no row binds to it. A caller above this layer
 computes them (`datasets.identities.dataset_ids`) and passes them in as `DatasetIds`.
@@ -111,13 +112,15 @@ def set_blocks(
     *,
     set_by: str,
     source_corrected: bool = False,
+    closed_now: Collection[str] = (),
 ) -> list[DatasetBlock]:
     """Block the dataset of each (dataset, version) pair of `versions`, and return the blocks of
     those pairs, by dataset and version. The caller wrote the withdrawal of each v2 version
     (`v2_pairs`) and the revocation of each v1 one before it. The version of a pair can be one that
     no build made, or one recorded under another id of the dataset. A version with neither gets no row. A
     pair blocked before keeps its row, lifted or not, so a repeated takedown sets no lifted block
-    again. With `source_corrected` a new row is written lifted at the time of the statement, which the
+    again, unless its version is one of `closed_now`, those the caller withdrew or revoked in this
+    run: its lifted row is then written as a new one. With `source_corrected` a new row is written lifted at the time of the statement, which the
     caller runs once it holds its locks: it refuses only the builds that began before it."""
     datasets, version_ids = _columns(versions)
     if not datasets:
@@ -134,8 +137,19 @@ def set_blocks(
         "WHERE w.version_id IS NOT NULL OR EXISTS (SELECT 1 FROM datasets.version_revocation r "
         "WHERE r.content_version = n.version_id) "
         "ORDER BY n.dataset_id, n.version_id "
-        "ON CONFLICT (dataset_id, version_id) DO NOTHING",
-        (set_by, source_corrected, lifted_by, lift_reason, datasets, version_ids),
+        "ON CONFLICT (dataset_id, version_id) DO UPDATE SET reason_code = excluded.reason_code, "
+        "set_by = excluded.set_by, set_at = excluded.set_at, lifted_at = excluded.lifted_at, "
+        "lifted_by = excluded.lifted_by, lift_reason = excluded.lift_reason "
+        "WHERE dataset_block.lifted_at IS NOT NULL AND dataset_block.version_id = ANY(%s)",
+        (
+            set_by,
+            source_corrected,
+            lifted_by,
+            lift_reason,
+            datasets,
+            version_ids,
+            sorted(closed_now),
+        ),
     )
     rows = tx.fetch_all(
         f"SELECT {_COLUMNS} FROM datasets.dataset_block JOIN {_NAMED} "
@@ -145,14 +159,17 @@ def set_blocks(
     return [_block(row) for row in rows]
 
 
-def would_block(tx: Transaction, versions: Iterable[tuple[str, str]]) -> list[str]:
+def would_block(
+    tx: Transaction, versions: Iterable[tuple[str, str]], *, closed_now: Collection[str] = ()
+) -> list[str]:
     """The datasets `set_blocks` would write a row for if the (dataset, version) pairs of
-    `versions` were taken down now."""
+    `versions` were taken down now, `closed_now` being those the run would withdraw or revoke."""
     rows = tx.fetch_all(
         f"SELECT DISTINCT n.dataset_id FROM {_NAMED} "
         "WHERE NOT EXISTS (SELECT 1 FROM datasets.dataset_block b "
-        "WHERE b.dataset_id = n.dataset_id AND b.version_id = n.version_id) ORDER BY n.dataset_id",
-        _columns(versions),
+        "WHERE b.dataset_id = n.dataset_id AND b.version_id = n.version_id "
+        "AND (b.lifted_at IS NULL OR b.version_id <> ALL(%s))) ORDER BY n.dataset_id",
+        (*_columns(versions), sorted(closed_now)),
     )
     return [cast(str, row["dataset_id"]) for row in rows]
 

@@ -1,6 +1,6 @@
-"""What a takedown closes for good, and what it only names.
+"""What a takedown closes, and what it only names.
 
-Two rules decide the two. A withdrawal and a revocation cannot be undone, so `_closed` takes a
+Two rules decide the two. A takedown is not to close a sound version, so `_closed` takes a
 version only on proof. `standing_versions` names every other version that a digest, a record or the
 question ties to a closed one, for a person to read.
 
@@ -10,8 +10,9 @@ versions with a row and equal digests hold the same figures of the same source. 
 with the same columns has one digest, and a sum comes from sound inputs too, so equal digests of
 two empty versions or of two derived ones prove nothing. A cut of a base version, and a grouping
 that selects one variable of it, hold some of its rows as they are. So a base version with the
-digest of a recorded version that has a base holds rows of that base. Every function runs inside a
-caller's `Transaction`."""
+digest of a recorded version that has a base holds rows of that base. `causes` says why each id is
+closed, which decides what a lift frees (`takedown_causes`). Every function runs inside a caller's
+`Transaction`."""
 
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from dfo_apis.stores.database.dataset_blocks import DatasetIds, IdsOf
 from dfo_apis.stores.database.ops_proofs import trace_frames
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.takedown_causes import Cause, pair_name
 from dfo_apis.stores.database.version_id import other_party_totals, party_totals
 from dfo_apis.stores.database.withdrawals import base_version_ids, has_figures
 
@@ -100,12 +102,13 @@ class ApiVersions:
     v1 version with none. `derived` says that the version is made of others, and `api` that it is a
     v1 one. `pairs` are the v1 pairs closed, `mapped` those the version map binds to the version,
     with what groups or cuts one, and `bases` those that no other closed pair is the base of.
-    `tokens` has the token of the version and of each pair, with its digest.
+    `tokens` has the token of the version and of each pair, with its digest, and `held` the token of
+    each pair that has a record, with the pair it groups or cuts.
 
     `ids` are the dataset's ids, those of each closed v1 dataset that shares one among them, and
     `imported` those of them that a definition alone gives. `owners` are the ids of each closed v1
-    dataset, and `possible` every id one of these can have. `refused` are the ids that a v2 build of
-    the rows, or of a recorded part of them, gets, under a `possible` id only when `figures`: a
+    dataset, and `possible` every id one of these can have. `refused_by` has, for the token of the
+    rows and of each recorded part of them, the ids that a v2 build of those gets, under a `possible` id only when `figures`: a
     record says what the rows are (`has_figures`). `unbound` are the v1 datasets that import to the
     version's dataset and that no row binds to it, and `uncovered` the v1 ids whose v2 ids are not
     known, with why."""
@@ -119,14 +122,20 @@ class ApiVersions:
     mapped: Set[Pair]
     bases: Set[Pair]
     tokens: Mapping[str, str | None]
+    held: Mapping[Pair, tuple[str, Pair | None]]
     ids: Set[str]
     imported: Set[str]
     owners: Mapping[str, Set[str]]
-    refused: Set[str]
+    refused_by: Mapping[str, Set[str]]
     possible: Set[str]
     figures: bool
     unbound: Set[str]
     uncovered: Mapping[str, str]
+
+    @property
+    def refused(self) -> set[str]:
+        """Every id of `refused_by`."""
+        return set().union(*self.refused_by.values())
 
     def references(self, pairs: Set[Pair] | None = None) -> set[VersionReference]:
         """The forms stored content names `pairs` by, or all it has, one under each id."""
@@ -139,14 +148,27 @@ class ApiVersions:
 
 @dataclass(frozen=True)
 class ApiFamily:
-    """What a takedown of one v1 version reaches (`api_family`): `root`, the pair named or the one
-    it groups or cuts, what it `reached`, the ids `refused_in_v2`, and the versions `standing`, both
-    as `standing_versions` gives them."""
+    """What a takedown of one v1 version reaches (`api_family`): `named`, the pair the operator gave,
+    `root`, that pair or the one it groups or cuts, what it `reached`, the ids `refused_in_v2`, and the versions `standing`, both
+    as `standing_versions` gives them. `issued_again` are the ids that a repeated takedown leaves
+    out of both (`takedown.issued_since`)."""
 
+    named: Pair
     root: Pair
     reached: ApiVersions
     refused_in_v2: Sequence[str]
     standing: Mapping[str, Standing]
+    issued_again: Sequence[str] = ()
+
+    @property
+    def causes(self) -> set[Cause]:
+        """Why the takedown closes each version (`causes`)."""
+        return causes(
+            {self.root[1]: self.reached},
+            self.root[1],
+            name=pair_name(self.root),
+            named={self.named},
+        )
 
     @property
     def blocked(self) -> set[Pair]:
@@ -389,11 +411,10 @@ def _reached(stored: _Stored, root: _Root) -> ApiVersions:
     if root.token is not None:
         tokens[root.token] = root.digest or stored.digests.get(root.token)
         parts |= set() if root.derived else {root.token}
-    refused = {
-        version
+    refused_by = {
+        token: set(base_version_ids(possible if token in stored.figures else ids, digest))
         for token in parts
         if (digest := tokens[token]) is not None
-        for version in base_version_ids(possible if token in stored.figures else ids, digest)
     }
     mapped = set() if root.api else set(root.pairs)
     while cuts := {row.pair for row in rows if (row.dataset, row.base) in mapped} - mapped:
@@ -408,10 +429,14 @@ def _reached(stored: _Stored, root: _Root) -> ApiVersions:
         mapped=mapped,
         bases=pairs - {row.pair for row in rows if (row.dataset, row.base) in pairs},
         tokens=tokens,
+        held={
+            row.pair: (row.token, None if row.base is None else (row.dataset, row.base))
+            for row in rows
+        },
         ids=ids,
         imported=set().union(*(its.imported for its in group)),
         owners={dataset: its.own for dataset, its in owners.items()},
-        refused=refused,
+        refused_by=refused_by,
         possible=ids if root.derived else possible,
         figures=bool(parts & stored.figures),
         unbound={each for each, its in owners.items() if its.own & root.ids} - root.ids,
@@ -515,13 +540,66 @@ def api_family(
     named = [pair for pair in stored.api if pair[1] == version and pair[0] in own]
     if not named:
         return None
-    root = min(named, key=lambda pair: (pair[0] != dataset_id, pair))
+    root = asked = min(named, key=lambda pair: (pair[0] != dataset_id, pair))
     while (base := stored.api[root].base) is not None and (root[0], base) in stored.api:
         root = (root[0], base)
     one = _Root(dataset=root[0], named={dataset_id}, pairs={root}, api=True)
     found = _reach(tx, stored, {root[1]: one})
     refused, standing = standing_versions(tx, found, linked=linked)
-    return ApiFamily(root=root, reached=found[root[1]], refused_in_v2=refused, standing=standing)
+    return ApiFamily(
+        named=asked,
+        root=root,
+        reached=found[root[1]],
+        refused_in_v2=refused,
+        standing=standing,
+    )
+
+
+def causes(
+    found: Mapping[str, ApiVersions], root: str, *, name: str, named: Set[Pair] = frozenset()
+) -> set[Cause]:
+    """Why the takedown of `root`, called `name`, closes each id it does: the versions of `found`,
+    `root` and those derived from it, with the v1 pairs and the v2 ids each closes. `named` are the
+    v1 pairs the operator gave.
+
+    An id is closed for its `rows` when it is a version named, or has the rows of one or of any
+    closed version that groups or cuts no closed one. It is closed as `made_from` the root when it
+    is derived from it, or groups or cuts a closed version. A build of such an id knows the version
+    it is made from, and is refused while that is withdrawn. Nothing but its own withdrawal refuses
+    a build of `rows`, nor a v2 build of a cut of a version whose digest is not known, since the
+    uncut rows then have no withdrawal: its id is closed for its `rows` too. One id can be closed
+    for both."""
+    held = {pair: how for api in found.values() for pair, how in api.held.items()}
+    cuts = {pair for pair, (_, base) in held.items() if base in held}
+    outright = {held[pair][0] for pair in held if pair not in cuts or pair in named}
+    if (own := found[root].token) is not None:
+        outright.add(own)
+    cut_tokens = {held[pair][0] for pair in cuts}
+    closed: set[Cause] = set()
+    for version, api in found.items():
+        derived = version != root
+        if not api.api:
+            closed.add(Cause(version, name, "made_from" if derived else "rows"))
+        uncut = {token for pair, (token, _) in api.held.items() if pair not in cuts}
+        if api.token is not None:
+            uncut.add(api.token)
+        # Whether the uncut rows are withdrawn in v2 under each id their cut is.
+        guarded = uncut <= api.refused_by.keys()
+        ids = [
+            (pair_name(pair), token in outright, pair in cuts)
+            for pair, (token, _) in api.held.items()
+        ]
+        ids += [
+            (each, token in outright or not guarded, token in cut_tokens)
+            for token, refused in api.refused_by.items()
+            for each in refused
+        ]
+        for each, has_rows, cut in ids:
+            if has_rows:
+                closed.add(Cause(each, name, "rows"))
+            if cut or derived:
+                closed.add(Cause(each, name, "made_from"))
+    return closed
 
 
 def _tied(stored: _Stored, api: ApiVersions) -> dict[str, tuple[Relation, bool]]:
