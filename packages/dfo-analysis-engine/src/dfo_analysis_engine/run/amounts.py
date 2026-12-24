@@ -59,6 +59,7 @@ from dfo_analysis_engine.run.shared_amounts import (
     PROVENANCE,
     Added,
     SeriesCheck,
+    groups_beside,
     same_amounts,
     shared_amount,
 )
@@ -165,7 +166,9 @@ def fed(
     room = max(_MOST_ANYWHERE, _MOST_A_ROW * read)
     # The rows the values may still count within `most_rows`, which the divisors take none of.
     left = room if most_rows is None else most_rows
+    takes = any(feed.taken for feed in feeds)
     for feed in feeds:
+        above = max((part.difference for part in parts), default=0)
         mine, theirs = row_codes(
             [(result.column(name), feed.rows.column(held)) for name, held in feed.on.items()],
             counts=(result.num_rows, feed.rows.num_rows),
@@ -187,6 +190,7 @@ def fed(
                     taken=feed.taken,
                     chosen=feed.chosen,
                     in_doubt=feed.in_doubt,
+                    difference=_differing(0, above=above, takes=takes),
                 )
             )
             room -= len(rows)
@@ -210,6 +214,7 @@ def fed(
                     taken=part.taken != feed.taken,
                     chosen=part.chosen or feed.chosen,
                     in_doubt=part.in_doubt or feed.in_doubt,
+                    difference=_differing(part.difference, above=above, takes=takes),
                 )
             )
             room -= len(counted)
@@ -225,6 +230,13 @@ def fed(
             divisors.append(replace(each, sums=each.sums.take(counted), values=values.take(at)))
             room -= len(counted)
     return Amounts(parts=tuple(parts), divisors=tuple(divisors))
+
+
+def _differing(number: int, *, above: int, takes: bool) -> int:
+    """The `CountedRows.difference` of a part a step reads that had `number` in its input: apart
+    from those of the feeds before, `above` at most, and where the step `takes` one of its feeds
+    from another, from 0 as well."""
+    return number + above + 1 if takes else number and number + above
 
 
 def _rows_read(feeds: Iterable[Feed]) -> int:
@@ -341,7 +353,8 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
     twice. What a value takes away twice is found as well, such as Kenya in World less Kenya, less
     Kenya. With `Memberships.series`, so are two series that share amounts. Every sum is checked in
     the one time `Memberships.spent` allows, and what is left when it is over could not be checked,
-    nor can a result with a sum of more amounts than `Memberships.most_rows`."""
+    nor can a result with a sum of more amounts than `Memberships.most_rows`. A finding of two
+    parties names all the group totals the values add beside others too."""
     if amounts is None:
         return None
     if amounts.parts is None:
@@ -349,15 +362,26 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
     most = memberships.most_rows
     if memberships.spent() or (most is not None and max(amounts.sum_rows) > most):
         return CountedTwice()
-    if memberships.series is not None:
-        return _with_series(amounts, memberships=memberships)
-    return _of_groups(amounts, memberships=memberships)
+    found = (
+        _of_groups(amounts, memberships=memberships)
+        if memberships.series is None
+        else _with_series(amounts, memberships=memberships)
+    )
+    if found is None or not found.refs or found.dimension not in PARTY_ROLES:
+        return found
+    groups: set[str] = set()
+    for parts in _sums(amounts):
+        groups |= groups_beside(
+            _added(parts), found.dimension, memberships=memberships, taken_away=found.taken_away
+        )
+    return replace(found, groups=tuple(sorted(groups)))
 
 
 def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice | None:
     """What a value counts twice of one series or of two. A certain finding of two series comes
-    before all others, and is looked for first, since it refuses the figure. One that is possible
-    comes after two places or parties known to overlap."""
+    before all others, and is looked for first, since it refuses the figure. Two series taken away
+    are never one, since only a difference takes them. One that is possible comes after two places
+    or parties known to overlap."""
     checks = []
     for parts in _sums(amounts):
         added = _added(parts)
@@ -366,9 +390,8 @@ def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice 
             taken_away: SeriesCheck(added, memberships=memberships, taken_away=taken_away)
             for taken_away in ways
         }
-        for check in held.values():
-            if (found := check.certain()) is not None:
-                return found
+        if (found := held[False].certain()) is not None:
+            return found
         checks.append(held)
     groups = _of_groups(amounts, memberships=memberships, checks=checks)
     if groups is not None and not groups.doubt:

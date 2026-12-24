@@ -371,7 +371,8 @@ def _stated_amounts(root: _Root, *, memberships: Memberships) -> Amounts | None:
 
 def _counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
     """`run.amounts.counted_twice`, or a finding that names nothing, logged, where it could not be
-    read: it warns of a result and never refuses one, so no error of it leaves here."""
+    read. A caller may refuse a result for a finding that is certain, and for no error, so none
+    leaves here."""
     if amounts is not None and amounts.failed:
         memberships.failed()
         return CountedTwice()

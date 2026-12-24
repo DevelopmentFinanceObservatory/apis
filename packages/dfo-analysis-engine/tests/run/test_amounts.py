@@ -6,7 +6,7 @@ import dataclasses
 import json
 import random
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
 from itertools import chain, combinations
 from typing import Any
 
@@ -20,6 +20,7 @@ from dfo_analysis_engine.kernel.memberships import (
     CountedRows,
     CountedTwice,
     Memberships,
+    PassesOn,
     PlaceOverlap,
     SeriesRelated,
     SeriesRelation,
@@ -29,17 +30,21 @@ from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run import checked_calls, shared_amounts
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, Feed, counted_twice, fed, onto, summed_from
 from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
+from dfo_analysis_engine.run.shared_amounts import Added, SeriesCheck
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
 
 _W, _A, _EAST, _K, _U, _N, _F = "Earth", "africa", "EasternAfrica", "KEN", "UGA", "NGA", "FRA"
 _DAC, _G7, _GERMANY = "DACCountriesTotal", "GroupOfSeven", "DEU"
+_BANK, _OFFICIAL = "WorldBank", "DACOfficialDonors"
+_DONORS = "financingProvider"
 _GROUPS = {
     _W: {_K, _U, _N, _F, _GERMANY},
     _A: {_K, _U, _N},
     _EAST: {_K, _U},
     _DAC: {_F, _GERMANY, "NLD"},
     _G7: {_F, _GERMANY},
+    _OFFICIAL: {_F, _GERMANY, "NLD", _BANK},
 }
 _ONE = FrameRef(spec_id="spec_" + "1" * 32, content_version="cv_" + "1" * 32)
 _OTHER = FrameRef(spec_id="spec_" + "2" * 32, content_version="cv_" + "2" * 32)
@@ -102,9 +107,9 @@ def _built(table: pa.Table) -> Frame:
 
 
 def _frame(rows: list[dict[str, Any]]) -> Frame:
-    texts = [name for name in rows[0] if name != "value"]
+    texts = [name for name in rows[0] if name not in ("unit", "value")]
     cells = {name: pa.array([row[name] for row in rows], pa.string()) for name in texts}
-    units = pa.repeat("USDollar", len(rows))
+    units = pa.array([row.get("unit", "USDollar") for row in rows], pa.string())
     values = pa.array([row["value"] for row in rows], pa.float64())
     return _built(pa.table({**cells, "unit": units, "value": values}))
 
@@ -488,6 +493,50 @@ def test_a_total_its_members_do_not_settle_is_added_and_named(total, kept, aggre
     assert found is None or (_G7 in found.refs and found.member in (_F, _GERMANY))
 
 
+_AID = (_DAC, 60.0), (_OFFICIAL, 90.0), (_F, 3.0), (_GERMANY, 5.0), (_BANK, 7.0)
+_FRENCH, _GERMAN, _DAC_AID = (_total(_kept(_ROOT, _DONORS, each)) for each in (_F, _GERMANY, _DAC))
+_ALL_BUT_THE_DAC = _total(_kept(_ROOT, _DONORS, _OFFICIAL, _F, _GERMANY))
+
+
+@pytest.mark.parametrize(
+    ("tree", "groups"),
+    [
+        (_total(_ROOT), (_DAC, _OFFICIAL)),
+        (_ALL_BUT_THE_DAC, (_OFFICIAL,)),
+        (_total(_kept(_ROOT, _DONORS, _DAC, _BANK)), None),
+        (_both(_both(_DAC_AID, _FRENCH), _GERMAN), (_DAC,)),
+        (_less(_both(_ALL_BUT_THE_DAC, _DAC_AID), _DAC_AID), (_OFFICIAL,)),
+        (_less(_less(_less(_GERMAN, _DAC_AID), _FRENCH), _FRENCH), (_DAC,)),
+    ],
+    ids=["all", "one-left-out", "apart", "added-by-steps", "taken-back", "taken-away"],
+)
+def test_every_group_kept_beside_a_party_it_may_include_is_named(tree, groups):
+    """Official donors include the DAC countries, and either may include any other donor but those
+    known to be outside it."""
+    result = _run(tree, _flows(*_AID), by_members=True)
+
+    found = result.counted_twice
+    assert (found and found.groups) == groups
+
+
+def test_a_group_beside_none_of_the_parties_it_may_include_is_not_named():
+    """France beside the DAC countries in 2019, the bank beside the G7 in 2020, and the official
+    donors alone in 2021."""
+    years = (((_DAC, 9.0), (_F, 3.0)), ((_G7, 8.0), (_BANK, 7.0)), ((_OFFICIAL, 9.0),))
+    tables = [_flows(*rows, time_period=str(2019 + at)).table for at, rows in enumerate(years)]
+    data = _built(pa.concat_tables(tables))
+    found = _run(_total(_ROOT), data, by_members=True).counted_twice
+
+    assert (found and found.groups) == (_DAC,)
+
+
+def test_two_places_that_overlap_name_no_group():
+    found = _run(_total(_ROOT), _places((_W, 9.0), (_K, 1.0))).counted_twice
+
+    assert found is not None
+    assert (set(found.refs), found.groups) == ({_W, _K}, ())
+
+
 def test_totals_on_two_roles_that_cross_are_named():
     """All of the G7 to Kenya, and Germany to Africa: neither row has the other's parties."""
     rows = [(_G7, _K, 50.0), (_GERMANY, _A, 40.0)]
@@ -679,6 +728,7 @@ _EVERY_SERIES = _series(
     )
 )
 _INCLUDES, _NOT_KNOWN = SeriesRelation.INCLUDES, SeriesRelation.NOT_KNOWN
+_APART = SeriesRelation.APART
 _TOTAL_LESS_GRANTS = _less(_of("Total", _K), _of("Grants", _K))
 
 
@@ -718,7 +768,35 @@ _TOTAL_LESS_GRANTS = _less(_of("Total", _K), _of("Grants", _K))
             False,
         ),
         (
+            _less(_both(_of("Total", _K), _of("Loans", _K)), _of("Debt", _K)),
+            ("Total", "Loans"),
+            _INCLUDES,
+            True,
+        ),
+        (
             _both(_less(_of("Total", _K), _of("Debt", _K)), _of("Loans", _K)),
+            ("Total", "Loans"),
+            _INCLUDES,
+            False,
+        ),
+        (
+            _less(_of("Total", _K), _less(_of("Debt", _K), _of("Health", _K))),
+            ("Total", "Health"),
+            _INCLUDES,
+            False,
+        ),
+        (
+            _both(
+                _less(_of("Total", _K), _of("Debt", _K)), _less(_of("Loans", _K), _of("Debt", _N))
+            ),
+            ("Total", "Loans"),
+            _INCLUDES,
+            False,
+        ),
+        (
+            _less(
+                _of("Debt", _K), _less(_of("Debt", _K), _both(_of("Total", _K), _of("Loans", _K)))
+            ),
             ("Total", "Loans"),
             _INCLUDES,
             True,
@@ -750,6 +828,10 @@ _TOTAL_LESS_GRANTS = _less(_of("Total", _K), _of("Grants", _K))
         "a-part-back",
         "a-part-of-what-was-taken",
         "an-unrelated-taken",
+        "beside-a-difference",
+        "taken-from-what-is-taken",
+        "in-two-differences",
+        "added-before-two-differences",
         "beside-a-mean",
         "in-a-mean",
     ],
@@ -765,20 +847,91 @@ def test_two_series_that_share_amounts_are_named(tree, series, relation, certain
 
 
 @pytest.mark.parametrize(
-    ("taken", "certain"),
-    [("HealthGrants", True), ("Survey", False), ("Loans", None)],
+    "taken",
+    ["HealthGrants", "Survey", "Loans"],
     ids=["a-part-of-it", "not-known", "another-part"],
 )
-def test_a_series_taken_away_beside_a_part_of_it_is_taken_twice(taken, certain):
-    """Total aid less health aid, less a series."""
+def test_a_series_taken_away_beside_a_part_of_it_may_be_taken_twice(taken):
+    """Total aid less health aid, less a series. The difference may be meant: total aid less
+    bilateral aid is multilateral aid, from which a reader may take bilateral grants."""
     tree = _less(
         _less(_of("Total", _K), _of("Grants" if taken == "Loans" else "Health", _K)), _of(taken, _K)
     )
     found = _run(tree, _EVERY_SERIES, series=_related).counted_twice
 
     assert (found and (found.certain, found.taken_away)) == (
-        None if certain is None else (certain, True)
+        None if taken == "Loans" else (False, True)
     )
+
+
+@pytest.mark.parametrize("unit", ["EUR", None])
+@pytest.mark.parametrize("paired", [False, True], ids=["one-place", "by-place"])
+@pytest.mark.parametrize("verb", ["sum_of", "compare"])
+def test_rows_that_a_side_leaves_out_by_their_unit_are_not_counted(verb, paired, unit):
+    """Total aid in dollars and grants in another unit, with debt in dollars."""
+    fixed = {"observationAbout": _K, "time_period": "2021"}
+    aid = _frame(
+        [
+            {"stat_var": "dcid:Total", **fixed, "unit": "USDollar", "value": 100.0},
+            {"stat_var": "dcid:Grants", **fixed, "unit": unit, "value": 60.0},
+        ]
+    )
+    debt = _frame([{"stat_var": "dcid:Debt", **fixed, "value": 7.0}])
+    more = {"on": ["observationAbout"]} if paired else {}
+    # A sum over the result, since a difference of two roots alone is not checked.
+    tree = _total(_step(verb, _ROOT, _SECOND, left_unit="USDollar", **more))
+    ran = _run(tree, aid, debt, series=_related)
+
+    assert _values(ran) == [107.0 if verb == "sum_of" else -93.0]
+    assert ran.counted_twice is None
+
+
+def _by_series(cells: Sequence[Sequence[str]], **known: Any) -> SeriesCheck:
+    """The check of sums that each add the 2021 amounts of some series in Kenya."""
+    names = sorted({name for held in cells for name in held})
+    source = pa.table(
+        {
+            "stat_var": [f"dcid:{name}" for name in names],
+            "observationAbout": [_K] * len(names),
+            "time_period": ["2021"] * len(names),
+        }
+    )
+    rows = [(names.index(name), cell) for cell, held in enumerate(cells) for name in held]
+    numbers, values = (pa.array(column, pa.int32()) for column in zip(*rows, strict=True))
+    sides = pa.array(range(len(rows)), pa.int32())
+    counted = CountedRows(source=source, rows=numbers, values=values, sides=sides)
+    added = [Added(counted=counted, cells=values, sides=sides)]
+    return SeriesCheck(added, memberships=dataclasses.replace(_KNOWN, **known))
+
+
+def test_a_check_by_series_ends_with_its_time_though_every_pair_was_asked():
+    """Five sums, each without one of five series, so the last has only pairs asked before."""
+    names = [f"Series{at}" for at in range(5)]
+    cells = [[name for name in names if name != without] for without in names]
+    asked: set[frozenset[str]] = set()
+
+    def apart(one: str, other: str) -> SeriesRelated:
+        asked.add(frozenset((one, other)))
+        return SeriesRelated(_APART)
+
+    whole = _by_series(cells, series=apart).possible()
+    pairs = len(asked)
+    asked.clear()
+    cut = _by_series(cells, series=apart, spent=lambda: len(asked) == pairs).possible()
+
+    assert (whole, cut, pairs) == (None, CountedTwice(), 10)
+
+
+def test_no_certain_finding_is_looked_for_once_the_time_is_over():
+    over = False
+    check = _by_series([("Total", "Grants")], series=_related, spent=lambda: over)
+
+    found = check.certain()
+    over = True
+
+    assert found is not None
+    assert found.certain
+    assert check.certain() is None
 
 
 def test_two_series_of_two_places_that_overlap_are_named_by_the_places():
@@ -815,8 +968,138 @@ def test_a_place_taken_away_twice_from_another_series_is_named():
     assert (found.refs, found.taken_away, found.doubt) == ((_K, _K), True, 0)
 
 
-type _Boxes = dict[str, list[tuple[int, str, str, str]]]
-"""What the value of each period adds up: a sign, a series, a place and a year each."""
+_DONOR_SERIES = ("Outflows", "Grants", "Imputed", "Core", "WithCore")
+"""What a donor gives, the grants in it, its imputed share of what a bank gives, its core
+contributions to the bank, and its outflows with those."""
+
+
+def _paid(series: str, donor: str) -> set[Hashable]:
+    """The money a series counts of one donor, each as who paid it, through whom, and its form."""
+    bank = {("bank", _BANK)} | {(giver, _BANK) for giver in (_F, _GERMANY, "NLD")}
+    outflows = bank if donor == _BANK else {(donor, "itself")}
+    through = {(donor, "another bank" if donor == _BANK else _BANK)}
+    counted = {"Imputed": through, "Core": through, "WithCore": outflows | through}.get(
+        series, outflows
+    )
+    forms = ("grant",) if series == "Grants" else ("grant", "loan")
+    return {(*each, form) for each in counted for form in forms}
+
+
+def _related_of_donors(one: str, other: str) -> SeriesRelated:
+    first, second = (each.removeprefix("dcid:") for each in (one, other))
+    through = ("Imputed", "Core", "WithCore")
+    gives = first in through, second in through
+    if first == second:
+        return SeriesRelated(SeriesRelation.EQUAL, True, gives)
+    if "Imputed" in (first, second):
+        return SeriesRelated(_NOT_KNOWN if all(gives) else _APART, False, gives)
+    if "Core" in (first, second) and "WithCore" not in (first, second):
+        return SeriesRelated(_APART, False, gives)
+    size = ("Grants", "Outflows", "Core", "WithCore")
+    inside = size.index(first) < size.index(second)
+    return SeriesRelated(SeriesRelation.INSIDE if inside else _INCLUDES, True, gives)
+
+
+def _passes_on(donor: str) -> PassesOn:
+    return {_BANK: PassesOn.ITSELF, _OFFICIAL: PassesOn.SOME}.get(donor, PassesOn.NO)
+
+
+def _by_donors(series: Sequence[str], *, years: Sequence[str] = ("2021",)) -> Frame:
+    donors = (_F, _GERMANY, _DAC, _BANK, _OFFICIAL)
+    return _frame(
+        [
+            {
+                "stat_var": f"dcid:{name}",
+                _DONORS: donor,
+                f"{_DONORS}_party_kind": "total" if donor in _GROUPS else "party",
+                "financingRecipient": _K,
+                "stat_var_gender": "Female",
+                "time_period": year,
+                "value": float(100 * at + 10 * beside + later + 1),
+            }
+            for at, name in enumerate(series)
+            for beside, donor in enumerate(donors)
+            for later, year in enumerate(years)
+        ]
+    )
+
+
+def _by(series: str, donor: str) -> dict[str, Any]:
+    return _total(_kept(_kept(_ROOT, "stat_var", f"dcid:{series}"), _DONORS, donor))
+
+
+_IMPUTED = _by("Imputed", _F)
+
+
+@pytest.mark.parametrize(
+    ("tree", "series", "donors"),
+    [
+        (_both(_IMPUTED, _by("Outflows", _BANK)), {"Imputed", "Outflows"}, {_F, _BANK}),
+        (_both(_by("Outflows", _BANK), _IMPUTED), {"Imputed", "Outflows"}, {_F, _BANK}),
+        (_both(_IMPUTED, _by("Outflows", _F)), None, None),
+        (_both(_IMPUTED, _by("Outflows", _GERMANY)), None, None),
+        (_both(_by("Outflows", _F), _by("Grants", _GERMANY)), None, None),
+        (_both(_by("Outflows", _F), _by("Outflows", _BANK)), None, None),
+        (_both(_by("Outflows", _F), _by("Grants", _BANK)), None, None),
+        (_both(_by("Imputed", _BANK), _by("Outflows", _BANK)), None, None),
+        (_both(_by("WithCore", _BANK), _by("Outflows", _F)), None, None),
+        (_both(_by("WithCore", _F), _by("WithCore", _BANK)), {"WithCore"}, {_F, _BANK}),
+        (_both(_by("Imputed", _DAC), _by("Outflows", _DAC)), None, None),
+        (
+            _both(_by("Imputed", _OFFICIAL), _by("Outflows", _OFFICIAL)),
+            {"Imputed", "Outflows"},
+            {_OFFICIAL},
+        ),
+        (_less(_IMPUTED, _by("Outflows", _BANK)), None, None),
+    ],
+    ids=[
+        "imputed-and-the-bank",
+        "the-bank-first",
+        "imputed-and-its-donors-own",
+        "imputed-and-another-countrys",
+        "two-countries",
+        "a-country-and-the-bank",
+        "a-country-and-the-banks-grants",
+        "the-bank-alone",
+        "the-bank-gives-nothing-to-a-country",
+        "one-series-of-two-donors",
+        "a-group-of-countries",
+        "a-group-that-has-the-bank",
+        "a-difference",
+    ],
+)
+def test_money_that_a_donor_gives_through_another_may_be_counted_twice(tree, series, donors):
+    data = _by_donors(_DONOR_SERIES)
+    found = _run(tree, data, series=_related_of_donors, passes_on=_passes_on).counted_twice
+
+    if series is None:
+        assert found is None
+        return
+    assert found is not None
+    assert {each.removeprefix("dcid:") for each in found.series} == series
+    assert (set(found.donors), found.dimension) == (donors, _DONORS)
+    assert (found.relation, found.certain, found.doubt, found.refs) == (_NOT_KNOWN, False, 2, ())
+    if len(series) > 1 and len(donors) > 1:
+        assert dict(zip(found.donors, found.series, strict=True))[_BANK] == "dcid:Outflows"
+
+
+def test_what_a_bank_passed_on_may_take_away_what_two_series_of_a_donor_share():
+    """France's aid with its core contributions, and those again, less the bank's outflows."""
+    both = _both(_by("WithCore", _F), _by("Core", _F))
+    data = _by_donors(_DONOR_SERIES)
+    known = {"series": _related_of_donors, "passes_on": _passes_on}
+
+    alone = _run(both, data, **known).counted_twice
+    less = _run(_less(both, _by("Outflows", _BANK)), data, **known).counted_twice
+
+    assert alone is not None
+    assert less is not None
+    assert (alone.certain, less.certain, less.series) == (True, False, alone.series)
+
+
+type _Boxes = dict[str, list[tuple[tuple[object, ...], int, str, str, str]]]
+"""What the value of each period adds up: the sides of the differences it is on, a sign, a series, a
+place and a year each."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -828,21 +1111,58 @@ class _Tree:
     repeats: bool
 
 
+@dataclasses.dataclass(frozen=True)
+class _World:
+    """What random trees are drawn from: series of the `groups` that `column` names. `holds` gives
+    every atom a series has of a group, and `related` and `passes_on` what the check is told."""
+
+    column: str
+    groups: tuple[str, ...]
+    series: tuple[str, ...]
+    data: Callable[[Sequence[str]], Frame]
+    holds: Callable[[str, str], set[Hashable]]
+    related: Callable[[str, str], SeriesRelated]
+    passes_on: Callable[[str], PassesOn] = lambda donor: PassesOn.NO
+    most: int = 1
+    """The most groups one figure sums."""
+
+    def staged(self, one: tuple[str, ...], other: tuple[str, ...]) -> bool:
+        """Whether one of two amounts may be money that the other's donor passed on."""
+        gives = self.related(one[0], other[0]).gives
+        return one[2] == other[2] and any(
+            given
+            and (held := self.passes_on(passer)) is not PassesOn.NO
+            and (one[1] != other[1] or (held is PassesOn.SOME and one[0] != other[0]))
+            for given, passer in zip(gives, (other[1], one[1]), strict=True)
+        )
+
+    def meet(self, one: tuple[str, ...], other: tuple[str, ...]) -> bool:
+        """Whether two amounts may share an atom as those of one group, or of two that overlap."""
+        apart = one[0] != other[0] and self.related(one[0], other[0]).relation is _APART
+        return one[2] == other[2] and bool(_inside(one[1]) & _inside(other[1])) and not apart
+
+    def touch(self, one: tuple[str, ...], other: tuple[str, ...]) -> bool:
+        return self.meet(one, other) or self.staged(one, other)
+
+
 _YEAR_PAIR = ("2020", "2021")
 _BY_GENDER = "stat_var_gender"
 
 
-def _random_tree(rng: random.Random, series: Sequence[str], terms: int) -> _Tree:
+def _random_tree(rng: random.Random, world: _World, series: Sequence[str], terms: int) -> _Tree:
     if terms == 1:
-        name, places = rng.choice(series), rng.sample((_W, _A, _K, _N), rng.choice((1, 1, 1, 2)))
-        kept = _kept(_kept(_ROOT, "stat_var", f"dcid:{name}"), "observationAbout", *places)
+        name, places = (
+            rng.choice(series),
+            rng.sample(world.groups, min(world.most, rng.choice((1, 1, 1, 2)))),
+        )
+        kept = _kept(_kept(_ROOT, "stat_var", f"dcid:{name}"), world.column, *places)
         by = ["time_period", _BY_GENDER]
         recipe = _step("aggregate", kept, aggregation="sum", group_by=by)
         return _Tree(
-            recipe, {y: [(1, name, place, y) for place in places] for y in _YEAR_PAIR}, False
+            recipe, {y: [((), 1, name, place, y) for place in places] for y in _YEAR_PAIR}, False
         )
     left = rng.randrange(1, terms)
-    one, other = (_random_tree(rng, series, each) for each in (left, terms - left))
+    one, other = (_random_tree(rng, world, series, each) for each in (left, terms - left))
     less = rng.random() < 0.4
     # `compare` gives its right side less its left.
     recipe = _step(
@@ -850,12 +1170,17 @@ def _random_tree(rng: random.Random, series: Sequence[str], terms: int) -> _Tree
         *((other.recipe, one.recipe) if less else (one.recipe, other.recipe)),
         on=[_BY_GENDER],
     )
+    ours, theirs = ((object(),), (object(),)) if less else ((), ())
     boxes = {
-        period: one.boxes[period]
-        + [((-sign if less else sign), *box) for sign, *box in other.boxes[period]]
+        period: [(ours + on, *box) for on, *box in one.boxes[period]]
+        + [(theirs + on, -sign if less else sign, *box) for on, sign, *box in other.boxes[period]]
         for period in one.boxes.keys() & other.boxes.keys()
     }
-    same = any(sorted(one.boxes[period]) == sorted(other.boxes[period]) for period in boxes)
+    same = any(
+        sorted(box[1:] for box in one.boxes[period])
+        == sorted(box[1:] for box in other.boxes[period])
+        for period in boxes
+    )
     return _Tree(recipe, boxes, one.repeats or other.repeats or (same and not less))
 
 
@@ -872,51 +1197,61 @@ def _chosen(rng: random.Random, tree: _Tree) -> _Tree:
     return tree
 
 
-def _touch(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
-    """Whether two amounts may share an atom by what the check is told."""
-    apart = one[0] != other[0] and _related(one[0], other[0]).relation is SeriesRelation.APART
-    return one[2] == other[2] and bool(_inside(one[1]) & _inside(other[1])) and not apart
-
-
-def _wrong(tree: _Tree, found: CountedTwice | None) -> str | None:
+def _wrong(world: _World, tree: _Tree, found: CountedTwice | None) -> str | None:
     """What is wrong with `found` by a count of every atom, a part of a series in a country and a
     year, or `None`."""
     twice: list[tuple[set[str], bool]] = []
-    must_refuse = excused = False
+    must_refuse = may_refuse = excused = passed_on = False
     for boxes in tree.boxes.values():
         counts: Counter[tuple[str, ...]] = Counter()
-        for sign, *box in boxes:
+        added: dict[tuple[str, ...], set[tuple[object, ...]]] = {}
+        settled = set()
+        for on, sign, *box in boxes:
             counts[tuple(box)] += sign
+            if sign > 0:
+                added.setdefault(tuple(box), set()).add(on)
+            else:
+                settled.add(tuple(box))
         for taken in (False, True):
             ours = [box for box, count in counts.items() for _ in range(-count if taken else count)]
             against = [
                 box for box, count in counts.items() for _ in range(count if taken else -count)
             ]
-            having: dict[tuple[str, str, str], list[str]] = {}
+            having: dict[tuple[Hashable, str], list[str]] = {}
             for name, place, year in ours:
-                for atom in _ATOMS[name]:
-                    for country in _inside(place):
-                        having.setdefault((atom, country, year), []).append(name)
-            for (atom, country, year), names in having.items():
+                for atom in world.holds(name, place):
+                    having.setdefault((atom, year), []).append(name)
+            for (atom, year), names in having.items():
                 less = sum(
-                    atom in _ATOMS[name] and country in _inside(place) and year == when
+                    year == when and atom in world.holds(name, place)
                     for name, place, when in against
                 )
                 if len(names) >= 2 and len(names) - less >= (1 if taken else 2):
                     twice.append((set(names), taken))
             for one, other in combinations(ours, 2):
-                if not _touch(one, other):
+                if not world.touch(one, other):
                     continue
-                between = sum(_touch(each, one) and _touch(each, other) for each in against)
+                between = sum(
+                    world.touch(each, one) and world.touch(each, other) for each in against
+                )
                 stands = between <= int(taken)
-                known = one[0] == other[0] or _related(one[0], other[0]).refuses
+                known = one[0] == other[0] or world.related(one[0], other[0]).refuses
+                if not world.meet(one, other):
+                    passed_on, known = True, False
                 excused |= not (stands and known)
-                must_refuse |= stands and known and one[0] != other[0] and one[1:] == other[1:]
+                if taken or not (stands and known) or one[0] == other[0] or one[1:] != other[1:]:
+                    continue
+                if added[one] & added[other]:
+                    may_refuse = True
+                    # Which of several an equal amount taken away leaves is no part of the rule.
+                    must_refuse |= not {one, other} & settled
     if found is None:
-        across = any(len(names) > 1 for names, _ in twice)
+        across = any(len(names) > 1 for names, _ in twice) or (passed_on and bool(twice))
         return "a silent double" if across or must_refuse or (twice and not excused) else None
-    if found.certain != must_refuse:
-        return "refused without cause" if found.certain else "a certain double not refused"
+    if found.certain and not may_refuse:
+        return "refused without cause"
+    if must_refuse and not found.certain:
+        return "a certain double not refused"
     if found.doubt or not found.dimension:
         return None if twice or excused else "a false caution"
     names = {each.removeprefix("dcid:") for each in found.series}
@@ -929,34 +1264,64 @@ def _fails() -> None:
     raise AssertionError("the check failed")
 
 
-def _random_faults(seed: int, trees: int) -> list[str]:
-    rng = random.Random(seed)
-    data = _frame(
+def _of_places(years: Sequence[str]) -> Frame:
+    return _frame(
         [
             {
                 "stat_var": f"dcid:{series}",
                 "observationAbout": place,
                 "stat_var_gender": "Female",
                 "time_period": year,
-                "value": float(rng.randrange(1, 1000)),
+                "value": float(100 * at + 10 * beside + later + 1),
             }
-            for series in _ATOMS
-            for place in (_W, _A, _K, _N)
-            for year in _YEAR_PAIR
+            for at, series in enumerate(_ATOMS)
+            for beside, place in enumerate((_W, _A, _K, _N))
+            for later, year in enumerate(years)
         ]
     )
+
+
+_WORLDS = {
+    "places": _World(
+        column="observationAbout",
+        groups=(_W, _A, _K, _N),
+        series=tuple(_ATOMS),
+        data=_of_places,
+        holds=lambda name, place: {
+            (atom, country) for atom in _ATOMS[name] for country in _inside(place)
+        },
+        related=_related,
+        most=2,
+    ),
+    "donors": _World(
+        column=_DONORS,
+        groups=(_F, _GERMANY, _DAC, _BANK, _OFFICIAL),
+        series=_DONOR_SERIES,
+        data=lambda years: _by_donors(_DONOR_SERIES, years=years),
+        holds=lambda name, donor: {atom for each in _inside(donor) for atom in _paid(name, each)},
+        related=_related_of_donors,
+        passes_on=_passes_on,
+    ),
+}
+
+
+def _random_faults(world: _World, *, seed: int, trees: int) -> list[str]:
+    rng = random.Random(seed)
+    data = world.data(_YEAR_PAIR)
+    known = {"series": world.related, "passes_on": world.passes_on, "failed": _fails}
     faults = []
     while trees:
-        series = rng.sample(sorted(_ATOMS), rng.choice((1, 2, 3, 3, 4)))
-        tree = _chosen(rng, _random_tree(rng, series, rng.choice((2, 2, 3, 4, 5))))
+        series = rng.sample(world.series, rng.choice((1, 2, 3, 3, 4)))
+        tree = _chosen(rng, _random_tree(rng, world, series, rng.choice((2, 2, 3, 4, 5))))
         if tree.repeats:
             continue
         trees -= 1
-        found = _run(tree.recipe, data, series=_related, failed=_fails).counted_twice
-        if (wrong := _wrong(tree, found)) is not None:
+        found = _run(tree.recipe, data, **known).counted_twice
+        if (wrong := _wrong(world, tree, found)) is not None:
             faults.append(f"{wrong}: {tree.boxes} gave {found}")
     return faults
 
 
-def test_random_trees_name_a_double_where_a_count_of_every_atom_has_one():
-    assert _random_faults(seed=5, trees=120) == []
+@pytest.mark.parametrize("world", _WORLDS)
+def test_random_trees_name_a_double_where_a_count_of_every_atom_has_one(world):
+    assert _random_faults(_WORLDS[world], seed=5, trees=60) == []

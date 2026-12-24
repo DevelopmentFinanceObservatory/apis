@@ -5,15 +5,20 @@ A sum of two series counts an amount twice where one series includes the other o
 they are apart on any property, and one is inside the other where no property puts it outside.
 Where a property cannot be compared the relation is not known, unless another keeps the two apart.
 
-The facts are data: the partitions and flow forms of
-`dfo_data_tools.indexes.code_index.model.declarations`, the declared nestings and `summable` flags
+The facts are data: the partitions, nestings, separate values and flow forms of
+`dfo_data_tools.indexes.code_index.model.declarations`, the `nested_within` pairs and `summable` flags
 of the code systems, the quantities with their scopes, the composites and the `exact` concepts. A
 relation `refuses` where a publisher's definition states every step of it. A parent that only the
-graph gives, two datasets that report one flow each in its own way, and a commitment beside a
-disbursement give a caution at most. `Concept.absent` says that a table has no code for a concept.
+graph gives, two series that only cross, two datasets that report one flow each in its own way, and
+a commitment beside a disbursement give a caution at most. `Concept.absent` says that a table has no code for a concept.
 It proves nothing about amounts, and nothing here reads it.
 
 The places, parties, periods and reporters of the amounts are the caller's to compare.
+
+A relation is of one donor's amounts. Imputed multilateral aid and the DAC1 lines that hold
+multilateral aid count money given to organisations that give it again as their own, so `gives`
+names the side that does, and `passes_on` the donors that are such organisations. Imputed aid is
+apart from the bilateral aid of every other donor.
 """
 
 from __future__ import annotations
@@ -21,11 +26,18 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 
-from dfo_analysis_engine.kernel.memberships import SeriesRelated, SeriesRelation
+from dfo_analysis_engine.kernel.memberships import PassesOn, SeriesRelated, SeriesRelation
 from dfo_data_tools.indexes.code_index.model.declarations import (
     COMPOSITES,
+    DAC1_MULTILATERAL_ODA,
+    DAC1_TOTAL_ODA,
+    DAC2A,
+    DAC2A_IMPUTED_MULTILATERAL_ODA,
+    DAC2A_TOTAL_ODA,
     FLOW_FORMS,
+    NESTINGS,
     PARTITIONS,
+    SEPARATES,
 )
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -33,10 +45,10 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BASIS_MEASURES,
     ODA_FLOW,
     ODA_FLOW_SYSTEM,
+    BasisMeasure,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
     ComponentRole,
-    DeclaredPartition,
     PartitionPart,
     Quantity,
     StatVarRow,
@@ -58,6 +70,20 @@ _STAT_VAR_PREFIX = "dcid:"
 _PROVENANCE = "provenance"
 _MEASURED_PROPERTY = "measuredProperty"
 _POPULATION_TYPE = "populationType"
+
+_AMOUNT = "amount"
+_IMPUTED = "attributedAmount"
+_FLOWS = frozenset({"FinancialFlow", "FinancialObligation"})
+_DAC1_LINE = "dac1AidType"
+_DAC2A_LINE = "dac2aAidType"
+_NETTING = "nettingBasis"
+_NET = "Net"
+_COUNTRY = "Country"
+_COUNTRY_PREFIX = "country/"
+
+_TOTALS_OF_COUNTRIES = frozenset({"DACEUMembers", "DACOtherDonorCountries"})
+"""The donor totals the DAC defines as countries alone, of those that name no group
+(`PartyRow.totals`)."""
 
 _FORMS = {declared.property: declared for declared in FLOW_FORMS}
 _MEASURE_MARKERS = frozenset({*_FORMS, *(row.flow_type[0] for row in BASIS_MEASURES)})
@@ -165,7 +191,10 @@ class _Prepared:
     `quantity` is the quantity its datasets publish it under. `role` is its side of a stacked
     composite. `scope` is the concept its amounts all lie within. `total_codes` are its codes in the
     systems whose rows are totals, such as the DAC aid types. `translated` has the codes other
-    systems state those by, through `exact` concepts."""
+    systems state those by, through `exact` concepts, and `unsourced` the systems of them whose
+    concept cites no definition (`Concept.source`). `differing` has the concepts whose figures the
+    table shares with no other (`Concept.figures_differ`). `given` is the series as the organisations
+    count it that its money was given to, `None` where it counts none given so."""
 
     definition: SeriesDefinition
     quantity: Quantity | None
@@ -173,6 +202,9 @@ class _Prepared:
     scope: str | None
     total_codes: Mapping[str, str]
     translated: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    unsourced: frozenset[str] = frozenset()
+    differing: frozenset[str] = frozenset()
+    given: _Prepared | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,8 +218,71 @@ class _Found:
     form: bool = False
 
 
+def passes_on(donor: str, *, index: CodeIndex) -> PassesOn:
+    """Whether `donor` gives as its own the money that others gave it, as a multilateral
+    organisation does. A country and its agencies, a private donor and a group of countries do not.
+    A donor the index does not list, or of which it says no more, may."""
+    row = index.parties.get(donor)
+    if row is None:
+        return PassesOn.NO if donor.startswith(_COUNTRY_PREFIX) else PassesOn.SOME
+    if (
+        row.party_class == "private"
+        or row.totals is not None
+        or donor in _TOTALS_OF_COUNTRIES
+        or any(
+            (held := index.parties.get(each)) is not None and _COUNTRY in held.types
+            for each in (donor, *index.party_ancestors(donor))
+        )
+    ):
+        return PassesOn.NO
+    kinds = {row.kind, *(kind for _, kind in row.dataset_kinds)}
+    return PassesOn.ITSELF if kinds == {"party"} else PassesOn.SOME
+
+
 def _prepare(definition: SeriesDefinition, *, index: CodeIndex) -> _Prepared:
+    prepared = _read(definition, quantity=_quantity(definition, index=index), index=index)
+    return replace(prepared, given=_given(definition, index=index))
+
+
+def _given(definition: SeriesDefinition, *, index: CodeIndex) -> _Prepared | None:
+    """The series as the receiving organisations count it: imputed aid and the DAC1 lines of
+    multilateral aid as total ODA, since their outflows are no line of the donor's."""
+    measure, values = definition.measure, dict(definition.values)
+    if measure.population_type not in _FLOWS:
+        return None
+    if measure.measured_property == _IMPUTED:
+        measure = replace(measure, measured_property=_AMOUNT)
+        if values.get(_DAC2A_LINE) == {DAC2A_IMPUTED_MULTILATERAL_ODA}:
+            values[_DAC2A_LINE] = frozenset({DAC2A_TOTAL_ODA})
+        quantity = index.quantity_of(DAC2A, measure)
+        return _read(
+            replace(definition, measure=measure, values=values), quantity=quantity, index=index
+        )
+    if _DAC1_LINE not in values:
+        return None
+    lines = values[_DAC1_LINE]
+    if lines is not None:
+        within = {line for line in lines if _multilateral(line, index=index)}
+        above = {line for line in lines if index.code_within(DAC1_MULTILATERAL_ODA, line)}
+        above |= {
+            line
+            for line in lines
+            if _defined_in(DAC1_MULTILATERAL_ODA, line, _DAC1_LINE, index=index)
+        }
+        if not within | above:
+            return None
+        values[_DAC1_LINE] = frozenset(DAC1_TOTAL_ODA if line in within else line for line in lines)
     quantity = _quantity(definition, index=index)
+    return _read(replace(definition, values=values), quantity=quantity, index=index)
+
+
+def _multilateral(line: str, *, index: CodeIndex) -> bool:
+    return line == DAC1_MULTILATERAL_ODA or index.code_within(line, DAC1_MULTILATERAL_ODA)
+
+
+def _read(
+    definition: SeriesDefinition, *, quantity: Quantity | None, index: CodeIndex
+) -> _Prepared:
     totals = {
         prop: next(iter(values))
         for prop, values in definition.values.items()
@@ -206,7 +301,17 @@ def _prepare(definition: SeriesDefinition, *, index: CodeIndex) -> _Prepared:
     if quantity is None:
         return prepared
     scope = _scope(definition, quantity=quantity, totals=totals, index=index)
-    return replace(prepared, scope=scope, translated=_translated(totals, scope=scope, index=index))
+    translated, unsourced = _translated(totals, scope=scope, index=index)
+    differing = frozenset(
+        found[0].id
+        for prop, code in totals.items()
+        if (found := index.concept_of({prop: (code,)})) is not None
+        and found[1].relation == "exact"
+        and prop in found[0].figures_differ
+    )
+    return replace(
+        prepared, scope=scope, translated=translated, unsourced=unsourced, differing=differing
+    )
 
 
 def _quantity(definition: SeriesDefinition, *, index: CodeIndex) -> Quantity | None:
@@ -270,10 +375,13 @@ def _scope(
 
 def _translated(
     totals: Mapping[str, str], *, scope: str | None, index: CodeIndex
-) -> dict[str, frozenset[str]]:
+) -> tuple[dict[str, frozenset[str]], frozenset[str]]:
     """What other code systems call the total codes `totals`, by the concepts each states
-    exactly. Where one of them breaks the line down, the line's scope adds its own codes: DAC2a's humanitarian aid is the CRS's three purposes under ODA's type of flow."""
+    exactly, and which of those systems a concept with no `source` gives. Where one of them breaks
+    the line down, the line's scope adds its own codes: DAC2a's humanitarian aid is the CRS's three
+    purposes under ODA's type of flow."""
     translated: dict[str, frozenset[str]] = {}
+    unsourced: set[str] = set()
     for prop, code in totals.items():
         found = index.concept_of({prop: (code,)})
         if found is None or found[1].relation != "exact":
@@ -281,12 +389,14 @@ def _translated(
         concept = found[0]
         stated = _exact_codes(concept.id, beside=prop, index=index)
         translated |= stated
+        if not concept.source:
+            unsourced |= stated.keys()
         detailed = any(_summable(system, index=index) for system in stated)
         if detailed and scope is not None and scope != concept.id:
             for system, codes in _exact_codes(scope, beside=prop, index=index).items():
                 if _summable(system, index=index):
                     translated.setdefault(system, codes)
-    return translated
+    return translated, frozenset(unsourced)
 
 
 def _exact_codes(concept_id: str, *, beside: str, index: CodeIndex) -> dict[str, frozenset[str]]:
@@ -309,7 +419,12 @@ def _related(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> SeriesFac
         second.values,
         second.datasets,
     ):
-        return SeriesFact(_EQUAL, refuses=True, labels=_labels(one, other, "", index=index))
+        return SeriesFact(
+            _EQUAL,
+            refuses=True,
+            gives=_gives(one, other, index=index),
+            labels=_labels(one, other, "", index=index),
+        )
     founds = sorted(
         _founds(one, other, index=index), key=lambda found: _place(found.dimension, index=index)
     )
@@ -317,14 +432,30 @@ def _related(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> SeriesFac
     refuses = (
         relation not in (_APART, _NOT_KNOWN)
         and all(found.refuses for found in founds)
+        and not (relation is _OVERLAPS and _crossing(founds))
         and _one_account(one, other)
     )
     return SeriesFact(
         relation,
         refuses=refuses,
+        gives=_gives(one, other, index=index),
         dimension=dimension,
         labels=_labels(one, other, dimension, index=index),
     )
+
+
+def _gives(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> tuple[bool, bool]:
+    """Whether each of the two counts money given to an organisation that the other may count again
+    as what that organisation gives. Two that some property keeps apart, such as their sectors, do
+    not."""
+
+    def counted_again(giver: _Prepared, passer: _Prepared) -> bool:
+        if giver.given is None or passer.definition.measure.population_type not in _FLOWS:
+            return False
+        founds = _founds(giver.given, passer.given or passer, index=index)
+        return all(found.relation is not _APART for found in founds)
+
+    return counted_again(one, other), counted_again(other, one)
 
 
 def _place(dimension: str, *, index: CodeIndex) -> tuple[int, str]:
@@ -355,6 +486,12 @@ def _combined(founds: Collection[_Found]) -> tuple[SeriesRelation, str]:
         return kinds.pop(), unequal[0].dimension
     deciding = next((found for found in unequal if found.relation is _OVERLAPS), unequal[0])
     return _OVERLAPS, deciding.dimension
+
+
+def _crossing(founds: Collection[_Found]) -> bool:
+    """Whether two series that overlap do so by their codes, one wider on one property and the other
+    on another. The amount they share may be zero, unlike that of two forms of one flow."""
+    return any(found.relation is not _EQUAL and not found.form for found in founds)
 
 
 def _one_account(one: _Prepared, other: _Prepared) -> bool:
@@ -436,7 +573,7 @@ def _stated(
             yield _on_property(prop, first, second, one_table=one_table, index=index)
             continue
         stating, lacking = (first, second) if prop in first.values else (second, first)
-        if found := _inside_unstated(prop, stating, lacking, one_table=one_table):
+        if one_table and (found := _inside_unstated(prop, stating, lacking)):
             yield found if stating is first else _mirrored(found)
         elif quantity is None or one_table or not _unused(prop, lacking, index=index):
             yield _Found(_NOT_KNOWN, False, prop)
@@ -450,18 +587,57 @@ def _unused(prop: str, definition: SeriesDefinition, *, index: CodeIndex) -> boo
 
 
 def _inside_unstated(
-    prop: str, stating: SeriesDefinition, lacking: SeriesDefinition, *, one_table: bool
+    prop: str, stating: SeriesDefinition, lacking: SeriesDefinition
 ) -> _Found | None:
-    """The series that states `prop` inside the one that leaves it out, where a partition declares
-    the series without the property as the total."""
+    """The series that states `prop` inside the one of its table that leaves it out, where a
+    partition declares the series without the property as the total."""
     values = stating.values[prop]
-    partition = _partition(prop, measure=stating.measure, total=None)
+    partition = next(
+        (each for each in PARTITIONS if each.property == prop and each.total is None), None
+    )
     if partition is None or not values or not values <= {part.value for part in partition.parts}:
         return None
-    if not one_table and (partition.population_type is None or stating.measure != lacking.measure):
-        return None
     shared = stating.datasets & lacking.datasets
-    return _Found(_INSIDE, bool(shared) and shared <= set(partition.refuses_in), prop)
+    refuses = (
+        bool(partition.source)
+        and shared <= set(partition.refuses_in)
+        and (
+            not partition.refuses_on
+            or all(_basis(each) in partition.refuses_on for each in (stating, lacking))
+        )
+    )
+    return _Found(_INSIDE, refuses or _part_states(prop, stating), prop)
+
+
+def _basis(definition: SeriesDefinition) -> str | None:
+    """The `BasisMeasure.basis` a series is measured on."""
+    row = _basis_measure(definition)
+    return None if row is None else row.basis
+
+
+def _basis_measure(definition: SeriesDefinition) -> BasisMeasure | None:
+    measure = (definition.measure.population_type, definition.measure.measured_property)
+    netting = definition.values.get(_NETTING)
+    return next(
+        (
+            row
+            for row in BASIS_MEASURES
+            if (row.population_type, row.measured_property) == measure
+            and (row.netting_basis is None or netting == {row.netting_basis})
+        ),
+        None,
+    )
+
+
+def _part_states(prop: str, definition: SeriesDefinition) -> bool:
+    """Whether the value of `prop` is what a declared part is by its own definition
+    (`PartitionPart.states`), so that the part's place in its total decides alone."""
+    return any(
+        definition.values.get(partition.property) == {part.value}
+        and any(name == prop and definition.values[prop] == {value} for name, value in part.states)
+        for partition in PARTITIONS
+        for part in partition.parts
+    )
 
 
 def _through_concepts(
@@ -477,6 +653,7 @@ def _through_concepts(
     if quantity is None:
         return
     readings = [{**each.translated, **each.definition.values} for each in (one, other)]
+    unsourced = one.unsourced | other.unsourced
     for prop in sorted(one.translated.keys() | other.translated.keys()):
         if prop not in readings[0] or prop not in readings[1]:
             continue
@@ -484,9 +661,11 @@ def _through_concepts(
             prop, *(reading[prop] for reading in readings), datasets=frozenset(), index=index
         )
         if not one_table or found.relation is _APART:
-            yield found
+            yield replace(found, refuses=found.refuses and prop not in unsourced)
     if one_table:
         return
+    if one.differing & other.differing:
+        yield _Found(_NOT_KNOWN, False, _PROVENANCE)
     yield from _beyond_codes(one, other, quantity=quantity, index=index)
     yield from map(_mirrored, _beyond_codes(other, one, quantity=quantity, index=index))
 
@@ -508,8 +687,11 @@ def _beyond_codes(
     """The code systems that `coded` states and the table of `total` does not use. `total` has
     every value of them where its line is one the concepts translate, as total ODA has every
     sector. A system that tells whole tables apart, the type of flow, is not known where nothing
-    states it."""
+    states it. A code that the total may leave out on a net basis (`Concept.gross_only`) refuses
+    nothing beside a net total, and one that it never counts (`Concept.not_counted`) is not known
+    to be in it."""
     definition = coded.definition
+    gross_only, not_counted = _left_out(total, index=index)
     unused = [prop for prop in definition.values if _unused(prop, total.definition, index=index)]
     stated = [each.definition.values.keys() | each.translated.keys() for each in (coded, total)]
     shared = (coded.translated.keys() | total.translated.keys()) & stated[0] & stated[1]
@@ -526,9 +708,31 @@ def _beyond_codes(
             continue
         whole = readable and prop not in scope_systems and _summable(prop, index=index)
         if whole and not index.is_table_local(prop):
-            yield _Found(_INSIDE, True, prop)
+            values = definition.values[prop] or frozenset()
+            outside = not_counted.get(prop, frozenset())
+            if values and values <= outside:
+                yield _Found(_NOT_KNOWN, False, prop)
+                continue
+            left_out = values & (outside | gross_only.get(prop, frozenset()))
+            yield _Found(_INSIDE, not left_out, prop)
         else:
             yield _Found(_NOT_KNOWN, False, prop)
+
+
+def _left_out(
+    total: _Prepared, *, index: CodeIndex
+) -> tuple[dict[str, frozenset[str]], dict[str, frozenset[str]]]:
+    """The codes by system that a net `total` may leave out, none for a total on another basis, and
+    those that it leaves out on every basis."""
+    concept = None if total.scope is None else index.concept(total.scope)
+    if concept is None:
+        return {}, {}
+    net = total.definition.values.get(_NETTING) == {_NET}
+    gross_only, not_counted = (
+        {entry.code_system: frozenset(entry.codes) for entry in entries}
+        for entries in (concept.gross_only if net else (), concept.not_counted)
+    )
+    return gross_only, not_counted
 
 
 def _summable(system: str, *, index: CodeIndex) -> bool:
@@ -619,27 +823,44 @@ def _on_value(
         return _Found(_EQUAL, True, prop)
     forms = _FORMS.get(prop)
     if forms is not None and {one, other} <= {form.value for form in forms.forms}:
-        return _Found(_OVERLAPS, True, prop, form=True)
-    if index.defined_within(one, other):
-        return _Found(_INSIDE, True, prop)
-    if index.defined_within(other, one):
-        return _Found(_INCLUDES, True, prop)
+        return _Found(_OVERLAPS, bool(forms.source), prop, form=True)
     for partition in PARTITIONS:
         if partition.property != prop:
             continue
         parts = {part.value for part in partition.parts}
         if {one, other} <= parts:
             return _Found(_APART, False, prop)
-        refuses = bool(datasets & set(partition.refuses_in))
+        refuses = bool(partition.source and datasets & set(partition.refuses_in))
         if one in parts and other == partition.total:
             return _Found(_INSIDE, refuses, prop)
         if other in parts and one == partition.total:
             return _Found(_INCLUDES, refuses, prop)
+    if _separate(prop, one, other, index=index):
+        return _Found(_APART, False, prop)
     if index.code_within(one, other) or other in index.value_ancestors(one):
-        return _Found(_INSIDE, False, prop)
+        return _Found(_INSIDE, _nested(prop, one, other), prop)
     if index.code_within(other, one) or one in index.value_ancestors(other):
-        return _Found(_INCLUDES, False, prop)
+        return _Found(_INCLUDES, _nested(prop, other, one), prop)
     return _Found(_NOT_KNOWN, False, prop)
+
+
+def _separate(prop: str, one: str, other: str, *, index: CodeIndex) -> bool:
+    """Whether the two are, or come under, different values declared to share no amount."""
+    lineages = [{value, *index.value_ancestors(value)} for value in (one, other)]
+    for separate in SEPARATES:
+        first, second = (lineage & set(separate.values) for lineage in lineages)
+        if separate.property == prop and first and second and not first & second:
+            return True
+    return False
+
+
+def _nested(prop: str, part: str, total: str) -> bool:
+    """Whether a publisher's definition puts the line `part` inside `total`."""
+    return any(
+        bool(nesting.source)
+        for nesting in NESTINGS
+        if (nesting.property, nesting.part, nesting.total) == (prop, part, total)
+    )
 
 
 def _defined_in(value: str, code: str, prop: str, *, index: CodeIndex) -> bool:
@@ -660,20 +881,6 @@ def _mirrored(found: _Found) -> _Found:
     return replace(found, relation=_MIRRORED.get(found.relation, found.relation))
 
 
-def _partition(prop: str, *, measure: FiveTuple, total: str | None) -> DeclaredPartition | None:
-    return next(
-        (
-            partition
-            for partition in PARTITIONS
-            if partition.property == prop
-            and partition.total == total
-            and partition.population_type in (None, measure.population_type)
-            and partition.measured_property in (None, measure.measured_property)
-        ),
-        None,
-    )
-
-
 def _labels(
     one: _Prepared, other: _Prepared, dimension: str, *, index: CodeIndex
 ) -> tuple[str, str]:
@@ -688,13 +895,6 @@ def _label(prepared: _Prepared, dimension: str, *, index: CodeIndex) -> str:
         dimension, definition.values.get(dimension), index=index
     ):
         return name
-    unstated = _partition(dimension, measure=definition.measure, total=None)
-    if (
-        unstated is not None
-        and unstated.population_type is not None
-        and dimension not in definition.values
-    ):
-        return unstated.total_name
     naming = {*definition.values} - prepared.total_codes.keys() - _FORMS.keys()
     for prop in (
         *prepared.total_codes,
@@ -709,17 +909,8 @@ def _measure_name(definition: SeriesDefinition, dimension: str) -> str | None:
     """The words of the declared basis (`BasisMeasure.words`) where the measure decides."""
     if dimension not in (_POPULATION_TYPE, _MEASURED_PROPERTY):
         return None
-    measure = (definition.measure.population_type, definition.measure.measured_property)
-    netting = definition.values.get("nettingBasis")
-    return next(
-        (
-            row.words
-            for row in BASIS_MEASURES
-            if (row.population_type, row.measured_property) == measure
-            and (row.netting_basis is None or netting == {row.netting_basis})
-        ),
-        None,
-    )
+    row = _basis_measure(definition)
+    return None if row is None else row.words
 
 
 def _value_name(prop: str, values: Values, *, index: CodeIndex) -> str | None:

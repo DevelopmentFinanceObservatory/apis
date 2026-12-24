@@ -2,25 +2,52 @@
 
 from __future__ import annotations
 
+import dataclasses
+import gzip
 import json
 from collections.abc import Collection, Mapping
 
+import pyarrow as pa
 import pytest
 
-from dfo_analysis_engine.kernel.memberships import SeriesRelation
-from dfo_data_tools.indexes.code_index.model.declarations import FLOW_FORMS, PARTITIONS
+from dfo_analysis_engine.kernel.memberships import (
+    Amounts,
+    CountedRows,
+    Memberships,
+    PassesOn,
+    SeriesRelation,
+)
+from dfo_analysis_engine.kernel.party_totals import PartyCells
+from dfo_analysis_engine.run.amounts import counted_twice
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.model import series_relations
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    FLOW_FORMS,
+    NESTINGS,
+    PARTITIONS,
+    SEPARATES,
+)
+from dfo_data_tools.indexes.code_index.model.declared_words import CONCEPTS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.series_relations import (
     SeriesDefinition,
     SeriesRelations,
     codes_definition,
+    passes_on,
     relate_definitions,
+)
+from dfo_data_tools.indexes.code_index.model.types import (
+    Concept,
+    DeclaredForms,
+    DeclaredNesting,
+    DeclaredPartition,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
 
 APART = (SeriesRelation.APART, False)
 EQUAL = (SeriesRelation.EQUAL, True)
+EQUAL_CAUTION = (SeriesRelation.EQUAL, False)
 INSIDE = (SeriesRelation.INSIDE, True)
 INSIDE_CAUTION = (SeriesRelation.INSIDE, False)
 OVERLAPS = (SeriesRelation.OVERLAPS, True)
@@ -30,7 +57,6 @@ NOT_KNOWN = (SeriesRelation.NOT_KNOWN, False)
 _CRS = "provenance/OECDCreditorReportingSystem"
 _CLIMATE = "provenance/ONEClimateFinance"
 _CRDF = "provenance/OECDClimateRelatedDevelopmentFinance"
-_WDI = "dc/base/WorldDevelopmentIndicators"
 
 _GROSS = "Amount_FinancialFlow_Gross_Disbursement"
 _NET = "Amount_FinancialFlow_Net_Disbursement"
@@ -43,12 +69,13 @@ _ODA_GROSS = f"{_GROSS}_DAC2aAidType206_Nominal"
 _SERVICE = "Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_Nominal"
 _INTEREST = "Amount_FinancialFlow_InterestPayment_PublicOrPubliclyGuaranteed_Nominal"
 _PRINCIPAL = "Amount_FinancialFlow_PrincipalRepayment_PublicOrPubliclyGuaranteed_Nominal"
+_INTEREST_ON = "Amount_FinancialFlow_InterestPayment"
 _DEBT_STOCK = "Amount_FinancialPosition_AmountOutstanding_PublicOrPubliclyGuaranteed_Nominal"
 
 
-def _crs(purpose: str, *, measure: str = _GROSS, flow: str = "10") -> str:
+def _crs(purpose: str, *, measure: str = _GROSS, flow: str = "10", finance: str = "110") -> str:
     return (
-        f"{measure}_CRSTypeOfFlow{flow}_CRSTypeOfFinance110_CRSCooperationModalityC01"
+        f"{measure}_CRSTypeOfFlow{flow}_CRSTypeOfFinance{finance}_CRSCooperationModalityC01"
         f"_CRSPurposeCode{purpose}_Nominal"
     )
 
@@ -78,9 +105,114 @@ def relations(index: CodeIndex) -> SeriesRelations:
         pytest.param(
             _crs("72010"),
             f"{_GROSS}_DAC2aAidType216_Nominal",
-            INSIDE,
+            INSIDE_CAUTION,
             "crsPurpose",
             id="crs-relief-in-humanitarian-aid",
+        ),
+        pytest.param(
+            f"{_GROSS}_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB01"
+            "_CRSPurposeCode52010_Nominal",
+            f"{_GROSS}_DAC2aAidType213_Nominal",
+            INSIDE_CAUTION,
+            "crsPurpose",
+            id="crs-food-aid-in-developmental-food-aid",
+        ),
+        pytest.param(
+            f"{_NET}_DAC2aAidType255_Nominal",
+            f"{_NET}_DAC1AidType1600_Nominal",
+            EQUAL_CAUTION,
+            "",
+            id="debt-relief-of-two-tables",
+        ),
+        pytest.param(
+            f"{_NET}_DAC2aAidType255_Nominal",
+            _ODA_GROSS,
+            INSIDE_CAUTION,
+            "dac2aAidType",
+            id="debt-relief-in-gross-oda",
+        ),
+        pytest.param(
+            f"{_NET}_DAC1AidType200_Nominal",
+            f"{_NET}_DAC2bAidType972_Nominal",
+            NOT_KNOWN,
+            "provenance",
+            id="other-official-flows-of-two-tables",
+        ),
+        *(
+            pytest.param(
+                f"{_GROSS}_DAC2aAidType{line}_Nominal",
+                total,
+                INSIDE,
+                "dac2aAidType",
+                id=f"line-{line}-in-{total[21:24]}-oda",
+            )
+            for line in ("207", "213", "216")
+            for total in (_ODA_GROSS, _ODA_NET)
+        ),
+        pytest.param(_LOANS, _ODA_NET, INSIDE, "dac2aAidType", id="loans-in-total-oda"),
+        *(
+            pytest.param(
+                _crs(purpose, measure=measure, finance=finance),
+                total,
+                expected,
+                "crsTypeOfFinance" if expected is NOT_KNOWN else "crsPurpose",
+                id=f"debt-relief-{finance}-{measure[21:24]}-in-{name}-oda",
+            )
+            for purpose, finance, beside_net, beside_gross in (
+                ("12240", "610", INSIDE_CAUTION, INSIDE),
+                ("60061", "611", INSIDE, INSIDE),
+                ("60040", "620", NOT_KNOWN, NOT_KNOWN),
+                ("99810", "621", INSIDE, INSIDE),
+            )
+            for measure in (_GROSS, _NET)
+            for name, total, expected in (
+                ("net", _ODA_NET, beside_net),
+                ("net-dac1", f"{_NET}_DAC1AidType1010_Nominal", beside_net),
+                ("gross", _ODA_GROSS, beside_gross),
+            )
+        ),
+        *(
+            pytest.param(
+                f"{measure}_DACTypeOfFinanceNonGrants_DAC1AidType1010_Nominal",
+                f"{measure}_DAC1AidType2000_Nominal",
+                OVERLAPS_CAUTION,
+                "dac1AidType",
+                id=f"loans-and-multilateral-oda-that-only-cross-{measure[7:]}",
+            )
+            for measure in (_GROSS, _COMMITTED)
+        ),
+        *(
+            pytest.param(
+                f"{_INTEREST_ON}_{one}_Nominal",
+                f"{_INTEREST_ON}_{other}_Nominal",
+                APART,
+                dimension,
+                id=f"{one}-and-{other}",
+            )
+            for one, other, dimension in (
+                ("IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT", "idsCreditorType"),
+                ("IDSCreditorTypeOFFT", "IDSCreditorTypePRVT", "idsCreditorType"),
+                ("IDSCreditorTypeBLAT", "IDSCreditorTypePBND", "idsCreditorType"),
+                ("IDSCreditorTypePBND", "IDSCreditorTypePCBK", "idsCreditorType"),
+                (
+                    "PubliclyGuaranteedClaim_IDSDebtorTypePrivateSector",
+                    "NotPubliclyGuaranteed_IDSDebtorTypePrivateSector",
+                    "guaranteeStatus",
+                ),
+                ("IDSDebtorTypeCB", "IDSDebtorTypeGG", "idsDebtorType"),
+                (
+                    "DebtInstrument_IDSConcessional",
+                    "DebtInstrument_IDSNonConcessional",
+                    "idsConcessionality",
+                ),
+            )
+        ),
+        pytest.param(
+            f"{_INTEREST_ON}_IDSCreditorTypeBLAT_Nominal",
+            f"{_INTEREST_ON}_IDSCreditorTypeOFFT_Nominal",
+            INSIDE_CAUTION,
+            "idsCreditorType",
+            id="a-creditor-in-its-group",
         ),
         pytest.param(_ODA_NET, _ODA_GROSS, OVERLAPS, "nettingBasis", id="net-and-gross"),
         pytest.param(
@@ -123,6 +255,13 @@ def relations(index: CodeIndex) -> SeriesRelations:
             INSIDE,
             "dacTypeOfFinance",
             id="grants-of-a-dac1-line",
+        ),
+        pytest.param(
+            f"{_COMMITTED}_DACTypeOfFinanceGrants_DAC1AidType1010_Nominal",
+            f"{_COMMITTED}_DAC1AidType1010_Nominal",
+            INSIDE,
+            "dacTypeOfFinance",
+            id="committed-grants-of-a-dac1-line",
         ),
         pytest.param(
             f"{_NET}_DACTypeOfFinanceNonGrants_DAC2aAidType205_Nominal",
@@ -245,6 +384,229 @@ def test_two_variables(
     assert (mirrored.refuses, mirrored.dimension) == (found.refuses, found.dimension)
 
 
+_IMPUTED_ODA = f"{_IMPUTED}_DAC2aAidType106_Nominal"
+_IMPUTED_HEALTH = f"{_IMPUTED}_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12220_Nominal"
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "gives"),
+    [
+        pytest.param(_IMPUTED_ODA, _ODA_NET, (True, False), id="imputed-and-outflows"),
+        pytest.param(_IMPUTED_HEALTH, _crs("12220"), (True, False), id="imputed-of-one-sector"),
+        pytest.param(_IMPUTED_HEALTH, _crs("11220"), (False, False), id="imputed-of-another"),
+        pytest.param(
+            _IMPUTED_ODA,
+            f"{_NET}_DAC2bAidType296_Nominal",
+            (False, False),
+            id="imputed-and-flows-that-are-no-oda",
+        ),
+        pytest.param(_IMPUTED_ODA, _DEBT_STOCK, (False, False), id="imputed-and-a-stock"),
+        pytest.param(_IMPUTED_ODA, _IMPUTED_ODA, (True, True), id="imputed-of-two-donors"),
+        pytest.param(
+            f"{_NET}_DAC1AidType1010_Nominal", _ODA_NET, (True, False), id="oda-with-core"
+        ),
+        pytest.param(
+            f"{_NET}_DAC1AidType2000_Nominal",
+            f"{_NET}_DAC1AidType1015_Nominal",
+            (True, False),
+            id="core-and-a-line-apart-from-it",
+        ),
+        pytest.param(
+            f"{_NET}_DAC1AidType2101_Nominal", _ODA_NET, (True, False), id="a-part-of-core"
+        ),
+        pytest.param(
+            f"{_NET}_DAC1AidType1015_Nominal", _ODA_NET, (False, False), id="bilateral-line"
+        ),
+        pytest.param(_ODA_NET, _ODA_NET, (False, False), id="outflows-of-two-donors"),
+        pytest.param(_ODA_NET, _ODA_GROSS, (False, False), id="net-and-gross"),
+    ],
+)
+def test_a_series_that_counts_money_given_to_a_multilateral_says_so(
+    index: CodeIndex,
+    relations: SeriesRelations,
+    one: str,
+    other: str,
+    gives: tuple[bool, bool],
+):
+    assert index.statvar_by_dcid(one)
+    assert index.statvar_by_dcid(other)
+
+    assert relations(one, other).gives == gives
+    assert relations(other, one).gives == gives[::-1]
+
+
+@pytest.mark.parametrize(
+    ("donor", "expected"),
+    [
+        ("InternationalDevelopmentAssociation", PassesOn.ITSELF),
+        ("EuropeanUnionInstitutions", PassesOn.ITSELF),
+        ("country/FRA", PassesOn.NO),
+        ("GatesFoundation", PassesOn.NO),
+        ("DACPrivateDonors", PassesOn.NO),
+        ("DACCountriesTotal", PassesOn.NO),
+        ("DACEUMembers", PassesOn.NO),
+        ("DACEUMembersAndEUInstitutions", PassesOn.SOME),
+        ("DACMultilaterals", PassesOn.SOME),
+        ("DACOfficialDonors", PassesOn.SOME),
+        ("country/ZZZ", PassesOn.NO),
+        ("NoSuchDonor", PassesOn.SOME),
+    ],
+)
+def test_a_donor_that_may_pass_on_what_others_gave_it(
+    index: CodeIndex, donor: str, expected: PassesOn
+):
+    assert passes_on(donor, index=index) is expected
+
+
+def test_an_agency_of_a_country_passes_nothing_on(monkeypatch: pytest.MonkeyPatch):
+    office = "ForeignCommonwealthAndDevelopmentOffice"
+    index = load_index(INDEX_FIXTURE)
+    under = dataclasses.replace(index.parties[office], parent="country/GBR")
+    monkeypatch.setattr(index, "parties", {**index.parties, office: under})
+
+    assert passes_on(office, index=index) is PassesOn.NO
+
+
+def _added(*amounts: tuple[str, str]) -> Amounts:
+    """One value that adds up amounts of aid to Kenya in 2021, each a variable and a donor."""
+    zero = pa.array([0], pa.int32())
+    return Amounts(
+        parts=tuple(
+            CountedRows(
+                source=pa.table(
+                    {
+                        "stat_var": [f"dcid:{stat_var}"],
+                        "time_period": ["2021"],
+                        "financingProvider": [donor],
+                        "financingRecipient": ["country/KEN"],
+                    }
+                ),
+                rows=zero,
+                values=zero,
+                sides=zero,
+            )
+            for stat_var, donor in amounts
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "expected"),
+    [
+        pytest.param(
+            (_IMPUTED_ODA, "country/FRA"),
+            (_ODA_NET, "InternationalDevelopmentAssociation"),
+            (SeriesRelation.NOT_KNOWN, False),
+            id="imputed-aid-and-what-the-bank-gives",
+        ),
+        pytest.param(
+            (_ODA_NET, "country/FRA"),
+            (_ODA_GROSS, "country/DEU"),
+            None,
+            id="net-of-one-country-and-gross-of-another",
+        ),
+        pytest.param(
+            (_ODA_NET, "country/FRA"),
+            (_ODA_GROSS, "country/FRA"),
+            (SeriesRelation.OVERLAPS, True),
+            id="net-and-gross-of-one-country",
+        ),
+        pytest.param(
+            (_ODA_NET, "country/FRA"),
+            (_IMPUTED_ODA, "country/FRA"),
+            None,
+            id="bilateral-and-imputed-of-one-country",
+        ),
+        pytest.param(
+            (_ODA_NET, "DACOfficialDonors"),
+            (_IMPUTED_ODA, "DACCountriesTotal"),
+            (SeriesRelation.NOT_KNOWN, False),
+            id="bilateral-of-all-donors-and-imputed-of-countries",
+        ),
+        pytest.param(
+            (_ODA_NET, "DACMultilaterals"),
+            (_IMPUTED_ODA, "country/GBR"),
+            (SeriesRelation.NOT_KNOWN, False),
+            id="outflows-of-the-multilaterals-and-imputed-of-one-country",
+        ),
+        pytest.param(
+            (_ODA_NET, "EuropeanUnionInstitutions"),
+            (_IMPUTED_ODA, "country/FRA"),
+            (SeriesRelation.NOT_KNOWN, False),
+            id="outflows-of-the-eu-and-imputed-of-one-country",
+        ),
+        pytest.param(
+            (_ODA_NET, "DACOfficialDonors"),
+            (_IMPUTED_ODA, "DACOfficialDonors"),
+            (SeriesRelation.NOT_KNOWN, False),
+            id="both-of-a-group-that-has-multilaterals",
+        ),
+    ],
+)
+def test_a_sum_of_two_donors_aid(
+    index: CodeIndex,
+    relations: SeriesRelations,
+    one: tuple[str, str],
+    other: tuple[str, str],
+    expected: tuple[SeriesRelation, bool] | None,
+):
+    totals = {"DACOfficialDonors", "DACCountriesTotal", "DACMultilaterals"}
+    memberships = Memberships(
+        parties=lambda total: frozenset({"country/FRA", "country/DEU"}),
+        places=lambda places: (),
+        party=lambda role, ref, period, provenance: PartyCells(
+            kind="total" if ref in totals else "party"
+        ),
+        series=relations,
+        passes_on=lambda donor: passes_on(donor, index=index),
+    )
+    found = counted_twice(_added(one, other), memberships=memberships)
+
+    assert (found and (found.relation, found.certain)) == expected
+
+
+def _uncited[Row: (DeclaredPartition, DeclaredNesting, DeclaredForms, Concept)](
+    rows: Collection[Row],
+) -> tuple[Row, ...]:
+    return tuple(dataclasses.replace(row, source="") for row in rows)
+
+
+_BY_PARTITION = (_GRANTS, _ODA_NET)
+_BY_ABSENT_VALUE = (
+    f"{_GROSS}_DACTypeOfFinanceGrants_DAC1AidType1010_Nominal",
+    f"{_GROSS}_DAC1AidType1010_Nominal",
+)
+_BY_NESTING = (f"{_GROSS}_DAC2aAidType216_Nominal", _ODA_GROSS)
+_BY_FORMS = (_ODA_NET, _ODA_GROSS)
+_BY_CONCEPT = (_crs("12220"), _ODA_NET)
+
+
+def test_a_refusal_rests_on_the_publishers_definition(
+    relations: SeriesRelations, monkeypatch: pytest.MonkeyPatch
+):
+    """Without its `source`, each kind of declared relation gives a caution."""
+    pairs = (_BY_PARTITION, _BY_ABSENT_VALUE, _BY_NESTING, _BY_FORMS, _BY_CONCEPT)
+    cited = [relations(*pair) for pair in pairs]
+    monkeypatch.setattr(series_relations, "PARTITIONS", _uncited(PARTITIONS))
+    monkeypatch.setattr(series_relations, "NESTINGS", _uncited(NESTINGS))
+    forms = {row.property: row for row in _uncited(FLOW_FORMS)}
+    monkeypatch.setattr(series_relations, "_FORMS", forms)
+    payload = json.loads(gzip.decompress(INDEX_FIXTURE.read_bytes()))
+    index = parse_index(payload, concepts=_uncited(CONCEPTS))
+    uncited = [SeriesRelations(index)(*pair) for pair in pairs]
+
+    assert [fact.refuses for fact in cited] == [True] * len(pairs)
+    assert [fact.refuses for fact in uncited] == [False] * len(pairs)
+    assert [fact.relation for fact in uncited] == [fact.relation for fact in cited]
+
+
+def test_every_row_that_refuses_cites_a_definition():
+    refusing = [row for row in PARTITIONS if row.refuses_in]
+
+    assert refusing
+    assert all(row.source for row in (*refusing, *NESTINGS, *FLOW_FORMS))
+
+
 def test_a_parent_code_and_its_child_hold_different_rows(
     index: CodeIndex, relations: SeriesRelations
 ):
@@ -268,7 +630,6 @@ def test_a_parent_code_and_its_child_hold_different_rows(
 
 
 _FLOW = FiveTuple("FinancialFlow", "amount", "measuredValue", "Nominal", None)
-_PEOPLE = FiveTuple("Person", "count", "measuredValue", None, None)
 
 
 def _definition(
@@ -281,13 +642,30 @@ def _definition(
     )
 
 
+def _line(
+    line: str, finance: str = "", *, netting: str = "Gross", dataset: str = "OECDDAC1"
+) -> SeriesDefinition:
+    """A line of a DAC table, all of it or its amounts of one type of finance."""
+    system = "dac1AidType" if dataset == "OECDDAC1" else "dac2aAidType"
+    values = {"nettingBasis": netting, system: f"DAC{system[3:]}{line}"}
+    if finance:
+        values["dacTypeOfFinance"] = f"DACTypeOfFinance{finance}"
+    return _definition(values, measure=_FLOW, datasets=(f"provenance/{dataset}",))
+
+
+_BOTH_PARTS = SeriesDefinition(
+    measure=_FLOW,
+    values={
+        "nettingBasis": frozenset({"Net"}),
+        "dac2aAidType": frozenset({"DAC2aAidType201", "DAC2aAidType218"}),
+    },
+    datasets=frozenset({"provenance/OECDDAC2A"}),
+)
+
+
 def _climate(objective: str, dataset: str = _CLIMATE) -> SeriesDefinition:
     code = f"{objective}ClimateChangePolicyObjective"
     return _definition({"climatePolicyObjective": code}, measure=_FLOW, datasets=(dataset,))
-
-
-def _people(**values: str) -> SeriesDefinition:
-    return _definition(values, measure=_PEOPLE, datasets=(_WDI,))
 
 
 @pytest.mark.parametrize(
@@ -301,22 +679,24 @@ def _people(**values: str) -> SeriesDefinition:
             INSIDE_CAUTION,
             id="climate-total-of-an-unchecked-table",
         ),
-        pytest.param(_people(gender="Male"), _people(gender="Female"), APART, id="sexes"),
-        pytest.param(_people(gender="Female"), _people(), INSIDE_CAUTION, id="women-in-population"),
+        pytest.param(_line("1010", "Grants"), _line("1010"), INSIDE, id="gross-grants"),
         pytest.param(
-            _people(age="Years0To14"), _people(age="Years65Onwards"), APART, id="age-bands"
+            _line("1010", "Grants", netting="Net"),
+            _line("1010", netting="Net"),
+            INSIDE_CAUTION,
+            id="net-grants",
         ),
         pytest.param(
-            _people(age="Years15To64"), _people(), INSIDE_CAUTION, id="age-band-in-population"
+            _line("207", "Grants", dataset="OECDDAC2A"),
+            _line("207", dataset="OECDDAC2A"),
+            INSIDE_CAUTION,
+            id="grants-of-a-dac2a-line",
         ),
         pytest.param(
-            _people(age="Years15To24"), _people(age="Years15To64"), NOT_KNOWN, id="undeclared-age"
-        ),
-        pytest.param(
-            _people(gender="Female", employment="Employed"),
-            _people(),
-            NOT_KNOWN,
-            id="a-part-stating-more-than-the-partition",
+            _BOTH_PARTS,
+            _line("206", netting="Net", dataset="OECDDAC2A"),
+            INSIDE,
+            id="grants-and-loans-are-not-all-of-oda",
         ),
     ],
 )
@@ -343,8 +723,14 @@ def test_series_the_index_does_not_list(
         pytest.param(
             {"crsPurpose": ["CRSPurposeCode120"], "crsTypeOfFinance": None},
             {"crsPurpose": None, "crsTypeOfFinance": ["CRSTypeOfFinance100"]},
-            OVERLAPS,
+            OVERLAPS_CAUTION,
             id="a-sector-and-an-instrument",
+        ),
+        pytest.param(
+            {"crsPurpose": ["CRSPurposeCode12262"], "crsTypeOfFinance": None},
+            {"crsPurpose": None, "crsTypeOfFinance": ["CRSTypeOfFinance510"]},
+            OVERLAPS_CAUTION,
+            id="malaria-control-and-common-equity",
         ),
         pytest.param(
             {"crsPurpose": ["CRSPurposeCode120"]},
@@ -421,9 +807,16 @@ def test_every_declared_code_is_one_a_graph_has(index: CodeIndex):
     declared = {
         (partition.property, value)
         for partition in PARTITIONS
-        if partition.population_type is None
         for value in (partition.total, *(part.value for part in partition.parts))
         if value is not None
     } | {(forms.property, form.value) for forms in FLOW_FORMS for form in forms.forms}
+    declared |= {(row.property, code) for row in NESTINGS for code in (row.part, row.total)}
+    declared |= {(separate.property, value) for separate in SEPARATES for value in separate.values}
+    declared |= {
+        (entry.code_system, code)
+        for concept in index.concepts
+        for entry in concept.gross_only
+        for code in entry.codes
+    }
 
     assert declared <= stated

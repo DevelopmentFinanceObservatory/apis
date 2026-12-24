@@ -248,6 +248,16 @@ CONCEPTS: tuple[Concept, ...] = (
             _one("dac2aAidType", DAC2A_TOTAL_ODA),
         ),
         absent=("dac2bAidType",),
+        source=(
+            "OECD DAC: official development assistance is a concessional official flow with"
+            " development as its main objective, reported as DAC1 line 1010, DAC2a aid type 206"
+            " and CRS type of flow 10."
+        ),
+        # OECD Converged Directives, paragraphs 312, 317 and 318: forgiven principal (610) is a grant
+        # that net ODA offsets, and forgiven interest (611) and capitalised interest (621) are
+        # not offset. Rescheduled principal (620) is no ODA on either basis.
+        gross_only=(MemberCodes(code_system="crsTypeOfFinance", codes=("CRSTypeOfFinance610",)),),
+        not_counted=(MemberCodes(code_system="crsTypeOfFinance", codes=("CRSTypeOfFinance620",)),),
     ),
     # DAC2a's grants (201) have its debt forgiveness grants (212), which the CRS files under
     # the debt-relief finance types, so the CRS's ODA grants are narrower. Its loans and other
@@ -319,7 +329,8 @@ CONCEPTS: tuple[Concept, ...] = (
             _one("dac1AidType", "DAC1AidType1820"),
         ),
     ),
-    # DAC2a publishes official development assistance alone.
+    # DAC2a publishes official development assistance alone. DAC1 and DAC2b publish different figures
+    # for some donors and years.
     Concept(
         id="non_export_credit_oof",
         members=(
@@ -328,6 +339,7 @@ CONCEPTS: tuple[Concept, ...] = (
             _one("dac2bAidType", "DAC2bAidType972"),
         ),
         absent=("dac2aAidType",),
+        figures_differ=("dac1AidType", "dac2bAidType"),
     ),
     Concept(
         id="export_credits",

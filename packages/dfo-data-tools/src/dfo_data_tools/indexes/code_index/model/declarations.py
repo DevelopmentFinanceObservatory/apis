@@ -18,7 +18,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
     DatasetDeclaration,
     DeclaredDefault,
     DeclaredForms,
+    DeclaredNesting,
     DeclaredPartition,
+    DeclaredSeparate,
     HouseDefaultCase,
     MeasureAxis,
     NationalCurrency,
@@ -663,20 +665,32 @@ QUANTITIES: tuple[Quantity, ...] = (
 
 # The published totals and their parts (`DeclaredPartition`), which decide whether a sum of two
 # series counts an amount twice (`dfo_data_tools.indexes.code_index.model.series_relations`). A
-# `refuses_in` dataset is one whose published figures show each part inside its total. A new
-# partition is a row here.
+# `refuses_in` dataset is one whose published figures show each part inside its total. A row
+# refuses only where its `source` cites the publisher's definition. A new partition is a row here.
 PARTITIONS: tuple[DeclaredPartition, ...] = (
     # Net loans are negative where repayments exceed new lending, so a part may be larger in size
-    # than the total that includes it.
+    # than the total that includes it. The total has capital subscriptions and recoveries too, so
+    # the two parts are not all of it.
     DeclaredPartition(
         property="dac2aAidType",
         total=DAC2A_TOTAL_ODA,
         total_name="total ODA",
         parts=(
-            PartitionPart("DAC2aAidType201", "ODA grants"),
-            PartitionPart("DAC2aAidType218", "ODA loans and other long-term capital"),
+            PartitionPart(
+                "DAC2aAidType201",
+                "ODA grants",
+                states=(("dacTypeOfFinance", "DACTypeOfFinanceGrants"),),
+            ),
+            PartitionPart(
+                "DAC2aAidType218",
+                "ODA loans and other long-term capital",
+                states=(("dacTypeOfFinance", "DACTypeOfFinanceNonGrants"),),
+            ),
         ),
-        source="OECD DAC2a: total ODA is grants plus loans and other long-term capital.",
+        source=(
+            "OECD Converged Directives, paragraph 550: DAC2a total net ODA is grants, capital"
+            " subscriptions, recoveries and net loans."
+        ),
         refuses_in=(DAC2A,),
     ),
     DeclaredPartition(
@@ -687,11 +701,15 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
             PartitionPart(DAC1_BILATERAL_ODA, "bilateral ODA"),
             PartitionPart(DAC1_MULTILATERAL_ODA, "multilateral ODA"),
         ),
-        source="OECD DAC1: ODA (I) is bilateral ODA (I.A) plus multilateral ODA (I.B).",
+        source=(
+            "OECD Converged Directives, paragraph 275: DAC1 ODA (1010) is the sum of bilateral"
+            " (1015) and multilateral (2000) ODA."
+        ),
         refuses_in=(DAC1,),
     ),
-    # A DAC table's line that states no type of finance is the line's total. DAC2b's lines are
-    # unchecked, so they give a caution.
+    # A DAC table's line that states no type of finance is the line's total. The directives say so of
+    # DAC1's gross disbursements and commitments alone, so its net amounts and the lines of DAC2a
+    # and DAC2b give a caution.
     DeclaredPartition(
         property="dacTypeOfFinance",
         total=None,
@@ -700,8 +718,12 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
             PartitionPart("DACTypeOfFinanceGrants", "grants"),
             PartitionPart("DACTypeOfFinanceNonGrants", "non-grants"),
         ),
-        source="OECD DAC1 and DAC2a: a line's amount is its grants plus its non-grants.",
-        refuses_in=(DAC1, DAC2A),
+        source=(
+            "OECD Converged Directives, paragraph 270: DAC1 gross disbursements and commitments are"
+            " broken down into grants and non-grants."
+        ),
+        refuses_in=(DAC1,),
+        refuses_on=("gross", "commitments"),
     ),
     DeclaredPartition(
         property="financialFlowType",
@@ -712,8 +734,8 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
             PartitionPart("InterestPayment", "interest payments"),
         ),
         source=(
-            "World Bank IDS, DT.TDS.DLXF.CD: debt service is the sum of principal repayments and"
-            " interest payments actually made."
+            "World Bank IDS, DT.TDS.DLXF.CD definition: debt service is the sum of principal"
+            " repayments and interest payments actually made."
         ),
         refuses_in=(IDS,),
     ),
@@ -733,34 +755,126 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
             ),
         ),
         source=(
-            "ONE Data Climate Finance: the total is adaptation only, mitigation only,"
-            " cross-cutting and unspecified."
+            "DevelopmentFinanceObservatory/pipelines"
+            " docs/one/climate_finance/one_climate_finance/transformations.md: each figure is"
+            " published as a total and in four parts that add up to it, adaptation only,"
+            " mitigation only, cross-cutting and unspecified."
         ),
         refuses_in=(_ONE_CLIMATE_FINANCE,),
     ),
-    # Several publishers give a figure for one population variable, and a read may take the
-    # total from one and a part from another, so no part of a population refuses.
-    DeclaredPartition(
-        property="gender",
-        total=None,
-        total_name="the whole population",
-        parts=(PartitionPart("Female", "women and girls"), PartitionPart("Male", "men and boys")),
-        source="World Bank WDI, SP.POP.TOTL.FE.IN and SP.POP.TOTL.MA.IN.",
-        population_type="Person",
-        measured_property="count",
-    ),
-    DeclaredPartition(
-        property="age",
-        total=None,
-        total_name="the whole population",
-        parts=(
-            PartitionPart("Years0To14", "people aged 0 to 14"),
-            PartitionPart("Years15To64", "people aged 15 to 64"),
-            PartitionPart("Years65Onwards", "people aged 65 and over"),
+)
+
+
+# The lines whose definition puts them in total ODA, though they may overlap one another. Debt relief
+# (255) has no row: DAC2a publishes it net of offsetting entries, so it need not lie in gross ODA.
+NESTINGS: tuple[DeclaredNesting, ...] = (
+    DeclaredNesting(
+        property="dac2aAidType",
+        part="DAC2aAidType207",
+        total=DAC2A_TOTAL_ODA,
+        source=(
+            "OECD Converged Directives, paragraph 551: DAC2a free-standing technical co-operation"
+            " is included in bilateral grants and gross loans."
         ),
-        source="World Bank WDI, SP.POP.0014.TO, SP.POP.1564.TO and SP.POP.65UP.TO.",
-        population_type="Person",
-        measured_property="count",
+    ),
+    DeclaredNesting(
+        property="dac2aAidType",
+        part="DAC2aAidType213",
+        total=DAC2A_TOTAL_ODA,
+        source=(
+            "OECD Converged Directives, paragraph 552: DAC2a developmental food aid is included in"
+            " bilateral grants and gross loans."
+        ),
+    ),
+    DeclaredNesting(
+        property="dac2aAidType",
+        part="DAC2aAidType216",
+        total=DAC2A_TOTAL_ODA,
+        source=(
+            "OECD Converged Directives, paragraph 553: DAC2a humanitarian aid is included in"
+            " bilateral grants and gross loans."
+        ),
+    ),
+)
+
+
+# The debt codes that share no amount (`DeclaredSeparate`). Two of the World Bank's codes for other
+# creditors have no row beside their siblings: "commercial banks and other creditors" (PNGC) may
+# include banks and suppliers, and "other multilateral" (MOTH) may include regional banks.
+SEPARATES: tuple[DeclaredSeparate, ...] = (
+    DeclaredSeparate(
+        property="idsCreditorType",
+        values=("IDSCreditorTypeOFFT", "IDSCreditorTypePRVT"),
+        source=(
+            "World Bank IDS 2025 methodology, pages 7 and 8: official creditors are multilateral"
+            " and bilateral lenders, and private creditors are bondholders, commercial banks and"
+            " others."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsCreditorType",
+        values=("IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT"),
+        source=(
+            "World Bank IDS 2025 methodology, page 7: official creditors are multilateral and"
+            " bilateral lenders."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsCreditorType",
+        values=("IDSCreditorTypePBND", "IDSCreditorTypePCBK", "IDSCreditorTypePROP"),
+        source=(
+            "World Bank IDS 2025 methodology, page 8: private creditors are commercial banks,"
+            " bondholders and other private creditors."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsCreditorType",
+        values=("IDSCreditorTypePBND", "IDSCreditorTypePNGC"),
+        source=(
+            "World Bank IDS 2025 methodology, page 6 figure: private nonguaranteed debt is owed to"
+            " bondholders or to commercial banks and other creditors."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsDebtorType",
+        values=("IDSDebtorTypePS", "IDSDebtorTypePrivateSector"),
+        source=(
+            "World Bank IDS 2025 methodology, page 38: a debtor of external debt is a public debtor"
+            " or a private debtor."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsDebtorType",
+        values=("IDSDebtorTypeCB", "IDSDebtorTypeGG", "IDSDebtorTypeOPS"),
+        source=(
+            "World Bank IDS 2025 methodology, page 6 figure: public sector debtors are the general"
+            " government, the central bank and other public sector bodies."
+        ),
+    ),
+    DeclaredSeparate(
+        property="guaranteeStatus",
+        values=("PublicOrPubliclyGuaranteed", "NotPubliclyGuaranteed"),
+        source=(
+            "World Bank IDS 2025 methodology, page 38: private nonguaranteed debt has no public"
+            " sector guarantee by the debtor country."
+        ),
+    ),
+    DeclaredSeparate(
+        property="guaranteeStatus",
+        values=("PubliclyGuaranteedClaim", "NotPubliclyGuaranteed"),
+        source=(
+            "World Bank IDS 2025 methodology, page 38: publicly guaranteed debt is a private"
+            " debtor's obligation that a public entity guarantees."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsConcessionality",
+        values=("IDSConcessional", "IDSNonConcessional"),
+        source=(
+            "World Bank IDS 2025 methodology, page 34: concessional debt is official lending with"
+            " an original grant element of 35 percent or more, or classed as concessional by the"
+            " World Bank."
+        ),
     ),
 )
 
@@ -773,7 +887,10 @@ FLOW_FORMS: tuple[DeclaredForms, ...] = (
             PartitionPart("Gross", "gross disbursements"),
             PartitionPart("Net", "net disbursements"),
         ),
-        source="OECD DAC: net disbursements are gross disbursements less repayments received.",
+        source=(
+            "OECD Converged Directives, paragraph 163: net flows are gross disbursements less"
+            " amounts received."
+        ),
     ),
 )
 

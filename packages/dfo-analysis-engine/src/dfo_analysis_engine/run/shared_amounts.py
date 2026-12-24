@@ -2,14 +2,23 @@
 
 Two amounts added overlap when they have a variable in common, periods that meet, roles whose places
 or parties overlap (`Memberships`), and equal cells on every other dimension, where a reporter one
-of them does not name may be the other's. What is found changes no figure and refuses none.
+of them does not name may be the other's. What is found changes no figure, and a caller may refuse
+one for a finding that is certain (`CountedTwice.certain`) alone.
 
 Two amounts of different variables overlap as well where the caller relates the two
 (`Memberships.series`), which `SeriesCheck` compares apart from the rest. That a value counts them
-twice is certain where the relation refuses, all else about the two is equal, and nothing the value
-takes away may be in both. Where one of those fails the finding is possible, and never silent:
-what is left of a series beside another is not solved. Two amounts taken away may have one added
-that is in both, as in total aid less grants, less grants to health.
+twice is certain where the relation refuses, all else about the two is equal, nothing the value
+takes away may be in both, and the two meet in a step that adds with no difference between them
+(`CountedRows.difference`). Where one of those fails the finding is possible, and never silent:
+what is left of a series beside another is not solved, and a difference may set two quantities
+beside each other. So total aid less bilateral aid, less bilateral grants, is a possible finding,
+as is all that is taken away twice.
+
+Two amounts of two donors are apart, but for money that one gives an organisation which passes it on
+as its own (`SeriesRelated.gives`, `Memberships.passes_on`). France's imputed multilateral aid and
+the outflows of the World Bank may be the same money, and so may those of a group of donors and its
+own bilateral aid, where the group has such an organisation. It is not known how much of either is,
+so that finding is possible at most, whatever else is known of the two series.
 
 An amount added and the same taken away leave nothing: World less Kenya, plus Kenya, is World. Of
 what else is taken away, only what overlaps both of two amounts can leave the two counted once.
@@ -63,6 +72,7 @@ from dfo_analysis_engine.kernel.memberships import (
     CountedRows,
     CountedTwice,
     Memberships,
+    PassesOn,
     PlacesNotTold,
     SeriesRelation,
     VariablesRead,
@@ -70,9 +80,16 @@ from dfo_analysis_engine.kernel.memberships import (
 )
 from dfo_analysis_engine.kernel.party_totals import PartyCells, party_overlaps
 from dfo_analysis_engine.kernel.row_codes import combined, dense, row_numbers, text_codes
-from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, PLACE_ROLE, TOTAL_KIND
+from dfo_analysis_engine.vocabulary.place_type import (
+    FLOW_ROLE_COLUMNS,
+    PARTY_ROLES,
+    PLACE_ROLE,
+    TOTAL_KIND,
+)
 
 PROVENANCE = "provenance"
+
+_DONOR_ROLE = FLOW_ROLE_COLUMNS["origin"]
 
 _MOST_STEPS = 1_000_000
 """The most amounts one search compares one at a time, about a second's work. A search that needs
@@ -91,7 +108,8 @@ _ROWS_AHEAD = 20_000
 
 _CELL, _SIDE, _TAKEN, _PART, _ALIKE = "cell", "side", "taken", "part", "alike"
 _CHOSEN, _DOUBT, _AGAIN, _KIND, _OWN = "chosen", "doubt", "again", "kind", "own"
-_MARKS = (_TAKEN, _PART, _CHOSEN, _DOUBT, _AGAIN)
+_DIFFERENCE = "difference"
+_MARKS = (_TAKEN, _PART, _CHOSEN, _DOUBT, _AGAIN, _DIFFERENCE)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -245,6 +263,47 @@ def shared_amount(
     return replace(found, taken_away=taken_away) if found is not None and found.refs else found
 
 
+def groups_beside(
+    added: Sequence[Added], role: str, *, memberships: Memberships, taken_away: bool = False
+) -> set[str]:
+    """The group totals of `role` that a cell of `added` adds, or with `taken_away` takes away,
+    beside another party that each may include, the two alike in all else. Of what is taken away as
+    well, only an equal amount leaves a group out. None once the time of the check is over."""
+    search = _settled(_coded(added, turned=taken_away))
+    if role not in search.names:
+        return set()
+    search = search.of(array_kernel("equal", search.column(_TAKEN), 0))
+    search = search.of(array_kernel("not_equal", search.column(role), 0))
+    others = [name for name in search.names if name not in (role, REPORTING_ORGANISATION_COLUMN)]
+    alike = search.key(_CELL, *others)
+    several = _on_several(alike, search.column(_SIDE))
+    search, alike = search.of(several), alike.filter(several)
+    if not search.codes.num_rows or memberships.spent():
+        return set()
+    parties = _parties(search, role, memberships=memberships)
+    partners, _ = _partners(search, role, memberships=memberships)
+    totals = {
+        code: ref for ref, code in search.held(role).items() if parties[ref].kind == TOTAL_KIND
+    }
+    may_include = {
+        code: sum(1 << other for other in set(partners.of(code)) - {code}) for code in totals
+    }
+    found: set[int] = set()
+    try:
+        _, _, sets = _masks(alike, search.column(role), memberships=memberships)
+        for held in sets:
+            if memberships.spent():
+                raise _OutOfTime
+            found |= {
+                code
+                for code in totals.keys() - found
+                if held >> code & 1 and held & may_include[code]
+            }
+    except _OutOfTime:
+        return set()
+    return {totals[code] for code in found}
+
+
 def same_amounts(ones: Sequence[CountedRows], others: Sequence[CountedRows]) -> pa.Array:
     """The values that count exactly the same amounts in `ones` and in `others`."""
     search = _coded(
@@ -271,6 +330,7 @@ def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
             _CHOSEN: _flag(each.counted.chosen, len(each.cells)),
             _DOUBT: _flag(each.counted.in_doubt, len(each.cells)),
             _AGAIN: _flag(each.counted.again, len(each.cells)),
+            _DIFFERENCE: _number(each.counted.difference, len(each.cells)),
         }
         for each in added
     ]
@@ -299,7 +359,11 @@ def _any_marked(search: _Search, mark: str) -> bool:
 
 
 def _flag(on: bool, count: int) -> pa.Array:
-    return pa.repeat(pa.scalar(int(on), pa.int32()), count)
+    return _number(int(on), count)
+
+
+def _number(number: int, count: int) -> pa.Array:
+    return pa.repeat(pa.scalar(number, pa.int32()), count)
 
 
 def _on_several(codes: pa.Array, sides: pa.Array) -> pa.Array:
@@ -485,6 +549,32 @@ def _sets(groups: pa.Array, members: pa.Array) -> tuple[pa.Array, pa.Array, pa.T
     ]
     kind = dense(combined([([codes], above) for codes, above in told], counts=(len(sets),))[0])[0]
     return sets.column("side").combine_chunks(), kind, held
+
+
+def _masks(
+    groups: pa.Array, members: pa.Array, *, memberships: Memberships
+) -> tuple[pa.Array, pa.Array, list[int]]:
+    """The distinct `groups`, the number of the set of `members` each has, and the sets, each a
+    whole number with the bit of every member.
+
+    Raises:
+        _OutOfTime: The time of the check is over.
+    """
+    held, kinds, each = _sets(groups, members)
+    firsts = pa.table({"kind": kinds, "group": held}).group_by("kind")
+    firsts = firsts.aggregate([("group", "min")])
+    groups = _whole(firsts, "group_min")
+    each = each.filter(array_kernel("is_in", _whole(each, "side"), value_set=groups))
+    at = array_kernel("index_in", _whole(each, "side"), value_set=groups)
+    of = _whole(firsts, "kind").take(at)
+    sets = [0] * firsts.num_rows
+    rows = pa.table({"kind": of, "one": _whole(each, "amount")})
+    for batch in rows.to_batches(max_chunksize=_ROWS_AHEAD):
+        if memberships.spent():
+            raise _OutOfTime
+        for kind, one in zip(*(column.to_pylist() for column in batch.columns), strict=True):
+            sets[kind] |= 1 << one
+    return held, kinds, sets
 
 
 def _scrambled(numbers: pa.Array, factor: int) -> pa.Array:
@@ -1308,32 +1398,40 @@ class _Kin:
     """How the `stat_var` cells of a search relate, each two asked once. A set of cells is a whole
     number with the bit of each code. `met` are those that a cell may share amounts with, `sure`
     those of them that a figure is refused for, and `same` those with a variable in common, which
-    are compared as one series."""
+    are compared as one series. With `staged`, `given` are those that may count again money that a
+    cell counts as given, itself among them, and `passed` the reverse."""
 
     search: _Search
     memberships: Memberships
+    staged: bool
     met: dict[int, int] = field(default_factory=dict, init=False)
     sure: dict[int, int] = field(default_factory=dict, init=False)
     same: dict[int, int] = field(default_factory=dict, init=False)
+    given: dict[int, int] = field(default_factory=dict, init=False)
+    passed: dict[int, int] = field(default_factory=dict, init=False)
     _asked: dict[int, int] = field(default_factory=dict, init=False)
     _found: dict[tuple[int, int], _Kinship] = field(default_factory=dict, init=False)
     _variables: dict[int, frozenset[str]] = field(default_factory=dict, init=False)
 
     def ask(self, mask: int) -> bool:
-        """Whether two cells of `mask` may share amounts, each two of them asked.
+        """Whether two cells of `mask` may share amounts, or one with itself of two donors, each two
+        of them asked.
 
         Raises:
             _OutOfTime: The time of the check is over.
         """
+        if self.memberships.spent():
+            raise _OutOfTime
         for code in _bits(mask):
-            asked = self._asked.setdefault(code, 1 << code)
+            asked = self._asked.get(code, 0 if self.staged else 1 << code)
             if (new := mask & ~asked) and self.memberships.spent():
                 raise _OutOfTime
             for other in _bits(new):
                 self._relate(*sorted((code, other)))
-                self._asked[other] = self._asked.get(other, 1 << other) | 1 << code
+                before = self._asked.get(other, 0 if self.staged else 1 << other)
+                self._asked[other] = before | 1 << code
             self._asked[code] = asked | new
-        return any(self.met.get(code, 0) & mask for code in _bits(mask))
+        return any((self.met.get(code, 0) | self.given.get(code, 0)) & mask for code in _bits(mask))
 
     def pairs(self, mask: int, other: int, *, sure: bool) -> Iterator[tuple[int, int]]:
         """Each cell of `mask` with each of `other` it may share amounts with, or surely does."""
@@ -1351,6 +1449,16 @@ class _Kin:
 
     def _relate(self, one: int, other: int) -> None:
         ones, others = (self._added_up(code) for code in (one, other))
+        relate = self.memberships.series
+        assert relate is not None
+        if self.staged:
+            gives = [relate(*pair).gives for pair in product(sorted(ones), sorted(others))]
+            for giver, passer, on in ((one, other, 0), (other, one, 1)):
+                if any(each[on] for each in gives):
+                    self.given[giver] = self.given.get(giver, 0) | 1 << passer
+                    self.passed[passer] = self.passed.get(passer, 0) | 1 << giver
+        if one == other:
+            return
         if ones & others:
             self._mark(self.same, one, other)
             return
@@ -1394,7 +1502,7 @@ class _Kin:
 
 @dataclass(frozen=True, slots=True)
 class _Box:
-    """The amounts of a cell that differ in their series alone: `series` has the bit of each.
+    """The amounts of a cell, with no difference between them, that differ in their series alone: `series` has the bit of each.
     `side` is that of amounts in doubt, from 1, of which a value counts one, and 0 for the rest. An
     amount taken away more than once is in as many boxes."""
 
@@ -1404,6 +1512,17 @@ class _Box:
     series: int
     part: bool = False
     side: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _Link:
+    """How two boxes that agree on all but their series and donors may share amounts: `meets`, as
+    one donor's or as those of two that overlap, `given`, as money of the first that the donor of
+    the second passes on, and `passed`, the reverse."""
+
+    meets: bool
+    given: bool
+    passed: bool
 
 
 _BOX = "box"
@@ -1425,14 +1544,16 @@ class SeriesCheck:
         self._steps = 0
         self._cut = False
         self._last: tuple[int, list[_Box]] | None = None
-        self._reached: dict[tuple[int, int, _Key], list[_Box]] = {}
+        self._reached: dict[tuple[int, int, _Key], list[tuple[_Box, _Link]]] = {}
         search = _ranked(_coded(added, turned=taken_away))
         # The rows of the cells the check needs come back in `_read`, and no others are held.
         self._search = replace(search, codes=search.codes.schema.empty_table())
         self._names = [
             name for name in self._search.names if name not in (STAT_VAR_COLUMN, TIME_PERIOD_COLUMN)
         ]
-        self._kin = _Kin(search=self._search, memberships=memberships)
+        self._donor_at = self._names.index(_DONOR_ROLE) if _DONOR_ROLE in self._names else None
+        self._passes_on = self._donors(search)
+        self._kin = _Kin(search=self._search, memberships=memberships, staged=bool(self._passes_on))
         self._sets: list[int] = []
         self._added = self._taken = pa.table({_CELL: pa.array([], pa.int32())})
         try:
@@ -1443,10 +1564,12 @@ class SeriesCheck:
     def _read(self, search: _Search) -> None:
         """Reads the boxes of the cells of `search` that have two series that may share amounts."""
         search = search.of(array_kernel("not_equal", search.column(STAT_VAR_COLUMN), 0))
-        search = search.of(_on_several(search.column(_CELL), search.column(STAT_VAR_COLUMN)))
+        search = search.of(self._with_two(search))
         if not search.codes.num_rows:
             return
-        cells, kinds, sets = self._masks(search.column(_CELL), search.column(STAT_VAR_COLUMN))
+        cells, kinds, sets = _masks(
+            search.column(_CELL), search.column(STAT_VAR_COLUMN), memberships=self._memberships
+        )
         meeting = pa.array([kind for kind, held in enumerate(sets) if self._kin.ask(held)])
         if not len(meeting):
             return
@@ -1458,7 +1581,7 @@ class SeriesCheck:
         doubt = array_kernel("not_equal", search.column(_DOUBT), 0)
         side = array_kernel("add", dense(search.column(_SIDE))[0], 1)
         side = array_kernel("if_else", doubt, side, pa.scalar(0, side.type))
-        columns = [_CELL, _TAKEN, _PART, _SIDE, TIME_PERIOD_COLUMN, *self._names]
+        columns = [_CELL, _TAKEN, _PART, _SIDE, _DIFFERENCE, TIME_PERIOD_COLUMN, *self._names]
         search = search.with_column(_SIDE, side.cast(pa.int32()))
         boxes = search.key(*columns)
         if _any_marked(search, _TAKEN):
@@ -1469,7 +1592,9 @@ class SeriesCheck:
             parts = [([dense(boxes)[0]], len(boxes) + 1), ([again], above)]
             boxes = combined(parts, counts=(len(boxes),))[0]
         boxes = dense(boxes)[0]
-        held, kinds, self._sets = self._masks(boxes, search.column(STAT_VAR_COLUMN))
+        held, kinds, self._sets = _masks(
+            boxes, search.column(STAT_VAR_COLUMN), memberships=self._memberships
+        )
         rows = search.codes.select(columns).append_column(_BOX, boxes)
         rows = rows.group_by([_BOX, *columns]).aggregate([])
         kinds = kinds.take(array_kernel("index_in", _whole(rows, _BOX), value_set=held))
@@ -1480,38 +1605,43 @@ class SeriesCheck:
         self._taken = rows.filter(taken).combine_chunks()
         self._added = rows.filter(array_kernel("invert", taken)).combine_chunks()
 
-    def _masks(self, groups: pa.Array, series: pa.Array) -> tuple[pa.Array, pa.Array, list[int]]:
-        """The distinct `groups`, the number of the set of `series` each has, and the sets.
+    def _donors(self, search: _Search) -> dict[int, PassesOn]:
+        """Whether each donor passes money on, by its code, empty where none does. An amount that
+        names no donor, beside one that does, may be of any."""
+        if self._donor_at is None:
+            return {}
+        held = search.held(_DONOR_ROLE)
+        found = {code: self._memberships.passes_on(ref) for ref, code in held.items()}
+        if held and scalar_kernel("min", search.column(_DONOR_ROLE)).as_py() == 0:
+            found[0] = PassesOn.SOME
+        return {} if all(each is PassesOn.NO for each in found.values()) else found
 
-        Raises:
-            _OutOfTime: The time of the check is over.
-        """
-        held, kinds, each = _sets(groups, series)
-        firsts = pa.table({"kind": kinds, "group": held}).group_by("kind")
-        firsts = firsts.aggregate([("group", "min")])
-        groups = _whole(firsts, "group_min")
-        each = each.filter(array_kernel("is_in", _whole(each, "side"), value_set=groups))
-        at = array_kernel("index_in", _whole(each, "side"), value_set=groups)
-        of = _whole(firsts, "kind").take(at)
-        sets = [0] * firsts.num_rows
-        rows = pa.table({"kind": of, "one": _whole(each, "amount")})
-        for batch in rows.to_batches(max_chunksize=_ROWS_AHEAD):
-            if self._memberships.spent():
-                raise _OutOfTime
-            for kind, one in zip(*(column.to_pylist() for column in batch.columns), strict=True):
-                sets[kind] |= 1 << one
-        return held, kinds, sets
+    def _with_two(self, search: _Search) -> pa.Array:
+        """The rows of the cells that have two series, or two donors of one that may count again
+        money it counts as given."""
+        cells, series = search.column(_CELL), search.column(STAT_VAR_COLUMN)
+        several = _on_several(cells, series)
+        if not self._passes_on:
+            return several
+        codes = set(search.held(STAT_VAR_COLUMN).values())
+        again = [code for code in codes if self._kin.ask(1 << code)]
+        rows = array_kernel("is_in", series, value_set=pa.array(again, series.type))
+        held = cells.filter(rows)
+        held = held.filter(_on_several(held, search.column(_DONOR_ROLE).filter(rows)))
+        return array_kernel("or_", several, array_kernel("is_in", cells, value_set=held))
 
     def certain(self) -> CountedTwice | None:
         """Two series of one box that a figure is refused for adding, with nothing taken away that
         may be in both."""
         if not self._added.num_rows:
             return None
-        sure = {
-            kind: pair
-            for kind, held in enumerate(self._sets)
-            if (pair := next(self._kin.pairs(held, held, sure=True), None)) is not None
-        }
+        sure: dict[int, tuple[int, int]] = {}
+        for kind, held in enumerate(self._sets):
+            if self._memberships.spent():
+                # `possible` says that the check could not be made.
+                return None
+            if (pair := next(self._kin.pairs(held, held, sure=True), None)) is not None:
+                sure[kind] = pair
         plain = array_kernel(
             "and_",
             array_kernel("equal", _whole(self._added, _PART), 0),
@@ -1557,15 +1687,21 @@ class SeriesCheck:
         self._steps = 0
         try:
             for boxes in self._cells(self._added):
-                for one, other in self._meeting(boxes):
-                    pair = next(self._kin.pairs(one.series, other.series, sure=True), None)
-                    surely = pair is not None
-                    pair = pair or next(self._kin.pairs(one.series, other.series, sure=False), None)
-                    if pair is None:
-                        continue
-                    found = self._of_groups(one, other, *pair) if surely else None
+                for one, other, link in self._meeting(boxes):
+                    pair, surely = None, False
+                    if link.meets:
+                        pair = next(self._kin.pairs(one.series, other.series, sure=True), None)
+                        surely = pair is not None
+                        pair = pair or next(
+                            self._kin.pairs(one.series, other.series, sure=False), None
+                        )
+                    found = self._of_groups(one, other, *pair) if pair and surely else None
                     if found is None and best is None:
-                        found = self._of_series(self._kin.of(*pair), one.period, certain=False)
+                        found = (
+                            self._of_donors(one, other, link)
+                            if pair is None
+                            else self._of_series(self._kin.of(*pair), one.period, certain=False)
+                        )
                     if found is not None and (best is None or found.doubt < best.doubt):
                         self._steps = max(self._steps, _MOST_STEPS - _STEPS_AFTER)
                         best = found
@@ -1593,7 +1729,7 @@ class SeriesCheck:
             kind: int, one: Mapping[str, int], other: Mapping[str, int], alike: int
         ) -> bool:
             shared = of_kind(kind)
-            boxes = [
+            first, second = (
                 _Box(
                     cell=shared[_OWN],
                     period=cells[TIME_PERIOD_COLUMN],
@@ -1601,10 +1737,13 @@ class SeriesCheck:
                     series=1 << cells[STAT_VAR_COLUMN],
                 )
                 for cells in (one, other)
-            ]
-            met = [self._kin.met.get(cells[STAT_VAR_COLUMN], 0) for cells in (one, other)]
+            )
+            codes = one[STAT_VAR_COLUMN], other[STAT_VAR_COLUMN]
+            own = first.series | second.series
+            for code in codes:
+                own |= self._kin.same.get(code, 0)
             try:
-                count = self._taking(*boxes, met[0] & met[1])
+                count = self._taking(first, second, *codes, but=own)
             except _OutOfTime:
                 return True
             return count > 0 and not (self._taken_away and count + alike <= 1)
@@ -1641,20 +1780,35 @@ class SeriesCheck:
             self._reached.clear()
         return self._last[1]
 
-    def _taking(self, one: _Box, other: _Box, series: int) -> int:
-        """How many amounts of `series` are taken away that may overlap both of two boxes."""
+    def _taking(self, one: _Box, other: _Box, first: int, second: int, *, but: int = 0) -> int:
+        """How many amounts are taken away that may overlap both that of the series `first` in one
+        box and that of `second` in the other, less those of the series `but` as one donor's."""
         held = self._taken_from(one.cell)
         at = one.cell, one.period, one.key
         if at not in self._reached:
             self._step(len(held))
-            self._reached[at] = [box for box in held if self._may_meet(box, one)]
+            self._reached[at] = [
+                (box, link) for box in held if (link := self._link(one, box, ever=True)) is not None
+            ]
         found = 0
-        for box in self._reached[at]:
+        for box, link in self._reached[at]:
             self._step()
-            if (both := box.series & series) and (
-                (one.period, one.key) == (other.period, other.key) or self._may_meet(box, other)
-            ):
-                found += both.bit_count()
+            both = box.series & self._beside_series(first, link, but=but)
+            if not both:
+                continue
+            if (one.period, one.key) != (other.period, other.key):
+                link = self._link(other, box, ever=True)
+            if link is not None:
+                found += (both & self._beside_series(second, link, but=but)).bit_count()
+        return found
+
+    def _beside_series(self, code: int, link: _Link, *, but: int = 0) -> int:
+        """The series that an amount of `code` may share amounts with in a box it has `link` to."""
+        found = self._kin.touching(code) & ~but if link.meets else 0
+        if link.given:
+            found |= self._kin.given.get(code, 0)
+        if link.passed:
+            found |= self._kin.passed.get(code, 0)
         return found
 
     def _stands(self, one: _Box, other: _Box, first: int, second: int) -> bool:
@@ -1662,8 +1816,7 @@ class SeriesCheck:
         amount that is added leaves two taken away once too often."""
         if not self._taken.num_rows:
             return True
-        both = self._kin.touching(first) & self._kin.touching(second)
-        return self._taking(one, other, both) <= int(self._taken_away)
+        return self._taking(one, other, first, second) <= int(self._taken_away)
 
     @cached_property
     def _partners(self) -> dict[str, tuple[_Partners, bool]]:
@@ -1691,7 +1844,25 @@ class SeriesCheck:
 
     @cached_property
     def _near(self) -> _Near:
-        return _Near(columns=[self._partners[name][0] for name in self._names])
+        columns = [self._partners[name][0] for name in self._names]
+        if self._passes_on and self._donor_at is not None:
+            # Any donor may have given to one that passes money on.
+            passing = frozenset(
+                code for code, held in self._passes_on.items() if held is not PassesOn.NO
+            )
+            why = _Beside(doubt=2, named=False)
+            every = frozenset(self._passes_on)
+            columns[self._donor_at] = _Partners(
+                pairs=columns[self._donor_at].pairs,
+                not_told={
+                    code: [
+                        *columns[self._donor_at].not_told.get(code, ()),
+                        (every if code in passing else passing, why),
+                    ]
+                    for code in every
+                },
+            )
+        return _Near(columns=columns)
 
     def _beside(self, name: str, one: int, other: int) -> _Beside | None:
         """How two codes of a column overlap, one that names nothing where either is left out or
@@ -1703,32 +1874,46 @@ class SeriesCheck:
             return found
         return None if one and other and read_all else _Beside(doubt=2, named=False)
 
-    def _may_meet(self, one: _Box, other: _Box) -> bool:
-        """Whether two boxes may ever have had an amount in common, by past members too."""
-        return all(
-            self._beside(name, code, against) is not None
-            or (
-                name in PARTY_ROLES
-                and self._memberships.may_meet(
-                    name,
-                    self._search.text(name, code) or "",
-                    self._search.text(name, against) or "",
-                )
-            )
-            for name, code, against in (
-                (TIME_PERIOD_COLUMN, one.period, other.period),
-                *zip(self._names, one.key, other.key, strict=True),
+    def _link(self, one: _Box, other: _Box, *, ever: bool = False) -> _Link | None:
+        """How two boxes may share amounts, `None` where they are apart whatever their series.
+        `ever` reads the past members of parties too."""
+        meets = True
+        for name, code, against in (
+            (TIME_PERIOD_COLUMN, one.period, other.period),
+            *zip(self._names, one.key, other.key, strict=True),
+        ):
+            if self._meet(name, code, against, ever=ever):
+                continue
+            if name != _DONOR_ROLE or not self._passes_on:
+                return None
+            meets = False
+        if not self._passes_on or self._donor_at is None:
+            return _Link(meets, given=False, passed=False)
+        first, second = (box.key[self._donor_at] for box in (one, other))
+        given, passed = (
+            held is PassesOn.SOME or (held is PassesOn.ITSELF and first != second)
+            for held in (self._passes_on[second], self._passes_on[first])
+        )
+        return _Link(meets, given, passed) if meets or given or passed else None
+
+    def _meet(self, name: str, one: int, other: int, *, ever: bool) -> bool:
+        return self._beside(name, one, other) is not None or (
+            ever
+            and name in PARTY_ROLES
+            and self._memberships.may_meet(
+                name, self._search.text(name, one) or "", self._search.text(name, other) or ""
             )
         )
 
-    def _meeting(self, boxes: Sequence[_Box]) -> Iterator[tuple[_Box, _Box]]:
+    def _meeting(self, boxes: Sequence[_Box]) -> Iterator[tuple[_Box, _Box, _Link]]:
         """Every two of the `boxes` of a cell that overlap but for their series, each with itself
         too, and no two amounts in doubt of which a value counts one."""
         by_period: dict[int, dict[_Key, list[int]]] = {}
         for at, box in enumerate(boxes):
             if not box.side:
                 self._step()
-                yield box, box
+                if (link := self._link(box, box)) is not None:
+                    yield box, box, link
             by_period.setdefault(box.period, {}).setdefault(box.key, []).append(at)
         if len(boxes) < 2:
             return
@@ -1737,8 +1922,8 @@ class SeriesCheck:
                 self._step()
                 if one.side and one.side == other.side:
                     continue
-                if not self._loose or self._overlap(one, other):
-                    yield one, other
+                if (link := self._link(one, other)) is not None:
+                    yield one, other, link
 
     def _others(
         self, at: int, boxes: Sequence[_Box], by_period: Mapping[int, Mapping[_Key, list[int]]]
@@ -1755,11 +1940,30 @@ class SeriesCheck:
             self._step(self._near.steps - before)
             yield from (boxes[each] for key in sorted(keys) for each in held[key] if each > at)
 
-    def _overlap(self, one: _Box, other: _Box) -> bool:
-        return self._beside(TIME_PERIOD_COLUMN, one.period, other.period) is not None and all(
-            self._beside(name, code, against) is not None
-            for name, code, against in zip(self._names, one.key, other.key, strict=True)
-        )
+    def _of_donors(self, one: _Box, other: _Box, link: _Link) -> CountedTwice | None:
+        """Two amounts of which one donor may have given what the other passed on."""
+        if not (link.given or link.passed) or self._donor_at is None:
+            return None
+        donors = tuple(box.key[self._donor_at] for box in (one, other))
+        for code in _bits(one.series):
+            held = _Link(meets=False, given=link.given, passed=link.passed)
+            beside = other.series & self._beside_series(code, held)
+            if donors[0] == donors[1]:
+                # One series of one donor is one amount.
+                beside &= ~(1 << code | self._kin.same.get(code, 0))
+            if beside:
+                series = (code, next(_bits(beside)))
+                first, second = (self._search.text(STAT_VAR_COLUMN, each) or "" for each in series)
+                giver, passer = (self._search.text(_DONOR_ROLE, each) for each in donors)
+                return CountedTwice(
+                    period=self._search.text(TIME_PERIOD_COLUMN, one.period) or "",
+                    taken_away=self._taken_away,
+                    dimension=_DONOR_ROLE,
+                    series=(first, second),
+                    relation=SeriesRelation.NOT_KNOWN,
+                    donors=(giver, passer) if giver and passer else (),
+                )
+        return None
 
     def _of_series(self, kin: _Kinship, period: int, *, certain: bool) -> CountedTwice:
         return CountedTwice(

@@ -107,21 +107,41 @@ class SeriesRelation(StrEnum):
 @dataclass(frozen=True, slots=True)
 class SeriesRelated:
     """How two series relate, and with `refuses` that the fact is strong enough to refuse a figure
-    that adds both. It says nothing beside `APART` and `NOT_KNOWN`."""
+    that adds both. It says nothing beside `APART` and `NOT_KNOWN`.
+
+    `relation` is of amounts of one donor. Money a donor gives an organisation that passes it on is
+    counted again as what that organisation gives, so `gives` says that the first of the two counts
+    money given so which the second may count again, and that the second does of the first."""
 
     relation: SeriesRelation
     refuses: bool = False
+    gives: tuple[bool, bool] = (False, False)
 
 
 type RelateSeries = Callable[[str, str], SeriesRelated]
 """How the first of two statistical variables relates to the second: `relate(one, other)`.
 
-The two are never equal, and are written as the `stat_var` cells of the roots write them, or as
+The two may be equal, for their `gives` alone. They are written as the `stat_var` cells of the roots write them, or as
 `VariablesRead` gives them. The places, parties, periods and reporters of the amounts are no part
 of the question, since the check compares those itself. The answer to `relate(other, one)` is the
-same with `INCLUDES` and `INSIDE` exchanged, so a pair is asked once, in either order. A variable
+same with `INCLUDES` and `INSIDE` exchanged, and the two of `gives`, so a pair is asked once, in either order. A variable
 that is not known gives `NOT_KNOWN` and no error. A check of 300 series asks 44,850 times in the
 time it has (`Memberships.spent`), so an answer reads nothing."""
+
+
+class PassesOn(StrEnum):
+    """Whether a donor gives money that others gave it, as a multilateral organisation does."""
+
+    NO = "no"
+    ITSELF = "itself"
+    """It is one such organisation."""
+    SOME = "some"
+    """It is a group that may have one among others."""
+
+
+type DonorPassesOn = Callable[[str], PassesOn]
+"""Whether the donor named passes on what others gave it. It is asked of what a donor's role column
+names, once each."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +155,11 @@ class CountedRows:
     and not which, as a largest value that several rows share does. `again` says that a sum added
     the value's other side to itself. Two rows with one number of `sides` were read together and are
     of one place, or are told apart by the step that read them, so they are no two amounts to
-    compare."""
+    compare.
+
+    `difference` tells apart the amounts that a step took from one another, whatever adds them
+    later: two parts have one number where every difference on the way to the frame has both on one
+    side of it, and 0 is that of the parts no difference has read."""
 
     source: pa.Table
     rows: pa.Array
@@ -146,6 +170,7 @@ class CountedRows:
     chosen: bool = False
     in_doubt: bool = False
     again: bool = False
+    difference: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,7 +252,15 @@ class CountedTwice:
     has no `refs`. One that has both is of two places or parties, and its series surely share
     amounts. `certain` says that the value surely counts the amounts of two series twice, on a fact
     that may refuse it. Every other finding is possible at most, that of two places or parties
-    too, as the weaker fact."""
+    too, as the weaker fact.
+
+    `donors` are the donors of the two `series`, in their order, where money that one gave may be
+    counted again as what the other passed on (`SeriesRelated.gives`). `dimension` is then the
+    donor's role column, the relation is `NOT_KNOWN`, and the two series may be one.
+
+    `groups` are all the group totals of `dimension` that a value counts beside another party that
+    each may include, in order, where the two `refs` are of a party's role: the two are the surest
+    of what may be many. It is empty where the time of the check is over."""
 
     refs: tuple[str, str] | tuple[()] = ()
     member: str | None = None
@@ -239,6 +272,8 @@ class CountedTwice:
     series: tuple[str, str] | tuple[()] = ()
     relation: SeriesRelation | None = None
     certain: bool = False
+    donors: tuple[str, str] | tuple[()] = ()
+    groups: tuple[str, ...] = ()
 
     @property
     def doubt(self) -> int:
@@ -255,7 +290,8 @@ class Memberships:
     `party`, what two of them share in a period (`shared_in`) and what others leave of it
     (`left_over`, whose reads for many members `ahead` makes as one), which parties `may_meet`, and
     the `variables` a root's `stat_var` cell adds up. `series` relates two variables, and without it
-    two amounts of different variables share nothing.
+    two amounts of different variables share nothing. `passes_on` tells the donors for which the
+    relation of one donor's amounts does not hold (`SeriesRelated.gives`).
     `failed` is called where a check cannot be made. `spent` says that the time of the check, which
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
     `with_result` asks an evaluation to state what its result adds up
@@ -276,6 +312,7 @@ class Memberships:
     may_meet: MayMeet = lambda role, one, other: False
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
     series: RelateSeries | None = None
+    passes_on: DonorPassesOn = lambda donor: PassesOn.NO
     failed: Callable[[], None] = lambda: None
     spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts

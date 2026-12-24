@@ -651,10 +651,12 @@ class Quantity:
 @dataclass(frozen=True, slots=True)
 class PartitionPart:
     """One part of a `DeclaredPartition`: a value of its property and the name a sentence
-    gives it."""
+    gives it. `states` has the values of other properties that say what the part is by its own
+    definition, as DAC2a's line of ODA grants states that its amounts are grants."""
 
     value: str
     name: str
+    states: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -662,37 +664,57 @@ class DeclaredPartition:
     """A published total and parts of it that share no amount.
 
     `total` is the total's value of `property`, or `None` where the total is the variable that
-    leaves the property out, as the population of a country states no gender. Each part is
+    leaves the property out, as a DAC line does that states no type of finance. Each part is
     inside the total. The parts need not add up to it: net ODA includes more than grants and
-    loans. `source` is the publisher's statement that the total includes the parts.
+    loans. `source` is the publisher's definition that the total includes the parts.
 
-    `refuses_in` lists the datasets whose published figures agree with that statement. There a
-    sum of the total and a part is refused. Elsewhere it is served with a caution. That two
-    parts are apart holds in every dataset.
-
-    `population_type` and `measured_property` limit the partition to one measure, `None` for
-    every measure that states the property. A partition whose `total` is `None` sets both, or
-    lists in `refuses_in` the only datasets it is read in."""
+    `refuses_in` lists the datasets whose published figures agree with that definition. There a
+    sum of the total and a part is refused. Elsewhere, and where `source` is empty, it is served
+    with a caution. That two parts are apart holds in every dataset. `refuses_on` limits a partition
+    whose `total` is `None` to the measures the definition is of, each a `BasisMeasure.basis`, and
+    is empty for every measure."""
 
     property: str
     total: str | None
     total_name: str
     parts: tuple[PartitionPart, ...]
-    source: str
+    source: str = ""
     refuses_in: tuple[str, ...] = ()
-    population_type: str | None = None
-    measured_property: str | None = None
+    refuses_on: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredNesting:
+    """The publisher's definition, `source`, that puts the line `part` of `property` inside the
+    line `total`. Two parts of one total may count the same amount, unlike those of a
+    `DeclaredPartition`. A sum of a line and its part is refused only where a row cites this."""
+
+    property: str
+    part: str
+    total: str
+    source: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredSeparate:
+    """Values of `property` that share no amount, by the publisher's definition `source`. It says
+    nothing of a total that includes them. What the graph puts under one of the values is apart
+    from what it puts under another."""
+
+    property: str
+    values: tuple[str, ...]
+    source: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class DeclaredForms:
     """Values of `property` that give one flow in several forms, each with the name a sentence
     gives it. Two forms of one flow count the same money, and neither includes the other. `source`
-    is the publisher's statement of it."""
+    is the publisher's definition of it, without which a sum of two forms gives a caution."""
 
     property: str
     forms: tuple[PartitionPart, ...]
-    source: str
+    source: str = ""
 
 
 ConceptRelation = Literal["exact", "narrower", "broader"]
@@ -774,11 +796,23 @@ class Concept:
     assistance, so `oda` lists `dac2bAidType`. A code system neither a member binds nor
     `absent` names is undeclared for the concept. The export gives the codes of the members
     binding one code with relation `exact` each other's labels and synonyms as synonyms
-    (`dfo_data_tools.indexes.code_index.exchange.export_codes.apply_concept_groups`)."""
+    (`dfo_data_tools.indexes.code_index.exchange.export_codes.apply_concept_groups`).
+
+    `source` is the publisher's definition that makes the `exact` members one concept. A sum of
+    two tables' series is refused only through a concept that has one, and gives a caution through
+    any other. `gross_only` has the codes whose amounts the concept includes gross and may leave out
+    net: net ODA takes forgiven principal out of loans. `not_counted` has those that a table files
+    under the concept and the concept counts on no basis. `figures_differ` lists the code systems
+    whose tables name one concept and publish different figures for it, so that no relation of the
+    amounts is declared between them."""
 
     id: str
     members: tuple[ConceptMember, ...]
     absent: tuple[str, ...] = ()
+    source: str = ""
+    gross_only: tuple[MemberCodes, ...] = ()
+    not_counted: tuple[MemberCodes, ...] = ()
+    figures_differ: tuple[str, ...] = ()
 
 
 CounterpartStatus = Literal["counterpart", "absent", "undeclared"]

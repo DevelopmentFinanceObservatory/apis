@@ -940,15 +940,6 @@ def _reduced(
     return picked(feed, largest=by == "max") if by in ("max", "min") else (feed,)
 
 
-def _bound_rows(frame: Input, entity: Mapping[str, str]) -> pa.Table:
-    """The rows of `frame` one side of a call reads, those of its `entity` binding."""
-    rows = frame.frame.table
-    for column, value in entity.items():
-        held = rows.column(column).cast(pa.string()).combine_chunks()
-        rows = rows.filter(array_kernel("equal", held, pa.scalar(value, pa.string())))
-    return rows
-
-
 def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> Outcome:
     entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
     if frame.span is not None:
@@ -1084,8 +1075,10 @@ def _slice_pair(
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     compare = isinstance(op_spec, CompareOpSpec)
     data = DATA_SIDE[op_spec.verb]
+    read: list[pa.Table] = []
     arguments: dict[str, Any] = {
         "stat_var": stat_var,
+        "read": lambda *slices: read.extend(each.table for each in slices),
         "left_entity": binding(op_spec.left_entity),
         "right_entity": binding(op_spec.right_entity),
         "left_pinned_unit": op_spec.left_unit,
@@ -1108,13 +1101,14 @@ def _slice_pair(
         dropped = (0, 0)
     on = binding(op_spec.on)
     # A `compare` gives its right side less its left.
+    left_rows, right_rows = read
     left_feed = _feed(
         left,
-        _bound_rows(left, op_spec.left_entity),
+        left_rows,
         on={**{key: key for key in on}, **_PERIOD},
         taken=compare,
     )
-    right_feed = _feed(right, _bound_rows(right, op_spec.right_entity), on={**on, **_PERIOD})
+    right_feed = _feed(right, right_rows, on={**on, **_PERIOD})
     return Outcome(
         result=result,
         feeds=(left_feed, replace(right_feed, adds=not compare)),
