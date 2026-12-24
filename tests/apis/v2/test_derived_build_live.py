@@ -89,6 +89,7 @@ from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
 from tests.apis.datasets.render.test_render_groupby_declaration import (
     _HELD_COVERAGE,
     _NORTH,
+    _PURPOSE_HEALTH,
     _SOUTH,
     _ledger_index,
 )
@@ -292,12 +293,18 @@ def test_a_total_names_the_recipient_its_input_has_no_figure_of_at_every_depth(r
 
 
 @pytest.mark.parametrize("stored", [False, True], ids=["read", "stored-sum"])
-@pytest.mark.parametrize("last_year", [2023, 2024], ids=["every-code-known", "one-unknown"])
+@pytest.mark.parametrize(
+    ("last_year", "adds_up"),
+    [(2023, True), (2024, True), (2024, False)],
+    ids=["every-code-known", "one-unknown", "one-unknown-of-codes-not-declared-summable"],
+)
 def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caution(
-    rig, monkeypatch, last_year, stored
+    rig, monkeypatch, last_year, adds_up, stored
 ):
     """The input keeps two purposes apart: North files one up to 2023, and South files the other up
-    to `last_year`. It has no figure of Uganda, which its definition names."""
+    to `last_year`. It has no figure of Uganda, which its definition names. `adds_up` is whether the
+    purposes are declared to add up. Where they are not, the source does not say that a code with no
+    row is zero."""
     _, base = _recipients(rig, {"country/KEN": 1000}, named=("country/KEN", "country/UGA"))
     assert _build(rig, base).status_code == 201
     source = "OECD_DAC2A"  # The provenance the input's definition names.
@@ -335,9 +342,12 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
         )
 
     monkeypatch.setattr(line_rules, "base_lines", with_purposes)
+    index = _ledger_index(absent_zero=adds_up, dataset=source, flows=True)
+    purpose = dataclasses.replace(index.declarations["crsPurpose"], summable=adds_up)
+    index.declarations = {**index.declarations, "crsPurpose": purpose}
     rig.deps = dataclasses.replace(
         rig.deps,
-        code_index=_ledger_index(absent_zero=True, dataset=source, flows=True),
+        code_index=index,
         coverage=FakeCoverageService(_HELD_COVERAGE),
     )
     if stored:
@@ -349,7 +359,7 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
 
     built = _build(rig, derived)
 
-    if last_year == 2024:
+    if last_year == 2024 and adds_up:
         assert built.status_code == 422, built.text
         assert built.json()["code"] == "rollup_not_summable"
         assert _sql("SELECT 1 FROM datasets.v2_version WHERE dataset_id = %s", derived) == []
@@ -357,6 +367,18 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
     assert built.status_code == 201, built.text
     facts = built.json()
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    absent = [
+        warning
+        for warning in facts["warnings"]
+        if warning.get("params", {}).get("reasons") == ["codes_without_data"]
+    ]
+    if not adds_up:
+        [warning] = absent
+        [code] = warning["params"]["codes"]
+        assert code["id"] == _PURPOSE_HEALTH.dcid.removeprefix("dcid:")
+        assert [place["id"] for place in warning["params"]["places"]] == ["country/KEN"]
+        return
+    assert not absent
     cautions = {warning["code"]: warning for warning in facts["warnings"]}
     assert cautions.keys() == {"reporters_summed", "coverage_below_scope"}
     # The calculation itself adds the two organisations' rows, and its input lacks Uganda.
@@ -477,6 +499,43 @@ def test_no_new_calculation_reads_a_stored_version_that_counts_twice(rig, monkey
         stored = _latest(rig, read)
         job = _deliver(rig, _queued(rig, read, "ops", mode=f"rebuild:{stored}").id)
         assert (job.status, job.result_version) == ("succeeded", stored), job.problem
+
+
+def test_the_request_that_an_expired_version_answers_with_brings_its_figure_back(rig, monkeypatch):
+    """The version that a pinned chart draws is a ranking of a sum that counts twice, and that sum
+    and its base have expired as well, with their files gone."""
+    base = _of_series(rig, monkeypatch, _DEBT)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    faulty = _stored_before_the_rule(
+        rig, monkeypatch, {"inputs": {"aid": base}, "steps": [every_year]}
+    )
+    drawn = _derived(rig, {"inputs": {"sum": faulty}, "steps": [_rank("sum")]})
+    with monkeypatch.context() as before:
+        before.setattr(derived_build.StoredVersions, "certain_fault", lambda *_: None)
+        assert _build(rig, drawn).status_code == 201
+    version = _latest(rig, drawn)
+    figures = _values_of(rig, version)
+    for (stored,) in _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' RETURNING files #>> '{parquet,object}'"
+    ):
+        (rig.files.objects.root / stored).unlink()
+
+    # Without the version's id it is a new calculation.
+    assert _build(rig, faulty).status_code == 422
+    expired = rig.client.get(f"/v2/datasets/{drawn}/versions/{version}")
+    assert (expired.status_code, expired.json()["code"]) == (410, "version_expired")
+    [request] = expired.json()["next"]
+    assert request["body"] == {"rebuild": version}
+    rebuilt = rig.client.post(request["href"], content=json.dumps(request["body"]), headers=_JSON)
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["id"] == version
+    assert _values_of(rig, version) == figures
+    shown = rig.client.get(f"/v2/datasets/{drawn}/versions/{version}")
+    assert shown.status_code == 200, shown.text
+    [caution] = [each for each in shown.json()["warnings"] if each["code"] == "amounts_overlap"]
+    assert caution["inputs"] == ["sum"]
 
 
 def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch):
@@ -872,17 +931,18 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     ] == lines
 
 
-def test_a_sum_of_the_same_data_under_two_ids_is_built(rig):
+def test_a_sum_of_the_same_data_under_two_ids_is_refused(rig):
     base, peer = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
     step = {"as": "both", "op": "compare", "input": "aid", "of": "peer", "operation": "sum"}
     derived = _derived(rig, {"inputs": {"aid": base, "peer": peer}, "steps": [step]})
 
     created = _build(rig, derived)
 
-    assert created.status_code == 201, created.text
-    assert _values_of(rig, created.json()["id"]) == [2000, 6000]
-    # Two sides that add exactly the same amounts double them on purpose.
-    assert "warnings" not in created.json()
+    assert created.status_code == 422, created.text
+    problem = created.json()
+    assert (problem["cause"], problem["pointer"]) == ("series_counted_twice", "/derive/steps/0")
+    assert problem["params"]["inputs"] == ["aid", "peer"]
+    assert problem["params"]["periods"] == ["2016"]
 
 
 def test_a_share_by_a_map_restores_and_names_the_recipients_with_no_match(rig):
@@ -1165,7 +1225,7 @@ def test_population_rank_checks_graph_place_types(rig, extra_types, expected_sta
                 "op": "compare",
                 "input": "population",
                 "of": "peer",
-                "operation": "sum",
+                "operation": "difference",
             }
         )
     steps.append({**_rank(rank_input), "limit": 2})
@@ -1188,11 +1248,12 @@ def test_population_rank_checks_graph_place_types(rig, extra_types, expected_sta
     assert record is not None
     frame = read_version_frame(record, reads=reads)
     assert "observationAbout_type" not in frame.columns
-    multiplier = 2 if chained else 1
-    assert {row["observationAbout"]: row["value"] for row in frame.table.to_pylist()} == {
-        "country/KEN": 3000 * multiplier,
-        extra: 9000 * multiplier,
-    }
+    ranked = {row["observationAbout"]: row["value"] for row in frame.table.to_pylist()}
+    if chained:
+        # Each place less itself is 0, and a rank keeps every member level with its last.
+        assert ranked == dict.fromkeys(values, 0)
+    else:
+        assert ranked == {"country/KEN": 3000, extra: 9000}
 
 
 def test_a_share_of_a_total_over_places_of_several_levels_is_refused_until_they_are_filtered(rig):
@@ -1475,14 +1536,14 @@ def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, monkeypatch, neste
     from tests.apis.v2 import test_versions_live
 
     # Only the mapped definition names recipient as a comparison key. Adding that
-    # key to the original sum changes its rows and therefore its version id.
+    # key to the original difference changes its rows and therefore its version id.
     monkeypatch.setitem(
         test_versions_live._V2_DEFINITION, "roles", {"recipient": ["country/KEN", "country/UGA"]}
     )
     original, target, definition = _imported(rig)
     _store_definition(rig.store, target, definition)
     assert _build(rig, original).status_code == 201
-    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "difference"}
     derived = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
     if nested:
         derived = _derived(rig, {"inputs": {"a": derived, "b": derived}, "steps": [step]})
@@ -1518,7 +1579,7 @@ def test_a_restored_compare_reads_its_fixed_derives_recorded_lines(rig, monkeypa
     original, target, definition = _imported(rig)
     _store_definition(rig.store, target, definition)
     assert _build(rig, original).status_code == 201
-    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "difference"}
     inner = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
     assert _build(rig, inner).status_code == 201
     outer = _fixed_derive(rig, (inner, _latest(rig, inner)), (original, _latest(rig, original)))
@@ -1654,7 +1715,7 @@ def test_a_fixed_input_keeps_its_native_version_after_its_dataset_moves(rig, wit
     _store_definition(rig.store, target, definition)
     assert _build(rig, original).status_code == 201
     first = _latest(rig, original)
-    # Sum two aliases of the same version. The v1 definition has no dimensions to rank by.
+    # Compare two aliases of the same version. The v1 definition has no dimensions to rank by.
     fixed = _fixed_derive(rig, (original, first), (original, first))
     saved = rig.client.get(f"/v2/datasets/{fixed}").json()["definition"]
     before = tree_estimate(fixed, deps=rig.deps, store=rig.store)
@@ -2444,7 +2505,7 @@ def _stored_rows(version_id: str, rows: object) -> None:
 
 def _fixed_derive(rig, *versions: tuple[str, str], follow: str | None = None) -> str:
     """A derived dataset over the fixed inputs `versions`, each a (dataset, version), and the
-    followed dataset `follow`, compared in sum."""
+    followed dataset `follow`, compared by their difference."""
     inputs: dict = {f"f{n}": {"dataset": d, "version": v} for n, (d, v) in enumerate(versions)}
     if follow is not None:
         inputs["g"] = follow
@@ -2452,7 +2513,13 @@ def _fixed_derive(rig, *versions: tuple[str, str], follow: str | None = None) ->
     steps = [_rank(names[0])]
     if len(names) > 1:
         steps = [
-            {"as": "c", "op": "compare", "input": names[0], "of": names[1], "operation": "sum"}
+            {
+                "as": "c",
+                "op": "compare",
+                "input": names[0],
+                "of": names[1],
+                "operation": "difference",
+            }
         ]
     return _derived(rig, {"inputs": inputs, "steps": steps})
 

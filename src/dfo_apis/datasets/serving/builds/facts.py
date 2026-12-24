@@ -115,8 +115,10 @@ COUNTRIES_WITH_DATA = "countries_with_data"
 YEARS_WITHOUT_DATA = "years_without_data"
 PLACES_WITHOUT_DATA = "places_without_data"
 SERIES_WITHOUT_DATA = "series_without_data"
+CODES_WITHOUT_DATA = "codes_without_data"
 """The `reasons` a stored `coverage_below_scope` states: the definition names no place and the rows
-are of the countries with data alone, or the rows lack years, places or series it asks for."""
+are of the countries with data alone, or the rows lack years, places or series it asks for, or a
+sum over codes lacks one for some of its parties."""
 
 # v1's warning severities the contract keeps. Every other one, `warning` and `error`, reads as
 # `warn`.
@@ -817,6 +819,7 @@ def version_facts(
 
 
 __all__ = [
+    "CODES_WITHOUT_DATA",
     "COUNTRIES_WITH_DATA",
     "FACTS_FORMAT",
     "PLACES_WITHOUT_DATA",

@@ -102,6 +102,7 @@ to its level.
 
 from __future__ import annotations
 
+import copy
 import functools
 import hashlib
 import json
@@ -147,9 +148,11 @@ from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import (
+    AbsentCodes,
     ComputedTree,
     SummedCodes,
-    refuse_absent_codes,
+    check_added_codes,
+    differing_systems,
     summed_codes,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
@@ -240,6 +243,7 @@ from dfo_apis.datasets.serving.builds.build import (
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.serving.builds.facts import (
+    CODES_WITHOUT_DATA,
     FACTS_FORMAT,
     files_facts,
     frame_refs,
@@ -607,8 +611,9 @@ class StoredVersions:
     release's coverage, which says in what years a reporting organisation has data. `code_rows` has
     the rows of each measure of each base version read with its codes apart, by the name of
     their sum, where `checks_codes` asks for them, by which
-    `refuse_absent_codes` checks the steps that add the codes, and `adds_reporters` is the versions
-    whose own sum adds the rows of two or more reporting organisations."""
+    `check_added_codes` checks the steps that add the codes. `absent_in_totals` has the codes that
+    a version read as one total a line lacks. `adds_reporters` is the versions whose own sum adds
+    the rows of two or more reporting organisations."""
 
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
@@ -626,6 +631,9 @@ class StoredVersions:
     # Whether a run may add up rows of two roots. A summed root's rows have a label of the
     # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
+    # Whether a run may add up rows of one root (`_checks_amounts`), of which one code can be in
+    # another where they are not declared to add up.
+    adds: bool = False
     # The dataset of each input a step that takes one statistical variable reads
     # (`tree.one_variable_inputs`).
     one_variable: frozenset[str] = frozenset()
@@ -638,6 +646,7 @@ class StoredVersions:
     checks_codes: bool = False
     code_rows: dict[str, dict[str, _CodeRows]] = field(default_factory=dict)
     adds_reporters: set[str] = field(default_factory=set, init=False)
+    absent_in_totals: AbsentCodes = field(default_factory=AbsentCodes, init=False)
     definitions: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     cuts: dict[str, TotalsCut] = field(default_factory=dict, init=False)
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
@@ -646,7 +655,7 @@ class StoredVersions:
     kept: dict[str, Frame] = field(default_factory=dict, init=False)
     # The variables each name of a measure summed apart stands for (`_summed`).
     summed_variables: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
-    # Why the codes of a dataset a step reads do not add up (`_overlapping_codes`), by its id.
+    # Why the codes of a dataset a step reads do not add up (`_unsummable_codes`), by its id.
     unsummed: dict[str, dict[str, Any]] = field(default_factory=dict)
     # What the rows of each summed root read add up, by its content version.
     summed: dict[str, Amounts] = field(default_factory=dict, init=False)
@@ -657,6 +666,7 @@ class StoredVersions:
             self,
             ops=frozenset(step["op"] for step in definition["steps"]),
             compares=reads_two_roots(definition) and _checks_amounts(definition["steps"]),
+            adds=_checks_amounts(definition["steps"]),
             one_variable=one_variable_inputs(definition),
             compared=compared_inputs(definition),
             value_filtered=value_filtered_inputs(definition),
@@ -809,13 +819,14 @@ class StoredVersions:
             map(self._subtracts, inputs.values())
         )
 
-    def refuse_absent_codes(self, computed: Computed) -> None:
-        """Refuse `computed` where one of its steps adds codes and lacks one whose amount is not
-        known (`absent_codes`). A calculation among the inputs that could not be computed again
-        (`read_inputs_again`) is not checked, and the check of its amounts says so.
+    def check_added_codes(self, computed: Computed) -> AbsentCodes:
+        """The codes that the steps of `computed`, and the totals they read (`absent_in_totals`),
+        lack where they add codes up (`absent_codes`). A calculation among the inputs that could
+        not be computed again (`read_inputs_again`) is not checked, and the check of its amounts
+        says so.
 
         Raises:
-            RollupNotSummableError: A total lacks a code.
+            RollupNotSummableError: A total lacks a code of a system that is declared summable.
         """
 
         def stored(version_id: str) -> ComputedTree | None:
@@ -823,17 +834,19 @@ class StoredVersions:
             return None if again is None else again.tree
 
         added = summed_codes(ComputedTree(computed.evaluation.tree, computed.roots), stored=stored)
+        absent = self.absent_in_totals
         for version_id, sums in added.items():
             reads = self.code_rows.get(version_id, {})
             for read in reads.values():
                 assert self.groupby_index is not None
-                refuse_absent_codes(
+                absent |= check_added_codes(
                     read.frame if len(reads) == 1 else _rows_of(read.frame, read.variables),
                     sums,
                     code_index=self.groupby_index,
                     coverage=read.coverage,
                     resolved=read.resolved,
                 )
+        return absent
 
     def measured(self, version: InputVersion) -> Measured:
         """What `version` measures: of a calculation, what the input it keeps the measure of does
@@ -1118,7 +1131,17 @@ class StoredVersions:
             amount_rows=self._amount_rows(version),
             read_bytes=self.read_bytes(version, groupby=groupby, rows=rows),
         )
-        return replace(located, amount_rows=rows) if groupby and self.compares else located
+        return replace(located, amount_rows=rows) if self._states_amounts(groupby) else located
+
+    def _states_amounts(self, groupby: Mapping[str, Any] | None) -> bool:
+        """Whether a run needs what the rows of a root summed by `groupby` add up (`summed`)."""
+        if groupby is None or self.groupby_index is None:
+            return False
+        declared = self.groupby_index.declarations
+        return self.compares or (
+            self.adds
+            and any(name in declared and not declared[name].summable for name in groupby["by"])
+        )
 
     def read_bytes(self, version: Version, *, groupby: Mapping[str, Any] | None, rows: int) -> int:
         """The bytes a read of the `rows` rows of `version`, summed by `groupby` when it states one,
@@ -1260,7 +1283,7 @@ class StoredVersions:
                     )
                 held = self._summed_as(name, part, version, groupby=groupby)
             else:
-                self._refuse_absent(part, version)
+                self._check_total(part, version)
             summed.append(held)
             # The next measure's rows are copied once these are dropped.
             del part, held
@@ -1297,13 +1320,13 @@ class StoredVersions:
             yield _OfAMeasure(rows, tuple(refs), (*refs, *also))
             del rows
 
-    def _refuse_absent(self, part: _OfAMeasure, version: Version) -> None:
-        """Refuse `part`, whose every row is the total of its line, where one lacks a code as a
-        sum may (`absent_codes.refuse_absent_codes`)."""
+    def _check_total(self, part: _OfAMeasure, version: Version) -> None:
+        """Check `part`, whose every row is the total of its line and may lack a code as a sum may
+        (`absent_codes.check_added_codes`), and keep in `absent_in_totals` the codes it lacks."""
         assert self.groupby_index is not None
-        refuse_absent_codes(
+        self.absent_in_totals |= check_added_codes(
             part.frame,
-            [SummedCodes(kept=frozenset())],
+            [SummedCodes(added=differing_systems(part.resolved, self.groupby_index))],
             code_index=self.groupby_index,
             coverage=self._coverage(version),
             resolved=part.resolved,
@@ -1331,8 +1354,8 @@ class StoredVersions:
         self, name: str, part: _OfAMeasure, version: Version, *, groupby: Mapping[str, Any]
     ) -> Frame:
         """The rows of `part` of `version` summed by `groupby` under the variable `name`. Where
-        their codes overlap and `groupby` is `_TOTAL`, they are as stored, and the step that reads
-        them refuses them, as v1 reads such a root."""
+        their codes are not declared to add up and `groupby` is `_TOTAL`, they are as stored, and
+        the step that reads them refuses them, as v1 reads such a root."""
         assert self.groupby_index is not None
         frame, resolved = part.frame, part.resolved
         coverage = self._coverage(version)
@@ -1340,7 +1363,7 @@ class StoredVersions:
             collapse = _grouped(
                 frame,
                 groupby=groupby,
-                code_index=self.groupby_index,
+                code_index=_keeping_apart(self.groupby_index, groupby.get("by", ())),
                 subject_id=name,
                 coverage=coverage,
                 resolved=resolved,
@@ -1353,22 +1376,10 @@ class StoredVersions:
                     f"{', '.join(unknown[:_NAMED_VARIABLES])}. Bind the slots of that dataset to "
                     "codes that leave them out, or try again after the next release of the index."
                 ) from refused
-            overlapping = [
-                name
-                for name in groupby["by"]
-                if name in self.groupby_index.declarations
-                and not self.groupby_index.declarations[name].summable
-            ]
-            if overlapping:
-                raise DefinitionNotBuildable(
-                    f"The codes of {' and '.join(overlapping)} overlap, so a step cannot read "
-                    f"several of them from {version.dataset_id}. Use one dataset for each code, "
-                    "with the slot set to that code."
-                ) from refused
             # A code of unknown amount leaves the total short, which no step's own words say.
             if groupby != _TOTAL or refused.precondition == _ABSENT:
                 raise
-            if codes := _overlapping_codes(frame, self.groupby_index):
+            if codes := _unsummable_codes(frame, self.groupby_index):
                 self.unsummed[version.dataset_id] = {"column": codes}
             return frame
         if collapse.reporters_summed:
@@ -1424,11 +1435,11 @@ class StoredVersions:
             if self.groupby_index is not None:
                 # Each row is its line's total, which may lack a code as a sum may.
                 for part in self._by_measure(stored, version):
-                    self._refuse_absent(part, version)
+                    self._check_total(part, version)
             frame = stored
         else:
             frame = self._summed(stored, version, groupby=groupby)
-            if self.compares:
+            if self._states_amounts(groupby):
                 self.summed[root.frame.content_version] = summed_amounts(
                     frame,
                     stored,
@@ -1564,6 +1575,22 @@ def _place_type_cells(
     return pa.chunked_array(batches, type=pa.string()).take(pc.index_in(places, value_set=refs))
 
 
+def _keeping_apart(index: CodeIndex, by: Collection[str]) -> CodeIndex:
+    """`index` for a read that keeps the code systems among `by` apart. v1 refuses to group by a
+    system it does not declare summable, though the read adds none of the codes it keeps apart, so
+    each of `by` is declared summable here. Every other system keeps its declaration."""
+    kept = {
+        name: replace(index.declarations[name], summable=True)
+        for name in by
+        if name in index.declarations and not index.declarations[name].summable
+    }
+    if not kept:
+        return index
+    reading = copy.copy(index)
+    reading.declarations = {**index.declarations, **kept}
+    return reading
+
+
 def _several_variables(version: Version) -> bool:
     """Whether the records of `version` count data for two or more statistical variables."""
     trace = (version.manifest or {}).get("trace")
@@ -1686,8 +1713,8 @@ def _stacked(tables: Sequence[pa.Table], *, roles: Collection[str]) -> Frame:
     return build_frame_from_arrow(table, role_keys=list(roles))
 
 
-def _overlapping_codes(frame: Frame, index: CodeIndex) -> str | None:
-    """The first code column whose codes overlap that the statistical variables of `frame` state
+def _unsummable_codes(frame: Frame, index: CodeIndex) -> str | None:
+    """The first code column whose codes are not declared to add up that the statistical variables of `frame` state
     several codes of."""
     stated: dict[str, set[str]] = {}
     for ref in _distinct(frame.table, STAT_VAR_WORD):
@@ -2012,7 +2039,7 @@ def build_derived(
 
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
-        source.refuse_absent_codes(computed)
+        absent = source.check_added_codes(computed)
         if recorded.version_id is None:
             # Nothing the run resolves can make the version one that is stored.
             refuse_certain_faults(computed.evaluation, None)
@@ -2072,6 +2099,8 @@ def build_derived(
             for name, version_id in inputs.items()
             if version_id in source.cuts
         }
+        lacking_a_code = [key for key, _ in _most(absent.parties)]
+        named += [party for key in lacking_a_code for party in key]
         totals = sorted({party for cut in cuts.values() for party in cut.parties})
         named += totals
         if counted_twice is not None:
@@ -2125,6 +2154,8 @@ def build_derived(
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
         warnings += years_warnings(lacking, sides=sides, fields=fields)
         warnings += cells_warnings(short, sides=sides)
+        if absent:
+            warnings.append(absent_codes_warning(absent, fields=fields, code_index=deps.code_index))
         warnings += measure_warnings(
             source.measures_mixed(computed.evaluation, versions), sides=sides
         )
@@ -2319,7 +2350,7 @@ def _start(
         try:
             start = compute_analysis(
                 request,
-                source=replace(source, compares=False),
+                source=replace(source, compares=False, adds=False),
                 permit=permit,
                 ledger=deps.materialise_ledger,
                 # The check is of the version's own values, which the main run makes.
@@ -2788,6 +2819,53 @@ def reporters_warning() -> dict[str, object]:
     """The `reporters_summed` warning of a value that adds what several organisations report."""
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
     return {"code": REPORTERS_SUMMED, "severity": severity, "detail": reporters_summed_message()}
+
+
+MAX_ABSENT = 5
+"""The most codes, and the most parties without them, that `absent_codes_warning` names."""
+
+
+def _most[K](counts: Counter[K]) -> list[tuple[K, int]]:
+    """The first `MAX_ABSENT` of `counts`, the most frequent first."""
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:MAX_ABSENT]
+
+
+def absent_codes_warning(
+    absent: AbsentCodes, *, fields: Mapping[str, Mapping[str, str]], code_index: CodeIndex
+) -> dict[str, object]:
+    """The `coverage_below_scope` warning for a result that adds codes up and lacks some of them:
+    the codes and the parties without them, those that lack the most first, and how many there
+    are."""
+
+    def code_label(code: str) -> str:
+        row = code_index.code_by_dcid(code)
+        return code if row is None else row.label
+
+    codes = [{"id": code, "label": code_label(code)} for code, _ in _most(absent.codes)]
+    keys = [[_labelled(member, fields) for member in key] for key, _ in _most(absent.parties)]
+    named: dict[str, object] = (
+        {"places": [node for (node,) in keys]} if len(keys[0]) == 1 else {"combinations": keys}
+    )
+    parties = [" with ".join(node["label"] for node in reversed(key)) for key in keys]
+    have = "has" if len(absent.codes) == 1 else "have"
+    return {
+        "code": "coverage_below_scope",
+        "severity": "warn",
+        "detail": (
+            f"Some totals add up several categories, and "
+            f"{reader_words.listed([code['label'] for code in codes], total=len(absent.codes))} "
+            f"{have} no figure for {reader_words.listed(parties, total=len(absent.parties))} in "
+            "one or more years. "
+            "There may have been nothing to report, or an amount may be missing from the total."
+        ),
+        "params": {
+            "reasons": [CODES_WITHOUT_DATA],
+            "codes": codes,
+            "code_count": len(absent.codes),
+            **named,
+            "count": len(absent.parties),
+        },
+    }
 
 
 def overlap_warning(

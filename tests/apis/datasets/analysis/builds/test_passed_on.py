@@ -218,8 +218,21 @@ def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label()
     overlap = stated("places_or_donors_overlap", params=pair)
     summed = {**stated("reporters_summed"), "detail": reporters_summed_message()}
     cautions = [overlap, stated("reporters_combined"), stated("enrichment_unavailable")]
+    lacking = {
+        "reasons": ["codes_without_data"],
+        "codes": [{"id": "DAC1AidType1010", "label": "Grants"}],
+        "code_count": 1,
+        "places": [{"id": "country/KEN", "label": "Kenya"}],
+        "count": 1,
+    }
+    absent = {**stated("coverage_below_scope", params=lacking), "detail": "It lacks Grants."}
 
-    assert _passed({"a": [summed, *cautions]}, _rank(), own=(overlap, summed)) == []
+    assert _passed({"a": [summed, absent, *cautions]}, _rank(), own=(overlap, summed, absent)) == []
+    # No filter tells which parties a sum lacks a code for.
+    ghana = {**_KENYA, "where": {"column": "place", "in": ["country/GHA"]}}
+    [passed] = _passed({"a": [absent]}, ghana)
+    assert passed["params"] == lacking and not schema_errors("Warning", passed)
+    assert absent["detail"] in passed["detail"]
     assert [
         warning["code"] for warning in _passed({"a": [summed], "b": cautions}, _pair_of("a", "b"))
     ] == ["reporters_summed", "places_or_donors_overlap"]

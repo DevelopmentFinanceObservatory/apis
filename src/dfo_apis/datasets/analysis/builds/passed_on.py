@@ -21,6 +21,7 @@ from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, Lines
 from dfo_apis.datasets.analysis.builds.measure_changes import MEASURES_MIXED
 from dfo_apis.datasets.analysis.builds.reader_words import DATA, Sides, listed, sentence
 from dfo_apis.datasets.serving.builds.facts import (
+    CODES_WITHOUT_DATA,
     COUNTRIES_WITH_DATA,
     PLACES_WITHOUT_DATA,
     SERIES_WITHOUT_DATA,
@@ -143,7 +144,8 @@ def _apart(caution: Caution) -> list[Caution]:
     """`caution`, or for a `coverage_below_scope` that states its reasons, one for each: a filter
     can clear one of them, and two inputs can have different ones."""
     reasons = caution.get("params", {}).get("reasons", ())
-    if caution["code"] != _BELOW_SCOPE or not reasons:
+    # A sum that lacks codes states that alone, in a sentence of its own.
+    if caution["code"] != _BELOW_SCOPE or not reasons or reasons == [CODES_WITHOUT_DATA]:
         return [caution]
     named = {key: value for key, value in caution["params"].items() if key != "reasons"}
     return [
@@ -170,6 +172,9 @@ def _holds(
         # The steps of the input may have read the other members, or kept no column that names them.
         return True
     params = caution.get("params", {})
+    if params.get("reasons") == [CODES_WITHOUT_DATA]:
+        # The rows of a sum need not name the parties it lacks a code for.
+        return True
     if params.get("reasons") == [COUNTRIES_WITH_DATA]:
         places = lines.names & {"place"} or lines.names & PARTY_WORDS
         if len(places) != 1:
@@ -202,15 +207,17 @@ def _reads_others(step: Mapping[str, Any]) -> bool:
 
 def _what(warning: Caution) -> tuple[str, str] | None:
     """What `warning` is about, where a calculation and its input can state one and the same: that a
-    value adds reporters, counts two places twice, or mixes two measures. Any other names steps
-    of one definition."""
+    value adds reporters, counts two places twice, mixes two measures, or lacks a code. Any other
+    names steps of one definition."""
     match warning["code"]:
         case code if code == REPORTERS_SUMMED:
             return code, ""
         case code if code == AMOUNTS_OVERLAP:
             params = _without_inputs(warning.get("params", {}))
             return code, json.dumps(params, sort_keys=True)
-        case code if code in (PLACES_OR_DONORS_OVERLAP, MEASURES_MIXED):
+        case code if code in (PLACES_OR_DONORS_OVERLAP, MEASURES_MIXED) or (
+            warning.get("params", {}).get("reasons") == [CODES_WITHOUT_DATA]
+        ):
             return code, json.dumps(warning.get("params"), sort_keys=True)
     return None
 
@@ -227,8 +234,10 @@ def _noun(step: Mapping[str, Any]) -> str:
 
 
 def _worded(entry: Mapping[str, Any]) -> bool:
-    """Whether `_detail` words `entry` from its one reason."""
-    return entry["code"] == _BELOW_SCOPE and bool(entry.get("params", {}).get("reasons"))
+    """Whether `_detail` words `entry` from its one reason. The codes a sum lacks have a sentence of
+    their own."""
+    reasons = entry.get("params", {}).get("reasons")
+    return entry["code"] == _BELOW_SCOPE and bool(reasons) and reasons != [CODES_WITHOUT_DATA]
 
 
 def _detail(

@@ -1160,8 +1160,8 @@ _GROSS_AND_NET = (f"FinancialFlow_Gross_{_SAME_PURPOSE}", f"FinancialFlow_Net_{_
                 "FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal",
                 "FinancialFlow_Net_Disbursement_DAC1AidType1015_Nominal",
             ),
-            "reads several codes of dac1AidType from a, and those codes overlap, so they do not add "
-            "up. Make one dataset for each code to read, with shape.slots.dac1AidType set to that",
+            "reads several codes of dac1AidType from a, which are not declared to add up. Set "
+            "shape.slots.dac1AidType of that dataset to one code, or to a set of codes for a line",
         ),
         (
             _GROSS_AND_NET,

@@ -130,7 +130,7 @@ from dfo_apis.stores.specs.derived import (
     column_name,
 )
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
-from dfo_apis.stores.specs.runtime import codes_overlap, enabled_rules, unread_members
+from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.codes import v2_code
@@ -1021,12 +1021,6 @@ def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
             return (
                 f" The dataset under {name} leaves {word} out. Add an aggregate step directly over "
                 f"that dataset by {word} and each other column to keep, and read that step here."
-            )
-        if word in lines.overlapping and codes_overlap(word):
-            return (
-                f" The dataset under {name} leaves {word} out, and its codes overlap, so they do "
-                "not add up. Make one dataset for each code to read, with "
-                f"shape.slots.{word} set to that code, and leave {word} out of the steps."
             )
         if word in lines.overlapping:
             return (

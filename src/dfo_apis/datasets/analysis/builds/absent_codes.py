@@ -1,4 +1,4 @@
-"""The refusal of a sum over codes that lacks one whose amount is not known.
+"""The check of a sum over codes that lacks one whose amount is not known.
 
 A derived build reads an input that keeps codes apart with one row for each code, and a step adds
 the codes up, directly or after other steps, or over a stored calculation that keeps them apart
@@ -6,18 +6,24 @@ the codes up, directly or after other steps, or over a stored calculation that k
 one (`missing_members`) unless the dataset declares that a code with no row counts as zero
 (`absent_member_reads_zero`). A dataset whose members report overlapping accounts counts it as zero
 only in a year its reporting organisation has data for
-(`reporter_checks.ReporterCheck.refuse_unknown_absence`). `refuse_absent_codes` makes the same
+(`reporter_checks.ReporterCheck.refuse_unknown_absence`). `check_added_codes` makes the same
 checks, with the same code, over the base rows that each step adds: those of the periods, parties
 and codes that the steps under it leave.
+
+Version 1 sums no code system that its declaration does not call summable, such as the aid types of
+DAC1, so it has no rule for a code that is absent there. Most often there was nothing to report. The
+sum is served, and `AbsentCodes` names the codes and the parties without them.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, cast
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import Frame
@@ -27,13 +33,13 @@ from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.analysis.builds.lines import VALUE
 from dfo_apis.datasets.analysis.runner.requests import PRIMARY_SLOT, SLOTS, ResolvedRoot
 from dfo_apis.datasets.frames.decode import build_decode_plan
-from dfo_apis.datasets.frames.groupby import STAT_VAR_COLUMN, SpliceCheck, roll_up_levels
+from dfo_apis.datasets.frames.groupby import STAT_VAR_COLUMN, SpliceCheck, roll_up_levels, row_codes
 from dfo_apis.datasets.frames.reporter_checks import MemberCoverage, ReporterCheck
 from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX, declared_frame_composite
 from dfo_apis.datasets.render.reshape import entity_roles
-from dfo_data_tools.indexes.code_index.model.composites import components_splice
+from dfo_data_tools.indexes.code_index.model.composites import component_of, components_splice
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, summable_axes
 from dfo_data_tools.indexes.code_index.views.members import (
     absent_member_reads_zero,
     absent_reads_zero_in,
@@ -61,13 +67,31 @@ _COMPARISONS = {
 
 @dataclass(frozen=True)
 class SummedCodes:
-    """One step's sum over codes of a base version: the code systems it keeps apart (`kept`), the
-    depth its read rolls each up to (`levels`), and what the steps under it leave of the rows, the
-    engine's predicates by the version's columns (`predicates`)."""
+    """One step's sum over codes of a base version: the code systems whose codes it adds up
+    (`added`) and those it keeps apart (`kept`), the depth its read rolls each up to (`levels`), and
+    what the steps under it leave of the rows, the engine's predicates by the version's columns
+    (`predicates`)."""
 
-    kept: frozenset[str]
+    added: frozenset[str]
+    kept: frozenset[str] = frozenset()
     levels: Mapping[str, int] = field(default_factory=dict)
     predicates: tuple[Mapping[str, Any], ...] = ()
+
+
+@dataclass(frozen=True)
+class AbsentCodes:
+    """The codes that a sum lacks (`codes`) and the parties it lacks them for in some year, each a
+    member of every role the rows have several of (`parties`), with how many totals lack it."""
+
+    codes: Counter[str] = field(default_factory=Counter)
+    parties: Counter[tuple[str, ...]] = field(default_factory=Counter)
+
+    def __bool__(self) -> bool:
+        return bool(self.codes)
+
+    def __or__(self, other: AbsentCodes) -> AbsentCodes:
+        # Two steps can add the same rows, so the larger count of each stands.
+        return AbsentCodes(self.codes | other.codes, self.parties | other.parties)
 
 
 @dataclass(frozen=True)
@@ -104,7 +128,9 @@ def summed_codes(
         kept = frozenset(name.removeprefix(KEPT_AXIS_PREFIX) for name in read.kept) & slots
         if slots - kept:
             found.setdefault(version_id, []).append(
-                SummedCodes(kept=kept, levels=levels, predicates=read.predicates)
+                SummedCodes(
+                    added=slots - kept, kept=kept, levels=levels, predicates=read.predicates
+                )
             )
 
     def visit(node: Mapping[str, Any]) -> None:
@@ -239,17 +265,29 @@ def _selected(predicates: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[st
     return selected
 
 
-def refuse_absent_codes(
+def differing_systems(refs: Iterable[str], code_index: CodeIndex) -> frozenset[str]:
+    """The code systems of which the statistical variables `refs` have different codes, so a total
+    of their amounts adds those codes."""
+    rows = [row for ref in refs if (row := code_index.statvar_by_dcid(_bare(ref))) is not None]
+    return frozenset(
+        system
+        for system in code_index.declarations
+        if len({row.constraint_properties.get(system) for row in rows}) > 1
+    )
+
+
+def check_added_codes(
     frame: Frame,
     sums: Iterable[SummedCodes],
     *,
     code_index: CodeIndex,
     coverage: MemberCoverage | None,
     resolved: Iterable[str] = (),
-) -> None:
+) -> AbsentCodes:
     """Check each of `sums` over the rows it adds of the stored `frame` of a base version, against
     the release's `coverage`. `resolved` names the `dcid:` statistical variables its definition
-    resolved to, so one with no row in any year is missed as well.
+    resolved to, so one with no row in any year is missed as well. Returns the codes absent from
+    the sums over a code system that is not declared summable.
 
     Raises:
         RollupNotSummableError: A total lacks a code, and the dataset does not say that it counts as
@@ -257,26 +295,40 @@ def refuse_absent_codes(
     """
     table = frame.table
     plan = build_decode_plan(frame, index=code_index, extra_refs=resolved)
+    absent = AbsentCodes()
     if plan is None:
-        return
+        return absent
     provenances = [ref for ref in table.column(PROVENANCE_COLUMN).unique().to_pylist() if ref]
     dataset = next(iter(provenances), None)
     reads_zero = absent_member_reads_zero(code_index, dataset)
     overlapping = reports_overlapping_accounts(code_index, dataset)
     if reads_zero and not (overlapping and REPORTING_ORGANISATION_COLUMN in table.column_names):
-        return
+        return absent
+    summable = summable_axes(code_index.declarations)
+    composite = declared_frame_composite(code_index, provenances)
     cells = [*entity_roles(frame_entity_columns(table.column_names)), TIME_PERIOD_COLUMN]
     for each in sums:
         rows = _kept_rows(table, each.predicates)
         selected = _selected(each.predicates)
         lookup = roll_up_levels(plan.lookup, index=code_index, levels=each.levels)
+        if not each.added <= summable:
+            if not reads_zero:
+                absent |= _absent(
+                    rows.select([STAT_VAR_COLUMN, *cells]),
+                    each,
+                    selected=selected,
+                    lookup=lookup,
+                    composite=composite,
+                    code_index=code_index,
+                )
+            continue
         if not reads_zero:
             _refuse_any_absent(
                 rows.select([STAT_VAR_COLUMN, *cells]),
                 kept=sorted(each.kept),
                 selected=selected,
                 lookup=lookup,
-                composite=declared_frame_composite(code_index, provenances),
+                composite=composite,
                 code_index=code_index,
             )
             continue
@@ -303,6 +355,75 @@ def refuse_absent_codes(
             rows.select(cells),
         )
         check.refuse_unknown_absence()
+    return absent
+
+
+def _absent(
+    rows: pa.Table,
+    summed: SummedCodes,
+    *,
+    selected: Mapping[str, frozenset[str]],
+    lookup: Mapping[str, Mapping[str, str]],
+    composite: CompositeDeclaration | None,
+    code_index: CodeIndex,
+) -> AbsentCodes:
+    """The codes that the totals of `summed` over `rows` lack. A total is a cell of `rows` with the
+    codes of each system kept apart, and one of a spliced `composite` expects the variables of the
+    component that serves its year alone."""
+    splices = composite is not None and components_splice(composite)
+    expected: dict[tuple[str | None, ...], list[str]] = {}
+    for ref, codes in sorted(lookup.items()):
+        if all(codes.get(system) in chosen for system, chosen in selected.items()):
+            row = code_index.statvar_by_dcid(_bare(ref))
+            component = (
+                component_of(composite, row)
+                if composite is not None and splices and row is not None
+                else None
+            )
+            key = (component, *(codes.get(system) for system in sorted(summed.kept)))
+            expected.setdefault(key, []).append(ref)
+    roles = [
+        name for name in rows.column_names if name not in (STAT_VAR_COLUMN, TIME_PERIOD_COLUMN)
+    ]
+    several = [name for name in roles if pc.count_distinct(rows.column(name)).as_py() > 1]
+    # The parties of a total are those that tell it from the others, or the last where none does.
+    named = several or roles[-1:]
+    cells = row_codes(rows, [*roles, TIME_PERIOD_COLUMN]).to_numpy(zero_copy_only=False)
+    _, first = np.unique(cells, return_index=True)
+    known = cells[first]
+    refs = rows.column(STAT_VAR_COLUMN).cast(pa.string())
+    found = AbsentCodes()
+    for group in expected.values():
+        if len(group) < 2:
+            continue
+        held = {ref: np.unique(cells[_positions(refs, ref)]) for ref in group}
+        totals = np.unique(np.concatenate(list(held.values())))
+        differing = [
+            system
+            for system in sorted(summed.added)
+            if len({lookup[ref].get(system) for ref in group}) > 1
+        ]
+        for ref in group:
+            lacking = np.setdiff1d(totals, held[ref], assume_unique=True)
+            if not len(lacking):
+                continue
+            for system in differing:
+                code = lookup[ref].get(system)
+                if code is not None and code_index.code_by_dcid(code) is not None:
+                    found.codes[_bare(code)] += len(lacking)
+            parties = rows.select(named).take(first[np.searchsorted(known, lacking)])
+            found.parties.update(
+                zip(*(parties.column(name).to_pylist() for name in named), strict=True)
+            )
+    return found
+
+
+def _positions(refs: pa.ChunkedArray, ref: str) -> np.ndarray:
+    return pc.equal(refs, pa.scalar(ref)).to_numpy(zero_copy_only=False)
+
+
+def _bare(ref: str) -> str:
+    return ref.removeprefix("dcid:")
 
 
 def _refuse_any_absent(
@@ -316,7 +437,8 @@ def _refuse_any_absent(
 ) -> None:
     """Refuse a sum over the `selected` codes of `rows` that keeps the code systems `kept` apart,
     where one of its totals lacks a statistical variable. `rows` has the `stat_var` of each row and
-    the columns that tell one total from another beside the kept codes. A cell of a spliced `composite` has the variables of the one component that serves its year."""
+    the columns that tell one total from another beside the kept codes. A cell of a spliced
+    `composite` has the variables of the one component that serves its year."""
     cells = [name for name in rows.column_names if name != STAT_VAR_COLUMN]
     if composite is not None and components_splice(composite):
         splice = SpliceCheck(
@@ -367,4 +489,4 @@ def _held_years(coverage: MemberCoverage) -> Any:
     return lambda provenance: coverage.index().provenance_years(provenance)
 
 
-__all__ = ["ComputedTree", "SummedCodes", "refuse_absent_codes", "summed_codes"]
+__all__ = ["AbsentCodes", "ComputedTree", "SummedCodes", "check_added_codes", "summed_codes"]

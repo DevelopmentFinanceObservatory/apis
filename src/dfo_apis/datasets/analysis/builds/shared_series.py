@@ -459,7 +459,13 @@ def _refusal(fault: Fault, *, step: str, words: SeriesWords) -> SharedAmountsRef
         case CountedTwice(series=(one, _), periods=periods) if periods:
             name = words.names.get(fault.refs[0], "") if fault.refs else ""
             role = fault.dimension if name else ""
-            return amount_added_twice(words.label(one, step=step), periods, name=name, role=role)
+            return amount_added_twice(
+                words.label(one, step=step),
+                periods,
+                in_every_period=fault.in_every_period,
+                name=name,
+                role=role,
+            )
         case CountedTwice(series=(one, other), relation=relation) if relation is not None:
             inputs = words.inputs(one, step=step), words.inputs(other, step=step)
             return series_counted_twice(

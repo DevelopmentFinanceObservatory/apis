@@ -244,7 +244,33 @@ def test_one_amount_in_two_added_sums_is_refused_with_all_its_years():
     assert (problem["cause"], problem["pointer"]) == ("series_counted_twice", "/derive/steps/3")
     assert problem["params"]["periods"] == ["2020", "2021"]
     assert problem["params"]["inputs"] == ["a"]
+    assert problem["detail"].startswith('"Some series" in Kenya for every year is in two')
+
+
+def test_an_amount_that_two_sums_share_in_some_years_has_those_years():
+    above = {"column": "value", "comparison": ">", "value": 1}
+    steps = [
+        _filter("k", "a"),
+        {"as": "large", "op": "filter", "input": "a", "where": above},
+        _sum("x", "k"),
+        _sum("y", "large"),
+        _pair("both", "x", "y"),
+    ]
+    rows = [("country/KEN", "2019", 1.0), ("country/NGA", "2019", 5.0), *_KENYA]
+
+    problem = _problem(steps, {"a": ("Count_Unknown", rows)})
+
+    assert problem["params"]["periods"] == ["2020", "2021"]
     assert problem["detail"].startswith('"Some series" in Kenya for 2020 and 2021 is in two')
+
+
+def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
+    steps = [_sum("x", "a"), _pair("both", "x", "x")]
+
+    problem = _problem(steps, {"a": ("Count_Unknown", _KENYA + _NIGERIA)})
+
+    assert (problem["cause"], problem["pointer"]) == ("series_counted_twice", "/derive/steps/1")
+    assert problem["detail"].startswith('"Some series" for every year is in two')
 
 
 @pytest.mark.parametrize(

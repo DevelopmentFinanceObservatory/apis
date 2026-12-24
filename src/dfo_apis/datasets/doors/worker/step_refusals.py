@@ -485,9 +485,9 @@ def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, A
                 continue
             column = why["column"]
             return (
-                f"The step {step_name} reads several codes of {column} from {source}, and those "
-                "codes overlap, so they do not add up. Make one dataset for each code to read, "
-                f"with shape.slots.{column} set to that code."
+                f"The step {step_name} reads several codes of {column} from {source}, which "
+                f"are not declared to add up. Set shape.slots.{column} of that dataset to one "
+                "code, or to a set of codes for a line for each."
             )
     return None
 
