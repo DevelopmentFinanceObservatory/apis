@@ -29,6 +29,7 @@ from dfo_analysis_engine.kernel.memberships import (
     PassesOn,
     PlaceOverlap,
     PlacesNotTold,
+    ReadFailed,
     SeriesFacts,
     SeriesRelated,
     SeriesRelation,
@@ -2583,6 +2584,60 @@ def test_two_places_that_nobody_could_read_are_checked_again():
     result = _run(_both(_only(_W), _only(_K)), _places((_W, 9.0), (_K, 1.0)), unmade=True, **known)
 
     assert result.counted_twice == Checked(cut=Cut.AGAIN)
+
+
+def _breaks(*_: Any) -> Any:
+    raise ReadFailed
+
+
+_EVERY_PLACE = _places((_W, 9.0), (_A, 4.0), (_K, 1.0), (_N, 2.0))
+
+
+def _but_kenya_and_nigeria(refs: Collection[str]) -> list[PlaceOverlap | PlacesNotTold]:
+    """Every overlap of `refs`, with those two not read."""
+    unread = PlacesNotTold(frozenset({_K}), frozenset({_N}), named=False)
+    return [*_overlaps(refs), *([unread] if {_K, _N} <= set(refs) else [])]
+
+
+_AFRICA_LESS_KENYA = _less(_both(_only(_W), _only(_A)), _only(_K))
+_DONOR_ROWS = _by_donors(("Core",))
+_OF_KENYA = _share(_of("Total", _K), _of("Total", _W))
+
+
+@pytest.mark.parametrize(
+    ("check", "tree", "data", "broken"),
+    [
+        ("counted_twice", _AFRICA_LESS_KENYA, _EVERY_PLACE, "left_over"),
+        ("counted_twice", _AFRICA_LESS_KENYA, _EVERY_PLACE, "places"),
+        ("counted_twice", _AFRICA_LESS_KENYA, _EVERY_PLACE, "shared_in"),
+        (
+            "counted_twice",
+            _less(_less(_only(_W), _only(_K)), _only(_A)),
+            _EVERY_PLACE,
+            "ahead",
+        ),
+        (
+            "counted_twice",
+            _less(_of("Total", _W, _K), _of("Health", _N)),
+            _EVERY_SERIES,
+            {"places": _but_kenya_and_nigeria},
+        ),
+        ("counted_twice", _both(_of("Health", _K), _of("Total", _K)), _EVERY_SERIES, "relate"),
+        ("counted_twice", _both(_by("Core", _F), _by("Core", _DAC)), _DONOR_ROWS, "party"),
+        ("added_over_years", _years("Owed", "2019", "2020"), _HELD_YEARS, "at_one_date"),
+        ("part_of_no_whole", _share(_of("Total", _K), _of("Total", _N)), _EVERY_SERIES, "single"),
+        ("part_of_no_whole", _OF_KENYA, _EVERY_SERIES, "shared_in"),
+        ("part_of_no_whole", _OF_KENYA, _EVERY_SERIES, "places"),
+    ],
+)
+def test_a_check_with_a_read_that_fails_is_one_to_make_again(check, tree, data, broken):
+    told: list[None] = []
+    known = {} if data is _EVERY_PLACE else _MADE_UP
+    broken = {broken: _breaks} if isinstance(broken, str) else broken
+    known = {**known, **broken, "failed": lambda: told.append(None)}
+    checked = getattr(_run(tree, data, unmade=True, **known), check)
+
+    assert (checked.certain, checked.cut, len(told)) == (False, Cut.AGAIN, 1)
 
 
 def test_an_overlap_found_beside_a_failed_read_may_be_told_better_again():

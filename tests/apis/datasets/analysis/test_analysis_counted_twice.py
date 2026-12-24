@@ -1212,6 +1212,37 @@ def test_the_members_two_groups_share_are_read_in_one_batch():
     assert len(graph.asked[-1]) > 1
 
 
+class _FailingGraph(_CountingGraph):
+    """A graph that answers the first `most` reads alone."""
+
+    def __init__(self, most: int) -> None:
+        super().__init__()
+        self.most = most
+
+    def node_arcs_many(self, refs: Any, *args: Any, **kwargs: Any) -> Any:
+        if len(self.asked) >= self.most:
+            raise GraphReadError("the graph is down")
+        return super().node_arcs_many(refs, *args, **kwargs)
+
+
+def test_no_read_that_fails_leaves_a_double_untold():
+    """The World and Africa, less Western Africa."""
+    tree = _less(_both(_only(_W), _only(_A)), _only("WesternAfrica"))
+    data = _places((_W, 9.0), (_A, 4.0), ("WesternAfrica", 1.0))
+    whole = _CountingGraph()
+    _, result = _run(tree, data, enrichment=_reads(whole))
+    [warning] = _warnings(result)
+    assert "Earth and africa" in warning["message"]
+    assert whole.asked
+
+    told = []
+    for most in range(len(whole.asked)):
+        _, result = _run(tree, data, enrichment=_reads(_FailingGraph(most)))
+        [each] = _warnings(result)
+        told.append("could not be checked" in each["message"] or each == warning)
+    assert all(told)
+
+
 def test_the_world_less_a_group_and_each_of_its_members_over_many_years_is_no_finding():
     members = sorted(place_members().regions["africa"] & place_members().countries)
     years = [str(1960 + at) for at in range(60)]

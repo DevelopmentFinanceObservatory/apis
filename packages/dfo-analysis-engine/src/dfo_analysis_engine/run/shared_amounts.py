@@ -62,6 +62,7 @@ counted twice, beside the same taken away, are compared in one period alone (`_A
 
 from __future__ import annotations
 
+import functools
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
@@ -185,11 +186,6 @@ class _Partners:
         yield from self.pairs.get(code, ())
         for held, _ in self.not_told.get(code, ()):
             yield from held
-
-    @property
-    def unread(self) -> bool:
-        """Whether two codes may overlap only for a read that failed."""
-        return any(not why.named for held in self.not_told.values() for _, why in held)
 
     def doubts(self) -> set[int]:
         found = {beside.doubt for held in self.pairs.values() for beside in held.values()}
@@ -910,31 +906,26 @@ def _surest(
             return Checked(cut=Cut.AGAIN)
         if shared is not None:
             if shared.doubt:
-                cut = surer_cut(cut, _unread(read))
+                cut = surer_cut(cut, _short(read))
             return Checked(shared, cut)
-    if cut is None and (unread := _unread(read, named=True)) is not None:
+    if cut is None and (short := _short(read)) is not None:
         # Any two values of a column whose overlaps were not all read may overlap.
         groups = {
             name: held.components(size)
-            if short is None
+            if why is None
             else pa.repeat(pa.scalar(0, pa.int32()), size)
-            for name, (held, short) in read.items()
+            for name, (held, why) in read.items()
             for size in (len(search.texts[name]) + 1,)
         }
         if _alike(added, names, groups=groups).codes.num_rows:
-            cut = unread
+            cut = short
     return Checked(cut=cut)
 
 
-def _unread(read: Mapping[str, tuple[_Partners, Cut | None]], *, named: bool = False) -> Cut | None:
-    """Why the overlaps of some column were not all read, `None` where they were. A read that failed
-    is one cause, but with `named`, where only the overlaps that nobody asked for count."""
-    cut: Cut | None = None
-    for held, short in read.values():
-        cut = surer_cut(cut, short)
-        if held.unread and not named:
-            cut = Cut.AGAIN
-    return cut
+def _short(read: Mapping[str, tuple[_Partners, Cut | None]]) -> Cut | None:
+    """Why the overlaps of some column were not all asked for, `None` where they were. A read that
+    failed is told by `run.amounts` alone, for every check."""
+    return functools.reduce(surer_cut, (short for _, short in read.values()), None)
 
 
 def _can_overlap(name: str) -> bool:
@@ -1209,7 +1200,6 @@ class _Pairs:
                 self.search, self.names, self.columns, self.memberships, found, key, against, start
             )
             return (None, Cut.LASTING) if found is not None and unsure else (found, None)
-        open_for = Cut.AGAIN if found is _UNREAD else None
         # What states nothing aside is taken from the two whatever they state.
         whatever = [each for each, aside in from_both if not any(aside)]
         more = self.beside(key, against, periods, held)
@@ -1221,18 +1211,17 @@ class _Pairs:
             away.silent.setdefault(key, set()).add(against)
             away.silent.setdefault(against, set()).add(key)
         if unsure or found.doubt:
-            return None, open_for
+            return None, None
         keys = [each for each, _ in from_both]
         if self.taken.left_over(key, against, keys, None, more) is None:
-            unread = self.taken.unread(keys, key, against)
-            return None, Cut.AGAIN if unread else open_for
+            return None, None
         found = _in_the_period(
             self.search, self.names, self.columns, self.memberships, found, key, against, start
         )
         if found is None:
-            return None, open_for
+            return None, None
         if (left := self.taken.left_over(key, against, keys, start, more)) is None:
-            return None, open_for
+            return None, None
         between, member = left
         if between == set(found.refs) and found.member not in between:
             found = replace(found, member=member)
@@ -1427,7 +1416,7 @@ class _TakenAway:
             names=rest,
             partners={name: held for name, (held, _) in partners.items()},
             memberships=memberships,
-            cut=_unread(partners, named=True),
+            cut=_short(partners),
             spare=spare,
         )
 
@@ -1482,15 +1471,6 @@ class _TakenAway:
                 and (None in texts or self.memberships.may_meet(name, *cast("list[str]", texts)))
             )
         return self._meet[at]
-
-    def unread(self, away: Sequence[_Key], *amounts: _Key) -> bool:
-        """Whether one of `away` overlaps one of `amounts` only for a read that failed."""
-        return any(
-            (why := self.partners[name].beside(code, against)) is not None and not why.named
-            for key in away
-            for amount in amounts
-            for name, code, against in zip(self.names, key, amount, strict=True)
-        )
 
     def left_over(
         self,
@@ -2402,10 +2382,10 @@ class SeriesCheck:
                     if best is not None and (
                         not best.doubt or not (self._kin.sure or self._kin.bilateral)
                     ):
-                        return Checked(best, _unread(self._partners) if best.doubt else None)
+                        return Checked(best, _short(self._partners) if best.doubt else None)
         except _CutShort as short:
             return Checked(best, short.cut)
-        return Checked(best, None if best is None else _unread(self._partners))
+        return Checked(best, None if best is None else _short(self._partners))
 
     def crossed(self, near: _Search) -> _Crossed | None:
         """Tells for two amounts of `near`, of one series, why what they share is open: one of
@@ -2851,7 +2831,7 @@ class ShareCheck:
         except _CutShort as short:
             cut = surer_cut(cut, short.cut)
         if best is not None:
-            cut = surer_cut(cut, _unread(self._read))
+            cut = surer_cut(cut, _short(self._read))
         return Checked(best, cut)
 
     def _step(self) -> None:

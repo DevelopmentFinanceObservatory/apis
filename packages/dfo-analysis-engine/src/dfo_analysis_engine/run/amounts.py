@@ -27,7 +27,7 @@ result read as a root those its definition reads when it is computed again (`ont
 from __future__ import annotations
 
 import functools
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import cast
 
@@ -52,6 +52,9 @@ from dfo_analysis_engine.kernel.memberships import (
     Divisors,
     Memberships,
     PartOfNoWhole,
+    PlaceOverlap,
+    PlacesNotTold,
+    ReadFailed,
     surer_cut,
 )
 from dfo_analysis_engine.kernel.row_codes import (
@@ -434,6 +437,54 @@ def _parts(amounts: Amounts | None) -> tuple[CountedRows, ...]:
     return () if amounts is None or amounts.parts is None else amounts.parts
 
 
+def _outcome[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
+    check: Callable[[Memberships], Checked[T]], *, memberships: Memberships
+) -> Checked[T]:
+    """What `check` finds, given `memberships` that note each read that fails and the end of the
+    time. After either, only a certain finding is the whole answer, and any other outcome is one to
+    look for again. A read that fails tells the check nothing, so it keeps what it has found."""
+    unmade = False
+
+    def noted[**P](read: Callable[P, str | None]) -> Callable[P, str | None]:
+        def reading(*args: P.args, **kwargs: P.kwargs) -> str | None:
+            nonlocal unmade
+            try:
+                return read(*args, **kwargs)
+            except ReadFailed:
+                unmade = True
+                return None
+
+        return reading
+
+    def places(refs: Collection[str]) -> Iterator[PlaceOverlap | PlacesNotTold]:
+        nonlocal unmade
+        try:
+            for found in memberships.places(refs):
+                unmade = unmade or (isinstance(found, PlacesNotTold) and not found.named)
+                yield found
+        except ReadFailed:
+            unmade = True
+
+    def spent() -> bool:
+        nonlocal unmade
+        over = memberships.spent()
+        unmade = unmade or over
+        return over
+
+    noting = replace(
+        memberships,
+        places=places,
+        left_over=noted(memberships.left_over),
+        ahead=noted(memberships.ahead),
+        spent=spent,
+    )
+    try:
+        checked = check(noting)
+    except ReadFailed:
+        return Checked(cut=Cut.AGAIN)
+    return Checked(checked.found, Cut.AGAIN) if unmade and not checked.certain else checked
+
+
 def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Checked[CountedTwice]:
     """What a value of a frame counts twice, the surest found, given what the frame's values add up:
     in its own sum, or in one it was divided by. A row that names its one amount counts none
@@ -442,6 +493,10 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Check
     the one time `Memberships.spent` allows, and a result with a sum of more amounts than
     `Memberships.most_rows` is not checked. A finding of two parties names all the group totals the
     values add beside others too."""
+    return _outcome(functools.partial(_counted_twice, amounts), memberships=memberships)
+
+
+def _counted_twice(amounts: Amounts | None, memberships: Memberships) -> Checked[CountedTwice]:
     if amounts is None:
         return Checked()
     if amounts.parts is None:
@@ -551,6 +606,12 @@ def certain_below(
     of `amounts` still do, though they are a mean of those, or the largest or smallest, and so no
     plain sum. Nothing where the double was left out on the way, or something is taken away that may
     have it."""
+    return _outcome(functools.partial(_certain_below, amounts, below), memberships=memberships)
+
+
+def _certain_below(
+    amounts: Amounts | None, below: Amounts | None, memberships: Memberships
+) -> Checked[CountedTwice]:
     if memberships.series is None or any(
         each is None or each.parts is None for each in (amounts, below)
     ):
@@ -573,6 +634,10 @@ def added_over_years(
     """A series held at one date that a value of a frame adds over its periods, the surest found, in
     its own sum or in one it was divided by, or takes away so. It is a fault of its own beside
     `counted_twice`, which takes two periods for apart."""
+    return _outcome(functools.partial(_added_over_years, amounts), memberships=memberships)
+
+
+def _added_over_years(amounts: Amounts | None, memberships: Memberships) -> Checked[AddedOverYears]:
     if amounts is None or memberships.series is None:
         return Checked()
     if amounts.parts is None:
@@ -602,6 +667,10 @@ def part_of_no_whole(
 ) -> Checked[PartOfNoWhole]:
     """A share among what the values of a frame are read from whose whole does not have its part,
     the surest found."""
+    return _outcome(functools.partial(_part_of_no_whole, amounts), memberships=memberships)
+
+
+def _part_of_no_whole(amounts: Amounts | None, memberships: Memberships) -> Checked[PartOfNoWhole]:
     if amounts is None or memberships.series is None:
         return Checked()
     if amounts.parts is None:

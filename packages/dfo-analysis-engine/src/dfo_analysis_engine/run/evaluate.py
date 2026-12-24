@@ -590,7 +590,7 @@ def _checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
         logger.warning("What a result adds up could not be checked", exc_info=True)
         memberships.failed()
         return Checked(cut=Cut.AGAIN)
-    if amounts is not None and amounts.cut is Cut.AGAIN:
+    if checked.cut is Cut.AGAIN:
         memberships.failed()
     return checked
 
@@ -604,13 +604,13 @@ def _at_its_step[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
 ) -> T:
     """The first certain fault of the steps in `held`, with the `node` of its step, where the last
     has the certain fault `found`: that one, or another that a step below it has of its own.
-    `found` without a node where the time is over before it is known."""
+    `found` without a node where the time is over, or a read fails, before it is known."""
     for node, amounts in held[:-1]:
-        each = check(amounts, memberships=memberships).found
-        if memberships.spent():
+        each = check(amounts, memberships=memberships)
+        if each.cut is Cut.AGAIN or memberships.spent():
             return found
-        if each is not None and each.certain:
-            return replace(each, node=node)
+        if each.found is not None and each.certain:
+            return replace(each.found, node=node)
     return replace(found, node=held[-1][0])
 
 
@@ -637,8 +637,9 @@ def _of_a_doubled_sum(
             cut = surer_cut(cut, below.cut)
     except Exception:
         logger.warning("What the steps of a result add up could not be checked", exc_info=True)
-        memberships.failed()
         cut = Cut.AGAIN
+    if cut is Cut.AGAIN:
+        memberships.failed()
     return Checked(checked.found, cut)
 
 

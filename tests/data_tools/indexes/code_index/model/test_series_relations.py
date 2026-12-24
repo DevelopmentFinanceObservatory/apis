@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import gzip
+import hashlib
 import json
 import random
 from collections import Counter
@@ -14,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 from dfo_analysis_engine.kernel.memberships import (
+    SHARED_AMOUNTS_RULES,
     Amounts,
     AtOneDate,
     CountedRows,
@@ -25,7 +27,7 @@ from dfo_analysis_engine.kernel.memberships import (
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.run.amounts import counted_twice
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
-from dfo_data_tools.indexes.code_index.model import series_relations
+from dfo_data_tools.indexes.code_index.model import declarations, series_relations
 from dfo_data_tools.indexes.code_index.model.declarations import (
     FLOW_FORMS,
     NESTINGS,
@@ -444,6 +446,39 @@ def test_a_dac1_line_refuses_beside_the_total_its_definition_puts_it_in(
 
     assert (found.relation, found.refuses) == expected
     assert (mirrored.relation, mirrored.refuses) == (SeriesRelation.INCLUDES, expected[1])
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "expected"),
+    [
+        pytest.param(f"{_NET}_{{1100}}", f"{_NET}_{{1200}}", APART, id="modalities"),
+        pytest.param(f"{_GROSS}_{{1910}}", f"{_GROSS}_{{1300}}", APART, id="in-kind-donations"),
+        pytest.param(f"{_GRANT}_{{11016}}", f"{_GRANT}_{{11017}}", APART, id="grant-equivalents"),
+        pytest.param(f"{_NET}_{{1211}}", f"{_NET}_{{1310}}", APART, id="under-two-lines"),
+        pytest.param(f"{_NET}_{{1301}}", f"{_NET}_{{1400}}", APART, id="within-one-of-two-lines"),
+        pytest.param(f"{_NET}_{{1901}}", f"{_NET}_{{2000}}", APART, id="beside-multilateral-aid"),
+        pytest.param(f"{_NET}_{{1100}}", f"{_GROSS}_{{1200}}", NOT_KNOWN, id="on-two-bases"),
+        pytest.param(f"{_NET}_{{1301}}", f"{_NET}_{{1310}}", NOT_KNOWN, id="identified-within"),
+        pytest.param(f"{_NET}_{{1901}}", f"{_NET}_{{1100}}", NOT_KNOWN, id="memo-item"),
+        pytest.param(f"{_NET}_{{1901}}", f"{_NET}_{{1902}}", NOT_KNOWN, id="two-memo-items"),
+        pytest.param(f"{_GRANT}_{{11016}}", f"{_GRANT}_{{1100}}", NOT_KNOWN, id="two-splits"),
+    ],
+)
+def test_two_dac1_lines_are_apart_where_one_definition_adds_them_up(
+    index: CodeIndex,
+    relations: SeriesRelations,
+    one: str,
+    other: str,
+    expected: tuple[SeriesRelation, bool],
+):
+    first, second = (
+        name.replace("{", "DAC1AidType").replace("}", "_Nominal") for name in (one, other)
+    )
+    assert index.statvar_by_dcid(first)
+    assert index.statvar_by_dcid(second)
+    founds = relations(first, second), relations(second, first)
+
+    assert [(found.relation, found.refuses) for found in founds] == [expected] * 2
 
 
 def test_debt_relief_refuses_only_on_the_bases_its_citation_covers(
@@ -869,6 +904,32 @@ def test_every_row_that_refuses_cites_a_definition():
 
     assert refusing
     assert all(row.source for row in (*refusing, *NESTINGS, *FLOW_FORMS))
+
+
+def test_a_changed_table_raises_the_version_of_the_rules():
+    """A stored result is told from one checked by other facts by `SHARED_AMOUNTS_RULES` alone. The
+    words of a citation change nothing, and whether there is one does."""
+
+    def plain(value: Any) -> Any:
+        if dataclasses.is_dataclass(value):
+            held = {each.name: getattr(value, each.name) for each in dataclasses.fields(value)}
+            return plain({**held, "source": bool(held["source"])} if "source" in held else held)
+        if isinstance(value, Mapping):
+            return {str(key): plain(each) for key, each in value.items()}
+        if isinstance(value, set | frozenset):
+            return sorted((plain(each) for each in value), key=str)
+        return [plain(each) for each in value] if isinstance(value, tuple | list) else value
+
+    names = (
+        *("PARTITIONS", "NESTINGS", "TIMINGS", "CODED_TIMINGS", "SCALES", "WHOLES", "SEPARATES"),
+        *("FLOW_FORMS", "COMPOSITES", "MEMBERS_FUND"),
+    )
+    tables = json.dumps([plain(getattr(declarations, name)) for name in names], sort_keys=True)
+    digest = hashlib.sha256(tables.encode()).hexdigest()[:16]
+
+    assert (SHARED_AMOUNTS_RULES, digest) == (3, "90f4d51a95b4645e"), (
+        "raise SHARED_AMOUNTS_RULES, then record it here with the new digest"
+    )
 
 
 def test_a_parent_code_and_its_child_hold_different_rows(

@@ -34,11 +34,12 @@ import functools
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import Any, Protocol
 
 from dfo_frame_grammar.grammar import parse_time_period
 
-from dfo_analysis_engine.kernel.memberships import PlaceOverlap, PlacesNotTold
+from dfo_analysis_engine.kernel.memberships import PlaceOverlap, PlacesNotTold, ReadFailed
 from dfo_analysis_engine.vocabulary.place_type import PLACE_LEVELS, UNTYPED, at_one_level, levels_of
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
@@ -237,8 +238,12 @@ class PlaceOverlaps:
     ) -> str | None:
         """A country in both of two places from before `period` on, or in both today with no period
         named, or that is one of them, and that none of `taken` includes, in any year, or may
-        include: one of the two before another. `None` where there is none, or where the arcs that
-        would tell cannot be read. A region and a former state are no such country themselves."""
+        include: one of the two before another, and `None` where there is none. A region and a
+        former state are no such country themselves.
+
+        Raises:
+            ReadFailed: The arcs that would tell cannot be read.
+        """
         key = one, other, frozenset(taken)
         if key not in self._left:
             self._left[key] = self._outside(*key)
@@ -249,7 +254,11 @@ class PlaceOverlaps:
 
     def read_ahead(self, one: str, other: str, taken: Collection[str]) -> None:
         """Read in one batch the containers `left_over` would read for each country in both of two
-        places on its own, beside each of `taken`. One in all of `taken` needs none."""
+        places on its own, beside each of `taken`. One in all of `taken` needs none.
+
+        Raises:
+            ReadFailed: The containers cannot be read.
+        """
         reached = [
             held
             for ref in sorted(set(taken))
@@ -268,18 +277,23 @@ class PlaceOverlaps:
             reached |= held
         inside = (_countries_in(one) & _countries_in(other)) - reached
         if inside and any(self._reached[ref] != {ref} for ref in taken):
-            if (above := self._containers_of(inside)) is None:
-                return frozenset()
+            above = self._containers_of(inside)
             inside = {ref for ref in inside if above[ref].isdisjoint(taken)}
         return frozenset(inside)
 
-    def _containers_of(self, countries: Collection[str]) -> dict[str, frozenset[str]] | None:
-        """Every place each of `countries` is inside, `None` where the graph cannot be read."""
+    def _containers_of(
+        self, refs: Collection[str], parts: Mapping[str, str] = MappingProxyType({})
+    ) -> dict[str, frozenset[str]]:
+        """`_containers` for `left_over`.
+
+        Raises:
+            ReadFailed: The graph cannot be read.
+        """
         try:
-            return self._containers(sorted(countries), {})
-        except Exception:
-            logger.warning("Which groups some countries are in could not be read", exc_info=True)
-            return None
+            return self._containers(sorted(refs), parts)
+        except Exception as exc:
+            logger.warning("What some places are inside could not be read", exc_info=True)
+            raise ReadFailed("what some places are inside could not be read") from exc
 
     def _reached_by(self, ref: str) -> frozenset[str] | None:
         """`_reach` of `ref`, read once."""
@@ -296,11 +310,7 @@ class PlaceOverlaps:
             return lists.regions[ref] | lists.past.get(ref, frozenset()) | {ref}
         if ref in lists.countries:
             return frozenset({ref})
-        try:
-            above = self._containers([ref], lists.parts)[ref]
-        except Exception:
-            logger.warning("The country of a place could not be read", exc_info=True)
-            return None
+        above = self._containers_of([ref], lists.parts)[ref]
         return frozenset(filter(is_country, above)) or None
 
     def _not_told(
