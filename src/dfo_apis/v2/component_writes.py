@@ -556,6 +556,8 @@ def _plain(
         runtime=runtime,
         legacy_frames=legacy_frames,
         access=access,
+        # A write response leaves `drawn_on.stale` out.
+        freshness=False,
     )
 
 

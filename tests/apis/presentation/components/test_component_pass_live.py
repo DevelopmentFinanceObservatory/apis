@@ -310,7 +310,10 @@ def test_a_block_leaves_a_card_on_a_version_that_stands_as_it_was(
     with store.transaction() as tx:
         assert dataset_blocks.blocked_datasets(tx, [_DATASET]) == {_DATASET}
     assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _A
-    assert reads() == before
+    # With its latest version withdrawn the dataset has none to compare the drawing with.
+    (status, body), rows = before
+    assert b',"stale":false' in body
+    assert reads() == [(status, body.replace(b',"stale":false', b"")), rows]
 
 
 def test_an_old_pass_cannot_move_a_later_drawing_backwards(
