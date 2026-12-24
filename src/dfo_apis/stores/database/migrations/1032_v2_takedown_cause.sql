@@ -14,7 +14,7 @@
 -- without this file closed, counts as `rows` and is not free. A cause belongs to the closing it
 -- was written with or after, so those of a closing that ended say nothing of the next one.
 --
--- `takedown_blocked` says whether a block stands on the dataset of a closed id or of a version that
+-- `takedown_blocks` gives the blocked datasets among those of a closed id and of the versions that
 -- closed it. It reads the dataset ids those rows name, and not the other ids of a dataset nor
 -- what a derived one is made from, which `dataset_blocks.refusing_block` reads for a build.
 --
@@ -100,7 +100,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         ON c.closed = closed_id AND (c.freed_at IS NULL OR c.set_at >= closing.closed_at)
 $$;
 
-CREATE OR REPLACE FUNCTION datasets.takedown_blocked(closed_id text) RETURNS boolean
+CREATE OR REPLACE FUNCTION datasets.takedown_blocks(closed_id text) RETURNS SETOF text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     WITH named(id) AS (
         SELECT closed_id
@@ -118,10 +118,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         UNION SELECT v.dataset_id FROM named n JOIN datasets.v2_version v ON v.id = n.id
         UNION SELECT o.dataset_id FROM named n JOIN datasets.dataset_block o ON o.version_id = n.id
     )
-    SELECT EXISTS (
-        SELECT 1 FROM datasets.dataset_block b JOIN its USING (dataset_id)
-        WHERE b.lifted_at IS NULL
-    )
+    SELECT DISTINCT b.dataset_id FROM datasets.dataset_block b JOIN its USING (dataset_id)
+    WHERE b.lifted_at IS NULL ORDER BY b.dataset_id
 $$;
 
 CREATE OR REPLACE FUNCTION datasets.end_withdrawal(
@@ -138,7 +136,8 @@ BEGIN
     AND x.content_version = split_part(closed_id, '@', 2) FOR UPDATE;
     freed := datasets.takedown_freed_at(closed_id);
     -- A NULL of either time ends nothing.
-    IF (read_at > freed) IS NOT TRUE OR datasets.takedown_blocked(closed_id) THEN
+    IF (read_at > freed) IS NOT TRUE
+        OR EXISTS (SELECT 1 FROM datasets.takedown_blocks(closed_id)) THEN
         RETURN false;
     END IF;
     INSERT INTO datasets.withdrawal_ended (
@@ -164,10 +163,10 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION datasets.takedown_freed_at(text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION datasets.takedown_blocked(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION datasets.takedown_blocks(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION datasets.end_withdrawal(text, timestamptz, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION datasets.takedown_freed_at(text) TO "{{RUNTIME_DB_USER}}";
-GRANT EXECUTE ON FUNCTION datasets.takedown_blocked(text) TO "{{RUNTIME_DB_USER}}";
+GRANT EXECUTE ON FUNCTION datasets.takedown_blocks(text) TO "{{RUNTIME_DB_USER}}";
 GRANT EXECUTE ON FUNCTION datasets.end_withdrawal(text, timestamptz, text)
     TO "{{RUNTIME_DB_USER}}";
 

@@ -63,6 +63,7 @@ from tests.apis.datasets.serving.builds.test_takedown_lift_live import (
     _ROWS,
     _blocked,
     _closed,
+    _end,
     _leave_only_api_versions,
     _standing,
     family,  # noqa: F401 (fixture)
@@ -519,40 +520,148 @@ def _taken(lines: list[dict[str, object]], *, dry_run: bool) -> dict[str, object
     return next(line for line in lines if line["event"] == event)
 
 
+def _named_by(family, path: str) -> tuple[str, str, set[str]]:
+    """The version that a takedown names, another id of its rows, and what is made from it."""
+    if path == "v2":
+        return family.root, f"{family.dataset}@{_OLD}", {_DERIVED, *family.cuts}
+    _leave_only_api_versions()
+    return f"{family.posted}@{_OLD}", f"{family.dataset}@{_OLD}", family.cuts
+
+
+@pytest.mark.parametrize("dry_run", [True, False], ids=["dry", "run"])
 @pytest.mark.parametrize("path", ["v2", "api"])
-def test_a_repeat_that_leaves_an_id_issued_again_names_it_and_is_not_finished(
-    store, buckets, command, lift, family, path
+@pytest.mark.parametrize(
+    ("before", "corrected"),
+    [
+        ("closed", ""),
+        ("lifted", ""),
+        ("named", ""),
+        ("issued", ""),
+        ("accepted", ""),
+        ("nothing", "now"),
+        ("closed", "first now"),
+        ("cut issued", "first now"),
+        ("named", "first now"),
+        ("closed", "first"),
+        ("lifted", "now"),
+    ],
+)
+def test_a_takedown_is_done_only_when_each_id_is_closed_or_accepted(
+    store, buckets, command, lift, family, before, corrected, path, dry_run
 ):
-    """The version named stays closed, and another id of its rows is public again. The command
-    cannot tell whether that id came back by mistake."""
-    if path == "api":
-        _leave_only_api_versions()
-        named, back = f"{family.posted}@{_OLD}", f"{family.dataset}@{_OLD}"
-    else:
-        named, back = family.root, f"{family.dataset}@{_OLD}"
-    assert command(buckets, named)[0] == 0
+    """`before` is what happened since the first takedown: a lift that freed the cuts, one that
+    `named` an id of the rows too, a build that `issued` that id or a cut again, or all of it accepted
+    by name. `corrected` says which run had `--source-corrected`, the `first` one or the one `now`."""
+    named, back, made_from = _named_by(family, path)
+    cut = f"{family.dataset}@{_OLD_CUT}"
+    if before != "nothing":
+        assert command(buckets, named, source_corrected="first" in corrected)[0] == 0
+    left: dict[str, str] = {}
+    if corrected or before != "closed":
+        left = dict.fromkeys(made_from, "freed")
+    if before in ("named", "issued", "accepted"):
+        lift(family.dataset, "--reissue", back, "--apply")
+        left[back] = "freed"
+    elif before == "lifted":
+        lift(family.dataset, "--apply")
+    if before in ("issued", "accepted"):
+        assert _write(store, family.dataset, _OLD, _ROWS) == "served"
+        left[back] = "public"
+    if before == "cut issued":
+        assert _end(store, cut) == {cut}
+        left[cut] = "public"
+    # The id of a dataset accepts none of them.
+    options = {"accept_standing": [*left] if before == "accepted" else [family.dataset]}
+
+    status, lines = command(
+        buckets, named, dry_run=dry_run, source_corrected="now" in corrected, **options
+    )
+
+    accepted = {*left} if before == "accepted" else set()
+    if "now" in corrected and before != "lifted":
+        # Only what the takedown freed itself, and nobody has published.
+        accepted = {each for each in made_from if left[each] == "freed"}
+    owed = {each: state for each, state in left.items() if each not in accepted}
+    assert status == (4 if owed else 0)
+    said = _taken(lines, dry_run=dry_run)
+    assert said["not_closed"] == left
+    option = "--accept-standing" if before == "accepted" else "--source-corrected"
+    assert said["not_closed_accepted"].keys() == accepted
+    assert all(why.startswith(option) for why in said["not_closed_accepted"].values())
+    named_on = [line for line in lines if line["event"] == "datasets_takedown_not_closed"]
+    assert [line["versions"] for line in named_on] == ([left] if left else [])
+    if owed:
+        (again,) = named_on[0]["commands"]
+        assert "--again" in again and "--source-corrected" not in again
+    if not dry_run:
+        done = "purged" if path == "v2" else "revoked"
+        open_now = "public" if "public" in owed.values() else "freed"
+        assert said["state"] == (open_now if owed else "accepted" if left else done)
+        if owed:
+            assert all(each in lines[-1]["not_done"][0] for each in owed)
+    if before != "nothing":
+        # The repeat changed nothing.
+        assert said["would_revoke" if dry_run else "revoked_pairs"] == []
+        public = {each for each, state in left.items() if state == "public"}
+        assert _closed(store, back, cut) == {back, cut} - public
+        assert _blocked(store, family.dataset) == (before == "closed" and not corrected)
+
+
+@pytest.mark.parametrize("path", ["v2", "api"])
+@pytest.mark.parametrize("corrected", [False, True], ids=["source-wrong", "source-corrected"])
+def test_the_dry_run_gives_each_id_the_state_that_the_run_leaves_it_in(
+    store, buckets, command, lift, family, path, corrected
+):
+    """On a first takedown, and on one with `--again`."""
+    named, back, made_from = _named_by(family, path)
+    freed = dict.fromkeys(made_from, "freed") if corrected else {}
+
+    def both(**options) -> None:
+        options["source_corrected"] = corrected
+        planned = command(buckets, named, dry_run=True, **options)
+        done = command(buckets, named, **options)
+        assert planned[0] == done[0] == 0
+        for (_, lines), dry_run in ((planned, True), (done, False)):
+            said = _taken(lines, dry_run=dry_run)
+            assert said["not_closed"] == freed
+            assert said["not_closed_accepted"].keys() == freed.keys()
+
+    both()
     lift(family.dataset, "--reissue", back, "--apply")
-    assert _write(store, family.dataset, _OLD, _ROWS) == "served"
+    if corrected:
+        assert _write(store, family.dataset, _OLD, _ROWS) == "served"
+        both(again=True)
+        assert command(buckets, named, again=True)[0] == 0
+    else:
+        # The source was corrected after the lift, so the option does not cover what that freed.
+        options = {"again": True, "source_corrected": True}
+        planned = command(buckets, named, dry_run=True, **options)
+        done = command(buckets, named, **options)
+        assert planned[0] == done[0] == 4
+        assert _taken(planned[1], dry_run=True)["not_closed_accepted"] == {}
+        assert _taken(done[1], dry_run=False)["not_closed_accepted"] == {}
+        assert command(buckets, named, again=True)[0] == 0
+    assert _closed(store, back, *made_from) == {back, *made_from}
 
-    for dry_run in (True, False):
-        status, lines = command(buckets, named, dry_run=dry_run)
 
-        said = _taken(lines, dry_run=dry_run)
-        assert (status, said["issued_again"]) == (4, [back])
-        assert said.get("state") in (None, "issued_again")
-        (left,) = [line for line in lines if line["event"] == "datasets_takedown_issued_again"]
-        assert left["versions"] == [back]
-        assert "--again" in str(left["command"])
-    assert _closed(store, back) == set()
-    assert back in " ".join(lines[-1]["not_done"])
-    assert "--again" in " ".join(lines[-1]["next"])
+def test_an_id_that_left_the_takedown_is_named_with_a_command_of_its_own(
+    store, buckets, command, family
+):
+    """Its record is gone, so a repeat with `--again` would not reach it."""
+    command(buckets, family.root)
+    gone = f"spec_{'9' * 32}@{_OLD}"
+    _sql(
+        "INSERT INTO datasets.takedown_cause (closed, root, why, set_by) "
+        "VALUES (%s, %s, 'rows', 'ops')",
+        gone,
+        family.root,
+    )
 
-    status, lines = command(buckets, named, accept_standing=[back])
-    assert status == 0
-    assert _taken(lines, dry_run=False)["state"] == ("purged" if path == "v2" else "revoked")
+    status, lines = command(buckets, family.root)
 
-    assert command(buckets, named, again=True)[0] == 0
-    assert _closed(store, back) == {back}
+    assert (status, _taken(lines, dry_run=False)["not_closed"]) == (4, {gone: "public"})
+    (line,) = [each for each in lines if each["event"] == "datasets_takedown_not_closed"]
+    assert [each.split()[3] for each in line["commands"]] == [gone]
 
 
 def test_a_repeat_still_lists_a_version_of_another_dataset_issued_again_before_it(
@@ -571,7 +680,10 @@ def test_a_repeat_still_lists_a_version_of_another_dataset_issued_again_before_i
         status, lines = command(buckets, copy)
         said = _taken(lines, dry_run=False)
         assert (status, said["standing_versions"][root]) == (4, "same_rows")
-        assert root in " ".join(lines[-1]["next"])
+        assert said["state"] == "unfinished"
+        # The version was issued again, so its takedown is refused without the option.
+        (step,) = [each for each in lines[-1]["next"] if f"takedown {root} " in each]
+        assert "--again" in step
 
 
 def test_a_build_reads_when_it_began_from_the_database_clock(store, jobs):

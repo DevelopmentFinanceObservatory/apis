@@ -258,32 +258,6 @@ def test_a_second_takedown_closes_and_blocks_as_the_first_did(
     assert _standing(store, *ids) == first
 
 
-@pytest.mark.parametrize("path", ["v2", "api"])
-def test_a_repeated_takedown_leaves_what_was_freed_or_issued_again(
-    store, buckets, command, lift, family, path
-):
-    """The version stays withdrawn, and its cuts came back sound once the source was corrected."""
-    named = family.root if path == "v2" else f"{family.dataset}@{_OLD}"
-    if path == "api":
-        _leave_only_api_versions()
-    command(buckets, named)
-    lift(family.dataset, "--apply")
-    back = f"{family.dataset}@{_OLD_CUT}"
-    assert _end(store, back) == {back}
-
-    _, lines = command(buckets, named, dry_run=True)
-    planned = next(line for line in lines if line["event"] == "datasets_takedown_planned")
-    _, lines = command(buckets, named)
-    taken = next(line for line in lines if line["event"] == "datasets_version_taken_down")
-
-    assert planned["issued_again"] == taken["issued_again"] == [back]
-    assert (planned["would_revoke"], planned["would_block"], taken["revoked_pairs"]) == ([], [], [])
-    assert _closed(store, back) == set()
-    assert not _blocked(store, family.dataset)
-    with store.transaction() as tx:
-        assert takedown_causes.freed_at(tx, family.cuts).keys() == family.cuts - {back}
-
-
 def test_an_id_two_takedowns_closed_is_free_once_both_are_lifted(store, buckets, lift, family):
     """The second takedown names a version the first had closed as derived from its own."""
     _take_down(store, buckets, family.root)
@@ -387,6 +361,10 @@ def test_a_withdrawal_does_not_end_while_a_block_stands_on_a_dataset_it_concerns
             assert _end(store, each) == set()
             with store.transaction() as tx:
                 assert not takedown_causes.may_end(tx, each, build)
+        # The lift that frees an id says whose block still keeps it closed.
+        _, line = lift(family.derived, "--reissue", _DERIVED)
+        other = [family.dataset] if dataset == family.dataset else []
+        assert line["blocked_by"].get(_DERIVED, []) == other
         _sql("DELETE FROM datasets.dataset_block WHERE lifted_at IS NULL")
     block(unrelated)
     _sql(

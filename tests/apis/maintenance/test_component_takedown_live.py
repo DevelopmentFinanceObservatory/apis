@@ -801,7 +801,10 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
     else:
         assert unfinished == []
     severity = {0: "INFO", 1: "ERROR", 4: "WARNING"}[exit_code]
-    assert (line["state"], line["severity"]) == ("purged", severity)
+    assert (line["state"], line["severity"]) == (
+        "unfinished" if exit_code else "purged",
+        severity,
+    )
     if components == "off":
         assert line["drawn_components"] >= 1
     elif components == "off-count-unread":

@@ -1027,7 +1027,8 @@ def test_rows_taken_down_in_v2_are_refused_under_each_id_of_the_dataset(
     assert _sql("SELECT 1 FROM datasets.withdrawal") == []
     status, lines = command(buckets, version)
     taken = next(line for line in lines if line["event"] == "datasets_version_taken_down")
-    assert (status, taken["state"], taken["standing_versions"]) == (left, "purged", standing)
+    state = "unfinished" if left else "purged"
+    assert (status, taken["state"], taken["standing_versions"]) == (left, state, standing)
     assert (taken["refused_in_v2"], taken["withdrawn"]) == (refused, [version])
     named = {
         line["other_version"]: line["command"].split()[3]

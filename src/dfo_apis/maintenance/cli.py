@@ -52,11 +52,12 @@ replacement was withdrawn since, and is refused naming the stored one otherwise.
 `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn before, the
 datasets it marked stale and the v1 pairs it revoked, with the count of tombstones written, the
 listings and writes that failed, the pinned objects a tombstone replaced, whose old generation
-stays in soft delete until the operator removes it, and the run's `state`: `purged` once every
-version it reached has a purge row, else `withdrawing`, naming those versions. A version is
-`purged` once a check after the tombstones finds every registered and listed name a tombstone in
-both buckets. It exits 1 when a listing or a write failed, which a second run retries, 3 while a
-version is `withdrawing`, 4 once all are `purged` while anything else is left, and 0 when nothing
+stays in soft delete until the operator removes it, and the run's `state`: `purged` only when it
+exits 0 and every id of the takedown is closed, `withdrawing`, naming the versions with no purge
+row, `public` or `freed` for an id that is not closed, `unfinished`, or `accepted` when it exits 0
+with such an id accepted. A version has a purge row once a check after the tombstones finds every
+registered and listed name a tombstone in both buckets. It exits 1 when a listing or a write failed, which a second run retries, 3 while a
+version is `withdrawing`, 4 once all have one while anything else is left, and 0 when nothing
 is. What is left can be a component, page or old card not withdrawn, copies at the edge not purged,
 as in every run while `DFO_TAKEDOWN_COMPONENTS` is off, shares for a person to settle, a search cut
 short, a version of either store that can hold the figures (`standing_versions`), which needs its
@@ -159,9 +160,12 @@ line is a `WARNING`, and says in `block_limits` what a block does not cover. The
 datasets it `would_block`, and in `would_revoke` the v1 versions of the same datasets that hold the
 withdrawn rows, which the run revokes with their groupings (`takedown_closure.api_versions`) and names in
 `revoked_pairs`. `versions_not_compared` counts those of `standing_versions` that could not be
-compared. A rerun leaves every block as it is, a lifted one included, and every id that a build
-issued again since. It names each on a `datasets_takedown_issued_again` line with the command that
-closes them, says `state` `issued_again`, and exits 4 until `--accept-standing` names each. A run that names a version freed by a lift or
+compared. A rerun leaves every block as it is, a lifted one included, and every id that a lift
+freed or a build issued again since. It names each with its state on a `datasets_takedown_not_closed`
+line, with the commands that close them, and exits 4 until `--accept-standing` names each.
+`--source-corrected` frees what is made from the version in the same run and accepts it, but no id
+that is public already, that holds the rows of the version, or that a lift freed.
+`not_closed_accepted` gives the option that accepted each. A run that names a version freed by a lift or
 issued again is refused unless `--again` is given, and then closes it and blocks its dataset as a
 first run does. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
@@ -194,7 +198,8 @@ The withdrawals stay. The lift frees each id that a takedown closed because it w
 version whose blocks are now all lifted, such as a cut of it. A version that was named, or an id
 that holds the same rows, stays closed unless `--reissue` names it, as `cv_...` or
 `DATASET@VERSION`, repeated for each. That also works once the blocks are lifted. `freed` lists the
-ids free now, which answer `410` until a build issues them again, and `stays_closed` the others with
+ids free now, which answer `410` until a build issues them again, `blocked_by` those of them that a
+block on the dataset it gives still refuses, and `stays_closed` the others with
 why. A build issues a freed id again when it began reading after the lift and no version that its
 rows were made from or cut from is withdrawn. One that cannot tell what they were made from is
 refused, unless `--reissue` named the id. A lift that names the uncut rows
@@ -1554,7 +1559,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="a version of `standing_versions` that you have read and leave up, by the id the run "
         "prints, or a dataset id for every such version of it, without the entry that is "
         "`not_searched:digest`; repeat it for each. One that holds the figures for certain is not "
-        "accepted",
+        "accepted. An id of `not_closed` is accepted by its own name alone",
     )
     takedown.add_argument(
         "--accept-uncovered",

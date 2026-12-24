@@ -274,11 +274,21 @@ Paste the `command` of the last `datasets_takedown_planned` line. An `--accept-s
 Two options cannot be added later. Most takedowns need neither:
 
 - `--replaced-by cv_...` sends readers of a `cv_...` on to another version. Use it when that one is public, `rows` shows the right figure in it, and it is the same dataset for the same places and periods. A repeat has to give the same one.
-- `--source-corrected` leaves the datasets open for rebuilding. Use it only when the API already serves the graph release with the correction.
+- `--source-corrected` leaves the datasets open for rebuilding. Use it only when the API already serves the graph release with the correction. It also says that the next build may publish again each selection and each version made from yours. The run accepts those, lists them in `not_closed_accepted`, and can end with exit 0. It does not accept one that is public already, one that holds the same rows as yours, or one that a lift freed: those need [your decision](#read-each-version-that-is-not-closed). A repeat without the option asks about all of them.
 
 The printed `next` tells you to settle the other versions first. When the figure must go now, take this one down first all the same.
 
-A good answer has the line `== datasets_version_taken_down` with `state: purged` for a `cv_...`, or `state: revoked` for a `spec_...@cv_...`. With `state: withdrawing` it is closed too, and [Exit 3](#exit-3-a-file-was-written-during-the-run) says what is left. The version is closed, whatever the exit status is. Three fields need nothing from you: `refused_in_v2` (ids of the same rows that `/v2` now refuses), `stale_datasets` (marked to be built again), and `soft_deleted_pinned` (old files, kept for 90 days with no public address). Check the version:
+A good answer has the line `== datasets_version_taken_down` in it. The version you named is closed, whatever the exit status is, and `state` says how far the run came:
+
+| `state` | Meaning |
+| --- | --- |
+| `purged` for a `cv_...`, `revoked` for a `spec_...@cv_...` | Every version of this takedown is closed, and nothing is left. Only a run that ends with exit 0 says this |
+| `accepted` | Exit 0 too, but a version that you accepted, by name or with `--source-corrected`, is public or can come back. `not_closed_accepted` names it and says why |
+| `public`, `freed` | A version of this takedown is public again, or the next build can publish it. [Read each one](#read-each-version-that-is-not-closed) |
+| `withdrawing` | A file is left. See [Exit 3](#exit-3-a-file-was-written-during-the-run) |
+| `unfinished` | Something else is left. Your exit status says [where to look](#what-each-exit-status-means) |
+
+Three fields need nothing from you: `refused_in_v2` (ids of the same rows that `/v2` now refuses), `stale_datasets` (marked to be built again), and `soft_deleted_pinned` (old files, kept for 90 days with no public address). Check the version:
 
 ```sh
 rows "$VERSION"
@@ -320,7 +330,7 @@ Go back to the first version. Paste the `command` of its last `datasets_takedown
 --accept-standing spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b@cv_1d2e3f405162738495a6b7c8d9e0f1a2
 ```
 
-A repeat is safe: it changes nothing that is already done, and it names a version that came back since. On `/v2` it cannot read the withdrawn rows any more, so it can list a sound version for the first time, as `not_compared:rows`. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
+A repeat is safe: it changes nothing that is already done. It does not close a version that a lift freed or a build published again since. It names each one and ends with [exit 4](#read-each-version-that-is-not-closed). On `/v2` it cannot read the withdrawn rows any more, so it can list a sound version for the first time, as `not_compared:rows`. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
 
 A version is done when its last run ends with `exit 0`. Check each version you took down. A run that leaves anything undone writes `datasets_takedown_unfinished` as its last line and ends with another status.
 
@@ -394,6 +404,7 @@ Without that line, read `error` on the `datasets_maintenance_failed` line:
 | `no version behind /api is recorded as ...` | Run it with the `cv_...` alone. If that fails too, check the id and the environment |
 | `... has no version row and no withdrawal` | No such version is stored. Check the id and the environment. For an id from an `/api` link, give `spec_...@cv_...` |
 | `... holds the rows of cv_..., which stands in /v2` | Paste the command in `next`. It is the dry run for the `/v2` version, and that takedown closes yours too |
+| `... was taken down before and issued again after a lift`, or `a lift freed ...` | Nothing was written, and the version is public or can be soon. Read it with `rows`. If it has the wrong figure, add `--again` to the dry run, and then to the run. If it is sound, do nothing |
 | `these versions of /v2 with the withdrawn rows stand: ...` | Take down each version named, by its `cv_...`, then repeat |
 | `the takedown of ... took more than ...`, with `waited_on` | Nothing was written. Repeat. If it fails again, add `--time-limit 60`. While it runs, new versions of every dataset wait, and some requests to `/api` answer 503 until it ends |
 | `a takedown would withdraw these live share slots for good ...`, or `... could not be counted` | [Choose what happens to live charts](#live-charts-that-a-takedown-withdraws) |
@@ -423,7 +434,7 @@ The API refuses the version, but one of its files was written again after the ru
 
 ### Exit 4: something is left for you
 
-The version is closed. The last line, `datasets_takedown_unfinished`, has `not_done` with what is left, `next` with the steps, and `command` to repeat after them. Find each `next` entry here by its words. After a dry run there is no such line, so use `standing_versions` as in step 6, and `issued_again`.
+The version is closed. The last line, `datasets_takedown_unfinished`, has `not_done` with what is left, `next` with the steps, and `command` to repeat after them. Find each `next` entry here by its words. After a dry run there is no such line, so use `standing_versions` as in step 6, and `not_closed`.
 
 #### `--accept-standing DATASET accepts the N versions of it`
 
@@ -433,11 +444,16 @@ The run lists several versions of one dataset. Do step 6 for each.
 
 Do step 6 for that version. The entry offers `accept it with` only when the version can be sound.
 
-#### `read each version issued again`
+#### `read each version that is not closed`
 
-You repeated a takedown, and a build has made one of its versions public again since a lift. The `datasets_takedown_issued_again` line and `issued_again` name each one, and `state` reads `issued_again`. The run left them public, because it cannot tell a version that came back by mistake from one that came back from a corrected source. Read each with `rows`:
+Some versions of this takedown are open. The `datasets_takedown_not_closed` line and `not_closed` name each one, with a word:
 
-- If one has the wrong figure, paste the `command` of the `datasets_takedown_issued_again` line. It is a dry run with `--again`. The run after it closes **every** version of this takedown, the sound ones too, and blocks the datasets again.
+- `public`: a build published it again after a lift.
+- `freed`: it still answers 410, but the next build that finds its rows publishes it. A lift frees it. `--source-corrected` frees and accepts one made from yours, and a repeat without that option names it here.
+
+The run left them as they are, because it cannot tell a mistake from a version that comes back from a corrected source. Read a `public` one with `rows`, and the saved rows of a `freed` one:
+
+- If one has the wrong figure, paste each entry in `commands` of the `datasets_takedown_not_closed` line. Each is a dry run with `--again`. The run after it closes **every** version of that takedown, the sound ones too, and blocks the datasets again.
 - If all are sound, repeat the `command` of the last line with `--accept-standing NAME` for each. The id of the dataset does not accept them.
 
 #### `NAME is an analysis (...) and has no takedown of its own`
@@ -518,7 +534,7 @@ A version comes back under its old id in two steps: you free the id, and then a 
 
 A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. Naming them says that they are right, so it frees each selection of them as well, now and later. `--reissue` also works after the blocks are lifted.
 
-If a version that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. A run that names another version leaves this one public, names it in `issued_again`, and ends with [exit 4](#read-each-version-issued-again).
+If a freed version must stay closed, or one that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. A run that names another version leaves this one as it is, names it in `not_closed`, and ends with [exit 4](#read-each-version-that-is-not-closed).
 
 | | After the lift and the build |
 | --- | --- |
@@ -602,7 +618,7 @@ If `still_refused_by` names a dataset, yours is made from that one. Lift that on
 JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --apply
 ```
 
-The line `datasets_block_lifted` confirms it. `freed` on it names versions made from the withdrawn one, such as a selection of its rows. A selection stays closed until a build makes the same rows from a corrected table. A `/v2` version computed from other versions has their ids in its own, so when the correction gives an input a new id, the result gets a new id too, and the old one stays closed. Do not wait for it.
+The line `datasets_block_lifted` confirms it. If `blocked_by` names an id, no build can publish that id yet: a block on the dataset beside it stands, set by the takedown of another version. Wait until that source is right too, and lift that block then. `freed` on it names versions made from the withdrawn one, such as a selection of its rows. A selection stays closed until a build makes the same rows from a corrected table. A `/v2` version computed from other versions has their ids in its own, so when the correction gives an input a new id, the result gets a new id too, and the old one stays closed. Do not wait for it.
 
 ### Build the datasets again
 
@@ -625,9 +641,9 @@ A good answer names a `cv_...` that is not withdrawn: `content_version` on `/api
 A 410 has two possible causes:
 
 - On `/api`, `snapshot_revoked` can mean that no build has run. `/api` checks the source again only after 15 minutes. Wait that long and send the command again. If the second answer is a 410 too, a build ran and found the withdrawn rows again.
-- On `/v2`, the lift makes the next request build. `version_withdrawn` after a lift means that the build found the withdrawn rows again.
+- On `/v2`, the lift makes the next request build. `version_withdrawn` after a lift means that the build found the withdrawn rows again, or that a block on another dataset still refuses them. Repeat the dry run of the lift with `--reissue` for the id you expect. If `blocked_by` names that id, its rows can be sound: wait for the lift of the dataset it gives.
 
-When a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
+When `blocked_by` is empty and a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
 
 When the new version has the right figure, [answer the person who reported it](#answer-the-person-who-reported-it).
 
@@ -652,7 +668,7 @@ While the source is wrong, a question that nobody has asked before publishes the
 
 ## Recover an interrupted run
 
-Repeating a takedown command is always safe. It finishes what is left.
+Repeating a takedown command is safe. It finishes what is left, but it does not close a version that a lift freed or a build published again. It names each one in `not_closed` and ends with [exit 4](#read-each-version-that-is-not-closed).
 
 If you closed the terminal, do steps 1 and 3 again. List the last runs, and print one with `show` and its name:
 

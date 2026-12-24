@@ -150,15 +150,21 @@ class ApiVersions:
 class ApiFamily:
     """What a takedown of one v1 version reaches (`api_family`): `named`, the pair the operator gave,
     `root`, that pair or the one it groups or cuts, what it `reached`, the ids `refused_in_v2`, and the versions `standing`, both
-    as `standing_versions` gives them. `issued_again` are the ids that a repeated takedown leaves
-    open (`takedown.issued_since`), which `refused_in_v2` leaves out."""
+    as `standing_versions` gives them. `left` are the ids that a repeated takedown leaves
+    public (`takedown.left_public`), which `refused_in_v2` leaves out and `ids` has."""
 
     named: Pair
     root: Pair
     reached: ApiVersions
     refused_in_v2: Sequence[str]
     standing: Mapping[str, Standing]
-    issued_again: Sequence[str] = ()
+    left: Set[str] = frozenset()
+
+    @property
+    def ids(self) -> set[str]:
+        """Every id that the takedown closes, those of `left` among them."""
+        pairs = {self.named, self.root, *self.reached.pairs}
+        return {*map(pair_name, pairs), *self.refused_in_v2, *self.left}
 
     @property
     def causes(self) -> set[Cause]:
