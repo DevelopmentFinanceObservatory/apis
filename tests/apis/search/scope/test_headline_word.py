@@ -14,6 +14,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import (
     Operation,
+    OperationAxis,
     OperationVerb,
     ParsedEntity,
     ParsedInput,
@@ -249,6 +250,56 @@ def test_a_multilateral_is_offered_the_providers_with_a_headline(
         answered = _ask(part)
         assert isinstance(answered, DefinitePart), answered
         assert answered.spec.definition.identity.entities["origin"] == offered
+
+
+@pytest.mark.parametrize(
+    ("operation", "answers"),
+    [
+        (None, True),
+        (("growth", None), True),
+        (("aggregate", "year"), True),
+        (("aggregate", None), False),
+        (("share_of", None), False),
+        (("rank", "origin"), False),
+    ],
+    ids=["plain", "growth", "over-years", "total", "share", "one-donor-ranked"],
+)
+def test_a_multilateral_without_data_leaves_the_headline_of_the_donors(
+    monkeypatch: pytest.MonkeyPatch,
+    operation: tuple[OperationVerb, OperationAxis | None] | None,
+    answers: bool,
+) -> None:
+    """The answer notes the party it holds no values for. A share, a total or a ranking that
+    the missing party would change refuses and offers the donors."""
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=(basis._USA,))
+    asked = (
+        []
+        if operation is None
+        else [Operation(verb=operation[0], over=operation[1], phrase="headline ODA")]
+    )
+    part = _ask(
+        ParsedPart(
+            variable_text="headline ODA",
+            entities=[ParsedEntity(text=name, dcid=dcid, role_text="from") for name, dcid in _POOL],
+            time_text="2022",
+            operations=asked,
+        )
+    )
+    if answers:
+        assert isinstance(part, DefinitePart), part
+        assert "entity_unavailable" in [departure.code for departure in part.departures]
+    else:
+        assert _unread(part) == ["headline"]
+
+
+def test_a_multilateral_without_data_named_alone_still_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=(basis._USA,))
+    (name, dcid) = _POOL[1]
+    entity = ParsedEntity(text=name, dcid=dcid, role_text="from")
+    part = _ask(ParsedPart(variable_text="headline ODA", entities=[entity], time_text="2022"))
+    assert isinstance(part, NoDataPart), part
 
 
 @pytest.mark.parametrize(

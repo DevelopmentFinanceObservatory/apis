@@ -17,6 +17,7 @@ from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.scope.axes.basis import names_a_basis
 from dfo_apis.search.scope.axes.headline import headline_providers, is_headline
+from dfo_apis.search.scope.axes.provider import counts_as_donor
 from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
 from search.engine.region.observations.party_totals import minted_party_totals
@@ -56,15 +57,19 @@ def unread_headline(
     """The record of each "headline" in the question's variable that the answer of `shape`
     leaves unread (`requirements.record_headline`): the answer read for `identity`, stated as `decision`
     compiles it, is another figure of aid. Empty where it is the headline or the measure is
-    none of aid. Scans coverage, so an async caller runs it in a thread."""
+    none of aid. A multilateral without data does not make it another figure, and has its own
+    departure, unless the question needs every party it names (`_needs_every_party`). Scans
+    coverage, so an async caller runs it in a thread."""
     tokens = tokenize(state.variable)
     positions = headline_positions(tokens)
     if not positions or not waits_for_the_scope(shape):
         return ()
+    stated = _stated(identity, decision)
     if is_headline(
-        _stated(identity, decision),
+        stated,
         facts=decision.facts,
         totals_left_out=minted_party_totals(identity) is not None,
+        skips_empty_parties=not _needs_every_party(state, stated, decision),
     ):
         return ()
     return tuple(
@@ -100,7 +105,7 @@ def stated_headline_phrases(
         _stated(identity, decision),
         facts=decision.facts,
         totals_left_out=minted_party_totals(identity) is not None,
-        as_shown=True,
+        skips_empty_parties=True,
     )
     return phrases if shown else frozenset()
 
@@ -113,6 +118,22 @@ def providers_with_the_headline(identity: BaseIdentity, decision: ScopeDecision)
         _stated(identity, decision),
         facts=decision.facts,
         totals_left_out=minted_party_totals(identity) is not None,
+    )
+
+
+def _needs_every_party(state: ResolveState, stated: BaseIdentity, decision: ScopeDecision) -> bool:
+    """Whether the answer means something else once a party named is missing: a share, a total
+    or an average that may run over the parties, or a ranking left with fewer than two donors."""
+    donors = [
+        party
+        for party in stated.entities.get("origin") or ()
+        if counts_as_donor(party, decision.facts.index)
+    ]
+    return any(
+        operation.verb == "share_of"
+        or (operation.verb == "aggregate" and operation.over != "year")
+        or (operation.verb == "rank" and operation.over != "year" and len(donors) < 2)
+        for operation in state.operations
     )
 
 

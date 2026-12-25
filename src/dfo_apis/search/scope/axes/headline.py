@@ -39,14 +39,19 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 
 
 def is_headline(
-    identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: bool, as_shown: bool = False
+    identity: BaseIdentity,
+    *,
+    facts: ScopeFacts,
+    totals_left_out: bool,
+    skips_empty_parties: bool = False,
 ) -> bool:
     """Whether `identity`, the one an answer states, is the OECD's headline: the headline line
     of donors alone, on the basis the convention gives the asked years, with every donor on it
     in each year the answer serves (`_all_on_basis`), one year for a `latest` window. An answer
     that names no provider lists each one, and without the groups' totals where
-    `totals_left_out`. False where the years cannot be read. With `as_shown` a named provider
-    with no data in the asked years counts for nothing, since the answer shows none of it."""
+    `totals_left_out`. False where the years cannot be read. With
+    `skips_empty_parties` a named party that is no donor and has no data in the asked years is
+    left aside, since the answer shows none of it."""
     if identity_part_shape(identity, facts.index) not in (OECD_HEADLINE.shape, None):
         return False
     prop, code = OECD_HEADLINE.line
@@ -73,8 +78,12 @@ def is_headline(
         for party in {*net, *grant_equivalents}
         if not (totals_left_out and facts.index.party_kind_of(party, ()) == "total")
     ]
-    if as_shown:
-        providers = [party for party in providers if net.get(party) or grant_equivalents.get(party)]
+    if skips_empty_parties:
+        providers = [
+            party
+            for party in providers
+            if counts_as_donor(party, facts.index) or net.get(party) or grant_equivalents.get(party)
+        ]
     return (
         bool(providers)
         and all(counts_as_donor(party, facts.index) for party in providers)
