@@ -43,6 +43,7 @@ async def describe_resolution(
     context: SearchDeps,
     option_coverage: bool = False,
     answer: bool = False,
+    menus: bool = True,
     budget: RequestBudget | None = None,
 ) -> Resolution:
     """The whole buffered resolution `describe` takes its one part from, with the
@@ -53,7 +54,8 @@ async def describe_resolution(
     every option's coverage. `answer` sets `include_observations` and `include_skills`, the reads
     a route 4 answer shows: the part's preview and the departures its observations raise, and the
     answer's `guides`. An `answer` without `option_coverage` leaves out the previews and menus no
-    route 4 part shows (`unshown_reads.leaving_unshown_out`). `budget` is the caller's request
+    route 4 part shows (`unshown_reads.leaving_unshown_out`), and so does a describe without
+    `option_coverage` that asks for no `menus`. `budget` is the caller's request
     budget, whose deadlines the run keeps. Without one the run starts a budget. The run counts
     the other values of a bound slot (`bound_options.counting_bound_options`). Raises as
     `describe` does.
@@ -70,7 +72,8 @@ async def describe_resolution(
     request = DescribeRequest(
         input=DescribeInput(entry=describe_entry(stored)), response_options=options
     )
-    with counting_bound_options(), leaving_unshown_out(answer and not option_coverage):
+    unshown = not option_coverage and (answer or not menus)
+    with counting_bound_options(), leaving_unshown_out(unshown):
         response = await resolve_async(request, budget=budget, **pipeline_deps(context))
     if not isinstance(response, Resolution):
         raise TypeError(f"A described dataset resolved to a {response.kind} answer")
