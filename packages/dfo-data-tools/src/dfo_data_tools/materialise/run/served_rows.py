@@ -11,6 +11,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.run.anchor import SharedYear
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
@@ -406,19 +407,26 @@ def latest_years(
     applied_window: AppliedWindow | None,
     read: ReadSeries,
     served_period: str | None = None,
+    shared: SharedYear | None = None,
 ) -> dict[str, LatestYear]:
     """`request`'s entry of a result's `latest_years`: the year it elected over the observation group
     it `read`, and the year its rows have (`applied_window`) and their newest period,
-    `served_period`. Empty for a window other than `latest`."""
+    `served_period`. Empty for a window other than `latest`. The newer year is that of `shared`, the
+    year its named places share, where its rows are of that year, or the one a rebuild repeats."""
     if request.window.kind != "latest":
         return {}
+    served = applied_window.end_year if applied_window is not None else None
+    newer = shared.newer if shared is not None and shared.year == served else None
+    if request.window.recorded is not None:
+        newer = request.window.recorded.newer
     return {
         request.stat_var: LatestYear(
             elected=elected,
-            served=applied_window.end_year if applied_window is not None else None,
+            served=served,
             facet_ids=read.facet_ids,
             omitted=read.omitted,
             served_period=served_period,
+            newer=newer,
         )
     }
 

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, final
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-from dfo_analysis_engine.run.anchor import shared_year
+from dfo_analysis_engine.run.anchor import SharedYear, shared_year
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.facets import earliest_date as _earliest
@@ -971,7 +971,7 @@ def reads_dates(window: RequestedWindow | None) -> bool:
 
 def shared_latest_year(
     series: Mapping[tuple[str, str], Iterable[Facet]], *, include: frozenset[str] = frozenset()
-) -> int | None:
+) -> SharedYear | None:
     """The latest year that the named places of a read share, by the facets it dispatches for each
     `(variable, place)` (`dfo_analysis_engine.run.anchor.shared_year`). A year whose rows the read
     cuts counts for no place (`facet_cut`). `None` where a facet's dates are not all read or one is

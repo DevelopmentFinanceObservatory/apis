@@ -12,9 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
-
-NAMED = 5
-"""The most members a sentence names. The `params` beside it name more."""
+from dfo_apis.datasets.wire.named_members import NAMED, listed, members_text
 
 _NAMED_SPANS = 3
 """The most spans of years a sentence names."""
@@ -139,16 +137,6 @@ def _places(step: Mapping[str, Any]) -> tuple[str, str]:
     return "the first side", "the second side"
 
 
-def listed(names: Sequence[str], *, total: int | None = None) -> str:
-    """The first `NAMED` of `names` as a list in words, with how many of `total` it leaves out."""
-    shown = list(names[:NAMED])
-    if more := (len(names) if total is None else total) - len(shown):
-        shown.append(f"{more:,} more")
-    if len(shown) < 3:
-        return " and ".join(shown)
-    return f"{', '.join(shown[:-1])}, and {shown[-1]}"
-
-
 def sentence(text: str) -> str:
     return f"{text[0].upper()}{text[1:]}"
 
@@ -157,7 +145,7 @@ def totals_cut_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     """What the read of an input left out of its group totals. A code or a year that only a group
     reports is then in no amount, and neither is it in a growth or a share of their total."""
     text = (
-        f"{sentence(sides.called(params['input']))} lists group totals, such as {_members(params)}. "
+        f"{sentence(sides.called(params['input']))} lists group totals, such as {members_text(params)}. "
         "They are left out, because a group total can include amounts of the other parties. "
         f"That leaves out {_figures(params['rows'])} of all it holds. "
         "A total of the remaining figures can come to less than a published one."
@@ -170,7 +158,7 @@ def totals_cut_text(params: Mapping[str, Any], *, sides: Sides) -> str:
 
 def parties_text(params: Mapping[str, Any]) -> str:
     """The rows of party totals, or of amounts of no single party, that a step left out."""
-    rows, names = params["rows"], _members(params)
+    rows, names = params["rows"], members_text(params)
     are = "is" if rows == 1 else "are"
     if params["kind"] == "total":
         return (
@@ -191,7 +179,7 @@ def keys_text(
     place of the series where they are more than `NAMED`, or all that the members have."""
     mine, other = sides.pair(params["step"], params["input"])
     rows, count = params.get("rows"), params.get("count", 0)
-    names = _members(params) if count else ""
+    names = members_text(params) if count else ""
     if of_named and (count > NAMED or all(lost == held for _, lost, held in of_named)):
         count = len(of_named)
         names = listed(
@@ -264,7 +252,7 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         if not params.get("count"):
             return f"{text}, a year with no recorded aid."
         have = "has" if params["count"] == 1 else "have"
-        return f"{text} for {_members(params)}, which {have} no recorded aid in that year."
+        return f"{text} for {members_text(params)}, which {have} no recorded aid in that year."
     if params.get("counted_as_zero"):
         operation = next(
             (each.get("operation") for each in sides.steps if each["as"] == params["step"]), None
@@ -273,7 +261,7 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         text = f"The {made}{of} counts a year with no recorded aid as zero."
         if params.get("count"):
             have = "has" if params["count"] == 1 else "have"
-            text += f" {_members(params)} {have} no recorded aid in some of the years."
+            text += f" {members_text(params)} {have} no recorded aid in some of the years."
         return text
     text = f"One value{of} is made of {_counted(asked, 'year')}"
     if present < asked:
@@ -281,17 +269,8 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     text += "."
     if count := params.get("count"):
         have = "has" if count == 1 else "have"
-        text += f" {_members(params)} {have} figures for only some of the years with data."
+        text += f" {members_text(params)} {have} figures for only some of the years with data."
     return text
-
-
-def newer_period_text(params: Mapping[str, Any]) -> str:
-    """The latest period where some of the places or parties a reader names lack a newer one."""
-    have = "has" if params["count"] == 1 else "have"
-    return (
-        f"The latest year here is {params['latest_period']}, because {_members(params)} {have} no "
-        f"figure for {params['newer_period']}."
-    )
 
 
 def cells_text(
@@ -335,13 +314,6 @@ def _when(measure: Mapping[str, Any]) -> list[str]:
     return [f"from {first}" if last is None else f"from {first} to {last}"]
 
 
-def _members(params: Mapping[str, Any]) -> str:
-    """The members or combinations that `params` names, in words, and how many more it counts."""
-    keys = params.get("combinations") or [[member] for member in params.get("members", ())]
-    names = [" with ".join(member["label"] for member in key) for key in keys]
-    return listed(names, total=params.get("count"))
-
-
 def _periods(periods: Sequence[str]) -> str:
     return listed([str(period) for period in periods])
 
@@ -363,7 +335,6 @@ __all__ = [
     "keys_text",
     "listed",
     "measures_text",
-    "newer_period_text",
     "parties_text",
     "period_word",
     "sentence",

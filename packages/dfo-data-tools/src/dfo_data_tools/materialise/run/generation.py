@@ -18,6 +18,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import array_kernel
 
+from dfo_analysis_engine.run.anchor import SharedYear
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
@@ -268,7 +269,7 @@ def servable_rows(
 
 def shared_probe_year(
     members: Iterable[tuple[MemberElection, MemberProbe]],
-) -> int | None:
+) -> SharedYear | None:
     """The latest year the places a reader names share (`shared_latest_year`), over the facets each
     of `members` dispatches at each place, less the places a conversion leaves out. `None` unless
     every window asks for it (`RequestedWindow.shared`), and for a rebuild, which repeats its
@@ -616,6 +617,10 @@ def generate_member(
         selections, precomputed_probe=precomputed_probe, graph=graph
     )
     dispatch_ids = joint_dispatch_facet_ids(probe.candidates, election, member=0)
+
+    def shared(omitted: Sequence[tuple[str, str]]) -> SharedYear | None:
+        return shared_probe_year([((request, dispatch_ids, omitted), probe)])
+
     elected: ElectedRead | None = None
     reads: ReadLog | None = None
     share = ShareRows(cap=ceiling) if request.window.kind != "latest" else None
@@ -645,7 +650,7 @@ def generate_member(
         )
         elected = ElectedRead(
             elect=(
-                (lambda omitted: shared_probe_year([((request, dispatch_ids, omitted), probe)]))
+                (lambda omitted: None if (found := shared(omitted)) is None else found.year)
                 if request.window.shared and request.window.recorded is None
                 else partial(
                     elected_latest_year, request, coverage=coverage, facet_ids=dispatch_ids
@@ -718,6 +723,7 @@ def generate_member(
             applied_window=outcome.applied_window,
             read=read,
             served_period=outcome.served_period,
+            shared=shared(omitted),
         ),
         read_series={request.stat_var: read},
         held_runs=read_runs([(probe.candidates, frozenset(dispatch_ids))]),

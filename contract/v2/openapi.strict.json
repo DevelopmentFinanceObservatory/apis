@@ -275,7 +275,9 @@
     "combinations",
     "count",
     "counted_as_zero",
-    "zero_year"
+    "zero_year",
+    "latest_period",
+    "newer_period"
    ],
    "x-step": "On a derived dataset, the as of the step that makes one value of several years and lacks a value in some of them, or of a growth that counts its first or last year as zero. A warning on an answer carries no param.",
    "x-input": "The input or step name the step reads.",
@@ -285,7 +287,9 @@
    "x-combinations": "The first 20 combinations of members with a value in only some of the years_present, where the step reads several columns.",
    "x-count": "How many members, or combinations of members, have a value in only some of the years_present.",
    "x-counted_as_zero": "True on a warning of its own for a mean or a lowest value over years of aid: members, or combinations, are then those with no recorded aid in some of the years asked for, and each of those years counts as zero for them. A year does not count in which the donor reported nothing to the dataset, no donor has an amount under the codes asked for, or the source has only part of its figures, nor one before the first or after the last year in which the tables of the same publisher have aid to the recipient, and neither does a year that the input does not ask for.",
-   "x-zero_year": "On a warning of its own for a growth over aid, the first or the last year it reads, which counts as zero, by the conditions of counted_as_zero, for the members or combinations named, those with a first year of zero that it can state no relative change for among them. years and years_present are then both 2."
+   "x-zero_year": "On a warning of its own for a growth over aid, the first or the last year it reads, which counts as zero, by the conditions of counted_as_zero, for the members or combinations named, those with a first year of zero that it can state no relative change for among them. years and years_present are then both 2.",
+   "x-latest_period": "On a dataset or a derived dataset of the latest year, the latest period that all the places or parties it names share, where some of them lack a newer one. members, or combinations, are then those that lack it, and count is how many they are.",
+   "x-newer_period": "The newer period, which only some of them have a figure for."
   },
   "combinations_missing": {
    "severity": "warn",
@@ -8045,7 +8049,7 @@
        ]
       },
       "then": {
-       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those. Where the latest period is older than another that some of the named members lack, it states both periods and those members instead.",
+       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those. A dataset or a derived dataset whose latest period is older than another that some of the named members lack states both periods and those members instead.",
        "properties": {
         "params": {
          "type": "object",

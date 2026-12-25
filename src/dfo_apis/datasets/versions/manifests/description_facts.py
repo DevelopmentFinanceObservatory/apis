@@ -79,6 +79,7 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "reporters_summed": WarningRoute("caveat", "caveats.reporters_summed"),
     "reporters_combined": WarningRoute("caveat", "caveats.reporters_combined"),
     "coverage_below_scope": WarningRoute("warning", "warnings"),
+    "date_coverage_partial": WarningRoute("warning", "warnings"),
     "empty_result": WarningRoute("warning", "warnings"),
     "enrichment_unavailable": WarningRoute("warning", "warnings"),
     "official_donors_read": WarningRoute("warning", "warnings"),

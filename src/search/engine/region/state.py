@@ -207,7 +207,7 @@ from search.engine.region.result import (
     source_code_refusal_result,
 )
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes, StatusPlan
-from search.engine.region.whole_totals import whole_total_warnings
+from search.engine.region.whole_totals import newer_year_warnings, whole_total_warnings
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
@@ -281,11 +281,12 @@ def whole_totals_as_read(
     """`whole_total_available` for `spec` (`whole_totals.whole_total_warnings`), read over the
     identity its rows were read for: where `spec` is the Spec minted as `minted`, the
     composite's table identity, read within its populations (`MintedComposite.read`,
-    `MintedComposite.populations`), else the identity in `spec`."""
+    `MintedComposite.populations`), else the identity in `spec`. The warning of a newer year that
+    some of the named places lack (`whole_totals.newer_year_warnings`) comes first."""
     if minted is None:
-        return whole_total_warnings(
-            spec, identity=spec.definition.identity, populations=None, coverage=coverage
-        )
+        identity = spec.definition.identity
+        wholes = whole_total_warnings(spec, identity=identity, populations=None, coverage=coverage)
+        return [*newer_year_warnings(spec), *wholes]
     return whole_total_warnings(
         spec, identity=minted.read, populations=minted.populations, coverage=coverage
     )

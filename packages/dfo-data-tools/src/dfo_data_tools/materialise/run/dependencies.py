@@ -158,7 +158,7 @@ class Dependencies:
         `{"start_year", "end_year"}` or null. A `latest` run adds `latest_years`, one
         `{"stat_var", "elected", "served", "facet_ids", "omitted"}` per member, `omitted` a
         list of `{"role", "entity"}`, with `served_period` beside `served` for a member
-        that served a period. A run keyed on an import adds `imported_data`, a composite run `composites`, one
+        that served a period, and `newer` for one that gave a newer year up (`LatestYear.newer`). A run keyed on an import adds `imported_data`, a composite run `composites`, one
         `{"provenance", "digest"}` per composite, and a run of a declared dataset
         `revisions`, one `{"ref", "revision"}` per dataset, and `member_sets`, one
         `{"ref", "digest"}` per dataset. A run over an official-finance table adds
@@ -188,6 +188,11 @@ class Dependencies:
                 | (
                     {"served_period": latest.served_period}
                     if latest.served_period is not None
+                    else {}
+                )
+                | (
+                    {"newer": {"period": latest.newer[0], "without": list(latest.newer[1])}}
+                    if latest.newer is not None
                     else {}
                 )
                 for stat_var, latest in self.latest_years

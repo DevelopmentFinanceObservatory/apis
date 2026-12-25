@@ -60,11 +60,15 @@ class RecordedRead:
     `served` is the expectation the read is checked against
     (`generation.require_pinned_period`): rows at `periods` alone when True, zero rows when
     False. Anything else would make a different version.
+
+    `newer` is what the version recorded of a newer year (`LatestYear.newer`), which the rebuild
+    records again.
     """
 
     year: int | None
     periods: tuple[str, ...] = ()
     served: bool = True
+    newer: tuple[str, tuple[str, ...]] | None = None
 
 
 def recorded_periods(window: RequestedWindow) -> list[str] | None:
@@ -177,13 +181,15 @@ class LatestYear:
     recorded it. `facet_ids` and `omitted` are what the election
     counted: the observation group of the facets the read dispatched, less the `(graph role, entity)`
     rows a conversion left out. The same request, facets and omissions elect the same year
-    from the same index."""
+    from the same index. `newer` is the newer year that some of the named places lack, and those
+    places, where the year is the one they share (`RequestedWindow.shared`)."""
 
     elected: int | None
     served: int | None
     facet_ids: tuple[str, ...] = ()
     omitted: tuple[tuple[str, str], ...] = ()
     served_period: str | None = None
+    newer: tuple[str, tuple[str, ...]] | None = None
 
     @property
     def fell_back(self) -> bool:

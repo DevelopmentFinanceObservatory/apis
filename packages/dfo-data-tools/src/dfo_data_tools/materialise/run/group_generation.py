@@ -11,6 +11,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.run.anchor import SharedYear
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_columns
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
@@ -454,8 +455,10 @@ class GroupRowStreamer:
         continuing: Sequence[ContinuedSeries],
         reporting_organisation: bool,
         family_year: int | None = None,
+        shared: SharedYear | None = None,
     ) -> None:
         self._dcid_requests = dcid_requests
+        self._shared = shared
         self._family_year = family_year
         # The year the family elected, recorded for every member even when no member has
         # a row of it and the group serves the newest period of the read instead.
@@ -719,6 +722,7 @@ class GroupRowStreamer:
                     applied_window=applied_window,
                     read=read,
                     served_period=columnar.newest_period(table),
+                    shared=self._shared,
                 )
             )
         return table
@@ -1095,12 +1099,14 @@ def generate_group(
         member_concurrency=member_concurrency,
         places=[member.places for member in probed],
     )
+    family_year, shared = _family_election(
+        ordered.dcid_requests, ordered.dcid_plans, probed=probed, coverage=coverage_index
+    )
     streamer = GroupRowStreamer(
         dcid_requests=ordered.dcid_requests,
         dcid_plans=ordered.dcid_plans,
-        family_year=_family_election(
-            ordered.dcid_requests, ordered.dcid_plans, probed=probed, coverage=coverage_index
-        ),
+        family_year=family_year,
+        shared=shared,
         chunks=ordered.chunks,
         sdmx=sdmx,
         graph=graph,
@@ -1148,9 +1154,10 @@ def _family_election(
     *,
     probed: Sequence[MemberProbe],
     coverage: CoverageIndex | None,
-) -> int | None:
+) -> tuple[int | None, SharedYear | None]:
     """The one year a `latest` group serves every `latest` member (`family_latest_year`, or
-    `shared_probe_year` over `probed`, the members' probes in request order, where they share one),
+    `shared_probe_year` over `probed`, the members' probes in request order, where they share one,
+    which is given beside it),
     elected before any chunk is dispatched. None for a group with no `latest` member and for
     one the index elects no year for.
 
@@ -1212,7 +1219,9 @@ def _family_election(
             )
         )
     shared = shared_probe_year(zip(members, probes, strict=True))
-    return family_latest_year(members, coverage=coverage) if shared is None else shared
+    if shared is not None:
+        return shared.year, shared
+    return family_latest_year(members, coverage=coverage), None
 
 
 def _merge_latest_windows(windows: Sequence[AppliedWindow | None]) -> AppliedWindow | None:

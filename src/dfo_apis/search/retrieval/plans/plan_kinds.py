@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from dfo_analysis_engine.run.anchor import MAX_NAMED
+from dfo_analysis_engine.run.anchor import MAX_NAMED, SharedYear
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.plans.facet_election import RoleBulkCandidate
 from dfo_apis.search.retrieval.plans.plan_series import (
@@ -79,11 +79,19 @@ def names_places(places: Collection[str]) -> bool:
 
 
 def _shared_years(plan: ReadPlan) -> Mapping[str, int]:
-    """The year the places of a standard `plan` share, keyed by member, empty where they share none
-    (`dfo_data_tools.materialise.facets.candidates.shared_latest_year`)."""
-    assert isinstance(plan, PairPlan)
-    year = shared_latest_year({(s.stat_var, s.key[1]): s.group for s in plan.series})
-    return {} if year is None else dict.fromkeys(plan.members, year)
+    """The year the places of a standard `plan` share, keyed by member, empty where they share
+    none."""
+    shared = shared_year(plan)
+    return {} if shared is None else dict.fromkeys(plan.members, shared.year)
+
+
+def shared_year(plan: ReadPlan | None) -> SharedYear | None:
+    """The latest year the places of `plan` share
+    (`dfo_data_tools.materialise.facets.candidates.shared_latest_year`), `None` for a plan that
+    elects its year another way."""
+    if not isinstance(plan, PairPlan) or plan.elect is not _shared_years or plan.years != "latest":
+        return None
+    return shared_latest_year({(s.stat_var, s.key[1]): s.group for s in plan.series})
 
 
 def _election_years(plan: ReadPlan) -> PlanYears:

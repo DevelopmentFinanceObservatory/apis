@@ -18,16 +18,22 @@ from __future__ import annotations
 import logging
 from collections.abc import Coroutine
 from dataclasses import replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from dfo_apis.datasets.serving.builds.build import under_recorded_periods
 from dfo_apis.datasets.serving.builds.engine_query import sharing_years
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.wire.models.manifest import MissingYearCoverage
+from dfo_apis.datasets.wire.named_members import newer_year_warning
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
+from dfo_apis.search.models.parts.warning_codes import (
+    DATE_COVERAGE_PARTIAL,
+    OBSERVATIONS_PROBE_FAILED,
+)
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.stores.specs.issued import IdentityVersion, issuing
@@ -338,14 +344,19 @@ def test_the_latest_year_of_two_named_places_is_one_that_both_have(
     search_settings,
 ) -> None:
     """Search and a build of one variable, or of two, serve the year that both places have, where it
-    is at most five years older than the newest. A version 1 read serves the newest."""
+    is at most five years older than the newest, and say in one sentence who has no newer figure. A
+    rebuild says it again. A version 1 read serves the newest."""
     search_settings(obs_preview_max_pairs=120)
     world = _world("standard", ((ALAND, aland, aland), (BLAND, _TO_2023, _TO_2023)))
     with issuing(version):
         answer = _latest_answer(world)
-    found, window, _warnings = _search_served(world, answer)
+    found, window, warnings = _search_served(world, answer)
     (spec,) = answer.specs
     (year,) = {int(period) for _, period in served}
+    names = {each.ref: {"label": each.label} for each in spec.resolved.entities}
+    newer = ("2023", (ALAND,)) if year == 2022 else None
+    said = [] if newer is None else [newer_year_warning("2022", *newer, fields=names)["detail"]]
+    assert [each.message for each in warnings if each.code == DATE_COVERAGE_PARTIAL] == said
 
     assert found == served
     assert window == TimeWindow(start_year=year, end_year=year)
@@ -364,8 +375,8 @@ def test_the_latest_year_of_two_named_places_is_one_that_both_have(
             replace(request, role_bindings={"observationAbout": [ALAND, BLAND]})
             for request in _requests(each)
         ]
-        result = materialise_group(
-            sharing_years(stored, requests),
+        read = partial(
+            materialise_group,
             sdmx=each.materialise_sdmx,
             graph=each.materialise_graph,
             materialiser_build="latest-parity",
@@ -373,6 +384,11 @@ def test_the_latest_year_of_two_named_places_is_one_that_both_have(
             parties={},
             coverage=each.index,
         )
+        result = read(sharing_years(stored, requests))
+        recorded = result.dependencies.as_json()
+        again = read(under_recorded_periods(sharing_years(stored, requests), recorded))
+        for built in (result, again):
+            assert {late.newer for _, late in built.dependencies.latest_years} == {newer}
         built = [
             (row[frame.columns.index("observationAbout")], row[frame.columns.index("time_period")])
             for frame in result.frame_chunks()

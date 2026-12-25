@@ -52,7 +52,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import pyarrow as pa
 from dfo_frame_grammar import (
@@ -105,6 +105,7 @@ __all__ = [
     "LeftOutSeries",
     "Newer",
     "ResolvedPeriods",
+    "SharedYear",
     "latest_period",
     "named_columns_under",
     "shared_year",
@@ -317,7 +318,15 @@ def _of_named(
     return _Chosen(anchor=anchor, rule=rule, newer=newer)
 
 
-def shared_year(lines: Mapping[tuple[str, str], Collection[int]]) -> int | None:
+class SharedYear(NamedTuple):
+    """The latest `year` that the named places of a plain read share, with the `newer` year it gave up
+    and the places without it (`Newer`)."""
+
+    year: int
+    newer: tuple[str, tuple[str, ...]] | None = None
+
+
+def shared_year(lines: Mapping[tuple[str, str], Collection[int]]) -> SharedYear | None:
     """The latest year of the plain read of `lines`, the years of each `(variable, place)`, where a
     reader names the places: the one a calculation over the same rows counts from
     (`latest_period`). `None` where fewer than two places have a year, or no year meets the rule."""
@@ -334,8 +343,14 @@ def shared_year(lines: Mapping[tuple[str, str], Collection[int]]) -> int | None:
         alone = latest_anchor([counted])
     except RollingAnchorUnresolved:
         alone = None
-    found = _of_named(members, [counted], alone).anchor
-    return None if found is None else int(found.period)
+    found = _of_named(members, [counted], alone)
+    if found.anchor is None:
+        return None
+    newer = found.newer
+    return SharedYear(
+        year=int(found.anchor.period),
+        newer=None if newer is None else (newer.period, tuple(place for (place,) in newer.without)),
+    )
 
 
 def _over(

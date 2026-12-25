@@ -1452,6 +1452,7 @@ _WARNING_ROWS = [
     ("reporters_summed", "caveat", "caveats.reporters_summed"),
     ("reporters_combined", "caveat", "caveats.reporters_combined"),
     ("coverage_below_scope", "warning", "warnings"),
+    ("date_coverage_partial", "warning", "warnings"),
     ("empty_result", "warning", "warnings"),
     ("enrichment_unavailable", "warning", "warnings"),
     ("official_donors_read", "warning", "warnings"),

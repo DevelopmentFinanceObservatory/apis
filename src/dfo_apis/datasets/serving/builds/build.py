@@ -128,6 +128,7 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.wire.models.manifest import PartyTotalsLeftOutModel
+from dfo_apis.datasets.wire.named_members import newer_year_warning
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
@@ -487,6 +488,12 @@ def _build_version(
             uncut_versions=() if withdrawn is None else uncut_versions,
         )
     left_out_refs = _left_out_refs(left_out or ())
+    late = {
+        (str(latest.served), *latest.newer)
+        for _, latest in result.dependencies.latest_years
+        if latest.newer is not None
+    }
+    lacking = [place for _, _, places in late for place in places]
     fields = read_build_fields(
         deps.enrichment,
         [
@@ -494,6 +501,7 @@ def _build_version(
             *left_out_refs,
             *unserved_places(result.warnings),
             *refused,
+            *lacking,
         ],
         deadline=deps.deadline,
     )
@@ -567,6 +575,7 @@ def _build_version(
     )
     if (caution := other_amounts_caution(requests, shape)) is not None:
         cautions.append(caution)
+    cautions += [newer_year_warning(*each, fields=fields) for each in sorted(late)]
     if cautions:
         facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), *cautions]
     return BuiltVersion(
@@ -725,7 +734,7 @@ def under_recorded_periods(
 
     A `StatVar` the version served reads the year its rows had and the one period they had
     in it (`served_period`), and expects rows at that period alone, so a newer month of the
-    same year does not displace it. A `StatVar` the version served nothing of sat out of its
+    same year does not displace it. It states again the newer year the version gave up. A `StatVar` the version served nothing of sat out of its
     group, its component's members in a composite: it reads the year and the periods its
     siblings in that group served and expects no row, so a rebuild that now finds a row for
     it there refuses, and a row at another period is not read. With no sibling serving a
@@ -737,6 +746,7 @@ def under_recorded_periods(
     version that recorded no periods, stays as it is."""
     recorded = resolved_periods.get("latest_years") if resolved_periods is not None else None
     served: dict[str, tuple[int, str | None]] = {}
+    newer: dict[str, tuple[str, tuple[str, ...]]] = {}
     elected: dict[str, int | None] = {}
     for entry in recorded if isinstance(recorded, list) else ():
         if not isinstance(entry, Mapping):
@@ -748,11 +758,17 @@ def under_recorded_periods(
         period = entry.get("served_period")
         if isinstance(year, int):
             served[stat_var] = (year, period if isinstance(period, str) else None)
+            if late := entry.get("newer"):
+                newer[stat_var] = (late["period"], tuple(late["without"]))
         else:
             elected_year = entry.get("elected")
             elected[stat_var] = elected_year if isinstance(elected_year, int) else None
     reads = {
-        stat_var: RecordedRead(year=year, periods=(period,) if period is not None else ())
+        stat_var: RecordedRead(
+            year=year,
+            periods=(period,) if period is not None else (),
+            newer=newer.get(stat_var),
+        )
         for stat_var, (year, period) in served.items()
     }
     # Each component of a composite materialises as its own group, and a group serves one

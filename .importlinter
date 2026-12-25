@@ -413,7 +413,7 @@ layers =
     version
     schema | capabilities
     models | records | shared_amounts | warnings
-    codes | refusals
+    codes | refusals | named_members
 
 [importlinter:contract:maintenance-layers]
 name = Maintenance: the CLI above the task families, the shared sweeps at the bottom
