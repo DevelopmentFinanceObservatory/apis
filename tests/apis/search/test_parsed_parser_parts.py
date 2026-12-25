@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import re
 import time
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.v2.answer.request_map import ask_body, to_resolve_request
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedPart, InterpretedRequest, finished_region
@@ -33,6 +35,7 @@ from search.engine.entry.parser_parts import (
     read_parser_query,
     with_sectors_read_as_places,
 )
+from search.engine.entry.sector_words import sectors_named
 from search.engine.region import result
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
@@ -1340,6 +1343,23 @@ def _sector_part(measure: str, *places: str, **fields) -> ParsedPart:
             [_sector_part("aid", "Kenya", "health")],
             [("aid for health", [], [], ["Kenya"])],
         ),
+        # Another measure in one list with the aid has the sector too, in either order.
+        *(
+            (
+                f"{first} and {second} to Kenya for Communications",
+                [
+                    _sector_part(measure.lower(), "Kenya", "Communications")
+                    for measure in (first, second)
+                ],
+                [
+                    ("aid", ["220"], [], ["Kenya"])
+                    if measure.lower() == "aid"
+                    else ("exports", [], ["Communications"], ["Kenya"])
+                    for measure in (first, second)
+                ],
+            )
+            for first, second in (("Exports", "aid"), ("Aid", "exports"))
+        ),
         # The part that asks for aid has the sector, and the other loses the entity.
         (
             "Aid to Kenya for Communications and GDP of Kenya",
@@ -1378,7 +1398,9 @@ def test_a_sector_read_as_a_place_is_the_sector(query, parts, expected) -> None:
     missing = ("Communications", "Communications and Tourism", "health")
     resolver = _Resolver({"Energy": Resolved(entity=_IDA), **dict.fromkeys(missing, NotFound())})
     read = asyncio.run(
-        with_sectors_read_as_places(parts, resolver=resolver, deadline=time.monotonic() + 5)
+        with_sectors_read_as_places(
+            parts, query=query, resolver=resolver, deadline=time.monotonic() + 5
+        )
     )
     read = read_parser_query(read, query=query).parts
     assert [
@@ -1400,7 +1422,9 @@ def test_a_sector_that_names_only_another_kind_of_node_is_the_sector() -> None:
 
     parts = [_sector_part("aid", "Kenya", "Tourism")]
     read = asyncio.run(
-        with_sectors_read_as_places(parts, resolver=_ByKind({}), deadline=time.monotonic() + 5)
+        with_sectors_read_as_places(
+            parts, query="", resolver=_ByKind({}), deadline=time.monotonic() + 5
+        )
     )
     assert read[0].purpose_codes == ["332"]
 
@@ -1413,7 +1437,51 @@ def test_a_sector_stays_a_place_where_its_resolution_is_lost() -> None:
     parts = [_sector_part("aid", "Kenya", "Communications")]
     with recording_degraded_reads() as reads:
         read = asyncio.run(
-            with_sectors_read_as_places(parts, resolver=_Lost({}), deadline=time.monotonic() + 5)
+            with_sectors_read_as_places(
+                parts, query="", resolver=_Lost({}), deadline=time.monotonic() + 5
+            )
         )
     assert read == parts
     assert reads.cut or reads.degraded
+
+
+@pytest.mark.parametrize(
+    ("text", "party"),
+    [
+        ("SADC", True),
+        ("HIPC", True),
+        ("hipc", True),
+        ("Heavily Indebted Poor Countries", True),
+        ("ACP/EU", True),
+        ("commercial banks", True),
+        ("HIV/AIDS control", False),
+        ("STI control", False),
+        ("ICT", False),
+    ],
+)
+def test_a_group_that_nothing_resolves_is_no_sector(text, party) -> None:
+    part = _sector_part("aid", text)
+    resolver = _Resolver({text: NotFound()})
+    (read,) = asyncio.run(
+        with_sectors_read_as_places(
+            [part], query=f"Aid to {text}", resolver=resolver, deadline=time.monotonic() + 5
+        )
+    )
+    assert (read == part) == party
+    assert bool(read.purpose_codes) != party
+
+
+def test_each_abbreviation_that_names_a_purpose_is_a_party_or_a_sector() -> None:
+    """A new one in the code index is to be put on one side."""
+    index = get_index()
+    names = {
+        text
+        for row in index.codes
+        if row.code_system == "crsPurpose"
+        for text in row.synonyms
+        if re.fullmatch(r"[A-Z]{2,}(/[A-Z]{2,})*", text)
+    }
+    assert {text for text in names if not sectors_named(text, index)} == {
+        "ACP/EU", "ASEAN", "FTAA", "HIPC", "SADC", "UNDPA", "UNDPKO", "WFP", "WTO",
+    }  # fmt: skip
+    assert names >= {"AIDS", "HIV", "ICT", "STD"}

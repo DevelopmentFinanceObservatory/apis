@@ -99,6 +99,19 @@ _KIND_WORDS = frozenset(
     }
 )  # fmt: skip
 
+# The names of a purpose that are also those of a group of countries, an organisation or a class
+# of creditors: "SADC" is a name of regional trade agreements, "HIPC" of relief of multilateral
+# debt. "Aid to SADC" asks for no sector.
+_PARTY_NAMES = frozenset(
+    tuple(name.split())
+    for name in (
+        "acp eu", "asean", "ftaa", "sadc", "hipc", "hipc trust fund",
+        "heavily indebted poor countries", "undpa", "undpko", "wfp", "world food programme", "wto",
+        "world trade organisation", "central bank", "central banks", "commercial bank",
+        "commercial banks",
+    )
+)  # fmt: skip
+
 # Words that join the two sides of a comparison: "compare GDP with aid".
 _SIDE_WORDS = frozenset({"with", "against", "versus", "vs", "compared"})
 
@@ -219,10 +232,13 @@ def with_written_codes(
 
 def sectors_named(text: str, index: CodeIndex) -> dict[str, str]:
     """The purpose code of each name that `text` is made of, by the name as written:
-    "Communications", or "Communications and Transport". Empty where `text` has another word. Of
-    a sector and a purpose within it that share a name, the sector's."""
+    "Communications", or "Communications and Transport". Empty where `text` has another word, or
+    a name that is a party's too (`_PARTY_NAMES`). Of a sector and a purpose within it that share a
+    name, the sector's."""
     words = _QueryWords(text, (), (), index)
     names = words.names(unread=[True] * len(words.tokens))
+    if any(tuple(words.folded[name.start : name.end]) in _PARTY_NAMES for name in names):
+        return {}
     named = {at for name in names for at in range(name.start, name.end)}
     if any(at not in named and word != "and" for at, word in enumerate(words.folded)):
         return {}
@@ -233,13 +249,18 @@ def sectors_named(text: str, index: CodeIndex) -> dict[str, str]:
 
 
 def with_sector_for_place(
-    parts: Sequence[ParsedPart], places: Mapping[str, Mapping[str, str]], *, index: CodeIndex
+    parts: Sequence[ParsedPart],
+    places: Mapping[str, Mapping[str, str]],
+    *,
+    query: str,
+    index: CodeIndex,
 ) -> list[ParsedPart]:
-    """`parts` without their entities whose text is in `places`, each with the sectors it names
+    """`parts`, a reader's of `query`, without their entities whose text is in `places`, each with the sectors it names
     (`sectors_named`). A sector is a purpose code of each such part that asks for aid and names
-    no sector. Where none does, it is a qualifier of each, which applies it or says it does not.
+    no sector. Where none does, it is a qualifier of each, which applies it or says it does not,
+    as it is of a part whose measure is in one list with the aid (`_QueryWords.beside_aid`).
     A part whose measure names the sector already has it."""
-    words = _QueryWords("", (), parts, index)
+    words = _QueryWords(query, (), parts, index)
 
     def held(part: ParsedPart) -> dict[str, str]:
         texts = [entity.text for entity in part.entities or () if _is_sector(entity, places)]
@@ -258,10 +279,11 @@ def with_sector_for_place(
             update["purpose_codes"] = codes
         else:
             own = " ".join((part.variable_text, *part.qualifiers))
+            beside = words.beside_aid(part, parts)
             left = [
                 name
                 for name, code in sectors.items()
-                if code not in aid and not writes_words(own, name)
+                if (code not in aid or beside) and not writes_words(own, name)
             ]
             update["qualifiers"] = [*part.qualifiers, *left]
         read.append(part.model_copy(update=update))
@@ -655,7 +677,8 @@ class _QueryWords:
         flows = [other for other in parts if self.bare(other, coded=True)]
         return any(
             _LIST_JOINS.fullmatch(self.query, self.tokens[end - 1].end, self.tokens[start].start)
-            for one, two in ((part, flow) for flow in flows)
+            for flow in flows
+            for one, two in ((part, flow), (flow, part))
             for _, end in self._runs(folded_words(one.variable_text))
             for start, _ in self._runs(folded_words(two.variable_text))
             if end <= start

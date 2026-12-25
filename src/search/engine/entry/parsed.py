@@ -1215,7 +1215,9 @@ async def read_request(
         # stretch blanked: compared measures stay separate parts, and the stretches no
         # field claims reach the bind of a one-part request.
         posted = parts
-        parts = await with_sectors_read_as_places(parts, resolver=resolver, deadline=deadline)
+        parts = await with_sectors_read_as_places(
+            parts, query=exclusions.text, resolver=resolver, deadline=deadline
+        )
         query_reading = read_parser_query(parts, query=exclusions.text)
         parts = query_reading.parts
         reader = dataclasses.replace(
