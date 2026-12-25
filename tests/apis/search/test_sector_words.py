@@ -720,9 +720,31 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 ("Aid to Kenya, 12220", "Kenya", "12220"),
                 ("Aid to Kenya in 120", "Kenya", "120"),
                 ("120 aid to Kenya", "Kenya", "120"),
+                ("Aid for 120 Kenya 2020", "Kenya", "120"),
                 ("Aid to Algeria (130) in 2020", "Algeria", "130"),
-                ("Aid to recipient code 236 in 2020", "Kenya", "236"),
-                ("Aid from donor code 110 to Kenya", "Kenya", "110"),
+            )
+        ),
+        # So is another system's number, which the reader's own code does not make a sector.
+        *(
+            (query, [_part("aid", *codes, places=("Algeria",))], [kept], [said])
+            for query, codes, kept, said in (
+                ("Aid to Algeria (130) in 2020", ["130"], [], ("purpose code 130",)),
+                ("Aid to recipient code 236", ["236"], [], ("recipient code 236",)),
+                ("Aid to recipient code 236", [], [], ("recipient code 236",)),
+                (
+                    "Aid to the recipient with code 236",
+                    [],
+                    [],
+                    ("recipient with code 236",),
+                ),
+                ("Aid by donor 110 to Algeria", ["110"], [], ("donor 110",)),
+                ("Aid through channel code 41000 for 110", ["110"], ["110"], ()),
+                # The query writes the number, or its name, for a sector too.
+                ("Aid to Algeria (130) for 130", ["130"], ["130"], ()),
+                ("Education aid to Algeria (110)", ["110"], ["110"], ()),
+                ("Aid to Algeria for health code 120", ["120"], ["120"], ()),
+                ("Aid to Algeria, OECD code 120", ["120"], ["120"], ()),
+                ("Aid to 151 in Algeria", ["151"], ["151"], ()),
             )
         ),
         # A number that counts is no code.
@@ -751,6 +773,8 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 "Aid to Kenya for 120 million people",
                 "Aid to Kenya for $120",
                 "Aid to Kenya for 120 $",
+                "Aid of USD 120 to Kenya",
+                "Aid to Kenya for USD 120",
                 "Aid to Kenya for 999",
                 "Aid of 120 to Kenya",
                 "The 120 aid projects of Kenya",

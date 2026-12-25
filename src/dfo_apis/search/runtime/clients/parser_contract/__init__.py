@@ -693,7 +693,10 @@ def _formless(part: dict[str, Any], at: str | None) -> list[str]:
     quantity = part.get("quantity")
     if isinstance(quantity, dict) and (form := quantity.get("form")) in get_args(QuantityForm):
         at = at or ("base" if quantity.get("base") and form not in BASE_FORMS else "scale")
-        match at, quantity.pop(at, None):
+        value = quantity.pop(at, None)
+        if at == "scale" and isinstance(value, str) and value.isdecimal():
+            value = int(value)
+        match at, value:
             case "scale", 100 if form == "share":
                 # A share in per cent.
                 return []
