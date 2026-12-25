@@ -31,6 +31,7 @@ while its dataset is built again (`staleness.StaleReason.ABSENT_YEARS`).
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -69,6 +70,9 @@ RECEIVED = "to "
 
 type Codes = frozenset[tuple[str, frozenset[str]]]
 """The values that some columns of codes or variables keep (`with_codes`)."""
+
+type UnderCodes = Callable[[Codes], tuple[frozenset[str], str] | None]
+"""The variables of a base under some codes, and a name for those (`with_codes`)."""
 
 
 @dataclass(frozen=True)
@@ -158,36 +162,46 @@ def publisher_variables(refs: Collection[str], index: CodeIndex) -> tuple[str, .
     return tuple(row.dcid for row in index.statvars if not tables.isdisjoint(row.datasets))
 
 
-def with_codes(
-    refs: Collection[str], kept: Codes, index: CodeIndex
-) -> tuple[frozenset[str], str] | None:
-    """Those of the variables `refs` whose amounts have the values `kept` of some columns, a
-    variable, or a code or one above it, and a name for those values. `None` where they leave out
-    none of `refs`. A column that says nothing of `refs`, such as the name of a sum of several,
-    leaves out none."""
-    found = every = frozenset(map(bare_dcid, refs))
-    codes = {
-        dcid: {} if (row := index.statvar_by_dcid(dcid)) is None else row.constraint_properties
-        for dcid in every
-    }
-    named: list[str] = []
-    for column, values in kept:
-        if column == STAT_VAR_COLUMN:
-            if of_base := values & every:
-                found &= of_base
-                named.append("|".join(sorted(of_base)))
-            continue
-        axis = column.removeprefix(STAT_VAR_PREFIX)
-        if not any(axis in of for of in codes.values()):
-            continue
-        found = frozenset(
-            dcid
-            for dcid in found
-            if (code := codes[dcid].get(axis)) is not None
-            and (code in values or any(index.code_within(code, value) for value in values))
+def with_codes(refs: Collection[str], index: CodeIndex) -> UnderCodes:
+    """What gives, for the values that some columns keep, those of the variables `refs` whose amounts
+    have them, a variable, or a code or one above it, and a name for those values. It gives `None`
+    where they leave out none of `refs`. A column that says nothing of `refs`, such as the name of a
+    sum of several, leaves out none.
+
+    A base can have thousands of variables under a few hundred codes, and each line asks for its own, so
+    the variables are put under their codes once, and a value is compared with the codes."""
+    every = frozenset(map(bare_dcid, refs))
+    of_axis: dict[str, dict[str, set[str]]] = {}
+    for dcid in every:
+        if (row := index.statvar_by_dcid(dcid)) is not None:
+            for axis, code in row.constraint_properties.items():
+                of_axis.setdefault(axis, {}).setdefault(code, set()).add(dcid)
+
+    @functools.cache
+    def under(axis: str, values: frozenset[str]) -> frozenset[str]:
+        return frozenset().union(
+            *(
+                having
+                for code, having in of_axis[axis].items()
+                if code in values or any(index.code_within(code, value) for value in values)
+            )
         )
-        named.append("|".join(sorted(values)))
-    return None if found == every else (found, " ".join(sorted(named)))
+
+    def of_codes(kept: Codes) -> tuple[frozenset[str], str] | None:
+        found = every
+        named: list[str] = []
+        for column, values in kept:
+            axis = column.removeprefix(STAT_VAR_PREFIX)
+            if column == STAT_VAR_COLUMN:
+                if of_base := values & every:
+                    found &= of_base
+                    named.append("|".join(sorted(of_base)))
+            elif axis in of_axis:
+                found &= under(axis, values)
+                named.append("|".join(sorted(values)))
+        return None if found == every else (found, " ".join(sorted(named)))
+
+    return of_codes
 
 
 def _measure(row: StatVarRow) -> tuple[object, ...]:
