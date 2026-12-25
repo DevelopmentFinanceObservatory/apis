@@ -11,8 +11,8 @@ from typing import Any, Final, cast
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
 from dfo_apis.datasets.wire.warnings import (
-    UNIT_CONVERSION_UNAVAILABLE,
-    UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
+    UNIT_NOT_AS_STATED,
+    UNIT_NOT_AS_STATED_SEVERITY,
 )
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -152,8 +152,8 @@ def _caution(found: _OtherAmounts | None) -> dict[str, object] | None:
         return None
     other = f" For current US dollars, read {found.in_dollars}." if found.in_dollars else ""
     return {
-        "code": UNIT_CONVERSION_UNAVAILABLE,
-        "severity": UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
+        "code": UNIT_NOT_AS_STATED,
+        "severity": UNIT_NOT_AS_STATED_SEVERITY,
         "detail": f"The dataset asks for {found.asked}, which this series cannot be converted to. "
         f"Its figures are in {found.are}.{other}",
     }

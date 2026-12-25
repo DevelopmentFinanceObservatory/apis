@@ -797,9 +797,7 @@ def test_a_dataset_that_has_a_version_keeps_its_figures_and_says_what_unit_they_
 
     assert again.status_code in (200, 201), again.text
     assert again.json()["id"] == stored
-    [caution] = [
-        each for each in again.json()["warnings"] if each["code"] == "unit_conversion_unavailable"
-    ]
+    [caution] = [each for each in again.json()["warnings"] if each["code"] == "unit_not_as_stated"]
     assert "purchasing-power dollars at current prices" in caution["detail"]
     assert "read worldBank/NY_GDP_MKTP_CD" in caution["detail"]
     assert not schema_errors("VersionFacts", again.json())
@@ -817,12 +815,17 @@ def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_
         again = rig.post()
         assert again.is_success and again.json()["id"] == stored, again.text
         warnings = again.json().get("warnings") or []
-        return [
-            each["detail"] for each in warnings if each["code"] == "unit_conversion_unavailable"
-        ]
+        assert "unit_conversion_unavailable" not in [each["code"] for each in warnings]
+        return [each["detail"] for each in warnings if each["code"] == "unit_not_as_stated"]
 
     first = refreshed()
     assert len(first) == 1
+    assert refreshed() == first
+    # A version from before the code has the warning under another one.
+    _sql(
+        "UPDATE datasets.v2_version SET facts = replace(facts::text, 'unit_not_as_stated', "
+        "'unit_conversion_unavailable')::jsonb"
+    )
     assert refreshed() == first
     monkeypatch.setattr(
         build,

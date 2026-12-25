@@ -11088,6 +11088,47 @@
       "lifecycle": "active"
     },
     {
+      "code": "unit_not_as_stated",
+      "classification": "warning",
+      "definition": "The figures are not in the unit stated for them. Either the dataset asks for a unit that its series cannot be converted to, such as current US dollars for a series in purchasing-power dollars, and the figures stay in their own unit, or a stored calculation combines amounts in unlike units. The message says which.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "datasets.mint",
+          "operations": [
+            "POST /api/datasets"
+          ],
+          "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "datasets.definition",
+          "operations": [
+            "GET /api/datasets/{id}"
+          ],
+          "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "datasets.options",
+          "operations": [
+            "GET /api/datasets/{id}/options",
+            "POST /api/datasets/{id}/options"
+          ],
+          "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "datasets.snapshot",
+          "operations": [
+            "GET /api/datasets/derived/{id}/{content_version}",
+            "GET /api/datasets/{id}/{content_version}"
+          ],
+          "channel": "manifest_warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "unit_not_resolved",
       "classification": "refusal",
       "definition": "The unit phrase cannot be parsed by the binder's grammar, carries tokens its lexicons do not consume, or names an ambiguous currency with no declared alias.",

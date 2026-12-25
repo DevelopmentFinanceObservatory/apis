@@ -12,6 +12,9 @@ raises `reporters_combined`, counted once over the frame's rows as the mint or c
 them (`dfo_apis.datasets.render.reporter_counts`, `dfo_apis.datasets.frames.reporter_checks.ReporterCheck`).
 An Analysis run whose sum or mean adds two places or parties that include the same amounts, or may,
 raises `places_or_donors_overlap` (`dfo_apis.datasets.analysis.counted_twice`).
+A build of a dataset whose definition asks for a unit that nothing converts its series to raises
+`unit_not_as_stated` (`dfo_apis.datasets.serving.reads.other_amounts`), which only a dataset
+with a version can meet, since a new one is refused.
 `origin_catalogue_stale` goes to the manifest's `diagnostics`. `facet_default_selected`,
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`dfo_apis.datasets.versions.manifests.description_record`), and nothing raises `revision_unavailable`. Those
@@ -67,17 +70,38 @@ the frame holds the rows of several reporting organisations."""
 
 
 def with_verdict_in_place(
-    warnings: Sequence[Mapping[str, object]], verdict: Sequence[Mapping[str, object]]
+    warnings: Sequence[Mapping[str, object]],
+    verdict: Sequence[Mapping[str, object]],
+    *,
+    codes: frozenset[str] = REPORTER_CODES,
 ) -> list[Mapping[str, object]]:
-    """Stored `warnings` with their reporter warning, of which a version has at most one,
+    """Stored `warnings` with their warning of one of `codes`, of which a version has at most one,
     replaced by `verdict` in its place, or `verdict` last where they have none: the write of a
-    verdict counted again over a stored version (`maintenance`, `version_store`)."""
-    held = [warning.get("code") in REPORTER_CODES for warning in warnings]
+    verdict found again over a stored version (`maintenance`, `version_store`)."""
+    held = [warning.get("code") in codes for warning in warnings]
     if not any(held):
         return [*warnings, *verdict]
     at = held.index(True)
-    kept = [warning for warning, reporter in zip(warnings, held, strict=True) if not reporter]
+    kept = [warning for warning, found in zip(warnings, held, strict=True) if not found]
     return [*kept[:at], *verdict, *kept[at:]]
+
+
+def with_rebuilt_warnings(
+    stored: Sequence[Mapping[str, object]],
+    rebuilt: Sequence[Mapping[str, object]],
+    *,
+    reporters: bool = True,
+) -> list[Mapping[str, object]]:
+    """The `stored` warnings of a version with those that a build of the same frame states again
+    (`rebuilt`), each in the place of the stored one: its reporter warning, unless `reporters` is
+    false, and the warning that its figures are not in the unit asked for. A stored one goes where
+    the build states none. Every other warning stays as it was stored."""
+    unit = UNIT_NOT_AS_STATED_CODES
+    now = list(stored)
+    for codes in (REPORTER_CODES, unit) if reporters else (unit,):
+        verdict = [warning for warning in rebuilt if warning.get("code") in codes]
+        now = with_verdict_in_place(now, verdict, codes=codes)
+    return now
 
 
 def served_reporter_verdict(
@@ -104,20 +128,25 @@ def reporters_combined_message(count: int) -> str:
     )
 
 
-UNIT_CONVERSION_UNAVAILABLE = "unit_conversion_unavailable"
-"""The warning of a `/v2` version whose figures are not in the unit that its definition states, or
-that puts amounts in several currencies into one figure, where nothing converts them. A build of a
-new one is refused."""
+UNIT_NOT_AS_STATED = "unit_not_as_stated"
+"""The warning of a version whose figures are not in the unit that its definition states, or of a
+`/v2` version that puts amounts in several currencies into one figure, where nothing converts them.
+A build of a new one is refused."""
 
-UNIT_CONVERSION_UNAVAILABLE_SEVERITY = "degraded"
+UNIT_NOT_AS_STATED_SEVERITY = "degraded"
+
+UNIT_NOT_AS_STATED_CODES = frozenset({UNIT_NOT_AS_STATED, "unit_conversion_unavailable"})
+"""The codes of a stored version's `UNIT_NOT_AS_STATED` warning. Versions stored before that code
+have the other one until a build or a check gives the warning again. It can go once no stored version
+has it."""
 
 
 def unlike_units_caution(fault: str) -> dict[str, object]:
-    """The `UNIT_CONVERSION_UNAVAILABLE` warning of a stored calculation whose steps a build refuses to
+    """The `UNIT_NOT_AS_STATED` warning of a stored calculation whose steps a build refuses to
     a new one, where `fault` says what they combine (`shared_amounts.UNLIKE_UNITS`)."""
     return {
-        "code": UNIT_CONVERSION_UNAVAILABLE,
-        "severity": UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
+        "code": UNIT_NOT_AS_STATED,
+        "severity": UNIT_NOT_AS_STATED_SEVERITY,
         "detail": f"{fault} A new calculation that does so is refused.",
     }
 
@@ -265,6 +294,13 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
         "Private donors that report to this table, such as foundations, are left out because "
         "they report private development finance, which is outside official finance.",
         "info",
+    ),
+    UNIT_NOT_AS_STATED: (
+        "Unit Not As Stated",
+        "The dataset asks for a unit that its series cannot be converted to, such as current US "
+        "dollars for a series in purchasing-power dollars. Its figures are in the unit the warning "
+        "names.",
+        UNIT_NOT_AS_STATED_SEVERITY,
     ),
     "origin_catalogue_stale": (
         "Origin Catalogue Stale",

@@ -42,7 +42,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     certain_cause,
 )
 from dfo_apis.datasets.wire.warnings import (
-    UNIT_CONVERSION_UNAVAILABLE,
+    UNIT_NOT_AS_STATED_CODES,
     unlike_units_caution,
 )
 from dfo_apis.stores.database import v2_versions
@@ -148,7 +148,7 @@ def record_unmade_check(
             each
             for each in stated
             if each["detail"] != _NOT_MADE["detail"]
-            and (each["code"] != UNIT_CONVERSION_UNAVAILABLE or "inputs" in each)
+            and (each["code"] not in UNIT_NOT_AS_STATED_CODES or "inputs" in each)
         ]
         check = AmountsCheck(rules=SHARED_AMOUNTS_RULES)
         v2_versions.state_facts(

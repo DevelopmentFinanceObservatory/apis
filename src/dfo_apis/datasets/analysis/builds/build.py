@@ -361,7 +361,7 @@ from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_SUMMED,
-    UNIT_CONVERSION_UNAVAILABLE,
+    UNIT_NOT_AS_STATED_CODES,
     reporters_summed_message,
     unlike_units_caution,
 )
@@ -1200,7 +1200,7 @@ class StoredVersions:
         for warning in cast("Sequence[Mapping[str, Any]]", version.facts.get("warnings") or ()):
             if "inputs" in warning:
                 continue
-            if warning["code"] == UNIT_CONVERSION_UNAVAILABLE and (version.inputs or wrong_units):
+            if warning["code"] in UNIT_NOT_AS_STATED_CODES and (version.inputs or wrong_units):
                 return version.dataset_id, {**warning, "params": _WRONG_UNIT}
             counted_twice = warning["code"] == AMOUNTS_OVERLAP
             if counted_twice and (warning.get("params") or {}).get("cause"):
@@ -3203,7 +3203,7 @@ def _recautioned_files(
 
     def said(facts: Mapping[str, object]) -> list[Mapping[str, object]]:
         warnings = cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ())
-        about = (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP, UNIT_CONVERSION_UNAVAILABLE)
+        about = {AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP, *UNIT_NOT_AS_STATED_CODES}
         return [each for each in warnings if each["code"] in about]
 
     return None if before == now and said(row.facts) == said(built.facts) else row.files

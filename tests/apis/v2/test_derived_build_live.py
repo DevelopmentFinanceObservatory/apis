@@ -837,7 +837,7 @@ def _in_a_wrong_unit(version: str, *, warned: bool) -> None:
     unit = {"state": "value", "request": {"currency": "USD", "prices": "current"}}
     identity["facets"] = {**(identity.get("facets") or {}), "unit": unit}
     caution = {
-        "code": "unit_conversion_unavailable",
+        "code": "unit_not_as_stated",
         "severity": "degraded",
         "detail": "The figures are in another unit. Read worldBank/NY_GDP_MKTP_CD.",
     }
@@ -950,7 +950,7 @@ _NAMED = re.compile(r"\b(step|input|aid|total)\b")
 
 def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     """A total of the taxes of Kenya and Ghana in local currency, stored before a build refused it and
-    checked under earlier rules, and its version."""
+    checked under earlier rules, with the warning that a check then gave, and its version."""
     base = _of_series(rig, monkeypatch, "worldBank/GC_TAX_TOTL_CN")
     base_version, read = _latest(rig, base), derived_build.read_version_frame
     taxes = frame_of_rows(
@@ -982,7 +982,17 @@ def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
         built = _build(rig, derived)
     assert built.status_code == 201, built.text
     stored = built.json()["id"]
-    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    warning = {
+        "code": "unit_conversion_unavailable",
+        "severity": "degraded",
+        "detail": "It adds up amounts in several currencies.",
+    }
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'amounts_check' "
+        "|| jsonb_build_object('warnings', %s::jsonb) WHERE id = %s",
+        json.dumps([warning]),
+        stored,
+    )
     return derived, stored
 
 
@@ -1009,10 +1019,35 @@ def test_no_new_calculation_reads_a_stored_total_of_two_currencies(
     assert shown.status_code == 200, shown.text
     assert not schema_errors("VersionFacts", shown.json())
     [caution] = shown.json()["warnings"]
-    assert caution["code"] == "unit_conversion_unavailable"
+    assert caution["code"] == "unit_not_as_stated"
     assert not _NAMED.search(caution["detail"]), caution["detail"]
     assert _facts_of(stored)["amounts_check"] == {"rules": SHARED_AMOUNTS_RULES}
     assert _values_of(rig, stored) == figures
+
+
+@pytest.mark.parametrize("passing", [True, False], ids=["tried-again", "not-made"])
+def test_a_total_of_two_currencies_stays_refused_where_its_check_fails(rig, monkeypatch, passing):
+    """The version keeps the warning it was stored with, whose code is an earlier one."""
+    total, stored = _mixed_total(rig, monkeypatch)
+    new = _derived(rig, {"inputs": {"totals": total}, "steps": [_rank("totals")]})
+    build = v2_jobs.build_derived
+
+    def failing(**kwargs):
+        if kwargs["job"].dataset != total:
+            return build(**kwargs)
+        if passing:
+            raise GraphReadError("down")
+        raise v2_jobs.DefinitionNotBuildable("No such column.")
+
+    monkeypatch.setattr(v2_jobs, "build_derived", failing)
+
+    refused = _build(rig, new)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["cause"], problem["params"]["dataset"]) == ("cross_frame_unit_mismatch", total)
+    kept = [each["code"] for each in _facts_of(stored)["warnings"]]
+    assert "unit_conversion_unavailable" in kept
 
 
 def test_an_expired_total_of_two_currencies_is_given_again_and_no_next_one_is_tried(
@@ -1030,7 +1065,7 @@ def test_an_expired_total_of_two_currencies_is_given_again_and_no_next_one_is_tr
 
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, stored), rebuilt.text
     [caution] = rebuilt.json()["warnings"]
-    assert caution["code"] == "unit_conversion_unavailable"
+    assert caution["code"] == "unit_not_as_stated"
     assert not _NAMED.search(caution["detail"]), caution["detail"]
     assert _values_of(rig, stored) == figures
     _sql(_STALE_MARK, total)

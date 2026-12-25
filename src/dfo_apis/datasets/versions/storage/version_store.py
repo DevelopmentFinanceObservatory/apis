@@ -144,7 +144,7 @@ from dfo_apis.datasets.wire.records.versions import (
     sums,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
+from dfo_apis.datasets.wire.warnings import with_rebuilt_warnings
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
 from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions, withdrawals
@@ -628,7 +628,8 @@ def _insert_version(
     (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
     read takes `record`'s profile when its labels were (`_refresh_labelled_profile`), and one
     whose reporter verdict was counted under another overlap policy, or none, takes
-    `record`'s verdict and policy stamp (`refresh_reporter_verdict`)."""
+    `record`'s verdict and policy stamp, and each takes its warning of the unit asked for
+    (`refresh_rebuilt_warnings`)."""
     withdrawn = _withdrawal_of_rows(tx, record)
     if withdrawn is not None and not (revoke_withdrawn and record.base_content_version is None):
         raise withdrawn
@@ -666,7 +667,7 @@ def _insert_version(
         _refresh_judged_record(tx, record)
         _refresh_rebuilt_reads(tx, record, judged_built_at=judged_built_at)
         _refresh_labelled_profile(tx, record)
-        refresh_reporter_verdict(tx, record)
+        refresh_rebuilt_warnings(tx, record)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
     if withdrawn is not None:
@@ -679,16 +680,17 @@ def _insert_version(
     return created
 
 
-def refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
+def refresh_rebuilt_warnings(tx: Transaction, record: VersionRecord) -> None:
     """Store the reporter verdict `record` counted, its `reporters_summed` or
     `reporters_combined` warning or none, with the key of the overlap policy it was counted
     under (`VersionRecord.reporter_policy_key`), on its version, already on record, when the
     stored row's verdict was counted under another policy or under none: a collapse stored
     before versions counted their reporters, which the backfill leaves, takes its verdict when
     a mint renders it again. The verdict replaces the stored reporter warning in the
-    `warnings` column and in the `warnings` of `immutable_body` (`with_verdict_in_place`), and
-    the stamp is written with it, so the two never disagree. A record including no key counted
-    no verdict and changes nothing. It runs under the version's link lock, as
+    `warnings` column and in the `warnings` of `immutable_body` (`with_rebuilt_warnings`), and
+    the stamp is written with it, so the two never disagree. The warning that the figures are not in
+    the unit asked for (`UNIT_NOT_AS_STATED`) is replaced under any policy, since the build
+    found it. A record including no key is of no build and changes nothing. It runs under the version's link lock, as
     `fill_year_coverage` does, and reads the row `FOR UPDATE`, so a warnings rewrite another
     writer commits meanwhile is read and kept rather than written over."""
     facts = record.facts
@@ -704,19 +706,19 @@ def refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
         "FOR UPDATE",
         key,
     )
-    if row is None or row["reporter_policy_key"] == record.reporter_policy_key:
+    if row is None:
         return
-    verdict = [dict(w) for w in facts.warnings if w.get("code") in REPORTER_CODES]
+    counted = row["reporter_policy_key"] != record.reporter_policy_key
     stored = cast("list[Mapping[str, object]]", row["warnings"] or [])
+    now = with_rebuilt_warnings(stored, facts.warnings, reporters=counted)
+    if not counted and now == stored:
+        return
     assignments = ["reporter_policy_key = %s", "warnings = %s::jsonb"]
-    values: list[object] = [
-        record.reporter_policy_key,
-        json.dumps(with_verdict_in_place(stored, verdict)),
-    ]
+    values: list[object] = [record.reporter_policy_key, json.dumps(now)]
     body = cast("list[Mapping[str, object]] | None", row["body_warnings"])
     if body is not None:
         assignments.append("immutable_body = jsonb_set(immutable_body, '{warnings}', %s::jsonb)")
-        values.append(json.dumps(with_verdict_in_place(body, verdict)))
+        values.append(json.dumps(with_rebuilt_warnings(body, facts.warnings, reporters=counted)))
     tx.execute(
         f"UPDATE datasets.version_record SET {', '.join(assignments)} "
         "WHERE subject_id = %s AND content_version = %s",

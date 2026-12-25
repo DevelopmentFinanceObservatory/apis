@@ -446,6 +446,9 @@
   "unit_conversion_unavailable": {
    "severity": "degraded"
   },
+  "unit_not_as_stated": {
+   "severity": "degraded"
+  },
   "variable_text_entity_like": {
    "severity": "warn"
   },

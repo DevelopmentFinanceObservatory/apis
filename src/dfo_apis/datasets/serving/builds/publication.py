@@ -151,7 +151,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     insert_pass_job,
 )
 from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
-from dfo_apis.datasets.wire.warnings import UNIT_CONVERSION_UNAVAILABLE
+from dfo_apis.datasets.wire.warnings import UNIT_NOT_AS_STATED_CODES
 from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
 from dfo_apis.stores.database import (
     component_live,
@@ -946,8 +946,8 @@ def _state_unit_caution(
     it has, which goes where the build gives none."""
     stated = cast("list[Mapping[str, object]]", row.facts.get("warnings") or [])
     built = cast("list[Mapping[str, object]]", facts.get("warnings") or [])
-    now = [each for each in built if each["code"] == UNIT_CONVERSION_UNAVAILABLE]
-    before = [each for each in stated if each["code"] == UNIT_CONVERSION_UNAVAILABLE]
+    now = [each for each in built if each["code"] in UNIT_NOT_AS_STATED_CODES]
+    before = [each for each in stated if each["code"] in UNIT_NOT_AS_STATED_CODES]
     if now != before and not row.inputs:
         others = [each for each in stated if each not in before]
         v2_versions.state_facts(tx, row.version_id, {"warnings": [*others, *now]})
