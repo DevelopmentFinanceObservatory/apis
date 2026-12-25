@@ -210,23 +210,24 @@ def _unit_text(unit: object, *, one: bool = False) -> str:
 
 
 def _cell_text(row: Mapping[str, Any], column: str) -> str:
-    """The words of a row's cell: a unit's (`_unit_text`), short for a converted one
-    ("USD/current") so that a table's narrow column has its currency and prices, the label of a
-    quotient whose units it names (`quotient_label`), the label of one that no conversion made, else the label
-    served beside the cell, else the cell itself, and "" for an empty cell."""
+    """The words of a row's cell: the label served beside it, else the cell itself, and "" for a
+    cell with neither. A converted unit is short ("USD/current") so that a table's narrow column
+    has its currency and prices, and a quotient has its label only where that names both units
+    (`quotient_label`)."""
     value = row.get(column)
-    if value is None:
-        return ""
     if column == UNIT_COLUMN:
         stated = row.get(f"{UNIT_COLUMN}_label")
         cell = _unit_cell(value)
-        composed = isinstance(cell, Mapping) and "numerator" in cell
+        if not isinstance(cell, Mapping):
+            return _unit_text(stated or cell)
         # The label of any other quotient states its prices alone.
-        if composed and stated and (stated == RATIO or PER in stated):
+        if "numerator" in cell and stated and (stated == RATIO or PER in stated):
             return str(stated)
-        if isinstance(cell, Mapping) and "currency" in cell and "prices" in cell:
+        if "currency" in cell and "prices" in cell:
             return unit_key_text(cell) if stated in (None, _unit_text(cell)) else str(stated)
         return _unit_text(cell)
+    if value is None:
+        return ""
     return str(row.get(f"{column}_label") or value)
 
 
