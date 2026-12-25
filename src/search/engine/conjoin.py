@@ -63,6 +63,7 @@ from dfo_apis.search.retrieval.units.departures import surviving_facts
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import compile_part_sources
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS, DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
@@ -787,30 +788,54 @@ def _held_instead_options(region: RegionResult, part: ParsedPart) -> list[NoData
     return options
 
 
-_HEADLINE_PROVIDERS = "DAC countries"
-"""The words of the total `RegionResult.headline_total` names."""
+_HEADLINE_TOTAL = "DAC countries"
+"""The words of the total `RegionResult.headline_providers` names."""
 
 
 def _headline_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
-    """The question over the total whose headline the data holds, "DAC countries", where
-    "headline" is all a refusal could not apply (`RegionResult.headline_total`). The total
-    replaces every place, which are all providers. None for a part that leaves one out,
-    since the total cannot."""
+    """The question over the providers that have a headline (`RegionResult.headline_providers`),
+    where "headline" is all a refusal could not apply. Donors the part names keep their rows,
+    and the parties without a headline lose theirs. A ranking of the donors needs two of them.
+    The DAC countries' total stands in for every party named, so its label says that it is
+    another figure, and a part that ranks, lists, breaks down or takes a share of its
+    providers is not offered it. None for a part that leaves a party out."""
     entities = part.entities or ()
-    if region.headline_total is None or any(entity.excluded for entity in entities):
+    if not region.headline_providers or any(entity.excluded for entity in entities):
         return []
     if any(term.text.casefold() != OECD_HEADLINE.word for term in region.unbound_qualifiers):
         return []
+    mentions = [term.text for term in region.unbound_qualifiers]
+    held = set(region.headline_providers)
+
+    def has_one(entity: ParsedEntity) -> bool:
+        """Whether the row's place is among them, or each member of a group read by members."""
+        whole, *members = region.entity_refs.get(entity.identity) or ("",)
+        return whole in held or (bool(members) and held.issuperset(members))
+
+    donors = [entity for entity in entities if has_one(entity)]
+    ranks = any(
+        operation.verb == "rank" and operation.over != "year" for operation in part.operations
+    )
+    if donors:
+        if ranks and len(donors) < 2:
+            return []
+        label = join_labels([entity.text for entity in donors])
+        return [_option(mentions, label, part.model_copy(update={"entities": donors}))]
+    if region.headline_providers != (CONTAINING_TOTALS[DAC1, "origin"].total,):
+        return []
+    shares = any(operation.verb == "share_of" for operation in part.operations)
+    if ranks or shares or part.open_roles or part.breakdowns or part.quantity is not None:
+        return []
     total = ParsedEntity(
-        text=_HEADLINE_PROVIDERS,
-        dcid=region.headline_total,
+        text=_HEADLINE_TOTAL,
+        dcid=region.headline_providers[0],
         role_text=role_text_for_axis("origin"),
         members=False,
     )
     return [
         _option(
-            [term.text for term in region.unbound_qualifiers],
-            _HEADLINE_PROVIDERS,
+            mentions,
+            f"{_HEADLINE_TOTAL}, a different figure",
             part.model_copy(update={"entities": [total]}),
         )
     ]

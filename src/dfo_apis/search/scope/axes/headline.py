@@ -25,7 +25,7 @@ from dfo_apis.search.scope.axes.basis import (
     identity_window,
     window_class,
 )
-from dfo_apis.search.scope.axes.provider import counts_as_donor
+from dfo_apis.search.scope.axes.provider import counts_as_donor, total_counts_each
 from dfo_apis.search.scope.composite import component_years, donor_years, table_document
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.search.scope.tables import ScopeFacts
@@ -77,20 +77,31 @@ def is_headline(identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: b
     )
 
 
-def headline_total(
+def headline_providers(
     identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: bool
-) -> str | None:
-    """The DAC countries' total (`CONTAINING_TOTALS`), where `identity` names donors beside
-    parties with no headline of their own, such as a multilateral organisation, and the same
-    dataset over the total is the headline (`is_headline`). None everywhere else."""
-    providers = identity.entities.get("origin") or []
-    donors = [party for party in providers if counts_as_donor(party, facts.index)]
-    if not donors or len(donors) == len(providers):
-        return None
+) -> tuple[str, ...]:
+    """The providers whose headline answers in place of `identity`, which names a party with no
+    headline of its own, such as a multilateral organisation: the donors named beside it that
+    have one, in their order. Where none has, the DAC countries' total (`CONTAINING_TOTALS`),
+    unless a donor named is outside it (`provider.total_counts_each`). Each is judged on the
+    same dataset (`is_headline`). Empty where no such party is named or nothing is the
+    headline."""
+    named = identity.entities.get("origin") or []
+    donors = [party for party in named if counts_as_donor(party, facts.index)]
+    if len(donors) == len(named):
+        return ()
+
+    def held(providers: list[str]) -> bool:
+        over = identity.model_copy(update={"entities": {**identity.entities, "origin": providers}})
+        return is_headline(over, facts=facts, totals_left_out=totals_left_out)
+
+    with_one = [donor for donor in donors if held([donor])]
+    if with_one and held(with_one):
+        return tuple(with_one)
     total = CONTAINING_TOTALS[DAC1, "origin"].total
-    over_total = identity.model_copy(update={"entities": {**identity.entities, "origin": [total]}})
-    held = is_headline(over_total, facts=facts, totals_left_out=totals_left_out)
-    return total if held else None
+    if with_one or not total_counts_each(total, donors, facts.index) or not held([total]):
+        return ()
+    return (total,)
 
 
 def _all_on_basis(

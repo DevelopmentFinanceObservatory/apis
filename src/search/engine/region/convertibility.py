@@ -1255,9 +1255,10 @@ def unit_request_period(
     the rows the elected units convert (`_reads_tables`). The offers read the same
     availability, so a period never starts before a year they state.
 
-    An answer minted as `composite` keeps every year from the first to the last the composite
-    serves once converted (`CompositeMint.years`): a missing deflator inside them leaves out
-    single rows, which the answer names (`composite_omission_departure`).
+    A deflator missing between the first and the last year that converts leaves out single
+    rows, which the answer names (`deflator_omission_departure`), so the period keeps the years
+    on both sides of it. Those years are read from the plan's rows, or from the `composite` the
+    answer is minted as (`CompositeMint.years`).
 
     None when the plan serves `latest` or no dated year, its facets name no single recipe or
     a unit outside a currency, no catalogue is loaded, the request's base-year terms are
@@ -1278,10 +1279,12 @@ def unit_request_period(
     )
     if converted is None:
         return None
-    if composite is not None and composite.years:
-        kept = frozenset(range(composite.years[0], composite.years[-1] + 1))
-        converted = replace(converted, deflators=converted.deflators | kept)
-    return conversion_period(served=served, rows=read_years(plan), converted=converted)
+    rows = read_years(plan)
+    kept = sorted(rows & converted.deflators) if composite is None else composite.years
+    if kept:
+        inside = frozenset(range(kept[0], kept[-1] + 1))
+        converted = replace(converted, deflators=converted.deflators | inside)
+    return conversion_period(served=served, rows=rows, converted=converted)
 
 
 def accepted_base_years(
