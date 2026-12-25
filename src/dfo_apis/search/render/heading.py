@@ -813,6 +813,38 @@ def _entities_text(
     return join_labels(labels)
 
 
+def _role_entities_text(
+    entities: Sequence[_NormalizedEntity],
+    *,
+    axis: RoleAxis,
+    noun: RoleNoun,
+    group: EntityGroup | None,
+    plural: str,
+    counted: bool,
+    datasets: Collection[str],
+) -> str:
+    """Name the entities a flow role binds (`_entities_text`), its residual members after
+    the others and worded by side (`residual_members_text`), since "Africa, unallocated by
+    country" is no country in Africa: "the 54 countries in Africa and 7 unallocated amounts".
+    `party_split` in ``datasets`` says which are residual, as it does for an open role
+    (`open_role_reading`). Up to three entities with no group read by name, residual or not.
+    With ``counted`` False the residual members read without their number."""
+    labels = {entity.dcid: entity_name(entity.dcid, entity.label) for entity in entities}
+    residuals: tuple[str, ...] = ()
+    if len(labels) > 1 and (group is not None or len(labels) > _MAX_NAMED_ENTITIES):
+        residuals = party_split(
+            list(labels), axis=axis, parties=get_index().parties, datasets=datasets
+        ).residuals
+    named = [label for dcid, label in labels.items() if dcid not in residuals]
+    named_text = _entities_text(named, group=group, plural=plural, counted=counted)
+    if not residuals:
+        return named_text
+    residual_text = residual_members_text(axis, len(residuals), noun)
+    if not counted:
+        residual_text = residual_text.removeprefix(f"{len(residuals)} ")
+    return f"{named_text} and {residual_text}" if named else residual_text
+
+
 def open_role_reading(
     axis: RoleAxis,
     noun: RoleNoun,
@@ -943,7 +975,7 @@ def _role_phrases(
 ) -> dict[RoleAxis, RolePhrase]:
     """Return each flow role's phrase, destination first, with the family's preposition.
 
-    A role with entities names them (`_entities_text`). An open role reads its count or
+    A role with entities names them (`_role_entities_text`). An open role reads its count or
     "all" (`open_role_reading`). The destination includes the where slot, which it shares
     with the subject, so a destination with no entities of its that the heading states
     names the places that slot binds, the subject entities. A destination the role scope
@@ -976,7 +1008,6 @@ def _role_phrases(
             entities, group_key, reading = subject, "observationAbout", None
         if entities:
             group = entity_groups.get(group_key) if len(entities) > 1 else None
-            labels = [entity_name(e.dcid, e.label) for e in entities]
             plural = noun.plural
             if group is not None and (index := get_index()).reads_party_closure(
                 group.ref, [e.dcid for e in entities]
@@ -984,7 +1015,15 @@ def _role_phrases(
                 # A party read through its closure names its parties, as its departure does.
                 group = None
                 plural = plural_noun(index.declared_role_noun(datasets, axis))
-            text = _entities_text(labels, group=group, plural=plural, counted=counted)
+            text = _role_entities_text(
+                entities,
+                axis=axis,
+                noun=noun,
+                group=group,
+                plural=plural,
+                counted=counted,
+                datasets=datasets,
+            )
             possessable = len(entities) == 1 and group_key not in entity_groups
         elif reading is None:
             continue

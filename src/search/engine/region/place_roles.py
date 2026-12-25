@@ -1429,7 +1429,11 @@ def assign_named_places(
     subject-only shape drops a direction for each text that includes one.
 
     A role-bearing shape leaves open each axis of `state.open_axes` that no set fills. A
-    filled axis wins over an open one (`PlaceAssignment.open_axes`).
+    filled axis wins over an open one (`PlaceAssignment.open_axes`). A set directed to no
+    axis that fills the one open axis reads as its members, since the part asks for every
+    member there: Africa beside an open recipient side is the countries in Africa, while a
+    giver beside it keeps its own reading. With both axes open the set keeps its reading, as
+    nothing says which side it is listed on.
 
     `direction` places a set named without a direction that no rule places on that axis,
     one reading of the direction the question leaves unstated (`direction_assignments`).
@@ -1462,7 +1466,11 @@ def assign_named_places(
             directed_axes = {axis for axes in axes_of.values() for axis in axes}
             if undirected_axis is None or undirected_axis in directed_axes:
                 return "role_not_resolved"
-            axes_of[undirected[0]][undirected_axis] = named[undirected[0]].reading == "members"
+            place_set = named[undirected[0]]
+            if state.open_axes == {undirected_axis} and place_set.members:
+                place_set = dataclasses.replace(place_set, reading="members")
+                named[undirected[0]] = place_set
+            axes_of[undirected[0]][undirected_axis] = place_set.reading == "members"
         # Check each occurrence's span. Either contradictory axis refuses the query.
         if _contradicted_names(
             state, (name for name in state.entities if name in place_sets), shape=shape
