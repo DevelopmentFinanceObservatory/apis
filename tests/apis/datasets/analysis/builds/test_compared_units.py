@@ -15,7 +15,9 @@ from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitR
 
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED, places_unchecked
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.lines import Lines
@@ -134,7 +136,12 @@ def _version(
     )
 
 
-def _built(
+def _built(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+    """The rows of `_evaluated`."""
+    return _evaluated(*args, **kwargs).frame.table.to_pylist()
+
+
+def _evaluated(
     monkeypatch: pytest.MonkeyPatch,
     units: tuple[UnitCell | None, UnitCell | None],
     *steps: dict[str, Any],
@@ -143,8 +150,8 @@ def _built(
     places: tuple[str | tuple[str, ...], str | tuple[str, ...]] = ("country/KEN", "country/KEN"),
     populations: tuple[str, str] = ("", ""),
     role: str = _PLACE,
-) -> list[dict[str, Any]]:
-    """The rows of the calculation of `steps` over 10 in the first of `units` and 4 in the second,
+) -> Evaluation:
+    """The calculation of `steps` over 10 in the first of `units` and 4 in the second,
     whose statistical variables are `measures` and have the measurement `qualifiers`, each at its one
     of `places` in the column `role`."""
     definition = {
@@ -196,7 +203,7 @@ def _built(
     except AnalysisRefused as refused:
         refused.args = (step_refusal_detail(refused, definition, lines=_LINES),)
         raise
-    return computed.evaluation.frame.table.to_pylist()
+    return computed.evaluation
 
 
 def _two(step: dict[str, Any]) -> dict[str, Any]:
@@ -636,6 +643,101 @@ def test_a_place_with_no_one_base_year_is_named_and_left_out_of_a_pairing(monkey
     with pytest.raises(AnalysisRefused) as refused:
         built(of_one, {**paired, side: "others"})
     assert "Leave out" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("exports", "place", "offered"),
+    [
+        (_EXPORTS, "country/JAM", True),
+        (_EXPORTS, "country/USA", True),
+        (_EXPORTS, "country/PNG", False),
+        (_EXPORTS, "country/ERI", False),
+        ("worldBank/NV_AGR_TOTL_", "country/PNG", True),
+    ],
+)
+def test_a_refusal_offers_constant_dollars_only_where_both_series_have_them(
+    monkeypatch, exports, place, offered
+):
+    of_two = {"qualifiers": ("", ""), "measures": (exports + "KN", _OUTPUT + "KN")}
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, (None, None), _two(_QUOTIENT), **of_two, places=(place, place))
+
+    assert ("in constant US dollars" in str(refused.value)) is offered
+    assert "read both sides in current local currency" in str(refused.value).replace("Read", "read")
+
+
+_VENEZUELA, _FARMING = "country/VEN", "worldBank/NV_AGR_TOTL_"
+
+
+@pytest.mark.parametrize("step", [_SHARE, _DIFFERENCE])
+def test_two_series_per_person_are_compared_by_the_base_years_of_their_amounts(monkeypatch, step):
+    """No step divides one ratio by another as a quotient, whatever their units."""
+    people = StatVarPart("dcid:Count_Person")
+
+    def built(first: str, place: str) -> Evaluation:
+        series = (first + "KN", _OUTPUT + "KN")
+        units = tuple(ComposedUnit(StatVarPart(f"dcid:{each}"), people) for each in series)
+        of = {"qualifiers": ("", ""), "measures": series, "places": (place, place)}
+        return _evaluated(monkeypatch, units, _two(step), **of)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built(_EXPORTS, _JAMAICA)
+
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert "read both sides in current local currency" in str(refused.value).replace("Read", "read")
+    for first, place, unsure in (
+        (_OUTPUT, _JAMAICA, []),
+        (_EXPORTS, "country/KEN", []),
+        (_EXPORTS, _VENEZUELA, []),
+        (_FARMING, _VENEZUELA, [_VENEZUELA]),
+    ):
+        found = built(first, place)
+        assert places_unchecked(found, inputs=[], each_place_alone=False) == unsure
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+@pytest.mark.parametrize("totals", [False, True], ids=["rows", "without-the-place"])
+@pytest.mark.parametrize(("place", "part"), [(_VENEZUELA, _FARMING), ("country/AFG", _EXPORTS)])
+def test_two_series_whose_base_year_cannot_be_checked_combine_and_name_the_place(
+    monkeypatch, step, totals, place, part
+):
+    """Venezuela's exports and its output are shown to have one base year, and its farming is not."""
+    steps = [_two(step)]
+    if totals:
+        steps = [*_TOTALS, {**_two(step), "input": "a_total", "of": "b_total"}]
+
+    def unchecked(first: str, second: str, at: str = place) -> list[str]:
+        of = {"qualifiers": ("", ""), "measures": (first, second)}
+        found = _evaluated(monkeypatch, (None, None), *steps, **of, places=(at, at))
+        assert found.frame.num_rows == 2
+        return places_unchecked(found, inputs=[], each_place_alone=False)
+
+    assert unchecked(part + "KN", _OUTPUT + "KN") == [place]
+    assert unchecked(_EXPORTS + "KN", _OUTPUT + "KN", _VENEZUELA) == []
+    for same_unit in ((_OUTPUT + "KN", _OUTPUT + "KN"), (part + "CN", _OUTPUT + "CN")):
+        assert unchecked(*same_unit) == []
+    assert unchecked(_EXPORTS + "KN", _OUTPUT + "KN", "country/KEN") == []
+
+
+def test_a_place_that_no_row_rests_on_is_not_named(monkeypatch):
+    places = ("country/GHA", "country/KEN", _VENEZUELA)
+    others = {"column": "place", "in": ["country/GHA", "country/KEN"]}
+    keeps = {"as": "others", "op": "filter", "input": "r", "where": others}
+
+    of = {"qualifiers": ("", ""), "measures": (_FARMING + "KN", _OUTPUT + "KN")}
+
+    def unchecked(*steps, alone: bool, inputs=()):
+        found = _evaluated(monkeypatch, (None, None), *steps, **of, places=(places, places))
+        return places_unchecked(found, inputs=inputs, each_place_alone=alone)
+
+    assert unchecked(_two(_PER_PLACE), alone=True) == [_VENEZUELA]
+    assert unchecked(_two(_PER_PLACE), keeps, alone=True) == []
+    # A rank among the places rests on those that a later step leaves out.
+    assert unchecked(_two(_PER_PLACE), keeps, alone=False) == [_VENEZUELA]
+    stored = cast(
+        "Version", SimpleNamespace(facts={BASE_YEAR_UNCHECKED: {"places": ["country/KEN"]}})
+    )
+    assert unchecked(_two(_PER_PLACE), alone=True, inputs=[stored]) == ["country/KEN", _VENEZUELA]
 
 
 def test_a_change_in_per_cent_and_a_ratio_of_one_series_have_no_base_year(monkeypatch):

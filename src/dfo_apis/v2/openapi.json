@@ -196,7 +196,7 @@
     "check",
     "cause"
    ],
-   "x-check": "What the value may misstate: series, where it adds up, averages or takes away the same amounts twice; years, where it adds the years of an amount at one date; share, where it is a share of a total without all of its part.",
+   "x-check": "What the value may misstate: series, where it adds up, averages or takes away the same amounts twice; years, where it adds the years of an amount at one date; share, where it is a share of a total without all of its part. Absent where a check could not be made, and where the warning says that two series at constant prices may have different base years.",
    "x-cause": "The cause that a new build of the same steps is refused with. Present only where the value surely counts amounts twice, in a version stored before such a step was refused, and no new calculation reads such a version.",
    "x-periods": "Of one series added over years, the first two of the years added. Of one amount that two sums added to each other both have, every period of it.",
    "x-inputs": "The names of the inputs whose rows have the series. Absent where the warning comes from an input, whose own definition has other names.",

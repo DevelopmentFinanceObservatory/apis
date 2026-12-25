@@ -10,7 +10,9 @@ Where a part is not known, the amount is one unit only with an amount of the sam
 cell, or with one of the same declared collection, whose publisher keeps it at one base year
 (`series_prices.SeriesAmount`). An amount in local currency is also one unit with another only at the
 same place, and one at constant prices only with its own series at a place whose series have no one
-base year (`series_prices.no_one_base_year`).
+base year (`series_prices.no_one_base_year`). At a place where that cannot be checked
+(`series_prices.base_year_not_checked`) two series are one unit, and the version says so
+(`base_years`).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
     declared_amount,
     rate_currency,
+    without_constant_dollars,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, unnamed_currency
 from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
@@ -40,9 +43,10 @@ _INTERNATIONAL: Final = "PPPInternationalDollar"
 
 def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUnit:
     """`unit` as it is compared (`_compared`), with the places at which it is one unit only with an
-    amount of the same series. A quotient of two amounts of one unit has no base year."""
+    amount of the same series, or may be. A quotient of two amounts of one unit has no base year."""
     compared = _compared(unit, native=native)
-    if not (at := native.apart_at):
+    apart_at, unsure_at = native.apart_at, native.unsure_at
+    if not (apart_at or unsure_at):
         return compared
     if isinstance(unit, ComposedUnit):
         above, below = (_part(side, native) for side in (unit.numerator, unit.denominator))
@@ -50,8 +54,15 @@ def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUni
             return compared
     elif not compared.money:
         return compared
-    about = {**compared.about, "in_constant_dollars": native.constant_dollars}
-    return replace(compared, apart_at=at, series=native.series, about=about)
+    dollars = native.constant_dollars
+    about = {
+        **compared.about,
+        "in_constant_dollars": dollars,
+        "without_constant_dollars": sorted(without_constant_dollars(dollars or "")),
+    }
+    return replace(
+        compared, apart_at=apart_at, unsure_at=unsure_at, series=native.series, about=about
+    )
 
 
 def _compared(unit: UnitCell | None, *, native: NativePrices) -> ComparedUnit:
@@ -174,6 +185,7 @@ def _converted(unit: ComposedUnit, native: NativePrices) -> ComparedUnit | None:
             prices=frozenset({prices}),
             amounts=frozenset({shown}),
             in_dollars=frozenset(),
+            unsure_at=frozenset(),
             unnamed=False,
             in_percent=False,
         ),

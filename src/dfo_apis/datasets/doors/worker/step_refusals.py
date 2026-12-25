@@ -395,9 +395,15 @@ def _no_one_base_year(
 ) -> str:
     """Why `step` cannot take the sides it `read` together at `places`, in constant prices of no one
     base year there, and the edits: to leave those places out where the sides have others
-    (`elsewhere`), and the series to read in their place."""
+    (`elsewhere`), and the series to read in their place. Constant US dollars are named only where
+    both sides have them at each of `places`."""
     named = _listed([f"{_MARK}{place}{_MARK}" for place in places])
-    dollars = [_named_for(side, about, "in_constant_dollars") for side, about in read.items()]
+    dollars = [
+        None
+        if set(places) & set(about["without_constant_dollars"])
+        else _named_for(side, about, "in_constant_dollars")
+        for side, about in read.items()
+    ]
     edits = []
     if elsewhere:
         edits.append(f"leave out {named} with a filter step that keeps the other places")

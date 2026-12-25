@@ -23,7 +23,8 @@ class ComparedUnit:
     is one unit with another only at one place: `place` is the place of all the rows, `None` where
     they are of several. `of_place` marks an exchange rate, which converts amounts of its own place
     alone, and `national` an amount in a named currency of the one country `place`. At the places
-    `apart_at` it is one unit only with an amount of the same `series`, whatever their `key`s.
+    `apart_at` it is one unit only with an amount of the same `series`, whatever their `key`s. At the
+    places `unsure_at` it is not known whether it is one with an amount of any other.
     `about` is what a caller tells a reader of the unit, which a refusal states in its `fix` for each
     side."""
 
@@ -34,6 +35,7 @@ class ComparedUnit:
     national: bool = False
     place: str | None = None
     apart_at: frozenset[str] = frozenset()
+    unsure_at: frozenset[str] = frozenset()
     series: Hashable = None
     about: Mapping[str, Any] = field(default_factory=dict, hash=False, compare=False)
 
@@ -63,10 +65,20 @@ def _no_places(_first: str | None, _second: str | None) -> frozenset[str]:
 def places_unlike(one: ComparedUnit, other: ComparedUnit, shared: SharedPlaces) -> frozenset[str]:
     """The `shared` places at which two sides of one `key` are of two series that are no one unit
     there (`ComparedUnit.apart_at`)."""
-    if one.key != other.key or one.series == other.series:
+    return _of_two_series(one, other, one.apart_at & other.apart_at, shared)
+
+
+def places_unsure(one: ComparedUnit, other: ComparedUnit, shared: SharedPlaces) -> frozenset[str]:
+    """The `shared` places at which two sides of one `key` are of two series that may be no one unit
+    there (`ComparedUnit.unsure_at`)."""
+    return _of_two_series(one, other, one.unsure_at | other.unsure_at, shared)
+
+
+def _of_two_series(
+    one: ComparedUnit, other: ComparedUnit, at: frozenset[str], shared: SharedPlaces
+) -> frozenset[str]:
+    if not at or one.key != other.key or one.series == other.series:
         return frozenset()
-    if not (at := one.apart_at & other.apart_at):
-        return at
     return at & shared(one.place, other.place)
 
 
@@ -115,4 +127,5 @@ __all__ = [
     "SideUnits",
     "UnitsDiffer",
     "places_unlike",
+    "places_unsure",
 ]

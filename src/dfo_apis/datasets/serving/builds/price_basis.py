@@ -29,6 +29,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     RateCurrency,
     SeriesAmount,
     SeriesPrices,
+    base_year_not_checked,
     declared_amount,
     in_constant_dollars,
     in_current_dollars,
@@ -109,7 +110,8 @@ class NativePrices:
     that they are money or not. `rates` are the native units of no money, each with the currency
     that the exchange rate in it converts into, `None` for any other series. `by_variable` has what
     is declared for the series of each statistical variable, and of each dataset of one series, which
-    its sums are written under."""
+    its sums are written under. `unsure_at` are the places at which it cannot be checked whether one
+    of the series has the base year of others of its collection (`base_year_not_checked`)."""
 
     prices: frozenset[PriceBasis | None] = frozenset()
     series: frozenset[Hashable] = frozenset()
@@ -122,6 +124,7 @@ class NativePrices:
     unsaid: frozenset[Hashable] = frozenset()
     rates: frozenset[tuple[str | None, RateCurrency | None]] = frozenset()
     by_variable: frozenset[tuple[str, SeriesAmount]] = frozenset()
+    unsure_at: frozenset[str] = frozenset()
 
     def __or__(self, other: NativePrices) -> NativePrices:
         return NativePrices(
@@ -136,6 +139,7 @@ class NativePrices:
             unsaid=self.unsaid | other.unsaid,
             rates=self.rates | other.rates,
             by_variable=self.by_variable | other.by_variable,
+            unsure_at=self.unsure_at | other.unsure_at,
         )
 
     @property
@@ -414,6 +418,7 @@ def native_prices(version: Version | Described, code_index: CodeIndex | None) ->
         unnamed=None in units and any(amounts),
         in_percent=in_percent,
         by_variable=frozenset(by_variable.items()),
+        unsure_at=frozenset[str]().union(*map(base_year_not_checked, named_by.values())),
     )
 
 

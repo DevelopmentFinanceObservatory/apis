@@ -49,6 +49,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfo_apis.citations import cite_as
+from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
 from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
 from dfo_apis.datasets.serving.builds.price_basis import (
@@ -77,6 +78,7 @@ _ROW_MEMBERS = ("id", "dataset", "built_at", v2_versions.DATA_BUILT_AT, "release
 # The stored facts no route serves.
 _KEPT_BACK = (
     AMOUNTS_CHECK,
+    BASE_YEAR_UNCHECKED,
     KEEPS_AMOUNTS,
     QUOTIENT_PRICES,
     WRITTEN_AMOUNTS,

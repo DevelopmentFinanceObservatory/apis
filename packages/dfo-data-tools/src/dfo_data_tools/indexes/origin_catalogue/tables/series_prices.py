@@ -8,14 +8,15 @@ The prices that the registry declares for a UN series come first.
 
 The same file lists the series whose name in the graph states another base year than their amounts
 are at, each with its publisher's name (`publisher_name`), and the places whose series in constant
-local currency have no one base year (`no_one_base_year`).
+local currency are not known to have one base year (`local_base_years`), each with the reason: they
+have several (`no_one_base_year`), or it cannot be checked (`base_year_not_checked`).
 """
 
 from __future__ import annotations
 
 import importlib.resources
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import cache
 from importlib.resources.abc import Traversable
@@ -27,6 +28,9 @@ type SeriesPrices = Literal["current", "constant", "not_known"]
 type SeriesCurrency = Literal["USD", "international", "local", "not_known"]
 """`international` is purchasing-power dollars, and `local` the currency of each row's place."""
 type RateCurrency = Literal["USD", "international"]
+type LocalBaseYears = Literal["differ", "not_checked"]
+"""Of the series of a place in constant local currency: they have several base years, or it cannot be
+checked whether they have one."""
 
 _FILENAME: Final = "series_prices.toml"
 _BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValue": "constant"}
@@ -112,9 +116,40 @@ def in_constant_dollars(series: str) -> str | None:
 def no_one_base_year(amount: SeriesAmount) -> frozenset[str]:
     """The places at which the series of the collection of `amount`, in constant local currency, have
     no one base year, so that each is in one unit with itself alone."""
-    if (amount.currency, amount.prices) != ("local", "constant") or amount.collection is None:
+    return frozenset(
+        place for place, each in _places_listed(amount).items() if each["base_years"] == "differ"
+    )
+
+
+def base_year_not_checked(names: Iterable[str]) -> frozenset[str]:
+    """The places at which nothing served tells whether the series that goes by one of the `names`, in
+    constant local currency, has the base year of the others of its collection."""
+    names = frozenset(names)
+    if (amount := declared_amount(names)) is None:
         return frozenset()
-    return frozenset(_listed()["no_one_base_year"].get(amount.collection, ()))
+    return frozenset(
+        place
+        for place, each in _places_listed(amount).items()
+        if each["base_years"] == "not_checked" and names.isdisjoint(each["checked"])
+    )
+
+
+def _places_listed(amount: SeriesAmount) -> Mapping[str, Mapping[str, Any]]:
+    """What is listed for the places of the collection of `amount`, in constant local currency."""
+    if (amount.currency, amount.prices) != ("local", "constant") or amount.collection is None:
+        return {}
+    return _listed()["local_base_years"].get(amount.collection, {})
+
+
+@cache
+def without_constant_dollars(series: str) -> frozenset[str]:
+    """The places of `no_one_base_year` at which `series`, in constant US dollars, has no values."""
+    return frozenset(
+        place
+        for places in _listed()["local_base_years"].values()
+        for place, each in places.items()
+        if series in each.get("without_constant_dollars", ())
+    )
 
 
 @cache
@@ -141,10 +176,12 @@ def rate_currency(series: str) -> RateCurrency | None:
 
 
 __all__ = [
+    "LocalBaseYears",
     "RateCurrency",
     "SeriesAmount",
     "SeriesCurrency",
     "SeriesPrices",
+    "base_year_not_checked",
     "declared_amount",
     "declared_unit",
     "in_constant_dollars",
@@ -154,4 +191,5 @@ __all__ = [
     "publisher_name",
     "rate_currency",
     "with_publisher_name",
+    "without_constant_dollars",
 ]

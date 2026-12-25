@@ -58,7 +58,12 @@ from dfo_analysis_engine.kernel.common import (
     KeyPairs,
     entity_roles,
 )
-from dfo_analysis_engine.kernel.compared_units import ComparedUnit, places_unlike
+from dfo_analysis_engine.kernel.compared_units import (
+    ComparedUnit,
+    SharedPlaces,
+    places_unlike,
+    places_unsure,
+)
 from dfo_analysis_engine.kernel.keys import YearsHeld, ZeroYears
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
@@ -466,7 +471,8 @@ class EvaluatedStep:
     it left out of its inputs with nobody asking it to (`dropped_keys`). `years_held` states how
     much of the years behind its values its rows have, where it makes one value of several years
     (`kernel.keys.YearsHeld`). `cells_short` is the grid of a step served below the coverage floor
-    (`calls.VerbCall.cells_short`)."""
+    (`calls.VerbCall.cells_short`). `unsure_at` are the places at which it takes two amounts together
+    that may be in two units (`kernel.compared_units.places_unsure`)."""
 
     node: int
     verb: str
@@ -480,6 +486,7 @@ class EvaluatedStep:
     dropped_keys: tuple[DroppedKeys, ...] = field(default=(), repr=False)
     years_held: YearsHeld | None = field(default=None, repr=False)
     cells_short: FloorGrid | None = None
+    unsure_at: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1041,6 +1048,15 @@ class _Walk:
             units[slot] = self.policy.compared_unit(cell, trees[slot])
             return units[slot]
 
+        def two_sides() -> tuple[ComparedUnit, ComparedUnit, SharedPlaces] | None:
+            """The two sides that `units` has, with the places at which the call takes them
+            together, `None` where it compared none."""
+            if len(units) != 2:
+                return None
+            second = next(slot for slot in units if slot != "frame_ref")
+            between = functools.partial(shared_places, built, inputs["frame_ref"], inputs[second])
+            return units["frame_ref"], units[second], between
+
         try:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
             if (refused_by := self.policy.input_refused) and not _keeps_variables(built):
@@ -1086,12 +1102,8 @@ class _Walk:
                     )
                 )
                 unlike = others = frozenset[str]()
-                if len(units) == 2:
-                    second = next(slot for slot in units if slot != "frame_ref")
-                    between = functools.partial(
-                        shared_places, built, inputs["frame_ref"], inputs[second]
-                    )
-                    one, other = units["frame_ref"], units[second]
+                if (sides := two_sides()) is not None:
+                    one, other, between = sides
                     unlike = places_unlike(one, other, between)
                     others = between(one.place, other.place) - unlike
                 # Two series that are no one unit at a place are paired at one place already.
@@ -1144,6 +1156,7 @@ class _Walk:
                 if isinstance(call.result, AggregateResult | RankResult)
                 else None,
                 cells_short=call.cells_short,
+                unsure_at=frozenset() if (sides := two_sides()) is None else places_unsure(*sides),
             )
         )
         rule = call.carry_rule

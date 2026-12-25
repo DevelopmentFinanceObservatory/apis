@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import tomllib
+
 import pytest
 
 from scripts import series_prices
-from scripts.series_prices import places_apart, renamed, unproven
+from scripts.series_prices import (
+    local_base_years,
+    misstated,
+    places_apart,
+    renamed,
+    unproven,
+)
 
 _PLACES = tuple(f"country/{each}" for each in ("GHA", "IND", "KEN"))
 _KEN = "country/KEN"
@@ -35,8 +43,8 @@ def _all_at(year: str) -> dict[tuple[str, str], str]:
     return {(name, place): year for name in _NAMES for place in _PLACES}
 
 
-def _problems(pairs, values, *, declared=_DECLARED, listed=()):
-    return unproven(pairs, values, declared=declared, listed={"Accounts": set(listed)})
+def _problems(pairs, values, *, declared=_DECLARED, listed=None):
+    return unproven(pairs, values, declared=declared, listed={"Accounts": listed or {}})
 
 
 def test_series_that_equal_their_pair_in_one_year_have_one_base_year():
@@ -72,6 +80,14 @@ def test_local_currency_has_a_base_year_for_each_place():
     assert _problems(_PAIRS, values)
 
 
+def _with_no_value_in_the_base_year(count: int) -> dict[tuple[str, str], dict[str, float]]:
+    """The values without those of 2015 of `count` series of Kenya."""
+    values = _served(_all_at("2015"))
+    for name in _NAMES[:count]:
+        del values[f"{name}_KD", _KEN]["2015"]
+    return values
+
+
 def _in_no_year(count: int, *, ratio: float) -> dict[tuple[str, str], dict[str, float]]:
     """The values with `count` series of Kenya that equal their pair in no year."""
     return _served(_all_at("2015")) | _served(
@@ -84,16 +100,18 @@ def _in_no_year(count: int, *, ratio: float) -> dict[tuple[str, str], dict[str, 
     [
         pytest.param(
             _served(_all_at("2015") | {(name, _KEN): "2016" for name in _NAMES[:2]}),
-            True,
+            "differ",
             id="two-series-at-another-year",
         ),
         pytest.param(
-            _served(_all_at("2015") | {("one", _KEN): "2016"}), False, id="one-at-another-year"
+            _served(_all_at("2015") | {("one", _KEN): "2016"}), None, id="one-at-another-year"
         ),
-        pytest.param(_in_no_year(6, ratio=2.0), True, id="no-year"),
-        pytest.param(_in_no_year(3, ratio=1.02), True, id="three-far"),
-        pytest.param(_in_no_year(2, ratio=1.02), False, id="two-far"),
-        pytest.param(_in_no_year(3, ratio=1.005), False, id="three-near"),
+        pytest.param(_in_no_year(6, ratio=2.0), "not_checked", id="no-year"),
+        pytest.param(_in_no_year(3, ratio=1.02), "differ", id="three-far"),
+        pytest.param(_in_no_year(2, ratio=1.02), None, id="two-far"),
+        pytest.param(_in_no_year(3, ratio=1.005), None, id="three-near"),
+        pytest.param(_with_no_value_in_the_base_year(3), "not_checked", id="three-of-six-lack-it"),
+        pytest.param(_with_no_value_in_the_base_year(2), None, id="two-of-six-lack-it"),
     ],
 )
 def test_a_place_whose_series_share_no_base_year_is_listed_and_fails_the_check_until_it_is(
@@ -101,10 +119,43 @@ def test_a_place_whose_series_share_no_base_year_is_listed_and_fails_the_check_u
 ):
     listed = places_apart(_IN_LOCAL, values)["Accounts"]
 
-    assert set(listed) == ({_KEN} if found else set())
-    assert len(_problems(_IN_LOCAL, values, declared={})) == found
-    # An entry that the values do not bear out fails too.
-    assert len(_problems(_IN_LOCAL, values, declared={}, listed=[_KEN])) == (not found)
+    assert {place: each.base_years for place, each in listed.items()} == (
+        {_KEN: found} if found else {}
+    )
+    assert len(_problems(_IN_LOCAL, values, declared={})) == bool(found)
+    # An entry that the values do not bear out fails too, and so does one for the other cause.
+    for stated in ("differ", "not_checked"):
+        problems = _problems(_IN_LOCAL, values, declared={}, listed={_KEN: stated})
+        assert len(problems) == (stated != found)
+
+
+def test_a_place_in_dollars_that_lacks_values_in_the_base_year_keeps_the_year_declared():
+    assert _problems(_PAIRS, _with_no_value_in_the_base_year(6)) == []
+
+
+@pytest.mark.parametrize(
+    ("values", "name", "series"),
+    [
+        (_in_no_year(3, ratio=1.02), "without_constant_dollars", ["one_in_dollars"]),
+        (_with_no_value_in_the_base_year(3), "checked", ["five_KD", "four_KD", "six_KD"]),
+        (_in_no_year(6, ratio=2.0), "checked", []),
+    ],
+    ids=["differ", "not-checked", "none-checked"],
+)
+def test_the_file_states_why_a_place_is_listed_and_which_series_it_is_about(values, name, series):
+    dollars = {"one_KD": "one_in_dollars", "two_KD": "two_in_dollars", "gone_KD": "gone_in_dollars"}
+    values = {**values, ("two_in_dollars", _KEN): {"2015": 1.0}}
+    found = series_prices._stated(_IN_LOCAL, values, dollars=dollars)
+
+    written = tomllib.loads("\n".join(local_base_years(found)))["local_base_years"]
+
+    assert written == found
+    stated = written["Accounts"][_KEN]
+    assert stated["reason"] and stated[name] == series
+    assert misstated(written, found=found) == []
+    other = {"Accounts": {_KEN: {**stated, name: ["another"]}}}
+    [problem] = misstated(other, found=found)
+    assert _KEN in problem and name in problem
 
 
 def test_a_graph_that_answers_nothing_fails_the_check(monkeypatch):

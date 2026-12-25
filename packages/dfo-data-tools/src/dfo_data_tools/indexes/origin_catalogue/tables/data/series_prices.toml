@@ -758,19 +758,150 @@ name_in_graph = "GNI per capita, PPP (constant 2017 international $)"
 name = "GNI per capita, PPP (constant 2021 international $)"
 source = "https://api.worldbank.org/v2/indicator/NY.GNP.PCAP.PP.KD"
 
-# The places whose series of a collection in constant local currency have no one base year by
-# their served values. There a series matches itself alone.
-[no_one_base_year]
-"World Development Indicators" = [
-  "country/AFG",  # no base year is proven
-  "country/BGR",  # 8 series are far from their pair in the base year 2020
-  "country/ERI",  # base years 2000 and 2011
-  "country/JAM",  # base years 2007 and 2015
-  "country/MAF",  # no base year is proven
-  "country/MMR",  # no base year is proven
-  "country/PNG",  # base years 1998 and 2013
-  "country/SDN",  # 6 series are far from their pair in the base year 1996
-  "country/TKM",  # base years 2005 and 2010
-  "country/USA",  # 5 series are far from their pair in the base year 2020
-  "country/WSM",  # no base year is proven
+# The places whose series of a collection in constant local currency are not shown to have one
+# base year by their served values. Where they differ, a series matches itself alone, and the
+# series in constant US dollars with no values there are listed. Where that is not checked, for
+# lack of values, the series that do have the base year are listed, and any other is combined
+# with a caution.
+[local_base_years."World Development Indicators"."country/AFG"]
+base_years = "not_checked"
+reason = "no base year is proven"
+checked = []
+
+[local_base_years."World Development Indicators"."country/BGR"]
+base_years = "differ"
+reason = "8 series are far from their pair in the base year 2020"
+without_constant_dollars = []
+
+[local_base_years."World Development Indicators"."country/BMU"]
+base_years = "not_checked"
+reason = "11 of 19 series cannot be compared in the base year 2013"
+checked = [
+  "worldBank/NV_AGR_TOTL_KN",
+  "worldBank/NV_IND_MANF_KN",
+  "worldBank/NV_IND_TOTL_KN",
+  "worldBank/NV_SRV_TOTL_KN",
+  "worldBank/NY_GDP_FCST_KN",
+  "worldBank/NY_GDP_MKTP_KN",
+  "worldBank/NY_GDP_PCAP_KN",
+  "worldBank/NY_TAX_NIND_KN",
 ]
+
+[local_base_years."World Development Indicators"."country/CAF"]
+base_years = "not_checked"
+reason = "16 of 20 series cannot be compared in the base year 2005"
+checked = [
+  "worldBank/NY_GDP_FCST_KN",
+  "worldBank/NY_GDP_MKTP_KN",
+  "worldBank/NY_GDP_PCAP_KN",
+  "worldBank/NY_TAX_NIND_KN",
+]
+
+[local_base_years."World Development Indicators"."country/ERI"]
+base_years = "differ"
+reason = "base years 2000 and 2011"
+without_constant_dollars = [
+  "worldBank/NE_CON_GOVT_KD",
+  "worldBank/NE_CON_PRVT_KD",
+  "worldBank/NE_CON_TOTL_KD",
+  "worldBank/NE_DAB_TOTL_KD",
+  "worldBank/NE_EXP_GNFS_KD",
+  "worldBank/NE_GDI_FTOT_KD",
+  "worldBank/NE_GDI_TOTL_KD",
+  "worldBank/NE_IMP_GNFS_KD",
+  "worldBank/NV_AGR_TOTL_KD",
+  "worldBank/NV_IND_MANF_KD",
+  "worldBank/NV_IND_TOTL_KD",
+  "worldBank/NY_GDP_FCST_KD",
+  "worldBank/NY_GNP_MKTP_KD",
+  "worldBank/NY_GNP_PCAP_KD",
+]
+
+[local_base_years."World Development Indicators"."country/JAM"]
+base_years = "differ"
+reason = "base years 2007 and 2015"
+without_constant_dollars = []
+
+[local_base_years."World Development Indicators"."country/MAF"]
+base_years = "not_checked"
+reason = "no base year is proven"
+checked = []
+
+[local_base_years."World Development Indicators"."country/MCO"]
+base_years = "not_checked"
+reason = "3 of 5 series cannot be compared in the base year 2020"
+checked = [
+  "worldBank/NY_GDP_MKTP_KN",
+  "worldBank/NY_GDP_PCAP_KN",
+]
+
+[local_base_years."World Development Indicators"."country/MMR"]
+base_years = "not_checked"
+reason = "no base year is proven"
+checked = []
+
+[local_base_years."World Development Indicators"."country/PNG"]
+base_years = "differ"
+reason = "base years 1998 and 2013"
+without_constant_dollars = [
+  "worldBank/NE_CON_GOVT_KD",
+  "worldBank/NE_CON_PRVT_KD",
+  "worldBank/NE_CON_TOTL_KD",
+  "worldBank/NE_DAB_TOTL_KD",
+  "worldBank/NE_EXP_GNFS_KD",
+  "worldBank/NE_GDI_FTOT_KD",
+  "worldBank/NE_GDI_TOTL_KD",
+  "worldBank/NE_IMP_GNFS_KD",
+]
+
+[local_base_years."World Development Indicators"."country/SDN"]
+base_years = "differ"
+reason = "6 series are far from their pair in the base year 1996"
+without_constant_dollars = [
+  "worldBank/NV_IND_MANF_KD",
+]
+
+[local_base_years."World Development Indicators"."country/SMR"]
+base_years = "not_checked"
+reason = "18 of 20 series cannot be compared in the base year 2007"
+checked = [
+  "worldBank/NY_GDP_MKTP_KN",
+  "worldBank/NY_GDP_PCAP_KN",
+]
+
+[local_base_years."World Development Indicators"."country/TKM"]
+base_years = "differ"
+reason = "base years 2005 and 2010"
+without_constant_dollars = [
+  "worldBank/NE_CON_PRVT_KD",
+  "worldBank/NE_CON_TOTL_KD",
+  "worldBank/NE_DAB_TOTL_KD",
+  "worldBank/NE_GDI_TOTL_KD",
+]
+
+[local_base_years."World Development Indicators"."country/USA"]
+base_years = "differ"
+reason = "5 series are far from their pair in the base year 2020"
+without_constant_dollars = []
+
+[local_base_years."World Development Indicators"."country/VEN"]
+base_years = "not_checked"
+reason = "9 of 20 series cannot be compared in the base year 2020"
+checked = [
+  "worldBank/NE_CON_TOTL_KN",
+  "worldBank/NE_DAB_TOTL_KN",
+  "worldBank/NE_EXP_GNFS_KN",
+  "worldBank/NE_GDI_FTOT_KN",
+  "worldBank/NE_GDI_TOTL_KN",
+  "worldBank/NE_IMP_GNFS_KN",
+  "worldBank/NE_RSB_GNFS_KN",
+  "worldBank/NY_GDP_MKTP_KN",
+  "worldBank/NY_GDP_PCAP_KN",
+  "worldBank/NY_GNP_MKTP_KN",
+  "worldBank/NY_GNP_PCAP_KN",
+]
+
+[local_base_years."World Development Indicators"."country/WSM"]
+base_years = "not_checked"
+reason = "no base year is proven"
+checked = []

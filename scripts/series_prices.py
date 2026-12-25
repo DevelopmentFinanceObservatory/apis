@@ -21,9 +21,14 @@ is listed as misnamed, with both names.
 In its base year a series at constant prices equals its pair at current prices, so the series of one
 collection must all do so in one year: the same year at every place in dollars, and one year for each
 place in local currency. The script reads the served values of every country, and lists each place
-whose series in local currency do not (`apart`). There a series matches itself alone.
+whose series in local currency are not shown to, with the reason (`apart`). Where they have several
+base years, a series matches itself alone, and the series in constant US dollars that have no values
+at the place are listed too, since a reader is sent to the others. Where too few series have values
+in the base year to tell, the ones that equal their pair in it are listed (`checked`), and one is
+combined with any other than those with a caution.
 
-`--check` reads the same values. It fails where that list is another one than the file has, where
+`--check` reads the same values. It fails where that list is another one than the file has, so that a
+place whose series can no longer be compared is named, where
 the amounts of a place in dollars do not share the `base_year` that their collection declares, and
 where a series equals its pair in another year at most places, as after the World Bank changes a base
 year for some series and not for others. It also fails where the graph no longer gives a misnamed
@@ -41,8 +46,9 @@ import sys
 import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pyarrow.parquet as pq
@@ -50,6 +56,7 @@ import pyarrow.parquet as pq
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import UN_BASE_URL
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    LocalBaseYears,
     SeriesAmount,
     SeriesCurrency,
     SeriesPrices,
@@ -189,6 +196,10 @@ _ROUNDING = 1e-4
 # such series of a place are single faults of the source, as of its changes in inventories.
 _FAR = 0.01
 _SINGLE_FAULTS = 2
+# The greatest share of the series of a place that can lack a value in its base year, of their own or
+# of their pair, for the others to show that all have it. The places with a base year lack at most
+# 0.28 of them, and the next ones 0.45 and more.
+_UNCOMPARED = 1 / 3
 _PURCHASING_POWER = re.compile(r"\bPPP\b|purchasing[ -]power|international (\$|dollars)", re.I)
 _LOCAL = re.compile(r"\bLCU\b|local currency|national currency", re.I)
 _AID = re.compile(r"worldBank/D[CT]_ODA_")
@@ -271,8 +282,10 @@ def _measure(title: str) -> str:
 def check() -> None:
     """Compare each series at constant prices with its pair at current prices, in served values."""
     pairs = _pairs()
-    values = _values({series for _, *each in pairs for series in each})
+    dollars = _in_constant_dollars()
+    values = _values({series for _, *each in pairs for series in each} | {*dollars.values()})
     problems = unproven(pairs, values, declared=_base_years(), listed=_listed_apart())
+    problems += misstated(_listed_places(), found=_stated(pairs, values, dollars=dollars))
     misnamed = _misnamed()
     problems += renamed(misnamed, _graph_names(misnamed))
     if problems:
@@ -288,10 +301,87 @@ def _base_years() -> dict[tuple[str, str], int | None]:
     }
 
 
-def _listed_apart() -> dict[str, set[str]]:
-    """The places listed with no one base year in local currency, by collection."""
-    listed = tomllib.loads(packaged_series_prices().read_text("utf-8"))["no_one_base_year"]
-    return {collection: set(places) for collection, places in listed.items()}
+def _listed_places() -> dict[str, dict[str, dict[str, Any]]]:
+    """What is listed for each place whose series in local currency are not known to have one base
+    year, by collection."""
+    return tomllib.loads(packaged_series_prices().read_text("utf-8"))["local_base_years"]
+
+
+def _listed_apart() -> dict[str, dict[str, LocalBaseYears]]:
+    """What is listed of the base years of each of those places, by collection."""
+    return {
+        collection: {place: each["base_years"] for place, each in places.items()}
+        for collection, places in _listed_places().items()
+    }
+
+
+def _in_constant_dollars() -> dict[str, str]:
+    """The series in constant US dollars of each one in constant local currency that has one."""
+    return tomllib.loads(packaged_series_prices().read_text("utf-8"))["in_constant_dollars"]
+
+
+def without_dollars(
+    place: str, *, dollars: Mapping[str, str], values: Mapping[tuple[str, str], Mapping[str, float]]
+) -> list[str]:
+    """The series of `dollars`, in constant US dollars, that have no values at `place`, where the one
+    in local currency has."""
+    return sorted(
+        in_dollars
+        for local, in_dollars in dollars.items()
+        if values.get((local, place)) and not values.get((in_dollars, place))
+    )
+
+
+def _stated(
+    pairs: Iterable[tuple[_Group, str, str]],
+    values: Mapping[tuple[str, str], Mapping[str, float]],
+    *,
+    dollars: Mapping[str, str],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """What the file states of each place of `places_apart`, by collection: beside the cause, the
+    series in constant US dollars that have no values there, or the ones whose base year is checked."""
+    compared = _by_place(pairs, values)
+    return {
+        collection: {
+            place: {
+                "base_years": each.base_years,
+                "reason": each.why,
+                **(
+                    {
+                        "without_constant_dollars": without_dollars(
+                            place, dollars=dollars, values=values
+                        )
+                    }
+                    if each.base_years == "differ"
+                    else {"checked": _checked(compared[collection, "local"][place])}
+                ),
+            }
+            for place, each in sorted(places.items())
+        }
+        for collection, places in places_apart(pairs, values).items()
+    }
+
+
+def _checked(held: Mapping[str, _Amounts]) -> list[str]:
+    """The series `held` of a place that equal their pair in its base year."""
+    year = _base_year(held)
+    return sorted(series for series, amounts in held.items() if year in _proven(amounts))
+
+
+def misstated(
+    listed: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    *,
+    found: Mapping[str, Mapping[str, Mapping[str, Any]]],
+) -> list[str]:
+    """The places `listed` for the cause that they are `found` for, with other series."""
+    return [
+        f"{collection}: {place}: {name} is {now[name]}"
+        for collection, places in listed.items()
+        for place, each in places.items()
+        if (now := found.get(collection, {}).get(place, {})).get("base_years") == each["base_years"]
+        for name in ("without_constant_dollars", "checked")
+        if now.get(name) != each.get(name)
+    ]
 
 
 def _misnamed() -> dict[str, str]:
@@ -365,12 +455,22 @@ def _base_year(held: Mapping[str, _Amounts]) -> str | None:
     return max(counts, key=lambda year: (counts[year], year), default=None)
 
 
-def apart(held: Mapping[str, _Amounts], *, year: str | None) -> str | None:
-    """Why the series `held` of a place do not share the base `year`, `None` where they do: no year is
-    proven, two series or more share another one, or more than `_SINGLE_FAULTS` are `_FAR` from their
-    pair in it. A single series that equals its pair in another year does so by chance."""
+@dataclass(frozen=True, slots=True)
+class Apart:
+    """What is known of the base years of a place whose series are not shown to have one, and why."""
+
+    base_years: LocalBaseYears
+    why: str
+
+
+def apart(held: Mapping[str, _Amounts], *, year: str | None) -> Apart | None:
+    """Why the series `held` of a place are not shown to share the base `year`, `None` where they are.
+    They have several where two series or more share another one, or more than `_SINGLE_FAULTS` are
+    `_FAR` from their pair in it. A single series that equals its pair in another year does so by
+    chance. It cannot be checked where no year is proven, or more than `_UNCOMPARED` of the series
+    have no values in it."""
     if year is None:
-        return "no base year is proven"
+        return Apart("not_checked", "no base year is proven")
     others = Counter(
         each
         for amounts in held.values()
@@ -378,23 +478,32 @@ def apart(held: Mapping[str, _Amounts], *, year: str | None) -> str | None:
         for each in proven
     )
     if others and others.most_common(1)[0][1] > 1:
-        return f"base years {' and '.join(sorted((year, others.most_common(1)[0][0])))}"
+        years = sorted((year, others.most_common(1)[0][0]))
+        return Apart("differ", f"base years {' and '.join(years)}")
     far = [
         series
         for series, (real, nominal) in held.items()
         if year in real and nominal.get(year) and abs(real[year] / nominal[year] - 1) >= _FAR
     ]
     if len(far) > _SINGLE_FAULTS:
-        return f"{len(far)} series are far from their pair in the base year {year}"
+        return Apart("differ", f"{len(far)} series are far from their pair in the base year {year}")
+    lacking = [
+        series
+        for series, (real, nominal) in held.items()
+        if year not in real or not nominal.get(year)
+    ]
+    if len(lacking) > _UNCOMPARED * len(held):
+        why = f"{len(lacking)} of {len(held)} series cannot be compared in the base year {year}"
+        return Apart("not_checked", why)
     return None
 
 
 def places_apart(
     pairs: Iterable[tuple[_Group, str, str]],
     values: Mapping[tuple[str, str], Mapping[str, float]],
-) -> dict[str, dict[str, str]]:
-    """The places whose series in local currency have no one base year, each with why (`apart`), by
-    collection."""
+) -> dict[str, dict[str, Apart]]:
+    """The places whose series in local currency are not shown to have one base year, each with why
+    (`apart`), by collection."""
     return {
         collection: {
             place: why
@@ -411,12 +520,13 @@ def unproven(
     values: Mapping[tuple[str, str], Mapping[str, float]],
     *,
     declared: Mapping[_Group, int | None],
-    listed: Mapping[str, set[str]],
+    listed: Mapping[str, Mapping[str, LocalBaseYears]],
 ) -> list[str]:
     """What keeps `values`, by variable and place, from proving the base year `declared` for each
     collection, and in local currency one for each place that is not `listed`: the series that no
     place compares, those that equal their pair in the base year at fewer than half of the places, and
-    the places whose series do not share one. A `listed` place whose series do is named too."""
+    the places whose series are not shown to share one. A `listed` place whose series are, or that is
+    listed for the other cause, is named too."""
     problems = []
     compared = _by_place(pairs, values)
     for (collection, kind), series, pair in pairs:
@@ -428,7 +538,7 @@ def unproven(
         if not local and stated is None:
             problems.append(f"{group}: no base year is declared")
             continue
-        known = listed.get(collection, set()) if local else set()
+        known = listed.get(collection, {}) if local else {}
         years = {
             place: _base_year(held) if local else str(stated) for place, held in places.items()
         }
@@ -444,13 +554,16 @@ def unproven(
                 for series, amounts in in_year.items():
                     tally[series].append(year in _proven(amounts))
             why = apart(held, year=year) if local or in_year else None
-            if why and place not in known:
-                problems.append(f"{group}: {place}: {why}")
+            if why and not local and why.base_years == "not_checked":
+                # In dollars the year is the one that the publisher states for every place.
+                why = None
+            if why and known.get(place) != why.base_years:
+                problems.append(f"{group}: {place}: {why.why} ({why.base_years})")
             elif place in known and not why:
                 problems.append(f"{group}: {place} is listed, and its series share {year}")
         problems += [
             f"{group}: {place} is listed, and has no values to compare"
-            for place in sorted(known - places.keys())
+            for place in sorted(known.keys() - places.keys())
         ]
         problems += [
             f"{group}: {series} has another base year at {found.count(False)} of {len(found)} places"
@@ -504,6 +617,27 @@ def _values(series: set[str]) -> dict[tuple[str, str], dict[str, float]]:
                             rows = facets[0]["observations"]
                             found[variable, place] = {row["date"]: row["value"] for row in rows}
     return found
+
+
+def local_base_years(found: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> list[str]:
+    """The lines of the file for the places that `_stated` finds."""
+    lines = [
+        "# The places whose series of a collection in constant local currency are not shown to have one",
+        "# base year by their served values. Where they differ, a series matches itself alone, and the",
+        "# series in constant US dollars with no values there are listed. Where that is not checked, for",
+        "# lack of values, the series that do have the base year are listed, and any other is combined",
+        "# with a caution.",
+    ]
+    for collection, places in found.items():
+        for place, each in places.items():
+            lines.append(f'[local_base_years."{collection}"."{place}"]')
+            for name, stated in each.items():
+                if isinstance(stated, str) or not stated:
+                    lines.append(f"{name} = {json.dumps(stated)}")
+                else:
+                    lines += [f"{name} = [", *(f'  "{of}",' for of in stated), "]"]
+            lines.append("")
+    return lines
 
 
 def main(build: Path, world_bank: Path) -> None:
@@ -608,18 +742,9 @@ def main(build: Path, world_bank: Path) -> None:
     file = Path(str(packaged_series_prices()))
     file.write_text("\n".join(lines).rstrip() + "\n", "utf-8")
     pairs = _pairs()
-    values = _values({series for _, *each in pairs for series in each})
-    lines += [
-        "# The places whose series of a collection in constant local currency have no one base year by",
-        "# their served values. There a series matches itself alone.",
-        "[no_one_base_year]",
-    ]
-    for of, places in places_apart(pairs, values).items():
-        lines += [
-            f'"{of}" = [',
-            *(f'  "{place}",  # {why}' for place, why in sorted(places.items())),
-            "]",
-        ]
+    dollars = _in_constant_dollars()
+    values = _values({series for _, *each in pairs for series in each} | {*dollars.values()})
+    lines += local_base_years(_stated(pairs, values, dollars=dollars))
     file.write_text("\n".join(lines).rstrip() + "\n", "utf-8")
     for amount, series in found.items():
         print(len(series), amount, sorted(base_years[amount]))

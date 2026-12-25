@@ -37,6 +37,7 @@ from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds import measure_changes, variable_names
+from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
@@ -659,6 +660,91 @@ def test_a_stored_quotient_of_constant_figures_labelled_current_opens_and_its_ne
     assert "a is in US dollars at constant prices" in problem["detail"]
     opened = rig.client.get(f"/v2/datasets/{derived}/versions/{built.json()['id']}")
     assert opened.status_code == 200, opened.text
+
+
+def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_checked(
+    rig, monkeypatch
+):
+    """It takes the two series together in two steps, and was stored before a build said so."""
+    _, farming = _recipients(rig, {"country/KEN": 1000})
+    assert _build(rig, farming).status_code == 201
+    with rig.store.transaction() as tx:
+        stated = json.loads(read_stored_definitions(tx, [farming])[1][farming].identity_bytes)
+    stated["roles"]["recipient"] = ["country/GHA", "country/KEN"]
+    output, canonical = prepare_definition(stated, rules=enabled_rules())
+    _store_definition(rig.store, output, json.loads(canonical))
+    assert _build(rig, output).status_code == 201
+    frames = {}
+    for dataset, variable, value in (
+        (farming, "worldBank/NV_AGR_TOTL_KN", 4.0),
+        (output, "worldBank/NY_GDP_MKTP_KN", 16.0),
+    ):
+        version = _latest(rig, dataset)
+        frames[version] = frame_of_rows(
+            ("stat_var", "observationAbout", "financingRecipient", "time_period", "value", "unit"),
+            [(f"dcid:{variable}", "country/VEN", "country/KEN", "2016", value, None)],
+        )
+        trace = {
+            "resolved_stat_vars": [{"ref": f"dcid:{variable}"}],
+            "facets": [{"axis": "unit", "ref": None}],
+        }
+        _sql(
+            "UPDATE datasets.v2_version SET manifest = "
+            "jsonb_set(manifest, '{trace}', manifest->'trace' || %s::jsonb) WHERE id = %s",
+            json.dumps(trace),
+            version,
+        )
+
+    def read(version, *, reads):
+        found = frames.get(version.version_id)
+        return read_version_frame(version, reads=reads) if found is None else found
+
+    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    two = {"input": "farming", "of": "output", "by": "recipient"}
+    steps = [
+        {"as": "ratio", "op": "share", "operation": "quotient", **two},
+        {"as": "gap", "op": "compare", "operation": "difference", **two},
+        {"as": "both", "op": "join", "input": "ratio", "of": "gap", "by": "recipient"},
+    ]
+    derived = _derived(rig, {"inputs": {"farming": farming, "output": output}, "steps": steps})
+
+    def of_base_year(version: str) -> list[dict]:
+        shown = rig.client.get(f"/v2/datasets/{version_of[version]}/versions/{version}")
+        assert shown.status_code == 200, shown.text
+        assert not schema_errors("VersionFacts", shown.json())
+        assert BASE_YEAR_UNCHECKED not in shown.json()
+        warnings = shown.json().get("warnings", [])
+        return [each for each in warnings if "base year" in each["detail"]]
+
+    with monkeypatch.context() as before:
+        before.setattr(price_basis, "base_year_not_checked", lambda _amount: frozenset())
+        built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    stored = built.json()["id"]
+    version_of = {stored: derived}
+    assert of_base_year(stored) == []
+    earlier = {"amounts_check": {"rules": SHARED_AMOUNTS_RULES - 1}}
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        json.dumps(earlier),
+        stored,
+    )
+
+    job = _deliver(rig, _queued(rig, derived, "ops", mode=f"rebuild:{stored}").id)
+
+    assert (job.status, job.result_version) == ("succeeded", stored), job.problem
+    [caution] = of_base_year(stored)
+    assert (caution["code"], caution["severity"]) == ("amounts_overlap", "warn")
+    assert "country/VEN" in caution["detail"] and "params" not in caution
+    assert _facts_of(stored)["amounts_check"] == {"rules": SHARED_AMOUNTS_RULES}
+
+    kept = {"as": "kept", "op": "filter", "input": "both"}
+    kept |= {"where": {"column": "recipient", "in": ["country/KEN"]}}
+    over = _derived(rig, {"inputs": {"both": derived}, "steps": [kept]})
+    assert _build(rig, over).status_code == 201
+    version = _latest(rig, over)
+    version_of[version] = over
+    assert len(of_base_year(version)) == 1
 
 
 @pytest.mark.parametrize("depth", [0, 1, 2], ids=["own-step", "step-of-its-input", "two-deep"])

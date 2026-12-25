@@ -24,7 +24,8 @@ from dfo_analysis_engine.refusal import RefusalCode
 
 AMOUNTS_OVERLAP = "amounts_overlap"
 """The warning of a derived dataset whose values may count the same amounts twice, by their series
-or by their years, or whose share may not be of a whole that has its part."""
+or by their years, or whose share may not be of a whole that has its part. It also says that the base year
+of amounts at constant prices could not be checked, so that they may not be of one kind to combine."""
 
 AMOUNTS_OVERLAP_SEVERITY = "warn"
 
@@ -251,6 +252,16 @@ def share_unchecked_message() -> str:
     return (
         "It could not be checked whether the whole of a share here includes all of its part, so "
         "the figure may not be a true share."
+    )
+
+
+def base_year_unchecked_message(places: str, *, two_series: bool) -> str:
+    """The `AMOUNTS_OVERLAP` message where it could not be checked that the series combined at
+    `places`, in words, are at the prices of one year. `two_series` says that there are two."""
+    series = "these two series" if two_series else "the series combined here"
+    return (
+        f"It could not be checked whether {series} have the same base year for {places}, so the "
+        "figure may combine the prices of different years."
     )
 
 

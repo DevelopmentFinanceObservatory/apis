@@ -178,6 +178,12 @@ from dfo_apis.datasets.analysis.builds.absent_years import (
     runs,
     years_in,
 )
+from dfo_apis.datasets.analysis.builds.base_years import (
+    BASE_YEAR_UNCHECKED,
+    base_year_caution,
+    is_base_year_caution,
+    places_unchecked,
+)
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
@@ -189,7 +195,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
     measures_mixed,
     spliced_read,
 )
-from dfo_apis.datasets.analysis.builds.passed_on import lacks_codes, passed_on
+from dfo_apis.datasets.analysis.builds.passed_on import lacks_codes, passed_on, reads_others
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.result_measures import (
     Measure,
@@ -1218,6 +1224,8 @@ class StoredVersions:
     ) -> bool:
         """Whether the check of the calculation itself covered what `warning` of the input
         `version_id` says, so that its `own` cautions alone count."""
+        if is_base_year_caution(warning, self.version(version_id)):
+            return True
         if warning["code"] == MEASURES_MIXED:
             return self._measures_known(version_id, own=own)
         return lacks_codes(warning) and version_id in self.codes_checked
@@ -2893,6 +2901,12 @@ def build_derived(
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
         named += series_refs(computed.evaluation)
+        unchecked_at = places_unchecked(
+            computed.evaluation,
+            inputs=[source.version(each) for each in input_ids],
+            each_place_alone=not source.has_step(definition, versions, such=reads_others),
+        )
+        named += unchecked_at
         fields = read_build_fields(
             deps.enrichment,
             list(dict.fromkeys([*frame_refs(chunks), *named])),
@@ -2975,6 +2989,11 @@ def build_derived(
             asked=asked,
         )
         of_units = [] if unlike is None else [unlike_units_caution(UNLIKE_UNITS[unlike.code.value])]
+        if unchecked_at:
+            two_series = len(frozenset().union(*words.held.values())) == 2
+            caution = base_year_caution(unchecked_at, fields=fields, two_series=two_series)
+            facts[BASE_YEAR_UNCHECKED] = {"places": unchecked_at, "detail": caution["detail"]}
+            of_units.append(caution)
         warnings = [*of_units, *of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
