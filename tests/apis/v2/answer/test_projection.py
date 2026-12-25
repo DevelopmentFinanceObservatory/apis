@@ -825,6 +825,18 @@ def test_a_period_and_a_unit_the_question_leaves_open_are_assumed(
         assert origins == stated
 
 
+@pytest.mark.parametrize(("chosen", "origin"), [(True, "assumed"), (False, "asked")])
+def test_a_unit_the_engine_bound_itself_is_assumed(chosen: bool, origin: str) -> None:
+    """ "global GDP" names no unit, and the engine binds the currency its series share. With no
+    sentence to state it, the unit's name alone has the origin."""
+    (response,) = [r for name, r in PANEL if name == "weo-022"]
+    wire = response.model_dump(mode="json", exclude_none=True)
+    wire["parts"][0]["spec"]["resolved"]["facets"]["unit"]["chosen_by_engine"] = chosen
+    (stated,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    for rows in (stated["tokens"], stated["names"]):
+        assert {r["origin"] for r in rows if r["kind"] == "unit"} == {origin}
+
+
 def test_a_part_that_elected_nothing_states_its_refusal() -> None:
     """A reading flagged as the nearest one, with none elected, is not the part's: the
     sentence is the refusal's and the part names no dataset."""

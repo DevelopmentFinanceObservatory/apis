@@ -18,6 +18,7 @@ import pytest
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.reading.words.dates import DateRequest
@@ -285,12 +286,20 @@ _WB_IN_USD = (NOMINAL_GDP_SV, "USDollar", None)
     ],
 )
 def test_the_imf_twin_reads_us_dollars(svs, bindings, places, wb_absent, served, listed, binder):
+    """Each twin serves US dollars. The engine binds the IMF twin's unit, which has other
+    currencies, and only a dump for `/v2` says so."""
     result = _resolve(svs, bindings, places, wb_absent=wb_absent, binder=binder)
 
     assert result.status == "definite", result
     (spec,) = result.specs
     assert _reading(spec) == served
     assert [_reading(twin) for twin in spec.resolved.equivalent_readings] == [listed]
+    for reading in (spec, *spec.resolved.equivalent_readings):
+        unit = reading.resolved.facets["unit"]
+        chosen = _reading(reading) == _IMF_IN_USD
+        assert (unit.basis == "bound", unit.chosen_by_engine) == (chosen, chosen)
+        assert "chosen_by_engine" not in unit.model_dump()
+        assert ("chosen_by_engine" in unit.model_dump(context=ROW_IDENTITY_CONTEXT)) == chosen
 
 
 @pytest.mark.parametrize(

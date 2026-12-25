@@ -749,7 +749,13 @@ def _left_open(res: Mapping[str, Any]) -> set[str]:
     slots = [s for s in res.get("slots") or [] if s["key"]["axis"] == "when"]
     left = {_slot_key(s) for s in slots if s["binding"]["kind"] == "unbound"}
     unit = (res.get("facets") or {}).get("unit")
-    return left | {"unit:"} if unit and unit["basis"] != "bound" else left
+    return left | {"unit:"} if unit and not _requested(unit) else left
+
+
+def _requested(facet: Mapping[str, Any]) -> bool:
+    """Whether the request limits the axis of `facet`, which one the engine bound itself
+    (`ResolvedFacet.chosen_by_engine`) does not count as."""
+    return facet.get("basis") == "bound" and not facet.get("chosen_by_engine")
 
 
 def _unnamed_wholes(p: Mapping[str, Any]) -> frozenset[str]:
@@ -886,7 +892,7 @@ def _unstated(
         ref = facet.get("ref")
         if not ref or ref in named:
             continue
-        role = "asked" if facet.get("basis") == "bound" else "assumed"
+        role = "asked" if _requested(facet) else "assumed"
         if kind == "source":
             role = _served_role(reported)
         out.append({"kind": kind, "node": ref, "label": facet.get("label") or ref, "origin": role})

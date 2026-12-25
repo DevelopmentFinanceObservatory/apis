@@ -686,6 +686,8 @@ def _ground_one_candidate(
         qualifier=cand_shape.meas_qual_dcid,
         member_facts=cand_mat.member_facts,
     )
+    if _twin_unit_filter is not None and (unit := cand_facets.get("unit")) is not None:
+        cand_facets["unit"] = unit.model_copy(update={"chosen_by_engine": True})
 
     # Recompute each candidate's slot status from its resolved member facts. Index-sourced
     # shapes can cover a different population from ``shape.sv_arc_facts``.
