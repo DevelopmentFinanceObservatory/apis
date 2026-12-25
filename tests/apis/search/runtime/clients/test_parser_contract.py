@@ -592,10 +592,39 @@ def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates
             {"unit": {"currency": "euros", "prices": "constant"}},
             {"unit": {"prices": "constant"}, "qualifiers": ["euros"]},
         ),
-        ({"quantity": {"form": "share", "scale": 5, "base": "GNI"}}, {"qualifiers": ["GNI"]}),
+        # A form keeps what it takes, and a share in per cent says nothing more.
+        (
+            {"measure": "health aid", "quantity": {"form": "share", "base": "aid", "scale": 100}},
+            {"measure": "health aid", "quantity": {"form": "share", "base": "aid"}},
+        ),
+        (
+            {"quantity": {"form": "per_person", "scale": 1000}},
+            {"quantity": {"form": "per_person"}, "qualifiers": ["per 1,000"]},
+        ),
+        (
+            {"quantity": {"form": "per_person", "base": "population"}},
+            {"quantity": {"form": "per_person"}, "qualifiers": ["population"]},
+        ),
+        # A form that is none is said by its own name.
+        (
+            {"quantity": {"form": "percentage", "base": "aid"}},
+            {"qualifiers": ["percentage of aid"]},
+        ),
+        ({"quantity": "per_person"}, {"qualifiers": ["per_person"]}),
+        ({"quantity": {"base": "GNI"}}, {"qualifiers": ["relative to GNI"]}),
+        # Several malformed fields of one part, two of them no lists.
+        (
+            {"quantity": {"form": "per_person", "base": "x"}, "purpose": 120},
+            {"quantity": {"form": "per_person"}, "qualifiers": ["x", "120"]},
+        ),
+        ({"purpose": ["energy"], "qualifiers": "tourism"}, {"qualifiers": ["tourism", "energy"]}),
         ({"qualifiers": ["", "top 5"]}, {"qualifiers": ["top 5"]}),
         ({"members": ["donor"]}, {"qualifiers": ["by donor"]}),
-        ({"sources": [{"name": "CRS", "exclude": "maybe"}]}, {"qualifiers": ["CRS"]}),
+        ({"sources": [{"name": "CRS", "note": "x"}]}, {"qualifiers": ["CRS"]}),
+        (
+            {"sources": [{"name": "CRS", "exclude": True, "note": "x"}]},
+            {"qualifiers": ["excluding CRS"]},
+        ),
         ({"measure": None, "code": "DT TDS"}, {"measure": "DT TDS"}),
     ],
 )
@@ -640,6 +669,20 @@ def test_a_part_with_no_measure_is_none_and_its_words_are_unread() -> None:
         {"kind": "resolution", "parts": "aid"},
         {"kind": "figures", "parts": [{"measure": "aid"}]},
         {"kind": "resolution", "parts": [{"measure": "aid", "channel": "NGO"}]},
+        # A source that may be one to leave out.
+        {
+            "kind": "resolution",
+            "parts": [{"measure": "aid", "sources": [{"name": "CRS", "exclude": "maybe"}]}],
+        },
+        # The date of the others would replace the part's own.
+        {
+            "kind": "resolution",
+            "parts": [
+                {"measure": "GDP"},
+                {"measure": "aid", "dates": [{"kind": "point", "start": "20155"}]},
+            ],
+            "dates": [{"kind": "point", "start": "2020"}],
+        },
     ],
 )
 def test_a_reading_without_a_measure_or_with_a_malformed_place_is_refused(reading) -> None:

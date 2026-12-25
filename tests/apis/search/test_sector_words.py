@@ -634,7 +634,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
         ("Aid to Kenya for 120 and 110", [_part("aid", "120")], [["120", "110"]], [()]),
         ("Aid for 12220 to Kenya in 2020", [_part("aid")], [["12220"]], [()]),
         ("Aid to Kenya, sector 120, since 2015", [_part("aid")], [["120"]], [()]),
-        ("120 aid to Kenya", [_part("aid")], [["120"]], [()]),
         ("In 2020, what aid for 120 did Kenya get?", [_part("aid")], [["120"]], [()]),
         (
             "Aid to Uganda for 120 and total aid to Kenya",
@@ -648,6 +647,22 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             "Aid to Kenya and GDP of Kenya, for 120",
             [_part("aid", qualifiers=["120"]), _part("GDP", qualifiers=["120"])],
             [["120"], []],
+            [(), ()],
+        ),
+        # Another part keeps a sector that the query writes for it too, or for both.
+        (
+            "Employment in tourism and aid for tourism in Kenya",
+            [_part("employment", qualifiers=["tourism"]), _part("aid", qualifiers=["tourism"])],
+            [[], ["332"]],
+            [(), ()],
+        ),
+        (
+            "Exports and aid for agriculture to Kenya",
+            [
+                _part("exports", qualifiers=["agriculture"]),
+                _part("aid", qualifiers=["agriculture"]),
+            ],
+            [[], ["311"]],
             [(), ()],
         ),
         # So is a sector's name in one.
@@ -688,7 +703,33 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [[], []],
             [("purpose code 120",)] * 2,
         ),
+        # So is one that may be no code.
+        *(
+            (query, [_part("aid", places=(place,))], [[]], [(f"purpose code {code}",)])
+            for query, place, code in (
+                ("Aid to 151 in Ethiopia", "Ethiopia", "151"),
+                ("Aid to Kenya, 12220", "Kenya", "12220"),
+                ("Aid to Kenya in 120", "Kenya", "120"),
+                ("120 aid to Kenya", "Kenya", "120"),
+                ("Aid to Algeria (130) in 2020", "Algeria", "130"),
+                ("Aid to recipient code 236 in 2020", "Kenya", "236"),
+                ("Aid from donor code 110 to Kenya", "Kenya", "110"),
+            )
+        ),
         # A number that counts is no code.
+        (
+            "How much aid went to Kenya in 110 World Bank projects?",
+            [_part("aid", places=("Kenya", "World Bank"))],
+            [[]],
+            [()],
+        ),
+        (
+            "Aid to Kenya for 110 World Bank projects",
+            [_part("aid", places=("Kenya", "World Bank"))],
+            [[]],
+            [()],
+        ),
+        ("How much were the 120 ODA grants to Kenya worth?", [_part("ODA grants")], [[]], [()]),
         *(
             (query, [_part("aid")], [[]], [()])
             for query in (
@@ -717,6 +758,9 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
     reading = read_parser_query(posted, query=query)
     assert [part.purpose_codes for part in reading.parts] == codes
     assert list(reading.unapplied) == unapplied
+    # A sector posted for one part leaves another's own words to it.
+    if parts[0].variable_text in {"employment", "exports"}:
+        assert reading.parts[0].qualifiers == parts[0].qualifiers
 
 
 def test_the_door_posts_the_code_a_reader_leaves_out() -> None:

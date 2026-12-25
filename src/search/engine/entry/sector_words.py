@@ -61,6 +61,22 @@ _NAME_SEPARATORS = frozenset({"&", "/", ",", "("})
 _SECTOR_DIGITS = 3
 _CODE_DIGITS = frozenset({_SECTOR_DIGITS, 5})
 
+# The prepositions after which a number is a sector's code. "in 120" can count.
+_CODE_PREPOSITIONS = frozenset({"for", "on"})
+
+# Words before a number that counts, or is an amount: "top 110", "aid of 120".
+_COUNT_WORDS = frozenset(
+    {
+        "of", "top", "bottom", "first", "over", "under", "above", "below", "than", "least", "most",
+        "about", "around", "between",
+    }
+)  # fmt: skip
+
+# Flows that a number before them counts: "the 120 ODA grants".
+_COUNTED_FLOWS = frozenset({"grants", "loans", "credits", "commitments", "disbursements"})
+
+_MONEY = frozenset("$€£")
+
 # Words that say a number is a code: "aid to Kenya, purpose code 12220".
 _CODE_WORDS = frozenset({"code", "codes", "purpose", "sector", "sectors", "crs"})
 
@@ -152,14 +168,15 @@ def with_sector_words(
 def with_written_codes(
     parts: Sequence[ParsedPart], *, query: str, claimed: Sequence[Sequence[str]], index: CodeIndex
 ) -> list[ParsedPart]:
-    """`parts` with each purpose code that `query` writes and none of them reads
-    (`_QueryWords.unread_codes`) on the part it stands with, one that asks for aid and names no
-    sector. `claimed` are the words each part's fields hold. A code that could be another
-    part's, or is past the door's cap, is left to `with_sector_words`, which says so.
+    """`parts` with each purpose code that `query` states (`_QueryWords.stated_codes`) and none of
+    them reads on the part it stands with, one that asks for aid and names no sector. `claimed`
+    are the words each part's fields hold. A number that may be no code, one that could be
+    another part's, or one past the door's cap is left to `with_sector_words`, which says so.
 
     Such a part's qualifier that is a code, or a sector's whole name in the query, is posted as
     the code (`_QueryWords.stated_code`), and a part of another kind with the same qualifier
-    loses it."""
+    loses it where the query writes it once and not for both ("exports and aid for
+    agriculture")."""
     words = _QueryWords(query, claimed, parts, index)
     read = list(parts)
     takes = [words.bare(part, coded=True) for part in parts]
@@ -181,14 +198,21 @@ def with_written_codes(
     if posted:
         read = [
             part
-            if takes[i]
+            if takes[i] or words.beside_aid(part, parts)
             else part.model_copy(
-                update={"qualifiers": [text for text in part.qualifiers if text not in posted]}
+                update={
+                    "qualifiers": [
+                        text
+                        for text in part.qualifiers
+                        if text not in posted
+                        or len([*run_starts(words.folded, folded_words(text))]) > 1
+                    ]
+                }
             )
             for i, part in enumerate(read)
         ]
     for code, place in words.unread_codes(parts).items():
-        if len(owners := words.owners(place, parts)) == 1:
+        if code in words.stated_codes and len(owners := words.owners(place, parts)) == 1:
             post(owners[0], code)
     return read
 
@@ -579,9 +603,9 @@ class _QueryWords:
         return left
 
     @functools.cached_property
-    def stated_codes(self) -> dict[str, _Place]:
-        """Each purpose code the query writes as a number where a sector stands
-        (`_states_codes`), with the first such place."""
+    def written_codes(self) -> dict[str, tuple[_Place, bool]]:
+        """Each purpose code the query writes as a number that does not count (`_states_codes`),
+        with the first such place, and whether it is sure to be a code. A sure one comes first."""
         numbers = {n for n in re.findall(r"\d+", self.query) if len(n) in _CODE_DIGITS}
         places = sorted(
             _Place(*span, frozenset({code}))
@@ -595,12 +619,19 @@ class _QueryWords:
                 lists[-1].append(place)
             else:
                 lists.append([place])
-        stated: dict[str, _Place] = {}
+        written: dict[str, tuple[_Place, bool]] = {}
         for listed in lists:
-            if self._states_codes(listed[0].start, listed[-1].end):
-                for place in listed:
-                    stated.setdefault(self.query[place.start : place.end], place)
-        return stated
+            sure = self._states_codes(listed[0].start, listed[-1].end)
+            for place in listed if sure is not None else ():
+                code = self.query[place.start : place.end]
+                if code not in written or (sure and not written[code][1]):
+                    written[code] = (place, bool(sure))
+        return written
+
+    @functools.cached_property
+    def stated_codes(self) -> dict[str, _Place]:
+        """The `written_codes` that are sure to be codes, with their places."""
+        return {code: place for code, (place, sure) in self.written_codes.items() if sure}
 
     def stated_code(self, text: str) -> str | None:
         """The purpose code `text` is, as a number the query states (`stated_codes`) or a whole
@@ -618,6 +649,18 @@ class _QueryWords:
         )
         return min(next(named, ()), key=lambda code: (len(code), code), default=None)
 
+    def beside_aid(self, part: ParsedPart, parts: Sequence[ParsedPart]) -> bool:
+        """Whether the measure of `part` is in one list with that of a part that asks for aid, so
+        a sector after them is both's."""
+        flows = [other for other in parts if self.bare(other, coded=True)]
+        return any(
+            _LIST_JOINS.fullmatch(self.query, self.tokens[end - 1].end, self.tokens[start].start)
+            for one, two in ((part, flow) for flow in flows)
+            for _, end in self._runs(folded_words(one.variable_text))
+            for start, _ in self._runs(folded_words(two.variable_text))
+            if end <= start
+        )
+
     def _listed(self, start: int) -> bool:
         """Whether one of `_SECTOR_PREPOSITIONS` stands before the word at `start`, across
         purposes' names and what joins them."""
@@ -627,9 +670,9 @@ class _QueryWords:
         return at is not None and self.folded[at] in _SECTOR_PREPOSITIONS
 
     def unread_codes(self, parts: Sequence[ParsedPart]) -> dict[str, _Place]:
-        """The `stated_codes` in no field of `parts`, nor the code of a sector's name in one's
+        """The `written_codes` in no field of `parts`, nor the code of a sector's name in one's
         measure."""
-        if not self.stated_codes:
+        if not self.written_codes:
             return {}
         read = self.claimed | {word for entity in self.entities for word in entity}
         for part in parts:
@@ -637,37 +680,66 @@ class _QueryWords:
             read.update(word for text in part.qualifiers for word in folded_words(text))
             named = _QueryWords(part.variable_text, (), (), self.index).names()
             read.update(code for name in named for code in name.codes)
-        return {code: at for code, at in self.stated_codes.items() if code not in read}
+        return {code: at for code, (at, _) in self.written_codes.items() if code not in read}
 
-    def _states_codes(self, start: int, end: int) -> bool:
-        """Whether the numbers from character `start` to `end` stand where a sector does and count
-        nothing: directly after one of `_SECTOR_PREPOSITIONS`, a word for a sector's code or "(",
-        or before the measure, with no noun, sum or other number after them. "in 120 countries"
-        and "the 110 largest donors" count."""
+    def _states_codes(self, start: int, end: int) -> bool | None:
+        """Whether the numbers from character `start` to `end` are sure to be purpose codes, or None
+        where they count or are a sum.
+
+        They are sure directly after "for", "on" or a word for a sector's code (`_names_a_code`),
+        with nothing, punctuation or a new phrase after them. "aid to 151 in Ethiopia", "recipient
+        code 236" and "Algeria (130)" may be codes. "in 120 countries", "the 120 ODA grants" and
+        "top 110" count."""
         before = [at for at, token in enumerate(self.tokens) if token.end <= start]
         next_at = sum(token.start < end for token in self.tokens)
-        leads = next((stop for first, stop in self.measures if first == next_at), None)
-        if leads is not None and self.query[end : self.tokens[next_at].start].isspace():
-            next_at, end = leads, self.tokens[leads - 1].end
-        elif not self.query[:start].endswith("(") and (
-            not before
-            or self.query[self.tokens[before[-1]].end : start].strip()
-            or self.folded[before[-1]] not in _SECTOR_PREPOSITIONS | _CODE_WORDS
-        ):
-            return False
+        last = before[-1] if before else None
+        if last is not None and self.query[self.tokens[last].end : start].strip():
+            last = None
+        if last is not None and self.folded[last] in _COUNT_WORDS:
+            return None
+        if self.query[:start].rstrip()[-1:] in _MONEY or re.match(r"\s*[%$€£]", self.query[end:]):
+            return None
+        introduced = last is not None and (
+            self.folded[last] in _CODE_PREPOSITIONS or self._names_a_code(last)
+        )
         if next_at == len(self.tokens):
-            return not re.search(r"[%$€£]", self.query[end:])
-        between = self.query[end : self.tokens[next_at].start].strip()
+            return introduced
         following = [at for at in (next_at, next_at + 1) if at < len(self.tokens)]
         if any(
             self.folded[at].isdigit() and not _YEAR.fullmatch(self.folded[at])
             for at in (following if self.folded[next_at] in {"and", "to"} else following[:1])
         ):
+            return None
+        if self._ends_phrase(next_at):
+            return introduced
+        if not self.query[end].isspace():
+            return None
+        if self.folded[next_at] in _CODE_WORDS or _YEAR.fullmatch(self.folded[next_at]):
             return False
-        if between:
-            return between[0] in ",.;:?!)"
-        return self.folded[next_at] in _AFTER_CODE_WORDS or any(
-            first == next_at for first, _ in self._entity_places
+        # "120 ODA grants" and "110 World Bank projects" count the last word.
+        stops = [
+            stop
+            for first, stop in (*self.measures, *self._entity_places)
+            if first == next_at and self._ends_phrase(stop)
+        ]
+        return None if not stops or self.folded[max(stops) - 1] in _COUNTED_FLOWS else False
+
+    def _ends_phrase(self, at: int) -> bool:
+        """Whether a new phrase, punctuation or nothing is at the word `at`."""
+        if at == len(self.tokens) or self.folded[at] in _AFTER_CODE_WORDS:
+            return True
+        between = self.query[self.tokens[at - 1].end : self.tokens[at].start].strip()
+        return between[:1] in {*",.;:?!)"}
+
+    def _names_a_code(self, at: int) -> bool:
+        """Whether the word at `at` says that a purpose code follows: "purpose", "CRS", or "code"
+        with no word of another system before it ("recipient code")."""
+        if self.folded[at] not in {"code", "codes"}:
+            return self.folded[at] in _CODE_WORDS
+        return (
+            at == 0
+            or self.folded[at - 1] in _CODE_WORDS | FUNCTION_WORDS
+            or bool(self.query[self.tokens[at - 1].end : self.tokens[at].start].strip())
         )
 
     def owners(self, place: _Place, parts: Sequence[ParsedPart]) -> list[int]:
