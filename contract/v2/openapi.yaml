@@ -7283,7 +7283,7 @@ components:
             schema_version: { type: integer }
         fact_summary:
           type: object
-          description: "What the drawing shows. `unit` is the unit of its values. An amount of money whose prices are known states them as a unit request does, `{currency, prices}` with `prices` `current` or `constant`, and with `base_year` at constant prices whose year is known. Any other unit is its name. A quotient of money in one currency, at the same prices and base year, is `Ratio`, and any other quotient is `{numerator, denominator}`. `null` is no unit or several."
+          description: "What the drawing shows. `unit` is the unit of its values. An amount of money in a currency with a code, whose prices are known, states them as a unit request does, `{currency, prices}` with `prices` `current` or `constant`, and with `base_year` at constant prices whose year is known. Any other unit is its name, such as `Constant 2021 PPP international dollars`. A quotient of money in one currency, at the same prices and base year, is `Ratio`, and any other quotient is `{numerator, denominator}`. `null` is no unit or several."
         period_mode: { type: [string, "null"] }
         period_start: { type: [string, "null"] }
         period_end: { type: [string, "null"] }

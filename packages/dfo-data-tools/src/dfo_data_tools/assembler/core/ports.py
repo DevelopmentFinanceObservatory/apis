@@ -178,9 +178,9 @@ class ResolvedFrame:
     (`dfo_apis.datasets.render.reporter_counts.overlapping_reporters`), the policy of a dataset frame and a
     computed one alike. It is empty for a frame with no reporter column and for a store that
     reads no code index.
-    `priced_unit` gives the `{currency, prices, base_year}` a drawing states for a native unit of
-    the frame, or for a cell with none (`None`), the words for a quotient of money in one unit, and `None`
-    for one whose prices are not known or any other quotient. A drawing on a frame without it
+    `priced_unit` gives what a drawing states for the unit of a row, a ref, `None`, or the JSON
+    form of a converted or composed unit: `{currency, prices, base_year}` or words. It gives `None`
+    for one that is stated as it is. A drawing on a frame without it
     states every native unit by its label.
     """
 

@@ -212,7 +212,7 @@ def _unit_text(unit: object, *, one: bool = False) -> str:
 def _cell_text(row: Mapping[str, Any], column: str) -> str:
     """The words of a row's cell: a unit's (`_unit_text`), short for a converted one
     ("USD/current") so that a table's narrow column has its currency and prices, `RATIO` for a
-    quotient of money in one unit, else the label
+    quotient of money in one unit, the label of one that no conversion made, else the label
     served beside the cell, else the cell itself, and "" for an empty cell."""
     value = row.get(column)
     if value is None:
@@ -222,7 +222,8 @@ def _cell_text(row: Mapping[str, Any], column: str) -> str:
             return RATIO
         cell = _unit_cell(value)
         if isinstance(cell, Mapping) and "currency" in cell and "prices" in cell:
-            return unit_key_text(cell)
+            stated = row.get(f"{UNIT_COLUMN}_label")
+            return unit_key_text(cell) if stated in (None, _unit_text(cell)) else str(stated)
         return _unit_text(cell)
     return str(row.get(f"{column}_label") or value)
 

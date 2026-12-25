@@ -20,9 +20,8 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
-from dfo_apis.datasets.render.unit_labels import unit_label
 from dfo_apis.datasets.serving.builds import price_basis
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, is_ratio, native_parts
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis, is_ratio, native_label
 from dfo_apis.datasets.serving.builds.price_basis import (
     KEEPS_AMOUNTS,
     NativePrices,
@@ -1327,6 +1326,8 @@ def test_a_quotient_records_the_prices_of_the_native_units_it_divides(unit, qual
 
 
 _DOLLARS_NOW = {"currency": "USD", "prices": "current"}
+_PPP_NOW = "Current PPP international dollars"
+_PPP_2021 = "Constant 2021 PPP international dollars"
 
 
 @pytest.mark.parametrize(
@@ -1376,7 +1377,9 @@ _DOLLARS_NOW = {"currency": "USD", "prices": "current"}
             id="local-currency",
         ),
         pytest.param(_DIFFERENCE, "USDollar", "", "SV", None, id="not-known"),
-        pytest.param(_DIFFERENCE, "USDollar", "", _OUTPUT + "PP_CD", None, id="purchasing-power"),
+        pytest.param(
+            _DIFFERENCE, "USDollar", "", _OUTPUT + "PP_CD", _PPP_NOW, id="purchasing-power"
+        ),
         pytest.param(_DIFFERENCE, "ChainedUSDollarBaseYr2017", "", "SV", None, id="chained"),
         pytest.param(_QUOTIENT, "USDollar", "Nominal", "", None, id="quotient"),
         pytest.param(_SHARE, "USDollar", "Nominal", "", None, id="share"),
@@ -1401,7 +1404,7 @@ def test_a_calculation_in_a_currency_states_the_prices_of_its_inputs(
         groupby_index=None,
     )
     source.versions |= held
-    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, *, levels: held)
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
     datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
 
     prices = version_prices(top, None, datasets=datasets)
@@ -1421,7 +1424,7 @@ _REAL_DOLLARS = {"currency": "USD", "prices": "constant", "base_year": 2015}
         pytest.param(None, "", _REAL_GDP, _REAL_DOLLARS, id="declared"),
         pytest.param("USDollar", "", _REAL_GDP, _REAL_DOLLARS, id="declared-with-a-unit"),
         pytest.param(None, "", _LOCAL_GDP, None, id="local-currency"),
-        pytest.param(None, "", _OUTPUT + "PP_KD", None, id="purchasing-power"),
+        pytest.param(None, "", _OUTPUT + "PP_KD", _PPP_2021, id="purchasing-power"),
         pytest.param(None, "Nominal", "SV", None, id="not-declared"),
         pytest.param(None, "", "SV", None, id="not-known"),
     ],
@@ -1434,9 +1437,31 @@ def test_a_base_version_with_no_unit_is_in_the_dollars_its_series_is_declared_in
     prices = version_prices(version, None, datasets=None)
 
     assert priced_unit(unit, prices) == stated
-    parts = native_parts(unit, version_price_basis(version, None)(f"dcid:{measure}"))
-    label = None if parts is None else unit_label(parts, None)
-    assert label == (None if stated is None else "Constant 2015 US dollars")
+    label = native_label(unit, version_price_basis(version, None)(f"dcid:{measure}"), None)
+    assert label == ("Constant 2015 US dollars" if stated == _REAL_DOLLARS else stated)
+
+
+@pytest.mark.parametrize(
+    ("cell", "measure", "stated", "label"),
+    [
+        (_CURRENT, _OUTPUT + "PP_CD", _PPP_NOW, _PPP_NOW),
+        (_CURRENT, _OUTPUT + "PP_KD", _PPP_2021, _PPP_2021),
+        (_CURRENT, _REAL_GDP, _REAL_DOLLARS, "Constant 2015 US dollars"),
+        (_DONOR, _REAL_GDP, _REAL_DOLLARS, "Constant 2015 US dollars"),
+        (_CURRENT, _OUTPUT + "KN", *["Constant local currency"] * 2),
+        # A conversion can start from these.
+        (_CURRENT, _GDP, None, "Current US dollars"),
+        (_DONOR, _GDP, None, "Constant 2024 US dollars, donor prices"),
+        (_CURRENT, _LOCAL_GDP, None, "Current US dollars"),
+        (_CURRENT, "SV", None, "Current US dollars"),
+    ],
+)
+def test_a_unit_that_no_conversion_made_gives_way_to_the_declared_one(cell, measure, stated, label):
+    version = _version("cv_base", qualifier="", measure=measure)
+
+    assert priced_unit(cell.as_json(), version_prices(version, None, datasets=None)) == stated
+    basis = version_price_basis(version, None)(f"dcid:{measure}")
+    assert native_label(cell, basis, None) == label
 
 
 _BASE_2015 = NativeBasis("constant", base_year=2015)
@@ -1450,6 +1475,8 @@ _REAL_PART = StatVarPart(f"dcid:{_REAL_GDP}")
         ("dcid:USDollar", "CurrencyUSD", NativeBasis("current"), True),
         ("USDollar", _CURRENT, NativeBasis("current"), True),
         ("USDollar", "USDollar", _BASE_2015, True),
+        ("USDollar", "PPPInternationalDollar", NativeBasis("current", None, "international"), True),
+        ("USDollar", "USDollar", NativeBasis(None, None, "international"), False),
         (_DONOR, _DONOR, None, True),
         (_REAL_PART, _REAL_PART, None, True),
         (_REAL_PART, "USDollar", _BASE_2015, True),
@@ -1507,9 +1534,7 @@ def test_a_value_with_no_unit_is_an_amount_only_where_every_step_keeps_amounts(
     source.versions |= held
     over = {"steps": [{**_AMOUNTS, "op": "filter"}]}
     at = {"a": InputVersion("spec_mid", "cv_mid")}
-    monkeypatch.setattr(
-        price_basis, "described_under", lambda _tx, _ids, *, levels: source.versions
-    )
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: source.versions)
     datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
 
     found = not source.has_step(over, at, such=build._gives_no_amounts)
@@ -1537,7 +1562,7 @@ def test_the_prices_of_inputs_that_differ_or_have_no_row_are_not_known(monkeypat
         "cv_real": _version("cv_real", qualifier="RealValue"),
         "cv_mid": _version("cv_mid", inputs={"x": "cv_now"}),
     }
-    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, *, levels: held)
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
     datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
 
     found = [

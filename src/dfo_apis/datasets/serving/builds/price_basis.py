@@ -8,13 +8,12 @@ from dataclasses import dataclass, replace
 from typing import Final, cast
 
 from dfo_frame_grammar import unit_cell_from_json
-from dfo_frame_grammar.grammar import ComposedUnit
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.unit_labels import unit_currency
-from dfo_apis.datasets.serving.builds.native_units import RATIO, NativeBasis, is_ratio, native_parts
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
 from dfo_apis.datasets.versions.manifests.manifest import source_refs_of
 from dfo_apis.stores.database.store import DatasetStore
@@ -46,6 +45,9 @@ can be a ratio, a count or a position."""
 
 DERIVE_DEPTH: Final = 3
 """The most levels of versions under a derived one, the contract's `derive_depth` bound."""
+
+MOST_DESCRIBED: Final = 200
+"""The most versions under a derived one whose descriptions one read of its prices takes."""
 
 
 def version_price_basis(
@@ -139,22 +141,24 @@ class NativePrices:
     def base_year(self) -> int | None:
         """The base year of the constant prices of every series, `None` where they are several, not
         known, or of each place."""
-        if self.of_currency != "constant" or self.amount is None:
-            return None
-        return self.amount.base_year
+        return self.amount.base_year if self.one == "constant" and self.amount else None
 
     @property
     def basis(self) -> NativeBasis | None:
-        """What the native units of the rows are at, `None` where their prices are not known. A cell
-        with no unit is in US dollars where every series is one declared amount in them."""
-        if self.of_currency is None:
+        """What the native units of the rows are at, `None` where neither their prices nor their
+        currency is known. A cell with no unit is money where every series is declared in one
+        currency, US dollars or purchasing-power ones."""
+        declared = {None if each is None else each.currency for each in self.amounts}
+        currency = next(iter(declared)) if len(declared) == 1 else None
+        prices = self.one if currency == "international" else self.of_currency
+        if prices is None and currency != "international":
             return None
-        dollars = self.amount is not None and self.amount.currency == "USD"
         every_one = not (self.unsaid or self.rates or self.in_percent)
         return NativeBasis(
-            self.of_currency,
+            prices,
             base_year=self.base_year,
-            dollars_unnamed=self.unnamed and dollars and every_one,
+            currency=currency,
+            unnamed=self.unnamed and every_one and currency in ("USD", "international"),
         )
 
     def rate_in(self, unit: str | None) -> RateCurrency | None:
@@ -230,7 +234,8 @@ def version_prices(
     """What is known of the native units of money of `version`: a base version's from its own
     manifest, with no read, and a derived one's from every base version under it, in one read of
     `datasets` by `deadline`. Nothing is known of the prices of a version that has no row, is
-    withdrawn, or is more than `DERIVE_DEPTH` levels down, nor of any with no store to read. An
+    withdrawn, or is more than `DERIVE_DEPTH` levels down, nor of any over more than
+    `MOST_DESCRIBED` versions or with no store to read. An
     expired version keeps the prices it states. A derived version whose steps do not all keep
     amounts (`KEEPS_AMOUNTS`) has no `unnamed` ones."""
     if not version.inputs:
@@ -239,27 +244,20 @@ def version_prices(
         return NativePrices()
     ids = sorted(set(version.inputs.values()))
     with datasets.transaction(deadline=deadline) as tx:
-        rows = described_under(tx, ids, levels=DERIVE_DEPTH)
+        rows = described_under(tx, ids, levels=DERIVE_DEPTH, most=MOST_DESCRIBED)
     prices = prices_of(versions_under(ids, read=lambda _level: rows).values(), code_index)
     keeps = isinstance(version, Version) and version.facts.get(KEEPS_AMOUNTS) is True
     return prices if keeps else replace(prices, unnamed=False)
 
 
 def priced_unit(unit: object, prices: NativePrices) -> dict[str, object] | str | None:
-    """The native `unit` as a unit request states it, `{currency, prices}` with the `base_year` of
-    constant prices where the unit or its series states one (`native_parts`). A quotient of money in one
-    unit is a ratio (`is_ratio`). `None` for a unit that is no currency, whose prices are not known,
-    or whose amounts are chained, which a unit request cannot state, and for any other quotient."""
-    if isinstance(unit, Mapping):
-        cell = unit_cell_from_json(unit)
-        return RATIO if isinstance(cell, ComposedUnit) and is_ratio(cell, prices.basis) else None
-    parts = native_parts(bare_dcid(unit) if isinstance(unit, str) else None, prices.basis)
-    if parts is None or parts.currency is None or parts.price_basis is None or parts.chained:
-        return None
-    stated: dict[str, object] = {"currency": parts.currency, "prices": parts.price_basis}
-    if parts.base_year is not None:
-        stated["base_year"] = parts.base_year
-    return stated
+    """The `unit` of a drawn row, a ref or the JSON form of a cell, as its card states it
+    (`stated_unit`). `None` for one that is stated as it is."""
+    if isinstance(unit, str):
+        unit = bare_dcid(unit)
+    elif unit is not None:
+        unit = unit_cell_from_json(unit)
+    return stated_unit(unit, prices.basis)
 
 
 def native_prices(version: Version | Described, code_index: CodeIndex | None) -> NativePrices:
@@ -406,6 +404,7 @@ def quotient_prices(version: Version | None) -> PriceBasis | None:
 __all__ = [
     "DERIVE_DEPTH",
     "KEEPS_AMOUNTS",
+    "MOST_DESCRIBED",
     "QUOTIENT_PRICES",
     "NativePrices",
     "native_prices",

@@ -699,6 +699,11 @@ def test_charts_and_dimension_pickers_resolve_graph_labels() -> None:
 
 
 _IN_DOLLARS = {"numerator": "USDollar", "denominator": "USDollar"}
+_DECLARED = {
+    "declared": "worldBank/NY_GDP_MKTP_KD",
+    "international": "worldBank/NY_GDP_MKTP_PP_CD",
+}
+_ASKED = {"currency": "USD", "prices": "current"}
 _PER_HEAD = {"numerator": "USDollar", "denominator": "Person"}
 
 
@@ -718,6 +723,10 @@ _PER_HEAD = {"numerator": "USDollar", "denominator": "Person"}
         (_IN_DOLLARS, "current", "Ratio"),
         (_IN_DOLLARS, None, _IN_DOLLARS),
         (_PER_HEAD, "current", _PER_HEAD),
+        (_ASKED, "current", _ASKED),
+        (_ASKED, "declared", {"currency": "USD", "prices": "constant", "base_year": 2015}),
+        ("USDollar", "international", "Current PPP international dollars"),
+        (_ASKED, "international", "Current PPP international dollars"),
         (None, "declared", {"currency": "USD", "prices": "constant", "base_year": 2015}),
     ],
 )
@@ -732,10 +741,10 @@ def test_a_card_states_the_prices_it_is_told_and_no_others(kind, unit, prices, s
         return held["unit"]
 
     told = NativePrices(prices=frozenset({prices}))
-    if prices == "declared":
-        amount = declared_amount(["worldBank/NY_GDP_MKTP_KD"])
+    if series := _DECLARED.get(prices):
+        amount = declared_amount([series])
         told = NativePrices(
-            prices=frozenset({"constant"}), amounts=frozenset({amount}), unnamed=True
+            prices=frozenset({amount.prices}), amounts=frozenset({amount}), unnamed=True
         )
     assert drawn(priced_unit=lambda ref: priced_unit(ref, told)) == stated
     # The doors of /api and the check of a saved card against v1 pass nothing.

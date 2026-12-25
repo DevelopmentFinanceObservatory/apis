@@ -249,6 +249,19 @@ def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expec
     assert expected in text
 
 
+def test_a_table_names_a_unit_that_no_conversion_made_as_its_rows_do(monkeypatch):
+    text = _drawn_text(monkeypatch)
+    unit = '{"currency":"USD","prices":"current"}'
+    for label, cell in (
+        ("Local currency", "Local currency"),
+        ("Current US dollars", "USD/current"),
+    ):
+        text.clear()
+        row = {"time_period": "2024", "unit": unit, "value": 2.5, "unit_label": label}
+        component_png({"kind": "table", "payload": {"rows": [row]}})
+        assert cell in text
+
+
 def test_a_table_names_a_ratio_of_money_as_its_rows_do(monkeypatch):
     text = _drawn_text(monkeypatch)
     unit = '{"denominator":"USDollar","numerator":"USDollar"}'
