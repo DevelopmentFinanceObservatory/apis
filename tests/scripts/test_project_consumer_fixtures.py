@@ -9,15 +9,17 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_publishable
 from dfo_apis.stores.specs.runtime import runtime_rules
-from scripts import replay_v1_v2
-from scripts.consumer_equality import load_register
+from scripts import project_consumer_fixtures, replay_v1_v2
+from scripts.consumer_equality import envelope_paths, load_register, walk
 from scripts.project_consumer_fixtures import (
+    DEFAULT_MANIFEST,
     EQUALITY_NAME,
     IMPORTS_NAME,
     MANIFEST_NAME,
@@ -440,6 +442,68 @@ def test_a_difference_no_entry_approves_fails_the_run_and_writes_nothing(
     assert main(argv, echo=lines.append) == 1
     assert not out.exists()
     assert any("answer-definite-fetch" in line for line in lines)
+
+
+def _stated(row: dict[str, str], pair: Any, part: int | None) -> str:
+    """What each side of `pair` states at the register row's paths, on `part` or the answer."""
+    v2_paths = [path.strip() for path in row["v2_path"].split("|")]
+    sides = []
+    for side, paths in ((pair.v1, envelope_paths(row)), (pair.v2, v2_paths)):
+        value = side if part is None else {"parts": [side["parts"][part]]}
+        leaves = [
+            replay_v1_v2._plan_or_text(leaf) or leaf
+            for path in paths
+            for _, _, leaf in walk(value, path)
+        ]
+        sides.append(json.dumps(leaves, ensure_ascii=False))
+    return f"  v1: {sides[0]}\n  v2: {sides[1]}"
+
+
+def test_the_ai_projection_approves_every_difference_of_the_surface_recordings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recorded answers and their re-asks, as the ai consumer reads them. A re-ask is a
+    resubmit, so its departures name members of the `/api` request, a wording that no contract
+    scenario has. A failure gives each unapproved difference with both sides' texts."""
+    register = {row["member"]: row for row in load_register()}
+    judge_pairs = project_consumer_fixtures.judge_pairs
+    judged: list[str] = []
+    unapproved: list[str] = []
+
+    def judging(rows: Any, pairs: Any, surfaces: Any) -> Any:
+        members = {row["member"] for row in rows}
+        entries = replay_v1_v2.load_approved()
+        for pair in pairs:
+            judged.append(pair.id)
+            found = replay_v1_v2.judge(pair.v1, pair.v2, entries, reasks=pair.reasks).unapproved
+            unapproved.extend(
+                f"{pair.id}: {d['name']} part {d['part']}\n"
+                + _stated(register[d["name"]], pair, d["part"])
+                for d in found
+                if d["name"] in members
+            )
+        return judge_pairs(rows, pairs, surfaces)
+
+    monkeypatch.setattr(project_consumer_fixtures, "judge_pairs", judging)
+    glob = {"glob": "*.json", "recorded": {"pointer": "/origin/kind", "equals": "recorded"}}
+    sources = [
+        glob | {"envelopes": ["/v1"], "recorded_reasks": True},
+        glob | {"envelopes": ["/reasks/*/v1"]},
+    ]
+    ai = {k: v for k, v in DEFAULT_MANIFEST["consumers"]["ai"].items() if k != "imports"}
+    spec = MANIFEST | {"consumers": {"ai": ai | {"repo": "contract", "sources": sources}}}
+    (tmp_path / "repo").mkdir()
+
+    status = _run(
+        Path(shutil.copytree(SURFACE_RECORDINGS, tmp_path / "repo" / "recordings")),
+        tmp_path / "out",
+        spec=spec,
+    )
+
+    assert not unapproved, "\n".join(unapproved)
+    assert status == 0
+    recordings = [json.loads(p.read_bytes()) for p in SURFACE_RECORDINGS.glob("*.json")]
+    assert len(judged) == sum(1 + len(r["reasks"]) for r in recordings)
 
 
 def test_an_unrecorded_pointer_marks_only_the_envelopes_it_reaches(

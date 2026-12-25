@@ -3,14 +3,16 @@
 # five-tuple of a family. The series of one collection share the base year of their constant
 # prices, and in local currency the currency of each place.
 
-# Series of no amount, whose titles name a currency.
+# Series of no amount, whose titles name a currency or which the registry gives prices.
 not_money = [
   "undata/sdg/SERIES-NV_IND_MANF",
   "undata/sdg/SERIES-NV_IND_MANF_CD",
+  "undata/sdg/SERIES-NY_GDP_PCAP",
   "undata/sdg/SERIES-SI_RMT_COST",
   "undata/sdg/SERIES-SI_RMT_COST_BC",
   "undata/sdg/SERIES-SI_RMT_COST_SC",
   "undata/sdg/SERIES-SI_RMT_COST_SND",
+  "undata/sdg/SERIES-SL_EMP_PCAP",
   "undata/unido/SERIES-SDG9_EN_ATM_CO2MVA",
   "undata/who/SERIES-CCO_1",
   "worldBank/6_1_PRIMARY_ENERGY_INTENSITY",
@@ -48,6 +50,7 @@ not_money = [
 
 # Local currency for one unit of each currency.
 [exchange_rates]
+"undata/sdg/SERIES-PA_NUS_ATLS" = "USD"
 "worldBank/PA_NUS_ATLS" = "USD"
 "worldBank/PA_NUS_FCRF" = "USD"
 "worldBank/PA_NUS_PPP" = "international"
@@ -136,6 +139,7 @@ not_money = [
 currency = "USD"
 prices = "constant"
 collection = "UNIDO national accounts"
+base_year = 2020
 series = [
   "undata/unido/SERIES-NA_COD",
   "undata/unido/SERIES-NA_GDPCOD",
@@ -146,6 +150,7 @@ series = [
 currency = "USD"
 prices = "constant"
 collection = "World Bank aid"
+base_year = 2023
 series = [
   "worldBank/DC_ODA_TOTL_KD",
   "worldBank/DT_ODA_ALLD_KD",
@@ -157,6 +162,7 @@ series = [
 currency = "USD"
 prices = "constant"
 collection = "World Development Indicators"
+base_year = 2015
 series = [
   "worldBank/ER_GDP_FWTL_M3_KD",
   "worldBank/NE_CON_GOVT_KD",
@@ -190,6 +196,7 @@ prices = "constant"
 series = [
   "undata/sdg/SERIES-DC_TOF_URBINFRA",
   "undata/sdg/SERIES-EG_IFF_RANDN",
+  "undata/sdg/SERIES-GF_COM_PPPI_KD",
   "undata/sdg/SERIES-NV_IND_MANFPC",
   "worldBank/EA_PRD_AGRI_KD",
   "worldBank/GFDD_OI_07",
@@ -430,6 +437,11 @@ series = [
   "undata/who/SERIES-CIG_PRICE_USD",
   "undata/who/SERIES-DENTAL_HE_PC",
   "undata/who/SERIES-GHED_PER_CAP",
+  "who/GHED_CHE_pc_US_SHA2011",
+  "who/GHED_EXT_pc_US_SHA2011",
+  "who/GHED_GGHE-D_pc_US_SHA2011",
+  "who/GHED_OOP_pc_US_SHA2011",
+  "who/GHED_PVT-D_pc_US_SHA2011",
   "worldBank/OECD_TSAL_1_E0",
   "worldBank/OECD_TSAL_1_E15",
   "worldBank/OECD_TSAL_1_ETOP",
@@ -451,6 +463,7 @@ series = [
 currency = "international"
 prices = "constant"
 collection = "World Development Indicators"
+base_year = 2021
 series = [
   "worldBank/NE_CON_PCAP_PP_KD",
   "worldBank/NE_CON_PRVT_PP_KD",
@@ -633,6 +646,11 @@ series = [
   "undata/unido/SERIES-INDSTAT4_21_M",
   "undata/who/SERIES-CIG_AFFORD_LCU",
   "undata/who/SERIES-CIG_PRICE_LCU",
+  "undata/who/SERIES-DEM_RES_EXP_SR",
+  "who/GDO_q18x2x1_1",
+  "who/GDO_q18x2x3_1",
+  "who/GDO_q18x2x3_2",
+  "who/GDO_q18x2x3_3",
 ]
 
 [[amounts]]
@@ -657,3 +675,65 @@ series = [
   "Remittance|amount|measuredValue||",
   "Stock|amount|measuredValue||",
 ]
+
+# Series whose name in the graph states another base year than their amounts are at, with
+# the name in their publisher's own list.
+[[misnamed]]
+series = "worldBank/DC_ODA_TOTL_KD"
+name_in_graph = "Net ODA provided, total (constant 2015 US$)"
+name = "Net ODA provided, total (constant 2023 US$)"
+source = "https://api.worldbank.org/v2/indicator/DC.ODA.TOTL.KD"
+
+[[misnamed]]
+series = "worldBank/DT_ODA_ALLD_KD"
+name_in_graph = "Net official development assistance and official aid received (constant 2020 US$)"
+name = "Net official development assistance and official aid received (constant 2023 US$)"
+source = "https://api.worldbank.org/v2/indicator/DT.ODA.ALLD.KD"
+
+[[misnamed]]
+series = "worldBank/DT_ODA_OATL_KD"
+name_in_graph = "Net official aid received (constant 2020 US$)"
+name = "Net official aid received (constant 2023 US$)"
+source = "https://api.worldbank.org/v2/indicator/DT.ODA.OATL.KD"
+
+[[misnamed]]
+series = "worldBank/DT_ODA_ODAT_KD"
+name_in_graph = "Net official development assistance received (constant 2020 US$)"
+name = "Net official development assistance received (constant 2023 US$)"
+source = "https://api.worldbank.org/v2/indicator/DT.ODA.ODAT.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GDP_MKTP_KD"
+name_in_graph = "GDP (constant 2010 US$)"
+name = "GDP (constant 2015 US$)"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.MKTP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GDP_PCAP_KD"
+name_in_graph = "GDP per capita (constant 2010 US$)"
+name = "GDP per capita (constant 2015 US$)"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.PCAP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GDP_MKTP_PP_KD"
+name_in_graph = "GDP, PPP (constant 2011 international $)"
+name = "GDP, PPP (constant 2021 international $)"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.MKTP.PP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GDP_PCAP_PP_KD"
+name_in_graph = "GDP per capita, PPP (constant 2011 international $)"
+name = "GDP per capita, PPP (constant 2021 international $)"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.PCAP.PP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GNP_MKTP_PP_KD"
+name_in_graph = "GNI, PPP (constant 2017 international $)"
+name = "GNI, PPP (constant 2021 international $)"
+source = "https://api.worldbank.org/v2/indicator/NY.GNP.MKTP.PP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GNP_PCAP_PP_KD"
+name_in_graph = "GNI per capita, PPP (constant 2017 international $)"
+name = "GNI per capita, PPP (constant 2021 international $)"
+source = "https://api.worldbank.org/v2/indicator/NY.GNP.PCAP.PP.KD"

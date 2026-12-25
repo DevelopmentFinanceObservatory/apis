@@ -1,10 +1,11 @@
-"""A calculation whose next version was refused, since a step surely counts the same amounts twice or
-divides by a total that does not include the part (`SharedAmountsCause`).
+"""A calculation whose next version was refused, since a step surely counts the same amounts twice,
+divides by a total that does not include the part (`shared_amounts.SharedAmountsCause`), or puts amounts in unlike
+units into one figure (`shared_amounts.UNLIKE_UNITS`).
 
 The worker records the refusal beside the dataset's head (`Dataset.head_refused`), and only a certain
 fault is recorded: a graph that is down or a time limit says nothing of the calculation. The dataset
 keeps its latest version, and a component that follows it keeps its drawing, whose `drawn_on` states
-the `cause`.
+a `SharedAmountsCause`.
 
 While the refusal `stands`, the same inputs under the same release and rules would be refused again.
 So route 8 answers with it, the daily refresh asks for no build, and a build that finds it once it has
@@ -14,7 +15,8 @@ A refusal keeps the time its build began to read (`read_at`) and stands only whi
 stale mark later than that. Every mark moves the time of the one before (`v2_versions.mark_stale`), so
 a mark lifts a refusal whichever of the two commits first.
 
-A refusal does not know the code that judged it. A correction of the checks raises
+A refusal does not know the code that judged it. A correction of the checks, or of the prices declared
+for a series (`series_prices`), raises
 `SHARED_AMOUNTS_RULES`, and any other correction that could change the judgment, such as one of a
 definition the checks read from the graph between two releases, needs `admin mark-stale`.
 """
@@ -27,7 +29,7 @@ from datetime import datetime
 from typing import Any, cast
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
-from dfo_apis.datasets.wire.shared_amounts import SharedAmountsCause
+from dfo_apis.datasets.wire.shared_amounts import certain_cause
 from dfo_apis.stores.database.v2_versions import Dataset
 
 
@@ -68,7 +70,7 @@ class Refusal:
 
     @property
     def cause(self) -> str:
-        return str(self.problem["cause"])
+        return certain_cause(self.problem) or ""
 
     def stands(self, dataset: Dataset, *, activation: int | None) -> bool:
         """Whether a build of `dataset` under the release of `activation` and today's rules would
@@ -82,11 +84,4 @@ class Refusal:
         )
 
 
-def is_certain_fault(problem: Mapping[str, object]) -> bool:
-    """Whether a build failed with `problem` for one of the causes of `SharedAmountsCause`. Any other lasting
-    refusal can come from a fault or a limit of the service that a later deployment removes, and a
-    record of it would hold the dataset back until an input moves."""
-    return problem.get("cause") in set(SharedAmountsCause)
-
-
-__all__ = ["Refusal", "is_certain_fault"]
+__all__ = ["Refusal"]

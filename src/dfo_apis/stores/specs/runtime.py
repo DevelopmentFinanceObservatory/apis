@@ -270,6 +270,7 @@ def import_search_query(
     *,
     sources: Collection[str] = (),
     near_family: Collection[str] = (),
+    family: str | None = None,
 ) -> dict:
     """Translate the legacy query behind a fresh read. It does not apply to a saved definition.
 
@@ -278,23 +279,28 @@ def import_search_query(
     a family must publish every one. A source no family of the five-tuple publishes is
     logged (`_log_unpublished_source`) before the read is refused. `near_family` names the
     datasets of the base or sibling family the query derives from, and a family publishing
-    any of them is preferred.
+    any of them is preferred. `family` is the id of the family the read is already placed in,
+    where the caller knows it: that one is taken, and nothing is selected.
     Every property of that family the query omits is written `absent`, and any it leaves
     unbound stays unbound."""
     rules = enabled_rules()
     query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
-    families = rules.mint_families(query, sources=sources, near_family=near_family)
-    if families:
+    if family is not None:
+        placed = next((f for f in rules.working.families if f.id == family), None)
+        if placed is None:
+            raise identity.IdentityError("schema_violation", "Unknown family")
+        import_v1_slots(query, placed)
+    elif families := rules.mint_families(query, sources=sources, near_family=near_family):
         for ref in sorted(unpublished_sources(families, sources)):
             _log_unpublished_source(ref, families[0].five_tuple)
-        family = select_family(
+        selected = select_family(
             query,
             families,
             allow_composite=True,
             sources=frozenset(sources),
             near_family=frozenset(near_family),
         )
-        import_v1_slots(query, family)
+        import_v1_slots(query, selected)
     query["identity_version"] = 2
     return search_projection(query)
 

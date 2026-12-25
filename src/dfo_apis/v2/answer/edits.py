@@ -37,7 +37,7 @@ base compile from its stored scope read once (`stored_scope.read_stored_scope`).
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Generator, Iterable, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -45,8 +45,9 @@ from typing import Any
 
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_apis.search.models.spec.scope import EntitiesBinding
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.search.scope.edits import ScopeTableError, option_entities
 from dfo_apis.search.scope.stored_scope import StoredScope, read_stored_scope
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ROLES
@@ -310,6 +311,23 @@ def role_clearing_edit(base_id: str, base: Mapping[str, Any], role: str) -> dict
     return None
 
 
+def listing_edit(
+    base_id: str, base: Mapping[str, Any] | None, binding_ref: str | None
+) -> dict[str, Any] | None:
+    """The edit of `base_id` that lists the parties of the flow side `binding_ref` names one by
+    one: it opens the side, and clears the party or total the public definition `base` binds
+    there. A side cleared alone reads as their total, and its version holds the group totals
+    beside the parties. `None` for another binding, for a side already open, or where route 5
+    refuses the edit."""
+    if base is None or binding_ref is None:
+        return None
+    role, opened = _ref_role(base, binding_ref), base.get("open_roles", [])
+    if role not in ("provider", "recipient") or role in opened:
+        return None
+    clear = [f"roles.{role}"] if role in base.get("roles", {}) else []
+    return _edit(base_id, base, {"open_roles": sorted([*opened, role])}, clear)
+
+
 def member_toggle_edits(
     base_id: str, base: Mapping[str, Any], role: str, ref: str
 ) -> dict[str, dict[str, Any]]:
@@ -333,11 +351,16 @@ def member_toggle_edits(
 
 
 def option_edit(
-    base_id: str, base: Mapping[str, Any] | None, binding: Mapping[str, Any]
+    base_id: str,
+    base: Mapping[str, Any] | None,
+    binding: Mapping[str, Any],
+    siblings: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any] | None:
-    """The edit that applies a scope option's `binding` to the base, or `None` for a binding
-    of a slot, the shape or the provider scope, which change the measure. An edit that binds
-    a role the base leaves open also clears it from `open_roles`."""
+    """The edit that applies a scope option's `binding` to the base, among the `siblings`
+    bindings of its axis, or `None` for a binding of a slot, the shape or the provider
+    scope, which change the measure. An entities binding leaves its role the entities the
+    engine's switch leaves it (`option_entities`). An edit that binds a role the base leaves
+    open also clears it from `open_roles`."""
     if base is None:
         return None
     roles = base.get("roles", {})
@@ -345,7 +368,16 @@ def option_edit(
     match binding.get("kind"):
         case "entities":
             role = ROLES.get(binding.get("role") or "", binding.get("role"))
-            added = sorted({*roles.get(role, []), *(binding.get("add") or [])})
+            entities = option_entities(
+                roles.get(role, []),
+                EntitiesBinding.model_validate(binding),
+                [
+                    EntitiesBinding.model_validate(sibling)
+                    for sibling in siblings
+                    if sibling.get("kind") == "entities"
+                ],
+            )
+            added = sorted(entities)
             if not role or not added:
                 return None
             return _edit(base_id, base, {"roles": {role: added}}, _reopened(role, opened))

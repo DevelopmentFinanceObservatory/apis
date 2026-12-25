@@ -62,7 +62,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import override
+from typing import cast, override
 
 from dfo_frame_grammar import TIME_PERIOD_COLUMN
 
@@ -79,8 +79,7 @@ from dfo_apis.datasets.frames.party_totals import (
     cut_party_totals,
     open_party_roles,
 )
-from dfo_apis.datasets.identities.adapter import identity_composite, shape_measurement_qualifier
-from dfo_apis.datasets.render.bundle import native_price_basis
+from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
@@ -97,6 +96,10 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
+from dfo_apis.datasets.serving.builds.price_basis import (
+    other_amounts_caution,
+    version_price_basis,
+)
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -110,7 +113,6 @@ from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     raw_fetch_guard,
-    refs_from_resolved_stat_vars,
 )
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
@@ -469,10 +471,15 @@ def _build_version(
         [*frame_refs(result.frame_chunks), *left_out_refs, *unserved_places(result.warnings)],
         deadline=deps.deadline,
     )
-    price_basis = native_price_basis(
+    trace = result.trace.to_dict()
+    price_basis = version_price_basis(
+        v2_versions.Described(
+            version_id=version_id,
+            dataset_id=job.dataset,
+            inputs={},
+            manifest={"definition": {"identity": query.identity}, "trace": trace},
+        ),
         deps.code_index,
-        resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
-        shape_qualifier=shape_measurement_qualifier(query.identity),
     )
     try:
         files = write_version_files(
@@ -525,9 +532,11 @@ def _build_version(
         release=release.release_id,
         dependencies=dependencies,
         price_basis=price_basis,
-        continuing=continued_series_of_trace(result.trace.to_dict()),
+        continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
+    if (caution := other_amounts_caution(requests)) is not None:
+        facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), caution]
     return BuiltVersion(
         dataset_id=job.dataset,
         version_id=version_id,

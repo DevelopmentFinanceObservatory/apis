@@ -784,7 +784,12 @@
       "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
       "clear": [
        "roles.provider"
-      ]
+      ],
+      "set": {
+       "open_roles": [
+        "provider"
+       ]
+      }
      }
     },
     {

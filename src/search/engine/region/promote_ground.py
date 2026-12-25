@@ -568,17 +568,19 @@ def _as_read(answer: AnswerIdentity, minted_as: BaseIdentity) -> BaseIdentity:
     """`minted_as` as the engine reads it for `answer`. A version 1 definition takes the
     canonical form of an answer at version 1 (`canonicalise_identity`), and is imported for
     one at version 2, as the answer's own query is (`import_search_query`), under the family
-    of the answer's sources. An open slot whose value the named dataset fixes then states
-    it, and one the family lacks is left out. Anything else the two differ in stays
-    different."""
+    the answer states. An open slot whose value the named dataset fixes then states it, and
+    one the family lacks is left out. Anything else the two differ in stays different, and a
+    definition that family cannot hold is left as it is, so it differs too."""
     if minted_as.identity_version == 2:
         return minted_as
     if answer.identity.identity_version != 2:
         return canonicalise_identity(minted_as)
-    imported = import_search_query(
-        minted_as.model_dump(mode="json", exclude_none=True),
-        sources=tuple(source.ref for source in answer.resolved_sources),
-    )
+    try:
+        imported = import_search_query(
+            minted_as.model_dump(mode="json", exclude_none=True), family=answer.identity.family
+        )
+    except identity_core.IdentityError:
+        return minted_as
     return BaseIdentity.model_validate(imported)
 
 

@@ -128,6 +128,7 @@ from search.engine.region.grounding import (
     requested_window_from_date_request,
     restate_role_scope_warnings,
 )
+from search.engine.region.headline_word import unread_headline
 from search.engine.region.materialise_step import Departed
 from search.engine.region.observations.bulk_scope import BulkScope, bulk_scope_for
 from search.engine.region.observations.entities import (
@@ -151,7 +152,7 @@ from search.engine.region.phase_shared import (
 )
 from search.engine.region.place_roles import request_named_groups
 from search.engine.region.reading import decide_read_scope, named_entity_data, roles_read
-from search.engine.region.requirements import answer_terms
+from search.engine.region.requirements import answer_terms, coverage_records, record_headline
 from search.engine.region.result import FacetAxisFilter, answered_roles
 from search.engine.region.scope import (
     build_scope,
@@ -1022,6 +1023,14 @@ def _finish_candidate(
 
     The candidate's probes, observation reads and bulk read follow its place context.
     """
+    decision, minted = answer.decision, answer.minted
+    assert decision is not None, "a candidate with no decided scope is not finished"
+    if unread := record_headline(
+        state,
+        unread_headline(state, cand.shape, answer.identity.identity, decision),
+        elected=_is_elected(state, cand_index),
+    ):
+        cand = replace(cand, uncovered=(*coverage_records(state, cand.uncovered), *unread))
     cand_shape, cand_bindings, cand_mat = cand.shape, cand.bindings, cand.mat
     # Candidate triples contain data. Flagged-unavailable results may have
     # ``available_at_place=False``. Place-less coverage uses ``None``.
@@ -1085,8 +1094,6 @@ def _finish_candidate(
     cand_role_axis_facts = role_axis_facts_for_materialised(
         cand_mat, shape=cand_shape, plan=groundwork.plan
     )
-    decision, minted = answer.decision, answer.minted
-    assert decision is not None, "a candidate with no decided scope is not finished"
     # The menus are counted under the party-totals cut of the definition the candidate is
     # minted as, as its preview is read (`party_totals.minted_party_totals`).
     party_totals = minted_party_totals(answer.identity.identity)

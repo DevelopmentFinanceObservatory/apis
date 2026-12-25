@@ -1319,6 +1319,16 @@ class Lineage:
     inputs: Mapping[str, str]
 
 
+def has_version(tx: Transaction, dataset_id: str) -> bool:
+    """Whether the dataset has a version that is not withdrawn, expired ones included."""
+    row = tx.fetch_one(
+        "SELECT 1 AS found FROM datasets.v2_version v WHERE v.dataset_id = %s "
+        f"AND NOT {withdrawn_condition('v.id')} LIMIT 1",
+        (dataset_id,),
+    )
+    return row is not None
+
+
 def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Lineage]:
     """The lineage of each of `version_ids` that has a row, by id, in one read of the four
     columns a lineage holds, so no facts, files or whole manifest are read or decoded."""
@@ -1333,6 +1343,69 @@ def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Linea
             has_manifest=cast(bool, row["has_manifest"]),
             trace=row["trace"],
             inputs=cast("Mapping[str, str]", row["inputs"]),
+        )
+        for row in rows
+    }
+
+
+@dataclass(frozen=True)
+class Described:
+    """What a version row records of what its rows are: its dataset, the versions it read, and its
+    manifest, `None` for a derived one. `described_under` reads of the manifest what the series,
+    the units, the sources and the places of its rows are, and nothing else."""
+
+    version_id: str
+    dataset_id: str
+    inputs: Mapping[str, str]
+    manifest: Mapping[str, object] | None
+
+
+def described_under(
+    tx: Transaction, version_ids: Sequence[str], *, levels: int, most: int
+) -> dict[str, Described]:
+    """The description of each of `version_ids` and of the versions under them, `levels` deep, by
+    id, in one read that leaves their facts and files out. A version that has no row or is withdrawn
+    has none, and none under it is read by way of it. An expired one has its own, which states its
+    rows as it did. Where there are more than `most`, none has a description."""
+    readable = f"NOT {withdrawn_condition('v.id')}"
+    rows = tx.fetch_all(
+        f"""
+        WITH RECURSIVE under(id, level) AS (
+            SELECT unnest(%s::text[]), 1
+            UNION
+            SELECT i.value, under.level + 1
+            FROM under JOIN datasets.v2_version v ON v.id = under.id AND {readable}
+            CROSS JOIN LATERAL jsonb_each_text(v.inputs) i
+            WHERE under.level < %s
+        )
+        SELECT v.id, v.dataset_id, v.inputs, CASE WHEN v.manifest IS NOT NULL THEN
+            jsonb_build_object(
+                'definition', jsonb_build_object('identity', jsonb_build_object(
+                    'shape', v.manifest #> '{{definition,identity,shape}}',
+                    'entities', v.manifest #> '{{definition,identity,entities}}',
+                    'roles', v.manifest #> '{{definition,identity,roles}}'
+                )),
+                'trace', jsonb_build_object(
+                    'resolved_stat_vars',
+                    coalesce(v.manifest #> '{{trace,resolved_stat_vars}}', '[]'::jsonb),
+                    'facets', coalesce(v.manifest #> '{{trace,facets}}', '[]'::jsonb),
+                    'components', coalesce(v.manifest #> '{{trace,components}}', '[]'::jsonb)
+                )
+            ) END AS manifest
+          FROM datasets.v2_version v
+         WHERE v.id IN (SELECT id FROM under) AND {readable}
+         LIMIT %s
+        """,
+        (list(version_ids), levels, most + 1),
+    )
+    if len(rows) > most:
+        return {}
+    return {
+        cast(str, row["id"]): Described(
+            version_id=cast(str, row["id"]),
+            dataset_id=cast(str, row["dataset_id"]),
+            inputs=cast("Mapping[str, str]", row["inputs"]),
+            manifest=cast("Mapping[str, object] | None", row["manifest"]),
         )
         for row in rows
     }

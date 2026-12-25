@@ -5,6 +5,9 @@ have none, some of the World Bank's have no unit either, and its purchasing-powe
 in US dollars. `data/series_prices.toml` declares the currency and the prices of each such series
 (`SeriesAmount`), and names the series that are of no amount though their titles name a currency.
 The prices that the registry declares for a UN series come first.
+
+The same file lists the series whose name in the graph states another base year than their amounts
+are at, each with its publisher's name (`publisher_name`).
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registr
 type SeriesPrices = Literal["current", "constant", "not_known"]
 type SeriesCurrency = Literal["USD", "international", "local", "not_known"]
 """`international` is purchasing-power dollars, and `local` the currency of each row's place."""
+type RateCurrency = Literal["USD", "international"]
 
 _FILENAME: Final = "series_prices.toml"
 _BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValue": "constant"}
@@ -30,12 +34,14 @@ _BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValu
 @dataclass(frozen=True, slots=True)
 class SeriesAmount:
     """The `currency` and `prices` of a series. Series of one `collection` in one currency at
-    constant prices have one base year, which is not stated here, and those in local currency are
-    in one currency at each place. `None` for a series that no other is known to share it with."""
+    constant prices have one `base_year`, which each place has of its own in local currency, and
+    those in local currency are in one currency at each place. A series that no other is known to
+    share them with has no collection and no base year."""
 
     currency: SeriesCurrency
     prices: SeriesPrices
     collection: str | None = None
+    base_year: int | None = None
 
     @property
     def varies_by_place(self) -> bool:
@@ -57,7 +63,9 @@ def _listed() -> dict[str, Any]:
 def _series_amounts() -> dict[str, SeriesAmount]:
     listed = _listed()
     found = {
-        series: SeriesAmount(each["currency"], each["prices"], each.get("collection"))
+        series: SeriesAmount(
+            each["currency"], each["prices"], each.get("collection"), each.get("base_year")
+        )
         for each in listed["amounts"]
         for series in each["series"]
     }
@@ -82,18 +90,38 @@ def in_current_dollars(series: str) -> str | None:
     return _listed()["in_current_dollars"].get(series)
 
 
-def rate_currency(series: str) -> Literal["USD", "international"] | None:
+@cache
+def _misnamed() -> dict[str, tuple[str, str]]:
+    return {each["series"]: (each["name_in_graph"], each["name"]) for each in _listed()["misnamed"]}
+
+
+def publisher_name(series: str) -> str | None:
+    """The publisher's own name of `series`, `None` for a series whose name in the graph states no
+    other base year than its amounts are at."""
+    return names[1] if (names := _misnamed().get(series)) else None
+
+
+def with_publisher_name(text: str, series: str) -> str:
+    """`text`, written with the graph's name of `series`, with its publisher's own in its place."""
+    names = _misnamed().get(series)
+    return text.replace(*names) if names else text
+
+
+def rate_currency(series: str) -> RateCurrency | None:
     """The currency that the exchange rate `series`, of local currency per unit of it, converts
     into. `None` for a series that is no such rate."""
     return _listed()["exchange_rates"].get(series)
 
 
 __all__ = [
+    "RateCurrency",
     "SeriesAmount",
     "SeriesCurrency",
     "SeriesPrices",
     "declared_amount",
     "in_current_dollars",
     "packaged_series_prices",
+    "publisher_name",
     "rate_currency",
+    "with_publisher_name",
 ]

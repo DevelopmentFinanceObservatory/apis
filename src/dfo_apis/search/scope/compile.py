@@ -73,8 +73,9 @@ class Compiled:
 
     `entries` are the entries applied, in axis order, and `dropped` the included entries
     left out. `choices` have one choice per axis with every option's availability.
-    `identity` is what the active options compile to, in canonical form, and `spec_id` its
-    id. `base_spec_id` is the base identity's as posted. Each choice's id, and the scope's
+    `identity` is what the active options compile to, and `spec_id` its id. It is in
+    canonical form, except that a stored base no option edits keeps the form it is stored
+    in. `base_spec_id` is the base identity's as posted. Each choice's id, and the scope's
     id (`PartScope.id`), name that posted base, so a base posted without its table's
     invariants keys its choices on its spec_id while `spec_id` names the canonical
     identity the part serves."""

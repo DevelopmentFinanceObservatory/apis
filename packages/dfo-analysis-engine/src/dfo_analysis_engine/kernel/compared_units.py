@@ -21,12 +21,15 @@ class ComparedUnit:
     """A `unit` cell as it is compared: two cells are one unit when their `key`s are equal.
     `money` marks an amount of money. `by_place` marks one in the currency of its own place, which
     is one unit with another only at one place: `place` is the place of all the rows, `None` where
-    they are of several. `about` is what a caller tells a reader of the unit, which a refusal
+    they are of several. `of_place` marks an exchange rate, which converts amounts of its own place
+    alone, and `national` an amount in a named currency of the one country `place`. `about` is what a caller tells a reader of the unit, which a refusal
     states in its `fix` for each side."""
 
     key: Hashable
     money: bool = False
     by_place: bool = False
+    of_place: bool = False
+    national: bool = False
     place: str | None = None
     about: Mapping[str, Any] = field(default_factory=dict, hash=False, compare=False)
 
@@ -63,11 +66,14 @@ class SideUnits:
         return self._unlike(self.read(first, "frame_ref"), self.read(second, self.second))
 
     def money_differs(self, first: UnitCell | None, second: UnitCell | None) -> bool:
-        """Whether both sides are money, in two units. Never where the cells are as they are,
-        since a cell alone does not state it."""
+        """Whether both sides are money, in two units, or the second is the exchange rate of another
+        place than the first's. Never where the cells are as they are, since a cell alone does not
+        state it."""
         if self.read is None:
             return False
         one, other = self.read(first, "frame_ref"), self.read(second, self.second)
+        if (one.by_place or one.national) and other.of_place:
+            return not self.at_one_place(one.place, other.place)
         return one.money and other.money and self._unlike(one, other)
 
     def _unlike(self, one: ComparedUnit, other: ComparedUnit) -> bool:

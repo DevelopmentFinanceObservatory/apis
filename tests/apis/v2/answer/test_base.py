@@ -18,11 +18,17 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.v2.answer import base as base_module
+from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.projection import Projected
 from dfo_apis.v2.contract import document
+from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import write_named
+from tests.apis.search import test_whole_total_bind_e2e as whole_totals
+from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.search.test_v2_dataset_options import (
     _GTM,
     _PURPOSE,
@@ -53,7 +59,9 @@ from tests.apis.v2.answer.test_route import (
     _services,
     call,
 )
+from tests.apis.v2.options_support import stored_definition
 from tests.apis.v2.support import fake_graph_checks
+from tests.fixtures import make_resolver
 
 
 def _app(rig: Rig, definitions: Definitions, ledger: Ledger):
@@ -94,6 +102,55 @@ def test_a_base_alone_is_its_described_part_on_both_transports(rig: Rig):
     assert "closest_match" not in {d["code"] for d in part.get("departures", [])}
     # The second request is served from the kept part: one describe, without coverage.
     assert rig.describes == [False]
+
+
+def test_a_total_of_every_donor_says_how_the_answers_own_edit_lists_each(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    whole_totals.coverage(monkeypatch)
+    asked = {"entities": [whole_totals.TO_ETHIOPIA], "variable": whole_totals.VARIABLE}
+    with issuing("spec1"):
+        identity = whole_totals._part(whole_totals._resolve(asked)).spec.definition.identity
+    total = stored_definition(identity.model_dump(mode="json", exclude_none=True))
+    rig.datasets.stored[total.spec_id] = total
+    graph = whole_totals.whole_total_graph()
+    rig.cell.set(
+        replace(
+            rig.cell.get(),
+            graph=graph,
+            resolver=make_resolver(graph),
+            materialise_graph=member_walk_reader(graph),
+        ),
+        request_scope=nullcontext,
+    )
+
+    app = _app(rig, Definitions(), Ledger())
+    reply = asyncio.run(call(app, _base(total.spec_id)))
+
+    assert reply.status == 200, reply.body
+    (part,) = reply.json()["parts"]
+    (departure,) = [d for d in part["departures"] if d["code"] == "whole_total_read"]
+    assert departure["edit"] == {
+        "base": total.spec_id,
+        "set": {"open_roles": ["provider"]},
+        "clear": ["roles.provider"],
+    }
+    assert departure["detail"].endswith("To list each donor, use the edit offered with this note.")
+    assert departure["detail"] in part["sentence"]
+    assert "open_roles" not in reply.json()["sentence"] + part["sentence"] + departure["detail"]
+
+    by_donor = identity.model_dump(mode="json", exclude_none=True)
+    del by_donor["entities"]["origin"]
+    listed = stored_definition(by_donor | {"open_roles": ["origin"]})
+    rig.datasets.stored[listed.spec_id] = listed
+    _, edited = edited_definition(
+        base_definition(total), departure["edit"], base_id=total.spec_id, rules=runtime_rules()
+    )
+    # A side opened now leaves group totals out of its list.
+    assert json.loads(edited) == {**base_definition(listed), "party_totals": "left_out"}
+    (each,) = asyncio.run(call(app, _base(listed.spec_id))).json()["parts"]
+    assert each["coverage"]["series"] > 1
+    assert "whole_total_read" not in {d["code"] for d in each["departures"]}
 
 
 def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig: Rig):

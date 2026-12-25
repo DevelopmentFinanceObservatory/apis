@@ -325,8 +325,12 @@ def _amounts_apart(
         read = {str(at[member]): by_member[member] for member in sorted(by_member)}
     if refusal.fix.get("places_apart"):
         each = " and ".join(read)
-        dollars = [_in_dollars(side, about) for side, about in read.items()]
-        way = f", or read {' and '.join(filter(None, dollars))}" if all(dollars) else ""
+        own = "in the local currency of each place, which no definition converts"
+        if any(about.get("of_each_base_year") for about in read.values()):
+            own = "at constant prices whose base year is each place's own"
+        rates = [side for side, about in read.items() if about.get("rate")]
+        dollars = [] if rates else [_in_dollars(side, about) for side, about in read.items()]
+        way = f", or read {' and '.join(filter(None, dollars))}" if dollars and all(dollars) else ""
         if refusal.code is RefusalCode.UNIT_HETEROGENEOUS:
             ranks = at is not None and at["op"] == "rank"
             does = (
@@ -335,21 +339,17 @@ def _amounts_apart(
             edit = (
                 "Keep one place with a filter step before it" if ranks else "Keep the places apart"
             )
-            return (
-                f"{step} {does}, and {each} is in the local currency of each place, which no "
-                f"definition converts. {edit}{way}."
-            )
+            return f"{step} {does}, and {each} is {own}. {edit}{way}."
         two = None not in {about["place"] for about in read.values()}
         edit = "Use figures of one place on both sides" if two else "Pair the two sides by place"
         if not two and (dropped := _without_the_place(definition, read)):
             edit = (
                 f"Keep place in the by of {' and '.join(dropped)}, and pair the two sides by place"
             )
-        return (
-            f"{step} needs both sides at one place, since {each} "
-            f"{'is' if len(read) == 1 else 'are'} in the local currency of each place, which no "
-            f"definition converts. {edit}{way}."
-        )
+        since = f"{each} {'is' if len(read) == 1 else 'are'} {own}"
+        if rates:
+            since = f"{rates[0]} converts the currency of its own place alone"
+        return f"{step} needs both sides at one place, since {since}. {edit}{way}."
     if all(about.get("convertible") for about in read.values()):
         return None
     found = " and ".join(f"{side} is {_in_words(about)}" for side, about in read.items())

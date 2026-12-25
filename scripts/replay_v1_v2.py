@@ -1129,6 +1129,86 @@ def _describe_states_no_closest_match(
     return bool(texts)
 
 
+_WHOLE_TOTAL = "whole_total_read"
+
+_OPEN_ROLES_WAY_BACK = re.compile(
+    r"(?P<stated>(?:You asked for (?P<asked>.+?)\. |(?!You asked for )).+"
+    r" To list each (?P<noun>[^,]+), )"
+    r"search again with open_roles \['(?P=noun)'\](?(asked) in place of (?P=asked))\."
+)
+"""A v1 `whole_total_read` that ends with the `/api` member listing each party: `open_roles`,
+in place of the words asked where the text opens with them. `stated` is all before it."""
+
+_EDIT_WAY_BACK = "use the edit offered with this note."
+
+
+def _edits_offered(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> dict[str, str]:
+    """Each v1 `whole_total_read` text that ends with `open_roles`, with the text v2 states at
+    the same place in the part's departures: the same up to that ending, then
+    `_EDIT_WAY_BACK`, on a departure that has the edit."""
+    texts: dict[str, str] = {}
+    for a, b in _pairs(v1, v2):
+        left, right = a.get("departures") or [], b.get("departures") or []
+        if len(left) != len(right):
+            continue
+        for old, new in zip(left, right, strict=True):
+            way_back = _OPEN_ROLES_WAY_BACK.fullmatch(old.get("text") or "")
+            if (
+                old.get("code") == new.get("code") == _WHOLE_TOTAL
+                and way_back is not None
+                and new.get("detail") == way_back["stated"] + _EDIT_WAY_BACK
+                and new.get("edit")
+            ):
+                texts[old["text"]] = new["detail"]
+    return texts
+
+
+def _with_edits_offered(stated: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, Any]:
+    """A v1 envelope or part with each departure text in `texts` replaced in its
+    `whole_total_read` departures, its sentence and its sentence plan."""
+
+    def restated(text: str) -> str:
+        for old, new in texts.items():
+            text = text.replace(old, new)
+        return text
+
+    out = dict(stated)
+    if out.get("rendered_sentence"):
+        out["rendered_sentence"] = restated(out["rendered_sentence"])
+    if out.get("sentence_plan"):
+        out["sentence_plan"] = [
+            {**token, "text": restated(token.get("text") or "")} for token in out["sentence_plan"]
+        ]
+    if out.get("departures"):
+        out["departures"] = [
+            {**d, "text": texts.get(d.get("text"), d.get("text"))}
+            if d.get("code") == _WHOLE_TOTAL
+            else d
+            for d in out["departures"]
+        ]
+    if out.get("parts"):
+        out["parts"] = [_with_edits_offered(part, texts) for part in out["parts"]]
+    return out
+
+
+def _whole_total_names_edit(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """A `whole_total_read` departure names the edit v2 offers where v1 names `open_roles`
+    (`_edits_offered`), and with that one ending replaced in v1 the row holds equal, or
+    differs only as the check of its own entry approves: a part's sentence that closes with
+    its clauses (`_spec_sentence`), or tokens per part (`_tokens`)."""
+    texts = _edits_offered(v1, v2)
+    if not texts:
+        return False
+    restated = _with_edits_offered(v1, texts)
+    if eq.outcome(row, restated, v2)[0] != "different":
+        return True
+    own = {"ResolvedSpec.rendered_sentence": _spec_sentence, "SentenceToken.text": _tokens}
+    check = own.get(row["member"])
+    return check is not None and check(row, restated, v2)
+
+
 _MEASURE_SHAPE = ("population_type", "measured_property")
 """The shape members a measure axis value states; the slots on its other axes state the rest."""
 
@@ -1296,6 +1376,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "describe_states_no_closest_match": _describe_states_no_closest_match,
     "measure_as_basis": _measure_as_basis,
     "dropped_warnings": _dropped_warnings,
+    "whole_total_names_edit": _whole_total_names_edit,
 }
 """The checks a row entry can name: on the one-part pair a row differs on (the whole pair
 for an answer-level row), whether the difference is the one the entry approves."""

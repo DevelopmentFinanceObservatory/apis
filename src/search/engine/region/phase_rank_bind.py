@@ -298,6 +298,7 @@ from search.engine.region.currency_pair import keys_by_currency_pair
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
+from search.engine.region.headline_word import headline_positions, waits_for_the_scope
 from search.engine.region.index_reads import read_part_index
 from search.engine.region.phase_intake import _UPSTREAM_FAILURES, _derive_pool
 from search.engine.region.phase_timing import timed_step
@@ -4697,9 +4698,10 @@ def _coverage_records(
     (``requested_all``, the bind's claim or `_open_operation_slots` and
     `_open_breakdown_slots`), whose every value the answer serves: "quintile" in "by
     wealth quintile" on the "Wealth quantile" slot. A connective
-    (`qualifier_lookup.CONNECTIVES`) between two code spans is read. A run of unread words
-    is adjacent words with no separator between them (`_unread_runs`). Its neighbours lie
-    in a code span when the token beside it on either side does, or is a union connective
+    (`qualifier_lookup.CONNECTIVES`) between two code spans is read. "Headline" on a measure of
+    aid is judged on the answer's scope (`headline_word.unread_headline`). A run of unread words
+    is adjacent words with no separator between them (`_unread_runs`). Its neighbours lie in a
+    code span when the token beside it on either side does, or is a union connective
     (`UNION_CONNECTIVES`) with a code span beyond it ("health and girls"). A phrase a menu
     choice reads is a code span naming the chosen code (`_chosen_spans`), so "maternal" in
     "maternal and infant health ODA" is a record when the model chose 12240 for "infant
@@ -4742,8 +4744,10 @@ def _coverage_reading(
     code_spans = [span for span in spans if any(isinstance(row, CodeRow) for row in span.rows)]
     code_spans += _chosen_spans(state, index)
     free = _free_readers(state, shape, tokens, spans, index)
+    headline = headline_positions(tokens) if waits_for_the_scope(shape) else ()
     ranges: list[_RangeReader] = [
         free.reading,
+        ("headline", [(tokens[p].start, tokens[p].end) for p in headline]),
         ("recorded", _occurrences(tokens, (qualifier.text for qualifier in recorded))),
         free.entity,
         free.operation,
@@ -5899,6 +5903,9 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
         ):
             continue
         if _names_answering_dataset(phrase, state, index):
+            continue
+        words = tokenize(phrase)
+        if waits_for_the_scope(state.shape_draft) and len(headline_positions(words)) == len(words):
             continue
         phrase_ranges = all_normalized_text_ranges(phrase, state.variable)
         if not phrase_ranges:

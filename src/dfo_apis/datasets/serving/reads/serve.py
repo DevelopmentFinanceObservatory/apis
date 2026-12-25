@@ -583,8 +583,10 @@ def materialise_components(
     under its pinned provenances, as its rows are, so a run is charged its rows in those
     years. The composite's years are then settled from the rows the runs read
     (`dfo_data_tools.materialise.run.composite.stacked_years`), and the composed frame's rows checked against
-    `ceiling`. Composing reads no graph: its output profile is measured, and the describe stage
-    reads its labels (`_labelled`). A run's origin findings are read only for a version not on
+    `ceiling`. A run leaves out the rows of a year its conversion lacks an exchange rate for
+    (`MaterialisationRequest.leave_out_missing_rates`), and composing refuses where the
+    composite serves that year. Composing reads no graph: its output profile is measured, and
+    the describe stage reads its labels (`_labelled`). A run's origin findings are read only for a version not on
     record (`component_findings`). A component no request names, a spliced one whose periods the window does not reach, is
     left out. Raises `MaterialisationUsageError` without `coverage_index`, which a composite's
     years are read from, and `DestinationUnclassifiedError` before any read when a component
@@ -621,7 +623,11 @@ def materialise_components(
     remaining = ceiling
     seconds = 0.0
     for component in components:
-        part = [request for request in requests if request.component == component.role]
+        part = [
+            replace(request, leave_out_missing_rates=True)
+            for request in requests
+            if request.component == component.role
+        ]
         if not part:
             continue
         with pinned_provenance_scope(component.identity, code_index=code_index):

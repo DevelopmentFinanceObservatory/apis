@@ -408,9 +408,13 @@ def test_entries_over_no_axis_tables_compile_to_the_base_with_no_choices():
     assert (result.choices, result.identity, result.entries) == ((), BASE, ())
 
 
-def test_a_base_posted_without_its_tables_invariant_compiles_to_its_canonical_form():
-    """A base naming the imputed table with its aid type unbound compiles to the identity
-    binding the one aid type the table holds, the spec_id a resubmit of it serves."""
+@pytest.mark.parametrize("stored", [False, True], ids=["posted", "stored"])
+def test_a_base_without_its_tables_invariant_is_canonical_when_posted_and_itself_when_stored(
+    stored: bool,
+):
+    """A posted base naming the imputed table with its aid type unbound compiles to the
+    identity binding the one aid type the table holds, the spec_id a resubmit of it serves.
+    A stored one compiles to itself, under its own id."""
     posted = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     for slot in posted["slots"]:
         if slot["property"] == AID_TYPE:
@@ -419,10 +423,11 @@ def test_a_base_posted_without_its_tables_invariant_compiles_to_its_canonical_fo
     canonical = canonicalise_identity(base)
     assert canonical is not base
 
-    result = compile(base, (), CompileFacts(axes=()))
+    result = compile(base, (), CompileFacts(axes=()), stored=stored)
 
     assert isinstance(result, Compiled)
-    assert result.spec_id == identity_spec_id(canonical)
+    assert result.identity == (base if stored else canonical)
+    assert result.spec_id == identity_spec_id(result.identity)
     assert result.base_spec_id == identity_spec_id(base)
 
 

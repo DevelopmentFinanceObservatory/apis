@@ -70,6 +70,13 @@ def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUni
         return _of_what_is_shared(unit, native, currency="local" if local else None, by_place=local)
     parts = split_unit(unit, currency_of=unit_currency, native_price_basis=native.one)
     if parts is None or parts.currency is None:
+        if not isinstance(unit, UnitRequest) and native.rate_in(unit) is not None:
+            return ComparedUnit(
+                key=unit,
+                of_place=True,
+                place=native.place,
+                about={"place": native.place, "rate": True},
+            )
         return ComparedUnit(key=unit)
     currency, prices, year = parts.currency, parts.price_basis, parts.base_year
     if not isinstance(unit, str) and prices == "current" and native.prices == {"constant"}:
@@ -115,9 +122,13 @@ def _converted(unit: ComposedUnit, native: NativePrices) -> ComparedUnit | None:
     """An amount in a national currency divided by an exchange rate (`rate_currency`), `None` for
     any other quotient. At current prices it is one unit with every amount in the currency of the
     rate at current prices. A rate of each year turns constant prices into no known ones, so such an
-    amount is one unit with the same quotient alone."""
+    amount is one unit with the same quotient alone, and in local currency at one place alone, since
+    each place has a base year of its own."""
     above, below = unit.numerator, unit.denominator
-    currency = rate_currency(bare_dcid(below.stat_var)) if isinstance(below, StatVarPart) else None
+    if isinstance(below, StatVarPart):
+        currency = rate_currency(bare_dcid(below.stat_var))
+    else:
+        currency = native.rate_in(bare_dcid(below)) if isinstance(below, str) else None
     if currency is None:
         return None
     collection = None
@@ -125,24 +136,26 @@ def _converted(unit: ComposedUnit, native: NativePrices) -> ComparedUnit | None:
         declared = declared_amount([bare_dcid(above.stat_var)])
         if declared is None or declared.currency != "local":
             return None
-        prices, collection = declared.prices, declared.collection
+        prices, collection, by_place = declared.prices, declared.collection, True
     else:
-        about = compared_unit(above, native=native).about
-        if about.get("currency") in (None, "USD", "international"):
+        amount = compared_unit(above, native=native)
+        if amount.about.get("currency") in (None, "USD", "international"):
             return None
-        prices = about["prices"]
+        prices, by_place = amount.about["prices"], amount.by_place
         if native.amount is not None:
             collection = native.amount.collection
     if prices != "current":
         key = tuple(_part(side, native) for side in (above, below))
-        return _amount(key, native, currency=currency, prices=None)
-    amount = SeriesAmount(currency, prices, None if currency == "USD" else collection)
+        by_place = by_place and prices == "constant"
+        result = _amount(key, native, currency=currency, prices=None, by_place=by_place)
+        return replace(result, about={**result.about, "of_each_base_year": by_place})
+    shown = SeriesAmount(currency, prices, None if currency == "USD" else collection)
     result = compared_unit(
         _DOLLARS if currency == "USD" else _INTERNATIONAL,
         native=replace(
             native,
             prices=frozenset({prices}),
-            amounts=frozenset({amount}),
+            amounts=frozenset({shown}),
             in_dollars=frozenset(),
             unnamed=False,
             in_percent=False,
@@ -197,12 +210,14 @@ def _amount(
     `international`, a code, or `None`), the one place of its rows, its prices and base year,
     whether a definition can state another unit for it, or can state that it is in current US
     dollars, which the data does not say (`vouched`), the collection it matches, and the series of
-    its measure in current US dollars."""
+    its measure in current US dollars. A named currency of one country is `national`."""
+    named = currency not in (None, "USD", "international", "local")
     collection = None if native.amount is None else native.amount.collection
     return ComparedUnit(
         key=key,
         money=True,
         by_place=by_place,
+        national=named and (native.place or "").startswith("country/"),
         place=native.place,
         about={
             "currency": currency,
@@ -218,7 +233,23 @@ def _amount(
 
 
 def _part(part: UnitPart, native: NativePrices) -> object:
-    return part if isinstance(part, StatVarPart) else compared_unit(part, native=native).key
+    """A side of a quotient as it is compared. One with no unit is named by its variable, and is an
+    amount of the collection of that series where it is declared in one."""
+    if not isinstance(part, StatVarPart):
+        return compared_unit(part, native=native).key
+    series = bare_dcid(part.stat_var)
+    declared = declared_amount([series])
+    if declared is None or declared.collection is None:
+        return part
+    return compared_unit(
+        None,
+        native=NativePrices(
+            prices=frozenset({None if declared.prices == "not_known" else declared.prices}),
+            series=frozenset({series}),
+            amounts=frozenset({declared}),
+            unnamed=True,
+        ),
+    ).key
 
 
 __all__ = ["compared_unit"]
