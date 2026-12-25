@@ -12,7 +12,9 @@ between two words agrees. A gap is the separators between two words. A query gap
 no separator matches any label gap, so "population policy programme" reads the label
 "population policy, programme". A query gap containing separators matches only the label
 gap with the same ones, so "health. Education" never reads the label "health
-education". Separators before a label's first word and after its last match nothing.
+education". An "&" between two words is the word "and", so "Transport & Storage" reads the
+label "transport and storage". Separators before a label's first word and after its last
+match nothing.
 """
 
 from __future__ import annotations
@@ -100,8 +102,8 @@ def singular(span: Sequence[Token]) -> tuple[Token, ...] | None:
 
 @dataclass(frozen=True, slots=True)
 class _Key:
-    """A token sequence's casefolded words and the separator texts of each gap between
-    two of them. Edge separators are dropped."""
+    """A token sequence's casefolded words, an "&" between two of them as "and", and the
+    other separator texts of each gap. Edge separators are dropped."""
 
     words: tuple[str, ...]
     gaps: tuple[tuple[str, ...], ...]
@@ -117,6 +119,11 @@ def _key(tokens: Sequence[Token]) -> _Key | None:
             pending.append(token.text)
             continue
         if words:
+            if "&" in pending:
+                at = pending.index("&")
+                gaps.append(tuple(pending[:at]))
+                words.append("and")
+                pending = pending[at + 1 :]
             gaps.append(tuple(pending))
         words.append(token.text.casefold())
         pending = []
