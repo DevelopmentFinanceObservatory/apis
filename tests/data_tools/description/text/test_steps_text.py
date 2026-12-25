@@ -1249,14 +1249,19 @@ def test_a_difference_names_the_parties_only_where_all_else_is_alike(codes, name
     assert name_computed(steps, _vocabulary(_COMPARED)) == name
 
 
-def test_a_share_states_what_the_filters_of_each_side_keep() -> None:
+@pytest.mark.parametrize(
+    "title",
+    ["gross ODA disbursements", "gross ODA disbursements in United Kingdom prices"],
+    ids=["plain", "a-title-with-the-same-text"],
+)
+def test_a_share_states_what_the_filters_of_each_side_keep(title: str) -> None:
     steps = [
         _retrieve("s1", _ODA),
         _filtered("s2", "s1", "donor", _GBR["donor"]),
         Step(id="s3", op="share", inputs={"numerator": "s2", "denominator": "s1"}),
     ]
-    vocabulary = _vocabulary(_COMPARED)
-    name = "gross ODA disbursements (United Kingdom) as a share of gross ODA disbursements"
+    vocabulary = _vocabulary(_COMPARED | {_ODA.id: title})
+    name = f"{title} (United Kingdom) as a share of {title}"
     served = describe_steps(steps, vocabulary).served
     assert served is not None
     assert name_computed(steps, vocabulary) == name

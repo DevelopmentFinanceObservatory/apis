@@ -37,10 +37,17 @@ from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
 from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import registry_projection
-from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, joined_label
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, fitted
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.records.steps import Step, VersionRef
-from dfo_data_tools.description.text.steps_text import mid_sentence, names_apart, step_output_names
+from dfo_data_tools.description.text.steps_text import (
+    closed_name,
+    cut_name,
+    mid_sentence,
+    names_apart,
+    split_name,
+    step_output_names,
+)
 from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.views.labels import family_label, variable_measure_label
@@ -224,9 +231,17 @@ def _members(step: Mapping[str, Any], read: _Output) -> Mapping[str, str]:
 
 
 def joined_within_label_max(first: str, joiner: str, second: str) -> str:
-    """Two sides of a variable's name joined within `LABEL_MAX` (`joined_label`), so both
-    sides and the joiner stay in the name."""
-    return joined_label(first, second, joiner=f" {joiner} ")
+    """Two sides of a variable's name joined within `LABEL_MAX`, so both sides and the joiner stay
+    in the name. A side is shortened before the members at its end, and where those of both sides
+    would take more than half the name, neither side has them."""
+    if len(joined := f"{first} {joiner} {second}") <= LABEL_MAX:
+        return joined
+    (start, ending), (other, last) = split_name(first), split_name(second)
+    if len(ending) + len(last) > LABEL_MAX // 2:
+        ending = last = ""
+    room = LABEL_MAX - len(f"{ending} {joiner} {last}")
+    start, other = map(closed_name, fitted((start, other), room=room))
+    return f"{start}{ending} {joiner} {other}{last}"
 
 
 def step_names(steps: Sequence[Step], vocabulary: Vocabulary) -> dict[str, str]:
@@ -238,7 +253,7 @@ def step_names(steps: Sequence[Step], vocabulary: Vocabulary) -> dict[str, str]:
 
 def as_label(name: str) -> str:
     """The `name` of a variable as a label of its own: capitalised and within `LABEL_MAX`."""
-    return (name[:1].upper() + name[1:])[:LABEL_MAX]
+    return cut_name(name[:1].upper() + name[1:], LABEL_MAX)
 
 
 def family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | None:

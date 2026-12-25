@@ -540,7 +540,8 @@ class _Words:
         as a bracket has it (`_entity_words`), joined by ", ". `None` when the parameter is
         absent or empty, a value has no label, or `name` states every value. An input
         retrieved for one entity has it in `sides` but binds none here. What the filters under
-        the side keep follows, where the two sides differ in it (`side_filters`).
+        the side keep follows, whatever `name` says, where the two sides differ in it
+        (`side_filters`).
 
         Whether the input's version already binds an entity is not recorded with the step, so
         the words decide: a version's label is composed from the entities it binds ("net
@@ -550,12 +551,14 @@ class _Words:
         labels = [self.vocabulary.label(dcid) for dcid in binding.values()]
         if any(label is None for label in labels):
             return None
-        labels = list(dict.fromkeys([*labels, *self.side_filters().get(role, ())]))
         unstated = [
             _entity_words(label)
             for label in labels
             if label is not None and not _states(name, label)
         ]
+        # A name can have the text of a filter and not mean it: "constant 2020 prices" is no year.
+        filters = dict.fromkeys(self.side_filters().get(role, ()))
+        unstated += [_entity_words(word) for word in filters if word not in labels]
         return ", ".join(unstated) or None
 
     def side_filters(self) -> dict[str, list[str]]:
@@ -1487,6 +1490,34 @@ def names_apart(
     return apart
 
 
+_ENDING: Final = re.compile(r" \([^()]*\)$|, [^,]* minus .*$")
+"""What a name says at its end of the members it is narrowed to: "(France, 2020)", or ", France
+minus Germany"."""
+
+
+def split_name(name: str) -> tuple[str, str]:
+    """`name` without the members at its end (`_ENDING`), and those, empty where it has none."""
+    found = _ENDING.search(name)
+    return (name, "") if found is None else (name[: found.start()], name[found.start() :])
+
+
+def closed_name(name: str) -> str:
+    """`name`, the start of a longer one, without the words of a bracket that the cut left open."""
+    is_open = name.count("(") > name.count(")")
+    return (name[: name.rindex("(")] if is_open else name).rstrip()
+
+
+def cut_name(name: str, limit: int) -> str:
+    """`name` within `limit` characters, shortened before the members at its end, so no member is
+    cut. Members that leave less than a quarter of `limit` to the name are left out."""
+    if len(name) <= limit:
+        return name
+    start, ending = split_name(name)
+    if len(ending) > limit * 3 // 4:
+        ending = ""
+    return closed_name(start[: limit - len(ending)]) + ending
+
+
 def _bracketed(name: str, words: Sequence[str | None], *, limit: int) -> list[str] | None:
     """`name` with each of `words` in brackets, and alone for an empty one. `None` where one is
     unknown or too long, or two are the same."""
@@ -1495,7 +1526,7 @@ def _bracketed(name: str, words: Sequence[str | None], *, limit: int) -> list[st
         if word is None or len(word) > limit // 2:
             return None
         end = f" ({_entity_words(word)})" if word else ""
-        made.append(name[: limit - len(end)] + end)
+        made.append(cut_name(name, limit - len(end)) + end)
     return made if len(set(made)) == len(made) else None
 
 

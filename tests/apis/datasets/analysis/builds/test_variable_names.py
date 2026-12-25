@@ -29,6 +29,8 @@ from tests.apis.presentation.components.test_chart import _COMPONENT, _ETH, sour
 
 _TIME = datetime(2026, 12, 12, tzinfo=UTC)
 _AID, _GNI, _MANY, _LOANS = ("spec_" + digit * 32 for digit in "1236")
+_LONG = "spec_" + "7" * 32
+_LONG_TITLE = "Net flows " * 14 + "in constant 2020 prices"
 _MADE, _OVER = ("spec_" + digit * 32 for digit in "45")
 _REF, _OTHER = "ops_" + "a" * 32, "ops_" + "b" * 32
 _STORE = SimpleNamespace(transaction=lambda deadline: nullcontext())
@@ -59,6 +61,7 @@ class _Labels:
     def lookup(self, refs, *, deadline):
         names = {
             "country/FRA": "France",
+            "country/GNB": "Guinea-Bissau",
             "country/DEU": "Germany",
             "code/health": "Health",
             "code/education": "Education",
@@ -77,6 +80,7 @@ _FRANCE, _GERMANY = (
 )
 _HEALTH, _EDUCATION = ({"column": "purpose", "in": [f"code/{c}"]} for c in ("health", "education"))
 _YEAR = {"column": "period", "comparison": "=", "value": 2020}
+_DONOR = {"column": "provider", "in": ["country/FRA"]}
 _SUM = _step("total", "aggregate", "aid", operation="sum", by=[])
 
 
@@ -85,12 +89,13 @@ def named(monkeypatch: pytest.MonkeyPatch):
     """The labels of `refs` in a version of `steps`, over what a stored version of `under` wrote."""
 
     def labels(steps, refs=(_REF,), under=None, written=None, under_written=None, units=()):
-        inputs = {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS}
+        inputs = {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS, "long": _LONG}
         rows = [
             _version(_AID, sentence="Gross ODA"),
             _version(_GNI, sentence="Gross national income"),
             _version(_MANY),
             _version(_LOANS, sentence="Gross ODA"),
+            _version(_LONG, sentence=_LONG_TITLE),
         ]
         definitions = {dataset: {"slots": {}, "shape": {}} for dataset in inputs.values()}
         if under is not None:
@@ -231,6 +236,24 @@ def named(monkeypatch: pytest.MonkeyPatch):
             [_DIVIDED, _step("s", "share", "each", "gni", operation="quotient")],
             "Gross ODA as a share of gross national income per gross national income",
         ),
+        # The title is shortened, and no member. The year of its prices is no filter.
+        (
+            [
+                _step("a", "filter", "long", where={**_DONOR, "in": ["country/GNB"]}),
+                _step("b", "filter", "long", where=_YEAR),
+                _step("s", "share", "a", "b", operation="share"),
+            ],
+            f"{_LONG_TITLE[:81]} (Guinea-Bissau) as a share of n{_LONG_TITLE[1:81]} (2020)",
+        ),
+        (
+            [
+                _step("a", "filter", "long", where={**_DONOR, "in": ["country/GNB"]}),
+                _step("b", "filter", "long", where=_DONOR),
+                _step("s", "compare", "a", "b", operation="difference"),
+                _step("g", "growth", "s"),
+            ],
+            f"Change in n{_LONG_TITLE[1:162]}, Guinea-Bissau minus France",
+        ),
         # A dataset of several variables that has no name of its own takes none of theirs.
         (
             [_step("s", "share", "many", "gni", operation="share")],
@@ -343,9 +366,6 @@ def _shares(first, second, denominators=("aid", "aid")):
         _step("two", "share", "b", denominators[1], operation="share"),
         _step("both", "join", "one", "two", by="recipient"),
     ]
-
-
-_DONOR = {"column": "provider", "in": ["country/FRA"]}
 
 
 _UNNAMED = {"column": "purpose", "in": ["code/x"]}
