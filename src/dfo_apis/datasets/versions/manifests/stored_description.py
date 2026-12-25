@@ -25,6 +25,7 @@ from dfo_data_tools.description.records.facts import (
     SeriesFacts,
     StatusCounts,
 )
+from dfo_data_tools.description.text.blocks import PLACE_PROPERTY
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ MAX_BYTES = 256 * 1024
 """The most UTF-8 bytes of compact JSON one document takes. The steps in it are at most 64 KiB
 (`dfo_descriptions.MAX_STEPS_BYTES`)."""
 
-_NO_SERIES = SeriesFacts(
+NO_SERIES = SeriesFacts(
     series=None,
     rows=None,
     periods=None,
@@ -48,6 +49,7 @@ _NO_SERIES = SeriesFacts(
     by_source_unit=None,
     status=StatusCounts(estimated=None, provisional=None),
 )
+"""The counts of a version whose rows are not read."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,14 +105,18 @@ class StoredDescription:
 
 def input_record(record: DescriptionRecord) -> DescriptionRecord:
     """What a calculation keeps of the `record` of a base dataset: its title, its measure and the
-    codes that fix or narrow it, with their labels, and its sources. It has none of the counts of
-    its series, the values of its open dimensions, its steps or its caveats."""
+    codes that fix or narrow it, with their labels, its sources, how many parties fill each role, and
+    the places it is about. It has none of the other counts of its series or values of its open
+    dimensions, its steps or its caveats."""
     variables = record.variables
     if variables is None:
         raise ValueError(f"{record.id} {record.content_version} is a calculation")
     dimensions = variables.dimensions
     if dimensions is not None:
-        dimensions = [held.model_copy(update={"values": None}) for held in dimensions]
+        dimensions = [
+            held if held.property == PLACE_PROPERTY else held.model_copy(update={"values": None})
+            for held in dimensions
+        ]
     named = {held for fixed in variables.fixed for held in (fixed.property, fixed.value)}
     named |= {held for part in variables.shape for held in (part.property, part.value)}
     named |= {code for held in dimensions or () for code in (held.property, *held.narrowed_to)}
@@ -120,7 +126,9 @@ def input_record(record: DescriptionRecord) -> DescriptionRecord:
     return record.model_copy(
         update={
             "variables": variables.model_copy(update={"dimensions": dimensions}),
-            "series": _NO_SERIES,
+            "series": NO_SERIES.model_copy(
+                update={"entities_by_role": record.series.entities_by_role}
+            ),
             "steps": [],
             "caveats": [],
             "late_fields": [],
@@ -137,4 +145,4 @@ def input_record(record: DescriptionRecord) -> DescriptionRecord:
     )
 
 
-__all__ = ["FORMAT", "MAX_BYTES", "StoredDescription", "input_record"]
+__all__ = ["FORMAT", "MAX_BYTES", "NO_SERIES", "StoredDescription", "input_record"]

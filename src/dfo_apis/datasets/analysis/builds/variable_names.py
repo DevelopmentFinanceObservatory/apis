@@ -599,7 +599,12 @@ def _steps_under(last: str, steps: Sequence[Step]) -> list[Step] | None:
             params["order"] = "ascending" if stated.get("order") == "asc" else "descending"
             if isinstance(stated.get("limit"), int):
                 params["limit"] = stated["limit"]
-        described.append(step.model_copy(update={"params": params or MISSING}))
+        updated: dict[str, Any] = {"params": params or MISSING}
+        if step.op == "compare" and step.inputs is not MISSING:
+            # Each side of a comparison is stated, also where no filter narrows it to a party.
+            held = {} if step.sides is MISSING else step.sides
+            updated["sides"] = {role: held.get(role, {}) for role in step.inputs}
+        described.append(step.model_copy(update=updated))
     return described
 
 

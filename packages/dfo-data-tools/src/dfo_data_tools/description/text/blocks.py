@@ -42,14 +42,16 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 from dfo_data_tools.description.text.caveats_text import caveat_text
+from dfo_data_tools.description.text.steps_text import PartyNouns
 from dfo_data_tools.description.words.vocabulary import MeasureWords, Vocabulary, named_source
 from dfo_data_tools.description.words.world_bank import world_bank_definition
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.runtime.config import emits_v2_paths
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, RoleNoun, axis_for_role
 from dfo_data_tools.platform.wire.links import source_documentation_path
 
 type Wire = dict[str, Any]
@@ -89,7 +91,7 @@ class Words:
     A label is today's, from `vocabulary`; else the one stored with the fact or as evidence,
     marked `at_mint`; else the dcid itself, with a gap naming the label. `family` words the
     two parties of a flow. With `v2` the description links the routes of `/v2`, which serve the
-    versions stored there.
+    versions stored there, and `parties` (`party_nouns`) gives its steps the sentences of `/v2`.
     """
 
     vocabulary: Vocabulary
@@ -97,6 +99,7 @@ class Words:
     family: FlowFamily | None = None
     gaps: list[str] = field(default_factory=list)
     v2: bool = False
+    parties: PartyNouns | None = None
 
     @classmethod
     def for_record(
@@ -1009,6 +1012,45 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
     }
 
 
+PLACE_PROPERTY: Final = "observationAbout"
+"""The property naming the place a variable without flow roles is about."""
+
+_COUNTRY = RoleNoun(singular="country", plural="countries", preposition="in")
+
+
+def party_nouns(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) -> PartyNouns:
+    """The noun of each role that several parties fill in the version of each of `records`, by its
+    content version: that of the flow family for a party of a flow, as `Words.property` names it,
+    and "country" for a place where every one is a country. Where the parties were not counted, the
+    roles are those that the definition leaves open. A record that states neither is left out."""
+    nouns: dict[str, dict[str, RoleNoun | None]] = {}
+    for record in records:
+        variables = record.variables
+        dimensions = () if variables is None else variables.dimensions or ()
+        # The values of a dimension with more than its record lists do not tell what all of them are.
+        held = {
+            each.property: [] if each.partial else [value.value for value in each.values or ()]
+            for each in dimensions
+        }
+        counts = record.series.entities_by_role
+        if counts is not None:
+            roles = [count.role for count in counts if count.entities > 1]
+        elif held:
+            roles = [prop for prop in held if prop == PLACE_PROPERTY or axis_for_role(prop)]
+        else:
+            continue
+        wording = vocabulary.roles(None if variables is None else variables.family)
+        nouns[str(record.content_version)] = {
+            role: wording.noun(axis)
+            if (axis := axis_for_role(role)) is not None
+            else _COUNTRY
+            if held.get(role) and all(place.startswith(COUNTRY_PREFIX) for place in held[role])
+            else None
+            for role in roles
+        }
+    return nouns
+
+
 def documentation_link(ref: str, *, v2: bool = False) -> str:
     """The Graph API route of the document of the source `ref` names."""
     return source_documentation_path(ref, v2=v2 or emits_v2_paths())
@@ -1245,7 +1287,12 @@ def caveats(
         if fact.reason is not MISSING:
             caveat["reason"] = fact.reason
         caveat["text"] = caveat_text(
-            caveat, steps=steps, vocabulary=words.vocabulary, grain=grain, family=words.family
+            caveat,
+            steps=steps,
+            vocabulary=words.vocabulary,
+            grain=grain,
+            family=words.family,
+            parties=words.parties,
         )
         served.append(caveat)
     return served

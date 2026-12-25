@@ -39,6 +39,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+from dfo_frame_grammar import STAT_VAR_COLUMN
 from pydantic import MISSING
 
 from dfo_data_tools.description.records.facts import ComposedVariable
@@ -69,6 +70,10 @@ type _Json = dict[str, Any]
 type Join = Callable[[str, str, str], str]
 """Joins two sides of a name with the word between them: `(first, joiner, second)`, such as
 `("gross ODA disbursements", "per", "population")`."""
+
+type PartyNouns = Mapping[str, Mapping[str, RoleNoun | None]]
+"""By content version of a dataset, each role that several parties fill in it, with the noun for
+them, `None` where they have none."""
 
 
 def _spaced(first: str, joiner: str, second: str) -> str:
@@ -101,6 +106,7 @@ def describe_steps(
     grain: str | None = None,
     family: FlowFamily | None = None,
     evidence: Mapping[str, str] | None = None,
+    parties: PartyNouns | None = None,
 ) -> DescribedSteps:
     """Word each step and join its labels.
 
@@ -113,13 +119,23 @@ def describe_steps(
             generic wording ("providers", "recipients") applies.
         evidence: the labels the record kept at mint, by dcid, which word a step reference
             that has no label today and none stored with it, marked `at_mint`.
+        parties: the nouns of what each dataset version has several of. With them, even with
+            none for any version, the sentences are those of `/v2`: a count says what it counts,
+            a count of one is left out where the step dropped nothing, a filter names what it
+            keeps, and a window of one period states it once.
     """
     if steps is None:
         return DescribedSteps(served=None, gaps=["steps"])
     gaps: list[str] = []
     served: list[_Json] = []
     for words in _walk(
-        steps, vocabulary, grain=grain, family=family, gaps=gaps, evidence=evidence or {}
+        steps,
+        vocabulary,
+        grain=grain,
+        family=family,
+        gaps=gaps,
+        evidence=evidence or {},
+        parties=parties,
     ):
         step = words.step
         record = step.model_dump(mode="json")
@@ -273,10 +289,11 @@ def left_out_of(
     *,
     grain: str | None = None,
     family: FlowFamily | None = None,
+    parties: PartyNouns | None = None,
 ) -> StepLeftOut | None:
     """What step `step_id` of `steps` left out, worded as `describe_steps` words it, or
     `None` when no step has that id."""
-    for words in _walk(steps, vocabulary, grain=grain, family=family, gaps=[]):
+    for words in _walk(steps, vocabulary, grain=grain, family=family, gaps=[], parties=parties):
         step = words.step
         if step.id != step_id:
             continue
@@ -397,6 +414,7 @@ def _walk(
     gaps: list[str],
     join: Join = _spaced,
     evidence: Mapping[str, str] | None = None,
+    parties: PartyNouns | None = None,
 ) -> Iterator[_Words]:
     """The words of each step in order, each naming the earlier steps by what they produce,
     with two-sided names joined by `join` and step references worded from `evidence` where
@@ -414,6 +432,7 @@ def _walk(
             gaps=gaps,
             join=join,
             evidence=evidence or {},
+            parties=parties,
         )
         yield words
         earlier[step.id] = step
@@ -423,9 +442,12 @@ def _walk(
 
 # Words a template reads
 
-_KEEPS_VARIABLE: Final = frozenset({"retrieve", "select", "filter", "rank", "aggregate"})
+_KEEPS_VARIABLE: Final = frozenset(
+    {"retrieve", "select", "filter", "rank", "aggregate", "sum_variables"}
+)
 """The operations whose output is the variable of their input. It has the name of that variable,
-after the words of `lead_of` where the values are its ranks."""
+after the words of `lead_of` where the values are its ranks. A `sum_variables` step that names no
+input, as a dataset's own does, names no output."""
 
 
 def gives_positions(step: Step) -> bool:
@@ -474,7 +496,7 @@ def row_sources(steps: Sequence[Step]) -> list[tuple[Step, tuple[str, ...]]]:
 class _Words:
     """One step and the words around it: earlier steps' names, the period and party nouns,
     how a two-sided name joins its sides, and the labels the record kept at mint
-    (`evidence`), by dcid."""
+    (`evidence`), by dcid. With `parties` the sentence is one of `/v2` (`describe_steps`)."""
 
     step: Step
     vocabulary: Vocabulary
@@ -485,6 +507,7 @@ class _Words:
     gaps: list[str]
     join: Join = _spaced
     evidence: Mapping[str, str] = field(default_factory=dict)
+    parties: PartyNouns | None = None
 
     def input_name(self, role: str | None = None) -> str | None:
         """The name of the step's input, or of its input in `role`."""
@@ -661,21 +684,59 @@ class _Words:
         return noun if count == 1 else f"{noun}s"
 
     def entities(self, count: int = 2) -> str:
-        """The noun for the step's parties: the plural of the one role its parameters group
-        by, else "entities"."""
-        params = _params(self.step)
-        roles = {
-            role
-            for key, value in params.items()
-            if (key == "by" or key.endswith("_by")) and isinstance(value, list)
-            for role in value
-            if isinstance(role, str)
-        }
-        axes = {role_key_axis(role) for role in roles}
+        """The noun for the step's parties: that of the one role it counts (`_counted_role`), else
+        the plural of the one role its parameters group by, else "entities"."""
+        if (counted_role := self._counted_role()) is not None:
+            return counted_role.singular if count == 1 else counted_role.plural
+        axes = {role_key_axis(role) for role in _grouped_roles(self.step)}
         if len(axes) == 1 and (axis := axes.pop()) is not None:
             noun = self.vocabulary.roles(self.family).noun(axis)
             return noun.singular if count == 1 else noun.plural
         return "entity" if count == 1 else "entities"
+
+    def _counted_role(self) -> RoleNoun | None:
+        """The noun of what the step counts, `None` where that is several roles, or unknown. An
+        aggregate counts the parties each of its totals adds, or those it keeps apart where it
+        states how many. A step of two sides counts the keys of the first, or, without keys, the
+        parties the second one adds."""
+        step, keys = self.step, _key_columns(self.step)
+        kept = {} if step.kept is MISSING else step.kept
+        pooled = False
+        if step.op in _SIDES:
+            read = _inputs(step).get(_SIDES[step.op][0 if keys else 1])
+        else:
+            read = step.input
+            pooled = step.op == "aggregate" and "entities" not in kept
+        roles = self._roles_of(read)
+        if roles is None:
+            return None
+        if pooled:
+            roles = {role: noun for role, noun in roles.items() if role not in keys} or roles
+        elif keys:
+            roles = {role: noun for role, noun in roles.items() if role in keys}
+        return next(iter(roles.values())) if len(roles) == 1 else None
+
+    def _roles_of(self, read: StepInput | MISSING | None) -> Mapping[str, RoleNoun | None] | None:
+        """The roles of which `read`, a dataset version or an earlier step, can have several
+        parties, each with its noun. `None` where they are unknown."""
+        if self.parties is None or read is MISSING or read is None:
+            return None
+        if isinstance(read, VersionRef):
+            return self.parties.get(read.content_version)
+        step = self.steps.get(read)
+        if step is None or step.op == "join":
+            return None
+        two_sided = step.op in _SIDES
+        roles = self._roles_of(_inputs(step).get(_SIDES[step.op][0]) if two_sided else step.input)
+        if roles is None:
+            return None
+        if two_sided or step.op == "aggregate":
+            keys = _key_columns(step)
+            return {role: noun for role, noun in roles.items() if role in keys}
+        one = {
+            role for each in _predicates(step) or () for role in roles if _kept_entity(each, role)
+        }
+        return {role: noun for role, noun in roles.items() if role not in one}
 
     def role_noun(self, role: str) -> RoleNoun | None:
         """The wording of a graph role's parties ("providers"), or `None` for a role no flow
@@ -699,6 +760,24 @@ class _Kept:
 
     def __repr__(self) -> str:
         return repr((sorted(self.predicates), self.of))
+
+
+def _grouped_roles(step: Step) -> set[str]:
+    """The columns the parameters of `step` list to group its rows by."""
+    return {
+        role
+        for key, value in _params(step).items()
+        if (key == "by" or key.endswith("_by")) and isinstance(value, list)
+        for role in value
+        if isinstance(role, str)
+    }
+
+
+def _key_columns(step: Step) -> set[str]:
+    """The columns, other than the period, that `step` groups its rows by or pairs its sides on."""
+    paired = _params(step).get("on")
+    pairs = paired if isinstance(paired, dict) else {}
+    return {*_grouped_roles(step), *pairs} - set(_PERIOD_COLUMNS)
 
 
 def _json_text(value: object) -> str:
@@ -831,7 +910,8 @@ def _kept_and_left(words: _Words) -> list[str]:
         )
         if (fewer := _fewer_periods(words, kept)) is not None:
             clause += f", {fewer}"
-        clauses.append(clause)
+        if words.parties is None or total != 1 or fewer is not None:
+            clauses.append(clause)
     elif (coverage := _period_coverage(words)) is not None:
         clauses.append(coverage)
 
@@ -870,6 +950,8 @@ def _period_coverage(words: _Words) -> str | None:
         return None
     low = min(item.entities for item in coverage)
     high = max(item.entities for item in coverage)
+    if words.parties is not None and high == 1 and not _held(words.step.left_out):
+        return None
     span = f"{low}" if low == high else f"{low} to {high}"
     return f"each {words.period()}'s total covers {span} {words.entities(high)}"
 
@@ -1061,10 +1143,45 @@ def _predicate(predicate: object) -> str | None:
     return f"where {column} is {comparison} {operand}"
 
 
+def _condition(predicate: object, words: _Words) -> str | None:
+    """What `predicate` keeps, after the values it keeps them of: "for France and Germany", "for 12
+    providers", "from 2015", "above 10". `None` for one with no words."""
+    if not isinstance(predicate, dict):
+        return None
+    column, values = predicate.get("column"), predicate.get("values")
+    if column == _VALUE:
+        return _predicate(predicate)
+    named = _kept_words(predicate, words.vocabulary)
+    if not isinstance(values, list):
+        return f"for {named}" if named and predicate.get("op") == "eq" else named
+    period = column in _PERIOD_COLUMNS
+    if period and len(values) <= _NAMED_MEMBERS:
+        named = series_text([str(value) for value in values])
+    if named is not None:
+        return f"for {named}"
+    count = len(values)
+    if period:
+        return f"for {count} {words.period(count)}"
+    if column == STAT_VAR_COLUMN:
+        return f"for {counted(count, 'variable', 'variables')}"
+    roles = words._roles_of(words.step.input) or {}
+    noun = roles.get(column) if isinstance(column, str) else None
+    if noun is None and isinstance(column, str):
+        noun = words.role_noun(column)
+    if noun is None:
+        return f"for {counted(count, 'value', 'values')}"
+    return f"for {counted(count, noun.singular, noun.plural)}"
+
+
 def _filter(words: _Words) -> str:
     predicates = _params(words.step).get("predicates")
     head = f"Kept the values of {words.input_words()}"
     if isinstance(predicates, list) and predicates:
+        if words.parties is not None and len(predicates) <= _NAMED_MEMBERS:
+            stated = [_condition(predicate, words) for predicate in predicates]
+            known = [phrase for phrase in stated if phrase is not None]
+            if len(known) == len(stated):
+                return _sentence(f"{head} {series_text(known)}", words)
         worded = [_predicate(predicate) for predicate in predicates]
         if all(phrase is not None for phrase in worded):
             head += " " + series_text([phrase for phrase in worded if phrase is not None])
@@ -1224,7 +1341,8 @@ def _select(words: _Words) -> str:
     if isinstance(window, dict):
         start, end = window.get("start"), window.get("end")
         if isinstance(start, str) and isinstance(end, str):
-            head += f", {start} to {end}"
+            once = words.parties is not None and start == end
+            head += f", {start}" if once else f", {start} to {end}"
     return _sentence(head, words)
 
 
@@ -1490,6 +1608,8 @@ def step_output_names(
 _NAMED_MEMBERS: Final = 3
 """The most members of a filter that a name states."""
 
+_PERIOD_COLUMNS: Final = ("period", "time_period")
+
 _TIME_WORDS: Final = {"eq": "", "ge": "from ", "le": "to ", "gt": "after ", "lt": "before "}
 
 
@@ -1657,7 +1777,7 @@ def _kept_words(predicate: object, vocabulary: Vocabulary) -> str | None:
         whole = len(named) == len(labels) and 0 < len(named) <= _NAMED_MEMBERS
         return series_text(named) if whole else None
     op, operand = predicate.get("op"), predicate.get("operand", predicate.get("value"))
-    if predicate.get("column") not in ("period", "time_period") or not isinstance(op, str):
+    if predicate.get("column") not in _PERIOD_COLUMNS or not isinstance(op, str):
         return None
     if op not in _TIME_WORDS or not isinstance(operand, (str, int)):
         return None

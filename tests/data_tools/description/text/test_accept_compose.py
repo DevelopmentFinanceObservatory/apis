@@ -44,6 +44,7 @@ from dfo_data_tools.description.records.facts import (
     InputVersion,
     LabelEvidence,
     ReportedValue,
+    RoleCount,
     SelectionFacts,
     SeriesFacts,
     SourceEvidence,
@@ -1965,7 +1966,7 @@ def test_a_card_drawn_from_a_computed_version_names_no_measure_or_fixed_values()
     ],
     ids=["dataset", "computed"],
 )
-def test_a_card_of_v2_links_the_routes_of_v2_and_is_the_same_otherwise(record, data):
+def test_a_card_of_v2_links_the_routes_of_v2(record, data):
     from dfo_data_tools.description.text.compose import describe_card
 
     def links(value: Any) -> list[str]:
@@ -1991,6 +1992,63 @@ def test_a_card_of_v2_links_the_routes_of_v2_and_is_the_same_otherwise(record, d
     assert links(served) and all(link.startswith("/v2/") for link in links(served))
     assert data is None or served["cite"]["data"] == data
     assert words(served) == words(legacy)
+
+
+@pytest.mark.parametrize(
+    ("role", "counted", "values", "family", "noun"),
+    [
+        ("financingProvider", 2, None, "aid", "providers"),
+        ("financingRecipient", 2, None, "debt_stock", "debtors"),
+        ("observationAbout", 2, ["country/KEN", "country/GHA"], None, "countries"),
+        ("observationAbout", 2, ["country/KEN", "africa"], None, None),
+        ("observationAbout", 2, None, None, None),
+        ("financingProvider", 1, None, "aid", "left out"),
+        # Nobody counted the parties, and the definition leaves the role open.
+        ("financingProvider", None, None, "aid", "providers"),
+        (SECTOR, None, None, None, "left out"),
+        (None, None, None, None, "unknown"),
+    ],
+)
+def test_the_parties_of_a_dataset_are_named_by_the_role_they_fill(
+    role, counted, values, family, noun
+):
+    from dfo_data_tools.description.text.blocks import party_nouns
+
+    dimension = DimensionFacts(
+        property=role or "observationAbout",
+        within=None,
+        values=None
+        if values is None
+        else [DimensionValue(value=value, variables=1) for value in values],
+        undeclared_variables=0,
+        partial=False,
+    )
+    record = _worked_example()
+    record = record.model_copy(
+        update={
+            "variables": record.variables.model_copy(
+                update={"dimensions": [dimension] if role else None, "family": family}
+            ),
+            "series": record.series.model_copy(
+                update={
+                    "entities_by_role": None
+                    if counted is None
+                    else [RoleCount(role=role, entities=counted)]
+                }
+            ),
+        }
+    )
+
+    nouns = party_nouns([record], todays_words())
+
+    if noun == "unknown":
+        assert nouns == {}
+        return
+    [roles] = nouns.values()
+    if noun == "left out":
+        assert roles == {}
+    else:
+        assert (roles[role] and roles[role].plural) == noun
 
 
 _WDI = "worldBank/NY_GDP_MKTP_CD"

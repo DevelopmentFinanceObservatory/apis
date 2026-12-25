@@ -31,7 +31,7 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
     method_status_build,
     step_caveats,
 )
-from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
+from dfo_apis.datasets.versions.manifests.stored_description import NO_SERIES, StoredDescription
 from dfo_data_tools.description.records.facts import (
     Builds,
     ComposedVariable,
@@ -53,6 +53,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _RETRIEVE = "retrieve"
+# What a step says of the variables it added.
+_SUMS = ("summed", "reporters_summed")
 
 
 def calculation_description(
@@ -60,9 +62,10 @@ def calculation_description(
     dataset_id: str,
     version_id: str,
     computed: datetime.date,
-    frame: Frame,
+    frame: Frame | None,
     continuing: Sequence[ContinuedSeries],
     steps: Sequence[Step] | None,
+    inputs: Mapping[str, str],
     read: Mapping[str, StoredDescription],
     titles: Mapping[str, str],
     labels: Mapping[str, str],
@@ -71,10 +74,11 @@ def calculation_description(
 
     Args:
         computed: the day the version was computed, which its citation gives.
-        frame: its rows.
+        frame: its rows, `None` where they are not read, which leaves their counts unknown.
         continuing: the series of `frame` that a source's estimates continue.
         steps: the steps of its definition as its run recorded them (`described_steps`).
-        read: the stored description of each version its definition reads, by version id.
+        inputs: the dataset id of each version its definition reads, by version id.
+        read: the stored description of each of `inputs` that has one, by version id.
         titles: what each base dataset under it is called, by dataset id
             (`variable_names`), which its steps name it by.
         labels: the labels of what its steps name, by dcid, such as the members a filter keeps.
@@ -83,27 +87,36 @@ def calculation_description(
     for held in read.values():
         bases |= {str(base.content_version): base for base in held.bases}
     whole = None if steps is None else whole_steps(steps, read=read, titles=titles)
-    series = series_facts(
-        frame_summary(frame).counted(continuing),
-        rows=frame.table.num_rows,
-        periods=period_count(frame.table),
+    series = (
+        NO_SERIES
+        if frame is None
+        else series_facts(
+            frame_summary(frame).counted(continuing),
+            rows=frame.table.num_rows,
+            periods=period_count(frame.table),
+        )
     )
-    caveats = step_caveats(whole or ())
-    cited = {count.source for count in series.by_source_unit or ()}
+    # A version read without a description of its own stands for the datasets under it.
+    found = {version_id: str(base.id) for version_id, base in bases.items()}
+    found |= {version_id: each for version_id, each in inputs.items() if version_id not in read}
+    if whole is None:
+        # The steps would name these datasets.
+        labels = {**labels, **titles}
+    caveats = None if whole is None else step_caveats(whole)
     sources = {source.ref: source for base in bases.values() for source in base.evidence.sources}
     record = DescriptionRecord(
         id=dataset_id,
         content_version=version_id,
         schema_version=lowest_schema_version(
-            variables=None, series=series, steps=whole or (), caveats=caveats
+            variables=None, series=series, steps=whole or (), caveats=caveats or ()
         ),
         basis="mint",
         index_stamp=None,
         variables=None,
         computed=ComputedFacts(
             inputs=[
-                InputVersion(id=base.id, content_version=base.content_version)
-                for base in bases.values()
+                InputVersion(id=dataset, content_version=version)
+                for version, dataset in found.items()
             ]
             if whole is None
             else computed_inputs(whole),
@@ -115,8 +128,8 @@ def calculation_description(
         evidence=Evidence(
             prepared=computed,
             title=None,
-            # The rows of a sum keep the source of what it adds, which only these records name.
-            sources=[source for ref, source in sources.items() if ref in cited],
+            # The rows of a sum name the source of what it adds, which only these records describe.
+            sources=list(sources.values()),
             source_release=None,
             labels=[
                 LabelEvidence(ref=ref, label=words, read=computed)
@@ -144,8 +157,8 @@ def whole_steps(
 ) -> list[Step] | None:
     """`steps` with the steps of each calculation they retrieve in place of its `retrieve`, down to
     the base datasets, numbered `s1`, `s2` and on, each of which a base's `titles` entry names. A
-    step that two calculations share is stated once. A `retrieve` that sums the variables of a
-    calculation gives a `sum_variables` step after that calculation's own.
+    step that two calculations share is stated once. A `retrieve` that states the variables it
+    `summed` gives a `sum_variables` step after it, or after the calculation's own steps.
 
     `None` where a calculation they retrieve has no stored steps, or where the list is over the
     bounds of a computed version's steps, `MAX_COMPUTED_STEPS` and `MAX_STEPS_BYTES`, with no
@@ -176,22 +189,17 @@ def whole_steps(
     def _retrieved(step: Step) -> str | None:
         version = step.input
         held = read.get(version.content_version) if isinstance(version, VersionRef) else None
-        if held is None or held.record.computed is None:
-            stated = step.model_dump(mode="json")
+        stated = step.model_dump(mode="json")
+        sums = {name: stated.pop(name) for name in _SUMS if name in stated}
+        if held is not None and held.record.computed is not None:
+            last = put(held.record.steps or ())
+        else:
             if isinstance(version, VersionRef) and (title := titles.get(version.id)):
                 stated["input"]["label"] = clipped(title)
-            return add(stated)
-        last = put(held.record.steps or ())
-        options = {} if step.options is MISSING else step.options
-        if last is None or not options.get("groupby"):
+            last = add(stated)
+        if last is None or "summed" not in sums:
             return last
-        summed: dict[str, Any] = {
-            "op": SUM_VARIABLES_OP,
-            "input": last,
-            "policy": SUM_VARIABLES_POLICY,
-        }
-        stated = step.model_dump(mode="json")
-        return add(summed | {k: stated[k] for k in ("summed", "reporters_summed") if k in stated})
+        return add({"op": SUM_VARIABLES_OP, "input": last, "policy": SUM_VARIABLES_POLICY, **sums})
 
     if put(steps) is None:
         return None

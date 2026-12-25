@@ -6887,6 +6887,9 @@ components:
               type: array
               description: The rows the component draws, in display order.
               items: { $ref: "#/components/schemas/FrameRow" }
+        description:
+          $ref: "#/components/schemas/Description"
+          description: What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, on a note, a page, a source card or a citation, where none can be made, and on the last items of a page whose response would otherwise be too large.
         cite_as:
           type: string
           format: uri
@@ -6905,6 +6908,353 @@ components:
         required: [live, items]
       else:
         not: { required: [live] }
+
+    Description:
+      type: object
+      required: [describes, title, about, sources, freshness, steps, cite, caveats, gaps, built_from]
+      description: What a component that shows data holds and how its figures were made, in sentences ready to show. A member that is null or absent and named in gaps is unknown. One that is not named there is one the data states none of. A live component's description has the form of any other, and drawn_on and history of the component state what it draws.
+      properties:
+        describes:
+          type: object
+          required: [kind, component_id, revision]
+          description: The component and the revision that are described.
+          properties:
+            kind: { const: card_revision }
+            component_id: { $ref: "#/components/schemas/ComponentId" }
+            revision: { type: integer, minimum: 1 }
+        title: { type: string, description: The title of the data the component draws. }
+        lead:
+          type: [string, "null"]
+          description: One sentence with the latest figure drawn, its series and its period.
+        about:
+          type: object
+          required: [drawn, unit]
+          description: What the component shows. measure and fixed are present only where the component draws a dataset, and a calculation has neither.
+          properties:
+            measure:
+              description: What the values count.
+              oneOf:
+                - type: "null"
+                - type: object
+                  required: [label, definition]
+                  properties:
+                    ref: { type: string }
+                    label: { type: string }
+                    definition: { type: [string, "null"] }
+                    at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+            fixed:
+              type: array
+              maxItems: 32
+              description: The properties that have one value in the whole dataset, other than those the measure names.
+              items:
+                type: object
+                required: [property, value]
+                properties:
+                  property: { $ref: "#/components/schemas/DescriptionRef" }
+                  value:
+                    type: object
+                    required: [label]
+                    properties:
+                      ref: { type: string }
+                      label: { type: string }
+                      definition: { type: string }
+                      at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+            drawn:
+              type: object
+              required: [dimensions, series]
+              description: How much of the version the component draws.
+              properties:
+                series: { type: [integer, "null"], minimum: 0 }
+                period: { $ref: "#/components/schemas/DescriptionSpan" }
+                dimensions:
+                  type: array
+                  description: Each property that varies in the version, with how many of its values the component draws. values lists them where they are few.
+                  items:
+                    type: object
+                    required: [property, count]
+                    properties:
+                      property: { $ref: "#/components/schemas/DescriptionRef" }
+                      count: { type: [integer, "null"], minimum: 0 }
+                      of: { type: [integer, "null"], minimum: 0, description: How many values the version holds. }
+                      values:
+                        type: array
+                        items:
+                          type: object
+                          required: [ref, label]
+                          properties:
+                            ref: { type: string }
+                            label: { type: string }
+                            at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+                            definition: { type: string }
+                            source_codes: { $ref: "#/components/schemas/DescriptionSourceCodes" }
+            unit: { $ref: "#/components/schemas/DescriptionUnit" }
+            source_codes: { $ref: "#/components/schemas/DescriptionSourceCodes" }
+        sources:
+          type: array
+          maxItems: 64
+          description: The sources of the data, and the dataset that a share divides its parts by.
+          items:
+            type: object
+            required: [ref, label]
+            properties:
+              ref: { type: [string, "null"], description: "The source's id in the graph, or the id of a dataset (spec_)." }
+              label: { type: string }
+              at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+              publisher: { type: [string, "null"] }
+              licence: { type: [string, "null"] }
+              series: { type: [integer, "null"], minimum: 0 }
+              content_version:
+                $ref: "#/components/schemas/VersionId"
+                description: Present only where the source is a dataset.
+              documentation: { type: string, description: The link to the source's node in the graph. }
+              description: { type: string, description: The link to the version of the dataset. }
+        freshness:
+          type: object
+          required: [latest_period, series_reaching_it, estimated_values, provisional_values]
+          description: How recent and how complete the figures drawn are.
+          properties:
+            latest_period:
+              type: [string, "null"]
+            series_reaching_it: { type: [integer, "null"], minimum: 0 }
+            estimated_values: { type: [integer, "null"], minimum: 0 }
+            provisional_values: { type: [integer, "null"], minimum: 0 }
+            partial_periods:
+              type: [array, "null"]
+              description: The periods for which a source held only part of the data when it was read.
+              items:
+                type: object
+                required: [source, period]
+                properties:
+                  source: { $ref: "#/components/schemas/DescriptionRef" }
+                  period: { type: string }
+            inputs:
+              type: array
+              maxItems: 64
+              items: { $ref: "#/components/schemas/DescriptionInput" }
+        steps:
+          type: [array, "null"]
+          description: What was done to the data, in order, from the datasets read to the figures drawn. The steps of a calculation under this one come first.
+          items: { $ref: "#/components/schemas/DescriptionStep" }
+        cite:
+          type: object
+          required: [title, text]
+          description: How to cite the figures.
+          properties:
+            title: { type: string }
+            text: { type: string, description: The citation in one line. }
+            id: { $ref: "#/components/schemas/SpecId" }
+            content_version: { $ref: "#/components/schemas/VersionId" }
+            retrieved: { type: string, format: date }
+            data: { type: string, description: The link to the version drawn. }
+            component_id: { $ref: "#/components/schemas/ComponentId" }
+            revision: { type: integer, minimum: 1 }
+            inputs:
+              type: array
+              maxItems: 64
+              minItems: 1
+              description: The datasets a calculation was made from. Present, with one or more, on every component that draws a calculation, and absent on every other. A client tells by it whether DFO computed the figures.
+              items: { $ref: "#/components/schemas/DescriptionInput" }
+        caveats:
+          type: array
+          maxItems: 50
+          description: What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once.
+          items:
+            type: object
+            required: [kind, text]
+            properties:
+              kind:
+                description: What the caveat is about. A client shows the text of a kind it does not know.
+                anyOf:
+                  - type: string
+                    enum: [estimated, provisional, break_in_series, coverage_gap, reporters_summed, reporters_combined, change_left_out, places_or_donors_overlap, official_donors_read, deflator_projected, currency_unmapped_omitted, deflator_missing_omitted, withheld_by_registry, un_system_unavailable]
+                  - { type: string }
+              text: { type: string }
+              series:
+                type: array
+                items: { $ref: "#/components/schemas/DescriptionRef" }
+              entities:
+                type: array
+                items: { $ref: "#/components/schemas/DescriptionRef" }
+              periods:
+                type: array
+                items: { type: string }
+              step: { type: string, description: The id of the step the caveat is about. }
+              reason: { type: string }
+              count: { type: integer, minimum: 0 }
+        gaps:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+          description: The members that are unknown, as dotted paths into this description. An item of a list is named by its place from 0, and a step by its id. A version made before its description was stored has steps without counts, and each count it lacks is named here.
+        built_from:
+          type: object
+          required: [facts_schema, vocabulary]
+          properties:
+            facts_schema: { type: integer, minimum: 1 }
+            vocabulary: { type: string, description: An id that changes when the names or definitions used change. }
+
+    DescriptionAtMint:
+      const: true
+      description: Present where the name is the one stored when the data was prepared.
+
+    DescriptionSourceCodes:
+      type: array
+      description: The codes under which the sources publish the figures drawn. exact is true where the code covers all of them.
+      items:
+        type: object
+        required: [provenance, code]
+        properties:
+          provenance: { type: string }
+          code: { type: string }
+          exact: { const: true }
+
+    DescriptionRef:
+      type: object
+      required: [ref]
+      description: A named thing. label is absent only within a step, where the name is unknown.
+      properties:
+        ref: { type: string }
+        label: { type: string }
+        at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+
+    DescriptionSpan:
+      type: object
+      required: [start, end]
+      properties:
+        start: { type: string }
+        end: { type: string }
+        grain: { type: string }
+
+    DescriptionUnit:
+      type: [object, "null"]
+      description: The unit of the figures, the same one the rows name. A ratio states its numerator and its denominator and no label of its own.
+      properties:
+        ref: { type: string }
+        label: { type: string }
+        at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+        currency: { type: string, description: The ISO 4217 code of the money. }
+        prices: { type: string, enum: [current, constant] }
+        base_year: { type: integer, description: The year whose prices constant prices are in. }
+        deflation_basis: { type: string }
+        numerator: { $ref: "#/components/schemas/DescriptionUnitSide" }
+        denominator: { $ref: "#/components/schemas/DescriptionUnitSide" }
+
+    DescriptionUnitSide:
+      type: object
+      description: One side of a ratio, a unit or the variable it counts.
+      properties:
+        ref: { type: string }
+        label: { type: string }
+        at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+        currency: { type: string, description: The ISO 4217 code of the money. }
+        prices: { type: string, enum: [current, constant] }
+        base_year: { type: integer, description: The year whose prices constant prices are in. }
+        deflation_basis: { type: string }
+        stat_var: { type: string }
+
+    DescriptionInput:
+      type: object
+      required: [id, content_version]
+      description: A dataset that was read, at the version that was read.
+      properties:
+        id:
+          oneOf:
+            - { $ref: "#/components/schemas/SpecId" }
+            - { type: "null" }
+        content_version: { $ref: "#/components/schemas/VersionId" }
+        label: { type: string }
+        at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+
+    DescriptionStep:
+      type: object
+      required: [id, op, text]
+      description: One step. text is its sentence, and the other members are the facts the sentence states. A client that does not know an op, or a member, shows the text.
+      properties:
+        id: { type: string }
+        op: { type: string }
+        text: { type: string }
+        input: { $ref: "#/components/schemas/DescriptionStepInput" }
+        inputs:
+          type: object
+          description: What a step with more than one input reads, by role, such as numerator and denominator.
+          additionalProperties: { $ref: "#/components/schemas/DescriptionStepInput" }
+        stat_var: { type: string, description: The variable the step writes. }
+        policy: { type: string }
+        params: { type: object }
+        options: { type: object }
+        kept:
+          type: object
+          description: How much the step kept, by what is counted, such as entities and periods.
+          additionalProperties: { type: integer, minimum: 0 }
+        left_out:
+          type: array
+          description: What the step left out, with how much and why.
+          items:
+            type: object
+            required: [reason, count, of]
+            properties:
+              reason: { type: string }
+              count: { type: integer, minimum: 0 }
+              of: { type: string, enum: [entities, periods, entity_periods, pooled_entities] }
+              role: { type: string }
+              unranked_members: { type: integer, minimum: 0 }
+              undeclared_totals: { type: integer, minimum: 0 }
+        period_coverage:
+          type: array
+          description: How many entities the figure of each period covers.
+          items:
+            type: object
+            required: [period, entities]
+            properties:
+              period: { type: string }
+              entities: { type: integer, minimum: 0 }
+        entity_coverage:
+          type: array
+          description: How many of the periods each ranked entity has.
+          items:
+            type: object
+            required: [entity, periods, of]
+            properties:
+              entity: { $ref: "#/components/schemas/DescriptionRef" }
+              periods: { type: integer, minimum: 0 }
+              of: { type: integer, minimum: 0 }
+        choice:
+          type: object
+          required: [chosen, others, ranking]
+          description: The source that was read where several state the same figures, and those left aside.
+          properties:
+            chosen: { $ref: "#/components/schemas/DescriptionRef" }
+            others:
+              type: array
+              items: { $ref: "#/components/schemas/DescriptionRef" }
+            ranking:
+              type: array
+              items: { type: string }
+        summed:
+          type: object
+          required: [count, variables]
+          description: How many variables were added. variables is empty where they have no names to show.
+          properties:
+            count: { type: integer, minimum: 0 }
+            variables:
+              type: array
+              items: { $ref: "#/components/schemas/DescriptionRef" }
+        sides:
+          type: object
+          description: The entities that each side of a comparison holds, by role and then by property.
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string }
+        reporters_summed: { const: true }
+        reporters_combined: { type: integer, minimum: 2 }
+        converted_from: { $ref: "#/components/schemas/DescriptionUnit" }
+        unit: { $ref: "#/components/schemas/DescriptionUnit" }
+
+    DescriptionStepInput:
+      description: The dataset a step reads, or the id of the earlier step whose result it reads.
+      oneOf:
+        - { type: string }
+        - { $ref: "#/components/schemas/DescriptionInput" }
 
     ComponentCreateRequest:
       type: object

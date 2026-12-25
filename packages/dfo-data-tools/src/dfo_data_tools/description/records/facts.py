@@ -501,11 +501,11 @@ class DescriptionRecord(Stored):
             and self.index_stamp is None
         ):
             raise ValueError("dimension facts name the code index they were derived through")
-        if (is_spec or self.steps is not None) and (
+        if (self.computed is None or self.steps is not None) and (
             self.caveats is None or self.evidence.labels is None
         ):
             raise ValueError(
-                "only an ops_ record whose steps are unknown holds unknown caveats or labels"
+                "only a calculation whose steps are unknown holds unknown caveats or labels"
             )
         if self.steps_after_unknown is not MISSING and (
             self.steps is not None or not self.steps_after_unknown

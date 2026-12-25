@@ -85,9 +85,6 @@ CHANGE_OP = "change"
 CHANGE_POLICY = "change_between_basis_periods"
 """The one policy of `CHANGE_OP` in the kit's operation list."""
 
-_PLACE_PROPERTY = "observationAbout"
-"""The property naming the place a variable without flow roles is about."""
-
 SOURCE_STEP_OP = "source_step"
 """The kit's operation for one step a source's pipeline applied."""
 
@@ -210,7 +207,8 @@ def describe_card(
             (`dfo_data_tools.assembler.mint.provenance.drawn_partial_entries`), `None` when the version
             stores no record, which `freshness.partial_periods` states
             (`blocks.partial_periods`).
-        v2: whether its links are to the routes of `/v2`.
+        v2: whether its links are to the routes of `/v2`, and its steps in the sentences of `/v2`
+            (`describe_steps`).
 
     Returns:
         The description as JSON-ready wire data.
@@ -221,6 +219,8 @@ def describe_card(
     if 1 + len(steps or ()) > MAX_CARD_STEPS:
         raise ValueError(f"a card serves at most {MAX_CARD_STEPS} steps after its version's")
     words = Words.for_record(record, vocabulary, v2=v2)
+    if v2:
+        words.parties = blocks.party_nouns([record, *inputs], vocabulary)
     version_title, composed = _version_title(record, words)
     title = clipped(f"{version_title}, {_window(selection.window)}")
     selected = _selection_step(record, selection, label=version_title)
@@ -583,7 +583,7 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
         named = join_names(labels)
         if (axis := axis_for_role(prop)) is not None:
             phrases.append(f"{wording.noun(axis).preposition} {named}")
-        elif prop == _PLACE_PROPERTY:
+        elif prop == blocks.PLACE_PROPERTY:
             phrases.append(f"in {named}")
         elif HOW_CONNECTIVES.get(prop) == "":
             modifiers.append(named)
@@ -709,6 +709,7 @@ def _served_steps(
         grain=record.series.grain,
         family=words.family,
         evidence=words.evidence,
+        parties=words.parties,
     )
     for gap in described.gaps:
         words.gap(gap)

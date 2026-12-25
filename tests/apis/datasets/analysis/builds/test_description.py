@@ -11,21 +11,38 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.builds import description
 from dfo_apis.datasets.analysis.builds.description import calculation_description
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.version_descriptions import with_sums
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import described_steps
+from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot
 from dfo_apis.datasets.versions.manifests import stored_description
 from dfo_apis.datasets.versions.manifests.stored_description import (
     FORMAT,
     StoredDescription,
     input_record,
 )
-from dfo_data_tools.description.records.facts import SCHEMA_VERSION, SourceEvidence
-from dfo_data_tools.description.records.steps import MAX_COMPUTED_STEPS, Step, VersionRef
+from dfo_data_tools.description.records.facts import (
+    SCHEMA_VERSION,
+    DimensionFacts,
+    DimensionValue,
+    SourceEvidence,
+)
+from dfo_data_tools.description.records.steps import (
+    MAX_COMPUTED_STEPS,
+    Step,
+    StepRef,
+    Summed,
+    VersionRef,
+)
 from dfo_data_tools.description.text.compose import describe_version, version_title
+from dfo_data_tools.description.text.steps_text import describe_steps
+from dfo_data_tools.description.words.vocabulary import build_vocabulary
+from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
@@ -39,7 +56,8 @@ from tests.apis.datasets.versions.manifests.test_description_record import (
 
 _DAY = datetime.date(2026, 12, 25)
 _ROLES = frozenset({"provider", "recipient"})
-_SOURCE = "provenance/OECDDAC2A"
+# What the rows cite is a part of the source that the dataset's record describes.
+_SOURCE, _CREDITED = "provenance/ONEDAC2aBilateral", "provenance/OECDDAC2A"
 _KENYA, _UGANDA = "country/KEN", "country/UGA"
 _UK, _US = "country/GBR", "country/USA"
 
@@ -76,7 +94,7 @@ def _base(version: InputVersion, variable: str) -> StoredDescription:
     record = _mint(_family_raw())
     assert record.variables is not None
     source = SourceEvidence(
-        ref=_SOURCE, name="OECD DAC2A", licence="CC BY 4.0", downloaded=None, pipeline_steps=[]
+        ref=_CREDITED, name="OECD DAC2A", licence="CC BY 4.0", downloaded=None, pipeline_steps=[]
     )
     return StoredDescription(
         record.model_copy(
@@ -126,6 +144,7 @@ def _build(
         frame=computed.evaluation.frame,
         continuing=(),
         steps=own,
+        inputs={held.version_id: held.dataset_id for held in inputs.values()},
         read={held.version_id: read[held.version_id] for held in inputs.values()},
         titles=_TITLES,
         labels={_UK: "United Kingdom"},
@@ -253,43 +272,97 @@ def test_the_steps_name_the_datasets_and_their_sources():
     }
 
 
-def test_the_short_record_of_a_base_keeps_its_title_and_none_of_its_counts():
+def test_the_short_record_of_a_base_keeps_its_title_and_who_its_figures_are_about():
     record = _mint(_family_raw())
+    assert record.variables is not None
+    places = DimensionFacts(
+        property="observationAbout",
+        within=None,
+        values=[DimensionValue(value=_UK, variables=1)],
+        undeclared_variables=0,
+        partial=False,
+    )
+    dimensions = [*(record.variables.dimensions or ()), places]
+    record = record.model_copy(
+        update={"variables": record.variables.model_copy(update={"dimensions": dimensions})}
+    )
     short = input_record(record)
 
     assert version_title(short, _vocabulary()) == version_title(record, _vocabulary())
     assert short.variables is not None and short.variables.dimensions
-    assert all(held.values is None for held in short.variables.dimensions)
+    *others, last = short.variables.dimensions
+    assert others and all(held.values is None for held in others) and last == places
+    assert record.series.entities_by_role
+    assert short.series.entities_by_role == record.series.entities_by_role
     assert short.series.series is None and short.steps == []
 
 
-def test_a_total_of_several_variables_of_a_calculation_is_a_step():
+def _root(version: InputVersion, *, groupby: bool) -> ResolvedRoot:
+    frame = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+    return ResolvedRoot(
+        frame=frame,
+        dataset=frame,
+        record={},
+        rendering={"groupby": {"by": ["time_period"], "op": "sum"}} if groupby else {},
+    )
+
+
+def test_a_root_read_as_the_total_of_several_variables_states_how_many():
+    summed = {_AID.dataset_id: ("Loans", "Grants"), _INCOME.dataset_id: ("Income",)}
+    total, one, plain = with_sums(
+        [_root(_AID, groupby=True), _root(_INCOME, groupby=True), _root(_AID, groupby=False)],
+        summed=summed,
+        reporters={_AID.version_id},
+    )
+
+    assert total.summed_count == 2 and total.reporters_summed
+    assert (one.summed_count, plain.summed_count) == (0, 0)
+
+
+@pytest.mark.parametrize("read", ["dataset", "calculation"])
+def test_a_total_of_several_variables_is_a_step_after_what_it_adds(read):
     below, _, _ = _sum()
+    version = _AID if read == "dataset" else _SUMMED
     steps = [
         Step(
             id="s1",
             op="retrieve",
-            input=VersionRef(id=_SUMMED.dataset_id, content_version=_SUMMED.version_id),
+            input=VersionRef(id=version.dataset_id, content_version=version.version_id),
             options={"groupby": {"by": ["time_period"], "op": "sum"}},
+            summed=Summed(count=2, variables=[StepRef(ref="Loans"), StepRef(ref="Grants")]),
         ),
         Step(id="s2", op="rank", input="s1"),
     ]
     whole = description.whole_steps(steps, read={_SUMMED.version_id: below}, titles={})
 
     assert whole is not None
-    assert [(step.op, step.input) for step in whole[1:]] == [
-        ("aggregate", "s1"),
-        ("sum_variables", "s2"),
-        ("rank", "s3"),
-    ]
+    first = [] if read == "dataset" else ["aggregate"]
+    assert [step.op for step in whole] == ["retrieve", *first, "sum_variables", "rank"]
+    total, rank = whole[-2:]
+    assert total.summed.count == 2 and total.input == whole[-3].id and rank.input == total.id
+    assert all(step.summed is MISSING for step in whole if step is not total)
+    index = current_release().views
+    vocabulary = build_vocabulary(
+        index=index.code_index,
+        measure_index=index.measure_index,
+        labels={version.dataset_id: "Gross ODA", _AID.dataset_id: "Gross ODA"},
+        sources={},
+        graph_generation=None,
+        catalogue_build=None,
+    )
+    served = describe_steps(whole, vocabulary).served
+    assert "gross ODA" in served[0]["text"] and "gross ODA" in served[-1]["text"]
 
 
-@pytest.mark.parametrize("fault", ["unknown", "too_many"])
+@pytest.mark.parametrize("fault", ["unknown", "too_many", "undescribed"])
 def test_steps_that_cannot_be_stated_whole_are_left_out_and_the_inputs_stay(fault):
     below, frame, _ = _sum()
-    if fault == "unknown":
+    read = {_SUMMED.version_id: below}
+    if fault == "undescribed":
+        steps, read = None, {}
+    elif fault == "unknown":
         record = below.record.model_copy(update={"steps": None})
-        below = StoredDescription(record, below.inputs)
+        read = {_SUMMED.version_id: StoredDescription(record, below.inputs)}
         steps = [
             Step(
                 id="s1",
@@ -314,14 +387,18 @@ def test_steps_that_cannot_be_stated_whole_are_left_out_and_the_inputs_stay(faul
         frame=frame,
         continuing=(),
         steps=steps,
-        read={_SUMMED.version_id: below},
+        inputs={_SUMMED.version_id: _SUMMED.dataset_id},
+        read=read,
         titles=_TITLES,
         labels={},
     )
 
     assert stored.record.steps is None
     assert stored.record.computed is not None
-    assert [each.id for each in stored.record.computed.inputs] == [_AID.dataset_id]
+    under = _SUMMED if fault == "undescribed" else _AID
+    assert [each.id for each in stored.record.computed.inputs] == [under.dataset_id]
+    assert stored.record.caveats is None
+    assert {label.ref for label in stored.record.evidence.labels or ()} >= {_AID.dataset_id}
 
 
 def test_a_document_that_this_release_cannot_read_is_no_description():

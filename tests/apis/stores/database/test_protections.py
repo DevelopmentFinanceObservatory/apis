@@ -37,6 +37,7 @@ _COMMON = {"lift", "register", "write"}
 """Store functions that read a marker and share their name with unrelated ones."""
 
 _BY_MIGRATION = {
+    "datasets/analysis/builds/version_descriptions.py": {"get_descriptions", "withdrawals_of"},
     "datasets/analysis/roots/recorded.py": {"read_version_state"},
     "datasets/doors/minting/heads.py": {"read_stored_heads"},
     "datasets/doors/stored/description.py": {"get_withdrawal"},

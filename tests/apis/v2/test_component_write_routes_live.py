@@ -1390,6 +1390,91 @@ def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
     assert removed.status_code == 200 and "title" not in removed.json(), removed.text
 
 
+def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_path, monkeypatch):
+    """The public read, the drawing and the drawing of a saved revision each state it once, beside
+    the payload. Neither has it once the version is withdrawn."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    source = {"dataset": rig.dataset, "version": version}
+    body = {"kind": "line", "source": source, "select": {"intent": {}}}
+    made = client.post(_PATH, json=body, headers=owner)
+    assert made.status_code == 201, made.text
+    enrichment = rig.runtime.definition_deps().enrichment
+    rig = SimpleNamespace(runtime=replace(rig.runtime, enrichment=enrichment))
+    reader = _drawing_client(presentation, rig)
+    drawing = DRAWING_PATH.format(component_id=made.json()["id"])
+    reads = [made.headers["location"], drawing, f"{drawing}?revision=1"]
+
+    payload = component_render.version_payload
+
+    def summed(*args, **kwargs):
+        drawn = payload(*args, **kwargs)
+        drawn["description"]["caveats"].append({"kind": "reporters_summed", "text": "Summed."})
+        return drawn
+
+    monkeypatch.setattr(component_render, "version_payload", summed)
+    warning = {"code": "reporters_summed", "severity": "warn", "detail": "Added twice."}
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb)",
+        json.dumps([warning]),
+    )
+
+    bodies = [reader.get(path, headers=_FIRST_PARTY).json() for path in reads]
+
+    assert {"kind": "reporters_summed", "text": "Added twice."} in bodies[0]["description"][
+        "caveats"
+    ]
+    assert bodies[0]["description"]["describes"]["component_id"] == made.json()["id"]
+    assert all(each["description"] == bodies[0]["description"] for each in bodies)
+    assert not any("description" in each["payload"] for each in bodies)
+    with store.transaction() as tx:
+        v2_versions.insert_withdrawal(tx, version_id=version, withdrawn_by="t", reason="Down")
+    for path in reads:
+        assert "description" not in reader.get(path, headers=_FIRST_PARTY).json()
+
+
+def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
+    store, presentation, tmp_path, monkeypatch
+):
+    """The graph does not answer the reads of the descriptions, which each of the cards needs. The
+    page waits for it once and draws every card, those after the wait without a description."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    source = {"dataset": rig.dataset, "version": version_fixtures._built(rig)["id"]}
+
+    def create(body):
+        made = client.post(_PATH, json={**body, "published": True}, headers=owner)
+        assert made.status_code == 201, made.text
+        return made.json()["id"]
+
+    chart = {"kind": "line", "source": source, "select": {"intent": {}}}
+    cards = [create({**chart, "title": f"Card {number}"}) for number in range(4)]
+    page = create({"kind": "page", "items": cards})
+    # A version built before descriptions were stored.
+    _sql("UPDATE datasets.v2_version SET description = NULL")
+    monkeypatch.setattr(component_render, "_DESCRIPTION_READ_SECONDS", 1.0)
+    waits = []
+
+    class Hangs:
+        def lookup(self, refs, *, deadline=None):
+            if deadline is None or deadline > time.monotonic() + 1:
+                return {}
+            waits.append(deadline)
+            time.sleep(max(0.0, deadline - time.monotonic()))
+            raise GraphReadError("no answer")
+
+    rig = SimpleNamespace(runtime=replace(rig.runtime, enrichment=Hangs()))
+    answer = _drawing_client(presentation, rig).get(f"{_PATH}/{page}?expand=items")
+
+    assert answer.status_code == 200, answer.text
+    items = answer.json()["items"]
+    assert [item["id"] for item in items] == cards
+    assert all(item["payload"]["rows"] for item in items)
+    assert ["description" in item for item in items] == [True, False, False, False]
+    assert len(waits) == 1
+
+
 def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, monkeypatch):
     """The view is part of the editing state alone. The rows, the drawing, the CSV and the image
     stay those of the kind, and a component without a view reads as if none existed."""

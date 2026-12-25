@@ -169,6 +169,7 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     summed_codes,
 )
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
+from dfo_apis.datasets.analysis.builds.description import calculation_description
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MEASURES_MIXED,
@@ -225,12 +226,14 @@ from dfo_apis.datasets.analysis.builds.tree import (
     verb_of,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
+    calculation_words,
     family_name,
     frame_codes,
     frame_variables,
     resolved_variables,
     written_labels,
 )
+from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads, with_sums
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
 from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
@@ -245,7 +248,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
     Permit,
     compute_analysis,
 )
-from dfo_apis.datasets.analysis.runner.planning import column_for, role_columns
+from dfo_apis.datasets.analysis.runner.planning import column_for, described_steps, role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
     ROLLING,
     STAT_VAR_WORD,
@@ -326,6 +329,7 @@ from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
+from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
@@ -1919,6 +1923,29 @@ class StoredVersions:
             self.adds_reporters.add(version.version_id)
         return collapse.frame
 
+    def summed_whole(self) -> dict[str, tuple[str, ...]]:
+        """The variables with data that each dataset read as one total adds, by its id. A dataset
+        read as a total of each of its measures, or whose rows do not add up, has none."""
+        return {
+            dataset_id: held
+            for dataset_id in {version.dataset_id for version in self.versions.values()}
+            if dataset_id in self.summed_variables and dataset_id not in self.unsummed
+            for held in [self._with_data(dataset_id)]
+            if len(held) > 1
+        }
+
+    def _with_data(self, dataset_id: str) -> tuple[str, ...]:
+        """The variables of `summed_variables` under `dataset_id` that a version of it read has
+        data for, or all of them where no version says which do."""
+        counted = {
+            variable
+            for version in list(self.versions.values())
+            if version.dataset_id == dataset_id and (base := self._rows_of(version)) is not None
+            for variable in self._contributors(base)
+        }
+        variables = tuple(map(bare_dcid, self.summed_variables[dataset_id]))
+        return tuple(each for each in variables if each in counted) or variables
+
     @contextmanager
     def explains(self) -> Generator[None]:
         """Add to a refusal of rows of several variables why each dataset's do not add up, as
@@ -2594,6 +2621,44 @@ def build_derived(
         sides = Sides(definition["steps"], measure_names(measured, fields=fields))
         raise refused(faults, evaluation=evaluation, words=series_words(sides, fields))
 
+    def described(
+        computed: Computed,
+        frame: Frame,
+        *,
+        naming: v2_versions.Naming,
+        continuing: Sequence[ContinuedSeries],
+    ) -> StoredDescription | None:
+        """How the version was made (`description`), `None` where that cannot be told, which is
+        logged: a version is served without it."""
+        reads = DescriptionReads(
+            datasets=services.store,
+            code_index=deps.code_index,
+            enrichment=deps.enrichment,
+            deadline=deps.deadline,
+        )
+        try:
+            words = calculation_words(
+                naming, datasets=services.store, enrichment=deps.enrichment, deadline=deps.deadline
+            )
+            roots = with_sums(
+                computed.roots, summed=source.summed_whole(), reporters=source.adds_reporters
+            )
+            return calculation_description(
+                dataset_id=naming.dataset_id,
+                version_id=naming.version_id,
+                computed=read_at.date(),
+                frame=frame,
+                continuing=continuing,
+                steps=described_steps(computed.evaluation, roots),
+                inputs={each: source.version(each).dataset_id for each in input_ids},
+                read=reads.read(input_ids),
+                titles={} if words is None else words.titles,
+                labels={} if words is None else words.labels,
+            )
+        except Exception:
+            logger.exception("the version %s is stored without a description", naming.version_id)
+            return None
+
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
         absent = source.check_added_codes(
@@ -2674,10 +2739,11 @@ def build_derived(
         )
         of_steps = written_by(definition["steps"], computed.evaluation.tree)
         variables = {ref: None for chunk in chunks() for ref in frame_variables(chunk.table)}
+        naming = v2_versions.Naming(version_id, job.dataset, inputs, written_by=of_steps)
         names = written_labels(
             {ref: fields.get(ref, {}).get("label") for ref in variables},
             codes={ref: fields.get(ref, {}).get("label") for ref in frame_codes(frame.table)},
-            version=v2_versions.Naming(version_id, job.dataset, inputs, written_by=of_steps),
+            version=naming,
             datasets=services.store,
             enrichment=deps.enrichment,
             deadline=deps.deadline,
@@ -2790,6 +2856,7 @@ def build_derived(
             inputs=inputs,
             inputs_built_at={each: source.version(each).built_at for each in input_ids},
             manifest=None,
+            description=described(computed, frame, naming=naming, continuing=continuing),
         )
 
     memberships = replace(source.memberships, states_result=True)

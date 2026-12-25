@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pg8000.exceptions
 import pytest
+from dfo_descriptions import check_steps
 
 from dfo_apis.datasets.analysis.builds import variable_names
 from dfo_apis.datasets.analysis.builds.variable_names import (
@@ -210,6 +211,13 @@ def test_a_calculation_is_described_from_its_definitions_down_to_the_base_datase
     assert "from 2015 to 2020" in texts[-2] and "relative change" in texts[-2]
     assert "bottom 3" in texts[-1]
     assert "stated" not in json.dumps(served.served)
+
+
+def test_a_comparison_of_two_datasets_states_both_sides(named):
+    """`check_steps` refuses the steps of a comparison that lacks one."""
+    read = named([_step("d", "compare", "aid", "gni", operation="difference")], words=True)
+
+    check_steps([step.model_dump(mode="json") for step in read.steps])
 
 
 @pytest.mark.parametrize("start", [None, {"latest": -5}])

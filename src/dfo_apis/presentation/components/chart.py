@@ -71,6 +71,7 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
+    from dfo_apis.presentation.components.card_description import CardDescriber
     from dfo_apis.stores.database.store import DatasetStore
     from dfo_apis.stores.database.v2_versions import Version
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -91,6 +92,8 @@ class ChartDrawing:
     _chart: Mapping[str, object]
     names: Mapping[str, str] = field(default_factory=dict)
     """The label of each variable that `rows` are of, by its bare id."""
+    description: Mapping[str, object] | None = None
+    """What the card is described by (`card_description.CardDescriber`), outside the chart."""
     _identity: tuple[str, int] | None = None
 
     def at_revision(self, *, component_id: str, revision: int) -> ChartDrawing:
@@ -184,11 +187,12 @@ def draw_chart(
     stored_selection: bool = False,
     saved_on: SavedOn | None = None,
     led: bool = True,
+    describer: CardDescriber | None = None,
 ) -> ChartDrawing:
     """Resolve and validate a drawing without changing either store. With `saved_on`, a mapped
     card's, the selection binds by v1's rules, which read the version the card was made on only
     when `version` lacks a listed value. Without `led` no label says that its values are changes or
-    ranks (`variable_names.written_labels`)."""
+    ranks (`variable_names.written_labels`). `describer` describes the card drawn."""
     member = _MEMBER.get(kind) if isinstance(kind, str) else None
     if member is None or not isinstance(intent, Mapping):
         raise SelectionRejected(
@@ -259,7 +263,14 @@ def draw_chart(
             and isinstance(cell, str)
         }
         names = {ref: frame.labels[ref] for ref in sorted(drawn) if ref in frame.labels}
-        return ChartDrawing(rows=rows, _chart=chart, names=names)
+        return ChartDrawing(
+            rows=rows,
+            _chart=chart,
+            names=names,
+            description=describer.describe(candidate, frame=frame, names=names)
+            if describer
+            else None,
+        )
 
 
 def frame_view(
