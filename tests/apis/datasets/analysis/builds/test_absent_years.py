@@ -438,7 +438,7 @@ def test_the_codes_of_a_line_say_which_variables_it_adds():
     schools, budgets = (ref.removeprefix("dcid:") for ref in refs)
 
     def under(column: str, *values: str):
-        return with_codes(refs, frozenset({(column, frozenset(values))}), index)
+        return with_codes(refs, index)(frozenset({(column, frozenset(values))}))
 
     first = f"CRSPurposeCode{_PURPOSES[0]}"
     assert under("stat_var_crsPurpose", first) == ({schools}, first)
