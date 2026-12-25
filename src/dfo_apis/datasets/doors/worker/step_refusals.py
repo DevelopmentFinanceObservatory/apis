@@ -181,6 +181,10 @@ _MARK = "\x00"
 _VARIABLE_MARK = "\x01"
 
 
+# What the engine adds to the two units of a refusal.
+_SAID_OF_SIDES = ("sides", "places_apart", "unlike_at", "alike_elsewhere")
+
+
 def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
     return {}
 
@@ -323,6 +327,10 @@ def _amounts_apart(
         # A step names its input before the data it takes with it, whichever the engine reads first.
         by_member = {side_of(at, slot): about for slot, about in sides.items()}
         read = {str(at[member]): by_member[member] for member in sorted(by_member)}
+    if unlike_at := refusal.fix.get("unlike_at"):
+        return _no_one_base_year(
+            read, unlike_at, elsewhere=refusal.fix["alike_elsewhere"], step=step
+        )
     if refusal.fix.get("places_apart"):
         each = " and ".join(read)
         own = "in the local currency of each place, which no definition converts"
@@ -382,6 +390,28 @@ def _amounts_apart(
     return f"{needs} {joined[0].upper()}{joined[1:]}." if edits else needs
 
 
+def _no_one_base_year(
+    read: Mapping[str, Mapping[str, Any]], places: Sequence[str], *, elsewhere: bool, step: str
+) -> str:
+    """Why `step` cannot take the sides it `read` together at `places`, in constant prices of no one
+    base year there, and the edits: to leave those places out where the sides have others
+    (`elsewhere`), and the series to read in their place."""
+    named = _listed([f"{_MARK}{place}{_MARK}" for place in places])
+    dollars = [_named_for(side, about, "in_constant_dollars") for side, about in read.items()]
+    edits = []
+    if elsewhere:
+        edits.append(f"leave out {named} with a filter step that keeps the other places")
+    if all(dollars):
+        edits.append(f"read {' and '.join(filter(None, dollars))}, in constant US dollars")
+    edits.append("read both sides in current local currency")
+    joined = ", or ".join(edits)
+    return (
+        f"{step} needs both sides at constant prices of one base year, and the series in local "
+        f"currency that {' and '.join(read)} read have no one base year for {named}. "
+        f"{joined[0].upper()}{joined[1:]}."
+    )
+
+
 def _without_the_place(definition: Mapping[str, Any], read: Iterable[str]) -> list[str]:
     """The aggregates under the inputs or steps `read` whose rows have no place."""
     steps = {step["as"]: step for step in definition["steps"]}
@@ -397,7 +427,12 @@ def _without_the_place(definition: Mapping[str, Any], read: Iterable[str]) -> li
 
 def _in_dollars(side: str, about: Mapping[str, Any]) -> str | None:
     """The series to read in place of `side`, for its measure in current US dollars."""
-    series = about.get("in_dollars")
+    return _named_for(side, about, "in_dollars")
+
+
+def _named_for(side: str, about: Mapping[str, Any], key: str) -> str | None:
+    """The series that `about` has under `key`, to read in place of `side`."""
+    series = about.get(key)
     of = f"the amounts of {side}" if about.get("quotient") else side
     return f"{_MARK}{series}{_MARK} for {of}" if series else None
 
@@ -424,7 +459,7 @@ def _deflated_apart(refusal: Refusal) -> bool:
     deflated them, which no unit stated in constant prices settles."""
     if refusal.code is not RefusalCode.CROSS_FRAME_UNIT_MISMATCH:
         return False
-    units = (unit for key, unit in refusal.fix.items() if key not in ("sides", "places_apart"))
+    units = (unit for key, unit in refusal.fix.items() if key not in _SAID_OF_SIDES)
     left, right = map(unit_cell_from_json, units)
     return left is not None and right is not None and deflated_apart(left, right)
 

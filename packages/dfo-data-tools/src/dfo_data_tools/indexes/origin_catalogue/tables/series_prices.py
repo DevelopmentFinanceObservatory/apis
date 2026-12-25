@@ -7,7 +7,8 @@ in US dollars. `data/series_prices.toml` declares the currency and the prices of
 The prices that the registry declares for a UN series come first.
 
 The same file lists the series whose name in the graph states another base year than their amounts
-are at, each with its publisher's name (`publisher_name`).
+are at, each with its publisher's name (`publisher_name`), and the places whose series in constant
+local currency have no one base year (`no_one_base_year`).
 """
 
 from __future__ import annotations
@@ -35,8 +36,9 @@ _BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValu
 class SeriesAmount:
     """The `currency` and `prices` of a series. Series of one `collection` in one currency at
     constant prices have one `base_year`, which each place has of its own in local currency, and
-    those in local currency are in one currency at each place. A series that no other is known to
-    share them with has no collection and no base year."""
+    those in local currency are in one currency at each place, save at the places of
+    `no_one_base_year`. A series that no other is known to share them with has no collection and no
+    base year."""
 
     currency: SeriesCurrency
     prices: SeriesPrices
@@ -100,6 +102,21 @@ def in_current_dollars(series: str) -> str | None:
     return _listed()["in_current_dollars"].get(series)
 
 
+def in_constant_dollars(series: str) -> str | None:
+    """The series of the same measure in constant US dollars as `series`, in constant local
+    currency. `None` for any other series, or where none is served."""
+    return _listed()["in_constant_dollars"].get(series)
+
+
+@cache
+def no_one_base_year(amount: SeriesAmount) -> frozenset[str]:
+    """The places at which the series of the collection of `amount`, in constant local currency, have
+    no one base year, so that each is in one unit with itself alone."""
+    if (amount.currency, amount.prices) != ("local", "constant") or amount.collection is None:
+        return frozenset()
+    return frozenset(_listed()["no_one_base_year"].get(amount.collection, ()))
+
+
 @cache
 def _misnamed() -> dict[str, tuple[str, str]]:
     return {each["series"]: (each["name_in_graph"], each["name"]) for each in _listed()["misnamed"]}
@@ -130,7 +147,9 @@ __all__ = [
     "SeriesPrices",
     "declared_amount",
     "declared_unit",
+    "in_constant_dollars",
     "in_current_dollars",
+    "no_one_base_year",
     "packaged_series_prices",
     "publisher_name",
     "rate_currency",

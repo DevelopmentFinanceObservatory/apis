@@ -9,7 +9,8 @@ dollars are then one unit.
 Where a part is not known, the amount is one unit only with an amount of the same series in the same
 cell, or with one of the same declared collection, whose publisher keeps it at one base year
 (`series_prices.SeriesAmount`). An amount in local currency is also one unit with another only at the
-same place.
+same place, and one at constant prices only with its own series at a place whose series have no one
+base year (`series_prices.no_one_base_year`).
 """
 
 from __future__ import annotations
@@ -38,6 +39,22 @@ _INTERNATIONAL: Final = "PPPInternationalDollar"
 
 
 def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUnit:
+    """`unit` as it is compared (`_compared`), with the places at which it is one unit only with an
+    amount of the same series. A quotient of two amounts of one unit has no base year."""
+    compared = _compared(unit, native=native)
+    if not (at := native.apart_at):
+        return compared
+    if isinstance(unit, ComposedUnit):
+        above, below = (_part(side, native) for side in (unit.numerator, unit.denominator))
+        if above == below:
+            return compared
+    elif not compared.money:
+        return compared
+    about = {**compared.about, "in_constant_dollars": native.constant_dollars}
+    return replace(compared, apart_at=at, series=native.series, about=about)
+
+
+def _compared(unit: UnitCell | None, *, native: NativePrices) -> ComparedUnit:
     """`unit` as it is compared, where `native` says what the native units of its rows are. The
     currency declared for a series comes before its cell's: purchasing-power dollars, which some
     series state as US dollars, are a currency of their own, and an amount with no unit is money in
