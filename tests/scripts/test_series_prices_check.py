@@ -5,62 +5,106 @@ from __future__ import annotations
 import pytest
 
 from scripts import series_prices
-from scripts.series_prices import renamed, unproven
+from scripts.series_prices import places_apart, renamed, unproven
 
-_KEN, _IND = "country/KEN", "country/IND"
+_PLACES = tuple(f"country/{each}" for each in ("GHA", "IND", "KEN"))
+_KEN = "country/KEN"
 _DOLLARS, _LOCAL = ("Accounts", "USD"), ("Accounts", "local")
-_PAIRS = [(_DOLLARS, "one_KD", "one_CD"), (_DOLLARS, "two_KD", "two_CD")]
+_NAMES = ("one", "two", "three", "four", "five", "six")
+_PAIRS = [(_DOLLARS, f"{name}_KD", f"{name}_CD") for name in _NAMES]
+_IN_LOCAL = [(_LOCAL, *each) for _, *each in _PAIRS]
 _DECLARED = {_DOLLARS: 2015}
 
 
-def _served(base: dict[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, float]]:
-    """Values of each variable of `base` and of its pair, equal in the year it gives alone."""
+def _served(
+    base: dict[tuple[str, str], str], *, ratio: float = 2.0
+) -> dict[tuple[str, str], dict[str, float]]:
+    """Values of each variable of `base` and of its pair, equal in the year it gives alone, and at
+    `ratio` to each other in the others."""
     years = ("2015", "2016", "2017")
     values = {}
     for (name, place), equal in base.items():
-        values[f"{name}_KD", place] = dict.fromkeys(years, 100.0)
-        values[f"{name}_CD", place] = {year: 100.0 if year == equal else 50.0 for year in years}
+        values[f"{name}_KD", place] = dict.fromkeys(years, 100.0 * ratio)
+        values[f"{name}_CD", place] = {
+            year: 100.0 * ratio if year == equal else 100.0 for year in years
+        }
     return values
 
 
+def _all_at(year: str) -> dict[tuple[str, str], str]:
+    return {(name, place): year for name in _NAMES for place in _PLACES}
+
+
+def _problems(pairs, values, *, declared=_DECLARED, listed=()):
+    return unproven(pairs, values, declared=declared, listed={"Accounts": set(listed)})
+
+
 def test_series_that_equal_their_pair_in_one_year_have_one_base_year():
-    values = _served({(name, at): "2015" for name in ("one", "two") for at in (_KEN, _IND)})
-
-    assert unproven(_PAIRS, values, declared=_DECLARED) == []
+    assert _problems(_PAIRS, _served(_all_at("2015"))) == []
 
 
-def test_a_series_with_another_base_year_is_named():
-    values = _served({(name, at): "2015" for name in ("one", "two") for at in (_KEN, _IND)})
-    values |= _served({("two", _IND): "2016"})
+def test_a_series_with_another_base_year_at_most_places_is_named():
+    moved = {("two", place): "2016" for place in _PLACES[:2]}
 
-    [problem] = unproven(_PAIRS, values, declared=_DECLARED)
-    assert f"two_KD at {_IND}" in problem
+    [problem] = _problems(_PAIRS, _served(_all_at("2015") | moved))
+    assert "two_KD" in problem and "2 of 3" in problem
 
 
-@pytest.mark.parametrize("declared", [{_DOLLARS: 2010}, {}], ids=["another", "none"])
-def test_a_collection_that_declares_another_year_than_it_is_served_at_is_named(declared):
-    values = _served({(name, at): "2015" for name in ("one", "two") for at in (_KEN, _IND)})
-
-    [problem] = unproven(_PAIRS, values, declared=declared)
-    assert "2015" in problem
+@pytest.mark.parametrize("declared", [{_DOLLARS: 2017}, {}], ids=["another", "none"])
+def test_a_collection_that_declares_another_year_than_it_is_served_at_fails(declared):
+    assert _problems(_PAIRS, _served(_all_at("2015")), declared=declared)
 
 
 @pytest.mark.parametrize("gone", ["two_KD", "two_CD"])
 def test_a_pair_with_no_values_is_named(gone):
-    values = _served({(name, at): "2015" for name in ("one", "two") for at in (_KEN, _IND)})
-    del values[gone, _KEN]
+    values = {key: held for key, held in _served(_all_at("2015")).items() if key[0] != gone}
 
-    [problem] = unproven(_PAIRS, values, declared=_DECLARED)
-    assert f"{gone} at {_KEN}" in problem
+    [problem] = _problems(_PAIRS, values)
+    assert "two_KD" in problem
 
 
 def test_local_currency_has_a_base_year_for_each_place():
-    pairs = [(_LOCAL, *each) for _, *each in _PAIRS]
-    of_place = {_KEN: "2016", _IND: "2017"}
-    base = {(name, at): year for name in ("one", "two") for at, year in of_place.items()}
+    years = dict(zip(_PLACES, ("2015", "2016", "2017"), strict=True))
+    values = _served({(name, place): years[place] for name in _NAMES for place in _PLACES})
 
-    assert unproven(pairs, _served(base), declared={}) == []
-    assert unproven(_PAIRS, _served(base), declared=_DECLARED)
+    assert places_apart(_IN_LOCAL, values) == {"Accounts": {}}
+    assert _problems(_IN_LOCAL, values, declared={}) == []
+    assert _problems(_PAIRS, values)
+
+
+def _in_no_year(count: int, *, ratio: float) -> dict[tuple[str, str], dict[str, float]]:
+    """The values with `count` series of Kenya that equal their pair in no year."""
+    return _served(_all_at("2015")) | _served(
+        {(name, _KEN): "" for name in _NAMES[:count]}, ratio=ratio
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "found"),
+    [
+        pytest.param(
+            _served(_all_at("2015") | {(name, _KEN): "2016" for name in _NAMES[:2]}),
+            True,
+            id="two-series-at-another-year",
+        ),
+        pytest.param(
+            _served(_all_at("2015") | {("one", _KEN): "2016"}), False, id="one-at-another-year"
+        ),
+        pytest.param(_in_no_year(6, ratio=2.0), True, id="no-year"),
+        pytest.param(_in_no_year(3, ratio=1.02), True, id="three-far"),
+        pytest.param(_in_no_year(2, ratio=1.02), False, id="two-far"),
+        pytest.param(_in_no_year(3, ratio=1.005), False, id="three-near"),
+    ],
+)
+def test_a_place_whose_series_share_no_base_year_is_listed_and_fails_the_check_until_it_is(
+    values, found
+):
+    listed = places_apart(_IN_LOCAL, values)["Accounts"]
+
+    assert set(listed) == ({_KEN} if found else set())
+    assert len(_problems(_IN_LOCAL, values, declared={})) == found
+    # An entry that the values do not bear out fails too.
+    assert len(_problems(_IN_LOCAL, values, declared={}, listed=[_KEN])) == (not found)
 
 
 def test_a_graph_that_answers_nothing_fails_the_check(monkeypatch):

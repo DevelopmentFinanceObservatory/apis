@@ -58,7 +58,7 @@ from dfo_analysis_engine.kernel.common import (
     KeyPairs,
     entity_roles,
 )
-from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit, places_unlike
 from dfo_analysis_engine.kernel.keys import YearsHeld
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
@@ -97,7 +97,7 @@ from dfo_analysis_engine.run.calls import (
     carry,
     refused_parameter,
 )
-from dfo_analysis_engine.run.checked_calls import ADDING, call_verb
+from dfo_analysis_engine.run.checked_calls import ADDING, call_verb, shared_places
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -1070,11 +1070,27 @@ class _Walk:
                         and any(each.of_place for each in units.values())
                     )
                 )
+                unlike = others = frozenset[str]()
+                if len(units) == 2:
+                    second = next(slot for slot in units if slot != "frame_ref")
+                    between = functools.partial(
+                        shared_places, built, inputs["frame_ref"], inputs[second]
+                    )
+                    one, other = units["frame_ref"], units[second]
+                    unlike = places_unlike(one, other, between)
+                    others = between(one.place, other.place) - unlike
+                # Two series that are no one unit at a place are paired at one place already.
+                apart = apart and not unlike
                 mixed = refused.code is RefusalCode.UNIT_HETEROGENEOUS
-                if apart or (not mixed and all(each.money for each in units.values())):
+                if apart or unlike or (not mixed and all(each.money for each in units.values())):
                     found = {
                         "sides": {slot: dict(each.about) for slot, each in units.items()},
                         **({"places_apart": True} if apart else {}),
+                        **(
+                            {"unlike_at": sorted(unlike), "alike_elsewhere": bool(others)}
+                            if unlike
+                            else {}
+                        ),
                     }
                     fix = {**refused.refusal.fix, **found}
                     refused.refusal = replace(refused.refusal, fix=fix)

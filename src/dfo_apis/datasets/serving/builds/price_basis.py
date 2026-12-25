@@ -32,7 +32,9 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesPrices,
     declared_amount,
     declared_unit,
+    in_constant_dollars,
     in_current_dollars,
+    no_one_base_year,
     rate_currency,
 )
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
@@ -106,7 +108,7 @@ class NativePrices:
     """What is known of the native units of money under a frame: the `prices` they are at, `None` for
     prices that are not known, the `series` they are of, what is declared for each of those
     (`amounts`), the series of its measure in current US dollars (`in_dollars`, `None` where none is
-    served), the one place each holds (`places`, `None` for several), and whether one of them has no
+    served) and in constant ones (`in_constant_dollars`), the one place each holds (`places`, `None` for several), and whether one of them has no
     unit at all (`unnamed`) or is an amount served in per cent (`in_percent`). `unsaid` are the series of which nothing says
     that they are money or not. `rates` are the native units of no money, each with the currency
     that the exchange rate in it converts into, `None` for any other series. `by_variable` has what
@@ -117,6 +119,7 @@ class NativePrices:
     series: frozenset[Hashable] = frozenset()
     amounts: frozenset[SeriesAmount | None] = frozenset()
     in_dollars: frozenset[str | None] = frozenset()
+    in_constant_dollars: frozenset[str | None] = frozenset()
     places: frozenset[str | None] = frozenset()
     unnamed: bool = False
     in_percent: bool = False
@@ -130,6 +133,7 @@ class NativePrices:
             series=self.series | other.series,
             amounts=self.amounts | other.amounts,
             in_dollars=self.in_dollars | other.in_dollars,
+            in_constant_dollars=self.in_constant_dollars | other.in_constant_dollars,
             places=self.places | other.places,
             unnamed=self.unnamed or other.unnamed,
             in_percent=self.in_percent or other.in_percent,
@@ -212,6 +216,19 @@ class NativePrices:
     def dollars(self) -> str | None:
         """The one series in current US dollars of every series' measure."""
         return next(iter(self.in_dollars)) if len(self.in_dollars) == 1 else None
+
+    @property
+    def constant_dollars(self) -> str | None:
+        """The one series in constant US dollars of every series' measure."""
+        return next(iter(self.in_constant_dollars)) if len(self.in_constant_dollars) == 1 else None
+
+    @property
+    def apart_at(self) -> frozenset[str]:
+        """The places at which one of the series has no one base year with others of its collection
+        (`no_one_base_year`)."""
+        return frozenset().union(
+            *(no_one_base_year(each) for each in self.amounts if each is not None)
+        )
 
     @property
     def place(self) -> str | None:
@@ -368,6 +385,9 @@ def native_prices(version: Version | Described, code_index: CodeIndex | None) ->
         amounts=frozenset(amounts),
         in_dollars=frozenset(
             in_current_dollars(_series(names) or "") for names in named_by.values()
+        ),
+        in_constant_dollars=frozenset(
+            in_constant_dollars(_series(names) or "") for names in named_by.values()
         ),
         places=places,
         unnamed=None in units and any(amounts),

@@ -135,6 +135,26 @@ not_money = [
 "worldBank/NY_TRF_NCTR_CN" = "worldBank/NY_TRF_NCTR_CD"
 "worldBank/NY_TRF_NCTR_KN" = "worldBank/NY_TRF_NCTR_CD"
 
+# The series of the same measure in constant US dollars, of those in constant local currency.
+[in_constant_dollars]
+"worldBank/NE_CON_GOVT_KN" = "worldBank/NE_CON_GOVT_KD"
+"worldBank/NE_CON_PRVT_KN" = "worldBank/NE_CON_PRVT_KD"
+"worldBank/NE_CON_TOTL_KN" = "worldBank/NE_CON_TOTL_KD"
+"worldBank/NE_DAB_TOTL_KN" = "worldBank/NE_DAB_TOTL_KD"
+"worldBank/NE_EXP_GNFS_KN" = "worldBank/NE_EXP_GNFS_KD"
+"worldBank/NE_GDI_FTOT_KN" = "worldBank/NE_GDI_FTOT_KD"
+"worldBank/NE_GDI_TOTL_KN" = "worldBank/NE_GDI_TOTL_KD"
+"worldBank/NE_IMP_GNFS_KN" = "worldBank/NE_IMP_GNFS_KD"
+"worldBank/NV_AGR_TOTL_KN" = "worldBank/NV_AGR_TOTL_KD"
+"worldBank/NV_IND_MANF_KN" = "worldBank/NV_IND_MANF_KD"
+"worldBank/NV_IND_TOTL_KN" = "worldBank/NV_IND_TOTL_KD"
+"worldBank/NV_SRV_TOTL_KN" = "worldBank/NV_SRV_TOTL_KD"
+"worldBank/NY_GDP_FCST_KN" = "worldBank/NY_GDP_FCST_KD"
+"worldBank/NY_GDP_MKTP_KN" = "worldBank/NY_GDP_MKTP_KD"
+"worldBank/NY_GDP_PCAP_KN" = "worldBank/NY_GDP_PCAP_KD"
+"worldBank/NY_GNP_MKTP_KN" = "worldBank/NY_GNP_MKTP_KD"
+"worldBank/NY_GNP_PCAP_KN" = "worldBank/NY_GNP_PCAP_KD"
+
 [[amounts]]
 currency = "USD"
 prices = "constant"
@@ -737,3 +757,20 @@ series = "worldBank/NY_GNP_PCAP_PP_KD"
 name_in_graph = "GNI per capita, PPP (constant 2017 international $)"
 name = "GNI per capita, PPP (constant 2021 international $)"
 source = "https://api.worldbank.org/v2/indicator/NY.GNP.PCAP.PP.KD"
+
+# The places whose series of a collection in constant local currency have no one base year by
+# their served values. There a series matches itself alone.
+[no_one_base_year]
+"World Development Indicators" = [
+  "country/AFG",  # no base year is proven
+  "country/BGR",  # 8 series are far from their pair in the base year 2020
+  "country/ERI",  # base years 2000 and 2011
+  "country/JAM",  # base years 2007 and 2015
+  "country/MAF",  # no base year is proven
+  "country/MMR",  # no base year is proven
+  "country/PNG",  # base years 1998 and 2013
+  "country/SDN",  # 6 series are far from their pair in the base year 1996
+  "country/TKM",  # base years 2005 and 2010
+  "country/USA",  # 5 series are far from their pair in the base year 2020
+  "country/WSM",  # no base year is proven
+]

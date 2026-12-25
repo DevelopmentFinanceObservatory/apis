@@ -39,6 +39,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
 )
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    SeriesAmount,
     declared_amount,
     in_current_dollars,
 )
@@ -572,6 +573,82 @@ def test_local_currency_is_one_unit_at_one_place_alone(monkeypatch, step, totals
     assert "Pair the two sides by place" in str(refused.value)
     paired = {**_two(step), "by": ["place"], "match": "keyed"}
     assert len(_built(monkeypatch, (unit, unit), paired, **of_one, **both)) == 4
+
+
+_JAMAICA = "country/JAM"
+_LOCAL_REAL = {"qualifiers": ("", ""), "measures": (_EXPORTS + "KN", _OUTPUT + "KN")}
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+@pytest.mark.parametrize("totals", [False, True], ids=["rows", "without-the-place"])
+def test_a_place_with_no_one_base_year_has_one_unit_with_the_same_series_alone(
+    monkeypatch, step, totals
+):
+    """Jamaica's exports are at the prices of one year, and its output at those of another."""
+    steps = [_two(step)]
+    if totals:
+        steps = [*_TOTALS, {**_two(step), "input": "a_total", "of": "b_total"}]
+
+    def built(ends: str, *, output: str = _OUTPUT, unit: str | None = None):
+        of = {"qualifiers": ("", ""), "measures": (output + ends, _OUTPUT + ends)}
+        return _built(monkeypatch, (unit, unit), *steps, **of, places=(_JAMAICA, _JAMAICA))
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built("KN", output=_EXPORTS)
+
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    names = ("a_total", "b_total") if totals else ("a", "b")
+    dollars = f"read {_EXPORTS}KD for {names[0]} and {_OUTPUT}KD for {names[1]}"
+    assert dollars in str(refused.value).replace("Read", "read")
+    assert "read both sides in current local currency" in str(refused.value)
+    assert "leave out" not in str(refused.value).lower()
+    # Each edit it names builds, and so does the series with itself.
+    assert len(built("KD", output=_EXPORTS)) == 2
+    assert len(built("CN", output=_EXPORTS)) == 2
+    assert len(built("KN")) == 2
+
+
+@pytest.mark.parametrize("kept", ["a", "b"])
+def test_a_place_with_no_one_base_year_is_named_and_left_out_of_a_pairing(monkeypatch, kept):
+    held = ("country/GHA", _JAMAICA, "country/KEN", "country/PNG")
+    paired = {**_two(_PER_PLACE)}
+
+    def built(*steps, places=(held, held)):
+        return _built(monkeypatch, (None, None), *steps, **_LOCAL_REAL, places=places)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built(paired)
+
+    assert f"Leave out {_JAMAICA} and country/PNG with a filter step" in str(refused.value)
+    others = {"column": "place", "in": ["country/GHA", "country/KEN"]}
+    keeps = {"as": "others", "op": "filter", "input": kept, "where": others}
+    side = "input" if kept == "a" else "of"
+    assert len(built(keeps, {**paired, side: "others"})) == 4
+    # A place that one side alone has is in no pair.
+    assert len(built(paired, places=(held, ("country/GHA", "country/KEN")))) == 4
+    of_one = {**keeps, "where": {"column": "place", "in": [_JAMAICA]}}
+    with pytest.raises(AnalysisRefused) as refused:
+        built(of_one, {**paired, side: "others"})
+    assert "Leave out" not in str(refused.value)
+
+
+def test_a_change_in_per_cent_and_a_ratio_of_one_series_have_no_base_year(monkeypatch):
+    changes = [{**_GROWTH, "as": f"{name}_g", "input": name} for name in "ab"]
+    compared = {**_two(_DIFFERENCE), "input": "a_g", "of": "b_g"}
+    places = (_JAMAICA, _JAMAICA)
+    assert _built(monkeypatch, (None, None), *changes, compared, **_LOCAL_REAL, places=places)
+
+    exports, output = (StatVarPart(f"dcid:{each}") for each in _LOCAL_REAL["measures"])
+    amount = SeriesAmount("local", "constant", "World Development Indicators")
+    native = NativePrices(
+        prices=frozenset({"constant"}),
+        series=frozenset({"Exports"}),
+        amounts=frozenset({amount}),
+        places=frozenset({_JAMAICA}),
+    )
+    people = StatVarPart("dcid:Count_Person")
+    assert not compared_unit(ComposedUnit(exports, output), native=native).apart_at
+    assert _JAMAICA in compared_unit(ComposedUnit(exports, people), native=native).apart_at
 
 
 @pytest.mark.parametrize("step", [_QUOTIENT, _SHARE])
