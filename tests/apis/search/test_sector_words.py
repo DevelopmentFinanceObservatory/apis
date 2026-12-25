@@ -512,6 +512,59 @@ def test_only_sectors_a_question_compares_have_an_answer_each(query, compared) -
     assert [part.separate for part in reading.parts] == [compared] * 2
 
 
+_WHO = "World Health Organization"
+_FAO = "Food and Agriculture Organization"
+
+
+@pytest.mark.parametrize(
+    ("query", "parts", "read"),
+    [
+        (
+            f"{_WHO} aid to Kenya for health and GDP of Kenya",
+            [_part("aid", "120", places=(_WHO, "Kenya")), _part("GDP")],
+            [("aid for health", []), ("GDP", [])],
+        ),
+        (
+            f"Aid from the {_WHO} to Kenya for health versus education",
+            [_part("aid", code, places=(_WHO, "Kenya")) for code in ("120", "110")],
+            [("aid for health", []), ("aid", ["110"])],
+        ),
+        (
+            f"{_FAO} aid to Kenya for agriculture and tourism",
+            [_part("aid", code, places=(_FAO, "Kenya")) for code in ("311", "332")],
+            [("aid", ["311"]), ("aid", ["332"])],
+        ),
+        (f"{_WHO} aid to Kenya", [_part("aid", places=(_WHO, "Kenya"))], [("aid", [])]),
+        # A code the reader takes from the organisation's name is no sector asked for.
+        (f"{_WHO} aid to Kenya", [_part("aid", "120", places=(_WHO, "Kenya"))], [("aid", [])]),
+        ("WHO aid for health", [_part("aid", places=("WHO",))], [("aid for health", [])]),
+        ("WHO aid for health", [_part("aid", "120", places=(_WHO,))], [("aid for health", [])]),
+        # The question spells the organisation another way than its entity.
+        (
+            "World Health Organisation aid to Kenya",
+            [_part("aid", places=(_WHO, "Kenya"))],
+            [("aid", [])],
+        ),
+        (
+            "World Health Organisation aid to Kenya for health",
+            [_part("aid", "120", places=(_WHO, "Kenya"))],
+            [("aid for health", [])],
+        ),
+    ],
+)
+def test_a_sector_inside_an_organisations_name_is_not_the_question_s(query, parts, read) -> None:
+    reading = read_parser_query(parts, query=query)
+    assert [(part.variable_text, part.purpose_codes) for part in reading.parts] == read
+    assert not any([*reading.unapplied, *reading.unread_sectors])
+    assert not any(part.qualifiers for part in reading.parts)
+
+
+def test_the_word_of_a_comparison_made_is_no_qualifier() -> None:
+    parts = [_part("aid", "120", qualifiers=["versus", "rural"]), _part("aid", "110")]
+    reading = read_parser_query(parts, query="Aid to Kenya for rural 120 versus 110")
+    assert [part.qualifiers for part in reading.parts] == [["rural"], []]
+
+
 def test_a_code_the_question_does_not_write_has_no_part_of_its_own() -> None:
     query = "Compare health and education aid to Kenya"
     part = _part("aid", "120", "12220", "110")
