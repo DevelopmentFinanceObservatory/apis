@@ -51,8 +51,9 @@ from search.engine.entry.entity_guard import (
 )
 from search.engine.entry.params import ReadRecord
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
+from search.engine.entry.parser_parts import claimed_words
 from search.engine.entry.part_caps import PART_CAPS, dropped_warnings
-from search.engine.entry.sector_words import with_compared_apart
+from search.engine.entry.sector_words import with_compared_apart, with_written_codes
 from search.engine.entry.studio_routing import RouteRecord
 
 logger = logging.getLogger(__name__)
@@ -163,7 +164,8 @@ def _request(
     route_record: RouteRecord | None,
 ) -> tuple[ParsedInput, tuple[Warning, ...]]:
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
-    clamped (`clamped`), with the clamp's warnings, and a part for each of the sectors that
+    clamped (`clamped`), with the clamp's warnings, the purpose codes that `query` writes and
+    `target` leaves out (`sector_words.with_written_codes`), and a part for each of the sectors that
     `query` compares (`sector_words.with_compared_apart`). Without `routing` the request's
     `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
     route the analysis reads as.
@@ -174,7 +176,13 @@ def _request(
     """
     body, warnings = clamped(door_request(target, query=query))
     request = ParsedInput.model_validate(body)
-    parts = with_compared_apart(request.parts, query=query, most=_most_parts(), index=get_index())
+    parts = with_written_codes(
+        request.parts,
+        query=query,
+        claimed=[claimed_words([part], entities=False) for part in request.parts],
+        index=get_index(),
+    )
+    parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())
     request = request.model_copy(update={"parts": parts})
     refuse_unanswerable(request)
     if not routing:
