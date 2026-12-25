@@ -322,6 +322,43 @@ def test_png_headline_uses_the_resolved_change_period(monkeypatch: pytest.Monkey
     assert "+200% · 2020 to 2022" in text
 
 
+@pytest.mark.parametrize(
+    ("rows", "shown"),
+    [
+        (((_ETH, "2022", 30), (_KEN, "2022", 20)), True),
+        (((_ETH, "2022", 30),), True),
+        (((_ETH, "2021", 10), (_ETH, "2022", 30)), False),
+    ],
+    ids=["one-bar-per-member", "one-bar", "one-bar-per-year"],
+)
+def test_png_bars_at_one_period_name_it_under_the_title(
+    monkeypatch: pytest.MonkeyPatch, rows: tuple[tuple[str, str, float], ...], shown: bool
+) -> None:
+    stream, version = source(*rows)
+    drawing = draw_chart(stream, version=version, kind="bar", intent={}).at_revision(
+        component_id=_COMPONENT, revision=1
+    )
+    text: dict[str, tuple[float, float]] = {}
+    draw_text = ImageDraw.ImageDraw.text
+
+    def record_text(self, xy, value, *args, **kwargs):
+        text[value] = xy
+        return draw_text(self, xy, value, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", record_text)
+    component_png(
+        {
+            "kind": "bar",
+            "title": "Aid, latest year",
+            "payload": {"rows": drawing.rows, "chart": drawing.public()},
+        }
+    )
+
+    assert "Aid, latest year" in text
+    under_title = " ".join(value for value, (_, y) in text.items() if y == 76)
+    assert ("2022" in under_title) is shown
+
+
 def test_png_bars_follow_the_resolved_value_order() -> None:
     countries = [
         "AUS",
@@ -424,10 +461,15 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
     )
     parent = "cv_" + "4" * 32
     root = "cv_" + "5" * 32
-    version = replace(version, inputs={"input": parent})
+    version = replace(
+        version, inputs={"input": parent}, facts={"data_built_at": "2020-01-02T00:00:00+00:00"}
+    )
+
+    borrowed = []
 
     class Inputs:
         def transaction(self, *, deadline: float | None = None):
+            borrowed.append(self)
             return nullcontext(self)
 
         def fetch_all(self, query, parameters):
@@ -485,6 +527,9 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
         "https://example.com/aid",
         "CC BY 4.0",
     )
+    assert citation["retrieved"] == "2020-01-02"
+    # The lineage read alone: the facts state the date.
+    assert len(borrowed) == 1
     assert "processed by the Development Finance Observatory" in reply["provenance"]["citation"]
 
 

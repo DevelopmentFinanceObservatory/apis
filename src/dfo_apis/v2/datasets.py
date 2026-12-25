@@ -304,6 +304,7 @@ def _facts_body(
         version,
         sources=v2_versions.version_sources(tx, version.version_id),
         later=later_files(tx, version),
+        data_built_at=v2_versions.data_built_at(tx, version),
         site=site,
         series_from=series_from,
     )
@@ -559,7 +560,13 @@ def datasets_router(
                 tx, dataset_id, limit=page_size + 1, after=after, since=floor
             )
             items, more = found[:page_size], len(found) > page_size
-        page: dict[str, Any] = {"items": [version_ref(item, stale=None) for item in items]}
+            data_built = v2_versions.data_built_ats(tx, items)
+        page: dict[str, Any] = {
+            "items": [
+                version_ref(item, data_built_at=data_built[item.version_id], stale=None)
+                for item in items
+            ]
+        }
         headers: dict[str, str] = {}
         if more:
             last = items[-1]
@@ -779,7 +786,9 @@ def dataset_body(
             serving=serving,
             now=v2_versions.database_now(tx),
         )
-        body["latest_version"] = version_ref(latest, stale=stale is not None)
+        body["latest_version"] = version_ref(
+            latest, data_built_at=v2_versions.data_built_at(tx, latest), stale=stale is not None
+        )
     if dataset is not None and dataset.checked_at is not None:
         body["checked_at"] = wire_time(dataset.checked_at)
     body["links"] = {"versions": f"/v2/datasets/{dataset_id}/versions"}

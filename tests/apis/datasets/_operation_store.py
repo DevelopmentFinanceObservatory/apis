@@ -108,8 +108,8 @@ def _to_sqlite_paramstyle(sql: str) -> str:
     # The store's clock: SQLite has no casts to timestamptz and no interval arithmetic.
     sql = sql.replace("%s::timestamptz", "%s")
     sql = _NOW_MINUS.sub(r"seconds_before(clock.t, \1)", sql)
-    # The store lock serialises transactions, so SQLite needs no row lock.
-    sql = sql.replace(" FOR SHARE", "")
+    # The store lock serialises transactions, so SQLite needs no row lock and passes over none.
+    sql = sql.replace(" FOR SHARE", "").replace(" FOR UPDATE OF operation SKIP LOCKED", "")
     # SQLite has no arrays: `_sqlite_param` passes a list as a JSON array.
     sql = sql.replace("= ANY(%s)", "IN (SELECT value FROM json_each(%s))")
     return _QUOTED_LITERAL_OR_PERCENT.sub(_sub, sql)
@@ -120,6 +120,10 @@ def _lease_end(claimed_at: str | None, lease_seconds: int | None) -> str | None:
         return None
     end = datetime.fromisoformat(claimed_at) + timedelta(seconds=lease_seconds)
     return end.isoformat()
+
+
+def _starts_with(text: str | None, prefix: str | None) -> bool | None:
+    return None if text is None or prefix is None else text.startswith(prefix)
 
 
 def _sqlite_param(value: object) -> object:
@@ -217,6 +221,7 @@ class FakeOperationDatasetStore:
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
+        self._conn.create_function("starts_with", 2, _starts_with, deterministic=True)
         database_clock(self._conn, lambda: self.clock(), lambda: self.clock() + self.row_lock_wait)
         self.clock = clock
         self.row_lock_wait = timedelta(0)

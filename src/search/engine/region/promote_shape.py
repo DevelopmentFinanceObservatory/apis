@@ -50,6 +50,7 @@ from search.engine.region.grounding import _shape_with_taxonomy, membership_unve
 from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.result import RegionResult
+from search.engine.region.unshown_reads import leaves_slot_menus_out
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +193,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
     observed-union taxonomy. For a shape whose slot taxonomy grounding reads, one the code
     index does not include (`_reads_slot_taxonomy`), those axes receive the values a family
     sample confirms (`_family_axis_sample`). The sample is skipped when `measuredProperty` is
-    absent. When the answer counts its options inside a block that counts bound options
+    absent, and for an answer that lists no slot menu (`unshown_reads.leaves_slot_menus_out`). When the answer counts its options inside a block that counts bound options
     (`bound_options.counting_bound_options`), each bound slot of such a shape also receives
     the values the family includes beside the other bound slots (`read_bound_options`). Role
     sets the election cannot order return `no_data(role_signature_incompatible)`.
@@ -340,10 +341,12 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         )
 
         # Grounding reads slot taxonomy only for a shape the code index does not include, so
-        # only such a shape pays for the family sample of its unconfirmed axes.
+        # only such a shape pays for the family sample of its unconfirmed axes. The sample
+        # fills slot menus alone, so an answer that lists none does not read it.
         family_axes = _FamilyAxisValues({}, whole=False)
         if (
             unconfirmed_axes
+            and not leaves_slot_menus_out()
             and state.ft.measured_property
             and _reads_slot_taxonomy(state.shape_draft)
         ):

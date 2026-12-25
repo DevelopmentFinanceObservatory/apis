@@ -45,7 +45,9 @@ typed as the CSV writer types them (`csv_table_schema`), and the CSV, streamed i
 chunks. It reads no graph and decodes no Parquet rows. Each
 source the facts cite is one entry, keyed by its stored ref, else its name. Every member is
 deflated and has a fixed timestamp, and the bundle's `prepared_at` is the version's
-`built_at`, so the bytes are a function of the version's row and its recorded files.
+`built_at`. A calculation's bundle also states when its data were built
+(`v2_versions.data_built_at`), so the bytes are a function of the version's row, that date and its
+recorded files.
 
 A version kept before its file is recorded gets the file in the pinned bucket too:
 `record_later_file` registers its name in the pinned tier and copies it there before the
@@ -64,6 +66,7 @@ import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import BinaryIO, Protocol
 
 import pyarrow as pa
@@ -214,11 +217,13 @@ def xlsx_refused(refused: ExcelLimitError) -> Mapping[str, object]:
 
 @dataclass(frozen=True)
 class BundleInputs:
-    """What a bundle reads beside the version's files: its stored definition and the public
-    site origin its links start with."""
+    """What a bundle reads beside the version's files: its stored definition, the public
+    site origin its links start with, and when the version's data were built, `None` where that is
+    not known (`v2_versions.data_built_at`)."""
 
     definition: StoredDefinition
     site_url: str
+    data_built_at: datetime | None
     emit_v2_paths: bool = False
 
 
@@ -419,6 +424,7 @@ def write_bundle(
                 slug=slug,
                 version=version.version_id,
                 prepared_at=version.built_at,
+                data_built_at=inputs.data_built_at if version.inputs else None,
                 site_url=site,
                 links=BundleLinks(
                     version=cite_as(version.version_id, site=site),

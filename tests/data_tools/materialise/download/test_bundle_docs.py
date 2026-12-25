@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -500,3 +500,12 @@ def test_citation_licence_is_top_level_only_when_every_source_shares_one_spdx_id
         {key: reference[key] for key in ("license", "license-url") if key in reference}
         for reference in citation["references"]
     ] == reference_keys
+
+
+def test_the_bundle_of_a_calculation_dates_its_data_beside_its_own_preparation() -> None:
+    files = _crs_bundle(data_built_at=_PREPARED_AT - timedelta(days=21))
+
+    heading = _text(files, "README.md").split("\n## ", 1)[0]
+    assert "prepared on 4 October 2026, calculated from data prepared on 13 September" in heading
+    package = json.loads(_text(files, "datapackage.json"))
+    assert package["dfo"]["data_built_at"] < package["dfo"]["prepared_at"]

@@ -5,16 +5,22 @@ then a definition row an answer stored, and writes nothing). It runs `describe_r
 over its definition, the engine's describe entry. That entry reads the stored identity as stored at
 either identity version and calls no model. With `coverage` it asks the engine for option
 coverage (`include_option_coverage`), the probes that give every constraint-slot option its
-rows and parent and every entity option its coverage. With `answer` it asks for the reads a
-route 4 answer shows, observations and skills.
+rows and parent and every entity option its coverage. Without it the part lists no slot menu. With
+`answer` it asks for the reads a route 4 answer shows, observations and skills.
 
 Parts are cached per instance in `DescribedParts`. The key has the generation stamp the request
 binds, the content key of the release it binds (`served_content_key`), the dataset id, its definition's digest and the
-coverage and answer flags. The release's code index and coverage decide every option's availability. A visitor who opens several pickers on one dataset costs one
-describe. An entry built with coverage or answer reads also serves an ask without them. A
-part built from a cut read (`DescribedPart.cut`) is returned uncached, and a request that
-sets `skip_cache` neither reads nor writes the cache. The lookup runs before
+coverage and answer flags. The release's code index and coverage decide every option's availability.
+An entry built with coverage or answer reads also serves an ask without them. A part built from a
+cut read (`DescribedPart.cut`) is returned uncached, and a request that sets `skip_cache` neither reads nor writes the cache. The lookup runs before
 the cache, so a moved or quarantined id is refused before the cache is read.
+
+A visitor who opens several pickers on one dataset costs at most two describes. Where the code
+index decides the dataset's members (`index_decides_membership`), the index counts the slot
+options, so the first ask takes option coverage whatever it needs and its entry serves every
+picker. Any other dataset's slot menus take reads of the graph that last seconds. There an ask
+without coverage leaves them out, and the first constraint slot opened after it costs a second
+describe.
 
 The describe reads the stored definition's definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
@@ -37,6 +43,7 @@ from typing import Any, Literal
 from cachetools import TLRUCache
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_apis.search.families.values.measure_election import index_decides_membership
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part, Resolution
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -122,9 +129,7 @@ class NotDescribed(Exception):
 type _Key = tuple[str, str, str, str, bool, bool]
 
 _SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
-"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first.
-An entry read for an answer without coverage lacks the option menus (`describe_resolution`), so
-it serves only the same ask."""
+"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
 
 
 class DescribedParts:
@@ -145,17 +150,19 @@ class DescribedParts:
         release: str,
         coverage: bool,
         answer: bool = False,
+        menus: bool = True,
     ) -> DescribedPart | None:
-        """The kept part for the ask under `stamp` and the release content key `release`, an
-        entry with coverage serving an ask without it, and one with coverage and answer reads
-        any ask."""
+        """The kept part for the ask under `stamp` and the release content key `release`: the
+        fullest entry that has all the ask reads. An entry read for an answer without coverage
+        lacks the unit and method menus (`describe_resolution`), so it serves no other ask with
+        `menus`."""
         key = (stamp, release, stored.spec_id, stored.identity_digest)
         with self._lock:
             for flags in _SERVING_FLAGS:
                 if (
                     flags[0] >= coverage
                     and flags[1] >= answer
-                    and (flags != (False, True) or answer)
+                    and (flags != (False, True) or answer or not menus)
                     and (found := self._entries.get((*key, *flags)))
                 ):
                     return found
@@ -195,6 +202,7 @@ async def described_part(
     deps: SearchDeps,
     store: DatasetStore,
     answer: bool = False,
+    menus: bool = True,
     skip_cache: bool = False,
     parts: DescribedParts = PARTS,
     named: Named | None = None,
@@ -208,6 +216,7 @@ async def described_part(
     quarantined id is refused before the cache is read. `named` keeps the stored definition,
     which route 4 writes as the dataset's definition row before it names the id, a refusal's
     links included. `answer` asks for the observations and skills a route 4 answer shows.
+    `menus` false says the caller lists no option menu, so any kept part serves it.
     `skip_cache` is the request's cache policy: with it the describe neither reads nor
     writes `parts`. A describe runs under `budget`, the caller's request budget, or a new
     one when omitted. The stored definition's connection borrow ends by `budget`'s hard
@@ -230,14 +239,22 @@ async def described_part(
     stamp = deps.generation.stamp().key
     release = served_content_key()
     if not skip_cache:
-        kept = parts.lookup(stamp, stored, release=release, coverage=coverage, answer=answer)
+        kept = parts.lookup(
+            stamp, stored, release=release, coverage=coverage, answer=answer, menus=menus
+        )
         if kept is not None:
             return kept
     try:
         definition = base_definition(stored)
         identity = describe_entry(stored).identity
+        # The index counts these slot options, so one describe serves every picker.
+        coverage = coverage or (not answer and index_decides_membership(identity))
         resolution = await describe_resolution(
-            stored, context=deps, option_coverage=coverage, answer=answer, budget=budget
+            stored,
+            context=deps,
+            option_coverage=coverage,
+            answer=answer,
+            budget=budget,
         )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
         raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc

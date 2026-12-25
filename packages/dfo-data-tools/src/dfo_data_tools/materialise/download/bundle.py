@@ -312,6 +312,9 @@ class BundleContext:
     """What a reader of the figures should know, one sentence or more each, for the README."""
     emit_v2_paths: bool = False
     """Use the v2 source documentation links when the public gateway serves them."""
+    data_built_at: datetime | None = None
+    """When the oldest data that a calculation read were prepared, timezone-aware. The README says it
+    beside `prepared_at`, and the descriptor's `dfo` property states it."""
 
 
 @dataclass(frozen=True)
@@ -354,6 +357,8 @@ def assemble_bundle(
         "prepared_at": _rfc3339(context.prepared_at),
         "links": _links_entry(context, members),
     }
+    if context.data_built_at is not None:
+        dfo_property["data_built_at"] = _rfc3339(context.data_built_at)
     if reproducing_call is not None:
         dfo_property["reproducing_call"] = _reproducing_call_entry(reproducing_call, context)
     definition_id = spec.get("spec_id")

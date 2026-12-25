@@ -521,12 +521,11 @@ def _bars(
 
 
 def _resolved_chart_rows(chart: Mapping[str, Any]) -> list[dict[str, Any]]:
-    entity_bars = (chart.get("category_axis") or {}).get("mode") == "entity"
     return [
         {
             _SERIES_ID_COLUMN: series["id"],
             _SERIES_COLUMN: series["label"],
-            TIME_PERIOD_COLUMN: point["period"] if not entity_bars else None,
+            TIME_PERIOD_COLUMN: point["period"],
             VALUE_COLUMN: point.get("value"),
             UNIT_COLUMN: series.get("unit"),
         }
@@ -603,7 +602,11 @@ def component_png(
                 for role in roles
                 if role not in varying_roles and (text := _cell_text(rows[0], role))
             ]
-            detail = " · ".join(part for part in (unit, *constants) if part)
+            # A line names its periods on its axis. Bars at one period name it here, since the
+            # title may say "latest year" and the image outlives the data it was drawn from.
+            periods = {_cell_text(row, TIME_PERIOD_COLUMN) for row in rows}
+            period = periods.pop() if kind == "bar" and len(periods) == 1 else ""
+            detail = " · ".join(part for part in (period, unit, *constants) if part)
             if detail:
                 draw.text((82, 76), _clip(detail, 60), fill=_DARK, font=small_font)
             footer = (

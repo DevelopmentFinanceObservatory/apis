@@ -55,7 +55,7 @@ def test_a_question_answer_reads_its_flags_set_in_the_region_code(
     _spy(monkeypatch, phase_answer, "leaves_party_totals_out", reads)
     counted: list[object] = []
     monkeypatch.setattr(option_coverage, "option_axis_facts", lambda *a, **_: counted.append(a))
-    _spy(monkeypatch, option_coverage, "leaves_unshown_out", reads)
+    _spy(monkeypatch, option_coverage, "leaves_slot_menus_out", reads)
     axes: list[Any] = []
     build = option_coverage._facet_options
 

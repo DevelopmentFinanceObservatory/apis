@@ -4,7 +4,8 @@
 then checks the status against the operation's declared responses, the content type against
 that status's `content`, a JSON body (`application/json` or any `+json` type) against the
 declared schema under JSON Schema 2020-12 with its `format`s (`_FORMATS`), and the declared response headers: present when the
-document marks them `required`, and matching their schema when present. Bodies of other media
+document marks them `required`, and matching their schema when present. A header the response does
+not declare is a violation too, but for those of `_ANY_RESPONSE_HEADERS`. Bodies of other media
 types (event streams, CSV, PNG, HTML) are left unvalidated. A `default` response covers only
 statuses of 400 and above, since every operation's `default` is a problem.
 
@@ -40,6 +41,22 @@ _METHODS = frozenset({"get", "put", "post", "delete", "patch", "head", "options"
 _MAX_SCHEMA_ERRORS = 5
 COMPOSED_HEADERS = frozenset({"x-dfo-commit", "x-dfo-trace-id"})
 _TRACE_ID = "x-dfo-trace-id"
+# Headers any response can have undeclared: those of HTTP and CORS, the three whose component in the
+# document says every origin response has them, `Cache-Tag` and
+# `X-Accel-Buffering`, which the edge and a proxy read, and `Allow`, which the document's description
+# gives every 405.
+_ANY_RESPONSE_HEADERS = COMPOSED_HEADERS | {
+    "allow",
+    "cache-tag",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "server-timing",
+    "strict-transport-security",
+    "transfer-encoding",
+    "vary",
+    "x-accel-buffering",
+}
 # `create_app` replaces the app's `build_middleware_stack` with this function's closure, which
 # adds the layer that sets `COMPOSED_HEADERS`.
 _COMPOSED_STACK = f"{web_app._install_trace_id_outermost_middleware_stack.__qualname__}.<locals>."
@@ -261,7 +278,14 @@ def _header_violations(
 ) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     shared = "public" in (t.strip().lower() for t in headers.get("cache-control", "").split(","))
-    for name, raw in entry.get("headers", {}).items():
+    declared = entry.get("headers", {})
+    known = _ANY_RESPONSE_HEADERS | {name.lower() for name in declared}
+    found.extend(
+        ("undeclared_header", name)
+        for name in headers
+        if name not in known and not name.startswith("access-control-")
+    )
+    for name, raw in declared.items():
         spec = contract.resolve(raw)
         value = headers.get(name)
         if value is None:
