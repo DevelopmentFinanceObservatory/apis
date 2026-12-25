@@ -418,7 +418,8 @@ def with_unit_qualifiers(part: ParsedPart, *, current_year: int) -> ParsedPart:
     """`part` with each qualifier that states only its unit, or its unit and its time, read as
     those: "latest year, in euros" on a part that asks for the latest year asks for euros. Such
     a qualifier leaves the list, and its unit joins the posted one. One with any other words, a
-    time the part does not post, or a unit at odds with the posted one stays."""
+    time the part does not post, or a unit at odds with the posted one stays, and so does
+    "current" alone, which says when and no price basis."""
     if part.unit_text is not None:
         return part
     dates = (
@@ -446,7 +447,7 @@ def _unit_stated(
     posted = {} if unit is None else unit.model_dump(exclude_none=True)
     stated: dict[str, object] = {}
     for piece in filter(None, map(str.strip, phrase.split(","))):
-        if (members := unit_members(piece)) is None:
+        if piece.casefold() == "current" or (members := unit_members(piece)) is None:
             if not dates or parse_time_text(piece, current_year=current_year)[0] != list(dates):
                 return None
             continue

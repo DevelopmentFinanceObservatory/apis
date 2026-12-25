@@ -152,7 +152,11 @@ def lost_places(parts: Sequence[ParsedPart], *, query: str) -> tuple[WrittenPlac
     measures = [folded_words(part.variable_text) for part in parts]
     blank = [part.model_copy(update={"variable_text": ""}) for part in parts]
     bases = [q.base for part in parts if (q := part.quantity) is not None and q.base]
-    held = [folded_words(text) for text in (*claimed_words(blank), *bases)]
+    # A place's own body is in that place: "Nigeria's government".
+    held = [
+        [word.removesuffix("'s") for word in folded_words(text)]
+        for text in (*claimed_words(blank), *bases)
+    ]
     lost = []
     for place in written:
         text = query[place.start : place.end]
