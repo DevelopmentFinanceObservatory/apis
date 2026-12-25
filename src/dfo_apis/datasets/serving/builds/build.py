@@ -535,7 +535,8 @@ def _build_version(
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
-    if (caution := other_amounts_caution(requests)) is not None:
+    shape = cast("Mapping[str, object]", query.identity.get("shape") or {})
+    if (caution := other_amounts_caution(requests, shape)) is not None:
         facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), caution]
     return BuiltVersion(
         dataset_id=job.dataset,

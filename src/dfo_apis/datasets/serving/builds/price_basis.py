@@ -467,8 +467,9 @@ def _other_amounts(
     units_asked: Iterable[tuple[str, UnitRequest]], shape: Mapping[str, object] = _NO_SHAPE
 ) -> _OtherAmounts | None:
     """The first of `units_asked`, each a series and the unit asked of it, that is declared in
-    purchasing-power dollars or at constant prices, by the names of its definition's `shape` too. No recipe converts either, and the graph serves some of them in
-    the unit of current US dollars, so the request only renames their figures."""
+    purchasing-power dollars or at constant prices, by the names of its definition's `shape` too.
+    No recipe converts either, and the graph serves some of them in the unit of current US dollars,
+    so the request only renames their figures."""
     for ref, unit in units_asked:
         series = _series(_names([ref], shape))
         declared = None if series is None else declared_amount([series])
@@ -520,10 +521,11 @@ def refuse_other_amounts(
 
 
 def other_amounts_caution(
-    requests: Iterable[MaterialisationRequest],
+    requests: Iterable[MaterialisationRequest], shape: Mapping[str, object] = _NO_SHAPE
 ) -> dict[str, object] | None:
-    """The warning of a version whose definition `refuse_other_amounts` refuses to a new dataset."""
-    return _caution(_other_amounts(_asked_in_a_unit(requests)))
+    """The warning of a version whose definition, with `shape`, `refuse_other_amounts` refuses to a
+    new dataset."""
+    return _caution(_other_amounts(_asked_in_a_unit(requests), shape))
 
 
 def stored_amounts_caution(version: Version) -> dict[str, object] | None:
@@ -531,7 +533,8 @@ def stored_amounts_caution(version: Version) -> dict[str, object] | None:
     variables that its manifest records. A version built before the warning existed states none."""
     manifest = version.manifest or {}
     definition = cast("Mapping[str, Any]", manifest.get("definition") or {})
-    facets = (definition.get("identity") or {}).get("facets") or {}
+    identity = definition.get("identity") or {}
+    facets = identity.get("facets") or {}
     asked = (facets.get("unit") or {}).get("request")
     if version.inputs or not asked:
         return None
@@ -543,7 +546,7 @@ def stored_amounts_caution(version: Version) -> dict[str, object] | None:
     )
     trace = cast("Mapping[str, Any]", manifest.get("trace") or {})
     refs = refs_from_resolved_stat_vars(trace.get("resolved_stat_vars") or []) or ()
-    return _caution(_other_amounts((ref, unit) for ref in refs))
+    return _caution(_other_amounts(((ref, unit) for ref in refs), identity.get("shape") or {}))
 
 
 def _caution(found: _OtherAmounts | None) -> dict[str, object] | None:

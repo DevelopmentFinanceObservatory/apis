@@ -7,7 +7,7 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values.bound_values import (
     on_ratio_class,
     read_held_families,
@@ -313,8 +313,17 @@ def own_base_year(
 
 def candidate_unit(state: ResolveState, cand: _Candidate) -> IdentityUnitRequest | None:
     """The unit request `cand` is served under: its own where it takes another base year than
-    the part's (`own_base_year`), else the part's."""
+    the part's (`own_base_year`), else the part's. None for one declared in the unit asked for,
+    which answers as it is (`asks_for_declared_unit`)."""
+    if cand.as_declared:
+        return None
     return state.unit_request if cand.unit is None else unit_request_of(cand.unit)
+
+
+def candidate_unit_bound(state: ResolveState, cand: _Candidate) -> BoundUnitRequest | None:
+    """The part's bound unit, `None` for a candidate that answers without it
+    (`_Candidate.as_declared`)."""
+    return None if cand.as_declared else state.bound_unit_outcome
 
 
 def unit_conversion_refusal(
@@ -374,14 +383,20 @@ def unit_conversion_refusal(
     )
 
 
-def asks_for_declared_unit(state: ResolveState) -> bool:
-    """Whether the leg asks for the unit that its series is declared in (`declared_unit`), so that
-    the series answers as it is. On route 4 of `/v2` alone, as `own_base_year` is."""
-    unit, shape = state.unit_request, state.shape_draft
-    if unit is None or shape is None or not settles_base_years():
+def asks_for_declared_unit(state: ResolveState, shape: ShapeDraft) -> bool:
+    """Whether the leg asks for the unit that the series of `shape` is declared in
+    (`declared_unit`), so that the series answers as it is. Where the words name no base year, any
+    declared one is what they ask for. On route 4 of `/v2` alone, as `own_base_year` is."""
+    unit = state.unit_request
+    if unit is None or not settles_base_years():
         return False
     declared = declared_unit((shape.pop_type_dcid, shape.meas_prop_dcid))
-    return unit.model_dump(exclude_none=True) == declared
+    if declared is None:
+        return False
+    asked = unit.model_dump(exclude_none=True)
+    if (state.unit_request_basis or {}).get("base_year") == "declared_default":
+        asked["base_year"] = declared["base_year"]
+    return asked == declared
 
 
 def drop_unit_request(state: ResolveState) -> None:
