@@ -182,12 +182,9 @@ def choice_terms(named: Iterable[NamedChoice]) -> tuple[ResolvedQualifier, ...]:
 
 
 def choice_sectors(words: Collection[str]) -> list[GraphRef]:
-    """The sectors the table gives `words`, in query order. Empty where they say more than its
-    names."""
-    names = _named(folded := _folded(" ".join(words)))
-    if sum(end - start for start, end, _ in names) < len(folded):
-        return []
-    return _sectors(choice for *_, choice in names)
+    """The sectors the table gives the names among `words`, in query order: those of "democracy"
+    for "democracy promotion"."""
+    return _sectors(choice for *_, choice in _named(_folded(" ".join(words))))
 
 
 def _widest(picked: Sequence[Sequence[str]]) -> list[list[str]]:

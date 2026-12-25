@@ -4328,8 +4328,8 @@ _CLOSEST_SECTORS = 3
 
 def _closest_sectors(words: Iterable[str], index: CodeIndex) -> list[GraphRef]:
     """The purpose codes whose names have the most of `words`, sectors before the purposes
-    within them, at most `_CLOSEST_SECTORS`. Words that are names of `SECTOR_CHOICES` have every
-    sector the table gives them, however many."""
+    within them, at most `_CLOSEST_SECTORS`. Where some of `words` are names of
+    `SECTOR_CHOICES`, every sector the table gives those names, however many."""
     asked = [*words]
     if chosen := choice_sectors(asked):
         return chosen

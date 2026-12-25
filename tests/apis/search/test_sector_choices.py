@@ -68,10 +68,11 @@ def test_a_name_of_one_reading_is_read_as_its_codes():
     assert part.restatement.purpose_codes == ["113", "11260"]
 
 
-def test_the_guard_reads_a_name_no_code_has():
+@pytest.mark.parametrize("words", [["democracy"], ["democracy", "promotion"]])
+def test_the_guard_reads_a_name_no_code_has(words):
     index = get_index()
     assert "democracy" in _purpose_words(index, frozenset(), frozenset())
-    assert [ref.ref for ref in _closest_sectors(["democracy"], index)] == [
+    assert [ref.ref for ref in _closest_sectors(words, index)] == [
         "CRSPurposeCode15150",
         "CRSPurposeCode151",
         "CRSPurposeCode150",

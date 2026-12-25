@@ -53,6 +53,7 @@ from search.engine.entry.parsed_fields import (
     writes_code,
 )
 from search.engine.purpose_words import purpose_only_words
+from search.engine.sector_choices import CHOICE_WORDS, name_words
 
 # The official flows CRS records by sector: ODA, and other official flows.
 _AID_FLOWS = ("CRSTypeOfFlow10", "CRSTypeOfFlow21")
@@ -520,20 +521,28 @@ def _lone(
     A sector is a whole purpose name no field claims, after "for", "in" or "on", or, for a
     three-digit code, directly before the measure. A purpose within a sector counts only where
     a code was lost. The name joins a measure that asks for aid and names no sector, and the
-    unclaimed words beside it are qualifiers. A part that lost a code and takes no name posts
-    every unclaimed word. One with a code that the query names (`named`) posts the other
-    sectors the query names, and one with no code (`unread`) that asks for aid posts the names
-    left over. A part whose codes add nothing to its measure is as posted."""
+    unclaimed words beside it are qualifiers. Words of a sector that hold no whole name join
+    such a measure too ("aid for vaccination campaign"), so the search applies them or refuses
+    them by the closest sectors. A part that lost a code posts every other unclaimed word. One
+    with a code that the query names (`named`) posts the other sectors the query names, and one
+    with no code (`unread`) that asks for aid posts the names left over.
+    A part whose codes add nothing to its measure is as posted."""
     names = words.names(lambda name: name.sector or (name.placed and lost))
     if (lost or unread) and words.bare(part) and any(name.placed for name in names):
         return _restored(part, names, words)
+    bare = (lost or unread) and words.bare(part)
+    held = words.unread_names() if bare else []
+    parts_of_names = [t for t in held if not _QueryWords(t, (), (), words.index).names()]
+    measure = f"{part.variable_text} for {' and '.join(parts_of_names)}"
+    if parts_of_names and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
+        part = part.model_copy(update={"variable_text": measure})
+    else:
+        parts_of_names = []
     if lost:
-        return _with_qualifiers(part, [words.text(*span) for span in words.stretches()])
-    if named:
-        return _with_qualifiers(part, [words.text(name.start, name.end) for name in names])
-    if unread and words.bare(part):
-        return _with_qualifiers(part, words.unread_names())
-    return part
+        held = [words.text(*span) for span in words.stretches()]
+    elif named:
+        held = [words.text(name.start, name.end) for name in names]
+    return _with_qualifiers(part, [text for text in held if text not in parts_of_names])
 
 
 def _several(
@@ -686,13 +695,16 @@ class _QueryWords:
 
     def unread_names(self) -> list[str]:
         """The unclaimed stretches of words with a sector's name, or a purpose's after a
-        preposition, and those with a word of such names alone that stand where a sector does:
-        "water supply" before "aid"."""
+        preposition, those with a word of such names alone that stand where a sector does ("water
+        supply" before "aid"), and those with a name of `SECTOR_CHOICES`: "vaccination
+        campaign"."""
         left = self.names(lambda name: name.sector or name.placed)
         held = [
             (start, end)
             for start, end in self.stretches()
-            if any(start <= name.start < end for name in left) or self._part_of_name(start, end)
+            if any(start <= name.start < end for name in left)
+            or self._part_of_name(start, end)
+            or bool(name_words(self.text(start, end)) & CHOICE_WORDS)
         ]
         return [*dict.fromkeys(self.text(*span) for span in held)]
 
