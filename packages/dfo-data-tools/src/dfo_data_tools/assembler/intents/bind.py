@@ -248,20 +248,17 @@ def _window_periods(
 
 
 def _unit(*, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]]) -> object | None:
-    """Returns the first row's unit, a unit dcid or no unit replaced by its currency and prices where
-    the frame knows them (`ResolvedFrame.priced_unit`), else a dcid by its label when it has one.
+    """Returns the first row's unit: what the frame knows it to be (`ResolvedFrame.priced_unit`),
+    else a unit dcid's label when it has one, a converted unit as it is, or a composed unit with each
+    side bound as a part.
 
-    Coordinate groups are non-empty and units are uniform. Empty input returns `None`, and a
-    converted unit passes through unchanged. A composed unit is the words the frame has
-    for it, or binds each side as a part."""
+    Coordinate groups are non-empty and units are uniform. Empty input returns `None`."""
     unit = rows[0].get(UNIT_COLUMN) if rows else None
     labels = resolved_frame.labels
-    sides = composed_unit_sides(unit)
-    native = unit is None or isinstance(unit, str)
-    priced_unit = resolved_frame.priced_unit if rows and (native or sides) else None
+    priced_unit = resolved_frame.priced_unit if rows else None
     if priced_unit is not None and (priced := priced_unit(unit)) is not None:
         return priced
-    if sides:
+    if sides := composed_unit_sides(unit):
         numerator, denominator = sides
         return {
             "numerator": _unit_part(part=numerator, labels=labels),

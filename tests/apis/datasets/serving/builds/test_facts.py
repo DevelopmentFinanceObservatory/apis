@@ -13,7 +13,7 @@ from typing import cast
 
 import pyarrow.parquet as pq
 import pytest
-from dfo_frame_grammar import derive_columns, stream_frame_sha256
+from dfo_frame_grammar import derive_columns, stream_frame_sha256, unit_cell_from_json
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
@@ -78,6 +78,24 @@ _LABELS = {
     "dfo/G7": {"label": "G7"},
     "SV_A": {"label": "Aid"},
 }
+
+
+@pytest.mark.parametrize(
+    ("unit", "basis", "label"),
+    [
+        ({"currency": "USD", "prices": "current"}, NativeBasis("current"), "USD/current"),
+        (
+            {"currency": "USD", "prices": "current"},
+            NativeBasis("current", currency="international"),
+            "Current PPP international dollars",
+        ),
+        ({"numerator": "USDollar", "denominator": "USDollar"}, NativeBasis("current"), "Ratio"),
+    ],
+)
+def test_the_facts_state_the_unit_that_the_data_is_in(unit, basis, label) -> None:
+    rows = [(*row[:5], unit_cell_from_json(unit), *row[6:]) for row in _ROWS[:1]]
+    (entry,) = series_entries(_statistics(rows), fields=_LABELS, price_basis=lambda _: basis)
+    assert entry["unit"] == label
 
 
 def _CURRENT(_stat_var: object) -> NativeBasis:

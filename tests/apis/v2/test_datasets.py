@@ -114,7 +114,8 @@ def _stored(table: pa.Table, enrichment: CsvEnrichment) -> dict:
 
 @pytest.mark.parametrize("dollars", [True, False])
 def test_the_rows_of_declared_dollars_state_their_base_year(dollars) -> None:
-    """A cell with no unit is named only where its series is known to be in US dollars."""
+    """A cell with no unit is named only where its series is known to be in US dollars. No conversion
+    starts from constant prices, so a cell that states other ones has the declared label."""
     units = ["USDollar", None, {"currency": "USD", "prices": "constant", "base_year": 2023}]
     table = pa.table(
         {
@@ -130,7 +131,7 @@ def test_the_rows_of_declared_dollars_state_their_base_year(dollars) -> None:
             "provenance": ["p1"] * 3,
         }
     )
-    basis = NativeBasis("constant", base_year=2015, dollars_unnamed=dollars)
+    basis = NativeBasis("constant", 2015, "USD", unnamed=dollars)
     enrichment = CsvEnrichment(fields={}, code_index=None, price_basis=lambda _stat_var: basis)
 
     rows = pq.read_table(io.BytesIO(_stored(table, enrichment)["data"])).to_pylist()
@@ -139,7 +140,7 @@ def test_the_rows_of_declared_dollars_state_their_base_year(dollars) -> None:
     assert [row["unit_label"] for row in rows] == [
         stated,
         stated if dollars else None,
-        "Constant 2023 US dollars",
+        stated,
     ]
 
 

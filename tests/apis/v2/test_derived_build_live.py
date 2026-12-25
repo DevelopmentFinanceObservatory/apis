@@ -5308,7 +5308,9 @@ _INPUT_BECOMES = {
 }
 
 
-@pytest.mark.parametrize("state_of_input", ["read", "expired", "withdrawn", "read-fails"])
+@pytest.mark.parametrize(
+    "state_of_input", ["read", "expired", "withdrawn", "read-fails", "too-many"]
+)
 def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
     rig, monkeypatch, state_of_input
 ):
@@ -5317,7 +5319,9 @@ def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
     kept = {"as": "kept", "op": "filter", "input": "aid"}
     kept |= {"where": {"column": "recipient", "in": ["country/GHA"]}}
     middle = _derived(rig, {"inputs": {"aid": base}, "steps": [kept]})
-    over = _derived(rig, {"inputs": {"aid": middle}, "steps": [kept]})
+    both = {"as": "both", "op": "compare", "input": "kept", "of": "other"}
+    both |= {"operation": "difference"}
+    over = _derived(rig, {"inputs": {"aid": middle, "other": base}, "steps": [kept, both]})
     ids = {}
     for name, dataset in (("base", base), ("middle", middle), ("over", over)):
         built = _build(rig, dataset)
@@ -5332,9 +5336,18 @@ def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
         reads.append(args)
         if state_of_input == "read-fails":
             raise DatasetStoreConnectionError("gone")
-        return read(*args, **named)
+        found = read(*args, **named)
+        for each, described in found.items():
+            whole = v2_versions.get_version(args[0], each)
+            assert whole is not None
+            assert price_basis.native_prices(described, None) == price_basis.native_prices(
+                whole, None
+            )
+        return found
 
     monkeypatch.setattr(price_basis, "described_under", counted)
+    if state_of_input == "too-many":
+        monkeypatch.setattr(price_basis, "MOST_DESCRIBED", 1)
     state = {"select": {"intent": {}}}
     revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
 
