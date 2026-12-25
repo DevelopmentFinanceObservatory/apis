@@ -4,21 +4,31 @@ Use this guide when the API, a share, or a chart shows a figure that must not be
 
 A takedown removes a whole stored table, called a version. **No command puts it back at once.** The version can return only when an operator frees it and a build then finds the same rows, as in [If the takedown was a mistake](#if-the-takedown-was-a-mistake). A chart that the takedown withdraws stays withdrawn. To remove one drawing and leave its data public, use [component withdrawal](withdraw.md).
 
-Two kinds of id appear throughout. A dataset (`spec_...`) is a question, such as aid to Kenya by year. A version (`cv_...`) is one stored answer to it. One dataset can have many versions, and each can hold the wrong figure.
+These words appear throughout:
+
+- A **dataset** (`spec_...`) is a question, such as aid to Kenya by year. A **version** (`cv_...`) is one stored answer to it. One dataset can have many versions, and each can hold the wrong figure.
+- **`/api`** and **`/v2`** are the older and the newer address of the same API. One table can have an id on each. This guide writes an `/api` version with its dataset, `spec_...@cv_...`, and a `/v2` version as `cv_...` alone.
+- An **analysis** (`ops_...`, with versions `ocv_...`) is a table computed from versions.
+- A **chart** has the id `comp_...`, or `cmp_...` when it is old. A **share** is a public page of charts, `/s/...`.
+- The **graph** is the database that the API reads its figures from. A **graph release** is the state of it that the API serves.
+- A **block** stops new builds of a dataset. A takedown sets one, and an operator [lifts it](#correct-the-source-and-lift-the-block) when the source is right.
 
 ## From a link to exit 0
 
 ### 1. Set up the terminal
 
-You need `gcloud`, `python3`, `curl`, a checkout of this repository, and this access:
+You need `gcloud`, signed in with `gcloud auth login`, and `python3`, `curl`, `git`, a checkout of this repository, and this access:
 
 | To do this | You need |
 | --- | --- |
-| Run the job | `roles/run.jobsExecutorWithOverrides` on it, which takedown operators have |
+| Run the takedown job | `roles/run.jobsExecutorWithOverrides` on `...-datasets-takedown`, which takedown operators have |
+| Read the API, which refuses anonymous callers | `roles/run.invoker` on `...-apis` |
 | Read the job's output | `roles/logging.viewer` on the project |
 | Point the job at another image (step 3) | `run.jobs.get` and `run.jobs.update` on the job, and `iam.serviceAccounts.actAs` on its account. A project owner has these |
+| Run the maintenance job: lift a block, move old charts, list excluded versions | `roles/run.jobsExecutorWithOverrides` on `...-datasets-maintenance` |
+| Read a figure from the graph, before a block is lifted | `roles/run.invoker` on the graph's service |
 
-If you lack any of these, find a person who has it now. Nothing but your own check in steps 2 and 4 stops a takedown of the wrong version.
+The first four are for the takedown itself, and the last two for the work after it. If you lack any of these, find a person who has it now. Nothing but your own check in steps 2 and 4 stops a takedown of the wrong version.
 
 Open the terminal at the root of the checkout. Take the values for your environment from this table. The host of the link that was reported tells you which one:
 
@@ -43,7 +53,7 @@ export INCIDENT="$HOME/takedown-$(date +%Y%m%d-%H%M)"
 mkdir -p "$INCIDENT" && echo "API ${API_URL:?} incident folder $INCIDENT"
 ```
 
-Then paste these functions, which the steps below use. `datasets-maintenance` runs a command in the job, prints its output and exit code, and saves the output in the incident folder. Commands that a run prints can be pasted as they are.
+Then paste these functions, which the steps below use. `datasets-maintenance` runs a command in the job, prints its output and exit code, and saves the output in the incident folder. It uses the takedown job. A command in this guide that starts with `JOB=` uses the maintenance job for that one run. Commands that a run prints can be pasted as they are.
 
 ```sh
 api() {
@@ -94,6 +104,18 @@ body = json.load(sys.stdin)
 for part in body.get("parts", []):
     dataset = (part.get("dataset") or {}).get("id")
     print(part["status"], dataset, [each["code"] for each in part.get("warnings", [])], part.get("sentence", ""))
+if not body.get("parts"):
+    print("no answer: " + json.dumps(body)[:600])'
+}
+
+ask-api() {
+  python3 -I -c 'import json, sys; print(json.dumps({"input": {"kind": "raw_text", "query": sys.argv[1]}}))' "$1" |
+    api /api/search/resolve -H 'Content-Type: application/json' -d @- | python3 -I -c '
+import json, sys
+body = json.load(sys.stdin)
+for part in body.get("parts", []):
+    specs = [part["spec"]] if part.get("spec") else (part.get("candidates") or {}).get("specs", [])
+    print(part["status"], [each["spec_id"] for each in specs], [each["code"] for each in part.get("warnings", [])], part.get("rendered_sentence") or "")
 if not body.get("parts"):
     print("no answer: " + json.dumps(body)[:600])'
 }
@@ -161,6 +183,8 @@ datasets-maintenance() {
 ```
 
 Each command takes a minute or more, since the log arrives late. If a run prints an exit code and no `== ` line, read it again with `show` and the name after `running`.
+
+`ask` puts a question to Search on `/v2`, and `ask-api` puts it to Search on `/api`. While the setting `DFO_V2_IDENTITY` is off, `/v2` takes no new question and `ask` prints `no answer:` with `New questions are not answered now`. That says nothing of the figure. Use `ask-api` then: both hide a withdrawn figure by the same list.
 
 ### 2. Find the version that has the figure
 
@@ -238,6 +262,7 @@ for each in job["containers"][0]["env"]:
 A good answer is seven `ok` lines, `DFO_TAKEDOWN_COMPONENTS true`, and `DFO_EDGE_PURGE_DATASET_FILES` `true` in production and `false` elsewhere.
 
 - A `MISSING` line: go to [The serving image lacks a protection](#the-serving-image-lacks-a-protection).
+- Seven `ok` lines, and nobody has taken anything down in production yet: check the [way back](#a-way-back-before-the-first-takedown) before you go on.
 - `DFO_TAKEDOWN_COMPONENTS false`, or no such line: go on. The run takes the version down and leaves the charts. [Finish it later](#repeat-this-command-after-components-are-on).
 
 The command refuses to run when its image is not the one that serves. If a deploy happens before you finish, do this step again, and put the new commit after `--serving` in any command that an earlier run printed.
@@ -274,9 +299,9 @@ Paste the `command` of the last `datasets_takedown_planned` line. An `--accept-s
 Two options cannot be added later. Most takedowns need neither:
 
 - `--replaced-by cv_...` sends readers of a `cv_...` on to another version. Use it when that one is public, `rows` shows the right figure in it, and it is the same dataset for the same places and periods. A repeat has to give the same one.
-- `--source-corrected` leaves the datasets open for rebuilding. Use it only when the API already serves the graph release with the correction. **The figures stay hidden in Search until each dataset is built again**, and nothing starts the `/api` builds: `figures_hidden_until_built` on the `datasets_takedown_planned` and `datasets_version_taken_down` lines names them, so [build each one](#build-the-datasets-again) after the run. It also says that the next build may publish again each selection and each version made from yours. The run accepts those, lists them in `not_closed_accepted`, and can end with exit 0. It does not accept one that is public already, one that holds the same rows as yours, or one that a lift freed: those need [your decision](#read-each-version-that-is-not-closed). A repeat without the option asks about all of them.
+- `--source-corrected` leaves the datasets open for rebuilding. Use it only when the API already serves the graph release with the correction. **The figures stay hidden in Search until each dataset is built again**, and nothing starts the `/api` builds: `figures_hidden_until_built` on the `datasets_takedown_planned` and `datasets_version_taken_down` lines names them, so [build each one](#build-the-datasets-again) after the run. The next build may also publish again each selection of your version and each version made from it. The run accepts those, lists them in `not_closed_accepted`, and can end with exit 0. Three kinds still need [your decision](#read-each-version-that-is-not-closed): one that is public already, one that holds the same rows as yours, and one that a lift freed. A repeat without the option asks about all of them.
 
-The printed `next` tells you to settle the other versions first. When the figure must go now, take this one down first all the same.
+`next` on the dry run's line tells you to settle the other versions first. When the figure must go now, take this one down first all the same.
 
 A good answer has the line `== datasets_version_taken_down` in it. The version you named is closed, whatever the exit status is, and `state` says how far the run came:
 
@@ -330,7 +355,12 @@ Go back to the first version. Paste the `command` of its last `datasets_takedown
 --accept-standing spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b@cv_1d2e3f405162738495a6b7c8d9e0f1a2
 ```
 
-A repeat is safe: it changes nothing that is already done. It does not close a version that a lift freed or a build published again since. It names each one and ends with [exit 4](#read-each-version-that-is-not-closed). One thing it does close: a grouping or a cut that `/api` made, after the lift, from a version that came back. Nobody has taken that one down before, so the repeat revokes it and names it as `freed`. It answers 410 until the next question for it builds it again. On `/v2` it cannot read the withdrawn rows any more, so it can list a sound version for the first time, as `not_compared:rows`. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
+A repeat is safe: it changes nothing that is already done. It does not close a version that a lift freed or a build published again since. It names each one and ends with [exit 4](#read-each-version-that-is-not-closed).
+
+Two things can look new after a repeat:
+
+- A sound `/v2` version, listed for the first time as `not_compared:rows`. The repeat cannot read the withdrawn rows any more, so it cannot tell. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
+- A version named as `freed`, if a block was lifted before the repeat. It is a sum or a selection that `/api` made after the lift from a version that came back. Nobody had taken it down before, so the repeat closes it, and it answers 410 until the next question for it builds it again.
 
 A version is done when its last run ends with `exit 0`. Check each version you took down. A run that leaves anything undone writes `datasets_takedown_unfinished` as its last line and ends with another status.
 
@@ -366,13 +396,13 @@ Then ask Search the question behind your link:
 ask 'German food aid to Kenya in 2021'
 ```
 
-Each line has a status, a dataset, warnings, and a sentence. `observations_withdrawn` is a good answer, and can take 30 seconds to appear. Without it, Search shows figures from that dataset, so list its versions with `ids "/v2/datasets/spec_.../versions"` and read them with `rows`. If one has the figure, start at step 2 with it.
+If it prints `New questions are not answered now`, put the same question to `ask-api`. Each line has a status, a dataset, warnings, and a sentence. `observations_withdrawn` is a good answer, and can take 30 seconds to appear. Without it, Search shows figures from that dataset, so list its versions with `ids "/v2/datasets/spec_.../versions"`, or `ids "/api/datasets/spec_.../versions"` after `ask-api`, and read them with `rows`. If one has the figure, start at step 2 with it.
 
 ### 9. Hand over the source
 
-The figure is still wrong in the graph, and a question with another period or set of places can publish it again. [Have the source corrected](#have-the-source-corrected), [lift the block](#correct-the-source-and-lift-the-block), and [look for new versions by hand](#what-exit-0-does-not-prove).
+The figure is still wrong in the graph, and a question with another period or set of places can publish it again. [Have the source corrected](#have-the-source-corrected), [look for new versions by hand](#what-exit-0-does-not-prove), and [lift the block](#correct-the-source-and-lift-the-block) when the API serves the correction. If DFO cannot correct the source and the whole series is wrong, [exclude the series](#exclude-a-series-that-dfo-cannot-correct).
 
-Until then an API image from before `HONOURS = "withdrawn_contents"` is no way back. It knows a withdrawn figure by its id alone and would show it again under another id, so the deploy refuses a rollback to one (`withheld_contents_present`), and no override passes that. If the API has a fault meanwhile, roll forward, or first correct the source, lift every block, and build the datasets. The refusal names the datasets and the next step for each.
+Until then an API image from before `HONOURS = "withdrawn_contents"` is no way back. It knows a withdrawn figure by its id alone and would show it again under another id, so the deploy refuses a rollback to one (`withheld_contents_present`), and no override passes that. If the API has a fault meanwhile, roll back to a release that has the protection, or roll forward. Without such a release, the only other way is to correct the source, lift every block, and build the datasets first. The refusal names the datasets and the next step for each.
 
 Keep the incident folder, with the versions you took down, those you accepted and why, and the shares you removed.
 
@@ -486,7 +516,7 @@ The same question can be asked on `/v2`, and the run cannot work out its dataset
 
 1. Have the source corrected first if you can. A question that has no version yet publishes one when somebody asks it, with the wrong figure while the source has it.
 2. Get the question. For `placement_error`, `api /api/datasets/spec_...` shows the definition. For `no_definition`, take it from the report, or from the page that shows the version.
-3. Put it to Search with `ask`, and take the `spec_...` it prints.
+3. Put it to Search with `ask`, and take the `spec_...` it prints. Only `ask` gives the id on `/v2`. If it prints `New questions are not answered now`, no question can build the dataset on `/v2` either. Leave the entry open, do not accept it, and come back to it when `DFO_V2_IDENTITY` is on.
 4. List its versions with `ids /v2/datasets/spec_.../versions`. Read every one, since the latest can be right and an older one wrong. Take down each with the figure.
 5. Repeat the `command` with `--accept-uncovered` and the `spec_...` of the entry.
 
@@ -555,7 +585,7 @@ A takedown blocks the dataset of each version it closes, named in `blocked_datas
 
 The `provenance` column of the rows you saved names the source. The [pipelines repository](https://github.com/DevelopmentFinanceObservatory/pipelines) has a page for each dataset that DFO loads, in [`docs/`](https://github.com/DevelopmentFinanceObservatory/pipelines/tree/main/docs).
 
-If the source has no page there, Data Commons loads it from the publisher, and DFO cannot correct it. Report the figure to the publisher, keep the block, and lift it when the graph has the right figure.
+If the source has no page there, Data Commons loads it from the publisher, and DFO cannot correct it. Report the figure to the publisher, keep the block, and lift it when the graph has the right figure. The block covers what the datasets you took down hold, and a question with another place or year is still open. If the variable is wrong for many places or years, [exclude the series](#exclude-a-series-that-dfo-cannot-correct) as well.
 
 If it has a page, first note the release that the API serves now:
 
@@ -569,6 +599,41 @@ Then open an issue in that repository with the variable, place, period, wrong va
 2. Import it into the graph, by materialising the source's `..._dc_ingestion` asset in Dagster. No schedule does this, so ask for it.
 3. A job builds a graph release after each import. It looks for one every 2 minutes. If none appears, a person who can read the job's logs looks for its [outcome](graph-release.md#gate-outcomes).
 4. The API takes the new release by itself. It serves the correction when the command above prints another release than the one you noted, and the graph has the right figure.
+
+### Exclude a series that DFO cannot correct
+
+A takedown closes stored tables, one at a time, and the next question with another place or year publishes the wrong figure again. An exclusion closes the series itself. Use it when both of these hold:
+
+- Data Commons loads the variable, not DFO: the provenance's id starts with `dc/base/`. Data that DFO loads is corrected in its pipeline.
+- The variable is wrong as a whole. **An exclusion takes away every place and every year of it from that source**, the right figures too. For one wrong figure in a sound series, keep to takedowns.
+
+The list is `series_exclusions` in [`registry.toml`](../packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/tables/data/registry.toml), which is part of the API's image. So an exclusion takes a pull request and a deploy:
+
+1. Under the `[[base]]` entry that holds the source, add the variable to the `series` list for its provenance, or add such a list:
+
+   ```toml
+   [[base.series_exclusions]]
+   provenance = "dc/base/WorldBankDatasets"
+   reason = "archive_copies_summed"
+   series = [
+     "worldBank/VC_IDP_TOCV",
+   ]
+   ```
+
+   `reason` takes one value, `archive_copies_summed`: the publisher's file adds up several copies of each figure. For any other fault, the people who maintain the API first add a value to `SeriesFault` in `tables/registry.py`, with what it means.
+
+2. Merge and deploy. From then on Search offers the variable from that source nowhere, and a build that finds no other data for it is refused with `excluded_by_registry`. The same variable from another admitted source is still served. A stored version is no longer its dataset's current answer.
+3. Do step 3 of this guide again, since another image serves. Then list the stored versions that still have the figures. The command changes nothing:
+
+   ```sh
+   JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin list-excluded-versions
+   ```
+
+4. **Stored versions stay public at their own addresses**, with their files, charts, and shares. Take down each one that must end, by the `version` of its `datasets_excluded_version_found` line, or by `kept_as` where the line names a `cv_...` there. Read a line with `judgement: provenance_unknown` first, since its figures can be sound. A `datasets_version_not_judged` line names a version that the command could not check, so read that one too.
+
+To undo it, remove the variable from `series` and deploy, once the graph has the right figures. The next question builds the dataset again. Versions that you took down stay closed, and their datasets stay blocked until you [lift the block](#lift-the-block). A rollback to an image from before the exclusion undoes it too, and serves the wrong figures again.
+
+The [origin catalogue guide](origin-catalogue.md) says how the API applies the list.
 
 ### Print the figure from the graph
 
@@ -606,7 +671,7 @@ Search and the builds of both APIs compare what two datasets say, and this compa
 - It does not tell party totals kept from party totals left out, since a wrong total can come from a wrong figure in either. So Search also hides a sound dataset without the totals while the one with a wrong total is taken down, and shows it again with it. A build of the sound one answers 410 until the other's block is lifted.
 - It sees two definitions that say the same thing in different words as two datasets: a region beside the list of its members, or a stated unit beside the same unit left to the source. Only the search of the rows in the takedown finds such a dataset, so take down each version that it names.
 
-`REASON` is stored and not public. The first command changes nothing:
+The reason of a lift is stored and not public. It replaces the public one in `REASON`, so set that again before another takedown. The first command changes nothing:
 
 ```sh
 DATASET=spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b
@@ -655,7 +720,7 @@ A 410 has two possible causes:
 
 When `blocked_by` is empty and a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
 
-When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later. An id of `/api` stays on that line until `/api` has built it, even when `/v2` has a clean version of the same table.
+When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later. An id of `/api` that was blocked itself, so that a takedown named it in `blocked_datasets`, stays on that line until `/api` has built it, even when `/v2` has a clean version of the same table. One exception is an `/api` id that the API's id map ties to a `/v2` dataset, when the takedown named the `/v2` version. It has no block of its own, and leaves the line as soon as `/v2` has built the dataset. `/api` can go on answering 410 for it until its own build, so send the `/api` command for it too.
 
 ### When `/api` can no longer build a dataset
 
@@ -664,7 +729,7 @@ A build can fail for good, for example when the graph has lost the variable or t
 - The graph has lost something that it should have: ask a pipeline maintainer to load it again. When the API serves a release that has it, build the dataset.
 - It is gone for good: leave the dataset as it is. Search keeps its figures hidden on `/api` and on `/v2`, under every id with the same content. If `/v2` has a clean version, its own address still gives the table, so send readers that link. Another period or set of places is another dataset, and Search shows the figures of that one.
 
-In the second case, tell the people who deploy the API: the dataset stays in `withheld_contents_present`, so no rollback goes below `HONOURS = "withdrawn_contents"` again.
+In the second case, tell the people who deploy the API: the dataset stays in `withheld_contents_present`, so no rollback goes below `HONOURS = "withdrawn_contents"` again. The same holds for a series that you exclude while a dataset of it is taken down.
 
 When the new version has the right figure, [answer the person who reported it](#answer-the-person-who-reported-it).
 
@@ -681,7 +746,7 @@ Exit 0 means that the run knows of no other version that can hold the figure, ap
 ### Look by hand
 
 1. Think of the questions that show the figure: the same variable and place with more years, more places, a total, a share of a total, or a per-person value.
-2. Put each to Search with `ask`. Take the dataset it prints, and list its versions with `ids`, as in step 2.
+2. Put each to Search with `ask`, or with `ask-api` while `/v2` takes no new question. Take the dataset it prints, and list its versions with `ids`, as in step 2 of the takedown.
 3. Read each version with `rows`, and look for the place and period.
 4. Take down each version that has the figure, from step 4.
 
@@ -739,6 +804,30 @@ The run ends with `exit 1`. Put the `image_commit` of its `datasets_maintenance_
 SERVING=3f9d2c7a1b5e8046d2c1a9f7e3b4d5c60718293a
 ```
 
+### A way back before the first takedown
+
+A takedown ends the way back to older images. While a dataset is blocked, or its latest version is withdrawn, the deploy refuses every image whose commit does not state `HONOURS = "withdrawn_contents"`, and no override passes that. For a source that DFO cannot correct, this can last for good. The first takedown ends the way back to images without the other protections of step 3 for good.
+
+So in production two releases with all seven protections must have served without fault before the first takedown: the one that serves, and an older one to go back to. The first `/v2` release there has to state them, and the release after it completes the pair. With one such release, a fault in the API can be mended only by a new commit.
+
+List the commits that have been deployed, the newest first:
+
+```sh
+gcloud run revisions list --service="$NAMESPACE-apis" --project="$PROJECT_ID" --region="$REGION" \
+  --sort-by='~metadata.creationTimestamp' --format='value(spec.containers[0].image)' | awk '!seen[$0]++'
+```
+
+Each line ends in the commit. The first is the one that serves, unless a deploy failed since or the API was rolled back. Ask the people who deploy the API which older one served well, put its commit in `PREVIOUS`, and check it:
+
+```sh
+PREVIOUS=8c1f0a7d2e5b4963a1d8f7c6b5e4d3a29180f7e6
+for name in withdrawn_versions_in_shares withdrawn_versions_in_components withdrawn_components_and_inputs_in_shares withdrawn_inputs_at_computed_addresses dataset_blocks_in_api withdrawn_rows_in_api withdrawn_contents; do
+  git grep -q "^HONOURS = \"$name\"\$" "${PREVIOUS:?}" -- src && echo "ok $name" || echo "MISSING $name"
+done
+```
+
+Seven `ok` lines are a good answer. Otherwise have the next release deployed first, so that the one that serves today becomes the way back. When the figure must go now, take it down all the same, and tell the people who deploy the API that until the next release has served they can only roll forward.
+
 ### The serving image lacks a protection
 
 Deploy the newest commit of the environment's branch first, do step 3 again, and go on when all seven lines say `ok`. A build that the old image started can run for 25 more minutes, so look for new versions of the dataset 30 minutes after the deploy.
@@ -751,7 +840,7 @@ If no deploy can run, take the version down all the same:
 
 ### Alerts to set up
 
-Four events in the log of the API say that it cannot tell which figures are withdrawn, or which builds hold them. None has an alert until you set one up. Count each with a log-based metric on this filter, with its name for `EVENT`, and alert on any count above 0 in 5 minutes:
+Four events in the log of the API say that it cannot tell which figures are withdrawn, or which builds hold them. None has an alert until you set one up. Count each with a log-based metric on this filter, and alert on any count above 0 in 5 minutes. Put the event's name in place of `EVENT`, and the API's service, such as `dfo-prod-apis`, in place of `SERVICE_APIS`:
 
 ```text
 resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICE_APIS" AND severity=ERROR AND jsonPayload.event="EVENT"
