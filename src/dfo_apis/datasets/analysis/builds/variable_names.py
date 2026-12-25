@@ -16,8 +16,8 @@ The id of a step is not made again from a definition, so a build records which s
 record it, each has both names, since either could be the wrong one.
 
 A row can have a code above others in its column, such as education beside primary education, where
-amounts are recorded on that code itself. It is no total of the others, so its label says "not split
-further" (`_parts_on_itself`).
+amounts are recorded on that code itself. It is no total of the others, so its label says "no
+further detail given" (`_parts_on_itself`).
 
 Two bases of one title can be at two kinds of prices, as growth in constant prices is beside growth
 in current ones. The title of each then says which: "gross ODA (constant 2024 US dollars)"
@@ -45,7 +45,7 @@ from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, by_items, by_wo
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
-from dfo_apis.datasets.render.bundle import native_price_basis
+from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryError
@@ -90,7 +90,7 @@ _RESULT = re.compile(
 )
 """An id that a calculation writes its rows under, in a text or alone."""
 
-_ON_ITSELF = ", not split further"
+_ON_ITSELF = ", no further detail given"
 """What follows the name of a code in a row of the amounts recorded on the code itself."""
 
 _NAMED_FACTS = ("series", "preview")
@@ -311,8 +311,8 @@ def _parts_on_itself(code: str, split: Mapping[str, int | None], *, index: CodeI
 
 
 def _of_code_itself(label: str) -> str:
-    """The `label` of a code for the amounts recorded on the code itself, as in "education, not split
-    further (CRS Purpose)"."""
+    """The `label` of a code for the amounts recorded on the code itself, as in "education, no
+    further detail given (CRS Purpose)"."""
     start, ending = split_name(cut_name(label, LABEL_MAX - len(_ON_ITSELF)))
     return f"{start}{_ON_ITSELF}{ending}"
 
@@ -665,7 +665,7 @@ def _priced_apart(titles: Mapping[str, str], calculation: _Calculation) -> dict[
         prices = {
             each: _stated_prices(calculation.definitions[each], refs[each]) for each in datasets
         }
-        if len({(basis.prices, basis.base_year) for basis, _ in filter(None, prices.values())}) > 1:
+        if len({read and (read[0].prices, read[0].base_year) for read in prices.values()}) > 1:
             apart |= {each: f"{title} ({read[1]})" for each, read in prices.items() if read}
     return apart
 
@@ -675,7 +675,7 @@ def _stated_prices(
 ) -> tuple[PriceBasis, str] | None:
     """The prices of the base `definition`, an amount of money, and their words: those of the unit
     it converts to, else those that its statistical variables, `resolved`, are at. `None` where
-    they are at several."""
+    they are at several, or not known."""
     if definition.get("identity_version") == SPEC1:
         definition = public_definition(dict(definition))
     if unit := definition.get("unit"):
@@ -683,15 +683,11 @@ def _stated_prices(
         currency = unit.get("currency")
         noun = currency_noun(currency, label=None) if isinstance(currency, str) else None
         return basis, price_basis_phrase(basis, currency_noun=noun or "national currency")
-    read = native_price_basis(
-        current_release().views.code_index,
-        resolved_stat_var_refs=resolved,
-        shape_qualifier=definition["shape"].get("measurement_qualifier"),
-    )
-    found = {read(ref) or "current" for ref in resolved or [None]}
-    if len(found) > 1:
+    code_index = current_release().views.code_index
+    found = series_prices(resolved, shape=definition["shape"], code_index=code_index)
+    prices = found.pop() if len(found) == 1 else None
+    if prices is None or prices == "not_known":
         return None
-    [prices] = found
     return PriceBasis(prices=prices, base_year=None), price_basis_option_label(prices)
 
 

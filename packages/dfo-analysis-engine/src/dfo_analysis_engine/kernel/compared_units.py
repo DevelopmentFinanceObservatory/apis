@@ -18,18 +18,20 @@ from dfo_frame_grammar.grammar import UnitCell
 @dataclass(frozen=True, slots=True)
 class ComparedUnit:
     """A `unit` cell as it is compared: two cells are one unit when their `key`s are equal.
-    `money` marks an amount of money, and `priced` is false for one at prices that are not known,
-    which is one unit with no other amount."""
+    `money` marks an amount of money, `priced` is false for one at prices that are not known, and
+    `convertible` is false for one in a unit that no conversion starts from."""
 
     key: Hashable
     money: bool = False
     priced: bool = True
+    convertible: bool = True
 
 
-type ReadsUnit = Callable[[UnitCell, str], ComparedUnit]
-"""A `unit` cell of the rows the named frame slot of a call reads, as it is compared."""
+type ReadsUnit = Callable[[UnitCell | None, str], ComparedUnit]
+"""A `unit` cell of the rows the named frame slot of a call reads, as it is compared. `None` is of
+rows that state no unit, which can be money all the same."""
 
-type UnitsDiffer = Callable[[UnitCell, UnitCell], bool]
+type UnitsDiffer = Callable[[UnitCell | None, UnitCell | None], bool]
 """Whether the units of a call's first and second side are unlike, by its frame slots' order."""
 
 
@@ -41,13 +43,13 @@ class SideUnits:
     read: ReadsUnit | None
     second: str
 
-    def differ(self, first: UnitCell, second: UnitCell) -> bool:
+    def differ(self, first: UnitCell | None, second: UnitCell | None) -> bool:
         """Whether the sides are in two units."""
         if self.read is None:
             return first != second
         return self.read(first, "frame_ref").key != self.read(second, self.second).key
 
-    def money_differs(self, first: UnitCell, second: UnitCell) -> bool:
+    def money_differs(self, first: UnitCell | None, second: UnitCell | None) -> bool:
         """Whether both sides are money, in two units. Never where the cells are as they are,
         since a cell alone does not state it."""
         if self.read is None:

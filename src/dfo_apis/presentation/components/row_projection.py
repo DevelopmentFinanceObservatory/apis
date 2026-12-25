@@ -25,7 +25,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
 )
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
 from dfo_apis.datasets.serving.builds.files import LABEL_FIELD, CsvEnrichment, enriched_chunks
-from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
+from dfo_apis.datasets.serving.builds.price_basis import quotient_prices, version_price_basis
 from dfo_apis.presentation.components.selection import bounded_rows, encoded
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
@@ -93,6 +93,7 @@ def read_enrichment(
         fields=fields,
         code_index=code_index,
         price_basis=version_price_basis(version, code_index),
+        quotient_prices=quotient_prices(version),
     )
 
 

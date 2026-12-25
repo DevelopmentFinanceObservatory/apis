@@ -129,7 +129,9 @@ def named(monkeypatch: pytest.MonkeyPatch):
             _version(_LOANS, sentence="Gross ODA"),
             _version(_LONG, sentence=_LONG_TITLE),
         ]
-        shape = {"slots": {"crsPurpose": bound}} if bound else {}
+        shape = {"measurement_qualifier": "Nominal"}
+        if bound:
+            shape["slots"] = {"crsPurpose": bound}
         definitions = {dataset: {"slots": {}, "shape": shape} for dataset in inputs.values()}
         for dataset, members in (priced or {}).items():
             definitions[dataset] |= members
@@ -337,6 +339,19 @@ def test_a_step_names_the_variable_it_writes(named, steps, name) -> None:
     assert named(steps) == {_REF: name}
 
 
+@pytest.mark.parametrize(
+    "bound",
+    [
+        "CRSPurposeCode110",
+        {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]},
+        {"exact": "CRSPurposeCode110"},
+        {"absent": True},
+    ],
+)
+def test_a_step_has_its_name_however_its_dataset_binds_a_code_column(named, bound) -> None:
+    assert named([_DIVIDED], bound=bound) == {_REF: "Gross ODA as a share of gross national income"}
+
+
 def test_a_calculation_over_a_stored_one_names_what_both_wrote(named) -> None:
     halved = _step("s", "share", "made", "gni", operation="quotient")
     share = "Gross ODA as a share of gross national income"
@@ -385,7 +400,7 @@ def _purposes(level: int) -> dict:
     return {"role": "crsPurpose", "level": level}
 
 
-_ALONE = {"CRSPurposeCode110": "education, not split further (CRS Purpose)"}
+_ALONE = {"CRSPurposeCode110": "education, no further detail given (CRS Purpose)"}
 _TWO = {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}
 _LARGEST = {"order": "desc", "period": "latest", "limit": 3}
 
@@ -508,7 +523,7 @@ def test_a_drawing_and_its_rows_name_the_amounts_recorded_on_a_code_itself(
         labels, None, frame.table, version=version, deadline=None, datasets=_STORE
     )
 
-    name = "education, not split further (CRS Purpose)"
+    name = "education, no further detail given (CRS Purpose)"
     assert drawn["CRSPurposeCode110"] == name
     assert rows.fields["CRSPurposeCode110"]["label"] == name
 
@@ -804,6 +819,12 @@ _REAL = {"shape": {"measurement_qualifier": "RealValue"}}
             {_LOANS: _REAL},
             True,
             "Change in gross ODA (current prices) minus change in gross ODA (constant prices)",
+        ),
+        # Nothing says what prices the other is at.
+        (
+            {_AID: _CONSTANT, _LOANS: {"shape": {}}},
+            True,
+            "Change in gross ODA (constant 2024 US dollars) minus change in gross ODA",
         ),
         # A card saved without such words has the name it was saved with.
         ({_AID: _CONSTANT, _LOANS: _DOLLARS}, False, "Difference in change in gross ODA"),

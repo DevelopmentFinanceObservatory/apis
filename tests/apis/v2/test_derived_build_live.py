@@ -40,7 +40,7 @@ from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.serving.builds import takedown
+from dfo_apis.datasets.serving.builds import price_basis, takedown
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -165,6 +165,13 @@ def rig(store, tmp_path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixtur
     app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=made.runtime)
     made.client = TestClient(app, follow_redirects=False)
     return made
+
+
+@pytest.fixture(autouse=True)
+def _at_current_prices(monkeypatch):
+    """Every figure of the rig is in dollars, and its variables state no prices."""
+    declared = price_basis.declared_prices
+    monkeypatch.setattr(price_basis, "declared_prices", lambda names: declared(names) or "current")
 
 
 def _base(rig) -> str:
@@ -451,7 +458,7 @@ def test_the_files_name_the_amounts_recorded_on_a_code_itself_apart_from_its_tot
     )
 
     assert built.status_code == 201, built.text
-    assert "Health, not split further" in [each["label"] for each in built.json()["series"]]
+    assert "Health, no further detail given" in [each["label"] for each in built.json()["series"]]
 
 
 _EVERY = {
@@ -4964,13 +4971,13 @@ def test_the_plan_counts_heads_without_a_source_and_those_over_the_anonymous_row
     assert (planned.without_source, planned.over_anonymous_rows) == (1, 2)
 
 
-def _csv_names(rig, facts: dict) -> dict[str, str]:
-    """The name of each variable in the CSV of the version of `facts`, by its id."""
+def _csv_names(rig, facts: dict, *, column: str = "stat_var_label") -> dict[str, str]:
+    """The `column` of each variable in the CSV of the version of `facts`, its name, by its id."""
     with rig.store.transaction() as tx:
         version = v2_versions.get_version(tx, facts["id"])
     with rig.runtime.files.open(*file_location(version, "csv")) as source:
         rows = csv.DictReader(io.StringIO(source.read().decode("utf-8-sig")))
-        return {row["stat_var"]: row["stat_var_label"] for row in rows}
+        return {row["stat_var"]: row[column] for row in rows}
 
 
 def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypatch):
@@ -4996,7 +5003,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     for dataset in (joined, over):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
-        assert "written_by" not in created.json()
+        assert not {"written_by", "quotient_prices"} & created.json().keys()
         # An id is in no label of the facts, also of a version stored with one.
         first, second = sorted(expected)
         labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
@@ -5032,6 +5039,10 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         assert set(view["labels"].values()) == expected
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
+        # The two sides of the quotient are in one unit, whose prices only its data state.
+        assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "In current prices"}
+        in_file = _csv_names(rig, created.json(), column="unit_label")
+        assert set(in_file.values()) == {"Percent", "In current prices"}
         assert len(by_unit) == 2
 
     reads = []

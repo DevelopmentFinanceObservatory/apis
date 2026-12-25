@@ -52,6 +52,9 @@ _TYPES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "country/USA": (_COUNTRY, ("northamerica",)),
 }
 
+# The manifest of a base whose amounts are in current prices.
+_NOMINAL = {"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}}
+
 
 def _enrichment() -> EnrichmentLookup:
     return EnrichmentLookup(
@@ -188,7 +191,7 @@ class _Places(StoredVersions):
             version_id=version_id,
             inputs={} if source is None else {"a": source.replace("spec_", "cv_")},
             resolved_periods=None,
-            manifest={} if source is None else None,
+            manifest=_NOMINAL if source is None else None,
             facts={},
         )
 

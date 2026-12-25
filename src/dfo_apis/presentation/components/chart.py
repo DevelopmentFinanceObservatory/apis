@@ -34,6 +34,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     variable_labels,
 )
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
+from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.presentation.components.saved_on import OriginalUnread, SavedOn
 from dfo_apis.presentation.components.selection import (
     CHART_PAYLOAD_BYTES,
@@ -249,8 +250,14 @@ def draw_chart(
                 "limit_exceeded",
                 "The resolved chart and its rows must fit in the component response.",
             )
-        # A reader of the rows names their variables as the drawing does.
-        drawn = {str(row["stat_var"]).removeprefix("dcid:") for row in rows if row.get("stat_var")}
+        # A reader of the rows names their variables and codes as the drawing does.
+        drawn = {
+            cell.removeprefix("dcid:")
+            for row in rows
+            for column, cell in row.items()
+            if (column == "stat_var" or column.startswith(STAT_VAR_PREFIX))
+            and isinstance(cell, str)
+        }
         names = {ref: frame.labels[ref] for ref in sorted(drawn) if ref in frame.labels}
         return ChartDrawing(rows=rows, _chart=chart, names=names)
 

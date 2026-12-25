@@ -935,6 +935,39 @@ def test_a_level_above_a_bound_code_is_refused_unless_the_dataset_holds_the_whol
     assert whole in str(problem.detail)
 
 
+@pytest.mark.parametrize(
+    ("binding", "held", "broken_down"),
+    [
+        ("CRSPurposeCode110", {"CRSPurposeCode110"}, True),
+        ({"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}, {"110", "120"}, True),
+        ({"exact": "CRSPurposeCode110"}, None, False),
+        ({"absent": True}, None, False),
+    ],
+    ids=["a-code", "a-set", "a-code-without-those-below", "no-code"],
+)
+@pytest.mark.parametrize("by", ["crsPurpose", _level(2)], ids=["each-code", "a-level"])
+def test_a_column_is_broken_down_only_where_the_dataset_holds_the_codes_below(
+    binding, held, broken_down, by
+):
+    lines = _lines_of(
+        {
+            "identity_version": 2,
+            "window": {"kind": "all"},
+            "shape": {**_COMMITMENTS["shape"], "slots": {"crsPurpose": binding}},
+        }
+    )
+
+    problem, _ = _route_5([_of("each", "aggregate", "a", by=by)], {**_LINES, "a": lines})
+
+    codes = {f"CRSPurposeCode{code.removeprefix('CRSPurposeCode')}" for code in held or ()}
+    assert dict(lines.bound) == ({"crsPurpose": codes} if held else {})
+    assert (problem is None) == broken_down
+    if problem is not None:
+        # No edit is offered that would break the code down.
+        assert "has no column crsPurpose" in str(problem.detail)
+        assert "Add an aggregate step" not in str(problem.detail)
+
+
 @pytest.mark.parametrize("column", ["dac1AidType", "dac2aAidType"])
 def test_a_bound_code_column_that_does_not_add_up_is_refused_in_words_of_its_own(column):
     code = next(row.dcid for row in _CODES.codes if row.code_system == column)

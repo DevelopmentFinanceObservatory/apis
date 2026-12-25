@@ -137,7 +137,9 @@ class QuotientOfUnitMismatchError(Exception):
     """Both sides are money, in units the caller does not divide by each other
     (`run_quotient_of`'s `units_clash`)."""
 
-    def __init__(self, *, numerator_unit: UnitCell, denominator_unit: UnitCell) -> None:
+    def __init__(
+        self, *, numerator_unit: UnitCell | None, denominator_unit: UnitCell | None
+    ) -> None:
         self.numerator_unit = numerator_unit
         self.denominator_unit = denominator_unit
         super().__init__(
@@ -436,8 +438,8 @@ def run_quotient_of(
     )
     if (
         units_clash is not None
-        and numerator.unit is not None
-        and denominator.unit is not None
+        and numerator.cells.keys
+        and denominator.cells.keys
         and units_clash(numerator.unit, denominator.unit)
     ):
         raise QuotientOfUnitMismatchError(

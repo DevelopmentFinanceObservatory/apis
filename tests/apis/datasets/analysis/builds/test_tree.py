@@ -77,6 +77,9 @@ _RECIPIENTS = Lines(
 )
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 
+# The manifest of a base whose amounts are in current prices.
+_NOMINAL = {"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}}
+
 
 def _frame(rows: Sequence[tuple[str, str, float]], *, variable: str = "dcid:SV") -> Frame:
     return frame_of_rows(
@@ -717,7 +720,7 @@ class _Stored(StoredVersions):
         # groups a sum of it keeps. A base has one, and the base of a calculation no rows here.
         if version_id in self.inputs.values():
             return SimpleNamespace(
-                dataset_id=_BELOW, version_id=version_id, facts={}, inputs={}, manifest={}
+                dataset_id=_BELOW, version_id=version_id, facts={}, inputs={}, manifest=_NOMINAL
             )
         if version_id not in self.frames:
             raise InputUnreadable(f"version {version_id} has no row")
@@ -727,7 +730,7 @@ class _Stored(StoredVersions):
             version_id=version_id,
             facts={"coverage": {"rows": rows}},
             inputs=self.inputs,
-            manifest={} if self.manifest is None and not self.inputs else self.manifest,
+            manifest=self.manifest if self.inputs else {**_NOMINAL, **(self.manifest or {})},
         )
 
     def stored_frame(self, version) -> Frame:
@@ -1908,7 +1911,7 @@ class _Again(StoredVersions):
             version_id=version_id,
             facts={"coverage": {"rows": self.frames[version_id].num_rows}},
             inputs={} if base else {"c": _C.version_id},
-            manifest={"trace": _counts([self.frames[version_id]])} if base else None,
+            manifest={**_NOMINAL, "trace": _counts([self.frames[version_id]])} if base else None,
             resolved_periods=None,
         )
         return row

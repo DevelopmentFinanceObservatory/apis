@@ -10,6 +10,7 @@ from io import BytesIO
 
 import pyarrow as pa
 import pytest
+from dfo_frame_grammar import Frame
 from PIL import Image, ImageChops, ImageDraw
 
 from dfo_apis.presentation.components import chart
@@ -59,6 +60,11 @@ def source(
             for variable in variables
         ],
     )
+    return _stored(frame)
+
+
+def _stored(frame: Frame) -> tuple[BytesIO, Version]:
+    """`frame` as a version of a dataset stores it."""
     stream = BytesIO()
     write_canonical_frame((frame,), sink=stream)
     data = stream.getvalue()
@@ -642,6 +648,27 @@ def test_marked_history_without_a_withdrawal_reads_as_before() -> None:
     history = [{"version": _VERSION, "since": _TIME.isoformat(), "revision": 1}]
 
     assert marked_history(history, []) == history
+
+
+def test_the_rows_of_a_chart_have_the_names_its_drawing_gives_their_codes(monkeypatch) -> None:
+    """The amounts recorded on a code itself are named apart from the total of the code."""
+    code, named = "CRSPurposeCode110", "Education, no further detail given"
+    row = {"stat_var": _VAR, "recipient": _ETH, "time_period": "2021", "unit": "Person"}
+    row |= {"provenance": "provenance/test", "stat_var_crsPurpose": code, "value": 4.0}
+    frame = build_frame(role_keys=["recipient", "stat_var_crsPurpose"], rows=[row])
+    stream, version = _stored(frame)
+
+    class _Labels:
+        def lookup(self, refs, *, deadline=None):
+            return {ref: {"label": "Education"} for ref in refs if ref == code}
+
+    monkeypatch.setattr(
+        chart, "variable_labels", lambda _refs, *, codes, **_: dict.fromkeys(codes, named)
+    )
+
+    drawing = draw_chart(stream, version=version, kind="line", intent={}, enrichment=_Labels())
+
+    assert drawing.names[code] == named
 
 
 def test_charts_and_dimension_pickers_resolve_graph_labels() -> None:

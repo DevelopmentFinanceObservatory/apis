@@ -1265,7 +1265,7 @@ class RefusesInputs(Protocol):
 class ComparesInputUnits(Protocol):
     """A root source that says what the units of its rows are."""
 
-    def compared_unit(self, unit: UnitCell, tree: Mapping[str, Any]) -> ComparedUnit:
+    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
         """`unit`, a cell of the frame `tree` computed, as a two-sided step compares it
         (`evaluate.Policy`)."""
         ...

@@ -138,7 +138,7 @@ class CompareUnitMismatchError(Exception):
     is internally uniform, and it's the pairing across sides that's unsafe.
     """
 
-    def __init__(self, *, left_unit: UnitCell, right_unit: UnitCell) -> None:
+    def __init__(self, *, left_unit: UnitCell | None, right_unit: UnitCell | None) -> None:
         self.left_unit = left_unit
         self.right_unit = right_unit
         super().__init__(f"left resolved to unit {left_unit!r}, right to {right_unit!r}")
@@ -419,16 +419,13 @@ def slice_pair(
     if not (left.populated and right.populated):
         return left, right
     left_unit, right_unit = left.unit, right.unit
-    if left_unit is None or right_unit is None:
-        if right_unit is not None:
-            raise CompareUnitUnboundError(
-                unbound_side="left", bound_side="right", bound_unit=right_unit
-            )
-        if left_unit is not None:
-            raise CompareUnitUnboundError(
-                unbound_side="right", bound_side="left", bound_unit=left_unit
-            )
-    elif units_differ(left_unit, right_unit):
+    if left_unit is None and right_unit is not None:
+        raise CompareUnitUnboundError(
+            unbound_side="left", bound_side="right", bound_unit=right_unit
+        )
+    if right_unit is None and left_unit is not None:
+        raise CompareUnitUnboundError(unbound_side="right", bound_side="left", bound_unit=left_unit)
+    if units_differ(left_unit, right_unit):
         raise CompareUnitMismatchError(left_unit=left_unit, right_unit=right_unit)
     return left, right
 

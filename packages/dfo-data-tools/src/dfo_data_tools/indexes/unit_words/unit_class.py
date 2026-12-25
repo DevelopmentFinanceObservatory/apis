@@ -69,6 +69,9 @@ _PURCHASING_POWER_UNITS: Final = frozenset(
 )
 _PLAIN_CURRENCY: Final = "USD"
 
+_UNNAMED_CURRENCY: Final = "NationalCurrency"
+_UN_CURRENCIES: Final = "undata/UNIT_MEASURE-CR_"
+
 type UnitKind = Literal[
     "currency", "purchasing_power", "percent", "relative_change", "other", "none"
 ]
@@ -96,6 +99,15 @@ def is_purchasing_power(unit: str) -> bool:
     """Whether `unit` is a PPP or international-dollar unit (`_PURCHASING_POWER_UNITS`): an
     amount of money with no currency name."""
     return unit in _PURCHASING_POWER_UNITS
+
+
+def is_unnamed_currency(unit: str) -> bool:
+    """Whether `unit` is an amount of money in a currency that the unit registry cannot name: the
+    national currency of each place, or a code of the UN's currency units, such as
+    `undata/UNIT_MEASURE-CR_LCU`."""
+    if isinstance(parse_unit(unit), Money | UnpricedMoney):
+        return False
+    return unit == _UNNAMED_CURRENCY or unit.startswith(_UN_CURRENCIES)
 
 
 def is_per_head_denominator(denominator: str | None) -> bool:

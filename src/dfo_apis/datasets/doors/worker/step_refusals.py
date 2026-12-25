@@ -273,6 +273,8 @@ def _step_detail(
         )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
+    if slots := refusal.fix.get("fixed_slots"):
+        return _sentence(_not_convertible(slots, name, definition, step=step))
     if slots := refusal.fix.get("unpriced_slots"):
         return _sentence(_not_priced(slots, name, definition, step=step))
     if _deflated_apart(refusal):
@@ -310,15 +312,36 @@ def _not_priced(
 ) -> str:
     """That the prices of what `step` reads in `slots` are not known, so its two sides cannot be
     told to be in one unit (`compared_units.compared_unit`)."""
-    found = next((each for each in definition["steps"] if each["as"] == name), None)
-    sides = ["its inputs"]
-    if found is not None:
-        read = {side_of(found, slot) for slot in slots}
-        sides = list(dict.fromkeys(str(found[side]) for side in ("input", "of") if side in read))
+    sides = _sides_in(slots, name, definition)
     return (
         f"{step} needs both sides at the same prices, and the prices of {' and '.join(sides)} are "
         "not known. State the same unit in the definitions of both inputs."
     )
+
+
+def _not_convertible(
+    slots: Sequence[str], name: str | None, definition: Mapping[str, Any], *, step: str
+) -> str:
+    """That what `step` reads in `slots` is in constant prices of its own, in purchasing-power
+    dollars or in a currency with no name, which no definition can convert."""
+    sides = _sides_in(slots, name, definition)
+    if len(sides) == 1:
+        edit = f"Use a series at the same prices as {sides[0]} for the other side, or use another series in its place."
+    else:
+        edit = "Use two series that state one currency and the same prices."
+    return (
+        f"{step} needs both sides in one currency at the same prices, and {' and '.join(sides)} "
+        f"cannot be converted to another unit. {edit}"
+    )
+
+
+def _sides_in(slots: Sequence[str], name: str | None, definition: Mapping[str, Any]) -> list[str]:
+    """What the step `name` of `definition` reads in `slots`."""
+    found = next((each for each in definition["steps"] if each["as"] == name), None)
+    if found is None:
+        return ["its inputs"]
+    read = {side_of(found, slot) for slot in slots}
+    return list(dict.fromkeys(str(found[side]) for side in ("input", "of") if side in read))
 
 
 def _deflated_apart(refusal: Refusal) -> bool:

@@ -165,7 +165,7 @@ type InputRefused = Callable[[Frame, Mapping[str, Any]], Refusal | None]
 is given with its node of the computed tree (`Evaluation.tree`), which says what made it."""
 
 
-type ComparesUnits = Callable[[UnitCell, Mapping[str, Any]], ComparedUnit]
+type ComparesUnits = Callable[[UnitCell | None, Mapping[str, Any]], ComparedUnit]
 """A `unit` cell of a frame as the two sides of a step compare it. The cell is given with the
 frame's node of the computed tree (`Evaluation.tree`), which says what made it."""
 
@@ -1016,7 +1016,7 @@ class _Walk:
         # What the last comparison of the two sides read, by slot.
         units: dict[str, ComparedUnit] = {}
 
-        def compared(cell: UnitCell, slot: str) -> ComparedUnit:
+        def compared(cell: UnitCell | None, slot: str) -> ComparedUnit:
             assert self.policy.compared_unit is not None
             units[slot] = self.policy.compared_unit(cell, trees[slot])
             return units[slot]
@@ -1048,10 +1048,12 @@ class _Walk:
             if refused.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH and all(
                 each.money for each in units.values()
             ):
-                unpriced = [slot for slot, each in units.items() if not each.priced]
-                if unpriced:
-                    fix = {**refused.refusal.fix, "unpriced_slots": unpriced}
-                    refused.refusal = replace(refused.refusal, fix=fix)
+                found = {
+                    "unpriced_slots": [slot for slot, each in units.items() if not each.priced],
+                    "fixed_slots": [slot for slot, each in units.items() if not each.convertible],
+                }
+                fix = refused.refusal.fix | {name: slots for name, slots in found.items() if slots}
+                refused.refusal = replace(refused.refusal, fix=fix)
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
                 refused.verb = str(op_spec["verb"])
