@@ -15,7 +15,6 @@
       },
       "sentence": "Aid from Germany to every recipient by sector, 2015 to 2023, in current US dollars, from OECD CRS.",
       "coverage": {
-       "places": 140,
        "from": 2015,
        "to": 2023,
        "series": 140,
