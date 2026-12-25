@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.scope.axes.basis import names_a_basis
-from dfo_apis.search.scope.axes.headline import is_headline
+from dfo_apis.search.scope.axes.headline import headline_total, is_headline
 from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
 from search.engine.region.observations.party_totals import minted_party_totals
@@ -78,4 +78,16 @@ def unread_headline(
         )
         for position in positions
         if (token := tokens[position]).text.casefold() == OECD_HEADLINE.word
+    )
+
+
+def total_with_the_headline(identity: BaseIdentity, decision: ScopeDecision) -> str | None:
+    """The provider total whose headline answers in place of the one `unread_headline` found
+    unread (`scope.axes.headline.headline_total`), judged on the same answer. Scans coverage,
+    so an async caller runs it in a thread."""
+    stated = identity if decision.scope is None else decision.scope.compiled.identity
+    return headline_total(
+        stated,
+        facts=decision.facts,
+        totals_left_out=minted_party_totals(identity) is not None,
     )

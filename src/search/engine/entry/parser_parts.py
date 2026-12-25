@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
@@ -49,11 +50,13 @@ from dfo_apis.search.runtime.clients.parser_contract import MEMBER_AXES
 from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_lost_read
 from dfo_apis.search.scope.sources import match_source_words, source_dictionary
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import (
     DEFAULT_KINDS,
+    Ambiguous,
     NotFound,
     Resolution,
     Resolved,
@@ -243,7 +246,14 @@ def _read_part(
 def _unplaced(entity: ParsedEntity, resolution: Resolution) -> bool:
     """Whether `entity` names a class of parties and no place: the resolver finds nothing
     for its words, lacks the near match a misspelt place would have, and the words name no
-    whole population of a side (`whole_totals.named_whole`, "official donors")."""
+    whole population of a side (`whole_totals.named_whole`, "official donors"). A number after a
+    class or "code" ("recipient code 236") names one party, so the words stay a place."""
+    words = folded_words(entity.identity)
+    if any(
+        number.isdigit() and (word in {"code", "codes"} or class_noun_axis(word) is not None)
+        for word, number in pairwise(words)
+    ):
+        return False
     return (
         isinstance(resolution, NotFound)
         and not resolution.near_matches
@@ -445,9 +455,11 @@ async def with_sectors_read_as_places(
 ) -> list[ParsedPart]:
     """`parts`, a reader's of `query`, with each entity that is no place or organisation, and whose whole text is a
     sector's name, read as that sector (`sector_words.with_sector_for_place`): "Communications" of
-    "Aid to Ghana for Communications". Only such texts are resolved here, in one call bounded by
-    `deadline`, and one that names a place, an organisation or a group stays an entity. When that call is
-    lost the parts stay as they are, and their resolution meets the same fault."""
+    "Aid to Ghana for Communications". So is one that names only places that no dataset
+    lists as a party (`_names_a_party`), in a part that asks for aid and has another
+    recipient: "Industry", a town, of "Aid to Ghana for Industry". Only such texts are resolved
+    here, in one call bounded by `deadline`. When that call is lost the parts stay as they are, and
+    their resolution meets the same fault."""
     index = get_index()
     named = {
         entity.text: sectors
@@ -467,12 +479,27 @@ async def with_sectors_read_as_places(
         logger.warning("parser parts: sectors read as places not resolved", exc_info=True)
         note_lost_read("sectors_read_as_places", exc, cut=True)
         return list(parts)
-    places = {
-        text: sectors
-        for (text, sectors), answer in zip(named.items(), answers, strict=True)
-        if isinstance(answer, NotFound)
+    found = dict(zip(named, answers, strict=True))
+    unlisted = {
+        text: sectors for text, sectors in named.items() if not _names_a_party(found[text], index)
     }
-    return with_sector_for_place(parts, places, query=query, index=index)
+    places = {text: own for text, own in unlisted.items() if isinstance(found[text], NotFound)}
+    return with_sector_for_place(parts, places, unlisted=unlisted, query=query, index=index)
+
+
+def _names_a_party(answer: Resolution, index: CodeIndex) -> bool:
+    """Whether `answer` may give or receive aid: anything but a place, such as a town, that is no
+    country or region and that no dataset of `index` lists as a provider or recipient."""
+    match answer:
+        case NotFound():
+            return False
+        case Resolved(entity=entity):
+            entities = (entity,)
+        case Ambiguous(candidates=candidates):
+            entities = candidates
+        case _:
+            return True
+    return any(entity.kind != "place_other" or entity.dcid in index.parties for entity in entities)
 
 
 async def parser_name_corrections(

@@ -55,6 +55,7 @@ from dfo_apis.stores.specs.identity import stored_identity
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize
 from dfo_apis.stores.specs.v2 import _role_dcid as role_dcid
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_unit
 
 logger = logging.getLogger(__name__)
 
@@ -184,12 +185,26 @@ def public_base(
     return json.loads(canonical)
 
 
+def without_declared_unit(definition: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The public base `definition` with no `unit` where it asks for the one that its series is
+    declared in (`declared_unit`), since its figures are in that unit with nothing converted.
+    Any other definition, one of a wrong form included, as it is."""
+    unit, shape = definition.get("unit"), definition.get("shape")
+    if not isinstance(unit, dict) or not isinstance(shape, dict):
+        return definition
+    names = [shape.get(member) for member in ("variable", "population_type", "measure")]
+    if unit != declared_unit(name for name in names if isinstance(name, str)):
+        return definition
+    return {member: value for member, value in definition.items() if member != "unit"}
+
+
 def edited_definition(
     base: Mapping[str, Any], edit: Mapping[str, Any], *, base_id: str, rules: IdentityRules
 ) -> tuple[str, bytes]:
     """The id and canonical bytes of `base`, the public base definition of the dataset
     `base_id`, with the edit's `set` and `clear` applied (`apply_edit`), stored as a new
-    definition is stored. They are the base's id and bytes when the edit changes nothing.
+    definition is stored, without a unit its series is in already (`without_declared_unit`). They
+    are the base's id and bytes when the edit changes nothing.
 
     Raises:
         ProblemError: as `apply_edit` raises, `422 edit_changes_shape` at `/set/shape` for a
@@ -199,7 +214,7 @@ def edited_definition(
             `/set`, or at `/clear` for an edit with no `set`, for an edited definition the
             canonicaliser refuses.
     """
-    edited = apply_edit(base, edit)
+    edited = without_declared_unit(apply_edit(base, edit))
     changes = edit.get("set", {})
     if "shape" in changes and changes_shape(base, changes["shape"], rules=rules):
         raise ProblemError(

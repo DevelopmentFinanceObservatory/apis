@@ -8,6 +8,7 @@ import asyncio
 import dataclasses
 import threading
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from unittest.mock import patch
 
 import pytest
@@ -25,6 +26,8 @@ from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.indexes.origin_catalogue.tables import series_prices
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
     FacetBinding,
@@ -41,6 +44,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from search.engine.region.base_year_default import settling_base_years
 from search.engine.region.convertibility import (
     decide_option_units,
     decide_spec_unit,
@@ -418,6 +422,41 @@ def test_a_typed_unit_phrase_the_data_cannot_convert_to_answers_without_it(
     assert [(f.code, f.binding_ref) for f in result.departure_facts.values()] == departed
     assert all(f.asked == unit_text for f in result.departure_facts.values())
     assert ("query_qualifier_dropped" in [w.code for w in result.warnings]) is bool(departed)
+
+
+@pytest.mark.parametrize("best_effort", [True, False], ids=["typed", "stated"])
+@pytest.mark.parametrize(
+    ("unit_text", "route_4", "met"),
+    [
+        ("in constant 2010 US dollars", True, True),
+        ("in constant 2015 US dollars", True, False),
+        ("in constant 2010 US dollars", False, False),
+    ],
+    ids=["declared-year", "another-year", "off-route-4"],
+)
+def test_the_unit_that_a_series_is_declared_in_is_met_as_it_is(
+    monkeypatch, unit_text: str, route_4: bool, met: bool, best_effort: bool
+):
+    amount = SeriesAmount("USD", "constant", "test", 2010)
+    monkeypatch.setattr(
+        series_prices, "_series_amounts", lambda: {"testConvertExpenditure": amount}
+    )
+    with settling_base_years() if route_4 else nullcontext():
+        result = _run_text(
+            unit_text=unit_text,
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
+            nominal=False,
+            qualifier="RealValue",
+            provenance_declares_recipe={_PROVENANCE: False},
+            unit_text_best_effort=best_effort,
+        )
+    if not (met or best_effort):
+        assert result.status == "unsupported"
+        return
+    assert result.status == "definite", result.no_data_reason
+    assert result.specs[0].definition.identity.facets is None
+    assert (not result.departure_facts) is met
+    assert ("query_qualifier_dropped" in [w.code for w in result.warnings]) is not met
 
 
 def test_missing_materialise_graph_raises_infra_error():

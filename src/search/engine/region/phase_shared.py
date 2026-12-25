@@ -57,6 +57,7 @@ from dfo_apis.search.retrieval.units.unit_refs import satisfies as unit_satisfie
 from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_unit
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.recipes import (
@@ -373,6 +374,26 @@ def unit_conversion_refusal(
     )
 
 
+def asks_for_declared_unit(state: ResolveState) -> bool:
+    """Whether the leg asks for the unit that its series is declared in (`declared_unit`), so that
+    the series answers as it is. On route 4 of `/v2` alone, as `own_base_year` is."""
+    unit, shape = state.unit_request, state.shape_draft
+    if unit is None or shape is None or not settles_base_years():
+        return False
+    declared = declared_unit((shape.pop_type_dcid, shape.meas_prop_dcid))
+    return unit.model_dump(exclude_none=True) == declared
+
+
+def drop_unit_request(state: ResolveState) -> None:
+    """Have the leg read as if no unit were asked."""
+    state.unit_request = None
+    state.bound_unit_outcome = None
+    state.unit_facet_filter = None
+    state.bound_facet_axes = {}
+    state.unit_request_basis = None
+    state.unit_elected_selections = None
+
+
 def withdraw_typed_unit(state: ResolveState, exc: UnitConversionRefusal) -> bool:
     """Whether the leg answers without its unit request instead of refusing it, for a unit
     election refused for conversion (`UNIT_CONVERSION_REFUSALS`).
@@ -388,12 +409,7 @@ def withdraw_typed_unit(state: ResolveState, exc: UnitConversionRefusal) -> bool
     if not state.unit_text_best_effort or state.unit_text is None:
         return False
     stated = _answer_states_unit_text(state)
-    state.unit_request = None
-    state.bound_unit_outcome = None
-    state.unit_facet_filter = None
-    state.bound_facet_axes = {}
-    state.unit_request_basis = None
-    state.unit_elected_selections = None
+    drop_unit_request(state)
     if stated:
         return True
     warning = Warning(

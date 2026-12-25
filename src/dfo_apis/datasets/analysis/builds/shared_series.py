@@ -353,11 +353,12 @@ def of_an_input(detail: str, measure: str | None) -> str:
 
 
 def in_a_wrong_unit(detail: str, measure: str | None) -> str:
-    """The `detail` of a dataset of `measure` that is labelled with a unit it is not in, for a
+    """The `detail` of a dataset of `measure` that is not in the unit it asks for, for a
     calculation that reads it, directly or through others, and what to do there."""
     named = f' of "{measure}"' if measure else ""
     return (
-        f"An input of this calculation is, or reads, a dataset{named} in a unit that is not its own. "
+        f"An input of this calculation is, or reads, a dataset{named} that is not in the unit "
+        "it asks for. "
         f"{detail} Read that dataset with no unit, or another dataset at this input."
     )
 

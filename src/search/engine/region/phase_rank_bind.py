@@ -1324,6 +1324,7 @@ _COPIED_FIELDS = frozenset(
         "slot_defaults",
         "query_qualifiers",
         "would_refuse",
+        "headline_total",
         "word_verdicts",
         "stated_word_ratings",
         "coverage_judged",

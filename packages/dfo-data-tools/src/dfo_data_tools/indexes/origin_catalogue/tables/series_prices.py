@@ -85,6 +85,16 @@ def declared_amount(names: Iterable[str]) -> SeriesAmount | None:
     return next((declared[name] for name in names if name in declared), None)
 
 
+def declared_unit(names: Iterable[str]) -> dict[str, object] | None:
+    """The unit that a series, by any of the `names` it goes by, is in as it is, in the form that a
+    definition asks for one: US dollars at constant prices of one base year. `None` for any other
+    series: a definition states no purchasing-power dollars, and a conversion gives current ones."""
+    declared = declared_amount(names)
+    if declared is None or declared.currency != "USD" or declared.base_year is None:
+        return None
+    return {"currency": "USD", "prices": declared.prices, "base_year": declared.base_year}
+
+
 def in_current_dollars(series: str) -> str | None:
     """The series of the same measure in current US dollars, `None` where none is served."""
     return _listed()["in_current_dollars"].get(series)
@@ -119,6 +129,7 @@ __all__ = [
     "SeriesCurrency",
     "SeriesPrices",
     "declared_amount",
+    "declared_unit",
     "in_current_dollars",
     "packaged_series_prices",
     "publisher_name",

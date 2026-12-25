@@ -1124,7 +1124,7 @@ class StoredVersions:
         """The dataset and the caution of the first version that surely counts amounts twice, or that is a
         calculation of amounts in unlike units (`unlike_units_caution`), of `version_id` and those it
         was computed from, and `None` where none says so. With `wrong_units`, a base version whose
-        figures are not in the unit they are labelled with is one too (`stored_amounts_caution`)."""
+        figures are not in the unit it asks for is one too (`stored_amounts_caution`)."""
         version = self.version(version_id)
         if wrong_units and (caution := stored_amounts_caution(version)) is not None:
             return version.dataset_id, {**caution, "params": _WRONG_UNIT}

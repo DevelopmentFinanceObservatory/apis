@@ -1744,7 +1744,10 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
     assert error.value.cause == "nominal_undeclared"
     assert f"{series} is in {are}, which" in str(error.value)
     assert caution is not None
-    assert str(caution["detail"]).startswith(f"The figures are in {are}, not in")
+    # A card shows the unit of the series, and a file stored earlier the one asked for.
+    assert "label" not in str(caution["detail"])
+    assert "asks for current US dollars, which this series" in str(caution["detail"])
+    assert f"Its figures are in {are}." in str(caution["detail"])
     dollars = in_current_dollars(series)
     assert (f"read {dollars}" in str(error.value)) is (dollars is not None)
 
@@ -1812,3 +1815,34 @@ def test_a_variable_a_calculation_wrote_is_in_the_unit_of_what_it_is_computed_fr
     }
     assert priced_unit("USDollar", "dcid:ops_both", prices=read) is None
     assert all(of_build(ref) == read.basis_of(ref) for ref in written)
+
+
+def test_a_refused_unit_names_the_base_year_of_a_series_declared_by_its_population_type():
+    unit = FacetBinding(state="request", request=AskedUnit("USD", "constant", 2015))
+    asked = MaterialisationRequest(
+        stat_var="dcid:undata/unido/NA_GDPCOD",
+        role_bindings={},
+        declared_roles=(_PLACE,),
+        facet_bindings={"unit": unit},
+        window=RequestedWindow(kind="all"),
+    )
+    shape = {"measure": "value", "population_type": "undata/unido/SERIES-NA_GDPCOD"}
+
+    with pytest.raises(RecipeNotDeclaredError) as error:
+        refuse_other_amounts([asked], shape)
+
+    assert "SERIES-NA_GDPCOD is in US dollars at constant 2020 prices" in str(error.value)
+
+
+@pytest.mark.parametrize(("year", "warned"), [(2015, False), (2020, True)])
+def test_a_stored_dataset_that_asks_for_the_unit_of_its_series_has_no_caution(year, warned):
+    unit = FacetBinding(state="request", request=AskedUnit("USD", "constant", year))
+    asked = MaterialisationRequest(
+        stat_var=f"dcid:{_REAL_GDP}",
+        role_bindings={},
+        declared_roles=(_PLACE,),
+        facet_bindings={"unit": unit},
+        window=RequestedWindow(kind="all"),
+    )
+
+    assert (other_amounts_caution([asked]) is not None) is warned

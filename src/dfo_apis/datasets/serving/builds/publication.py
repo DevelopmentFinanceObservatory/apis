@@ -74,7 +74,8 @@ it or after it:
    An existing row is locked before the rewrite, and the lock returns its withdrawal
    (`v2_versions.lock_version`), so a takedown that committed while publication waited on the lock
    refuses the version as step 2 does. A row that stays as it was takes one warning of the build, that
-   its figures are not in the unit they are labelled with. A version issued again takes this build whole: its
+   its figures are not in the unit asked for, and loses one that the build does not give. A version
+   issued again takes this build whole: its
    withdrawal moves to the history (`takedown_causes.end`), and an unexpired row, whose files are
    tombstones and whose facts lost their figures, is replaced as one with a lost object is.
 5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
@@ -916,13 +917,13 @@ def _state_unit_caution(
     tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
 ) -> None:
     """State on the locked `row`, which keeps its own facts, the warning of a build's `facts` that its
-    figures are not in the unit they are labelled with (`price_basis.other_amounts_caution`), in
-    place of the one it has."""
+    figures are not in the unit asked for (`price_basis.other_amounts_caution`), in place of the one
+    it has, which goes where the build gives none."""
     stated = cast("list[Mapping[str, object]]", row.facts.get("warnings") or [])
     built = cast("list[Mapping[str, object]]", facts.get("warnings") or [])
     now = [each for each in built if each["code"] == UNIT_CONVERSION_UNAVAILABLE]
     before = [each for each in stated if each["code"] == UNIT_CONVERSION_UNAVAILABLE]
-    if now and now != before and not row.inputs:
+    if now != before and not row.inputs:
         others = [each for each in stated if each not in before]
         v2_versions.state_facts(tx, row.version_id, {"warnings": [*others, *now]})
 

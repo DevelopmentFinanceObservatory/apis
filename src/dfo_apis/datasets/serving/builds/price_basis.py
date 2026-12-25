@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 from typing import Any, Final, cast
 
 from dfo_frame_grammar import unit_cell_from_json
@@ -30,10 +31,15 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
     SeriesPrices,
     declared_amount,
+    declared_unit,
     in_current_dollars,
     rate_currency,
 )
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.indexes.unit_words.price_basis import PriceBasis as WordedPrices
+from dfo_data_tools.indexes.unit_words.price_basis import price_basis_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
+from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -416,13 +422,18 @@ def series_prices(
 
 @dataclass(frozen=True, slots=True)
 class _OtherAmounts:
-    """A `series` asked for in a unit that no definition converts it to: what its figures `are`, and
-    the series of its measure in current US dollars, `None` where none is served."""
+    """A `series` `asked` for in a unit that no definition converts it to: what its figures `are`,
+    the series of its measure in current US dollars, `None` where none is served, and whether its
+    figures are in the unit asked for as they are (`met`)."""
 
     series: str
+    asked: str
     are: str
     in_dollars: str | None
+    met: bool
 
+
+_NO_SHAPE: Final[Mapping[str, object]] = MappingProxyType({})
 
 _CURRENCIES: Mapping[str, str] = {
     "USD": "US dollars",
@@ -432,37 +443,54 @@ _CURRENCIES: Mapping[str, str] = {
 }
 
 
-def _other_amounts(series_asked: Iterable[str]) -> _OtherAmounts | None:
-    """The first of `series_asked`, each asked for in a unit, that is declared in purchasing-power
-    dollars or at constant prices. No recipe converts either, and the graph serves some of them in
+def _other_amounts(
+    units_asked: Iterable[tuple[str, UnitRequest]], shape: Mapping[str, object] = _NO_SHAPE
+) -> _OtherAmounts | None:
+    """The first of `units_asked`, each a series and the unit asked of it, that is declared in
+    purchasing-power dollars or at constant prices, by the names of its definition's `shape` too. No recipe converts either, and the graph serves some of them in
     the unit of current US dollars, so the request only renames their figures."""
-    for series in map(bare_dcid, series_asked):
-        declared = declared_amount([series])
-        if declared is None:
+    for ref, unit in units_asked:
+        series = _series(_names([ref], shape))
+        declared = None if series is None else declared_amount([series])
+        if series is None or declared is None:
             continue
         if declared.currency != "international" and declared.prices != "constant":
             continue
         year = "" if declared.base_year is None else f"{declared.base_year} "
         prices = {"current": " at current prices", "constant": f" at constant {year}prices"}
         are = _CURRENCIES[declared.currency] + prices.get(declared.prices, "")
-        return _OtherAmounts(series, are, in_current_dollars(series))
+        own = declared_unit([series])
+        met = own is not None and unit == UnitRequest(**cast("dict[str, Any]", own))
+        return _OtherAmounts(series, _in_the_unit(unit), are, in_current_dollars(series), met)
     return None
 
 
-def _asked_in_a_unit(requests: Iterable[MaterialisationRequest]) -> Iterator[str]:
+def _in_the_unit(unit: UnitRequest) -> str:
+    """The words of a unit asked for, "constant 2015 US dollars". A role names the currency of each
+    of its members."""
+    noun = currency_noun(unit.currency, label=None) if unit.currency.isupper() else "local currency"
+    return price_basis_phrase(WordedPrices(unit.prices, unit.base_year), currency_noun=noun)
+
+
+def _asked_in_a_unit(
+    requests: Iterable[MaterialisationRequest],
+) -> Iterator[tuple[str, UnitRequest]]:
     for request in requests:
         binding = request.facet_bindings.get("unit")
         if binding is not None and binding.request is not None:
-            yield request.stat_var
+            yield request.stat_var, binding.request
 
 
-def refuse_other_amounts(requests: Iterable[MaterialisationRequest]) -> None:
-    """Refuse a unit that would only rename the figures of a series (`_other_amounts`).
+def refuse_other_amounts(
+    requests: Iterable[MaterialisationRequest], shape: Mapping[str, object] = _NO_SHAPE
+) -> None:
+    """Refuse a unit that would only rename the figures of a series (`_other_amounts`), of the
+    definition with `shape`.
 
     Raises:
         RecipeNotDeclaredError: `nominal_undeclared`, for the first such series.
     """
-    if (found := _other_amounts(_asked_in_a_unit(requests))) is None:
+    if (found := _other_amounts(_asked_in_a_unit(requests), shape)) is None:
         return
     other = f", or read {found.in_dollars} for current US dollars" if found.in_dollars else ""
     raise RecipeNotDeclaredError(
@@ -484,23 +512,29 @@ def stored_amounts_caution(version: Version) -> dict[str, object] | None:
     manifest = version.manifest or {}
     definition = cast("Mapping[str, Any]", manifest.get("definition") or {})
     facets = (definition.get("identity") or {}).get("facets") or {}
-    if version.inputs or not (facets.get("unit") or {}).get("request"):
+    asked = (facets.get("unit") or {}).get("request")
+    if version.inputs or not asked:
         return None
-    trace = cast("Mapping[str, Any]", manifest.get("trace") or {})
-    return _caution(
-        _other_amounts(refs_from_resolved_stat_vars(trace.get("resolved_stat_vars") or []) or ())
+    currency = asked["currency"]
+    unit = UnitRequest(
+        currency if isinstance(currency, str) else currency["role"],
+        asked["prices"],
+        asked.get("base_year"),
     )
+    trace = cast("Mapping[str, Any]", manifest.get("trace") or {})
+    refs = refs_from_resolved_stat_vars(trace.get("resolved_stat_vars") or []) or ()
+    return _caution(_other_amounts((ref, unit) for ref in refs))
 
 
 def _caution(found: _OtherAmounts | None) -> dict[str, object] | None:
-    if found is None:
+    if found is None or found.met:
         return None
     other = f" For current US dollars, read {found.in_dollars}." if found.in_dollars else ""
     return {
         "code": UNIT_CONVERSION_UNAVAILABLE,
         "severity": UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
-        "detail": f"The figures are in {found.are}, not in the unit they are labelled with, and "
-        f"nothing converts them to it.{other}",
+        "detail": f"The dataset asks for {found.asked}, which this series cannot be converted to. "
+        f"Its figures are in {found.are}.{other}",
     }
 
 
