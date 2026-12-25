@@ -4,19 +4,37 @@ A `StoredDescription` is one JSON document: the version's own `DescriptionRecord
 calculation, one short record of each base dataset it was computed from (`input_record`). A
 description is composed from the document alone, so a calculation is described after the
 versions it read have expired.
+
+The document has a `format` of its own, `FORMAT`, apart from the `schema_version` of each record. A
+reader takes a document it cannot read, of another format or with a record of a later schema, for
+none, and its card is served without a description. A document over `MAX_BYTES` is not stored.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from pydantic import ValidationError
 
 from dfo_data_tools.description.records.facts import (
     DescriptionRecord,
     SeriesFacts,
     StatusCounts,
 )
+
+logger = logging.getLogger(__name__)
+
+FORMAT = 1
+"""The format of the documents this release writes, and the only one it reads. A member that a
+reader of this format would misread takes a new number."""
+
+MAX_BYTES = 256 * 1024
+"""The most UTF-8 bytes of compact JSON one document takes. The steps in it are at most 64 KiB
+(`dfo_descriptions.MAX_STEPS_BYTES`)."""
 
 _NO_SERIES = SeriesFacts(
     series=None,
@@ -40,24 +58,41 @@ class StoredDescription:
     record: DescriptionRecord
     inputs: tuple[DescriptionRecord, ...] = ()
 
-    def document(self) -> dict[str, Any]:
-        """The description as stored."""
-        return {
+    def document(self) -> dict[str, Any] | None:
+        """The description as stored, `None` for one over `MAX_BYTES`."""
+        document = {
+            "format": FORMAT,
             "record": self.record.model_dump(mode="json"),
             "inputs": [held.model_dump(mode="json") for held in self.inputs],
         }
+        size = len(json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode())
+        if size > MAX_BYTES:
+            logger.warning(
+                "the description of %s takes %d bytes, over %d, and is not stored",
+                self.record.content_version,
+                size,
+                MAX_BYTES,
+            )
+            return None
+        return document
 
     @classmethod
-    def of(cls, document: Mapping[str, Any]) -> StoredDescription:
-        """The description `document` stores.
-
-        Raises:
-            pydantic.ValidationError: a record in it is not one this release reads.
-        """
-        return cls(
-            record=DescriptionRecord.model_validate(document["record"]),
-            inputs=tuple(map(DescriptionRecord.model_validate, document["inputs"])),
-        )
+    def read(cls, document: Mapping[str, Any] | None) -> StoredDescription | None:
+        """The description that the stored `document` is, `None` where there is none or this
+        release cannot read it."""
+        if document is None:
+            return None
+        try:
+            if (found := document["format"]) != FORMAT:
+                raise ValueError(f"format {found}")
+            return cls(
+                record=DescriptionRecord.model_validate(document["record"]),
+                inputs=tuple(map(DescriptionRecord.model_validate, document["inputs"])),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            why = exc.error_count() if isinstance(exc, ValidationError) else exc
+            logger.warning("a stored description is not read: %s: %s", type(exc).__name__, why)
+            return None
 
     @property
     def bases(self) -> tuple[DescriptionRecord, ...]:
@@ -102,4 +137,4 @@ def input_record(record: DescriptionRecord) -> DescriptionRecord:
     )
 
 
-__all__ = ["StoredDescription", "input_record"]
+__all__ = ["FORMAT", "MAX_BYTES", "StoredDescription", "input_record"]

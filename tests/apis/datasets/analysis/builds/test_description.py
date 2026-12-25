@@ -17,8 +17,13 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import described_steps
-from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription, input_record
-from dfo_data_tools.description.records.facts import SourceEvidence
+from dfo_apis.datasets.versions.manifests import stored_description
+from dfo_apis.datasets.versions.manifests.stored_description import (
+    FORMAT,
+    StoredDescription,
+    input_record,
+)
+from dfo_data_tools.description.records.facts import SCHEMA_VERSION, SourceEvidence
 from dfo_data_tools.description.records.steps import MAX_COMPUTED_STEPS, Step, VersionRef
 from dfo_data_tools.description.text.compose import describe_version, version_title
 from tests.apis.datasets._frame_chunks import frame_of_rows
@@ -125,7 +130,7 @@ def _build(
         titles=_TITLES,
         labels={_UK: "United Kingdom"},
     )
-    assert StoredDescription.of(json.loads(json.dumps(stored.document()))) == stored
+    assert StoredDescription.read(json.loads(json.dumps(stored.document()))) == stored
     return stored, computed.evaluation.frame, own
 
 
@@ -317,3 +322,25 @@ def test_steps_that_cannot_be_stated_whole_are_left_out_and_the_inputs_stay(faul
     assert stored.record.steps is None
     assert stored.record.computed is not None
     assert [each.id for each in stored.record.computed.inputs] == [_AID.dataset_id]
+
+
+def test_a_document_that_this_release_cannot_read_is_no_description():
+    stored, _, _ = _sum()
+    document = stored.document()
+    assert document is not None
+
+    assert StoredDescription.read(None) is None
+    assert StoredDescription.read(document | {"format": FORMAT + 1}) is None
+    assert StoredDescription.read({k: v for k, v in document.items() if k != "format"}) is None
+    later = document["record"] | {"schema_version": SCHEMA_VERSION + 1}
+    assert StoredDescription.read(document | {"record": later}) is None
+
+
+def test_a_description_over_the_limit_is_not_stored(monkeypatch: pytest.MonkeyPatch):
+    stored, _, _ = _sum()
+    size = len(json.dumps(stored.document(), ensure_ascii=False, separators=(",", ":")).encode())
+
+    monkeypatch.setattr(stored_description, "MAX_BYTES", size)
+    assert stored.document() is not None
+    monkeypatch.setattr(stored_description, "MAX_BYTES", size - 1)
+    assert stored.document() is None
