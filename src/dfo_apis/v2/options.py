@@ -27,11 +27,10 @@ alternatives use (`AlternativeScope.axis`). Each item states its `kind`: `entity
   slot's options with `rows`, `rows_exact`, `parent` and, on an option counted with rows,
   the route 5 edit that binds the slot to the option's code (`set.slots`).
 
-Every role but an entity role lists from the dataset's described part (`described_part`),
-described with what the role lists alone. A constraint slot takes option coverage, which counts
-its options. A facet takes the facet menus without it, and no slot menu is read for one. `currency` and `base_year` list the part's unit
-conversion and take neither, so they read no other value of a slot. A kept part that has more
-serves a role that takes less.
+Every role but an entity role lists from the dataset's described part (`described_part`). A
+constraint slot asks for option coverage, which counts its options. A facet, `currency` and
+`base_year` ask for none, so they wait for no graph read of a slot menu. A kept part that has more
+serves a role that asks for less.
 
 The dataset is looked up read-only (`known.known_definition`). An id the id map has answers
 `308` whatever its spelling, an `ops_` id included. A quarantined id answers `404 not_found`.
@@ -361,8 +360,7 @@ async def _role_listing(
     """The options `role` lists on the dataset `dataset_id`. An entity role reads the
     dataset's stored identity (`described_identity`) and runs the options door's coverage
     once (`entity_listing`). It has the `clear` member (`_role_clear`). Any other role reads
-    the part described with what it lists (`role_listing`): the menus for any but a conversion
-    role, and option coverage for a constraint slot alone.
+    the described part (`role_listing`), asking for option coverage for a constraint slot alone.
 
     Raises:
         ProblemError: `not_found` for a dataset the engine cannot describe, and as

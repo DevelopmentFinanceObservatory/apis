@@ -362,9 +362,7 @@ def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
     built = short_budget(monkeypatch, soft=0.2, hard=0.5)
     budgets: list[object] = []
 
-    async def slow(
-        definition, *, context, option_coverage=False, answer=False, menus=True, budget=None
-    ):
+    async def slow(definition, *, context, option_coverage=False, answer=False, budget=None):
         budgets.append(budget)
         await asyncio.sleep(30)
         raise AssertionError("the describe outlived its deadline")
