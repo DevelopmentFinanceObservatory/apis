@@ -301,6 +301,8 @@ def test_a_named_version_is_issued_again_whole_and_can_be_taken_down_again(
     elif row == "gone":
         _leave_only_api_versions()
     began_before = _claimed(jobs, family.dataset).claimed_at
+    # An image without the column leaves the description when it withdraws a version.
+    _sql("UPDATE datasets.v2_version SET description = '{\"format\": 1}' WHERE id = %s", root)
     lift(family.dataset, "--reissue", root, "--apply")
     assert _build(store, jobs, buckets, family.dataset, root, read_at=began_before) is None
     assert _closed(store, root) == {root}
@@ -312,6 +314,7 @@ def test_a_named_version_is_issued_again_whole_and_can_be_taken_down_again(
     with store.transaction() as tx:
         version = v2_versions.get_version(tx, root)
         assert not v2_versions.get_withdrawal(tx, root)
+        assert v2_versions.get_descriptions(tx, [root]) == {}
     assert version is not None and "preview" in version.facts
     tier = Tier.pinned if row == "kept" else Tier.working
     assert keeping.file_location(version, "csv")[0] == tier

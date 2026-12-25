@@ -62,6 +62,9 @@ from dfo_apis.datasets.serving.operations.jobs import (
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.versions.manifests import stored_description, version_descriptions
+from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
+from dfo_apis.datasets.wire.records.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -73,6 +76,7 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.indexes.binding.release import (
     bound_release_or_none,
     bound_served_release,
@@ -92,6 +96,7 @@ from tests.apis.datasets.serving.builds._support import (
 )
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
 from tests.apis.datasets.test_materialise_semaphore import _swapping_release
+from tests.apis.datasets.versions.manifests.test_description_record import _family_raw, _mint
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -214,6 +219,19 @@ def _working_expiry(version: v2.Version) -> datetime:
         [recorded.object_name for recorded in version.files.values()],
     )
     return min(version.built_at + VERSION_LIFETIME, registered + WORKING_OBJECT_LIFETIME)
+
+
+def _descriptions(store, *version_ids: str) -> dict[str, Any]:
+    with store.transaction() as tx:
+        return dict(v2.get_descriptions(tx, version_ids))
+
+
+def _described(dataset: str, version_id: str, name: str, *inputs: DescriptionRecord):
+    """A stored description that has `name` for its title, over the short records `inputs`."""
+    record = _mint(_family_raw())
+    evidence = record.evidence.model_copy(update={"title": name})
+    named = {"id": dataset, "content_version": version_id, "evidence": evidence}
+    return StoredDescription(record.model_copy(update=named), inputs)
 
 
 def _dataset(store, dataset_id: str) -> v2.Dataset:
@@ -1288,9 +1306,50 @@ def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
     return hashlib.sha256(digest).hexdigest(), objects.sha256(version.files["csv"].object_name)
 
 
-def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(store, jobs, objects):
-    final = _build(store, jobs, objects, _claimed(jobs, register_definition(build_deps(store))))
+@pytest.mark.parametrize("fault", [None, "mint_record", "describe", "over_the_limit"])
+def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(
+    store, jobs, objects, monkeypatch, caplog, fault
+):
+    """The build stores its description record beside facts and files that do not change by it. A
+    record that cannot be made or is over the limit leaves the version without one and logs one
+    line."""
+    dataset = register_definition(build_deps(store))
 
+    def fail(*_args, **_options):
+        raise ValueError("no record")
+
+    if fault == "mint_record":
+        monkeypatch.setattr(version_descriptions, "mint_record", fail)
+    elif fault == "describe":
+        monkeypatch.setattr(version_descriptions.MintDescriber, "describe", fail)
+    elif fault == "over_the_limit":
+        monkeypatch.setattr(stored_description, "MAX_BYTES", 1)
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.status == "succeeded" and final.result_version is not None
+    version = _version(store, final.result_version)
+    assert version.version_id == base_version_id(
+        dataset_id=dataset, rows_sha256=str(version.facts["rows_sha256"])
+    )
+    failures = [
+        r
+        for r in caplog.records
+        if DESCRIPTION_BUILD_FAILED_MARKER in r.getMessage()
+        or r.name == stored_description.__name__
+    ]
+    assert len(failures) == (0 if fault is None else 1)
+    stored = _descriptions(store, version.version_id)
+    if fault is None:
+        description = StoredDescription.read(stored[version.version_id])
+        assert description is not None and description.inputs == ()
+        record = description.record
+        assert (record.id, record.content_version) == (dataset, version.version_id)
+        assert record.variables is not None and record.series.rows == 2
+        assert record.evidence.title == version.facts.get("sentence")
+        assert record.evidence.sources
+    else:
+        assert stored == {}
     digests = _facts_and_csv_sha256(store, objects, final)
     assert digests == _FACTS_AND_CSV_SHA256["plain"]
 
@@ -1566,6 +1625,48 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
     }
     with store.transaction() as tx:
         assert v2.version_sources(tx, _A) == list(sources)
+
+
+def test_a_rewritten_version_takes_the_description_of_its_new_build(store, jobs):
+    """A build with none leaves the one the row has. An unexpired row takes a description where it
+    has none, and stays as it was in all else."""
+    dataset = register_definition(build_deps(store))
+    start = datetime.now(UTC) - timedelta(days=1)
+    expired = "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s"
+    unbuilt = "UPDATE datasets.v2_version SET release = NULL WHERE id = %s"
+    titles = []
+    for hour, (name, before) in enumerate(
+        [
+            (None, None),
+            ("filled", None),
+            ("live", None),
+            ("refreshed", expired),
+            (None, expired),
+            ("live", None),
+            ("completed", unbuilt),
+        ]
+    ):
+        if before is not None:
+            _sql(before, _A)
+        described = None if name is None else _described(dataset, _A, name)
+        read_at = start + timedelta(hours=hour)
+        row = None if hour == 0 else _version(store, _A)
+        outcome = publish_registered(
+            store,
+            job=_claimed(jobs, dataset),
+            built=_built(dataset, read_at=read_at, description=described),
+            serving=None,
+        )
+        assert isinstance(outcome, Published)
+        if name in ("filled", "live"):
+            assert not outcome.inserted and not outcome.refreshed
+            assert _version(store, _A) == row
+            failed = "SELECT kind FROM datasets.operation WHERE state = 'failed'"
+            assert _sql(failed) == []
+        stored = _descriptions(store, _A).get(_A)
+        titles.append(stored and stored["record"]["evidence"]["title"])
+
+    assert titles == [None, "filled", "filled", "refreshed", "refreshed", "refreshed", "completed"]
 
 
 @pytest.mark.parametrize("flips", [False, True], ids=["swap-still-running", "swap-ends"])

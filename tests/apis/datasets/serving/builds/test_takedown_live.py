@@ -28,6 +28,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
 )
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.versions.manifests.stored_description import input_record
 from dfo_apis.maintenance import overlaps, upkeep
 from dfo_apis.presentation.components.withdraw import TakedownImpact
 from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares, Drawings, PublicVersions
@@ -48,7 +49,14 @@ from tests.apis.datasets.serving.builds._support import (
     publish_registered,
     register_definition,
 )
-from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed, _dataset, _sql
+from tests.apis.datasets.serving.builds.test_build_live import (
+    _built,
+    _claimed,
+    _dataset,
+    _described,
+    _descriptions,
+    _sql,
+)
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -1435,3 +1443,72 @@ def test_a_takedown_takes_the_figures_out_of_the_facts(store, jobs, buckets, com
         "SELECT facts ->> 'rows_sha256' FROM datasets.v2_version WHERE id = %s", _BASE
     )
     assert facts
+
+
+def test_a_takedown_drops_the_description_of_every_version_over_the_withdrawn_one(
+    store, jobs, buckets, command
+):
+    """The description of a calculation names the base datasets under it, at any depth."""
+    deps = build_deps(store)
+    base, over, twice, other = (
+        register_definition(deps, window=window)
+        for window in (
+            {"kind": "all"},
+            {"kind": "latest"},
+            {"kind": "range", "start_year": 2001},
+            {"kind": "range", "start_year": 2002},
+        )
+    )
+    described = _described(base, _BASE, "Secret figures")
+    under = input_record(described.record)
+    chain = {
+        _BASE: (base, {}, described),
+        _DERIVED: (over, {"x": _BASE}, _described(over, _DERIVED, "A sum", under)),
+        _TWICE_DERIVED: (
+            twice,
+            {"y": _DERIVED},
+            _described(twice, _TWICE_DERIVED, "A share of a sum", under),
+        ),
+        _REPLACEMENT: (other, {}, _described(other, _REPLACEMENT, "Sound figures")),
+    }
+    for version, (dataset, inputs, description) in chain.items():
+        _publish(store, jobs, buckets, dataset, version, inputs=inputs, description=description)
+    named = "SELECT id FROM datasets.v2_version WHERE description::text LIKE %s ORDER BY id"
+    assert [version for (version,) in _sql(named, "%Secret figures%")] == list(chain)[:3]
+    assert set(_descriptions(store, *chain)) == set(chain)
+
+    command(buckets, dry_run=False)
+
+    assert set(_descriptions(store, *chain)) == {_REPLACEMENT}
+    kept = _sql("SELECT id FROM datasets.v2_version WHERE description IS NOT NULL")
+    assert kept == [(_REPLACEMENT,)]
+    for word in ("Secret figures", base, _BASE):
+        assert _sql(named, f"%{word}%") == []
+
+    # A build of the withdrawn rows fills none of them again.
+    for version in list(chain)[:3]:
+        dataset, inputs, description = chain[version]
+        built = _built(
+            dataset,
+            version_id=version,
+            read_at=datetime.now(UTC),
+            inputs=inputs,
+            description=description,
+        )
+        refused = publish_registered(store, job=_claimed(jobs, dataset), built=built, serving=None)
+        assert isinstance(refused, Refused)
+    assert _sql("SELECT id FROM datasets.v2_version WHERE description IS NOT NULL") == kept
+
+
+def test_no_description_of_a_withdrawn_version_is_read(store, jobs, buckets):
+    """An image without the column withdraws a version and leaves its description."""
+    dataset = register_definition(build_deps(store))
+    _publish(
+        store, jobs, buckets, dataset, _BASE, description=_described(dataset, _BASE, "A title")
+    )
+    assert set(_descriptions(store, _BASE)) == {_BASE}
+
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=_BASE, withdrawn_by="ops", reason="r")
+
+    assert _descriptions(store, _BASE) == {}

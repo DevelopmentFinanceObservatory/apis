@@ -1376,6 +1376,42 @@ def _version(row: Mapping[str, object]) -> Version:
     )
 
 
+def put_description(
+    tx: Transaction, version_id: str, document: Mapping[str, object] | None
+) -> None:
+    """Store `document` as the version's description
+    (`dfo_apis.datasets.versions.manifests.stored_description`), in place of the one it has. The
+    caller wrote the row in this transaction. No `Version` has it, so no route that serves one
+    states it."""
+    tx.execute(
+        "UPDATE datasets.v2_version SET description = %s::jsonb WHERE id = %s",
+        (None if document is None else dict(document), version_id),
+    )
+
+
+def fill_description(tx: Transaction, version_id: str, document: Mapping[str, object]) -> None:
+    """Store `document` as the version's description where it has none. Every other column stays.
+    The caller locks the row first and found the version not withdrawn (`lock_version`)."""
+    tx.execute(
+        "UPDATE datasets.v2_version SET description = %s::jsonb "
+        "WHERE id = %s AND description IS NULL",
+        (dict(document), version_id),
+    )
+
+
+def get_descriptions(
+    tx: Transaction, version_ids: Sequence[str]
+) -> dict[str, Mapping[str, object]]:
+    """The stored description of each of `version_ids` that has one and is not withdrawn, by id,
+    as stored."""
+    rows = tx.fetch_all(
+        "SELECT v.id, v.description FROM datasets.v2_version v WHERE v.id = ANY(%s) "
+        f"AND v.description IS NOT NULL AND NOT {withdrawn_condition('v.id')}",
+        (list(version_ids),),
+    )
+    return {cast(str, row["id"]): cast("Mapping[str, object]", row["description"]) for row in rows}
+
+
 def insert_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
@@ -1519,11 +1555,13 @@ def insert_withdrawal(
 
 def drop_figures(tx: Transaction, version_ids: Sequence[str]) -> None:
     """Take the figures out of the stored facts of the withdrawn `version_ids`: the preview rows, the
-    first, latest, lowest and highest value of each series, and the sentence. The version rows stay
-    in the store, and a read answers `410` before it opens the facts."""
+    first, latest, lowest and highest value of each series, and the sentence, and drop the stored
+    description whole (`put_description`). The version rows stay in the store, and a read answers
+    `410` before it opens the facts."""
     tx.execute(
-        "UPDATE datasets.v2_version SET facts = facts - '{preview,series,sentence}'::text[] "
-        "WHERE id = ANY(%s) AND facts ?| '{preview,series,sentence}'::text[]",
+        "UPDATE datasets.v2_version SET facts = facts - '{preview,series,sentence}'::text[], "
+        "description = NULL WHERE id = ANY(%s) "
+        "AND (facts ?| '{preview,series,sentence}'::text[] OR description IS NOT NULL)",
         (list(version_ids),),
     )
 
