@@ -43,6 +43,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
+from dfo_apis.search.render.parts.departures import with_edit_way_back
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
@@ -1007,10 +1008,13 @@ def _expansions(res: Mapping[str, Any], base_id: str | None, base: dict | None) 
 
 
 def _departure(d: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+    edit, detail = _clear(base_id, base, d.get("binding_ref")), d.get("text")
+    if d.get("code") == "whole_total_read":
+        edit = edits.listing_edit(base_id, base, d.get("binding_ref")) if base_id else None
+        detail = with_edit_way_back(detail or "", offered=edit is not None)
     return _compact(
         {"code": d.get("code"), "about": d.get("binding_ref"), "asked": d.get("asked")}
-        | {"served": d.get("shown"), "detail": d.get("text")}
-        | {"edit": _clear(base_id, base, d.get("binding_ref"))}
+        | {"served": d.get("shown"), "detail": detail, "edit": edit}
     )
 
 
