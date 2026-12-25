@@ -12,8 +12,10 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from dfo_frame_grammar.grammar import unit_cell_from_json
+
 from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode, deflated_apart
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval
 from dfo_apis.datasets.analysis.builds.lines import (
@@ -271,6 +273,11 @@ def _step_detail(
         )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
+    if _deflated_apart(refusal):
+        return _sentence(
+            f"the two sides of {step} are in constant prices taken from different deflators. State "
+            "current prices in the definitions of both inputs."
+        )
     if (apart := _sides_apart(refusal)) is not None:
         found = next((each for each in definition["steps"] if each["as"] == name), None)
         words = _sides_words(apart, found, definition, step=step, verb=verb, lines=lines)
@@ -294,6 +301,15 @@ def _step_detail(
         mean=", or set the step's operation to mean" if verb in _REDUCING else "",
     )
     return detail[0].upper() + detail[1:]
+
+
+def _deflated_apart(refusal: Refusal) -> bool:
+    """Whether the sides of a `cross_frame_unit_mismatch` differ by nothing but whose prices
+    deflated them, which no unit stated in constant prices settles."""
+    if refusal.code is not RefusalCode.CROSS_FRAME_UNIT_MISMATCH:
+        return False
+    left, right = (unit_cell_from_json(unit) for unit in refusal.fix.values())
+    return left is not None and right is not None and deflated_apart(left, right)
 
 
 def _cells(refusal: Refusal) -> tuple[int, int]:

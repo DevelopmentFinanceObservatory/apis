@@ -25,6 +25,7 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets, with_reporter_cells
 from dfo_analysis_engine.kernel.common import Exclusions, ExclusionSide, FloorGrid, entity_roles
+from dfo_analysis_engine.kernel.compared_units import ReadsUnit, SideUnits
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.paired_verbs.paired import (
     DATA_SIDE,
@@ -151,6 +152,7 @@ def call_verb(
     with_amounts: bool = False,
     most_amounts: int | None = None,
     states_coverage: bool = False,
+    compared_unit: ReadsUnit | None = None,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
@@ -169,6 +171,8 @@ def call_verb(
     `states_coverage` says that the caller states what a call lacks (`evaluate.Policy`): the
     coverage floor then holds only for an `aggregate` that can add rows and does not set
     `allow_sparse_breakdowns`, no `stat_var_<axis>` column is in the grid of any call, and `VerbCall.cells_short` has the grid of a call below it.
+    `compared_unit` reads a unit as the two sides of a step compare it, and refuses a quotient of
+    two unlike units of money (`kernel.compared_units`). `None` compares the cells as they are.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -181,6 +185,9 @@ def call_verb(
         or (isinstance(op_spec, AggregateOpSpec) and op_spec.aggregation == "sum")
     ):
         require_measured([(f"the {slot}", frame) for slot, frame in inputs.items()])
+    # A step that names no second slot reads both sides from the first.
+    second = next((slot for slot in inputs if slot != "frame_ref"), "frame_ref")
+    units = SideUnits(compared_unit, second)
     match op_spec:
         case AggregateOpSpec():
             outcome = _aggregate(
@@ -210,6 +217,7 @@ def call_verb(
                 first,
                 inputs.get("right_frame_ref", first),
                 overlapping=overlapping_reporters,
+                units=units,
             )
         case ShareOfOpSpec():
             outcome = _share_of(
@@ -218,6 +226,7 @@ def call_verb(
                 inputs.get("denominator_frame_ref", first),
                 overlapping=overlapping_reporters,
                 memberships=memberships,
+                units=units,
             )
         case QuotientOfOpSpec():
             outcome = _quotient_of(
@@ -226,6 +235,7 @@ def call_verb(
                 inputs.get("denominator_frame_ref", first),
                 overlapping=overlapping_reporters,
                 memberships=memberships,
+                units=units,
             )
         case JoinOpSpec():
             outcome = _join(op_spec, first, inputs["right_frame_ref"], max_rows=max_frame_rows)
@@ -1128,6 +1138,7 @@ def _slice_pair(
     right: Input,
     *,
     overlapping: frozenset[str],
+    units: SideUnits,
 ) -> Outcome:
     """`compare` or `sum_of`, one observation group a side or, with `on`, paired member by
     member (`engine.paired`). `data` is compare's right side and sum_of's left."""
@@ -1142,6 +1153,7 @@ def _slice_pair(
         "right_entity": binding(op_spec.right_entity),
         "left_pinned_unit": op_spec.left_unit,
         "right_pinned_unit": op_spec.right_unit,
+        "units_differ": units.differ,
         "overlapping_reporters": overlapping,
     }
     if op_spec.on:
@@ -1251,6 +1263,7 @@ def _share_of(
     *,
     overlapping: frozenset[str],
     memberships: Memberships | None,
+    units: SideUnits,
 ) -> Outcome:
     require_measured(
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
@@ -1280,6 +1293,7 @@ def _share_of(
             overlapping_reporters=overlapping,
             memberships=memberships,
             summed=summed,
+            units_differ=units.differ,
         ),
         [numerator, denominator],
     )
@@ -1309,6 +1323,7 @@ def _quotient_of(
     *,
     overlapping: frozenset[str],
     memberships: Memberships | None,
+    units: SideUnits,
 ) -> Outcome:
     for side, frame in (("numerator", numerator), ("denominator", denominator)):
         require_measured([(f"the {side} frame_ref", frame)])
@@ -1336,6 +1351,7 @@ def _quotient_of(
             overlapping_reporters=overlapping,
             memberships=memberships,
             summed=summed,
+            units_clash=units.money_differs,
         ),
         [numerator, denominator],
     )

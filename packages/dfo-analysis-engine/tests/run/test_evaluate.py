@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pyarrow as pa
@@ -25,6 +25,7 @@ from dfo_analysis_engine.identity.identity import (
     op_spec_hash_for,
 )
 from dfo_analysis_engine.kernel.columnar import reporter_sets
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.paired_verbs.paired import run_paired_compare
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run import calls, checked_calls
@@ -1686,3 +1687,50 @@ def test_a_policy_that_sums_by_members_states_which_inputs_it_refuses() -> None:
     with pytest.raises(TypeError, match="input_refused"):
         Policy(sums_by_members=True)
     assert Policy().input_refused is None
+
+
+@pytest.mark.parametrize("verb", ["quotient_of", "share_of", "compare", "sum_of"])
+@pytest.mark.parametrize(
+    ("one_unit", "refused"),
+    [
+        # Without the policy's reading the cells are compared as they are, and any pair divides.
+        pytest.param(None, {"share_of", "compare", "sum_of"}, id="cells"),
+        pytest.param(True, set(), id="read-as-one-unit"),
+        pytest.param(
+            False, {"quotient_of", "share_of", "compare", "sum_of"}, id="read-as-two-units"
+        ),
+    ],
+)
+def test_the_policy_reads_the_units_a_two_sided_step_compares(
+    verb: str, one_unit: bool | None, refused: set[str]
+) -> None:
+    roots = {
+        index: RootFrame(
+            ref=ref,
+            frame=Frame.build(
+                role_keys=[],
+                rows=[
+                    {"stat_var": f"dcid:{unit}", "time_period": "2020", "value": 2.0, "unit": unit}
+                ],
+            ),
+        )
+        for index, (ref, unit) in enumerate(((_ROOT, "CurrencyUSD"), (_OTHER_ROOT, "USDollar")))
+    }
+    read: list[tuple[object, int]] = []
+
+    def compared(unit: object, tree: Mapping[str, Any]) -> ComparedUnit:
+        read.append((unit, tree["root"]))
+        return ComparedUnit(key="dollars" if one_unit else unit, money=True)
+
+    other = "denominator_frame_ref" if verb in ("quotient_of", "share_of") else "right_frame_ref"
+    tree = _node(verb, {"frame_ref": _root(0), other: _root(1)})
+    policy = Policy(compared_unit=None if one_unit is None else compared)
+
+    if verb in refused:
+        with pytest.raises(AnalysisRefused) as caught:
+            evaluate(tree, roots, policy=policy)
+        assert caught.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    else:
+        assert evaluate(tree, roots, policy=policy).frame.num_rows == 1
+    # Each side's unit is read with the tree that made its rows.
+    assert set(read) == (set() if one_unit is None else {("CurrencyUSD", 0), ("USDollar", 1)})

@@ -1323,7 +1323,7 @@ def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stor
                 at: "f" if step[at] == "a" else step[at] for at in ("input", "of") if at in step
             }
             steps = [{"as": "f", "op": "filter", "input": "a", "where": chosen}, {**step, **read}]
-        inputs_of = {"x": _A.version_id} if stored else None
+        inputs_of = {"x": "cv_" + "0" * 32} if stored else None
         rows = _over_bases(
             frames, index, steps, lines=dict.fromkeys(frames, lines), inputs_of=inputs_of
         )

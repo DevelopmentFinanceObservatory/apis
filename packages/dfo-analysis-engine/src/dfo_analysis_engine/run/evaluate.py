@@ -45,7 +45,7 @@ from typing import Any, Literal, Protocol
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, UnitCell
 from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
@@ -58,6 +58,7 @@ from dfo_analysis_engine.kernel.common import (
     KeyPairs,
     entity_roles,
 )
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.keys import YearsHeld
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
@@ -124,6 +125,7 @@ from dfo_analysis_engine.verbs.rank import RankResult
 from dfo_analysis_engine.verbs.sum_of import SumOfResult
 
 __all__ = [
+    "ComparesUnits",
     "DropReason",
     "DroppedKeys",
     "EvaluatedStep",
@@ -163,6 +165,11 @@ type InputRefused = Callable[[Frame, Mapping[str, Any]], Refusal | None]
 is given with its node of the computed tree (`Evaluation.tree`), which says what made it."""
 
 
+type ComparesUnits = Callable[[UnitCell, Mapping[str, Any]], ComparedUnit]
+"""A `unit` cell of a frame as the two sides of a step compare it. The cell is given with the
+frame's node of the computed tree (`Evaluation.tree`), which says what made it."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class Policy:
     """How a tree is evaluated.
@@ -190,7 +197,9 @@ class Policy:
     whose rows no step may put under one key, as those of two measures. It is asked of every
     input of every step, a stored result's as a step's, except one that keeps each variable apart
     (`_keeps_variables`). `None` refuses none, which no policy with `sums_by_members` may
-    state."""
+    state. `compared_unit` reads each unit as every two-sided step compares it, and has a quotient
+    of two unlike units of money refused (`kernel.compared_units`). `None` compares the cells as
+    they are and divides any pair."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -201,6 +210,7 @@ class Policy:
     sums_by_members: bool = False
     states_coverage: bool = False
     input_refused: InputRefused | None = None
+    compared_unit: ComparesUnits | None = None
 
     def __post_init__(self) -> None:
         if self.sums_by_members and self.input_refused is None:
@@ -1009,6 +1019,7 @@ class _Walk:
                 for slot, each in inputs.items():
                     if (refusal := refused_by(each.frame, trees[slot])) is not None:
                         raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
+            compared_unit = self.policy.compared_unit
             call = call_verb(
                 built,
                 inputs,
@@ -1022,6 +1033,9 @@ class _Walk:
                 else self.policy.total_members(_data_roots(node)),
                 memberships=memberships if self.policy.sums_by_members else None,
                 states_coverage=self.policy.states_coverage,
+                compared_unit=None
+                if compared_unit is None
+                else lambda cell, slot: compared_unit(cell, trees[slot]),
                 with_amounts=memberships is not None and memberships.check,
                 most_amounts=None if memberships is None else memberships.most_rows,
             )

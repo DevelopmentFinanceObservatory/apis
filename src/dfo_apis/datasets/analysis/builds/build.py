@@ -123,9 +123,11 @@ from dfo_frame_grammar.grammar import (
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
     VALUE_COLUMN,
+    UnitCell,
 )
 
 from dfo_analysis_engine.kernel.columnar import group_rows
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
@@ -162,6 +164,7 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     rows_of_totals,
     summed_codes,
 )
+from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MEASURES_MIXED,
@@ -294,6 +297,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
+from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -359,6 +363,7 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
@@ -727,6 +732,8 @@ class StoredVersions:
     summed_variables: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
     # The version each root of a run reads, by the content version of its frame.
     root_versions: dict[str, str] = field(default_factory=dict, init=False)
+    # The prices of the native units under each version (`_native_prices`).
+    native_prices: dict[str, frozenset[PriceBasis]] = field(default_factory=dict, init=False)
     # The base each derived version is the rows of (`_rows_of`), `None` where of none.
     bases: dict[str, Version | None] = field(default_factory=dict, init=False)
     # The variables each base version has data for (`_contributors`), by version.
@@ -1756,6 +1763,43 @@ class StoredVersions:
         if len(stated) == len(found) or alike(frozenset(found), one=self._of_one_measure):
             return None
         return Refusal.stat_var_unresolved(reason=reason, distinct_stat_vars=[*named])
+
+    def compared_unit(self, unit: UnitCell, tree: Mapping[str, Any]) -> ComparedUnit:
+        """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's
+        (`compared_units`), by the prices the native units of the inputs under it are at."""
+        prices: set[PriceBasis] = set()
+        pending = [tree]
+        while pending:
+            node = pending.pop()
+            if "root" in node:
+                content = node["frame"]["content_version"]
+                prices |= self._native_prices(self.root_versions.get(content, content))
+            else:
+                pending.extend(node["inputs"].values())
+        return compared_unit(unit, native_prices=prices)
+
+    def _native_prices(self, version_id: str) -> frozenset[PriceBasis]:
+        """The prices the native currency units under `version_id` are at: those of its own
+        statistical variables, or of every base it was computed from. A base that states none, or
+        that is gone, is taken at current prices."""
+        if version_id not in self.native_prices:
+            prices: set[PriceBasis] = set()
+            read: set[str] = set()
+            pending = [version_id]
+            while pending:
+                if (each := pending.pop()) in read:
+                    continue
+                read.add(each)
+                try:
+                    version = self.version(each)
+                except InputUnreadable:
+                    version = None
+                if version is not None and version.inputs:
+                    pending.extend(version.inputs.values())
+                else:
+                    prices.add(version_price_basis(version, self.groupby_index)(None) or "current")
+            self.native_prices[version_id] = frozenset(prices)
+        return self.native_prices[version_id]
 
     def _measures_of(self, version_id: str, name: str | None) -> frozenset[Measure]:
         """What the rows of `version_id` under the variable `name`, or all its rows, measure
