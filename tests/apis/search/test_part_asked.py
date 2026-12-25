@@ -61,10 +61,14 @@ _LATEST = date("latest")
 
 
 def _answer(variable: str, date: dict) -> DefinitePart:
-    """The one part answering "`variable` to Kenya" over `date`."""
+    """The one part answering "`variable` to Kenya" over `date`, with a single year in the
+    question's words."""
+    year = f" in {date['start']}" if date["kind"] == "point" else ""
     llm = DefaultSeatLLM(variable, date=date, entities=(_TO_KENYA,))
     response = resolve(
-        f"{variable} to Kenya", llm, iati_graph(variable, DAC2A_NET_ODA, IATI_DISBURSEMENTS)
+        f"{variable} to Kenya{year}",
+        llm,
+        iati_graph(variable, DAC2A_NET_ODA, IATI_DISBURSEMENTS),
     )
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
