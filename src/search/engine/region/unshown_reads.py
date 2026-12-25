@@ -18,8 +18,9 @@ identity where a part read one and the merge has no plan to read it by: none was
 the parts read theirs under another filter, unit, set of places or cut of party totals
 (`same_shape._merged_preview_read`).
 
-Version 1 routes run outside it and show all of these. So does the options route of `/v2` but
-for a dataset's currencies and base years, which list no menu.
+Version 1 routes run outside it and show all of these. So does the options route of `/v2` for a
+constraint slot. For a dataset's currencies and base years, which list no menu, it runs inside.
+For a facet it runs inside `leaving_slot_menus_out`, which leaves out the slot menus alone.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from search.engine.region.observations.dispatch import PreviewRead
 
 _LEFT_OUT: ContextVar[bool] = ContextVar("unshown_left_out", default=False)
+_SLOT_MENUS_LEFT_OUT: ContextVar[bool] = ContextVar("slot_menus_left_out", default=False)
 
 
 @contextmanager
@@ -60,6 +62,23 @@ def leaves_unshown_out() -> bool:
     """Whether the running request's answers leave out what route 4 does not show
     (`leaving_unshown_out`)."""
     return _LEFT_OUT.get()
+
+
+@contextmanager
+def leaving_slot_menus_out(leave_out: bool = True) -> Generator[None]:
+    """Mark the answers the block runs as answers that list no slot menu and read no family for
+    one, while they build every facet menu."""
+    token = _SLOT_MENUS_LEFT_OUT.set(leave_out)
+    try:
+        yield
+    finally:
+        _SLOT_MENUS_LEFT_OUT.reset(token)
+
+
+def leaves_slot_menus_out() -> bool:
+    """Whether the running request's answers list no slot menu: inside
+    `leaving_slot_menus_out`, and wherever they leave the unshown out."""
+    return _SLOT_MENUS_LEFT_OUT.get() or leaves_unshown_out()
 
 
 def facet_menu_axes() -> tuple[FacetAxis, ...]:
@@ -136,7 +155,9 @@ def _served_methods(plan: ReadPlan) -> Iterable[tuple[str | None, str | None]]:
 
 __all__ = [
     "facet_menu_axes",
+    "leaves_slot_menus_out",
     "leaves_unshown_out",
+    "leaving_slot_menus_out",
     "leaving_unshown_out",
     "reads_preview_early",
     "shows_preview",
