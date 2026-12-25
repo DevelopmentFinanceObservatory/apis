@@ -6927,7 +6927,7 @@
      },
      "bound": {
       "type": "boolean",
-      "description": "true on an axis the definition binds, to several codes or to one code that has others inside it. Absent on an axis the definition leaves open."
+      "description": "true on an axis the definition binds to several codes, or to one code and those below it. Absent on an axis the definition leaves open."
      }
     }
    },
