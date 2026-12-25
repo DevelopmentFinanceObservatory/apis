@@ -183,11 +183,23 @@ def parties_text(params: Mapping[str, Any]) -> str:
     )
 
 
-def keys_text(params: Mapping[str, Any], *, sides: Sides) -> str:
-    """The members, or some of their rows, that a step left out, and why."""
+def keys_text(
+    params: Mapping[str, Any], *, sides: Sides, of_named: Sequence[tuple[str, int, int]] = ()
+) -> str:
+    """The members, or some of their rows, that a step left out, and why. `of_named` counts the
+    series left out by the member a reader names, with how many each has. The text states it in
+    place of the series where they are more than `NAMED`, or all that the members have."""
     mine, other = sides.pair(params["step"], params["input"])
     rows, count = params.get("rows"), params.get("count", 0)
     names = _members(params) if count else ""
+    if of_named and (count > NAMED or all(lost == held for _, lost, held in of_named)):
+        count = len(of_named)
+        names = listed(
+            [
+                name if lost == held else f"{name}, for {lost:,} of {held:,} series,"
+                for name, lost, held in of_named
+            ]
+        ).replace(",,", ",")
     if rows is None:
         what, size = names or f"A figure of {mine}", max(count, 1)
     else:

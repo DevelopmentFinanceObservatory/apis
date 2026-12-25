@@ -3542,7 +3542,7 @@ class KeysLeftOut:
     (`evaluate.DroppedKeys`): how many keys, the first `MAX_NAMED_MEMBERS`, the `members` a warning
     lists, and the `rows` where the step keeps other rows of a key. The members are the keys', or for
     keys of several columns those no row of the step names. `other` is the step's `of`, where it has
-    one."""
+    one. `of_named` counts the keys by the member a reader names (`EvaluatedStep.of_named`)."""
 
     step: str
     input: str
@@ -3552,11 +3552,13 @@ class KeysLeftOut:
     members: tuple[str, ...]
     reason: DropReason
     rows: int | None = None
+    of_named: tuple[tuple[str, int, int], ...] = ()
 
     @property
     def refs(self) -> list[str]:
         """Every member a warning of these keys names."""
-        return [*self.members, *(member for key in self.keys for member in key)]
+        named = (member for member, _, _ in self.of_named)
+        return [*self.members, *named, *(member for key in self.keys for member in key)]
 
 
 @dataclass(frozen=True)
@@ -3632,6 +3634,7 @@ def keys_left_out(
                 else dropped.without_rows[:MAX_NAMED_MEMBERS],
                 reason=dropped.reason,
                 rows=dropped.rows,
+                of_named=evaluated.of_named if dropped.reason == "no_figure_in_period" else (),
             )
     return list(found.values())
 
@@ -3764,7 +3767,9 @@ def keys_left_out_warnings(
             "input": entry.input,
             **({} if entry.rows is None else {"rows": entry.rows}),
         }
-        warnings.append(_left_out_warning(params, reader_words.keys_text(params, sides=sides)))
+        named = [(_labelled(ref, fields)["label"], out, of) for ref, out, of in entry.of_named]
+        text = reader_words.keys_text(params, sides=sides, of_named=named)
+        warnings.append(_left_out_warning(params, text))
     return warnings
 
 

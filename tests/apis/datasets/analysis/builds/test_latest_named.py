@@ -42,7 +42,9 @@ _KEEP = {
 type _Years = Mapping[str, Sequence[int]]
 
 
-def _frame(name: str, years: _Years) -> Frame:
+def _frame(name: str, years: _Years | Frame) -> Frame:
+    if isinstance(years, Frame):
+        return years
     return Frame.build(
         role_keys=["observationAbout"],
         rows=[
@@ -61,15 +63,17 @@ def _frame(name: str, years: _Years) -> Frame:
     )
 
 
-def _definition(name: str, places: Sequence[str] | None) -> dict:
+def _definition(name: str, places: Sequence[str] | None, *, role: str = "place") -> dict:
     stated = {"identity_version": 2, "measure": [name]}
     if places is None:
-        return {**stated, "open_roles": ["place"]}
-    return {**stated, "roles": {"place": [f"country/{place}" for place in places]}}
+        return {**stated, "open_roles": [role]}
+    if role == "provider":
+        stated["open_roles"] = ["recipient"]
+    return {**stated, "roles": {role: [f"country/{place}" for place in places]}}
 
 
 def _evaluated(
-    frames: Mapping[str, _Years],
+    frames: Mapping[str, _Years | Frame],
     steps: Sequence[dict],
     *,
     listed: Mapping[str, Sequence[str] | None],
@@ -86,7 +90,12 @@ def _evaluated(
     }
     lines = {
         name: base_lines(
-            _definition(f"Value_{name}", listed[name]), between_parties=lambda _: False
+            _definition(
+                f"Value_{name}",
+                listed[name],
+                role="provider" if isinstance(frames[name], Frame) else "place",
+            ),
+            between_parties=lambda _: False,
         )
         for name in frames
     }
@@ -335,3 +344,51 @@ def test_a_step_over_the_latest_year_names_who_it_leaves_out(step):
     params = warning["params"]
     assert (params["kind"], params["count"]) == ("no_figure_in_period", 2)
     assert {each["id"] for each in params["members"]} == {"country/CHL", "country/KOR"}
+
+
+@pytest.mark.parametrize(
+    ("lacking", "words"),
+    [
+        pytest.param({"FRA": 7}, "France, for 7 of 9 series, is left out", id="many-of-one-donor"),
+        pytest.param({"FRA": 2}, "France with ", id="few-are-listed"),
+        pytest.param({"FRA": 9}, "France is left out", id="all-of-one-donor"),
+        pytest.param(
+            {"FRA": 7, "HUN": 9, "KOR": 1},
+            "France, for 7 of 9 series, Hungary, and Korea, for 1 of 9 series, are left out",
+            id="three-donors",
+        ),
+    ],
+)
+def test_who_had_no_aid_figure_in_the_latest_year_is_told_by_donor(lacking, words):
+    """Which of the aid from France, Hungary and Korea to African countries was largest in
+    the latest year? Each gives to nine countries, and an amount to no one country, which no ranking
+    of countries counts."""
+    roles = ("financingProvider", "financingRecipient")
+    kinds = [f"{role}_party_kind" for role in roles]
+    donors = {"FRA": "France", "HUN": "Hungary", "KOR": "Korea"}
+    rows = [
+        {
+            "stat_var": "dcid:Value_a",
+            "financingProvider": f"country/{donor}",
+            "financingRecipient": f"country/R{at}",
+            **dict(zip(kinds, ("party", "party" if at < 9 else "residual"), strict=True)),
+            "time_period": "2015" if at < lacking.get(donor, 0) else "2023",
+            "value": 1.0 + at,
+            "unit": "dcid:USDollar",
+            "measurementMethod": None,
+            "provenance": "dcid:dc/base/WorldDevelopmentIndicators",
+        }
+        for donor in donors
+        for at in range(10)
+    ]
+    frame = Frame.build(role_keys=[*roles, *kinds], rows=rows)
+    definition, evaluation = _evaluated({"a": frame}, [_TOP], listed={"a": [*donors]}, asks=True)
+
+    [warning] = builds.keys_left_out_warnings(
+        builds.keys_left_out(evaluation, definition=definition),
+        sides=Sides(definition["steps"], {}),
+        fields={f"country/{code}": {"label": name} for code, name in donors.items()},
+    )
+
+    assert warning["detail"].startswith(words)
+    assert warning["params"]["count"] == sum(lacking.values())

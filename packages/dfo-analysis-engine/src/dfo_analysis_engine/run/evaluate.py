@@ -39,6 +39,7 @@ from __future__ import annotations
 import copy
 import functools
 import logging
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol, cast
@@ -428,6 +429,25 @@ def dropped_keys(
     return dropped
 
 
+def _of_named(
+    result: object, tree: Mapping[str, Any], asked: Asked | None
+) -> tuple[tuple[str, int, int], ...]:
+    """The series that a ranking of the input `tree` computed leaves out for want of a figure in its
+    period, by the member of the one column whose members `asked` names: each member, how many of
+    its series are left out, and how many are ranked or left out. Empty for series of one column."""
+    if asked is None or not isinstance(result, RankResult):
+        return ()
+    lost = result.keys_left_out["no_figure_in_period"]
+    columns = [column for column, _ in lost[0]] if lost else []
+    named = named_columns_under(tree, columns, asked.named)
+    if len(columns) < 2 or len(named) != 1:
+        return ()
+    ranked, out = (
+        Counter(dict(key)[named[0]] for key in of) for of in (result.entity_ranks.entity_keys, lost)
+    )
+    return tuple((member, out[member], out[member] + ranked[member]) for member in sorted(out))
+
+
 def _ratio_drops(result: ShareOfResult | QuotientOfResult) -> Iterator[_Dropped]:
     yield "data", "unmatched_key", result.unmatched_keys, None
     yield "data", "period_unmatched", result.keys_without_shared_period, None
@@ -495,7 +515,8 @@ class EvaluatedStep:
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
     result's rows set side by side (`calls.VerbCall.framed_reporters`). `exclusions` are the rows
     its call left out, each record naming every flow party it left out. `dropped_keys` is what
-    it left out of its inputs with nobody asking it to (`dropped_keys`). `years_held` states how
+    it left out of its inputs with nobody asking it to (`dropped_keys`), and `of_named` counts the
+    series among it by the member a reader names (`_of_named`). `years_held` states how
     much of the years behind its values its rows have, where it makes one value of several years
     (`kernel.keys.YearsHeld`). `cells_short` is the grid of a step served below the coverage floor
     (`calls.VerbCall.cells_short`). `unsure_at` are the places at which it takes two amounts together
@@ -513,6 +534,7 @@ class EvaluatedStep:
     framed_reporters: frozenset[str] = frozenset()
     exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
     dropped_keys: tuple[DroppedKeys, ...] = field(default=(), repr=False)
+    of_named: tuple[tuple[str, int, int], ...] = field(default=(), repr=False)
     years_held: YearsHeld | None = field(default=None, repr=False)
     keys_at_zero: Mapping[str, tuple[KeyPairs, ...]] = field(default_factory=dict, repr=False)
     cells_short: FloorGrid | None = None
@@ -1313,6 +1335,7 @@ class _Walk:
                     )
                 )
                 + without,
+                of_named=_of_named(call.result, trees["frame_ref"], self.policy.asked),
                 years_held=call.result.years_held
                 if isinstance(call.result, AggregateResult | RankResult)
                 else None,
