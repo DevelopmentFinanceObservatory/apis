@@ -30,6 +30,7 @@ from dfo_apis.search.scope.composite import component_years, donor_years, table_
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.search.scope.vocabulary import measure_basis_option_id
+from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS, DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BASIS_MEASURES,
     OECD_HEADLINE,
@@ -74,6 +75,22 @@ def is_headline(identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: b
         and all(counts_as_donor(party, facts.index) for party in providers)
         and _all_on_basis(providers, net=net, grant_equivalents=grant_equivalents)
     )
+
+
+def headline_total(
+    identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: bool
+) -> str | None:
+    """The DAC countries' total (`CONTAINING_TOTALS`), where `identity` names donors beside
+    parties with no headline of their own, such as a multilateral organisation, and the same
+    dataset over the total is the headline (`is_headline`). None everywhere else."""
+    providers = identity.entities.get("origin") or []
+    donors = [party for party in providers if counts_as_donor(party, facts.index)]
+    if not donors or len(donors) == len(providers):
+        return None
+    total = CONTAINING_TOTALS[DAC1, "origin"].total
+    over_total = identity.model_copy(update={"entities": {**identity.entities, "origin": [total]}})
+    held = is_headline(over_total, facts=facts, totals_left_out=totals_left_out)
+    return total if held else None
 
 
 def _all_on_basis(

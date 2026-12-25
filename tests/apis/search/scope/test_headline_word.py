@@ -20,7 +20,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.scope.axes import headline
-from dfo_apis.search.scope.axes.headline import is_headline
+from dfo_apis.search.scope.axes.headline import headline_total, is_headline
 from dfo_apis.search.scope.edits import ScopeTableError
 from search.engine.region import candidate_admission
 from search.engine.region.candidate_admission import _AlternatesAdmission
@@ -170,6 +170,60 @@ def test_with_no_provider_named_the_dac_total_is_the_headline(
     assert part.spec.definition.identity.entities["origin"] == [providers._DAC_COUNTRIES]
 
 
+def _ask(part: ParsedPart) -> DefinitePart | NoDataPart:
+    graph = basis._graph(part.variable_text, basis._DAC1_MEMBERS)
+    for dcid, name in (
+        (providers._DAC_MULTILATERALS, "multilaterals"),
+        (providers._DAC_COUNTRIES, "DAC countries"),
+    ):
+        graph._nodes[dcid] = {"label": name, "type": "Organization"}
+    response = offline_resolve(
+        ResolveRequest(input=ParsedInput(parts=[part], user_message=part.variable_text)),
+        graph=graph,
+        llm=basis._PickingLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert isinstance(response, Resolution), response
+    (answered,) = response.parts
+    assert isinstance(answered, DefinitePart | NoDataPart), answered
+    return answered
+
+
+@pytest.mark.parametrize(
+    ("variable", "parties", "offered"),
+    [
+        pytest.param(
+            "headline ODA", (basis._USA, providers._DAC_MULTILATERALS), True, id="beside-a-donor"
+        ),
+        pytest.param("headline ODA", (providers._DAC_MULTILATERALS,), False, id="alone"),
+        pytest.param(
+            "headline net ODA",
+            (basis._USA, providers._DAC_MULTILATERALS),
+            False,
+            id="another-basis",
+        ),
+    ],
+)
+def test_donors_beside_a_multilateral_are_offered_the_dac_countries(
+    monkeypatch: pytest.MonkeyPatch, variable: str, parties: tuple[str, ...], offered: bool
+) -> None:
+    """The offer is a request that answers with the headline of the DAC countries' total."""
+    donors = (basis._USA, providers._DAC_MULTILATERALS, providers._DAC_COUNTRIES)
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=donors)
+    entities = [ParsedEntity(text=dcid, dcid=dcid, role_text="from") for dcid in parties]
+    refused = _ask(ParsedPart(variable_text=variable, entities=entities, time_text="2022"))
+    assert _unread(refused) == ["headline"]
+    assert isinstance(refused, NoDataPart)
+    options = refused.no_data.options or []
+    assert len(options) == offered
+    for option in options:
+        (part,) = option.data_query.parts
+        answered = _ask(part)
+        assert isinstance(answered, DefinitePart), answered
+        providers_read = answered.spec.definition.identity.entities["origin"]
+        assert providers_read == [providers._DAC_COUNTRIES]
+
+
 def test_a_measure_that_is_no_aid_keeps_the_binders_rating() -> None:
     state = SimpleNamespace(variable="headline inflation")
     shape = SimpleNamespace(pop_type_dcid="ConsumerGoodsAndServices", meas_prop_dcid="value")
@@ -214,6 +268,25 @@ def test_the_headline_is_a_donors(
     )
     facts = providers._dac1_facts(providers._DAC1_TOTAL_ODA)
     assert is_headline(identity, facts=facts, totals_left_out=False) is expected
+
+
+@pytest.mark.parametrize(
+    ("origin", "expected"),
+    [
+        pytest.param(
+            (providers._USA, providers._DAC_MULTILATERALS), providers._DAC_COUNTRIES, id="pool"
+        ),
+        pytest.param((providers._DAC_MULTILATERALS,), None, id="no-donor"),
+        pytest.param((providers._USA, providers._DEU), None, id="donors-alone"),
+        pytest.param((), None, id="none-named"),
+    ],
+)
+def test_the_dac_total_stands_in_for_donors_beside_a_multilateral(
+    origin: Sequence[str], expected: str | None
+) -> None:
+    facts = providers._dac1_facts(providers._DAC1_TOTAL_ODA)
+    identity = providers._dac1_identity(providers._DAC1_TOTAL_ODA, origin, window=(2019, 2019))
+    assert headline_total(identity, facts=facts, totals_left_out=False) == expected
 
 
 @pytest.mark.parametrize(

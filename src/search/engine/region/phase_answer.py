@@ -134,7 +134,7 @@ from search.engine.region.grounding import (
     requested_window_from_date_request,
     restate_role_scope_warnings,
 )
-from search.engine.region.headline_word import unread_headline
+from search.engine.region.headline_word import total_with_the_headline, unread_headline
 from search.engine.region.index_reads import read_index
 from search.engine.region.materialise_step import (
     family_total_absent_departure,
@@ -1211,6 +1211,10 @@ async def _gather_definite_coverage(
         )
         unread = record_headline(state, found, elected=True)
         state.query_qualifiers = [*state.query_qualifiers, *unread]
+        if unread:
+            state.headline_total = await asyncio.to_thread(
+                total_with_the_headline, answer_scope.answer.identity, decision
+            )
         counted = await count_task
         # Keep the counted options unless a coverage probe ran.
         slot_options = counted.options

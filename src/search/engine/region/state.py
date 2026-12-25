@@ -1545,6 +1545,9 @@ class ResolveState:
     # it (`phase_rank_bind._coverage_reading`), which the pass logs once it ends
     # (`phase_election.log_would_refuse`). Empty in refuse mode.
     would_refuse: tuple[ResolvedQualifier, ...] = ()
+    # The provider total whose OECD headline a refused "headline" offers
+    # (`headline_word.total_with_the_headline`), None where it offers none.
+    headline_total: str | None = None
     word_verdicts: tuple[tuple[str, str], ...] = ()
     # The binder's rating of each casefolded word the coverage rule leaves unrated on the
     # elected shape over the final bindings: the probability that the elected reading states
@@ -2338,6 +2341,7 @@ class ResolveState:
             unit_alternatives=unit_alternatives,
             denominator=denominator,
             role_assignments=role_assignments,
+            headline_total=self.headline_total if reason == "qualifier_not_bound" else None,
             no_data_role_axis=(
                 open_role_axis(_shape, _place.roles.resolved_entities)
                 if isinstance(_mat_result, NoDataDraft) and _mat_result.reason == "no_observations"
