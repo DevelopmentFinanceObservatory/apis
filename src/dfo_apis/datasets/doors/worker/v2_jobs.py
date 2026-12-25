@@ -231,7 +231,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import refuse_relabelled
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.shared_amounts import UNLIKE_UNITS, certain_cause
+from dfo_apis.datasets.wire.shared_amounts import STORED_FAULTS, certain_cause
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
@@ -971,7 +971,7 @@ def _derived_outcome(
             job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
             return None
 
-    def build(unlike: AnalysisRefused | None = None) -> Publication:
+    def build(stored_fault: AnalysisRefused | None = None) -> Publication:
         return build_derived(
             job=job,
             definition=definition,
@@ -980,16 +980,16 @@ def _derived_outcome(
             deps=deps,
             services=services,
             progress=progress,
-            unlike=unlike,
+            stored_fault=stored_fault,
         )
 
     try:
         try:
             return build()
         except AnalysisRefused as refused:
-            if recorded is None or refused.code.value not in UNLIKE_UNITS:
+            if recorded is None or refused.code.value not in STORED_FAULTS:
                 raise
-            # A version that exists is given again, with a warning of the units it puts together.
+            # A version that exists is given again, with a warning of what is wrong with it.
             return build(refused)
     except SharedAmountsRefused as refused:
         logger.warning(

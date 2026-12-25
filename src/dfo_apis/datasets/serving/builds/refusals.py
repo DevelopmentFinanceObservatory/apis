@@ -1,6 +1,6 @@
 """A calculation whose next version was refused, since a step surely counts the same amounts twice,
 divides by a total that does not include the part (`shared_amounts.SharedAmountsCause`), or puts amounts in unlike
-units into one figure (`shared_amounts.UNLIKE_UNITS`).
+units into one figure or adds several years of a ratio (`shared_amounts.STORED_FAULTS`).
 
 The worker records the refusal beside the dataset's head (`Dataset.head_refused`), and only a certain
 fault is recorded: a graph that is down or a time limit says nothing of the calculation. The dataset

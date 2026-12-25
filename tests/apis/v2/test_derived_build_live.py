@@ -579,8 +579,8 @@ def test_a_group_total_that_a_sum_leaves_out_is_not_said_to_lack_a_code(
 _DEBT = "Amount_FinancialPosition_AmountOutstanding_Nominal"
 
 
-def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str) -> str:
-    """A dataset with 4 in 2015 and in 2016 of each of `variables`, which its definition names."""
+def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str, unit: str = "USD") -> str:
+    """A dataset with 4 `unit` in 2015 and in 2016 of each of `variables`, which its definition names."""
     _, base = _recipients(rig, {"country/KEN": 1000})
     assert _build(rig, base).status_code == 201
     base_version = _latest(rig, base)
@@ -590,7 +590,7 @@ def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str) -> str:
             *("measurementMethod", "provenance", "unit"),
         ),
         [
-            (f"dcid:{variable}", "country/DEU", "country/KEN", year, 4.0, None, "OECD_DAC2A", "USD")
+            (f"dcid:{variable}", "country/DEU", "country/KEN", year, 4.0, None, "OECD_DAC2A", unit)
             for variable in variables
             for year in ("2015", "2016")
         ],
@@ -994,6 +994,58 @@ def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
         stored,
     )
     return derived, stored
+
+
+def test_a_stored_sum_of_yearly_percentages_is_given_again_and_nothing_new_is_built_on_it(
+    rig, monkeypatch
+):
+    base = _of_series(rig, monkeypatch, "Amount_Flow_Unlisted", unit="Percent")
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    total = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
+    over = _derived(rig, {"inputs": {"totals": total}, "steps": [_rank("totals")]})
+    with monkeypatch.context() as before:
+        before.setattr(derived_build, "is_ratio", lambda _unit: False)
+        built = _build(rig, total)
+        assert _build(rig, over).status_code == 201
+    assert built.status_code == 201, built.text
+    stored, ranked = built.json()["id"], _latest(rig, over)
+    figures = _values_of(rig, stored)
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' - 'warnings'")
+
+    new = _derived(rig, {"inputs": {"totals": total}, "steps": [_rank("totals", "again")]})
+    refused = _build(rig, new)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
+    assert problem["cause"] == "composed_unit_sum_unsupported"
+    assert (problem["pointer"], problem["params"]["dataset"]) == ("/derive/inputs/totals", total)
+
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        stored,
+    )
+    rebuilt = _build(rig, total, rebuild=stored)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, stored), rebuilt.text
+    # The caution of a check that could not be made has no `params` either.
+    [caution] = [each for each in rebuilt.json()["warnings"] if not each.get("params")]
+    assert caution["code"] == "unit_not_as_stated"
+    assert "Percentages" in caution["detail"] and not _NAMED.search(caution["detail"])
+    assert _values_of(rig, stored) == figures
+
+    # A stored calculation over it passes the caution on, and does not say a check was not made.
+    again = _build(rig, over, rebuild=ranked)
+    assert again.json()["id"] == ranked, again.text
+    [passed_on] = [each for each in again.json()["warnings"] if not each.get("params")]
+    assert (passed_on["code"], passed_on["inputs"]) == ("unit_not_as_stated", ["totals"])
+    assert caution["detail"] in passed_on["detail"]
+
+    _sql(_STALE_MARK, total)
+    assert _build(rig, total).json()["cause"] == "composed_unit_sum_unsupported"
+    builds = _builds_of(total)
+    assert _build(rig, total).json()["cause"] == "composed_unit_sum_unsupported"
+    assert _builds_of(total) == builds
 
 
 @pytest.mark.parametrize("given_again", [True, False], ids=["same-figures", "other-figures"])

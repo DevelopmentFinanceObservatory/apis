@@ -204,7 +204,7 @@ def edited_definition(
     """The id and canonical bytes of `base`, the public base definition of the dataset
     `base_id`, with the edit's `set` and `clear` applied (`apply_edit`), stored as a new
     definition is stored, without a unit its series is in already (`without_declared_unit`). They
-    are the base's id and bytes when the edit changes nothing.
+    are the base's id and bytes when the edit changes nothing, a base stored with that unit included.
 
     Raises:
         ProblemError: as `apply_edit` raises, `422 edit_changes_shape` at `/set/shape` for a
@@ -214,7 +214,8 @@ def edited_definition(
             `/set`, or at `/clear` for an edit with no `set`, for an edited definition the
             canonicaliser refuses.
     """
-    edited = without_declared_unit(apply_edit(base, edit))
+    asked = apply_edit(base, edit)
+    edited = without_declared_unit(asked)
     changes = edit.get("set", {})
     if "shape" in changes and changes_shape(base, changes["shape"], rules=rules):
         raise ProblemError(
@@ -224,7 +225,9 @@ def edited_definition(
             pointer="/set/shape",
         )
     try:
-        canonical = canonicalize(edited, rules=rules)
+        canonical = canonicalize(asked, rules=rules)
+        if edited is not asked and identity.mint_spec_id(canonical) != base_id:
+            canonical = canonicalize(edited, rules=rules)
     except IdentityError as exc:
         pointer = "/set" if "set" in edit else "/clear"
         raise _invalid(str(exc), pointer=pointer) from None

@@ -322,9 +322,10 @@ def test_the_unit_that_a_series_is_declared_in_is_not_stored(shape, unit, kept):
     assert stored == (asked if kept else {"identity_version": 2, "shape": shape})
 
 
-def test_an_edit_into_the_unit_of_the_series_leaves_the_dataset_it_is_of():
+@pytest.mark.parametrize("stored_with", [{}, {"unit": _constant(2015)}], ids=["none", "its-unit"])
+def test_an_edit_into_the_unit_of_the_series_leaves_the_dataset_it_is_of(stored_with):
     shape = {"measure": "worldBank/NY_GDP_MKTP_KD", "population_type": "EconomicActivity"}
-    base = {"identity_version": 2, "shape": {**shape, "stat_type": "measuredValue"}}
+    base = {"identity_version": 2, "shape": {**shape, "stat_type": "measuredValue"}, **stored_with}
     base_id, canonical = prepare_definition(base, rules=_rules())
 
     edit = {"set": {"unit": _constant(2015)}}

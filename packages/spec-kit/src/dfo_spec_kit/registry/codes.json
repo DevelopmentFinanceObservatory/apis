@@ -11090,7 +11090,7 @@
     {
       "code": "unit_not_as_stated",
       "classification": "warning",
-      "definition": "The figures are not in the unit stated for them. Either the dataset asks for a unit that its series cannot be converted to, such as current US dollars for a series in purchasing-power dollars, and the figures stay in their own unit, or a stored calculation combines amounts in unlike units. The message says which.",
+      "definition": "The figures are not in the unit stated for them. Either the dataset asks for a unit that its series cannot be converted to, such as current US dollars for a series in purchasing-power dollars, and the figures stay in their own unit, or a stored calculation combines amounts in unlike units or adds up percentages or other ratios of several years. The message says which.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v1",
