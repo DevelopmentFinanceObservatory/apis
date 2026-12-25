@@ -8,7 +8,7 @@ settles it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -341,6 +341,10 @@ def _amounts_apart(
             )
         two = None not in {about["place"] for about in read.values()}
         edit = "Use figures of one place on both sides" if two else "Pair the two sides by place"
+        if not two and (dropped := _without_the_place(definition, read)):
+            edit = (
+                f"Keep place in the by of {' and '.join(dropped)}, and pair the two sides by place"
+            )
         return (
             f"{step} needs both sides at one place, since {each} "
             f"{'is' if len(read) == 1 else 'are'} in the local currency of each place, which no "
@@ -376,6 +380,19 @@ def _amounts_apart(
             )
     joined = ", and ".join(edits)
     return f"{needs} {joined[0].upper()}{joined[1:]}." if edits else needs
+
+
+def _without_the_place(definition: Mapping[str, Any], read: Iterable[str]) -> list[str]:
+    """The aggregates under the inputs or steps `read` whose rows have no place."""
+    steps = {step["as"]: step for step in definition["steps"]}
+    found: dict[str, None] = {}
+    left = [name for name in read if name in steps]
+    while left:
+        step = steps[left.pop(0)]
+        if step["op"] == "aggregate" and "place" not in step["by"]:
+            found[step["as"]] = None
+        left += [step[side] for side in ("input", "of") if step.get(side) in steps]
+    return list(found)
 
 
 def _in_dollars(side: str, about: Mapping[str, Any]) -> str | None:

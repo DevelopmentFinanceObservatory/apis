@@ -39,8 +39,8 @@ class SeriesAmount:
 
     @property
     def varies_by_place(self) -> bool:
-        """Whether two places can have two currencies."""
-        return self.currency not in ("USD", "international")
+        """Whether each place has a currency of its own."""
+        return self.currency == "local"
 
 
 def packaged_series_prices() -> Traversable:

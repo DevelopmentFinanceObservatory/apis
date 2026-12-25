@@ -49,11 +49,16 @@ from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 
 _WORLD_BANK = "worldBank/"
 _UN = "undata/"
-_CURRENCY = re.compile(r"US ?\$|\bUSD\b|\bLCU\b|\$|dollars|local currency|national currency", re.I)
+_CURRENCY = re.compile(
+    r"US ?\$|\bUSD\b|\bLCU\b|\$|dollars|local currency|national currency"
+    r"|purchasing[ -]power",
+    re.I,
+)
 # Titles that name a currency and are of no amount: rates between two currencies, and quantities,
 # shares and counts of people measured against money.
 _NO_AMOUNT = re.compile(
-    r"^official exchange rate|conversion factor|^energy intensity|emissions|poverty"
+    r"^official exchange rate|conversion factor|^energy intensity|emissions"
+    r"|^proportion of population pushed|poverty headcount"
     r"|dollars per day|proportion of (GDP|population)|remittance costs?",
     re.I,
 )
@@ -107,11 +112,7 @@ _BY_UNIT: Mapping[tuple[SeriesCurrency, SeriesPrices], tuple[str, ...]] = {
         "undata/who/SERIES-DENTAL_HE_PC",
         "undata/who/SERIES-GHED_PER_CAP",
     ),
-    ("international", "not_known"): (
-        "undata/ilo/SERIES-GDP_211P_NB",
-        "undata/ilo/SERIES-GDP_2HRW_NB",
-        "undata/undphdro/SERIES-HDI_gnipc",
-    ),
+    ("international", "not_known"): ("undata/undphdro/SERIES-HDI_gnipc",),
 }
 # The World Bank's series at constant prices whose base year no served values prove: they have no
 # pair at current prices, or one that equals them in no year. They are in a collection by its list.
@@ -134,7 +135,7 @@ _NO_PAIR = frozenset(
     )
 )
 _CHECKED_AT = ("country/KEN", "country/IND")
-_PURCHASING_POWER = re.compile(r"\bPPP\b|purchasing power|international (\$|dollars)", re.I)
+_PURCHASING_POWER = re.compile(r"\bPPP\b|purchasing[ -]power|international (\$|dollars)", re.I)
 _LOCAL = re.compile(r"\bLCU\b|local currency|national currency", re.I)
 _AID = re.compile(r"worldBank/D[CT]_ODA_")
 _BASE_YEAR = re.compile(r"constant (?:prices of )?(\d{4})", re.I)

@@ -1801,3 +1801,47 @@ def test_amounts_in_the_currency_of_a_place_are_taken_together_at_one_place(
         evaluate(tree, roots, policy=policy)
     assert caught.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
     assert caught.value.refusal.fix["places_apart"] is True
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameters", "places", "refused"),
+    [
+        ("aggregate", {"aggregation": "sum", "group_by": ["time_period"]}, 2, True),
+        ("aggregate", {"aggregation": "sum", "group_by": ["observationAbout"]}, 2, False),
+        ("aggregate", {"aggregation": "sum", "group_by": ["time_period"]}, 1, False),
+        ("rank", {"rank_by": ["observationAbout", "reporter"]}, 2, True),
+        ("rank", {"rank_by": ["reporter"], "partition_by": ["observationAbout"]}, 2, False),
+        ("rank", {"rank_by": ["observationAbout", "reporter"]}, 1, False),
+    ],
+)
+def test_local_currency_of_several_places_is_refused_only_where_a_step_puts_them_together(
+    verb: str, parameters: dict[str, Any], places: int, refused: bool
+) -> None:
+    frame = Frame.build(
+        role_keys=["observationAbout", "reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount",
+                "observationAbout": f"country/{place}",
+                "reporter": reporter,
+                "time_period": "2020",
+                "value": value,
+                "unit": "NationalCurrency",
+            }
+            for place in ("KEN", "GHA")[:places]
+            for reporter, value in (("one", 1.0), ("two", 2.0))
+        ],
+    )
+    policy = Policy(compared_unit=lambda *_: ComparedUnit(key="local", money=True, by_place=True))
+    tree = _node(verb, {"frame_ref": _root(0)}, **parameters)
+
+    def built() -> Any:
+        return evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)}, policy=policy)
+
+    if not refused:
+        assert built().frame.table.num_rows
+        return
+    with pytest.raises(AnalysisRefused) as error:
+        built()
+    assert error.value.code is RefusalCode.UNIT_HETEROGENEOUS
+    assert error.value.refusal.fix["places_apart"] is True
