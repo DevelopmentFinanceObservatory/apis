@@ -644,6 +644,21 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "You asked for Africa. The data holds no values for 2 of the 54 countries in Africa.",
     ),
+    # Parties read through their agencies are counted by the agencies' noun.
+    (
+        DepartureFact(
+            code="entity_unavailable",
+            binding_ref="origin:",
+            asked="United States, Germany",
+            sets=(
+                UnservedMembers("United States", "country/USA", 7, "the US", ("USDA",), "agency"),
+                UnservedMembers("Germany", "country/DEU", 1, "Germany", ("BMZ",), "agency"),
+            ),
+        ),
+        None,
+        "You asked for the US and Germany. The data holds no values for 1 of the 7 United "
+        "States agencies and 1 of the 1 Germany agency.",
+    ),
     (
         DepartureFact(
             code="entity_unavailable",

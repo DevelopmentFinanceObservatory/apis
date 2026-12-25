@@ -96,7 +96,7 @@ from dfo_apis.search.render.facts.departure_fact import (
 )
 from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.phrases.labels import join_labels
-from dfo_apis.search.scope.axes.region import is_residual
+from dfo_apis.search.scope.axes.region import is_residual, region_residuals
 from dfo_apis.search.scope.edits import counted_bilateral_source
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite, provenance_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, DeclaredParent
@@ -451,13 +451,21 @@ class _Closure:
     noun: str
 
 
-def _party_closure(spec: Spec, role: str, group: str | None) -> _Closure | None:
+def _party_closure(
+    spec: Spec, role: str, group: str | None, *, members: Collection[str] | None = None
+) -> _Closure | None:
     """The closure `spec` reads `group` through on `role` (`CodeIndex.reads_party_closure`):
     on IATI "the UK" binds the Foreign, Commonwealth and Development Office. A party is named
-    by its code index label, else its graph name. `None` for a group read as its members."""
+    by its code index label, else its graph name. `members` are the entities the group stands
+    for on a role that binds other places beside them, every entity of the role without it.
+    `None` for a group read as its members."""
     axis = role_key_axis(role)
     index = get_index()
-    entities = [entity for entity in spec.resolved.entities if entity.role == role]
+    entities = [
+        entity
+        for entity in spec.resolved.entities
+        if entity.role == role and (members is None or entity.ref in members)
+    ]
     if axis is None or not index.reads_party_closure(group, [e.ref for e in entities]):
         return None
     publishing = [
@@ -745,8 +753,9 @@ def unavailable_entity_facts(
     under the set (`DepartureFact.sets`) and names only the places the request named one by
     one, a member the request named alone on this role (`ResolvedSpec.named_alone`)
     included. Apply the same rule to a role whose group includes such a member. A residual
-    bucket a role read as a group binds beside its members (`scope.region.is_residual`) is
-    no member, so it neither counts towards the group nor departs. On a `latest` request each
+    bucket a role binds beside the members of its group (`scope.region.is_residual`) or of a
+    set the request named (`scope.region.region_residuals`) is no member, so it neither counts
+    towards the group nor departs, unless the request named the bucket itself. On a `latest` request each
     names the latest period the answer serves."""
     window = spec.resolved.coverage.window
     latest_years = (
@@ -760,22 +769,30 @@ def unavailable_entity_facts(
     groups = spec.resolved.entity_groups or {}
     alone = spec.resolved.named_alone
     index = get_index()
+    beside_sets = {
+        (role, dcid)
+        for role, group, members in spec.resolved.named_sets
+        for dcid in region_residuals(group, members, index)
+    }
     names_by_role: dict[str, dict[str, str]] = {}
     size_by_role: dict[str, int] = {}
     for entity in spec.resolved.entities:
-        # A residual bucket a summed region binds beside its members is no member, so it
-        # neither counts towards the group's size nor departs as a member without values.
-        if entity.role in groups and is_residual(
-            entity.ref, index, axis=role_key_axis(entity.role)
-        ):
+        key = (entity.role, entity.ref)
+        beside = key in beside_sets or (
+            entity.role in groups
+            and is_residual(entity.ref, index, axis=role_key_axis(entity.role))
+        )
+        if beside and key not in alone:
             continue
-        size_by_role[entity.role] = size_by_role.get(entity.role, 0) + 1
+        if not beside:
+            size_by_role[entity.role] = size_by_role.get(entity.role, 0) + 1
         if (entity.role, entity.ref) in unserved:
             names_by_role.setdefault(entity.role, {})[entity.ref] = entity.label or entity.ref
     facts: list[DepartureFact] = []
     for role, names in names_by_role.items():
         group = groups.get(role)
         if group is not None and not any((role, dcid) in alone for dcid in names):
+            closure = _party_closure(spec, role, group.ref)
             facts.append(
                 DepartureFact(
                     code="entity_unavailable",
@@ -785,6 +802,7 @@ def unavailable_entity_facts(
                     group=group.label,
                     group_size=size_by_role[role],
                     group_dcid=group.ref,
+                    party_noun=closure.noun if closure else None,
                     latest_years=latest_years,
                 )
             )
@@ -833,6 +851,7 @@ def _unserved_members(
     for group, members in named:
         held = [dcid for dcid in uncounted if dcid in members]
         if held:
+            closure = _party_closure(spec, role, group.ref, members=members)
             sets.append(
                 UnservedMembers(
                     label=group.label,
@@ -840,6 +859,7 @@ def _unserved_members(
                     size=len(members),
                     asked=entity_words.get(group.label, group.label),
                     entities=tuple(uncounted.pop(dcid) for dcid in held),
+                    noun=closure.noun if closure else None,
                 )
             )
             for dcid in held:

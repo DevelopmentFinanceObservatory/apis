@@ -147,6 +147,17 @@ def policy_members_throughout(ref: str, first: date, last: date) -> frozenset[st
     return frozenset(member for member, held in spans.items() if _covers(held, first, last))
 
 
+def region_residuals(
+    group: EntityGroup, members: Collection[str], index: CodeIndex
+) -> frozenset[str]:
+    """The residuals the total of `group` counts beside its `members` (`region_total`), empty
+    for a group with no summed total. A role that sums a region binds them, so the request
+    named the region and none of them."""
+    refs = [ref for ref in (group.ref, group.group_id) if ref]
+    total = region_total(sorted(members), group_refs=refs, index=index)
+    return frozenset() if total is None else frozenset(total.residuals)
+
+
 def _covers(spans: list[tuple[date, date]], first: date, last: date) -> bool:
     """Whether `spans`, each from its first day to the day it ends (exclusive, `date.max`
     for none), together cover every day from `first` to `last`."""

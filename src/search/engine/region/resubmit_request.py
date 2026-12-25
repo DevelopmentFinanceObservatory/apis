@@ -942,10 +942,11 @@ def confirmed_named_sets(
 
     A set posting a dcid (`EntityGroup.ref`) is kept when that node's members, the
     membership policy's for a group or region it includes (`_policy_members`) and the graph's
-    otherwise (`_graph_members`), are the posted members, and it takes the graph's label and
-    type for the node. A set posting only a `group_id` is kept when the registry's members
-    under the default projection are the posted members, and takes the registry's label, as
-    a first answer names a group with no node (`phase_intake._phase_resolve_places`). A
+    otherwise (`_graph_members`), are the posted members, or when they are the agencies the
+    code index lists under the party (`CodeIndex.reads_party_closure`), and it takes the
+    graph's label and type for the node. A set posting only a `group_id` is kept when the
+    registry's members under the default projection are the posted members, and takes the
+    registry's label, as a first answer names a group with no node (`phase_intake._phase_resolve_places`). A
     kept set whose node the graph does not give any label keeps its posted label, as
     `resubmit_named_groups` keeps a group's, since the first answer named it by the
     question's words and nothing else contains them. A kept set has no other posted field
@@ -985,7 +986,9 @@ def confirmed_named_sets(
     for dcid, indices in by_ref.items():
         for index in indices:
             item = recorded[index]
-            if members.get(dcid) != frozenset(item.members):
+            if members.get(dcid) != frozenset(item.members) and not (
+                get_index().reads_party_closure(dcid, item.members)
+            ):
                 logger.info(
                     "resubmit dropped set %s of %d members: the graph does not confirm it",
                     dcid if dcid in types or dcid in labels else UNCONFIRMED,
