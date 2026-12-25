@@ -79,7 +79,7 @@ PARSED_MAX_PARTS = 6
 # dataset resubmission when it has no candidates entry and every parsed entry names one.
 PARSED_MAX_CODE_PARTS = 32
 PARSED_MAX_PART_ENTITIES = 16
-_PARSED_MAX_VARIABLE_TEXT_CHARS = 200
+PARSED_MAX_VARIABLE_TEXT_CHARS = 200
 _PARSED_MAX_ENTITY_TEXT_CHARS = 128
 _PARSED_MAX_ROLE_TEXT_CHARS = 64
 _PARSED_MAX_TIME_TEXT_CHARS = 100
@@ -537,7 +537,7 @@ class ParsedPart(StrictModel):
 
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_VARIABLE_TEXT_CHARS,
+        max_length=PARSED_MAX_VARIABLE_TEXT_CHARS,
         description="the variable's text as the caller identified it",
     )
     entities: list[ParsedEntity] | None = Field(
@@ -743,9 +743,10 @@ class ParsedPart(StrictModel):
             "the OECD CRS purpose codes the question names this part's measure for, by "
             "number: three digits for a sector ('151'), five for a purpose ('15110'). Each "
             "reads as the crsPurpose code with that number and binds as a coded qualifier; "
-            "two codes on one part read as their union. A code crsPurpose does not hold, "
-            "or one the answer leaves unapplied, carries a query_qualifier_dropped warning "
-            "naming it as 'purpose code <number>'"
+            "two codes on one part read as their union, and a code within another as the "
+            "wider one, with a query_qualifier_dropped warning. A code crsPurpose does not "
+            "hold carries the same warning naming it as 'purpose code <number>', and one the "
+            "answer leaves unapplied a warning naming it by its name"
         ),
     )
 

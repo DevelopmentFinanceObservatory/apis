@@ -3,6 +3,7 @@ binds a value it names (`entry.dropped_phrases`)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,7 @@ from dfo_apis.search.retrieval.units.departures import (
     warning_key,
 )
 from search.engine.entry.dropped_phrases import binds_value_named, narrowing_words
-from search.engine.entry.interpreted import finished_region
+from search.engine.entry.interpreted import ReaderContext, _posted_within, finished_region
 from search.engine.entry.parsed import interpret_parts
 from search.engine.region.result import RegionResult
 
@@ -111,11 +112,19 @@ def test_a_variable_holds_its_narrowing_words_as_whole_words(variable, words):
     assert narrowing_words(variable) == words
 
 
-def _answered(variable_text: str, qualifiers: list[str], spec: SimpleNamespace) -> RegionResult:
-    """The parsed door's part for `variable_text` with `qualifiers`, as interpreted onto a
-    definite answer with `spec`, a stand-in carrying the fields the judgments read."""
-    part = ParsedPart(variable_text=variable_text, qualifiers=qualifiers)
-    request = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
+def _answered(
+    variable_text: str,
+    qualifiers: list[str],
+    spec: SimpleNamespace,
+    *,
+    codes: Sequence[str] = (),
+    reader: ReaderContext | None = None,
+) -> RegionResult:
+    """The parsed door's part for `variable_text` with `qualifiers` and purpose `codes`, as
+    interpreted onto a definite answer with `spec`, a stand-in carrying the fields the judgments
+    read. A raw-text question's part comes with its `reader`."""
+    part = ParsedPart(variable_text=variable_text, qualifiers=qualifiers, purpose_codes=[*codes])
+    request = interpret_parts([part], pointer_prefixes=["/input/parts/0"], reader=reader)
     region = RegionResult(
         variable_text=variable_text,
         status="definite",
@@ -171,3 +180,36 @@ def test_a_dropped_phrase_on_the_parsed_door_departs_for_what_it_asks(phrase, fa
     region = _answered("aid", [phrase], _spec("dac1AidType", _ref("DAC1AidType1015")))
     (warning,) = [w for w in region.warnings if w.code == "query_qualifier_dropped"]
     assert region.departure_facts[warning_key(warning)] == fact
+
+
+@pytest.mark.parametrize(
+    ("population", "refs", "dropped"),
+    [
+        ("FinancialFlow", [], ["health"]),
+        ("FinancialObligation", [], ["health"]),
+        ("FinancialFlow", [_ref("CRSPurposeCode120", "Health")], []),
+        # GDP has no sector, so "health" may say what the question is for.
+        ("EconomicActivity", [], []),
+    ],
+)
+def test_a_sector_left_unread_warns_on_money_that_has_sectors(population, refs, dropped) -> None:
+    spec = _spec("crsPurpose", *refs)
+    spec.definition.identity.shape = SimpleNamespace(population_type=population)
+    reader = ReaderContext(query="", reader="parser", unread_sectors=(("health",),))
+    region = _answered("disbursements", [], spec, reader=reader)
+    assert _dropped(region) == [
+        f'The requested qualifier "{word}" was not applied.' for word in dropped
+    ]
+
+
+@pytest.mark.parametrize(
+    ("bound", "left"), [("110", "111"), ("111", "110")], ids=["wider-bound", "narrower-bound"]
+)
+def test_a_code_beside_one_within_it_warns_for_the_one_not_shown(bound, left) -> None:
+    spec = _spec("crsPurpose", _ref(f"CRSPurposeCode{bound}"))
+    region = _answered("aid", [], spec, codes=("110", "111"))
+    request = interpret_parts(
+        [ParsedPart(variable_text="aid", purpose_codes=["110", "111"])],
+        pointer_prefixes=["/input/parts/0"],
+    )
+    assert list(_posted_within(request.parts[0], region)) == [left]
