@@ -2962,6 +2962,29 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
     assert "freshness" not in described.provenance
 
 
+def test_a_name_of_today_goes_before_the_one_a_build_stored() -> None:
+    """A stored name is for what has none today. A dataset is called what its steps call it."""
+    ethiopia, dataset, gone = "country/ETH", "spec_" + "a" * 32, "country/OLD"
+    frame = described_frame(malaria_frame())
+    frame = dataclasses.replace(
+        frame, labels={**frame.labels, dataset: "Grants", "Unread": "Unread"}
+    )
+
+    words = _card_vocabulary(
+        vocabulary=todays_vocabulary(),
+        resolved_frame=frame,
+        names={dataset: "Grants (2)"},
+        stored_names={ethiopia: "Abyssinia", gone: "Old land", "Unread": "Stored", dataset: "Old"},
+    )
+
+    assert [words.label(ref) for ref in (ethiopia, gone, "Unread", dataset)] == [
+        "Ethiopia",
+        "Old land",
+        "Stored",
+        "Grants (2)",
+    ]
+
+
 @pytest.mark.parametrize(
     ("told", "amount"),
     [

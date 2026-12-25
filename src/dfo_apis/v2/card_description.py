@@ -15,8 +15,10 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
 )
 from dfo_apis.datasets.wire.warnings import UNIT_CONVERSION_UNAVAILABLE
 from dfo_data_tools.description.text.blocks import CAVEATS_MAX
+from dfo_data_tools.description.text.steps_text import singular_label
 
 _UNIT = "about.unit"
+_SIDES = ("numerator", "denominator")
 _SELECT = "select"
 _RETRIEVE = "retrieve"
 # The operations whose step states no `kept`, since they count nothing.
@@ -31,10 +33,10 @@ def beside_rows(
 ) -> dict[str, Any]:
     """`description` in the words of the `rows` the card draws, with what it lacks in `gaps`.
 
-    Its unit is the one that the rows state (`_unit_of_rows`), and so is that of the last step of a
-    `calculation`, which made them. Rows in several units leave it unknown. A step that nobody
-    counted has gaps for its counts, and the dataset such a step reads has one for how many
-    variables were summed."""
+    Its unit is the one that the rows state (`_unit_of_rows`), and each step of a `calculation` in
+    that unit, or in that of one of its sides, names it alike (`_step_units`). Rows in several units
+    leave the card's unknown. A step that nobody counted has gaps for its counts, and the dataset
+    such a step reads has one for how many variables were summed."""
     about, gaps = dict(description["about"]), list(description["gaps"])
     steps = description["steps"]
     unit = about.get("unit")
@@ -46,11 +48,14 @@ def beside_rows(
     elif unit is not None and (label := next(iter(labels), None)):
         about["unit"], named = _unit_of_rows(unit, label)
         gaps = [gap for gap in gaps if gap not in named]
-        if calculation and (last := _step_in(steps or (), unit)) is not None:
+        if calculation and named:
+            units = _step_units(steps or (), unit, about["unit"])
             steps = [
-                {**step, "unit": about["unit"]} if step["id"] == last else step for step in steps
+                {**step, "unit": units[step["id"]]} if step["id"] in units else step
+                for step in steps or ()
             ]
-            gaps = [gap for gap in gaps if not gap.startswith(f"steps.{last}.unit.")]
+            filled = tuple(f"steps.{step_id}.unit." for step_id in units)
+            gaps = [gap for gap in gaps if not gap.startswith(filled)]
     if description["freshness"].get("partial_periods", ()) is None:
         gaps.append("freshness.partial_periods")
     if calculation:
@@ -61,29 +66,59 @@ def beside_rows(
 def _unit_of_rows(unit: Mapping[str, Any], label: str) -> tuple[Mapping[str, Any], set[str]]:
     """`unit` in the words of `label`, the one unit label of the rows, and the gaps that those words
     fill. A quotient has the words of each side, or, where its sides are in one unit (`RATIO`), that
-    unit on both. One whose label names no side keeps its own words."""
+    unit on both. One whose label does not tell its sides apart (`_sides_of`) keeps its own words."""
     if "numerator" not in unit:
-        return {**unit, "label": label}, {f"{_UNIT}.label"}
-    named = {f"{_UNIT}.numerator.label", f"{_UNIT}.denominator.label"}
+        return _named(unit, label), {f"{_UNIT}.label"}
     if label == RATIO:
-        same = dict.fromkeys(("numerator", "denominator"), unit["numerator"])
+        same = dict.fromkeys(_SIDES, unit["numerator"])
         return same, {f"{_UNIT}.denominator.label"}
-    if PER not in label:
+    if (words := _sides_of(label, unit)) is None:
         return unit, set()
-    numerator, denominator = label.split(PER, 1)
-    return {
-        "numerator": {**unit["numerator"], "label": numerator},
-        "denominator": {**unit["denominator"], "label": denominator},
-    }, named
+    return (
+        {side: _named(unit[side], said) for side, said in zip(_SIDES, words, strict=True)},
+        {f"{_UNIT}.{side}.label" for side in _SIDES},
+    )
 
 
-def _step_in(steps: Sequence[Mapping[str, Any]], unit: Mapping[str, Any]) -> str | None:
-    """The id of the last of `steps` before the card's, which made its rows, where that is in
-    `unit`, whatever words either has."""
-    made = [step for step in steps if step["op"] != _SELECT]
-    if not made or _wordless(made[-1].get("unit")) != _wordless(unit):
-        return None
-    return cast(str, made[-1]["id"])
+def _named(unit: Mapping[str, Any], label: str) -> dict[str, Any]:
+    """`unit` under `label`, which is today's name of it."""
+    return {name: each for name, each in unit.items() if name != "at_mint"} | {"label": label}
+
+
+def _sides_of(label: str, unit: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The words of the numerator and of the denominator in `label`, the label of the quotient
+    `unit`. A side can have `PER` in its own name, so where `label` has several, the name that
+    `unit` has for one of its sides tells which stands between them. `None` where neither does."""
+    parts = label.split(PER)
+    cuts = [(PER.join(parts[:at]), PER.join(parts[at:])) for at in range(1, len(parts))]
+    if len(cuts) < 2:
+        return next(iter(cuts), None)
+    over, under = (unit[side].get("label") or "" for side in _SIDES)
+    known = [cut for cut in cuts if cut[1] in (under, singular_label(under))]
+    return next(iter(known or [cut for cut in cuts if cut[0] == over]), None)
+
+
+def _step_units(
+    steps: Sequence[Mapping[str, Any]], unit: Mapping[str, Any], stated: Mapping[str, Any]
+) -> dict[str, Mapping[str, Any]]:
+    """The unit of each of `steps` that is in `unit`, or in one of its sides, in the words of
+    `stated`, which is `unit` as the card names it, by the step's id. A step in what both sides
+    are, under two names, such as current and constant dollars, is left out."""
+    pairs = [(unit, stated)]
+    if "numerator" in unit:
+        pairs += [
+            (unit[side], stated[side])
+            for side in _SIDES
+            if _wordless(unit[side]) == _wordless(stated[side])
+        ]
+    units = {}
+    for step in steps:
+        if step["op"] == _SELECT or (own := step.get("unit")) is None:
+            continue
+        alike = [named for each, named in pairs if _wordless(each) == _wordless(own)]
+        if alike and all(named.get("label") == alike[0].get("label") for named in alike):
+            units[step["id"]] = alike[0]
+    return units
 
 
 def _wordless(unit: Any) -> Any:

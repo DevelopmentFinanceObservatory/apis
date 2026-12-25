@@ -10,6 +10,7 @@ nothing.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
@@ -42,12 +43,15 @@ _SCHEMA_VERSION = 1
 
 @dataclass(frozen=True, slots=True)
 class DescriptionReads:
-    """Where the descriptions of stored versions are read from, by one deadline."""
+    """Where the descriptions of stored versions are read from, by one `deadline`. Making the
+    description of a version that stores none ends at `make_by` where that is given, and once it has
+    passed none is made. A stored one is read all the same."""
 
     datasets: DatasetStore
     code_index: CodeIndex
     enrichment: EnrichmentLookup
     deadline: float | None
+    make_by: float | None = None
 
     def read(
         self, version_ids: Collection[str], *, frame: Callable[[], Frame | None] | None = None
@@ -62,15 +66,21 @@ class DescriptionReads:
                 for version_id, document in documents.items()
                 if (held := StoredDescription.read(document)) is not None
             }
-            missing = _served(tx, set(version_ids).difference(found))
+            unstored = set(version_ids).difference(found)
+            if not unstored or (self.make_by is not None and time.monotonic() >= self.make_by):
+                return found
+            missing = _served(tx, unstored)
             rows = [
                 row
                 for version_id in missing
                 if (row := v2_versions.get_version(tx, version_id)) is not None
             ]
+        making = (
+            self if self.make_by is None else replace(self, deadline=self.make_by, make_by=None)
+        )
         for row in rows:
             held = None if frame is None else frame()
-            made = self._calculation(row, held) if row.inputs else self._base(row, held)
+            made = making._calculation(row, held) if row.inputs else making._base(row, held)
             if made is not None:
                 found[row.version_id] = made
         return found

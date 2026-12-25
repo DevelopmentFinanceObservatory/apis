@@ -228,15 +228,17 @@ def stored_payload(
 
 
 def description_deadline() -> float:
-    """When a response that starts now stops reading descriptions, for all its cards together."""
+    """When a response that starts now stops making the descriptions that its versions do not store,
+    for all its cards together."""
     return time.monotonic() + _DESCRIPTION_READ_SECONDS
 
 
 def _describer(
     runtime: DatasetsRuntime, revision: ComponentRevision, stream: BinaryIO, *, deadline: float
 ) -> CardDescriber | None:
-    """The describer of `revision`, whose reads end at `deadline`. `None` once that has passed."""
-    if runtime.enrichment is None or time.monotonic() >= deadline:
+    """The describer of `revision`. It reads a stored description by the request's own deadline and
+    makes none after `deadline`."""
+    if runtime.enrichment is None:
         return None
     from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
     from dfo_apis.presentation.components.card_description import CardDescriber
@@ -246,7 +248,8 @@ def _describer(
         datasets=runtime.store,
         code_index=runtime.definition_deps().code_index,
         enrichment=runtime.enrichment,
-        deadline=bounded_deadline(deadline),
+        deadline=bounded_deadline(None),
+        make_by=bounded_deadline(deadline),
     )
 
     def frame() -> Frame | None:

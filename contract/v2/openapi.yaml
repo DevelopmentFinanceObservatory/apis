@@ -6895,7 +6895,7 @@ components:
               items: { $ref: "#/components/schemas/FrameRow" }
         description:
           $ref: "#/components/schemas/Description"
-          description: What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, on a note, a page, a source card or a citation, where none can be made, and on the last items of a page whose response would otherwise be too large.
+          description: What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, on a note, a page, a source card or a citation, where none can be made, and on the last items of a page whose response would otherwise be too large. A component whose version stores no description can also be without one, where making it takes too long.
         cite_as:
           type: string
           format: uri
@@ -7133,7 +7133,7 @@ components:
 
     DescriptionUnit:
       type: [object, "null"]
-      description: The unit of the figures, the same one the rows name. A ratio states its numerator and its denominator and no label of its own.
+      description: The unit of the figures, the same one the rows name. A ratio states its numerator and its denominator and no label of its own. Null where the data declares none, though the rows can name one, and where the rows are in several units.
       properties:
         ref: { type: string }
         label: { type: string }

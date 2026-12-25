@@ -53,6 +53,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _RETRIEVE = "retrieve"
+_FILTER = "filter"
+# The comparisons of a filter that the engine names otherwise than the text of a step reads them.
+_COMPARISONS = {"gte": "ge", "lte": "le"}
 # What a step says of the variables it added.
 _SUMS = ("summed", "reporters_summed")
 
@@ -216,8 +219,13 @@ def whole_steps(
 
 
 def _renamed(step: Step, ids: Mapping[str, str]) -> dict[str, Any]:
-    """`step` with each step it reads under its id in `ids`."""
+    """`step` with each step it reads under its id in `ids`, and the comparisons of a filter as the
+    text of a step reads them (`_COMPARISONS`)."""
     stated = step.model_dump(mode="json")
+    if step.op == _FILTER:
+        for predicate in stated.get("params", {}).get("predicates", ()):
+            if (compared := predicate.get("op")) in _COMPARISONS:
+                predicate["op"] = _COMPARISONS[compared]
     if isinstance(step.input, str):
         stated["input"] = ids[step.input]
     if step.inputs is not MISSING:

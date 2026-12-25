@@ -95,9 +95,10 @@ class DescribedRevision:
 
     `live` marks a render, whose description includes `rendering: "live"` and the frame it drew
     on, and is stored nowhere. `v2` marks a card of `/v2`, whose description links the routes
-    there. `names` are the words the version's build gave what its steps name, by id or dcid, which
+    there. `names` are the words the version's build gave the datasets its steps name, by id, which
     a calculation's steps read in place of any other: two datasets of one title are told apart in
-    them."""
+    them. `stored_names` are those it read for anything else, by dcid, which name what has no name
+    today."""
 
     vocabulary_source: VocabularySource
     component_id: str
@@ -105,6 +106,7 @@ class DescribedRevision:
     live: bool = False
     v2: bool = False
     names: Mapping[str, str] = field(default_factory=dict)
+    stored_names: Mapping[str, str] = field(default_factory=dict)
 
 
 def with_card_description(
@@ -159,6 +161,7 @@ def with_card_description(
         vocabulary=described.vocabulary_source.current(),
         resolved_frame=resolved_frame,
         names=described.names,
+        stored_names=described.stored_names,
     )
     frame_ref = resolved_frame.frame_ref
     frame = (
@@ -299,6 +302,7 @@ def _card_vocabulary(
     vocabulary: Vocabulary,
     resolved_frame: ResolvedFrame,
     names: Mapping[str, str] = MappingProxyType({}),
+    stored_names: Mapping[str, str] = MappingProxyType({}),
 ) -> Vocabulary:
     """`vocabulary` with the frame's labels, its variables' descriptions
     (`ResolvedFrame.descriptions`) and its cited sources' document facts added where it names
@@ -309,7 +313,8 @@ def _card_vocabulary(
     frame has (`ResolvedFrame.input_records`) is labelled by its title in those words
     (`version_title`), as the Datasets description door labels it. Where the frame labels a
     variable under its `dcid:` ref and its bare dcid, the bare one is the variable's own name, and
-    the other says what the rows have of it, such as ranks. `names` go before every other label."""
+    the other says what the rows have of it, such as ranks. `names` go before every other label, and
+    `stored_names` after."""
     given = resolved_frame.labels
     labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in given.items()} | {
         ref: label for ref, label in given.items() if not ref.startswith(STAT_VAR_REF_PREFIX)
@@ -329,6 +334,8 @@ def _card_vocabulary(
             next_release=facts.next_release,
         )
     labels |= vocabulary.labels
+    # A label that repeats its dcid is no name.
+    labels |= {ref: name for ref, name in stored_names.items() if labels.get(ref, ref) == ref}
     sources |= vocabulary.sources
 
     def built(labels: Mapping[str, str]) -> Vocabulary:

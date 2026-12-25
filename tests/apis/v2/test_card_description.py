@@ -51,10 +51,40 @@ _SIDES = ["about.unit.numerator.label", "about.unit.denominator.label"]
             ("Current PPP international dollars", "Total population"),
             [],
         ),
+        (
+            (_AID, {"stat_var": "Count_Birth", "label": "Births per year"}),
+            "Deaths per 1,000 people per Births per year",
+            ("Deaths per 1,000 people", "Births per year"),
+            [],
+        ),
+        (
+            ({"ref": "Rate", "label": "Deaths per 1,000 people"}, _PEOPLE),
+            "Deaths per 1,000 people per Total population",
+            ("Deaths per 1,000 people", "Total population"),
+            [],
+        ),
+        (
+            (_AID, _PEOPLE),
+            "Deaths per 1,000 people per Total population",
+            ("US dollars", "Count_Person"),
+            [*_SIDES, "steps.s2.unit.label"],
+        ),
         ((_AID, _GDP), "Ratio", ("US dollars", "US dollars"), _SIDES[:1]),
-        ((_AID, _PEOPLE), "In current prices", ("US dollars", "Count_Person"), _SIDES),
+        (
+            (_AID, _PEOPLE),
+            "In current prices",
+            ("US dollars", "Count_Person"),
+            [*_SIDES, "steps.s2.unit.label"],
+        ),
     ],
-    ids=["both-sides", "one-unit", "sides-not-named"],
+    ids=[
+        "both-sides",
+        "per-in-the-denominator",
+        "per-in-the-numerator",
+        "per-of-an-unknown-side",
+        "one-unit",
+        "sides-not-named",
+    ],
 )
 def test_a_quotient_has_the_unit_of_its_rows_on_the_card_and_on_its_last_step(
     sides, label, said, left
@@ -77,8 +107,30 @@ def test_a_quotient_has_the_unit_of_its_rows_on_the_card_and_on_its_last_step(
     # A client shows one unit on both sides as a ratio.
     shown = made["about"]["unit"]
     assert (shown["numerator"] == shown["denominator"]) == (label == "Ratio")
-    assert [step["unit"] for step in made["steps"]] == [unit, shown, None]
+    named = label == "Ratio" or shown != unit
+    assert [step["unit"] for step in made["steps"]] == (
+        [shown, shown, None] if named else [unit, bare, None]
+    )
     assert made["gaps"] == left
+
+
+def test_each_step_names_a_unit_as_the_card_does():
+    """A step in what both sides are, under two names, keeps its own words, since either may be
+    its."""
+    dollars = {"ref": "USDollar", "label": "US dollars"}
+    unit = {"numerator": dollars, "denominator": _PEOPLE}
+    steps = [{"id": "s1", "op": "aggregate", "input": "s0", "kept": {}, "unit": dollars}]
+
+    def step_unit(unit, label):
+        stated = _described(about={"unit": unit}, steps=steps)
+        [step] = beside_rows(stated, [{"unit_label": label}], calculation=True)["steps"]
+        return step["unit"]["label"]
+
+    assert step_unit(dollars, "Current US dollars") == "Current US dollars"
+    assert step_unit(unit, "Current US dollars per Total population") == "Current US dollars"
+    both = unit | {"denominator": dollars}
+    said = "Current US dollars per Constant 2015 US dollars"
+    assert step_unit(both, said) == "US dollars"
 
 
 def test_a_card_of_two_units_states_neither():

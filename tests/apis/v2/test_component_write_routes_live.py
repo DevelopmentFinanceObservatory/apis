@@ -1437,8 +1437,9 @@ def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_p
 def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
     store, presentation, tmp_path, monkeypatch
 ):
-    """The graph does not answer the reads of the descriptions, which each of the cards needs. The
-    page waits for it once and draws every card, those after the wait without a description."""
+    """A stored description is on every card, however long the drawings take. Where none is stored
+    and the graph does not answer the reads that make one, the page waits for it once and draws
+    every card, those after the wait without a description."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     source = {"dataset": rig.dataset, "version": version_fixtures._built(rig)["id"]}
@@ -1448,9 +1449,26 @@ def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
         assert made.status_code == 201, made.text
         return made.json()["id"]
 
-    chart = {"kind": "line", "source": source, "select": {"intent": {}}}
-    cards = [create({**chart, "title": f"Card {number}"}) for number in range(4)]
+    line = {"kind": "line", "source": source, "select": {"intent": {}}}
+    cards = [create({**line, "title": f"Card {number}"}) for number in range(4)]
     page = create({"kind": "page", "items": cards})
+
+    draw = chart.draw_chart
+
+    def slowly(*args, **kwargs):
+        time.sleep(0.2)
+        return draw(*args, **kwargs)
+
+    with monkeypatch.context() as slow:
+        slow.setattr(component_render, "_DESCRIPTION_READ_SECONDS", 0.1)
+        slow.setattr(chart, "draw_chart", slowly)
+        named = SimpleNamespace(
+            runtime=replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+        )
+        answer = _drawing_client(presentation, named).get(f"{_PATH}/{page}?expand=items")
+    assert answer.status_code == 200, answer.text
+    assert all("description" in item for item in answer.json()["items"])
+
     # A version built before descriptions were stored.
     _sql("UPDATE datasets.v2_version SET description = NULL")
     monkeypatch.setattr(component_render, "_DESCRIPTION_READ_SECONDS", 1.0)

@@ -63,7 +63,8 @@ class CardDescriber:
                     component_id=self.component_id,
                     revision=self.revision,
                     v2=True,
-                    names=_names(held),
+                    names=_dataset_names(held),
+                    stored_names=_stored_names(held),
                 ),
             ).description
         except MemoryError:
@@ -85,14 +86,18 @@ def _titled(record: DescriptionRecord, names: Mapping[str, str]) -> DescriptionR
     )
 
 
-def _names(held: StoredDescription) -> dict[str, str]:
-    """The words the build of the version read for what its records name, by dcid, and what the
-    steps call each dataset, by its id."""
-    names = {
+def _stored_names(held: StoredDescription) -> dict[str, str]:
+    """The words the build of the version read for what its records name, by dcid."""
+    return {
         label.ref: label.label
         for record in (*held.inputs, held.record)
         for label in record.evidence.labels or ()
     }
+
+
+def _dataset_names(held: StoredDescription) -> dict[str, str]:
+    """What the steps call each dataset, by its id."""
+    names: dict[str, str] = {}
     for step in held.record.steps or ():
         read = step.input
         if isinstance(read, VersionRef) and read.label is not MISSING and read.label:

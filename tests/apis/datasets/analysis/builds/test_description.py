@@ -5,13 +5,14 @@ from __future__ import annotations
 import datetime
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import OrderedThresholdPredicate
 from dfo_apis.datasets.analysis.builds import description
 from dfo_apis.datasets.analysis.builds.description import calculation_description
 from dfo_apis.datasets.analysis.builds.lines import Lines
@@ -254,6 +255,48 @@ def test_a_calculation_over_a_calculation_states_the_steps_of_both():
     assert mixed.record.steps is not None
     assert [step.op for step in mixed.record.steps].count("retrieve") == 1
     assert [each.id for each in mixed.inputs] == [_AID.dataset_id]
+
+
+@pytest.mark.parametrize("op", get_args(OrderedThresholdPredicate.model_fields["op"].annotation))
+def test_a_comparison_of_a_filter_is_worded_whatever_the_engine_calls_it(op):
+    """The engine names its comparisons, and the words of a step and of a title have each one."""
+    shown = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}[op]
+    since = {
+        "as": "since",
+        "op": "filter",
+        "input": "aid",
+        "where": {"column": "period", "comparison": shown, "value": "2020"},
+    }
+    amounts = {**since, "where": {"column": "value", "comparison": shown, "value": 2}}
+    stored, _, own = _build(_SUMMED, {"aid": _AID}, since)
+    of_value, _, _ = _build(_SUMMED, {"aid": _AID}, amounts)
+
+    assert own[-1].params["predicates"][0]["op"] == op
+    for made in (stored, of_value):
+        served = describe_version(made.record, _vocabulary(), inputs=made.inputs)
+        assert "condition" not in served["steps"][-1]["text"]
+
+
+def test_a_quotient_of_some_years_over_all_of_them_says_which():
+    since = {
+        "as": "since",
+        "op": "filter",
+        "input": "aid",
+        "where": {"column": "period", "comparison": ">=", "value": "2021"},
+    }
+    over = {
+        "as": "over",
+        "op": "share",
+        "operation": "quotient",
+        "input": "since",
+        "of": "aid",
+        "by": ["provider", "recipient"],
+        "match": "keyed",
+    }
+    stored, _, _ = _build(_OVER, {"aid": _AID}, since, over)
+
+    served = describe_version(stored.record, _vocabulary(), inputs=stored.inputs)
+    assert served["title"].startswith("Aid to Africa (from 2021) per aid to Africa")
 
 
 def test_the_steps_name_the_datasets_and_their_sources():
