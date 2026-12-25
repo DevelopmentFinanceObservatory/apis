@@ -76,7 +76,6 @@ from dfo_analysis_engine.kernel.keys import (
     ZeroYears,
     keys_without_row,
     with_members_at_zero,
-    years_at_zero,
 )
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
@@ -134,11 +133,9 @@ from dfo_analysis_engine.spec.op_spec import (
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
     Populations,
-    QuotientOfOpSpec,
     RankOpSpec,
     RelativeYear,
     RollingRef,
-    ShareOfOpSpec,
     Verb,
     WindowRolling,
 )
@@ -240,12 +237,11 @@ class Policy:
     state. `compared_unit` reads each unit as every two-sided step compares it, and has a quotient
     of two unlike units of money refused, and a step that puts the local currencies of several places
     into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
-    pair. `zero_years` gives, for the computed tree of the input of a mean or lowest value over
+    pair. `zero_years` gives, for the computed tree of the input of a mean, lowest value or sum over
     years, or of a change between two, the years without a row that it counts as zero
     (`kernel.keys.ZeroYears`), and `None` for an input whose missing rows say nothing. `None`
-    counts none. A share or quotient of two sums over years takes them as sums over the same years
-    where the years one side has no row in count so (`_Walk._over_one_span`). In the latest period
-    a step that reads it alone has a row of zero for each named place or party it counts as zero
+    counts none. A sum over years covers such years too, and its period says so
+    (`kernel.keys.years_summed`). In the latest period a step that reads it alone has a row of zero for each named place or party it counts as zero
     for. `is_ratio` says of a unit whether its values are ratios,
     and has a step that adds several years of them into one value refused, with the periods in the
     refusal's `fix`, whatever steps are between it and the ratio. `None` refuses a sum of composed
@@ -1049,10 +1045,13 @@ def _holds_relative_year(op_spec: OpSpecRequestVariant, *, besides: frozenset[st
 
 
 def _counts_zero_years(op_spec: OpSpecVariant) -> bool:
-    return isinstance(op_spec, GrowthOpSpec) or (
-        isinstance(op_spec, AggregateOpSpec | RankOpSpec)
-        and op_spec.aggregation in ZERO_YEAR_AGGREGATIONS
-    )
+    if isinstance(op_spec, AggregateOpSpec):
+        sums = TIME_PERIOD_COLUMN not in op_spec.group_by
+    elif isinstance(op_spec, RankOpSpec):
+        sums = not op_spec.per_period
+    else:
+        return isinstance(op_spec, GrowthOpSpec)
+    return op_spec.aggregation in ZERO_YEAR_AGGREGATIONS or (sums and op_spec.aggregation == "sum")
 
 
 def _span_of(frame: Frame) -> tuple[int, int] | None:
@@ -1064,15 +1063,34 @@ def _span_of(frame: Frame) -> tuple[int, int] | None:
     return int(years[0]), int(years[-1])
 
 
-def _over_years(read: Input, span: str) -> Input:
-    """`read`, sums over years, with `span` as the period of each."""
-    table = read.frame.table
-    at = table.schema.get_field_index(TIME_PERIOD_COLUMN)
-    cells = pa.array([span] * table.num_rows, table.schema.field(at).type)
-    table = table.set_column(at, table.schema.field(at), cells)
-    frame = Frame.from_table(columns=read.frame.columns, table=table)
-    over = admit(frame, content_version=read.content_version)
-    return replace(read, frame=frame, span=over.span, time=over.time)
+def _lacking_years(
+    inputs: Mapping[str, Input], trees: Mapping[str, Mapping[str, Any]]
+) -> dict[str, list[int]]:
+    """The years each of the two sides `inputs` of a share or quotient lacks of those they cover
+    together, by side. Empty unless each side is an input, or a sum, of one period."""
+    spans = {
+        slot: span
+        for slot, each in inputs.items()
+        if ("root" in trees[slot] or _sums_years(trees[slot]["op_spec"]))
+        and (span := _span_of(each.frame))
+    }
+    if len({*spans.values()}) != 2:
+        return {}
+    first, last = min(span[0] for span in spans.values()), max(span[1] for span in spans.values())
+    return {
+        "numerator" if slot == "frame_ref" else "denominator": years
+        for slot, (start, end) in spans.items()
+        if (years := [*range(first, start), *range(end + 1, last + 1)])
+    }
+
+
+def _sums_years(op_spec: Mapping[str, Any]) -> bool:
+    parameters = op_spec["parameters"]
+    return (
+        op_spec["verb"] == Verb.AGGREGATE
+        and parameters["aggregation"] == "sum"
+        and TIME_PERIOD_COLUMN not in parameters["group_by"]
+    )
 
 
 def _years_added(op_spec: OpSpecVariant, frame: Frame) -> list[str]:
@@ -1145,8 +1163,6 @@ class _Walk:
     policy: Policy
     steps: list[EvaluatedStep] = field(default_factory=list)
     amounts: list[tuple[int, Amounts | None]] = field(default_factory=list)
-    # What each sum over years added and by which columns, by node, until the step over it reads it.
-    summed: dict[int, tuple[Frame, Sequence[str]]] = field(default_factory=dict)
     place_years: dict[str, frozenset[PlaceYear]] = field(default_factory=dict)
     reached: int = 0
 
@@ -1206,46 +1222,6 @@ class _Walk:
             read = replace(read, frame=frame)
         return read, {period: named} if named else {}, without
 
-    def _over_one_span(
-        self,
-        inputs: dict[str, Input],
-        trees: Mapping[str, Mapping[str, Any]],
-        summed: Mapping[str, tuple[int, Frame, Sequence[str]]],
-    ) -> dict[str, list[int]]:
-        """The years each of the two sides `inputs` of a share or quotient lacks of those their sums
-        cover together, by side. Where each counts as zero in the sum that made the side (`summed`,
-        `Policy.zero_years`), and the other side is not known to be asked for other years, the side
-        is put over the years of both, its step says what counted as zero, and none is lacking."""
-        spans = {
-            slot: span
-            for slot, each in inputs.items()
-            if (slot in summed or "root" in trees[slot]) and (span := _span_of(each.frame))
-        }
-        if (count := self.policy.zero_years) is None or len({*spans.values()}) != 2:
-            return {}
-        first, last = min(span[0] for span in spans.values()), max(s[1] for s in spans.values())
-        lacking = {
-            slot: years
-            for slot, (start, end) in spans.items()
-            if (years := [*range(first, start), *range(end + 1, last + 1)])
-        }
-        zeros = {slot: count(trees[slot]["inputs"]["frame_ref"]) for slot in summed}
-        alike = len({(each.first, each.last) for each in zeros.values() if each}) == 1
-        for slot, years in lacking.items():
-            held = None
-            if alike and (of_side := zeros.get(slot)) is not None:
-                node, frame, by = summed[slot]
-                held = years_at_zero(frame, of_side, group_by=by, years=years, window=(first, last))
-            if held is None:
-                names = {"frame_ref": "numerator"}
-                return {names.get(side, "denominator"): each for side, each in lacking.items()}
-            self.steps = [
-                replace(step, years_held=held) if step.node == node else step for step in self.steps
-            ]
-        for slot in lacking:
-            inputs[slot] = _over_years(inputs[slot], f"{first}/{last}")
-        return {}
-
     def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
         """`node` computed, its computed tree, and how its facts were copied from its roots'
         (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
@@ -1256,8 +1232,6 @@ class _Walk:
         pairs: dict[str, dict[str, str]] = {}
         trees: dict[str, dict[str, Any]] = {}
         carries: dict[str, dict[str, Any]] = {}
-        summed: dict[str, tuple[int, Frame, Sequence[str]]] = {}
-        lacking: dict[str, list[int]] = {}
         for slot, child in node["inputs"].items():
             if "root" in child:
                 root = self.roots[child["root"]]
@@ -1266,15 +1240,12 @@ class _Walk:
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
                 carries[slot] = {"root": child["root"]}
             else:
-                reached = self.reached
                 try:
                     call, trees[slot], carries[slot] = self.derived(child)
                 except AnalysisRefused as refused:
                     if refused.path is not None:
                         refused.path = (slot, *refused.path)
                     raise
-                if (added := self.summed.pop(reached, None)) is not None:
-                    summed[slot] = reached, *added
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
@@ -1317,8 +1288,6 @@ class _Walk:
             inputs["frame_ref"], at_zero, without = self._named_at_zero(
                 built, inputs["frame_ref"], trees["frame_ref"]
             )
-            if isinstance(built, ShareOfOpSpec | QuotientOfOpSpec):
-                lacking = self._over_one_span(inputs, trees, summed)
             call = call_verb(
                 built,
                 inputs,
@@ -1340,7 +1309,12 @@ class _Walk:
                 else None,
             )
         except AnalysisRefused as refused:
-            if lacking and "denominator_periods" in refused.refusal.fix:
+            if (
+                self.policy.zero_years is not None
+                and op_spec["verb"] in (Verb.SHARE_OF, Verb.QUOTIENT_OF)
+                and "denominator_periods" in refused.refusal.fix
+                and (lacking := _lacking_years(inputs, trees))
+            ):
                 refused.refusal = refused.refusal.lacking_years(lacking)
             if refused.code is RefusalCode.CROSS_FRAME_UNIT_UNBOUND and self.policy.compared_unit:
                 # The refusal names the unbound side first, and each side is read by its slot.
@@ -1390,13 +1364,6 @@ class _Walk:
                 {"frame": pair(self.roots[anchor["root"]].ref), "root": anchor["root"]}
                 for anchor in anchors
             ]
-        if (
-            self.policy.zero_years is not None
-            and isinstance(built, AggregateOpSpec)
-            and built.aggregation == "sum"
-            and TIME_PERIOD_COLUMN not in built.group_by
-        ):
-            self.summed[index] = inputs["frame_ref"].frame, built.group_by
         self.amounts.append((index, call.amounts))
         self.steps.append(
             EvaluatedStep(

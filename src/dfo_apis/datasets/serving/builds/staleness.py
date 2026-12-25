@@ -72,8 +72,8 @@ included. It is stale as well (`StaleReason.PARTY_TOTALS`) when an input it reco
 leaves a party unstated (`unstated_parties.unstated_parties`) and its facts do not say that it read
 that input without the party's group totals. Every build states so, so the inputs of a version built
 before are the only ones read for this rule. It is stale too (`StaleReason.ABSENT_YEARS`) when it
-averages years, or states a change between two, and its facts do not say in which its donors reported
-(`unstated_parties.YEARS_REPORTED`), as every build states. A derived head whose only stale inputs
+averages or adds years, or states a change between two, and its facts do not say how it counts those
+without a row (`unstated_parties.states_absent_years`), as every build states. A derived head whose only stale inputs
 are stale by rule 5 is stale by rule 5 too. A build is due by the same walk over the inputs' due
 builds. An input fixed to a version makes the head stale by the rules on parties and years alone.
 
@@ -106,9 +106,10 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.unstated_parties import (
+    SUMS_COVER_YEARS,
     YEARS_REPORTED,
-    averages,
     reads_without_totals,
+    states_absent_years,
     unstated_parties,
 )
 from dfo_apis.datasets.serving.operations.amounts_check import (
@@ -438,12 +439,12 @@ class _VersionReads:
         )
 
     def averages_rows_alone(self, version: Version) -> bool:
-        """Whether the derived `version` has a step that a year without a row can change
-        (`averages`) and its facts do not say in which years its donors reported (`analysis.builds.absent_years`)."""
-        if YEARS_REPORTED in version.facts:
+        """Whether the derived `version` has a step whose figure or period a year without a row can
+        change, and its facts do not say how it counts one (`analysis.builds.absent_years`)."""
+        if YEARS_REPORTED in version.facts and SUMS_COVER_YEARS in version.facts:
             return False
         steps = (self._definition(version.dataset_id) or {}).get("steps") or ()
-        return any(map(averages, steps))
+        return not states_absent_years(steps, version.facts)
 
     def _definition(self, dataset_id: str) -> Mapping[str, Any] | None:
         _, stored = read_stored_definitions(self._tx, [dataset_id])

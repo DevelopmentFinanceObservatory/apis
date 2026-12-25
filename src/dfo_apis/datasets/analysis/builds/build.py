@@ -348,10 +348,11 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.unstated_parties import (
+    SUMS_COVER_YEARS,
     TOTALS_LEFT_OUT,
     YEARS_REPORTED,
-    averages,
     reads_without_totals,
+    states_absent_years,
     unstated_parties,
 )
 from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
@@ -617,7 +618,8 @@ class Recorded:
     `years_reported` are the years its donors reported in, by which it averaged over years
     (`absent_years`), empty for one that averaged the years with a row alone, and `None` for a
     build that is no rebuild. `states_years` says that the version has the member for them, empty or
-    not, which its rebuild then writes too."""
+    not, which its rebuild then writes too. `sums_cover_years` says that its sums over years cover
+    those that count as zero, as those of a build that is no rebuild do."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
@@ -626,6 +628,7 @@ class Recorded:
     version_id: str | None = None
     years_reported: ReportedYears | None = None
     states_years: bool = False
+    sums_cover_years: bool = True
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
@@ -635,6 +638,7 @@ class Recorded:
         keeps = not reads_without_totals(version.facts)
         reported = cast("ReportedYears", version.facts.get(YEARS_REPORTED) or {})
         states = YEARS_REPORTED in version.facts
+        cover = SUMS_COVER_YEARS in version.facts
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
             return cls(
@@ -642,11 +646,13 @@ class Recorded:
                 version_id=version.version_id,
                 years_reported=reported,
                 states_years=states,
+                sums_cover_years=cover,
             )
         return cls(
             keeps_unstated_totals=keeps,
             years_reported=reported,
             states_years=states,
+            sums_cover_years=cover,
             version_id=version.version_id,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
@@ -821,6 +827,8 @@ class StoredVersions:
     latest_asked: LatestAsked | None = None
     # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
     recorded_years: ReportedYears | None = None
+    # Whether a sum over years covers those that count as zero (`Recorded.sums_cover_years`).
+    sums_cover_years: bool = True
     # The graph release that `coverage` is of.
     release: str | None = None
     # The years donors reported that the averages of a run read (`zero_years`).
@@ -1361,6 +1369,7 @@ class StoredVersions:
             compares=True,
             keeps_unstated_totals=recorded.keeps_unstated_totals,
             recorded_years=recorded.years_reported,
+            sums_cover_years=recorded.sums_cover_years,
         )
         source._read_again(versions, permit=permit, ledger=ledger)
         if (
@@ -2015,7 +2024,7 @@ class StoredVersions:
                 return None
             return min(run[0][0] for run in years), max(run[-1][1] for run in years)
 
-        return counted_years(
+        years = counted_years(
             read,
             self._definition(version.dataset_id),
             reported=functools.cache(reported),
@@ -2023,6 +2032,7 @@ class StoredVersions:
             received=functools.cache(received),
             newest=None if version.release == self.release else int(to or 0),
         )
+        return None if years is None else replace(years, in_sums=self.sums_cover_years)
 
     def is_ratio(self, unit: UnitCell) -> bool:
         """Whether the values in `unit` are ratios (`additivity.is_ratio`), which a step may not add
@@ -2262,15 +2272,20 @@ class StoredVersions:
         return tuple(each for each in variables if each in counted) or variables
 
     @contextmanager
-    def explains(self) -> Generator[None]:
+    def explains(self, measured: Mapping[str, Measured] | None = None) -> Generator[None]:
         """Add to a refusal of rows of several variables why each dataset's do not add up, as
-        `unsummed` of its `fix`, which `step_refusals` words."""
+        `unsummed` of its `fix`, and to one of sides that lack years what each input measures
+        (`measured`), as `measures`. `step_refusals` words both."""
         try:
             yield
         except AnalysisRefused as refused:
             several = {RefusalCode.STAT_VAR_UNRESOLVED, RefusalCode.ROLE_AMBIGUOUS}
             if self.unsummed and refused.code in several:
                 fix = {**refused.refusal.fix, "unsummed": self.unsummed}
+                refused.refusal = replace(refused.refusal, fix=fix)
+            if measured and "years_missing" in refused.refusal.fix:
+                measures = {name: asdict(found) for name, found in measured.items()}
+                fix = {**refused.refusal.fix, "measures": measures}
                 refused.refusal = replace(refused.refusal, fix=fix)
             raise
 
@@ -2862,6 +2877,7 @@ def build_derived(
         deadline=deps.deadline,
         keeps_unstated_totals=recorded.keeps_unstated_totals,
         recorded_years=recorded.years_reported,
+        sums_cover_years=recorded.sums_cover_years,
         release=release.release_id,
         coverage=deps.coverage.current,
         checks_codes=_checks_amounts(definition["steps"]),
@@ -3150,6 +3166,8 @@ def build_derived(
             facts[TOTALS_LEFT_OUT] = [labelled(party, fields) for party in totals]
         if recorded.version_id is None or recorded.states_years:
             facts[YEARS_REPORTED] = source.years_reported
+        if recorded.sums_cover_years:
+            facts[SUMS_COVER_YEARS] = True
         sides = Sides(
             definition["steps"],
             measure_names(measured, fields=fields),
@@ -3207,7 +3225,7 @@ def build_derived(
             definition, versions=versions, lines=lines, own=warnings, sides=sides, years=years
         )
         if warnings:
-            facts["warnings"] = warnings
+            facts["warnings"] = reader_words.zero_years_said_once(warnings)
         with services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
         if of_steps:
@@ -3258,7 +3276,7 @@ def build_derived(
         memberships = replace(
             memberships, series=series_facts(deps.code_index, unlisted=unlisted or {})
         )
-    with source.explains():
+    with source.explains(measured):
         built = compute_analysis(
             request,
             source=source,
@@ -3291,25 +3309,24 @@ def build_derived(
         serving=ServingRelease.of(served),
         copies=services.copies,
         lost=lost_files(services.store, services.reads, built.version_id)
-        or _recautioned_files(
-            services.store, built, averages=any(map(averages, definition["steps"]))
-        ),
+        or _recautioned_files(services.store, built, steps=definition["steps"]),
     )
 
 
 def _recautioned_files(
-    store: DatasetStore, built: BuiltVersion, *, averages: bool
+    store: DatasetStore, built: BuiltVersion, *, steps: Sequence[Mapping[str, Any]]
 ) -> Mapping[FileFormat, RecordedFile] | None:
     """The files of the stored version that `built` gives again and says more of, so that publication
     replaces it whole, and `None` for any other. It was checked under earlier rules, or states other
-    cautions of amounts that count twice, or of figures that are not their publisher's. A version whose check was settled keeps what it states
-    where a later one could not be made. One that `averages` and does not state the years its
-    donors reported in is replaced where `built` states them."""
+    cautions of amounts that count twice, or of figures that are not their publisher's. A version
+    whose check was settled keeps what it states where a later one could not be made. One that does
+    not say how its `steps` count the years without a row (`states_absent_years`) is replaced where
+    `built` does."""
     with store.transaction() as tx:
         row = v2_versions.get_version(tx, built.version_id)
     if row is None:
         return None
-    if averages and YEARS_REPORTED in built.facts and YEARS_REPORTED not in row.facts:
+    if states_absent_years(steps, built.facts) and not states_absent_years(steps, row.facts):
         return row.files
     before, now = AmountsCheck.of(row.facts), AmountsCheck.of(built.facts)
     if before.rules == now.rules and now.tries and not before.tries:

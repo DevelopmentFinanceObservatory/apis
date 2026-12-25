@@ -1583,6 +1583,35 @@ def test_two_sums_over_years_divide_where_the_years_one_lacks_count_as_zero(verb
     assert "years_missing" not in refused.value.refusal.fix
 
 
+@pytest.mark.parametrize(
+    ("zeros_of", "period"),
+    [
+        ({"dcid:USA": {2019, 2022}, "dcid:FRA": {2019}}, "2019/2021"),
+        ({"dcid:USA": {2018, 2022}, "dcid:FRA": {2018, 2022}}, "2020/2022"),
+        ({"dcid:USA": {2022}}, "2020/2021"),
+    ],
+    ids=["one-year-of-one-line", "a-year-between-is-unknown", "one-line"],
+)
+def test_a_sum_is_over_no_year_a_line_may_have_an_unknown_figure_in(
+    zeros_of: Mapping[str, set[int]], period: str
+) -> None:
+    lines = ("dcid:USA", "dcid:FRA")
+    frame = _reporter_years([(line, year, 1.0) for line in lines for year in ("2020", "2021")])
+    zeros = ZeroYears(
+        of_line=lambda cells: zeros_of.get(cells["reporter"], set()), first=2018, last=2022
+    )
+    tree = _node("aggregate", {"frame_ref": _root(0)}, group_by=["reporter"], aggregation="sum")
+
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=frame)},
+        policy=Policy(zero_years=lambda _: zeros),
+    )
+
+    rows = evaluation.frame.table.to_pylist()
+    assert [(row["time_period"], row["value"]) for row in rows] == [(period, 2.0)] * 2
+
+
 def test_two_relative_growths_compare_in_relative_change() -> None:
     """A growth of a share is a relative growth, in `RelativeChange` as the growth it is
     compared with, and their difference keeps the unit both share."""

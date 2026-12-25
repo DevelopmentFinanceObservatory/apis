@@ -57,7 +57,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     QUOTIENT_PRICES,
     WRITTEN_AMOUNTS,
 )
-from dfo_apis.datasets.serving.builds.unstated_parties import YEARS_REPORTED
+from dfo_apis.datasets.serving.builds.unstated_parties import SUMS_COVER_YEARS, YEARS_REPORTED
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
@@ -82,6 +82,7 @@ _KEPT_BACK = (
     BASE_YEAR_UNCHECKED,
     KEEPS_AMOUNTS,
     QUOTIENT_PRICES,
+    SUMS_COVER_YEARS,
     WRITTEN_AMOUNTS,
     WRITTEN_BY,
     YEARS_REPORTED,
