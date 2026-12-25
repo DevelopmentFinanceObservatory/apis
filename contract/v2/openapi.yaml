@@ -4569,6 +4569,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/StoredDerivedV2_Comparison'
           - $ref: '#/components/schemas/StoredDerivedV2_CodeSelection'
+          - $ref: '#/components/schemas/StoredDerivedV2_PlaceLevelSelection'
           title: Where
       required:
       - as
@@ -4735,6 +4736,42 @@ components:
       - role
       - level
       title: Level
+      type: object
+    StoredDerivedV2_PlaceLevelSelection:
+      additionalProperties: false
+      description: 'The rows whose place or party in `column` sits at one level of place, by the types that
+        the
+
+        graph release of the build gives it. An aggregate such as the euro area sits at none. With
+
+        `strict`, a place whose level is not known refuses the build. Without it, that place is left
+
+        out.'
+      properties:
+        column:
+          maxLength: 200
+          minLength: 1
+          title: Column
+          type: string
+        place_level:
+          enum:
+          - Country
+          - Continent
+          - AdministrativeArea1
+          - AdministrativeArea2
+          - City
+          - EurostatNUTS1
+          - EurostatNUTS2
+          - EurostatNUTS3
+          title: Place Level
+          type: string
+        strict:
+          title: Strict
+          type: boolean
+      required:
+      - column
+      - place_level
+      title: PlaceLevelSelection
       type: object
     StoredDerivedV2_Rank:
       additionalProperties: false

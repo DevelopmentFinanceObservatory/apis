@@ -35,9 +35,9 @@ The steps become these verbs, every column named in the engine's words (`engine_
 - `compare`: `compare` (`input` less `of`), or `sum_of` for `operation: "sum"`, on the columns
   of `by`, else the key columns both sides share (`lines.compare_pairs`).
 - `join`: `join` on `by`.
-- `filter`: `category_match` for `in`, `ordered_threshold` for a comparison, a whole number
-  compared with `period` sent as the year it names, and a value counted from the latest
-  period as a relative period.
+- `filter`: `category_match` for `in`, `place_level` on the type column of a party or place for
+  `place_level`, `ordered_threshold` for a comparison, a whole number compared with `period` sent
+  as the year it names, and a value counted from the latest period as a relative period.
 
 A relative period counts from one latest period over every input a step with a relative period
 reads, directly or through the steps under it (`anchor_roots`), as a `RelativeYear` the runner
@@ -59,7 +59,8 @@ raising `StepRefused` with an engine refusal. Each verb's arguments must parse a
 op-spec request (`dfo_analysis_engine.spec.op_spec.OpSpecRequest`), so a period offset past
 `MIN_ROLLING_OFFSET` or a threshold string past the engine's length refuses `op_spec_invalid`.
 A `filter` comparison reads an ordered column, since the engine orders no role column's codes:
-a role column, or `value` against text, refuses `filter_predicate_type_mismatch`. `period` is
+a role column, or `value` against text, refuses `filter_predicate_type_mismatch`, and so does a
+`place_level` of a column that is no party or place. `period` is
 compared with a period string or a number, which names the year of its whole part, so `2018.5`
 compares as 2018, which the engine computes, so route 5 stores it.
 
@@ -83,6 +84,7 @@ from pydantic import ValidationError
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
+from dfo_analysis_engine.vocabulary.place_type import type_column
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines, engine_column
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -432,6 +434,21 @@ class _Builder:
         column = self._column(where["column"], source)
         if "in" in where:
             return {"kind": "category_match", "column": column, "values": list(where["in"])}
+        if "place_level" in where:
+            if where["column"] not in line_rules.PARTY_WORDS:
+                raise StepRefused(
+                    Refusal.filter_predicate_type_mismatch(
+                        column=column, predicate_kind="place_level", actual_type="no place or party"
+                    ),
+                    step=step["as"],
+                    member="where",
+                )
+            return {
+                "kind": "place_level",
+                "column": type_column(column),
+                "level": where["place_level"],
+                **({"strict": True} if where.get("strict") else {}),
+            }
         value = where["value"]
         if where["column"] == PERIOD and bound_offset(value) is not None:
             value = self._bound(value, step=step["as"])
@@ -630,13 +647,23 @@ def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
     return read - one_variable_inputs(definition)
 
 
+def place_level_columns(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The columns, `place` or a party, that a `filter` of `definition` keeps one level of."""
+    return frozenset(
+        step["where"]["column"]
+        for step in definition["steps"]
+        if step["op"] == "filter" and "place_level" in step["where"]
+    )
+
+
 def kept_by_filters(
     definition: Mapping[str, Any],
 ) -> dict[str, tuple[tuple[Mapping[str, Any], ...], ...]]:
     """The rows that the `filter` steps of `definition` leave of the dataset of each input that every
     step reads through one: the engine's predicates of each way to it, all of which a row passes to
     be read that way. A dataset that a step reads whole is left out. The columns are in the engine's
-    words. A `filter` on `value`, on a code, or on a period counted from the latest leaves every
+    words, and a `place_level` predicate names the column of the places (`absent_codes.of_members`).
+    A `filter` on `value`, on a code, or on a period counted from the latest leaves every
     row, as it is not known before the rows are summed."""
     ways: dict[str, list[tuple[Mapping[str, Any], ...]]] = {}
 
@@ -650,7 +677,7 @@ def kept_by_filters(
                 continue
             where = step["where"]
             known = where["column"] in {PERIOD, *line_rules.PARTY_WORDS} and (
-                "in" in where or bound_offset(where["value"]) is None
+                "value" not in where or bound_offset(where["value"]) is None
             )
             follow(step["as"], dataset_id, (*passed, _literal(where)) if known else passed)
         if not above:
@@ -668,6 +695,8 @@ def _literal(where: Mapping[str, Any]) -> dict[str, Any]:
     column = engine_column(where["column"])
     if "in" in where:
         return {"kind": "category_match", "column": column, "values": list(where["in"])}
+    if "place_level" in where:
+        return {"kind": "place_level", "column": column, "level": where["place_level"]}
     value = where["value"]
     return {
         "kind": "ordered_threshold",
@@ -739,6 +768,7 @@ __all__ = [
     "is_difference",
     "kept_by_filters",
     "path_to",
+    "place_level_columns",
     "reads_two_roots",
     "step_at",
     "step_names",

@@ -287,6 +287,12 @@ def stored_render_charge(
 MEASURE_COPY_BYTES_PER_ROW = 350
 MEASURE_STACK_BYTES_PER_GROUP = 600
 
+# Bytes a row that a run has for the types of the places in one column a `filter` keeps a level of
+# (`builds.build.StoredVersions.locate`): the lookup of each place, the column, and the frame made
+# with it. 200,000 rows had 373 a row with a place a row, and 305 with 200 places. The share is
+# 1.25 times the most.
+PLACE_TYPE_BYTES_PER_ROW = 470
+
 
 def grouped_read_bytes(rows: int, *, groups: int | None, apart: bool) -> int:
     """The bytes a summed read of a stored canonical frame of `rows` rows needs: a render
@@ -914,6 +920,7 @@ def serial(ledger: ByteLedger) -> Price:
 
 __all__ = [
     "PARTY_TOTALS_CUT_BYTES_PER_ROW",
+    "PLACE_TYPE_BYTES_PER_ROW",
     "XLSX_BYTES_PER_FILE_BYTE",
     "Price",
     "PriceKind",

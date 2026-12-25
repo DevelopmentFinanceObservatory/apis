@@ -16,6 +16,7 @@ from dfo_analysis_engine.spec.op_spec import (
     MAX_ORDERED_THRESHOLD_STRING_CHARS,
     MIN_ROLLING_OFFSET,
 )
+from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
 from dfo_apis.stores.specs.definition import invalid
 from dfo_data_tools.platform.vocabulary.columns import RESERVED_COLUMN_NOUNS
 
@@ -181,9 +182,20 @@ class CodeSelection(Closed):
     codes: Annotated[list[CategoryCode], Field(alias="in", min_length=1)]
 
 
+class PlaceLevelSelection(Closed):
+    """The rows whose place or party in `column` sits at one level of place, by the types that the
+    graph release of the build gives it. An aggregate such as the euro area sits at none. With
+    `strict`, a place whose level is not known refuses the build. Without it, that place is left
+    out."""
+
+    column: ColumnName
+    place_level: PlaceLevel
+    strict: NotRequired[bool]
+
+
 class Filter(Step):
     op: Literal["filter"]
-    where: Comparison | CodeSelection
+    where: Comparison | CodeSelection | PlaceLevelSelection
 
 
 Operation = Annotated[
@@ -408,6 +420,9 @@ def _canonical_filter(step: dict, *, index: int, aliases: Mapping[str, str]) -> 
     # Only the code-list form names nodes. Comparison values are literals.
     if "in" in where:
         where["in"] = sorted({aliases.get(code, code) for code in where["in"]})
+    elif "place_level" in where:
+        if where.get("strict") is False:
+            del where["strict"]
     elif isinstance(where["value"], dict):
         if where["column"] != "period":
             raise StepInvalid(

@@ -21,7 +21,7 @@ from dfo_analysis_engine.spec.recipe import (
     normal_form_hash,
     rolling_places,
 )
-from dfo_apis.datasets.analysis.builds import ops_proof
+from dfo_apis.datasets.analysis.builds import build, ops_proof
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.ops_decompile import HeldReason, MappedRoot, Proven
@@ -50,7 +50,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
-from dfo_apis.stores.database.ops_proofs import StoredRecipe
+from dfo_apis.stores.database.ops_proofs import OpsProof, StoredRecipe
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._frame_chunks import frame_of_rows
@@ -60,6 +61,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _TWO,
     A2,
     B2,
+    RULES,
     A,
     B,
     _canonical,
@@ -278,6 +280,80 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
     assert (legacy == candidate) is agree
 
 
+@pytest.mark.parametrize("unread", [False, True], ids=["read", "types-unread"])
+def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read(
+    monkeypatch, unread
+):
+    flows = [("country/KEN", "2020", 30.0), ("africa", "2020", 50.0)]
+    source = flow_source(("financingRecipient",), flows, dataset_id=A2)
+    types = {"country/KEN": "Country", "africa": "UNGeoRegion"}
+    monkeypatch.setattr(
+        build,
+        "read_entity_fields",
+        lambda enrichment, refs, *, deadline: {ref: {"type": types[ref]} for ref in refs},
+    )
+    where = {"column": "recipient", "place_level": "Country"}
+    definition = _canonical(
+        _definition(
+            {"as": "step0", "op": "filter", "input": "in0", "where": where},
+            # The latest year is counted over the places at that level.
+            {"as": "step1", "op": "rank", "input": "step0", "by": "value"},
+        )
+    )
+    request = derived_request(
+        definition,
+        versions={"in0": InputVersion(dataset_id=A, version_id=_LEGACY_CV)},
+        lines={"in0": _BY_RECIPIENT},
+    )
+    root = cast(Any, SimpleNamespace(source="cv", rendering={}))
+    columns = ["financingRecipient_type", "party_class", "party_kind", "party_whole"]
+    frames = {A: source.asked_for(root, columns, without_party_totals=False)}
+    computed = compute_analysis(request, source=_Frames(frames))
+    assert [row["value"] for row in computed.evaluation.frame.table.to_pylist()] == [30.0]
+    body = {**recipe_body(computed.evaluation, computed.roots), "schema_version": RECIPE_FORM}
+    for record in body["roots"]:
+        record["options"] = {**record["options"], "columns": columns}
+    recipe = StoredRecipe(
+        subject_id=_PAIR.spec_id,
+        content_version=_PAIR.content_version,
+        normal_form_hash=normal_form_hash(normal_form(body["tree"], body["roots"])),
+        body=body,
+    )
+
+    stored = {"open_roles": ["recipient"], "party_totals": "kept", "window": {"kind": "all"}}
+    source.definitions[A2] = stored
+    monkeypatch.setattr(ops_proof, "_mapped_dataset", lambda tx, old: A2)
+    monkeypatch.setattr(ops_proof, "input_lines", lambda tx, definition, **_: {A2: _BY_RECIPIENT})
+    monkeypatch.setattr(
+        ops_proof,
+        "read_stored_definitions",
+        lambda tx, ids: (None, {A2: SimpleNamespace(identity_bytes=json.dumps(stored))}),
+    )
+    prover = OpsProver(
+        store=cast(Any, SimpleNamespace(transaction=nullcontext)),
+        source=source,
+        release="r",
+        rules=RULES,
+    )
+    monkeypatch.setattr(prover, "_head", lambda tx, name: SimpleNamespace(version_id=_HEAD))
+    monkeypatch.setattr(prover, "_stored", lambda proof, structure, *, at: proof)
+    if unread:
+
+        def failing(enrichment, refs, *, deadline):
+            raise GraphReadError("the graph answered 503")
+
+        monkeypatch.setattr(build, "read_entity_fields", failing)
+
+    proof = prover.recipe_proof(recipe)
+
+    if unread:
+        assert isinstance(proof, Unproven)
+        assert proof.reason == ProofReason.INPUT_UNREADABLE
+    else:
+        assert isinstance(proof, OpsProof)
+        assert proof.input_versions == {"in0": _HEAD}
+
+
 def _governed(tree: dict) -> list[object]:
     """Every literal period a rolling reference governs in `tree`, `None` for one left out."""
     return [
@@ -325,6 +401,7 @@ def _refused(kind: type[Exception]) -> Exception:
         (CapabilityUnavailable, ProofReason.RESHAPE_REFUSED),
         (AnalysisTooLarge, ProofReason.OVER_CEILING),
         (OverCeilingError, ProofReason.OVER_CEILING),
+        (GraphReadError, ProofReason.INPUT_UNREADABLE),
     ],
 )
 def test_a_recipe_the_runner_or_the_grouping_refuses_is_unproven_with_its_reason(

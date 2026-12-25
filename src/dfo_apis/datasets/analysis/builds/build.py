@@ -50,8 +50,9 @@ one of whose inputs is withdrawn.
 
 The engine leaves a party that totals other parties out of a sum, a rank or a share, and reads
 which parties those are from columns the canonical frame does not store. `StoredVersions.reading`
-supplies them for the steps that read them (`_PARTY_OPS`), and the place types a rank and a
-share read (`_LEVEL_OPS`), for the length of the run. The version stores none of them.
+supplies them for the steps that read them (`_PARTY_OPS`), the place types a rank and a share read
+(`_LEVEL_OPS`), and the types of each column a filter keeps a level of (`place_level_columns`), for
+the length of the run. The version stores none of them.
 
 An input whose definition says nothing of a party, such as aid to Kenya, which names no provider, has
 the group totals of that party among its rows. Every step reads such an input without them, as the
@@ -135,6 +136,7 @@ from dfo_analysis_engine.spec.rolling import flat_populations
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_ROLE,
+    TYPED_ROLES,
     UNTYPED,
     class_column,
     kind_column,
@@ -155,6 +157,7 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     check_added_codes,
     differing_systems,
     may_lack_a_code,
+    of_members,
     passes,
     rows_of_totals,
     summed_codes,
@@ -202,6 +205,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     kept_by_filters,
     one_variable_inputs,
     path_to,
+    place_level_columns,
     reads_two_roots,
     step_names,
     steps_running,
@@ -673,6 +677,8 @@ class StoredVersions:
     compared: frozenset[str] = frozenset()
     # The dataset of each input a `filter` on `value` reads (`tree.value_filtered_inputs`).
     value_filtered: frozenset[str] = frozenset()
+    # The columns a `filter` keeps one level of place of (`tree.place_level_columns`).
+    level_columns: frozenset[str] = frozenset()
     # What the `filter` steps leave of the rows of each dataset (`tree.kept_by_filters`).
     filtered: Mapping[str, Sequence[Sequence[Mapping[str, Any]]]] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
@@ -720,6 +726,7 @@ class StoredVersions:
             one_variable=one_variable_inputs(definition),
             compared=compared_inputs(definition),
             value_filtered=value_filtered_inputs(definition),
+            level_columns=place_level_columns(definition),
             filtered=kept_by_filters(definition),
         )
 
@@ -733,7 +740,9 @@ class StoredVersions:
         ) + sum(
             frame.table.nbytes
             for frame in {
-                id(read.frame): read.frame for of in self.code_rows.values() for read in of.values()
+                id(read.frame): read.frame
+                for of in (*self.code_rows.values(), *self.total_rows.values())
+                for read in of.values()
             }.values()
         )
 
@@ -902,9 +911,10 @@ class StoredVersions:
             for read in totals.values():
                 assert self.groupby_index is not None
                 codes = differing_systems(read.resolved, self.groupby_index)
+                ways = [self._of_members(way, read.frame) for way in kept.get(version_id, ())]
                 absent |= check_added_codes(
                     read.frame,
-                    [SummedCodes(added=codes, predicates=way) for way in kept.get(version_id, ())],
+                    [SummedCodes(added=codes, predicates=way) for way in ways],
                     code_index=self.groupby_index,
                     coverage=read.coverage,
                     resolved=read.resolved,
@@ -916,13 +926,33 @@ class StoredVersions:
                 assert self.groupby_index is not None
                 absent |= check_added_codes(
                     read.frame if len(reads) == 1 else _rows_of(read.frame, read.variables),
-                    sums,
+                    [
+                        replace(each, predicates=self._of_members(each.predicates, read.frame))
+                        for each in sums
+                    ],
                     code_index=self.groupby_index,
                     coverage=read.coverage,
                     resolved=read.resolved,
                     left_out=left_out,
                 )
         return absent
+
+    def _of_members(
+        self, predicates: Iterable[Mapping[str, Any]], frame: Frame
+    ) -> tuple[Mapping[str, Any], ...]:
+        """`predicates` on the rows of `frame`, each on a level of place as the places at it
+        (`absent_codes.of_members`)."""
+        return of_members(predicates, frame.table, types=self._place_types)
+
+    def _at_level(self, places: Collection[str], level: str) -> frozenset[str]:
+        """Those of `places` that the graph types at `level`."""
+        rows = pa.table({PLACE_ROLE: pa.array(sorted(places), pa.string())})
+        predicate = {"kind": "place_level", "column": PLACE_ROLE, "level": level}
+        [named] = of_members([predicate], rows, types=self._place_types)
+        return frozenset(named["values"])
+
+    def _place_types(self, refs: pa.ChunkedArray) -> pa.ChunkedArray:
+        return _place_type_cells(refs, self.enrichment, self.deadline)
 
     def _totals_left_out(self, evaluation: Evaluation) -> LeftOut | None:
         """The group totals that the steps of `evaluation`, and those of the calculations it reads,
@@ -1028,6 +1058,7 @@ class StoredVersions:
             own=own,
             steps_of=steps_of,
             sides=sides,
+            at_level=self._at_level,
             several={
                 name: self.several_parties.get(row.version_id, frozenset())
                 for name, row in rows.items()
@@ -1293,16 +1324,19 @@ class StoredVersions:
         A root with a `groupby` is read summed (`read`, `grouped_frame`), which folds every
         row before the first engine step, so its read is priced as a stored frame's render
         that folds them all (`pricing.grouped_read_bytes`), keeping the groups its version's
-        records bound (`fold_groups`), one a row where they bound none."""
+        records bound (`fold_groups`), one a row where they bound none. The types of the places in
+        each column a filter keeps a level of are priced with the read
+        (`pricing.PLACE_TYPE_BYTES_PER_ROW`)."""
         version = self.version(str(root.source))
         self.unread[version.version_id] += 1
         rows = self.rows(version)
         groupby = self._groupby(root, version)
+        types = pricing.PLACE_TYPE_BYTES_PER_ROW * rows * len(self.level_columns)
         located = replace(
             LocatedRoot.of(root),
             rows=rows,
             amount_rows=self._amount_rows(version),
-            read_bytes=self.read_bytes(version, groupby=groupby, rows=rows),
+            read_bytes=self.read_bytes(version, groupby=groupby, rows=rows) + types,
             optional_bytes=self.copy_bytes(version, groupby=groupby, rows=rows),
         )
         return replace(located, amount_rows=rows) if self._states_amounts(groupby) else located
@@ -1584,7 +1618,8 @@ class StoredVersions:
                 {**each, "column": column_for(each["column"], columns, parameter="predicates")}
                 for each in way
             ]
-            read = cast("pa.ChunkedArray", pc.or_(read, passes(table, named)))
+            kept = passes(table, self._of_members(named, frame))
+            read = cast("pa.ChunkedArray", pc.or_(read, kept))
         dropped = table.filter(cast("pa.ChunkedArray", pc.invert(read)))
         if not dropped.num_rows:
             return None
@@ -1819,7 +1854,12 @@ class StoredVersions:
         columns = {name for name, _ in _PARTY_COLUMNS} if self.ops & _PARTY_OPS else set()
         if self.ops & _LEVEL_OPS:
             columns.add(type_column(PLACE_ROLE))
-        return self._described(frame, columns)
+        filtered = {
+            type_column(role)
+            for role in frame_entity_columns(frame.columns)
+            if role in TYPED_ROLES and line_rules.party_word(role) in self.level_columns
+        }
+        return self._described(frame, columns | filtered, of_one=filtered)
 
     def asked_for(
         self, root: LocatedRoot, columns: Collection[str], *, without_party_totals: bool
@@ -1831,14 +1871,17 @@ class StoredVersions:
         version = self.version(str(root.source))
         source = replace(self, keeps_unstated_totals=not without_party_totals)
         frame = source.root_frame(version, groupby=root.rendering.get("groupby"))
-        return self._described(frame, columns)
+        return self._described(frame, columns, of_one=columns)
 
-    def _described(self, frame: Frame, columns: Collection[str]) -> Frame:
+    def _described(
+        self, frame: Frame, columns: Collection[str], *, of_one: Collection[str]
+    ) -> Frame:
         if self.groupby_index is None or not columns:
             return frame
         return _step_frame(
             frame,
             columns=columns,
+            of_one=of_one,
             code_index=self.groupby_index,
             enrichment=self.enrichment,
             deadline=self.deadline,
@@ -1853,13 +1896,16 @@ def _step_frame(
     frame: Frame,
     *,
     columns: Collection[str],
+    of_one: Collection[str] = (),
     code_index: CodeIndex,
     enrichment: EnrichmentLookup,
     deadline: float | None,
     temporary: dict[str, bool],
 ) -> Frame:
     """`frame` with the enrichment `columns` the engine reads: a party column (`_PARTY_COLUMNS`)
-    by dataset and year for each flow role with several parties, and a role's graph types."""
+    by dataset and year for each flow role with several parties, and the graph types of each role
+    with several places. The type columns `of_one` names are given for a role of one place too, as a
+    `filter` on its level reads that one."""
     table = frame.table
     roles = frame_entity_columns(frame.columns)
     extra: dict[str, pa.ChunkedArray] = {}
@@ -1880,8 +1926,8 @@ def _step_frame(
             continue
         if name in frame.columns:
             temporary[name] = False
-        elif (cells := _place_type_cells(table[role], enrichment, deadline)) is not None:
-            extra[name] = cells
+        elif name in of_one or pc.count_distinct(table[role]).as_py() > 1:
+            extra[name] = _place_type_cells(table[role], enrichment, deadline)
             temporary.setdefault(name, True)
     if not extra:
         return frame
@@ -1931,11 +1977,9 @@ def _party_cells(
 
 def _place_type_cells(
     places: pa.ChunkedArray, enrichment: EnrichmentLookup, deadline: float | None
-) -> pa.ChunkedArray | None:
+) -> pa.ChunkedArray:
     """Look up each distinct place in bounded batches and expand the types to the rows."""
     refs = pc.unique(places)
-    if len(refs) < 2:
-        return None
     batches: list[pa.Array] = []
     for start in range(0, len(refs), ENRICHMENT_SLICE_ROWS):
         batch = cast("list[str]", refs.slice(start, ENRICHMENT_SLICE_ROWS).to_pylist())

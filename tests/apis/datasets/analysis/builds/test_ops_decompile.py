@@ -392,6 +392,39 @@ def test_a_root_read_without_group_totals_maps_to_a_dataset_read_so(read_without
         assert outcome.reason is HeldReason.ROOT_RENDERING
 
 
+@pytest.mark.parametrize("strict", [{}, {"strict": True}], ids=["drops", "refuses"])
+@pytest.mark.parametrize(
+    ("word", "role"),
+    [("place", "observationAbout"), ("recipient", "financingRecipient")],
+)
+def test_a_filter_on_a_level_of_place_maps_to_the_definition_a_new_one_has(word, role, strict):
+    where = {"column": word, "place_level": "Country", **strict}
+    canonical = _canonical(
+        _definition(
+            {"as": "step0", "op": "filter", "input": "in0", "where": where},
+            # The latest year is counted over the places at that level.
+            {"as": "step1", "op": "rank", "input": "step0", "by": "value"},
+        )
+    )
+    lines = Lines(keys=frozenset({word}), base=True)
+    columns = {"columns": (role,), "frame_columns": ("stat_var", role, f"{role}_type")}
+    recipe = compiled_recipe(
+        canonical,
+        versions={"in0": InputVersion(dataset_id=A, version_id="cv_" + "c" * 32)},
+        lines={"in0": lines},
+        **{name: {"in0": of} for name, of in columns.items()},
+    )
+    [filtered] = [recipe["tree"]["inputs"]["frame_ref"]["op_spec"]]
+    assert filtered["parameters"]["predicates"] == [
+        {"kind": "place_level", "column": f"{role}_type", "level": "Country", **strict}
+    ]
+
+    root_map = {A: MappedRoot(dataset_id=A2, lines=lines, **columns)}
+    outcome = structural_proof(recipe, root_map, rules=RULES)
+
+    assert outcome == Proven(definition=_canonical({**canonical, "inputs": {"in0": A2}}))
+
+
 def _params(recipe: dict) -> dict:
     return recipe["tree"]["op_spec"]["parameters"]
 

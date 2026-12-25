@@ -18,7 +18,7 @@ sum is served, and `AbsentCodes` names the codes and the parties without them.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, cast
@@ -31,6 +31,7 @@ from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, TIME_PERIOD
 
 from dfo_analysis_engine.kernel.memberships import CountedRows
 from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, levels_of
 from dfo_apis.datasets.analysis.builds.lines import VALUE
 from dfo_apis.datasets.analysis.runner.requests import PRIMARY_SLOT, SLOTS, ResolvedRoot
 from dfo_apis.datasets.frames.decode import build_decode_plan
@@ -209,6 +210,7 @@ def rows_of_totals(computed: ComputedTree) -> dict[str, list[tuple[Mapping[str, 
         if op_spec["verb"] == Verb.RANK:
             # The rows a rank chose are of its years, whatever their values.
             op_spec = {**op_spec, "parameters": {**op_spec["parameters"], "limit": None}}
+            read = _among_ranked(op_spec["parameters"], read)
         years = tuple(each for each in read.predicates if each["column"] == TIME_PERIOD_COLUMN)
         below = dict(_below({**node, "op_spec": op_spec}, read))
         for slot, child in node["inputs"].items():
@@ -236,6 +238,12 @@ class _Read:
 
     def where(self, *predicates: Mapping[str, Any]) -> _Read:
         return replace(self, predicates=(*self.predicates, *predicates))
+
+    def only(self, columns: Collection[str]) -> _Read:
+        """This read with the predicates on `columns` alone."""
+        return replace(
+            self, predicates=tuple(each for each in self.predicates if each["column"] in columns)
+        )
 
     def across(self, names: Mapping[str, str]) -> _Read:
         """This read of one side of a step, whose column of each output column is in `names`."""
@@ -274,10 +282,13 @@ def _below(node: Mapping[str, Any], read: _Read) -> list[tuple[str, _Read]]:
             predicates = parameters["predicates"]
             if any(each["column"] == VALUE for each in predicates):
                 return []
-            return [(PRIMARY_SLOT, read.where(*predicates))]
+            return [(PRIMARY_SLOT, read.where(*map(_by_place, predicates)))]
         case Verb.RANK:
             if parameters.get("limit") is not None:
                 return []
+            if parameters.get("per_period"):
+                # With no limit, its values are positions.
+                read = _among_ranked(parameters, read)
             window = [
                 _of_period(comparison, parameters[bound])
                 for comparison, bound in (("gte", "window_start"), ("lte", "window_end"))
@@ -295,8 +306,11 @@ def _below(node: Mapping[str, Any], read: _Read) -> list[tuple[str, _Read]]:
                 )
             ]
         case Verb.AGGREGATE:
-            kept = read.kept & frozenset(parameters["group_by"])
-            return [(PRIMARY_SLOT, replace(read, kept=kept))]
+            groups = frozenset(parameters["group_by"])
+            if TIME_PERIOD_COLUMN not in groups:
+                # The year of a value of several, such as a peak, rests on the others.
+                read = read.only(groups)
+            return [(PRIMARY_SLOT, replace(read, kept=read.kept & groups))]
         case Verb.SHARE_OF | Verb.QUOTIENT_OF:
             columns, pairs = parameters.get("numerator_by"), parameters.get("denominator_by")
         case Verb.JOIN:
@@ -312,6 +326,46 @@ def _below(node: Mapping[str, Any], read: _Read) -> list[tuple[str, _Read]]:
     return [*sides, (other, read.across(pairs))] if pairs else sides
 
 
+def _among_ranked(parameters: Mapping[str, Any], read: _Read) -> _Read:
+    """What a rank of `parameters` reads for those `read` of its result: every row that a row there
+    is ranked among, which are those of its partition and period."""
+    return read.only({TIME_PERIOD_COLUMN, *(parameters.get("partition_by") or ())})
+
+
+def _by_place(predicate: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`predicate`, a `place_level` one by the column of its places: no version stores the type
+    column that the step reads."""
+    if predicate["kind"] != "place_level":
+        return predicate
+    role = enrichment_role(predicate["column"], roles=TYPED_ROLES)
+    return {"kind": "place_level", "column": role, "level": predicate["level"]}
+
+
+def of_members(
+    predicates: Iterable[Mapping[str, Any]],
+    rows: pa.Table,
+    *,
+    types: Callable[[pa.ChunkedArray], pa.ChunkedArray],
+) -> tuple[Mapping[str, Any], ...]:
+    """`predicates` with each `place_level` one, by the column of its places, as the
+    `category_match` of the places of `rows` at that level. `types` gives the type cells of a
+    column of places."""
+
+    def at_level(each: Mapping[str, Any]) -> Mapping[str, Any]:
+        if each["kind"] != "place_level" or each["column"] not in rows.column_names:
+            return each
+        refs = pa.chunked_array([rows.column(each["column"]).unique()])
+        cells = cast("list[str]", types(refs).to_pylist())
+        kept = [
+            ref
+            for ref, cell in zip(refs.to_pylist(), cells, strict=True)
+            if each["level"] in levels_of(cell)
+        ]
+        return {"kind": "category_match", "column": each["column"], "values": kept}
+
+    return tuple(map(at_level, predicates))
+
+
 def _of_period(comparison: str, period: str) -> dict[str, Any]:
     return {
         "kind": "ordered_threshold",
@@ -323,7 +377,7 @@ def _of_period(comparison: str, period: str) -> dict[str, Any]:
 
 def passes(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.ChunkedArray:
     """Whether each of `rows` passes each of the engine's `predicates` on a column of text they
-    have."""
+    have, a `place_level` one stated by its members (`of_members`)."""
     passed = pa.chunked_array([pa.repeat(pa.scalar(True), rows.num_rows)])
     for each in predicates:
         if each["column"] not in rows.column_names:
@@ -593,6 +647,7 @@ __all__ = [
     "check_added_codes",
     "differing_systems",
     "may_lack_a_code",
+    "of_members",
     "passes",
     "rows_of_totals",
     "summed_codes",

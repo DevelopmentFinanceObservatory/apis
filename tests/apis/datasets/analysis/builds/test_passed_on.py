@@ -17,6 +17,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
 from tests.apis.v2.support import schema_errors
 
 _PLACES = Lines(keys=frozenset({"place"}), base=True)
+_AT_LEVEL = {"Country": {"country/KEN", "country/SOM"}, "City": {"wikidataId/Q3870"}}
 _COUNTRIES = {
     "code": "coverage_below_scope",
     "severity": "warn",
@@ -68,6 +69,7 @@ def _passed(
         steps_of=lambda _: () if last_step is None else (last_step,),
         sides=Sides(definition["steps"], {name: f"measure {name}" for name in inputs}),
         several=dict.fromkeys(inputs, several),
+        at_level=lambda places, level: frozenset(places) & _AT_LEVEL[level],
     )
     for warning in found:
         assert not schema_errors("Warning", warning)
@@ -155,6 +157,24 @@ def test_a_filter_clears_only_the_caution_of_places_it_leaves_out(caution, place
     kept = {**_KENYA, "where": {"column": "place", "in": [place]}}
 
     assert bool(_passed({"a": [caution]}, kept)) == holds
+
+
+@pytest.mark.parametrize(
+    ("caution", "level", "holds"),
+    [
+        (_SOMALIA, "Country", True),
+        (_SOMALIA, "City", False),
+        # Every country with data is still not every country.
+        (_COUNTRIES, "Country", True),
+    ],
+    ids=["at-the-level", "at-another", "countries-with-data"],
+)
+def test_a_filter_on_a_level_clears_the_caution_of_places_at_no_such_level(caution, level, holds):
+    kept = {**_KENYA, "where": {"column": "place", "place_level": level}}
+
+    assert bool(_passed({"a": [caution]}, kept, _rank("kenya"))) == holds
+    # A rank before the filter read every place.
+    assert _passed({"a": [caution]}, _rank(), {**kept, "input": "top"})
 
 
 def _step_caution(code: str, *members: str, count: int | None = None, **params: Any) -> dict:
