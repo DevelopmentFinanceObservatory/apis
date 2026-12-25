@@ -689,7 +689,10 @@ def test_a_refusal_names_the_first_withheld_datasets_and_what_ends_each(store):
         if each.code == "withheld_contents_present"
     ]
 
-    assert refusal.count == 25
+    (check,) = [each for each in migrate.V2_STATE[_BOOKKEEPING_TABLE] if each.code == refusal.code]
+    with store.transaction() as tx:
+        counted = tx.fetch_one(check.sql)
+    assert counted == {"count": refusal.count} == {"count": 25}
     assert [each["dataset"] for each in refusal.datasets] == [f"a_{n:02}" for n in range(1, 21)]
     assert {each["withheld_by"] for each in refusal.datasets} == {"block"}
     assert all("admin lift-block" in each["next"] for each in refusal.datasets)

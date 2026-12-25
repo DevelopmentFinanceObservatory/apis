@@ -46,6 +46,7 @@ from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from tests.apis.datasets._version_record_store import TEST_BASIS, materialisation_record
 from tests.apis.datasets.serving.builds._support import (
+    BoundThread,
     build_deps,
     publish_registered,
     register_definition,
@@ -130,7 +131,7 @@ def test_two_rebuilds_that_each_give_the_version_of_the_other_both_end(
         )
 
     threads = [
-        threading.Thread(
+        BoundThread(
             target=rebuilding,
             args=(_claimed(jobs, dataset, mode=f"rebuild:{named}"), gives),
             daemon=True,
@@ -194,7 +195,7 @@ def test_a_build_that_began_before_the_takedown_publishes_before_it_or_not_at_al
         outcomes["takedown"] = _take_down(store, buckets)
 
     threads = [
-        threading.Thread(target=target, daemon=True)
+        BoundThread(target=target, daemon=True)
         for target in (
             (taking_down, publishing) if first == "takedown" else (publishing, taking_down)
         )
@@ -265,7 +266,7 @@ def test_a_lift_that_commits_while_a_publication_waits_does_not_admit_it(store, 
         with store.transaction() as tx:
             dataset_blocks.lift(tx, dataset, lifted_by="ops", reason="corrected")
 
-    waiting = threading.Thread(
+    waiting = BoundThread(
         target=lambda: outcomes.append(
             _publish_next(store, jobs, dataset, read_at=read_at, job=job)
         ),
@@ -276,7 +277,7 @@ def test_a_lift_that_commits_while_a_publication_waits_does_not_admit_it(store, 
         waiting.start()
         _await_lock_wait(waiting)
         # Another session's lift, which takes no retention lock.
-        lifting = threading.Thread(target=lift_now, daemon=True)
+        lifting = BoundThread(target=lift_now, daemon=True)
         lifting.start()
         lifting.join(30)
         assert not lifting.is_alive()
@@ -555,8 +556,8 @@ def test_a_v1_write_waits_for_a_takedown_that_began_first_and_is_refused(
         except SnapshotRevoked as exc:
             refusals.append(exc)
 
-    taking_down = threading.Thread(target=_take_down, args=(store, buckets), daemon=True)
-    writer = threading.Thread(target=writing, daemon=True)
+    taking_down = BoundThread(target=_take_down, args=(store, buckets), daemon=True)
+    writer = BoundThread(target=writing, daemon=True)
     taking_down.start()
     assert holds_lock.wait(20)
     writer.start()

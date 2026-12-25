@@ -27,13 +27,12 @@ import logging
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from dfo_spec_kit import identity as identity_core
 
 from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
-from dfo_apis.stores.database.v2_versions import KnownDataset
 from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.runtime import (
     enabled_rules,
@@ -58,6 +57,10 @@ from dfo_data_tools.indexes.code_index.views.members import (
     index_family,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
+
+if TYPE_CHECKING:
+    # Search imports this module, and loads no store while the Datasets surface is off.
+    from dfo_apis.stores.database.v2_versions import KnownDataset
 
 logger = logging.getLogger(__name__)
 

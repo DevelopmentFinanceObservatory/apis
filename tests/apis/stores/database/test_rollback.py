@@ -16,6 +16,7 @@ from dfo_apis.stores.database.migrate import (
     _PRESENTATION_TABLE,
     _ROLLBACK_SAFE,
     MIGRATIONS_DIR,
+    NAMED_LIMIT,
     V2_STATE,
     MigrationChecksumError,
     RollbackApproval,
@@ -243,6 +244,7 @@ def _rollback_across(
     answered by SQLite tables built from `setup`."""
     approval = _ROLLBACK_SAFE[(table, name)]
     reads = {approval.precondition, *(check.sql for check in V2_STATE[table])}
+    reads |= {f"{check.named} LIMIT {NAMED_LIMIT}" for check in V2_STATE[table]}
     db = sqlite3.connect(":memory:")
     db.execute("ATTACH DATABASE ':memory:' AS datasets")
     db.execute("ATTACH DATABASE ':memory:' AS presentation")
@@ -345,8 +347,13 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
-    # The state check of 1029 reads the table; no block stands.
-    setup = "CREATE TABLE datasets.dataset_block (lifted_at text);"
+    # The state checks of 1029 read these tables; nothing is blocked or withdrawn.
+    setup = (
+        "CREATE TABLE datasets.dataset_block (dataset_id text, lifted_at text);"
+        "CREATE TABLE datasets.withdrawal (version_id text);"
+        "CREATE TABLE datasets.v2_version (id text, dataset_id text);"
+        "CREATE TABLE datasets.v2_dataset (dataset_id text, latest_version text);"
+    )
     assert _rollback_across(tmp_path, name, setup) == []
 
 

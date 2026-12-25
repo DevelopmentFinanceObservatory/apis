@@ -354,20 +354,28 @@ def test_a_list_that_states_no_figure_asks_for_no_withdrawal(doors: Doors) -> No
     assert (doors.reader.begun, doors.reader.looked_up) == (0, 0)
 
 
+@pytest.mark.parametrize("own", [True, False], ids=["dataset", "option"])
 @pytest.mark.parametrize("listing", [row[0] for row in _LISTS.values()], ids=_LISTS)
 def test_an_option_whose_dataset_cannot_be_worked_out_states_no_figure(
     doors: Doors,
     listing: Callable[[Doors], Listed],
+    own: bool,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """The other options keep their figures, unless it is the listed dataset that cannot be told
+    from a withdrawn one: then no figure of the list can."""
     before = listing(doors)
+    stated = [ref for ref, figures in before.figures.items() if figures]
+    assert len(stated) > 1
     doors.reader.ids = _UNRELATED
-    _failing_at(monkeypatch, 0)
+    # The listed dataset is worked out first, then each option.
+    _failing_at(monkeypatch, 0 if own else 1)
     with caplog.at_level(logging.ERROR):
         after = listing(doors)
     lost = [ref for ref in before.figures if after.figures[ref] != before.figures[ref]]
-    assert [after.figures[ref] for ref in lost] == [{}]
+    assert lost == stated if own else len(lost) == 1
+    assert not any(after.figures[ref] for ref in lost)
     (warning,) = [w for w in after.warnings if w not in before.warnings]
     assert "answer" not in warning.get("detail", warning.get("message"))
     assert warning["code"] == "withdrawal_check_failed"

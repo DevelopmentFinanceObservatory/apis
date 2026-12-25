@@ -500,9 +500,8 @@ class StateCheck:
     """A kind of state an image whose manifest lacks `trigger` cannot run beside. `sql`
     counts the rows found, and runs only once `created_by`, the migration that creates the
     table it reads, has applied. `trigger` is a migration, `created_by` unless the table
-    predates v2, or a protection the image must state. `named` gives the first `NAMED_LIMIT` of
-    the datasets counted in place of `sql`, as (dataset, whether a block on it stands, the count of
-    all), and has `NAMED_TIMEOUT` to answer."""
+    predates v2, or a protection the image must state. `named` lists the
+    datasets behind the rows, each with a key of `_NEXT`, and `sql` then counts that list."""
 
     code: str
     trigger: str
@@ -513,13 +512,15 @@ class StateCheck:
     def __post_init__(self) -> None:
         if not self.created_by:
             object.__setattr__(self, "created_by", self.trigger)
+        if self.named:
+            object.__setattr__(self, "sql", f"SELECT count(*) FROM ({self.named}) AS counted")
 
 
 NAMED_LIMIT = 20
-"""How many datasets a refusal names."""
+"""How many of the datasets of a `StateCheck.named` a refusal names."""
 
 NAMED_TIMEOUT = "10s"
-"""How long the read of those datasets may take. A read that fails or takes longer leaves the store
+"""How long the count of those datasets, and their list, may each take. A read that fails or takes longer leaves the store
 unchecked, which stops the deploy."""
 
 
@@ -594,9 +595,9 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         StateCheck(
             "withheld_contents_present",
             "withdrawn_contents",
-            named="SELECT dataset_id, bool_or(blocked), count(*) OVER () FROM ("
-            "SELECT dataset_id, true AS blocked FROM datasets.dataset_block "
-            "WHERE lifted_at IS NULL UNION ALL SELECT d.dataset_id, false "
+            named="SELECT dataset_id, min(withheld_by) FROM ("
+            "SELECT dataset_id, 'block' AS withheld_by FROM datasets.dataset_block "
+            "WHERE lifted_at IS NULL UNION ALL SELECT d.dataset_id, 'withdrawn_latest_version' "
             "FROM datasets.withdrawal w JOIN datasets.v2_version v ON v.id = w.version_id "
             "JOIN datasets.v2_dataset d ON d.dataset_id = v.dataset_id AND d.latest_version = v.id"
             ") AS withheld GROUP BY dataset_id ORDER BY dataset_id",
@@ -800,30 +801,30 @@ def _scalar(conn: DBAPIConnection, sql: str) -> int:
 
 
 _NEXT = {
-    True: (
-        "block",
-        "correct the source, lift the block (`admin lift-block`), and build the dataset",
-    ),
-    False: ("withdrawn_latest_version", "build the dataset, so that a clean version is its latest"),
+    "block": "correct the source, lift the block (`admin lift-block`), and build the dataset",
+    "withdrawn_latest_version": "build the dataset, so that a clean version is its latest",
 }
-"""What withholds a dataset, by whether a block on it stands, and what ends that."""
+"""What withholds a dataset, and what ends that. One with both has the first by name."""
 
 
-def _withheld(conn: DBAPIConnection, sql: str) -> tuple[int, tuple[Mapping[str, str], ...]]:
-    """The count and the first datasets of a `StateCheck.named`."""
+def _withheld(
+    conn: DBAPIConnection, check: StateCheck
+) -> tuple[int, tuple[Mapping[str, str], ...]]:
+    """The count of a `check` that names datasets, and the first of them."""
     cursor = conn.cursor()
     try:
         cursor.execute(f"SET LOCAL statement_timeout = '{NAMED_TIMEOUT}'")
-        cursor.execute(f"{sql} LIMIT {NAMED_LIMIT}")
-        rows = cursor.fetchall()
+        rows: Sequence[Sequence[object]] = ()
+        if count := _scalar(conn, check.sql):
+            cursor.execute(f"{check.named} LIMIT {NAMED_LIMIT}")
+            rows = cursor.fetchall()
         cursor.execute("SET LOCAL statement_timeout TO DEFAULT")
     finally:
         cursor.close()
-    named = []
-    for dataset, blocked, _ in rows:
-        by, step = _NEXT[bool(blocked)]
-        named.append({"dataset": str(dataset), "withheld_by": by, "next": step})
-    return int(cast(int, rows[0][2])) if rows else 0, tuple(named)
+    return count, tuple(
+        {"dataset": str(dataset), "withheld_by": str(by), "next": _NEXT[str(by)]}
+        for dataset, by in rows
+    )
 
 
 def verify_compatible(
@@ -904,7 +905,7 @@ def verify_compatible(
                 named: tuple[Mapping[str, str], ...] = ()
                 with job_step(f"check {check.code}"):
                     if check.named:
-                        count, named = _withheld(conn, check.named)
+                        count, named = _withheld(conn, check)
                     else:
                         count = _scalar(conn, check.sql)
                 if count:
