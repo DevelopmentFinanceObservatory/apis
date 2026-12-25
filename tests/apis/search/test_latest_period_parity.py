@@ -18,16 +18,20 @@ from __future__ import annotations
 import logging
 from collections.abc import Coroutine
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from dfo_apis.datasets.serving.builds.engine_query import sharing_years
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.wire.models.manifest import MissingYearCoverage
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.stores.specs.issued import IdentityVersion, issuing
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
@@ -302,6 +306,79 @@ def test_search_and_datasets_serve_one_latest_period_from_the_same_entities(
         for r in caplog.records
     )
     assert outside_logged is outside
+
+
+@pytest.mark.parametrize(
+    ("version", "aland", "served"),
+    [
+        pytest.param(
+            2,
+            _TO_2022,
+            {(ALAND, "2022"), (BLAND, "2022")},
+            id="How equal are incomes in Aland and Bland today, Aland's survey being a year older?",
+        ),
+        pytest.param(
+            2,
+            tuple(range(2005, 2016)),
+            {(BLAND, "2023")},
+            id="How equal are incomes in Aland and Bland today, Aland's last survey being of 2015?",
+        ),
+        pytest.param(
+            "spec1",
+            _TO_2022,
+            {(BLAND, "2023")},
+            id="How equal are incomes in Aland and Bland today, asked of version 1?",
+        ),
+    ],
+)
+def test_the_latest_year_of_two_named_places_is_one_that_both_have(
+    version: IdentityVersion,
+    aland: tuple[int, ...],
+    served: set[tuple[str, str]],
+    search_settings,
+) -> None:
+    """Search and a build of one variable, or of two, serve the year that both places have, where it
+    is at most five years older than the newest. A version 1 read serves the newest."""
+    search_settings(obs_preview_max_pairs=120)
+    world = _world("standard", ((ALAND, aland, aland), (BLAND, _TO_2023, _TO_2023)))
+    with issuing(version):
+        answer = _latest_answer(world)
+    found, window, _warnings = _search_served(world, answer)
+    (spec,) = answer.specs
+    (year,) = {int(period) for _, period in served}
+
+    assert found == served
+    assert window == TimeWindow(start_year=year, end_year=year)
+    assert spec.resolved.download is not None
+    assert spec.resolved.download.rows == len(served)
+    assert spec.resolved.download.window == window
+
+    stored = cast(StoredDefinition, SimpleNamespace(identity_version=str(version)))
+    two = replace(
+        world,
+        rows=(*world.rows, *(replace(row, stat_var=_COMPANION) for row in world.rows)),
+        stat_vars={**world.stat_vars, _COMPANION: ("latestParityCompanion", None)},
+    )
+    for each in (world, two):
+        requests = [
+            replace(request, role_bindings={"observationAbout": [ALAND, BLAND]})
+            for request in _requests(each)
+        ]
+        result = materialise_group(
+            sharing_years(stored, requests),
+            sdmx=each.materialise_sdmx,
+            graph=each.materialise_graph,
+            materialiser_build="latest-parity",
+            capability_version="v1",
+            parties={},
+            coverage=each.index,
+        )
+        built = [
+            (row[frame.columns.index("observationAbout")], row[frame.columns.index("time_period")])
+            for frame in result.frame_chunks()
+            for row in frame.rows
+        ]
+        assert sorted(built) == sorted([*served] * len(requests))
 
 
 _TOTAL, _PART = "TESTFIXTURE/LatestParity/Total", "TESTFIXTURE/LatestParity/Part"

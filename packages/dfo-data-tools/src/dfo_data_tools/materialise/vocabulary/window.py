@@ -28,6 +28,9 @@ class RequestedWindow:
 
     `recorded` is, for a `latest` window, the read of a recorded version a rebuild repeats
     (`RecordedRead`). None elects and reads as usual.
+
+    `shared` says of a `latest` window that the reader names its places, so the read serves the
+    latest year they share (`candidates.shared_latest_year`) where the source gives one.
     """
 
     kind: Literal["all", "latest", "range"]
@@ -36,6 +39,7 @@ class RequestedWindow:
     end_unstated: bool = False
     include: frozenset[str] = frozenset()
     recorded: RecordedRead | None = None
+    shared: bool = False
 
 
 @dataclass(frozen=True)

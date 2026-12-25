@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, final
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
+from dfo_analysis_engine.run.anchor import shared_year
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.facets import earliest_date as _earliest
@@ -33,6 +34,7 @@ from dfo_data_tools.indexes.series_coverage.facets import (
 from dfo_data_tools.indexes.series_coverage.facets import (
     rank_candidates as _coverage_rank_candidates,
 )
+from dfo_data_tools.indexes.series_coverage.reads.held_cut import facet_cut
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.source_facts.member_folds import (
     member_set_digest,
@@ -958,10 +960,41 @@ def admitted_candidates(
 
 def reads_dates(window: RequestedWindow | None) -> bool:
     """Whether a subject-only facet probe under `window` reads each facet's dates: only under
-    a range, the one window `overlaps_window` and `series_breadth` judge by dates. A facet
+    a range, the one window `overlaps_window` and `series_breadth` judge by dates, and under a
+    `latest` window whose places share a year (`RequestedWindow.shared`). A facet
     whose dated read comes back short of its count (`Facet.dates_complete`) is judged by its
     span, as an undated one is."""
-    return window is not None and window.kind == "range"
+    if window is None:
+        return False
+    return window.kind == "range" or (window.shared and window.recorded is None)
+
+
+def shared_latest_year(
+    series: Mapping[tuple[str, str], Iterable[Facet]], *, include: frozenset[str] = frozenset()
+) -> int | None:
+    """The latest year that the named places of a read share, by the facets it dispatches for each
+    `(variable, place)` (`dfo_analysis_engine.run.anchor.shared_year`). A year whose rows the read
+    cuts counts for no place (`facet_cut`). `None` where a facet's dates are not all read or one is
+    no calendar year, and where no year meets the rule."""
+    lines: dict[tuple[str, str], set[int]] = {}
+    for key, facets in series.items():
+        years = lines.setdefault(key, set())
+        for facet in facets:
+            if not facet.obs_count:
+                continue
+            if not facet.dates or not facet.dates_complete:
+                return None
+            cut = facet_cut(
+                source=facet.dataset_id or facet.provenance_id,
+                method=facet.measurement_method,
+                include=include,
+            )
+            for date in facet.dates:
+                if len(date) != 4 or not date.isdigit():
+                    return None
+                if cut(date) == date:
+                    years.add(int(date))
+    return shared_year(lines)
 
 
 def merge_facets_by_series(

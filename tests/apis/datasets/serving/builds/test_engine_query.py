@@ -19,9 +19,12 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
     scope_to_family,
+    sharing_years,
 )
+from dfo_apis.search.retrieval.plans.plan_kinds import names_places
 from dfo_apis.stores.specs import definition_plan as definition_plan_module
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition, project_v1
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -322,3 +325,26 @@ def test_the_crs_inclusive_composite_builds_from_both_component_datasets():
         with pytest.raises(DefinitionNotBuildable) as refusal:
             scope_to_family(stored, [_request(CRS), _request("provenance/OECDDAC2A")])
     assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("places", "shared"),
+    [(1, False), (2, True), (16, True), (17, False)],
+    ids=[
+        "What is Kenya's latest Gini index?",
+        "Which has the higher Gini index now, Kenya or Uganda?",
+        "What is the latest Gini index of the 16 states of ECOWAS and Chad?",
+        "What is the latest Gini index of these 17 countries?",
+    ],
+)
+def test_a_build_shares_a_year_where_search_names_the_places(places: int, shared: bool):
+    named = [f"country/{number}" for number in range(places)]
+    request = replace(
+        _request(None),
+        role_bindings={"observationAbout": named},
+        declared_roles=("observationAbout",),
+        window=RequestedWindow(kind="latest"),
+    )
+    (built,) = sharing_years(_stored(_PINNED), [request])
+    with issuing(2):
+        assert (built.window.shared, names_places(named)) == (shared, shared)

@@ -312,10 +312,14 @@ def elected_entities(
     *,
     coverage: CoverageIndex | None,
     facet_ids: Sequence[str],
+    probe: MemberProbe | None = None,
 ) -> tuple[str, ...]:
     """The entities on `graph_role` of the observation group `elected_latest_year` counts for
     `request` over `facet_ids`, in dcid order, whether or not a row of theirs has a
-    value. Empty where it elects nothing, and for a role the index does not key."""
+    value. Empty where it elects nothing, and for a role the index does not key. A read whose
+    places share a year (`RequestedWindow.shared`) counts those `probe` has."""
+    if request.window.shared and probe is not None:
+        return tuple(sorted(probe.by_place))
     scope = _election_scope(request, coverage=coverage, facet_ids=facet_ids)
     if scope is None:
         return ()

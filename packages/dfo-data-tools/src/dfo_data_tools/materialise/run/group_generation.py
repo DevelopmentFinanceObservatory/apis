@@ -61,6 +61,7 @@ from dfo_data_tools.materialise.run.generation import (
     planning_graph,
     require_pinned_period,
     servable_rows,
+    shared_probe_year,
 )
 from dfo_data_tools.materialise.run.served_rows import (
     ElectedRead,
@@ -1098,7 +1099,7 @@ def generate_group(
         dcid_requests=ordered.dcid_requests,
         dcid_plans=ordered.dcid_plans,
         family_year=_family_election(
-            ordered.dcid_requests, ordered.dcid_plans, coverage=coverage_index
+            ordered.dcid_requests, ordered.dcid_plans, probed=probed, coverage=coverage_index
         ),
         chunks=ordered.chunks,
         sdmx=sdmx,
@@ -1145,9 +1146,11 @@ def _family_election(
     dcid_requests: Sequence[tuple[str, MaterialisationRequest]],
     dcid_plans: Sequence[MemberFetchPlan],
     *,
+    probed: Sequence[MemberProbe],
     coverage: CoverageIndex | None,
 ) -> int | None:
-    """The one year a `latest` group serves every `latest` member (`family_latest_year`),
+    """The one year a `latest` group serves every `latest` member (`family_latest_year`, or
+    `shared_probe_year` over `probed`, the members' probes in request order, where they share one),
     elected before any chunk is dispatched. None for a group with no `latest` member and for
     one the index elects no year for.
 
@@ -1158,7 +1161,9 @@ def _family_election(
     group's election leaves unserved counts nothing."""
     counted: dict[int, tuple[str, tuple[str, ...]]] = {}
     resolving_plan: MemberConversionPlan | None = None
-    for index, ((_, request), plan) in enumerate(zip(dcid_requests, dcid_plans, strict=True)):
+    for index, ((position, request), plan) in enumerate(
+        zip(dcid_requests, dcid_plans, strict=True)
+    ):
         conversion = plan.conversion_plan
         if (
             plan.unserved
@@ -1172,7 +1177,13 @@ def _family_election(
         resolving_plan = conversion
         counted[index] = (
             role,
-            elected_entities(request, role, coverage=coverage, facet_ids=plan.dispatch_ids),
+            elected_entities(
+                request,
+                role,
+                coverage=coverage,
+                facet_ids=plan.dispatch_ids,
+                probe=probed[int(position)],
+            ),
         )
     entities = sorted({entity for _, found in counted.values() for entity in found})
     unmapped = (
@@ -1185,9 +1196,13 @@ def _family_election(
         else frozenset()
     )
     members: list[MemberElection] = []
-    for index, ((_, request), plan) in enumerate(zip(dcid_requests, dcid_plans, strict=True)):
+    probes: list[MemberProbe] = []
+    for index, ((position, request), plan) in enumerate(
+        zip(dcid_requests, dcid_plans, strict=True)
+    ):
         if plan.unserved or request.window.kind != "latest":
             continue
+        probes.append(probed[int(position)])
         role, found = counted.get(index, ("", ()))
         members.append(
             (
@@ -1196,7 +1211,8 @@ def _family_election(
                 tuple((role, entity) for entity in found if entity in unmapped),
             )
         )
-    return family_latest_year(members, coverage=coverage)
+    shared = shared_probe_year(zip(members, probes, strict=True))
+    return family_latest_year(members, coverage=coverage) if shared is None else shared
 
 
 def _merge_latest_windows(windows: Sequence[AppliedWindow | None]) -> AppliedWindow | None:
