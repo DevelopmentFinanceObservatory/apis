@@ -393,7 +393,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
     summable_axes,
 )
-from dfo_data_tools.indexes.code_index.views.additivity import dimensionless
+from dfo_data_tools.indexes.code_index.views.additivity import is_ratio
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -1991,9 +1991,8 @@ class StoredVersions:
         )
 
     def is_ratio(self, unit: UnitCell) -> bool:
-        """Whether the values in `unit` are ratios: a per cent, a rate over a stated count, or a
-        quotient of two measures."""
-        return isinstance(unit, ComposedUnit) or dimensionless((unit,)) is True
+        """Whether the values in `unit` are ratios (`additivity.is_ratio`)."""
+        return is_ratio(unit)
 
     def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
         """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's

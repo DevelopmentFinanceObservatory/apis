@@ -1064,8 +1064,9 @@ def _refuse_ratios_added(
         return
     units = Units.of(frame.table).declared()
     if units and all(map(is_ratio, units)):
-        refusal = Refusal.composed_unit_sum_unsupported(verb=op_spec.verb, unit=units[0])
-        raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "periods": periods}))
+        raise AnalysisRefused(
+            Refusal.composed_unit_sum_unsupported(verb=op_spec.verb, unit=units[0], periods=periods)
+        )
 
 
 def _one_period(op_spec: OpSpecVariant) -> str | None:

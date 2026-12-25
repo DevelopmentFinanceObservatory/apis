@@ -569,6 +569,7 @@ def evaluated(
     overlapping: frozenset[str] | None = None,
     priced_amounts: int = 0,
     enrichment: EnrichmentLookup | None = None,
+    adds_ratios: bool = False,
 ) -> Computed:
     """Read the resolved roots and evaluate the working tree over them. The caller has the
     run's ledger reservation. With `enrichment`, the result states the places or parties its
@@ -576,7 +577,9 @@ def evaluated(
     `memberships`, for a build of a derived version, decide as well which group totals a sum
     leaves out (`dfo_analysis_engine.run.evaluate.Policy.sums_by_members`). Its price counts
     `priced_amounts` rows for the check (`amount_rows`). A caller gives one of the two or neither.
-    `overlapping` is as `compute_analysis` takes it.
+    `overlapping` is as `compute_analysis` takes it. With `adds_ratios`, a step may add several
+    years of a ratio, whatever `source` says of ratios (`KnowsRatios`): a stored recipe computed
+    again on newer data keeps the steps it was stored with.
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
@@ -600,7 +603,7 @@ def evaluated(
         input_refused=source.input_refused if isinstance(source, RefusesInputs) else None,
         compared_unit=source.compared_unit if isinstance(source, ComparesInputUnits) else None,
         zero_years=source.zero_years if isinstance(source, CountsAbsentYears) else None,
-        is_ratio=source.is_ratio if isinstance(source, KnowsRatios) else None,
+        is_ratio=source.is_ratio if isinstance(source, KnowsRatios) and not adds_ratios else None,
         latest_asked=source.latest_asked if isinstance(source, AsksForLatest) else None,
     )
     if source.code_index is None:
