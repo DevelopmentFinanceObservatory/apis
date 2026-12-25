@@ -1691,14 +1691,16 @@ def _alternatives(
     record = res.get("scope_choices") or {}
     for choice in record.get("choices") or []:
         settled = _settled(choice, record.get("entries") or [])
-        for option in choice.get("options") or []:
+        options = choice.get("options") or []
+        bindings = [option["binding"] for option in options]
+        for option in options:
             active = option.get("option_id") == choice.get("active")
             scope.setdefault(choice["axis"], []).append(
                 _compact(
                     {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
                     | {"id": option.get("option_id"), "active": active}
                     | (settled if active else {})
-                    | _scope_option(option, active, base_id, base, base_document)
+                    | _scope_option(option, bindings, active, base_id, base, base_document)
                 )
             )
     sources = p.get("sources") or []
@@ -1958,13 +1960,15 @@ def _settled_by(provenance: str) -> str:
 
 def _scope_option(
     option: Mapping[str, Any],
+    bindings: Sequence[Mapping[str, Any]],
     active: bool,
     base_id: str | None,
     base: dict | None,
     document: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """Whether a scope option serves, why not, and its ready edit when it is not active. The ready edit is the
-    `set` and `clear` of a binding the definition states (`edits.option_edit`). Otherwise, for an
+    `set` and `clear` of a binding the definition states (`edits.option_edit`, among the
+    `bindings` of every option of the axis). Otherwise, for an
     option the answer calls available, it is the edit that switches it on by its id where route 5
     compiles and stores it (`edits.options_edit`). An option route 5 refuses is unavailable
     with the compile's reason, so every available option that is not active has its edit."""
@@ -1977,7 +1981,7 @@ def _scope_option(
     }
     if active or not base_id:
         return out
-    if edit := edits.option_edit(base_id, base, option["binding"]):
+    if edit := edits.option_edit(base_id, base, option["binding"], bindings):
         return out | {"edit": edit}
     if not out["available"] or document is None:
         return out

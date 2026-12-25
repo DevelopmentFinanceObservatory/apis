@@ -37,7 +37,7 @@ base compile from its stored scope read once (`stored_scope.read_stored_scope`).
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Generator, Iterable, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -45,8 +45,9 @@ from typing import Any
 
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_apis.search.models.spec.scope import EntitiesBinding
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.search.scope.edits import ScopeTableError, option_entities
 from dfo_apis.search.scope.stored_scope import StoredScope, read_stored_scope
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ROLES
@@ -333,11 +334,16 @@ def member_toggle_edits(
 
 
 def option_edit(
-    base_id: str, base: Mapping[str, Any] | None, binding: Mapping[str, Any]
+    base_id: str,
+    base: Mapping[str, Any] | None,
+    binding: Mapping[str, Any],
+    siblings: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any] | None:
-    """The edit that applies a scope option's `binding` to the base, or `None` for a binding
-    of a slot, the shape or the provider scope, which change the measure. An edit that binds
-    a role the base leaves open also clears it from `open_roles`."""
+    """The edit that applies a scope option's `binding` to the base, among the `siblings`
+    bindings of its axis, or `None` for a binding of a slot, the shape or the provider
+    scope, which change the measure. An entities binding leaves its role the entities the
+    engine's switch leaves it (`option_entities`). An edit that binds a role the base leaves
+    open also clears it from `open_roles`."""
     if base is None:
         return None
     roles = base.get("roles", {})
@@ -345,7 +351,16 @@ def option_edit(
     match binding.get("kind"):
         case "entities":
             role = ROLES.get(binding.get("role") or "", binding.get("role"))
-            added = sorted({*roles.get(role, []), *(binding.get("add") or [])})
+            entities = option_entities(
+                roles.get(role, []),
+                EntitiesBinding.model_validate(binding),
+                [
+                    EntitiesBinding.model_validate(sibling)
+                    for sibling in siblings
+                    if sibling.get("kind") == "entities"
+                ],
+            )
+            added = sorted(entities)
             if not role or not added:
                 return None
             return _edit(base_id, base, {"roles": {role: added}}, _reopened(role, opened))
