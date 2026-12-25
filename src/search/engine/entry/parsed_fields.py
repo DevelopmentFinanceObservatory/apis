@@ -18,10 +18,13 @@ import dataclasses
 import re
 from collections.abc import Collection, Iterator, Sequence
 
+from pydantic import ValidationError
+
 from dfo_apis.search.models.doors.request import (
     ParsedDate,
     ParsedEntity,
     ParsedPart,
+    ParsedUnit,
     SourceMention,
 )
 from dfo_apis.search.models.parts.envelope import Warning
@@ -52,6 +55,7 @@ from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_text import (
     currencies_named,
     names_unit_request,
+    unit_members,
 )
 from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
 from dfo_apis.search.scope.sources import (
@@ -385,6 +389,56 @@ def with_currency_qualifier(part: ParsedPart, *, unclaimed: Sequence[str]) -> Pa
             "qualifiers": [*part.qualifiers, naming[0]],
         }
     )
+
+
+def with_unit_qualifiers(part: ParsedPart, *, current_year: int) -> ParsedPart:
+    """`part` with each qualifier that states only its unit, or its unit and its time, read as
+    those: "latest year, in euros" on a part that asks for the latest year asks for euros. Such
+    a qualifier leaves the list, and its unit joins the posted one. One with any other words, a
+    time the part does not post, or a unit at odds with the posted one stays."""
+    if part.unit_text is not None:
+        return part
+    dates = (
+        extracted_dates(part.dates, current_year=current_year)
+        if part.dates
+        else parse_time_text(part.time_text or "", current_year=current_year)[0]
+    )
+    unit, kept = part.unit, []
+    for phrase in part.qualifiers:
+        joined = _unit_stated(phrase, unit, dates=dates, current_year=current_year)
+        if joined is None:
+            kept.append(phrase)
+        else:
+            unit = joined
+    if len(kept) == len(part.qualifiers):
+        return part
+    return part.model_copy(update={"unit": unit, "qualifiers": kept})
+
+
+def _unit_stated(
+    phrase: str, unit: ParsedUnit | None, *, dates: Sequence[ExtractedDate], current_year: int
+) -> ParsedUnit | None:
+    """`unit` with the members `phrase` states, None where the phrase is more than a unit and
+    `dates`, or states another value of a member `unit` has."""
+    posted = {} if unit is None else unit.model_dump(exclude_none=True)
+    stated: dict[str, object] = {}
+    for piece in filter(None, map(str.strip, phrase.split(","))):
+        if (members := unit_members(piece)) is None:
+            if not dates or parse_time_text(piece, current_year=current_year)[0] != list(dates):
+                return None
+            continue
+        for name, value in dataclasses.asdict(members).items():
+            if value is None:
+                continue
+            if posted.get(name, value) != value or stated.get(name, value) != value:
+                return None
+            stated[name] = value
+    if not stated:
+        return None
+    try:
+        return ParsedUnit.model_validate({**posted, **stated})
+    except ValidationError:
+        return None
 
 
 def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, ...]]:

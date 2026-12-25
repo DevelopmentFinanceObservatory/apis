@@ -686,6 +686,7 @@ def build_no_data_part(
     source_terms: list[str] | None = None,
     ambiguous_sources: list[AmbiguousSourceGroup] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
+    without_headline: Sequence[str] = (),
     unbound_sources: list[ResolvedQualifier] | None = None,
     scope: ScopeSources | None = None,
     unit_alternatives: list[UnitAlternative] | None = None,
@@ -736,6 +737,7 @@ def build_no_data_part(
     rests on, whose sentence it words. ``members_in_words`` is whether the asker typed the
     question (`RegionResult.members_in_words`), which words the next step of a refused set,
     and ``role_sets`` the sets it names by a role word (`role_sets_sentence`).
+    ``without_headline`` names the parties a refusal of "headline" says have none.
     ``qualifier_terms`` are the category terms of a ``qualifier_not_bound`` outcome, and
     ``unbound_sources`` the sources it could not bind. ``NoData.unbound_qualifiers`` lists
     both, terms first. ``scope`` names the sources an outcome the request reached was read
@@ -845,6 +847,7 @@ def build_no_data_part(
         ambiguous_candidates=ambiguous_candidates,
         ambiguous_roles=ambiguous_roles,
         qualifier_terms=qualifier_terms,
+        without_headline=without_headline,
         source_terms=source_terms,
         scope=scope,
         denominator=denominator,
@@ -892,6 +895,7 @@ def build_no_data_part(
                 ambiguous_roles=ambiguous_roles,
                 elected_stat_vars=elected_stat_vars,
                 qualifier_terms=qualifier_terms,
+                without_headline=without_headline,
                 source_terms=source_terms,
                 scope=scope,
                 denominator=denominator,

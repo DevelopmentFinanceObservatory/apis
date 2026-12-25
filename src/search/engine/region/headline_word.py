@@ -4,7 +4,8 @@
 (`scope.axes.headline.is_headline`). Which figure an answer counts is settled only with its
 scope, so on a measure of aid the coverage rule leaves the word to `unread_headline`, which both
 producers of a definite answer read once the scope is decided, and record (`requirements.record_headline`). On any other measure ("headline
-inflation") the word is an ordinary one, and the binder rates it.
+inflation") the word is an ordinary one, and the binder rates it. Where the reader posts the word
+as a phrase beside the variable, `stated_headline_phrases` judges it by the same rule.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.scope.axes.basis import names_a_basis
 from dfo_apis.search.scope.axes.headline import headline_providers, is_headline
 from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE
@@ -59,9 +61,8 @@ def unread_headline(
     positions = headline_positions(tokens)
     if not positions or not waits_for_the_scope(shape):
         return ()
-    stated = identity if decision.scope is None else decision.scope.compiled.identity
     if is_headline(
-        stated,
+        _stated(identity, decision),
         facts=decision.facts,
         totals_left_out=minted_party_totals(identity) is not None,
     ):
@@ -81,13 +82,40 @@ def unread_headline(
     )
 
 
+def stated_headline_phrases(
+    state: ResolveState, shape: ShapeDraft, identity: BaseIdentity, decision: ScopeDecision
+) -> frozenset[str]:
+    """The phrases beside the variable that say only "headline", normalised, where the figures
+    the answer of `shape` shows are the headline, so no warning says that it leaves the word
+    out. A provider named without data shows none, and has its own departure. Scans coverage,
+    so an async caller runs it in a thread."""
+    phrases = frozenset(
+        normalize(phrase)
+        for phrase in state.dropped_qualifier_phrases
+        if (tokens := tokenize(phrase)) and len(headline_positions(tokens)) == len(tokens)
+    )
+    if not phrases or not waits_for_the_scope(shape):
+        return frozenset()
+    shown = is_headline(
+        _stated(identity, decision),
+        facts=decision.facts,
+        totals_left_out=minted_party_totals(identity) is not None,
+        as_shown=True,
+    )
+    return phrases if shown else frozenset()
+
+
 def providers_with_the_headline(identity: BaseIdentity, decision: ScopeDecision) -> tuple[str, ...]:
     """The providers whose headline answers in place of the one `unread_headline` found unread
     (`scope.axes.headline.headline_providers`), judged on the same answer. Scans coverage, so
     an async caller runs it in a thread."""
-    stated = identity if decision.scope is None else decision.scope.compiled.identity
     return headline_providers(
-        stated,
+        _stated(identity, decision),
         facts=decision.facts,
         totals_left_out=minted_party_totals(identity) is not None,
     )
+
+
+def _stated(identity: BaseIdentity, decision: ScopeDecision) -> BaseIdentity:
+    """The identity the answer read for `identity` states, as `decision` compiles it."""
+    return identity if decision.scope is None else decision.scope.compiled.identity

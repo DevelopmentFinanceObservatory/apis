@@ -29,6 +29,7 @@ from search.engine.entry.parsed_fields import (
     extracted_dates,
     with_currency_qualifier,
     with_price_basis,
+    with_unit_qualifiers,
     without_unmatched_sources,
 )
 from search.engine.entry.part_caps import within_caps
@@ -43,6 +44,8 @@ def normalise_read(
     - A currency the query writes as the measure's qualifier joins the qualifiers
       (`parsed_fields.with_currency_qualifier`), and constant prices alone name the price
       basis "real" (`parsed_fields.with_price_basis`).
+    - A qualifier that states only the part's unit, or its unit and its time, is read as those
+      (`parsed_fields.with_unit_qualifiers`).
     - An "&" between two words of the measure is "and", as the names of codes write it.
     - An included source mention whose words name no admitted source leaves the sources
       and joins the qualifiers (`parsed_fields.without_unmatched_sources`), so the part
@@ -62,7 +65,8 @@ def normalise_read(
     year = current_year()
     normal = []
     for part in parts:
-        part = with_price_basis(with_currency_qualifier(part, unclaimed=reader.unclaimed))
+        part = with_currency_qualifier(part, unclaimed=reader.unclaimed)
+        part = with_price_basis(with_unit_qualifiers(part, current_year=year))
         measure = part.variable_text.replace(" & ", " and ")
         if measure != part.variable_text and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
             part = part.model_copy(update={"variable_text": measure})

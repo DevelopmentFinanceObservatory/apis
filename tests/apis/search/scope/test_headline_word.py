@@ -238,6 +238,9 @@ def test_a_multilateral_is_offered_the_providers_with_a_headline(
     )
     assert _unread(refused) == ["headline"]
     assert isinstance(refused, NoDataPart)
+    # "headline net ODA" is another figure for every party, so its refusal names none.
+    assert ("none for multilaterals" in refused.rendered_sentence) == ("net" not in variable)
+    assert "United States" not in refused.rendered_sentence
     options = refused.no_data.options or []
     assert [option.label for option in options] == ([] if label is None else [label])
     for option in options:
@@ -246,6 +249,41 @@ def test_a_multilateral_is_offered_the_providers_with_a_headline(
         answered = _ask(part)
         assert isinstance(answered, DefinitePart), answered
         assert answered.spec.definition.identity.entities["origin"] == offered
+
+
+@pytest.mark.parametrize(
+    ("variable", "covered", "dropped"),
+    [
+        pytest.param("ODA", (basis._USA,), [], id="a-party-without-data"),
+        pytest.param("net ODA", (basis._USA,), ["headline"], id="another-basis"),
+        pytest.param(
+            "ODA",
+            (basis._USA, providers._DAC_MULTILATERALS),
+            ["headline"],
+            id="a-party-without-a-headline",
+        ),
+    ],
+)
+def test_the_word_beside_the_measure_is_dropped_only_where_the_figures_are_another(
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    covered: tuple[str, ...],
+    dropped: list[str],
+) -> None:
+    """The reader posts "headline" as a phrase of its own. A party with no data keeps its own
+    departure whichever figure answers."""
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=covered)
+    entities = [ParsedEntity(text=name, dcid=dcid, role_text="from") for name, dcid in _POOL]
+    part = _ask(
+        ParsedPart(
+            variable_text=variable, entities=entities, time_text="2022", qualifiers=["headline"]
+        )
+    )
+    assert isinstance(part, DefinitePart), part
+    codes = [departure.code for departure in part.departures]
+    assert codes.count("measure_not_applied") == len(dropped)
+    assert ("entity_unavailable" in codes) == (len(covered) == 1)
+    assert [w.code for w in part.warnings].count("query_qualifier_dropped") == len(dropped)
 
 
 def test_a_measure_that_is_no_aid_keeps_the_binders_rating() -> None:

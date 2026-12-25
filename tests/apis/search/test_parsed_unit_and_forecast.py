@@ -385,3 +385,33 @@ def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, 
     restatement = reading.restatement
     assert restatement is not None
     assert (restatement.variable_text, restatement.unit is None) == (measure, unit is None)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "posted", "unit", "kept"),
+    [
+        ("latest year, in euros", None, "EUR", []),
+        ("in euros", None, "EUR", []),
+        (
+            "latest year, in constant 2020 US dollars",
+            ParsedUnit(prices="constant", base_year=2020),
+            "USD constant 2020 prices",
+            [],
+        ),
+        ("2015, in euros", None, None, ["2015, in euros"]),
+        ("tied, in euros", None, None, ["tied, in euros"]),
+        ("latest year, in euros", ParsedUnit(currency="JPY"), "JPY", ["latest year, in euros"]),
+        ("latest year", None, None, ["latest year"]),
+    ],
+    ids=["unit-and-time", "unit", "joins", "other-time", "other-words", "at-odds", "no-unit"],
+)
+def test_a_readers_qualifier_that_states_the_unit_is_the_unit(phrase, posted, unit, kept) -> None:
+    """A phrase that says more than the unit and the part's own time stays a phrase."""
+    part = ParsedPart(
+        variable_text="ODA", time_text="latest", unit=posted, qualifiers=[phrase, "untied"]
+    )
+    (reading,) = interpret_parts(
+        [part], pointer_prefixes=["/input/parts/0"], reader=reader_of("ODA, latest year")
+    ).parts
+    assert reading.unit_text == unit
+    assert list(reading.bind_phrases) == [*kept, "untied"]
