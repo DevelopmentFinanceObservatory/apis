@@ -370,6 +370,7 @@ _BOUND = {"roles": {"provider": ["country/DEU"]}}
         ({}, {**_BOUND, "steps": [{"operation": "mean"}]}, StaleReason.ABSENT_YEARS),
         ({"years_reported": {}}, {**_BOUND, "steps": [{"operation": "mean"}]}, None),
         ({}, {**_BOUND, "steps": [{"operation": "min"}]}, StaleReason.ABSENT_YEARS),
+        ({}, {**_BOUND, "steps": [{"op": "growth"}]}, StaleReason.ABSENT_YEARS),
         ({}, {**_BOUND, "steps": [{"operation": "sum"}]}, None),
     ],
     ids=[
@@ -380,6 +381,7 @@ _BOUND = {"roles": {"provider": ["country/DEU"]}}
         "mean",
         "mean-of-reported-years",
         "lowest",
+        "change",
         "sum",
     ],
 )

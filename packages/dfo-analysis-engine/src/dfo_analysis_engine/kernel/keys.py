@@ -43,7 +43,8 @@ class YearsHeld:
 
 @dataclass(frozen=True, kw_only=True)
 class ZeroYears:
-    """The years in which a line with no row counts as zero in a mean or a lowest value over years.
+    """The years in which a line with no row counts as zero in a mean or a lowest value over years,
+    or in the change from one year to another.
     `of_line` gives them for the cells of a line by column, and `first` and `last` bound the years
     that were read, `None` where the year a row is first or last in does."""
 

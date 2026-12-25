@@ -32,9 +32,9 @@ TOTALS_LEFT_OUT = TRACE_KEY
 without."""
 
 YEARS_REPORTED = "years_reported"
-"""The member of a derived version's facts that holds the years each donor of an average over years
-reported in (`analysis.builds.absent_years`), by base version and donor, empty where none was read.
-A version without it averaged the years with a row alone."""
+"""The member of a derived version's facts that holds the years each donor of an average over years,
+or of a change between two, reported in (`analysis.builds.absent_years`), by base version and donor, empty where none was read.
+A version without it read the years with a row alone."""
 
 
 def unstated_parties(
@@ -74,9 +74,10 @@ def parties_read_with_totals(definition: Mapping[str, Any]) -> frozenset[RoleAxi
 
 
 def averages(step: Mapping[str, Any]) -> bool:
-    """Whether the canonical `step` makes a mean or takes the lowest value, which a year without a
-    row changes where it counts as zero (`analysis.builds.absent_years`)."""
-    return step.get("operation") in ("mean", "min")
+    """Whether the canonical `step` makes a mean, takes the lowest value or states a change between
+    two years, which a year without a row changes where it counts as zero
+    (`analysis.builds.absent_years`)."""
+    return step.get("op") == "growth" or step.get("operation") in ("mean", "min")
 
 
 def reads_without_totals(facts: Mapping[str, object]) -> bool:

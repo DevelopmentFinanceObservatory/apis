@@ -72,7 +72,7 @@ included. It is stale as well (`StaleReason.PARTY_TOTALS`) when an input it reco
 leaves a party unstated (`unstated_parties.unstated_parties`) and its facts do not say that it read
 that input without the party's group totals. Every build states so, so the inputs of a version built
 before are the only ones read for this rule. It is stale too (`StaleReason.ABSENT_YEARS`) when it
-averages years and its facts do not say in which its donors reported
+averages years, or states a change between two, and its facts do not say in which its donors reported
 (`unstated_parties.YEARS_REPORTED`), as every build states. A derived head whose only stale inputs
 are stale by rule 5 is stale by rule 5 too. A build is due by the same walk over the inputs' due
 builds. An input fixed to a version makes the head stale by the rules on parties and years alone.
@@ -438,8 +438,8 @@ class _VersionReads:
         )
 
     def averages_rows_alone(self, version: Version) -> bool:
-        """Whether the derived `version` averages years and its facts do not say in which its donors
-        reported (`analysis.builds.absent_years`)."""
+        """Whether the derived `version` has a step that a year without a row can change
+        (`averages`) and its facts do not say in which years its donors reported (`analysis.builds.absent_years`)."""
         if YEARS_REPORTED in version.facts:
             return False
         steps = (self._definition(version.dataset_id) or {}).get("steps") or ()

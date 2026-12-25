@@ -237,6 +237,12 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     """A value made of several years, some of which have no figure, or count as zero."""
     asked, present, side = params["years"], params["years_present"], sides.called(params["input"])
     of = "" if side == DATA else f" of {side}"
+    if (year := params.get("zero_year")) is not None:
+        text = f"The change{of} counts {year} as zero"
+        if not params.get("count"):
+            return f"{text}, a year with no recorded aid."
+        have = "has" if params["count"] == 1 else "have"
+        return f"{text} for {_members(params)}, which {have} no recorded aid in that year."
     if params.get("counted_as_zero"):
         lowest = any(
             each["as"] == params["step"] and each.get("operation") == "min" for each in sides.steps
