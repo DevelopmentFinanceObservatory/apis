@@ -151,7 +151,12 @@ from search.engine.region.phase_shared import (
     own_base_year,
 )
 from search.engine.region.place_roles import request_named_groups
-from search.engine.region.reading import decide_read_scope, named_entity_data, roles_read
+from search.engine.region.reading import (
+    composite_as_read,
+    decide_read_scope,
+    named_entity_data,
+    roles_read,
+)
 from search.engine.region.requirements import answer_terms, coverage_records, record_headline
 from search.engine.region.result import FacetAxisFilter, answered_roles
 from search.engine.region.scope import (
@@ -534,6 +539,12 @@ def _candidate_conversions(
             deadline=state.deadline,
             date_request=cand.date_request,
             coverage_index=state.coverage.index,
+            composite=composite_as_read(
+                cand.reading,
+                unit_request=state.unit_request,
+                date_request=cand.date_request,
+                coverage=state.coverage,
+            ),
         )
         if answer is filtered[index]:
             return _CandidateConversion(answer, coverage, gate.reason)

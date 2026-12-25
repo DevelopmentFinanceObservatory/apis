@@ -40,17 +40,20 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
+from functools import cache
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
 from dfo_apis.search.families.series.licences import provenance_licence
 from dfo_apis.search.families.values.bound_values import served_members
-from dfo_apis.search.models.spec.coverage import YearsWithData
+from dfo_apis.search.models.spec.coverage import Headline, YearsWithData
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.plans.coverage import (
+    answer_headline,
     counted_rows,
     coverage_exclusions,
     held_rows,
@@ -81,7 +84,7 @@ from dfo_apis.search.retrieval.units.conversion import (
     counted_exact,
     recipe_conversion,
 )
-from dfo_apis.search.scope.composite import served_series, unconverted_components
+from dfo_apis.search.scope.composite import served_groups, unconverted_components
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
@@ -483,6 +486,42 @@ def _entity_omissions(
     return found
 
 
+def converted_headline(
+    stated: Headline | None,
+    plan: ReadPlan,
+    coverage_index: CoverageIndex,
+    *,
+    window: TimeWindow | Literal["all", "latest"],
+    conversion: CountConversion,
+) -> Headline | None:
+    """`stated`, the headline of `plan` over the answer's `window`, counted over the rows
+    `conversion` keeps, as the download counts them (`download_facts`), so it names no year a
+    missing deflator leaves without a row. `stated` itself where the conversion leaves out no
+    row the count can read, and for a `latest` answer, whose headline states the year its read
+    elected. None where no row is left."""
+    if (
+        stated is None
+        or plan.roles is None
+        or window == "latest"
+        or not isinstance(conversion, CountedConversion)
+        or (conversion.deflator_role is None and conversion.target_role is None)
+    ):
+        return stated
+    counted = answer_headline(
+        plan,
+        coverage_index,
+        date_request=DateRequest(
+            window=window if isinstance(window, TimeWindow) else None, latest=False
+        ),
+        kept_years=coverage_kept_years(conversion, plan.roles.role_names),
+    )
+    if counted is None:
+        return None
+    return counted.model_copy(
+        update={"year_named": stated.year_named, "named_window": stated.named_window}
+    )
+
+
 def composite_facts(
     coverage: CoverageSnapshot, *, catalogue: ConversionCatalogue | None
 ) -> ScopeFacts:
@@ -518,7 +557,7 @@ def composite_deflator_omissions(
         if conversion is None or names is None or conversion.deflator_role is None:
             continue
         served: dict[str, set[int]] = {}
-        for (_variable, recipient, donor), years in served_series(item, coverage):
+        for (recipient, donor), years in served_groups(item, facts).pairs.items():
             entity = recipient if names.get("recipient") == conversion.deflator_role else donor
             if entity != ABSENT_ENTITY:
                 served.setdefault(entity, set()).update(years)
@@ -620,16 +659,24 @@ def coverage_kept_years(
     conversion: CountedConversion, role_names: Mapping[CoverageRole, str]
 ) -> KeptYears:
     """`conversion`'s kept years for a coverage observation group, given its recipient and provider,
-    each placed on the graph role `role_names` names for it."""
+    each placed on the graph role `role_names` names for it. They depend on the entities on the
+    conversion's deflator and target roles alone, so each combination of those is read once."""
     recipient_role = role_names.get("recipient")
     donor_role = role_names.get("donor")
+    read_roles = {conversion.deflator_role, conversion.target_role} - {None}
+    reads_recipient, reads_donor = recipient_role in read_roles, donor_role in read_roles
+
+    @cache
+    def of_entities(recipient: str | None, donor: str | None) -> frozenset[int] | None:
+        return conversion.kept_years(
+            {
+                role: dcid
+                for role, dcid in ((recipient_role, recipient), (donor_role, donor))
+                if role is not None and dcid is not None and dcid != ABSENT_ENTITY
+            }
+        )
 
     def kept(recipient: str, donor: str) -> frozenset[int] | None:
-        entities = {
-            role: dcid
-            for role, dcid in ((recipient_role, recipient), (donor_role, donor))
-            if role is not None and dcid != ABSENT_ENTITY
-        }
-        return conversion.kept_years(entities)
+        return of_entities(recipient if reads_recipient else None, donor if reads_donor else None)
 
     return kept

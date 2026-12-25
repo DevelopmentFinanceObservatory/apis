@@ -49,13 +49,16 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
+    IdentityFacetValueRequest,
     IdentityWindow,
 )
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.reading.words.dates import read_window
+from dfo_apis.search.retrieval.download import composite_facts
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import counted_source
@@ -63,7 +66,7 @@ from dfo_apis.search.scope.axes.provider_options import Withheld
 from dfo_apis.search.scope.state import ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
-from dfo_data_tools.indexes.code_index.model.composites import composite_ref
+from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BILATERAL_SOURCES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -92,8 +95,10 @@ from search.engine.region.state import MintedComposite
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+    from dfo_apis.search.models.terms.identity import IdentityUnitRequest
     from dfo_apis.search.reading.words.dates import DateRequest
     from dfo_apis.search.retrieval.materialise.standard import FacetBatch
+    from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.place_context import PlaceContext
@@ -183,6 +188,46 @@ class ReadingDecision:
     # read reads, which a trailing request's answer narrows (`_window_explains`). None where
     # the election refused or raised.
     window: IdentityWindow | None = None
+    # The composite the part's scope compiles to over the document the election read, whose
+    # table `table` reads, and the facts its conversion is read with
+    # (`download.composite_facts`), which every mint of it for this part shares, so each
+    # component is read once (`composite_as_read`, `decide_read_scope`).
+    composite: BaseIdentity | None = None
+    composite_facts: ScopeFacts | None = None
+
+
+def composite_as_read(
+    reading: ReadingDecision | None,
+    *,
+    unit_request: IdentityUnitRequest | None,
+    date_request: DateRequest | None,
+    coverage: CoverageSnapshot,
+) -> CompositeMint | None:
+    """The composite a part read under `reading` answers as over the years of `date_request`,
+    converted by `unit_request`, before its Spec is minted (`decide_read_scope`): what a
+    conversion checks its rows and years over, as a posted composite does
+    (`promote_ground._over_conversion_period`). None without a unit request, for a part that
+    reads no composite, or where the composite cannot serve those years, which the scope
+    decision then refuses."""
+    # Deferred: resubmit imports the answer phase, which imports this module.
+    from search.engine.region.resubmit import composite_mint
+
+    if unit_request is None or reading is None or reading.composite is None:
+        return None
+    document = reading.composite.model_dump(mode="json", exclude_none=True)
+    unit = IdentityFacetValueRequest(request=unit_request)
+    document["facets"] = {
+        **(document.get("facets") or {}),
+        "unit": unit.model_dump(mode="json", exclude_none=True),
+    }
+    document["requested_window"] = requested_window_member(
+        requested_window_from_date_request(date_request)
+    )
+    composite = BaseIdentity.model_validate(document)
+    try:
+        return composite_mint(composite, coverage=coverage, facts=reading.composite_facts)
+    except CompositeNotServable:
+        return None
 
 
 class ElectionFacts:
@@ -295,7 +340,14 @@ def elect_reading(
                 refused=True,
             )
         return ReadingDecision(
-            choice=choice, table=table, totals=_totals(identity, table), window=window
+            choice=choice,
+            table=table,
+            totals=_totals(identity, table),
+            window=window,
+            composite=composite,
+            composite_facts=composite_facts(
+                facts.coverage, catalogue=current_conversion_catalogue()
+            ),
         )
     except Exception as exc:
         if identity is None and isinstance(exc, EngineInputError) and exc.code == "request_invalid":
@@ -556,8 +608,7 @@ def decide_read_scope(
     identity (`scope_decision.undecided_choice`). The scope is built over the reading's identity, which names
     what the request named, and checked against the scope decided over it (`_checked`). A
     scope that compiles a composite mints the Spec as it (`MintedComposite`), with the
-    composite's components listed on its compiled scope and the identity its rows were read
-    for (`_read_identity`). A decision that raises leaves the reading as a single table that
+    identity its rows were read for (`_read_identity`). A decision that raises leaves the reading as a single table that
     states no scope (`scope_decision.guarded_scope_decision`).
 
     A read made within a composite's population (`ReadingDecision.table`) has that
@@ -604,14 +655,10 @@ def decide_read_scope(
                 coverage=coverage,
                 read=read,
                 read_populations=populations,
+                facts=reading.composite_facts if reading is not None else None,
             )
-        compiled = built.compiled.model_copy(update={"components": mint.components()})
         minted.append(MintedComposite(mint=mint, read=read, populations=populations))
-        return dataclasses.replace(
-            decision,
-            spec_id=mint.spec_id,
-            scope=built.model_copy(update={"compiled": compiled}),
-        )
+        return dataclasses.replace(decision, spec_id=mint.spec_id)
 
     if reading is not None and reading.table is not None:
         try:

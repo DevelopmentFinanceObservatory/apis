@@ -26,6 +26,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import current_convers
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.composite import CompositeMint, served_components
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -76,6 +77,7 @@ def composite_mint(
     coverage: CoverageSnapshot,
     read: BaseIdentity | None = None,
     read_populations: Mapping[str, RolePopulation] | None = None,
+    facts: ScopeFacts | None = None,
 ) -> CompositeMint:
     """What a Spec answering composite `identity` is minted from (`CompositeMint`): its
     components with the years each serves (`served_components`), read with facts of the
@@ -83,9 +85,11 @@ def composite_mint(
     (`download.composite_facts`), the catalogue bound when it is called,
     which its provenance facet and download read, and `read`, the identity the answer's
     rows are read for, with `read_populations`, the roles it binds to a population
-    (`CompositeMint.read`). A caller builds it before any read narrows the catalogue to a
+    (`CompositeMint.read`). `facts` are those an earlier mint for the same part read under the
+    same coverage and tables, and are built here without them. A caller builds it before any read narrows the catalogue to a
     source scope (`resubmit_request.pinned_provenance_scope`)."""
-    facts = composite_facts(coverage, catalogue=current_conversion_catalogue())
+    if facts is None:
+        facts = composite_facts(coverage, catalogue=current_conversion_catalogue())
     document = identity.model_dump(mode="json", exclude_none=True)
     return CompositeMint(
         identity=identity,

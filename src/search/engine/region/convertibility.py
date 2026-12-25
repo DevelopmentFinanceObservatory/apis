@@ -92,7 +92,7 @@ from dfo_apis.search.retrieval.units.rate_years import (
 )
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_unsettled_scope
 from dfo_apis.search.runtime.errors import GraphInfraError, RateGap
-from dfo_apis.search.scope.composite import served_series, unconverted_components
+from dfo_apis.search.scope.composite import served_groups, unconverted_components
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
@@ -638,16 +638,16 @@ def composite_rows(composite: CompositeMint) -> _ServedRows:
     (`dfo_data_tools.materialise.run.composite.stacked_years`). Rows the conversion leaves
     out are among them, so the check states what it leaves out, and refuses where it leaves
     no row (`_coverage`). A composite left no year has those it would serve unconverted."""
-    coverage = composite.facts.coverage.index
     served = [replace(item, kept=None) for item in composite.served]
     if not any(item.served for item in served):
         served = unconverted_components(composite.identity, composite.facts)
     parties: dict[tuple[int, RoleNames], tuple[set[str], set[str]]] = {}
     for item in served:
-        for (variable, recipient, donor), years in served_series(item, coverage):
-            names = coverage.role_names.get(variable)
-            if names is None:
-                continue
+        groups = served_groups(item, composite.facts)
+        names = groups.role_names
+        if names is None:
+            continue
+        for (recipient, donor), years in groups.pairs.items():
             for year in years:
                 donors, recipients = parties.setdefault((year, names), (set(), set()))
                 donors.add(donor)
@@ -1243,6 +1243,7 @@ def unit_request_period(
     *,
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue | None,
+    composite: CompositeMint | None = None,
 ) -> ConversionPeriod | None:
     """The period `unit_request` shows of the answer `plan` serves under its elected units,
     when the conversion tables cover only part of the plan's served years
@@ -1253,6 +1254,10 @@ def unit_request_period(
     (`read_plan.served_dates`). The years that convert are those `converted_years` gives for
     the rows the elected units convert (`_reads_tables`). The offers read the same
     availability, so a period never starts before a year they state.
+
+    An answer minted as `composite` keeps every year from the first to the last the composite
+    serves once converted (`CompositeMint.years`): a missing deflator inside them leaves out
+    single rows, which the answer names (`composite_omission_departure`).
 
     None when the plan serves `latest` or no dated year, its facets name no single recipe or
     a unit outside a currency, no catalogue is loaded, the request's base-year terms are
@@ -1273,6 +1278,9 @@ def unit_request_period(
     )
     if converted is None:
         return None
+    if composite is not None and composite.years:
+        kept = frozenset(range(composite.years[0], composite.years[-1] + 1))
+        converted = replace(converted, deflators=converted.deflators | kept)
     return conversion_period(served=served, rows=read_years(plan), converted=converted)
 
 

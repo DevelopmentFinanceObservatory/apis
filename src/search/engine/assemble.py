@@ -238,7 +238,8 @@ class ScopeNotServedError(ValueError):
 
 def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
     """Attach how the part was counted under ``resolved.scope_choices``. The scope's compiled
-    record is ``spec`` itself, a composite's stating the years each component serves. A
+    record is ``spec`` itself, a composite's stating the years each component serves once
+    converted (`ResolvedSpec.components`). A
     scope compiling any other identity raises `ScopeNotServedError`: its choices describe
     that identity's rows. Such a scope never reaches assembly: the producers of a single
     answer refuse it (`region.result.unserved_scope_refusal`), and a same-shape merge whose
@@ -256,6 +257,9 @@ def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
     # does.
     conversion = spec.resolved.unit_conversion
     served = with_deflation_basis(scope, None if conversion is None else conversion.deflation_basis)
+    if spec.resolved.components:
+        compiled = served.compiled.model_copy(update={"components": list(spec.resolved.components)})
+        served = served.model_copy(update={"compiled": compiled})
     update: dict[str, object] = {"scope_choices": served}
     alternatives = spec.resolved.alternative_measures
     if alternatives is not None:

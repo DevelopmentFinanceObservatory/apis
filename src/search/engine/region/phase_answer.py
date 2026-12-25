@@ -192,6 +192,7 @@ from search.engine.region.probe_results import (
 from search.engine.region.reading import (
     ReadingDecision,
     ReadScope,
+    composite_as_read,
     decide_read_scope,
     named_entity_data,
     roles_read,
@@ -364,7 +365,9 @@ def _over_conversion_period(
     emitting `settled.departure` if present. The conversion's departure
     replaces the stale one, so the answer states its years once; a span a member passed
     over in election shortened says so, over the years shown, where the period starts at
-    the year that member set (`trailing.passed_over_departure`). Either way an answer
+    the year that member set (`trailing.passed_over_departure`). A part that answers as a
+    composite keeps the years on both sides of a missing deflator, as a posted one does
+    (`_composite_as_read`). Either way an answer
     whose deflators leave out some entities' rows departs `year_unavailable` naming them
     (`convertibility.deflator_omission_departure`)."""
     stale = settled.departure if settled is not None else None
@@ -379,6 +382,7 @@ def _over_conversion_period(
         state.unit_elected_selections,
         declared_roles=survivor_declared_roles(mat_result),
         catalogue=catalogue,
+        composite=_composite_as_read(state),
     )
     if period is not None:
         requested = (
@@ -408,6 +412,17 @@ def _over_conversion_period(
     if omission is not None:
         state.depart(*omission)
     return mat_result, filtered
+
+
+def _composite_as_read(state: ResolveState) -> CompositeMint | None:
+    """The composite the part answers as over the years it now requests
+    (`reading.composite_as_read`)."""
+    return composite_as_read(
+        state.reading,
+        unit_request=state.unit_request,
+        date_request=state.date_request,
+        coverage=state.coverage,
+    )
 
 
 def _depart_composite_omission(state: ResolveState, composite: CompositeMint) -> None:
@@ -681,6 +696,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
             deadline=state.deadline,
             date_request=state.date_request,
             coverage_index=state.coverage.index,
+            composite=await asyncio.to_thread(_composite_as_read, state),
         )
         if _converted is not _filtered:
             _filtered = _converted
