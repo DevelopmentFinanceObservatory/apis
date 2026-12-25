@@ -25,7 +25,7 @@ import httpx
 import pyarrow as pa
 import pytest
 from dfo_frame_grammar import build_frame_from_arrow, unit_cell_from_json
-from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
+from dfo_spec_kit.identity import mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
 
@@ -73,6 +73,7 @@ from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -98,6 +99,8 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
+from search.engine.deps import SearchDepsCell
+from tests.apis.app.test_identity_version_per_surface import api_client
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
@@ -125,6 +128,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.answer.offline import offline_app
 from tests.apis.v2.support import schema_errors
 from tests.apis.v2.test_versions_live import (
     _JSON,
@@ -138,6 +142,7 @@ from tests.apis.v2.test_versions_live import (
     inline_builds_left,
 )
 from tests.data_tools.release.support import release_with
+from tests.version_2 import with_no_version_stated
 
 # Route 8's inline start, kept before `_held_inline` replaces it.
 _START_INLINE = builds._start_inline
@@ -1170,6 +1175,71 @@ def _facts_of(version_id: str) -> dict:
     return facts
 
 
+def test_a_stale_version_2_dataset_is_rebuilt_in_the_process_whose_api_issues_version_1(rig):
+    """The worker's build runs where no version to issue is stated."""
+    base = _base(rig)
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, derived).status_code == 201
+    for dataset in (base, derived):
+        _age(dataset, "2 days")
+        assert _stale(rig, dataset)
+
+    def search_then_rebuild() -> tuple[dict, str]:
+        with offline_app(cell=(cell := SearchDepsCell())):
+            answer = api_client(cell).post(
+                "/api/search/resolve",
+                json={"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}},
+            )
+        rebuilt = _deliver(rig, _queued(rig, derived, "ops").id)
+        return answer.json()["parts"][0]["spec"]["definition"]["identity"], rebuilt.status
+
+    identity, rebuilt = with_no_version_stated(search_then_rebuild)
+
+    assert (identity["identity_version"], rebuilt) == ("spec1", "succeeded")
+    for dataset in (base, derived):
+        assert not _stale(rig, dataset)
+
+
+def test_a_worker_with_identity_version_2_off_builds_and_bundles_version_2_datasets(
+    rig, monkeypatch
+):
+    """The bundle was queued with it on. The build is of a stale calculation, whose base is a
+    stale version 2 dataset too."""
+    base = _base(rig)
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    version = _build(rig, derived).json()["id"]
+    for dataset in (base, derived):
+        _age(dataset, "2 days")
+    [(bundle, submitted)] = _sql(
+        "SELECT id, submission_count FROM datasets.operation "
+        "WHERE kind = 'bundle' AND dataset = %s AND state = 'pending'",
+        derived,
+    )
+    monkeypatch.delenv("DFO_V2_IDENTITY")
+    identity_runtime.opens_new_definitions.cache_clear()
+
+    run_file_job(
+        job=rig.runtime.job_store.claim(bundle, submission_count=submitted),
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    built = _deliver(rig, _queued(rig, derived, "ops").id)
+
+    bundled = rig.runtime.job_store.get(bundle)
+    assert (bundled.status, built.status) == ("succeeded", "succeeded"), (
+        bundled.problem,
+        built.problem,
+    )
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, version)
+    tier, name = file_location(stored, "bundle")
+    with rig.runtime.files.open(tier, name) as stream, zipfile.ZipFile(stream) as archive:
+        assert "datapackage.json" in archive.namelist()
+    for dataset in (base, derived):
+        assert not _stale(rig, dataset)
+
+
 def test_a_caution_the_graph_did_not_settle_is_read_again_by_a_later_build(rig, monkeypatch):
     """The graph fails the read of a variable the index lacks, and answers it later: a flow, whose
     years add up. A calculation over the first has its caution, and loses it the same way."""
@@ -1285,9 +1355,7 @@ def _recipients(
         }
     )
     shape = resolve_shape(f"dcid:{_STAT_VAR}", graph=reader)
-    base = recompute_identity(
-        build_identity_document(shape, scope=scope, graph=reader, version=IDENTITY_VERSION)
-    )
+    base = recompute_identity(build_identity_document(shape, scope=scope, graph=reader))
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
@@ -2649,9 +2717,7 @@ def _population(
         }
     )
     shape = resolve_shape(f"dcid:{stat_var}", graph=reader)
-    base = recompute_identity(
-        build_identity_document(shape, scope=scope, graph=reader, version=IDENTITY_VERSION)
-    )
+    base = recompute_identity(build_identity_document(shape, scope=scope, graph=reader))
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )

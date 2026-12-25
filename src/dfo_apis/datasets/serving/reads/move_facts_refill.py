@@ -146,7 +146,7 @@ from dfo_apis.datasets.serving.operations.task_create_pool import (
     TaskCreates,
     offered_creates,
 )
-from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of, stored_manifest
+from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
 from dfo_apis.datasets.versions.storage.version_store import (
     current_rendering_keys,
@@ -164,6 +164,7 @@ from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNot
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, select_servable_locations
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
     bound_catalogue,

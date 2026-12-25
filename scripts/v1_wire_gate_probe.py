@@ -576,10 +576,14 @@ V2_BEHAVIOUR = frozenset(
 )
 
 
-def refuse_v2_settings(when: str) -> None:
-    """Stop the dump when a setting that selects v2 behaviour is in this process's
-    environment, as one a tree's `.env` loader adds when the app is imported."""
-    leaked = sorted(n for n in os.environ if n.startswith("DFO_V2") or n in V2_BEHAVIOUR)
+IDENTITY_2 = "DFO_V2_IDENTITY"
+
+
+def refuse_v2_settings(when: str, *, given: frozenset[str] = frozenset()) -> None:
+    """Stop the dump when a setting that selects v2 behaviour, besides those `given`, is in
+    this process's environment, as one a tree's `.env` loader adds when the app is imported."""
+    selects = {n for n in os.environ if n.startswith("DFO_V2") or n in V2_BEHAVIOUR}
+    leaked = sorted(selects - given)
     if leaked:
         raise SystemExit(f"v2 settings reached the probe {when}: {', '.join(leaked)}")
 
@@ -588,17 +592,22 @@ def refused_by(part: str) -> str:
     return f"ConnectionRefusedError: {part} reached {', '.join(sorted(set(REFUSED)))}"
 
 
-def dump(release_dir: Path, data: Path, work: Path, out: Path) -> None:
+def dump(release_dir: Path, data: Path, work: Path, out: Path, *, identity_2: bool = False) -> None:
+    """Write the tree's v1 wire to `out`, from a process that may store identity version 2
+    when `identity_2`."""
     from fastapi.testclient import TestClient
 
     refuse_v2_settings("before the app was built")
+    given = frozenset({IDENTITY_2} if identity_2 else ())
+    for name in given:
+        os.environ[name] = "true"
     result: dict[str, Any] = {"python": sys.version.split()[0]}
     with bound_inputs(release_dir):
         for flag in V1_SURFACE_FLAGS:
             os.environ[f"DFO_{flag}_SURFACE"] = "1"
         REFUSED.clear()
         apps = {"deployed": deployed_app()}
-        refuse_v2_settings("while the app was built")
+        refuse_v2_settings("while the app was built", given=given)
         apps["worker"] = worker_app()
         result["static"] = {
             **{name: app_wire(app) for name, app in apps.items()},
@@ -653,7 +662,9 @@ def main() -> None:
         if mode == "seed":
             seed(release_dir)
         elif mode == "dump":
-            dump(release_dir, Path(sys.argv[3]), Path(sys.argv[4]), Path(sys.argv[5]))
+            identity_2 = os.environ.get("V1_WIRE_GATE_IDENTITY_2") == "true"
+            paths = (Path(arg) for arg in sys.argv[3:6])
+            dump(release_dir, *paths, identity_2=identity_2)
         elif mode == "record":
             record(release_dir, Path(sys.argv[3]), Path(sys.argv[4]), sys.argv[5])
         else:

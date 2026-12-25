@@ -118,7 +118,7 @@ def test_inline_builds_read_versions_from_both_storage_tiers(monkeypatch):
     )
     monkeypatch.setattr("dfo_apis.stores.database.provider.shared_pool", object)
     monkeypatch.setattr("dfo_apis.stores.database.provider.close_shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.v2.runtime.mint_version", lambda: 1)
+    monkeypatch.setattr("dfo_apis.v2.runtime._report_stale_holds", lambda _store: None)
     monkeypatch.setattr(
         "dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service", object
     )

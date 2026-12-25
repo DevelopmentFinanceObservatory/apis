@@ -28,6 +28,7 @@ import dfo_data_tools.indexes.binding.release as release_binding
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.admission import Admitted
@@ -45,6 +46,7 @@ from dfo_data_tools.release.serving.service import get_release_service, reset_re
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region import phase_rank_bind
+from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.v2.answer.conftest import RELEASE
@@ -109,14 +111,20 @@ def _session() -> Iterator[None]:
 
 
 @contextmanager
-def offline_app() -> Iterator[FastAPI]:
+def offline_app(
+    *,
+    cell: SearchDepsCell | None = None,
+    response_cache: ResponseCache | None = None,
+    part_memo: PartMemo | None = None,
+) -> Iterator[FastAPI]:
     """The `/v2` app over the offline fixtures, on the pinned day, with every route group but
-    Graph and components, which no contract example reaches."""
+    Graph and components, which no contract example reaches. Its Search dependencies are set in
+    `cell`, for a Search app that shares them, and keep answers in the caches given."""
     with ExitStack() as stack:
         stack.enter_context(_session())
         graph = FakeGraph()
         walk = member_walk_reader(graph)
-        cell = SearchDepsCell()
+        cell = cell or SearchDepsCell()
         cell.set(
             search_deps(
                 graph=graph,
@@ -128,6 +136,8 @@ def offline_app() -> Iterator[FastAPI]:
                 materialise_graph=walk,
                 rate_cache=RateTableCache(),
                 skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
+                response_cache=response_cache,
+                part_memo=part_memo,
             ),
             request_scope=nullcontext,
         )

@@ -52,7 +52,7 @@ from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.identity import read_row, recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
-from dfo_apis.stores.specs.runtime import mint_version, registry_projection
+from dfo_apis.stores.specs.runtime import registry_projection
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.problems import ProblemError
@@ -147,9 +147,8 @@ def dataset_stands(tx: Transaction, known: KnownDataset) -> bool:
 @dataclass(frozen=True, slots=True)
 class KnownDefinition:
     """A dataset a read route serves: one the registry records, or one only a definition row
-    an answer stored has. `stored` is its definition, `None` for a registered dataset whose
-    definition this process does not read (identity version 2 while version 2 is off), and
-    `registered` whether the registry records it."""
+    an answer stored has. `stored` is its definition, `None` for a registered dataset with no
+    stored definition, and `registered` whether the registry records it."""
 
     dataset: KnownDataset
     stored: StoredDefinition | None
@@ -198,9 +197,8 @@ def definition_at_id(tx: Transaction, dataset_id: str) -> KnownDefinition:
 
 def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None:
     """The definition row of `dataset_id` as the registry would store it, or `None` when no
-    row is stored, a `spec1` row does not hash to `dataset_id`, a version 2 row is one the
-    grammar does not read or whose bytes do not hash to `dataset_id`, or it states identity
-    version 2 while version 2 is off.
+    row is stored, a `spec1` row does not hash to `dataset_id`, or a version 2 row is one the
+    grammar does not read or whose bytes do not hash to `dataset_id`.
 
     An identity version 2 row holds the canonical public definition and is read by its RFC
     8785 bytes (`identity.row_identity`), with no alias table, taxonomy or graph read. Promotion
@@ -218,7 +216,7 @@ def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None
         if row.identity_version == SPEC1:
             version = SPEC1
             recomputed = recompute_identity(row.definition)
-        elif row.identity_version == 2 and mint_version() == 2:
+        elif row.identity_version == 2:
             version = "2"
             read = read_row(dataset_id, row.definition)
             if read is None:

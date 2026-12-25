@@ -1,0 +1,365 @@
+"""The names of what a dataset holds, by which a withdrawal under one id is seen under another.
+
+`/api` issues a content at identity version 1. `/v2` issues it at version 2 in two ways: read
+afresh, in the family of the dataset the engine elected and with party totals left out, and
+imported from version 1, in the family the cutover taxonomy gives and with party totals kept
+(`dfo_apis.v2.edits.public_base`). Either can also name its source or leave it to its family. No
+table links these ids.
+
+So two definitions are compared by what they say. A content has one name for each family it can be
+in: the version 2 projection of the definition in that family, without its party totals, with the
+source it names or reads. Two definitions have the same content when they share a name
+(`content_names`), so the comparison is symmetric. It is not transitive: a definition that can be
+in two families shares a name with a dataset of each, and those two share none. Compare each pair
+by itself, and never follow a name to a third definition.
+
+Party totals kept and left out are one content here, since a wrong total can come from a wrong
+figure of either. Two definitions that say the same thing in different ways are two contents: a
+region beside the list of its members, or a unit beside the source's own. Those are found by their
+rows alone (`stores.database.takedown_closure`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any
+
+from dfo_spec_kit import identity as identity_core
+
+from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
+from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.runtime import (
+    enabled_rules,
+    legacy_member_document,
+    registry_projection,
+    search_projection,
+)
+from dfo_apis.stores.specs.v2 import (
+    Family,
+    FamilyUnplaced,
+    canonical_projection,
+    import_v1_slots,
+    project_v1,
+    provenance_refs,
+    select_family,
+)
+from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
+    canonical_identity,
+    identity_family_query,
+    index_family,
+)
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
+
+if TYPE_CHECKING:
+    # Search imports this module, and loads no store while the Datasets surface is off.
+    from dfo_apis.stores.database.v2_versions import KnownDataset
+
+logger = logging.getLogger(__name__)
+
+_CONTENT, _READS = "content_", "reads_"
+
+
+def content_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> frozenset[str]:
+    """The names of the content of `identity`, at least one. `sources` are the datasets the engine
+    read, where the code index elects none for it.
+
+    Each has a twin that says the dataset reads that content (`read_names`), where one family
+    alone is left or the code index elects one.
+
+    Raises:
+        IdentityError: `identity` is no identity the rules read.
+        ReleaseNotBound: no graph release is bound.
+    """
+    # A request on `/api` refuses to read a version 2 identity (`issued.admits_version_2`).
+    with issuing(2):
+        return frozenset(_names(identity, sources))
+
+
+def lookup_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> frozenset[str]:
+    """`content_names` with the id of `identity`, for a look-up among withdrawn datasets: one whose
+    definition is gone is known by its id alone."""
+    with issuing(2):
+        return frozenset({unrecorded_spec_id(identity), *_names(identity, sources)})
+
+
+def stored_names(
+    definition: bytes, version: str, *, sources: Collection[str] = ()
+) -> frozenset[str]:
+    """`content_names` of the canonical bytes of a stored definition at identity `version`, whose
+    rows were read from `sources`. None for a dataset made from others, which is known by its own
+    id.
+
+    Raises:
+        IdentityError, ValueError: `definition` is no definition the rules read (`UNNAMED`).
+        ReleaseNotBound: no graph release is bound.
+    """
+    document = json.loads(definition)
+    if "inputs" in document:
+        return frozenset()
+    with issuing(2):
+        stated = BaseIdentity.model_validate(registry_projection(document, version))
+        return content_names(stated, sources=sources)
+
+
+def known_names(dataset: KnownDataset, *, sources: Iterable[str] = ()) -> frozenset[str]:
+    """The names of the content of `dataset`: those stored when it was taken down, and those its
+    definitions have under the graph release bound, since a release can move a content to another
+    family. An ERROR line names a dataset with a definition that cannot be read. `sources` are those a version of it was read from. None where nothing of it can be
+    read, and for a dataset made from others.
+
+    Raises:
+        ReleaseNotBound: no graph release is bound.
+    """
+    return _known_names(dataset, frozenset(sources), served_content_key())
+
+
+@lru_cache(maxsize=4096)
+def _known_names(dataset: KnownDataset, sources: frozenset[str], _release: str) -> frozenset[str]:
+    names = set(dataset.names)
+    for version, definition in dataset.definitions:
+        try:
+            names |= stored_names(definition, version, sources=sources)
+        except UNNAMED as exc:
+            category = exc.category if isinstance(exc, identity_core.IdentityError) else None
+            _log_unread(dataset.id, category or type(exc).__name__)
+    return frozenset(names)
+
+
+@lru_cache(maxsize=4096)
+def _log_unread(dataset: str, reason: str) -> None:
+    """Log, once for each process, a dataset compared by its ids and stored names alone."""
+    log_event(logger, logging.ERROR, "dataset_definition_unread", dataset=dataset, reason=reason)
+
+
+def withdrawn_names(datasets: tuple[KnownDataset, ...]) -> frozenset[str]:
+    """What an answer looks its content up in (`lookup_names`): the ids of `datasets` and the names
+    of their contents, kept for as long as the same graph release content is served. An ERROR line
+    names those of which nothing but the ids is known.
+
+    Raises:
+        ReleaseNotBound: no graph release is bound.
+    """
+    return _withdrawn_names(datasets, served_content_key())
+
+
+@lru_cache(maxsize=4)
+def _withdrawn_names(datasets: tuple[KnownDataset, ...], _release: str) -> frozenset[str]:
+    names = {dataset.id: known_names(dataset) for dataset in datasets}
+    unknown = [each.id for each in datasets if not names[each.id] and not made_from_others(each)]
+    if unknown:
+        log_event(logger, logging.ERROR, "withdrawn_contents_unknown", datasets=sorted(unknown))
+    return frozenset().union(*(each.ids | names[each.id] for each in datasets))
+
+
+def made_from_others(dataset: KnownDataset) -> bool:
+    """Whether `dataset` is made from others, by its definition."""
+    for _, definition in dataset.definitions:
+        with suppress(ValueError):
+            if "inputs" in json.loads(definition):
+                return True
+    return False
+
+
+def version_2_ids(definition: Mapping[str, Any]) -> dict[str, str | None]:
+    """The version 2 ids `/v2` gives a version 1 `definition` when it reads it as a new question,
+    each with its family: one with party totals left out and one with them kept, where a side is
+    open.
+
+    Raises:
+        IdentityError, ValueError, ReleaseNotBound: as `stored_names` raises.
+    """
+    with issuing(2):
+        first = _version_1(BaseIdentity.model_validate(definition))
+        query = project_v1(_document(first), enabled_rules())
+        read = _dataset_read(first, ())
+        ids: dict[str, str | None] = {}
+        for family in _families_of(query, () if read is None else (read,))[1]:
+            draft = _drafted(query, family)
+            for totals in ("left_out", "kept") if first.open_roles else (None,):
+                stated = draft if totals is None else {**draft, "party_totals": totals}
+                with suppress(identity_core.IdentityError):
+                    form = BaseIdentity.model_validate(search_projection(stated))
+                    ids[unrecorded_spec_id(form)] = form.family
+        return ids
+
+
+def read_names(names: Iterable[str]) -> frozenset[str]:
+    """Those of `names` that say what the dataset reads. Two datasets that share one read the same
+    source, where two that share a content name alone can read different ones."""
+    return frozenset(name for name in names if name.startswith(_READS))
+
+
+UNNAMED = (identity_core.IdentityError, ValueError)
+"""What `stored_names` raises for a definition whose content cannot be told."""
+
+
+def _names(identity: BaseIdentity, sources: Collection[str]) -> Iterator[str]:
+    rules = enabled_rules()
+    if identity.identity_version == 2:
+        stated = _document(identity)
+        families = {family.id: family for family in rules.working.families_for(stated["shape"])}
+        family = families.get(identity.family or "")
+        read = None
+        if family is None or len(family.datasets) > 1:
+            read = _dataset_read(_version_1(identity), sources)
+        yield from _named(stated, family, read, reads=True)
+        return
+    first = _version_1(identity)
+    query = project_v1(_document(first), rules)
+    read = _dataset_read(first, sources)
+    chosen, families = _families_of(query, (read,) if read is not None else sources)
+    # A family has one id in the working taxonomy and in the frozen one of the import.
+    reads = {family.id for family in families if family is not None}
+    if len(reads) > 1:
+        reads = set() if chosen is None else {chosen.id}
+    named = False
+    for family in families:
+        draft = _drafted(query, family)
+        try:
+            names = list(_named(draft, family, read, reads=family is None or family.id in reads))
+        except identity_core.IdentityError:
+            # The content binds a property the family lacks, so `/v2` stores no such dataset.
+            continue
+        named = True
+        yield from names
+    if not named:
+        yield from _hashed(query, _NO_SOURCE, reads=True)
+
+
+def _drafted(query: Mapping[str, Any], family: Family | None) -> dict[str, Any]:
+    """The version 1 `query` at version 2, in `family`."""
+    draft = {**query, "identity_version": 2, "slots": list(query["slots"])}
+    if family is not None:
+        import_v1_slots(draft, family)
+    return draft
+
+
+def _named(
+    definition: Mapping[str, Any], family: Family | None, read: str | None, *, reads: bool
+) -> Iterator[str]:
+    """The names of the content of the version 2 `definition` in `family`, of which it reads the
+    dataset `read` where that is known. One that names no source has the name with none, and the
+    one it would have if it named the dataset it reads, the family's own where it has one. One
+    that names all of several has the name with none too."""
+    projection = canonical_projection(definition, rules=enabled_rules())
+    published = frozenset() if family is None else family.datasets
+    if refs := provenance_refs(projection):
+        yield from _hashed(projection, refs, reads=reads)
+        if refs == published and len(refs) > 1:
+            yield from _hashed(projection, _NO_SOURCE, reads=reads)
+        return
+    yield from _hashed(projection, _NO_SOURCE, reads=reads)
+    if len(published) == 1:
+        (read,) = published
+    if read is not None and (not published or read in published):
+        # A named dataset can fix a slot, which the projection then leaves out.
+        facets = {
+            **definition.get("facets", {}),
+            "provenance": {"state": "value", "ref": read},
+        }
+        projection = canonical_projection({**definition, "facets": facets}, rules=enabled_rules())
+        yield from _hashed(projection, frozenset({read}), reads=reads)
+
+
+_NO_SOURCE: frozenset[str] = frozenset()
+
+
+def _hashed(projection: Mapping[str, Any], refs: frozenset[str], *, reads: bool) -> Iterator[str]:
+    """The name of what `projection` says when `refs` are the sources it names, and its twin when
+    the dataset `reads` it."""
+    stated = {
+        key: value
+        for key, value in projection.items()
+        if key not in ("identity_version", "party_totals", "facets")
+    }
+    if facets := {k: v for k, v in projection.get("facets", {}).items() if k != "provenance"}:
+        stated["facets"] = facets
+    text = json.dumps([stated, sorted(refs)], sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(text.encode()).hexdigest()[:32]
+    yield _CONTENT + digest
+    if reads:
+        yield _READS + digest
+
+
+def _version_1(identity: BaseIdentity) -> BaseIdentity:
+    """`identity` as `/api` states it. A version 2 identity with no family has lost the slots
+    version 1 states unbound, and a name does without them."""
+    document = legacy_member_document(_document(identity))
+    canonical = identity_core.build_projection(canonical_identity(get_index(), document))
+    return BaseIdentity.model_validate(canonical)
+
+
+def _families_of(
+    query: Mapping[str, Any], sources: Collection[str]
+) -> tuple[Family | None, Sequence[Family | None]]:
+    """The family `/v2` reads the version 1 `query` in, None where that is not decided, and every
+    one it can place it in, None alone where its measure has none. The import, which knows no
+    `sources`, adds its family where it can choose one, and all of them only where a fresh read
+    cannot choose either. One that changed since the import is there as each has it."""
+    rules = enabled_rules()
+    # A named provenance places the content by itself.
+    if provenance_refs(query):
+        sources = ()
+    fresh = rules.mint_families(query, sources=sources)
+    frozen = rules.baseline.families_for(query["shape"])
+    read, imported = _placed(query, fresh, sources), _placed(query, frozen, ())
+    chosen = [read] if read is not None else [*fresh]
+    if imported is not None:
+        chosen.append(imported)
+    elif read is None:
+        chosen += frozen
+    return read, [each for at, each in enumerate(chosen) if each not in chosen[:at]] or [None]
+
+
+def _dataset_read(first: BaseIdentity, sources: Collection[str]) -> str | None:
+    """The dataset that the version 1 identity `first`, which names no provenance, reads: the one
+    the code index elects, or that of `sources` where it does not decide the members. The election
+    is the Datasets mint's (`index_family`)."""
+    document = _document(first)
+    if provenance_refs(document):
+        return None
+    if not isinstance(first.shape, IdentityShapePin):
+        index = get_index()
+        family = index_family(index, identity_family_query(index, document))
+        if family is not None and family.provenance:
+            return family.provenance
+    return next(iter(sources)) if len(sources) == 1 else None
+
+
+def _placed(
+    query: Mapping[str, Any], families: tuple[Family, ...], sources: Collection[str]
+) -> Family | None:
+    """The one family of `families` that has the content of `query`, read from `sources`."""
+    if not families:
+        return None
+    try:
+        return select_family(
+            dict(query), families, allow_composite=True, sources=frozenset(sources)
+        )
+    except FamilyUnplaced:
+        return None
+
+
+def _document(identity: BaseIdentity) -> dict[str, Any]:
+    return identity.model_dump(mode="json", exclude_none=True)
+
+
+__all__ = [
+    "UNNAMED",
+    "content_names",
+    "known_names",
+    "lookup_names",
+    "made_from_others",
+    "read_names",
+    "stored_names",
+    "version_2_ids",
+    "withdrawn_names",
+]

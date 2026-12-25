@@ -64,7 +64,6 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.manifest import (
     frame_code_systems,
-    source_refs_of,
     stored_manifest,
     stored_manifest_facts,
     stored_output_profile,
@@ -90,6 +89,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     read_servable_version,
     select_servable_locations,
 )
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

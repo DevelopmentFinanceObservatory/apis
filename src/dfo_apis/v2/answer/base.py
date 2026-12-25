@@ -9,6 +9,10 @@ is the base id. The describe posts no words. Its scope options are the ones the 
 so every rule axis's active option is `settled_by: held`. It calls no model and reserves no
 spend, and route 7 shares its cached parts. A derived base, or one the engine refuses, is a one-part
 `unsupported` answer (`description_unavailable`).
+
+The base is stored already, so this answer is served whatever `DFO_V2_IDENTITY` says. With it
+off, no new version 2 definition is stored, so the answer leaves out the alternatives that name
+another dataset (`_naming_the_base_alone`).
 """
 
 from __future__ import annotations
@@ -18,11 +22,13 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date
+from functools import partial
 from typing import Any
 
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.candidates import Expanded
@@ -46,7 +52,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
-from search.engine.withheld_figures import withhold
+from search.engine.withheld_figures import off_the_loop, withhold
 
 _ANSWER_PATH = "/v2/search/resolve"
 
@@ -116,14 +122,27 @@ async def base_answer(
     resolution: ResolveResponse = described.resolution
     if deps.withdrawn_datasets is not None:
         # The describe is served from a cache too, so its figures are decided on here.
-        resolution = withhold(resolution, await deps.withdrawn_datasets.current()).shown
+        withdrawn = await deps.withdrawn_datasets.current()
+        held = await off_the_loop(partial(withhold, resolution, withdrawn), withdrawn)
+        resolution = held.shown
     projected = await project_checked(resolution, context=context, named=named, checks=checks)
     # The part states its question beside its index and status, where a question part does.
     projected.answer["parts"] = [
         {"index": part["index"], "status": part["status"], "question": request.base, **part}
         for part in projected.answer["parts"]
     ]
+    if not identity_runtime.opens_new_definitions():
+        for part in projected.answer["parts"]:
+            _naming_the_base_alone(part, request.base)
     return projected
+
+
+def _naming_the_base_alone(part: dict[str, Any], base: str) -> None:
+    """Leave out of `part`, and of its refusal, each alternative that names a dataset other than
+    `base`: sending its id would store its definition."""
+    for holder in (part, part.get("refusal") or {}):
+        if "alternatives" in holder:
+            holder["alternatives"] = [a for a in holder["alternatives"] if named_ids(a) <= {base}]
 
 
 _CHECKS_S = 5.0

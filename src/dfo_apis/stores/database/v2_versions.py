@@ -20,12 +20,12 @@ them.
 from __future__ import annotations
 
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
 
-from dfo_apis.stores.database import component_live
+from dfo_apis.stores.database import api_heads, component_live
 from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
 
@@ -1088,40 +1088,202 @@ def _clean_latest(column: str) -> str:
     )"""
 
 
+def api_latest(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, str]:
+    """The current version behind `/api` (`api_heads.api_latest`) of each of `dataset_ids` that has one."""
+    rows = tx.fetch_all(
+        f"SELECT * FROM (SELECT n.id, {api_heads.api_latest('n.id')} AS latest "
+        "FROM unnest(%s::text[]) AS n(id)) AS read WHERE latest IS NOT NULL",
+        (sorted(dataset_ids),),
+    )
+    return {cast(str, row["id"]): cast(str, row["latest"]) for row in rows}
+
+
 _BLOCKED_DATASETS = f"""
             UNION
-            SELECT b.dataset_id FROM datasets.dataset_block b
+            SELECT b.dataset_id, b.dataset_id FROM datasets.dataset_block b
              WHERE b.lifted_at IS NULL AND NOT {_clean_latest("b.dataset_id")}
+            UNION
+            SELECT dataset_id, dataset_id FROM ({api_heads.REVOKED_BEHIND_API}) AS revoked
 """
-"""The datasets a standing block keeps without figures, for `withdrawn_dataset_ids`."""
+"""The datasets a takedown keeps without figures beside those of the `/v2` withdrawals, for
+`read_withdrawn_datasets`: those with a standing block, and those whose current version behind
+`/api` is revoked, whether their block stands or was lifted (`api_heads.REVOKED_BEHIND_API`)."""
 
 
-def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
-    """The id of every dataset whose current stored version (`latest_version`) is withdrawn, with
-    each other id of one: the ids `id_map` pairs, and the posted and served ids `spec_alias`
-    pairs. An id whose own current version is clean stays out, and ends the walk. It is the one
-    statement of which datasets Search shows no figure of. A dataset leaves the set when a clean
-    version becomes its latest.
+type WithheldUntil = Literal["lift", "build"]
+"""What ends the hold a dataset has on figures: the `lift` of its block, and then a `build` whose
+version is not withdrawn."""
 
-    The walk starts from the withdrawals and follows indexes, so its cost grows with the
-    withdrawals and stays clear of the number of datasets.
 
-    A dataset whose block stands (`datasets.dataset_block`) and that has no clean latest version
-    is in the set too, as is a v1 dataset, whose versions are in no v2 table. A database without that table answers
-    from the withdrawals alone."""
+@dataclass(frozen=True)
+class KnownDataset:
+    """What the store has to compare the content of a dataset by: its `ids`, the `names` its
+    takedowns stored of it (`dataset_block.content_names`), and the canonical `definitions` of its
+    ids, each with its identity version. A definition can be gone, and a block set by an earlier
+    image has no names."""
+
+    id: str
+    ids: frozenset[str]
+    names: frozenset[str] = frozenset()
+    definitions: tuple[tuple[str, bytes], ...] = ()
+
+
+@dataclass(frozen=True)
+class WithdrawnDataset(KnownDataset):
+    """A dataset Search shows no figure of, and what that waits for. Its `ids` leave out one whose
+    own current version is clean."""
+
+    until: WithheldUntil = "build"
+
+
+def read_withdrawn_datasets(tx: Transaction) -> tuple[WithdrawnDataset, ...]:
+    """Every dataset whose current stored version is withdrawn, or whose block stands
+    (`datasets.dataset_block`) with no clean latest version. The current version is
+    `latest_version` for one of `/v2`, and `api_heads.api_latest` for one a takedown blocked behind
+    `/api`, whose versions are in no v2 table. It is the one statement of which datasets Search shows no
+    figure of. A dataset leaves the set when its block is lifted and a clean version becomes its
+    latest, or on `/v2` by that version alone. Behind `/api` the clean version can be that of the id
+    the dataset is served under since, when an export of the code index moved it. Search withholds a figure
+    while any dataset of the set has its content (`search.families.dataset_content`), so the figure
+    returns when a clean version is the latest of every one taken down.
+
+    The ids of one are those `id_map` pairs, and the posted and served ids `spec_alias` pairs. An
+    id whose own current version is clean stays out, and ends the walk. The walk starts from the
+    withdrawals and blocks and follows indexes, so its cost grows with those and stays clear of the
+    number of datasets. A database without the table of blocks answers from the withdrawals
+    alone."""
     blocks = tx.fetch_one("SELECT to_regclass('datasets.dataset_block') IS NOT NULL AS present")
-    blocked = _BLOCKED_DATASETS if blocks is not None and blocks["present"] else ""
+    with_blocks = blocks is not None and bool(blocks["present"])
+    found: dict[str, set[str]] = {}
+    waits: dict[str, WithheldUntil] = {}
+    standing = (
+        "EXISTS (SELECT 1 FROM datasets.dataset_block b "
+        "WHERE b.dataset_id = root AND b.lifted_at IS NULL)"
+        if with_blocks
+        else "false"
+    )
+    for row in tx.fetch_all(
+        f"{_withheld_walk(with_blocks=with_blocks)} "
+        f"SELECT DISTINCT root, id, {standing} AS blocked FROM withdrawn ORDER BY root, id"
+    ):
+        root = cast(str, row["root"])
+        found.setdefault(root, set()).add(cast(str, row["id"]))
+        waits[root] = "lift" if row["blocked"] else "build"
+    return tuple(
+        WithdrawnDataset(**vars(known), until=waits[known.id])
+        for known in known_datasets(tx, found, with_blocks=with_blocks)
+    )
+
+
+def known_datasets(
+    tx: Transaction,
+    ids: Mapping[str, Collection[str]],
+    *,
+    with_blocks: bool = True,
+    blocks: Collection[tuple[str, str]] | None = None,
+) -> list[KnownDataset]:
+    """The `KnownDataset` of each dataset of `ids`, which has its ids, in two reads by key. With
+    `blocks`, its `names` are those that the blocks of these (dataset, version) pairs keep, and
+    otherwise those of every block of it, lifted ones too."""
+    every = sorted(set().union(*ids.values()))
+    if not every:
+        return []
+    names: dict[str, set[str]] = {}
+    if with_blocks:
+        kept, params = "", [every]
+        if blocks is not None:
+            kept = " AND (b.dataset_id, b.version_id) IN (SELECT * FROM unnest(%s::text[], %s::text[]))"
+            params += [[dataset for dataset, _ in blocks], [version for _, version in blocks]]
+        # Read through `to_jsonb`, so a database without the column has no names.
+        for row in tx.fetch_all(
+            "SELECT b.dataset_id, to_jsonb(b) -> 'content_names' AS names "
+            f"FROM datasets.dataset_block b WHERE b.dataset_id = ANY(%s){kept}",
+            params,
+        ):
+            stored = cast("list[str] | None", row["names"]) or []
+            names.setdefault(cast(str, row["dataset_id"]), set()).update(stored)
+    definitions = {
+        cast(str, row["spec_id"]): (
+            cast(str, row["identity_version"]),
+            bytes(cast(bytes, row["identity_bytes"])),
+        )
+        for row in tx.fetch_all(
+            "SELECT spec_id, identity_version, identity_bytes FROM datasets.spec_registry "
+            "WHERE spec_id = ANY(%s)",
+            (every,),
+        )
+    }
+    return [
+        KnownDataset(
+            id=each,
+            ids=frozenset(its),
+            names=frozenset().union(*(names.get(name, ()) for name in its)),
+            definitions=tuple(definitions[name] for name in sorted(its) if name in definitions),
+        )
+        for each, its in ids.items()
+    ]
+
+
+def recorded_traces(
+    tx: Transaction, versions: Iterable[tuple[str, str]]
+) -> list[tuple[str, Mapping[str, object]]]:
+    """The recorded `trace` of each (dataset, version) pair of `versions`, v2 or v1, with its
+    dataset. None for a version with no row or no trace."""
+    named = sorted(set(versions))
+    return _traces(
+        tx,
+        "SELECT * FROM unnest(%s::text[], %s::text[]) AS n(dataset_id, version_id)",
+        ([dataset for dataset, _ in named], [version for _, version in named]),
+    )
+
+
+def latest_traces(
+    tx: Transaction, dataset_ids: Collection[str]
+) -> list[tuple[str, Mapping[str, object]]]:
+    """`recorded_traces` of the latest version of each dataset of `dataset_ids`."""
+    every = sorted(dataset_ids)
+    return _traces(
+        tx,
+        "SELECT dataset_id, latest_version AS version_id FROM datasets.v2_dataset "
+        "WHERE dataset_id = ANY(%s) UNION ALL SELECT subject_id, content_version "
+        "FROM datasets.subject_head WHERE subject_id = ANY(%s)",
+        (every, every),
+    )
+
+
+def _traces(
+    tx: Transaction, versions: str, params: Sequence[object]
+) -> list[tuple[str, Mapping[str, object]]]:
     rows = tx.fetch_all(
-        f"""
-        WITH RECURSIVE withdrawn(id) AS (
-            SELECT d.dataset_id
+        f"WITH read_as(dataset_id, version_id) AS ({versions}) "
+        "SELECT v.dataset_id, v.manifest -> 'trace' AS trace FROM read_as "
+        "JOIN datasets.v2_version v ON v.id = read_as.version_id "
+        "AND v.dataset_id = read_as.dataset_id "
+        "UNION ALL SELECT r.subject_id, r.trace FROM read_as JOIN datasets.version_record r "
+        "ON r.subject_id = read_as.dataset_id AND r.content_version = read_as.version_id",
+        params,
+    )
+    return [
+        (cast(str, row["dataset_id"]), cast("Mapping[str, object]", row["trace"]))
+        for row in rows
+        if row["trace"] is not None
+    ]
+
+
+def _withheld_walk(*, with_blocks: bool) -> str:
+    """The `WITH` clause of `read_withdrawn_datasets`: `withdrawn` has each `id` with the `root` it is
+    reached from, a dataset whose own version or block withholds the figures."""
+    blocked = _BLOCKED_DATASETS if with_blocks else ""
+    return f"""
+        WITH RECURSIVE withdrawn(id, root) AS (
+            SELECT d.dataset_id, d.dataset_id
               FROM datasets.withdrawal w
               JOIN datasets.v2_version v ON v.id = w.version_id
               JOIN datasets.v2_dataset d
                 ON d.dataset_id = v.dataset_id AND d.latest_version = v.id
             {blocked}
             UNION
-            SELECT other.id
+            SELECT other.id, withdrawn.root
               FROM withdrawn CROSS JOIN LATERAL (
                   SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = withdrawn.id
                   UNION ALL
@@ -1135,11 +1297,7 @@ def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
               ) AS other(id)
              WHERE other.id IS NOT NULL
                AND NOT {_clean_latest("other.id")}
-        )
-        SELECT id FROM withdrawn
-        """
-    )
-    return frozenset(cast(str, row["id"]) for row in rows)
+        )"""
 
 
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:

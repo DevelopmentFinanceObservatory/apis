@@ -8,7 +8,7 @@ import asyncio
 import json
 import re
 from collections import Counter
-from collections.abc import AsyncGenerator, Iterable, Iterator
+from collections.abc import AsyncGenerator, Collection, Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, TypeAliasType, cast, get_args
@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from dfo_apis.search.families.dataset_content import lookup_names
 from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ResolveOptions,
@@ -57,7 +58,6 @@ from dfo_apis.search.scope.compile import compile as compile_scope
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.search.scope.rules import CONFLICTS
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
@@ -269,17 +269,20 @@ def _recorded_answers() -> list[tuple[str, Resolution]]:
 
 
 def _with_source_ids(response: Resolution) -> Resolution:
-    """`response` with the id the engine gives each source row that states years, which no
-    recording holds: the part's own on the current row, else that of the identity it posts."""
+    """`response` with the identity the engine gives each source row that states years, and its
+    id, which no recording holds: the part's own on the current row, else the one it posts."""
 
     def named(row: PartSource, index: int, part: DefinitePart | NoDataPart) -> PartSource:
         entry = row.request.entries[index] if row.request else None
         if row.years is None:
             return row
         if row.current and isinstance(part, DefinitePart):
-            return row.model_copy(update={"spec_id": part.spec.spec_id})
+            served = part.spec.definition.identity
+            return row.model_copy(update={"spec_id": part.spec.spec_id, "served": served})
         assert isinstance(entry, ResubmitIdentityEntry)
-        return row.model_copy(update={"spec_id": identity_spec_id(entry.identity)})
+        return row.model_copy(
+            update={"spec_id": identity_spec_id(entry.identity), "served": entry.identity}
+        )
 
     parts = [
         part.model_copy(update={"sources": [named(row, index, part) for row in part.sources]})
@@ -855,15 +858,12 @@ def test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling() -> None:
             if name not in row.emptied
             for inner in models_in(info.annotation)
         ]
-    # The identity takes these from its version when it is imported, and
-    # `v2_identity/test_withheld_answers.py` runs this test at version 2.
-    at_2 = {"BaseIdentity.family", "BaseIdentity.party_totals"}
     # A withheld Spec's preview is built new, from the reason alone.
-    legacy = mint_version() != 2
-    assert unruled == {SpecObservations.__name__} | (at_2 if legacy else set())
+    assert unruled == {SpecObservations.__name__}
     # A row for a model nothing holds rules on nothing.
     held_models = {m.__pydantic_generic_metadata__["origin"] or m for m in seen}
-    assert FIELDS.keys() - held_models == ({IdentityBindingAbsent} if legacy else set())
+    # `IdentitySlot.binding` holds one at version 2, which its annotation leaves out.
+    assert FIELDS.keys() - held_models == {IdentityBindingAbsent}
 
 
 def test_a_figure_of_two_datasets_or_of_an_unknown_one_goes() -> None:
@@ -1042,17 +1042,20 @@ def test_a_switch_moves_at_most_one_default_of_another_axis(
     assert not withheld_options._years_stated(members), stale
 
 
-def _failing_at(monkeypatch: pytest.MonkeyPatch, call: int | None) -> list[int]:
-    """Make the calculation of an id fail at `call`, or each time, and list the calls."""
+def _failing_at(
+    monkeypatch: pytest.MonkeyPatch, call: int | None, *, own: BaseIdentity | None = None
+) -> list[int]:
+    """Make the calculation of a content fail at `call`, or each time but for `own`, and list the
+    calls."""
     calls: list[int] = []
 
-    def failing(identity: BaseIdentity) -> str:
+    def failing(identity: BaseIdentity, *, sources: Collection[str]) -> frozenset[str]:
         calls.append(len(calls))
-        if call is None or calls[-1] == call:
+        if (call is None and identity != own) or calls[-1] == call:
             raise LookupError("the reader's own words")
-        return identity_spec_id(identity)
+        return lookup_names(identity, sources=sources)
 
-    monkeypatch.setattr(withheld_options, "unrecorded_spec_id", failing)
+    monkeypatch.setattr(withheld_options, "lookup_names", failing)
     return calls
 
 
@@ -1111,7 +1114,7 @@ def test_a_fault_in_the_options_is_logged_once_and_warned_of(
             telemetry=DoneTelemetry(),
         ),
     ]
-    _failing_at(monkeypatch, None)
+    _failing_at(monkeypatch, None, own=part.spec.definition.identity)
 
     async def through() -> list[Event]:
         return [event async for event in withholding(_replay(events), _Reader(_UNRELATED))]
@@ -1241,11 +1244,11 @@ def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_even
     assert len(counted) > 1
     hashed: list[str] = []
 
-    def counting(identity: BaseIdentity) -> str:
-        hashed.append(spec_id := identity_spec_id(identity))
-        return spec_id
+    def counting(identity: BaseIdentity, *, sources: Collection[str]) -> frozenset[str]:
+        hashed.append(identity_spec_id(identity))
+        return lookup_names(identity, sources=sources)
 
-    monkeypatch.setattr(withheld_options, "unrecorded_spec_id", counting)
+    monkeypatch.setattr(withheld_options, "lookup_names", counting)
 
     def event(spec_id: str) -> SlotOptionsEvent:
         return SlotOptionsEvent(

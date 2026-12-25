@@ -28,7 +28,7 @@
    whatever the release and the version's age. Otherwise the dataset builds. A takedown marks stale every dataset whose latest version it withdraws, and
    blocks it. A request that would build a blocked dataset, one derived from it, or a `rebuild`
    of a version of either answers `410 version_withdrawn`, naming the version taken down
-   (`dataset_blocks.refusing_block`), before any estimate, graph read or job. Where the
+   (`dataset_ids.build_block`), before any estimate, graph read or job. Where the
    takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
    head, clears the mark and answers that `410` (`builds.publication.publish_version`), so a
    stale mark costs one build, and a withdrawn version one build in 15 minutes at most.
@@ -177,6 +177,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     tree_estimate,
     wait_over,
 )
+from dfo_apis.datasets.identities.dataset_ids import build_block
 from dfo_apis.datasets.serving.builds.build import build_charge
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -209,7 +210,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
-from dfo_apis.stores.database import dataset_blocks, definition_rows, v2_versions
+from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
@@ -229,7 +230,6 @@ from dfo_apis.stores.specs.registry import (
     V2Stored,
     store_v2_definition,
 )
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
@@ -713,12 +713,14 @@ def _admitted_job(
     """Admit the build and create or join its job (`_job_for`). A blocked dataset answers first,
     from the store alone, so its requests read no graph and leave no job. `cost` is the one an
     earlier try of the request was admitted at, `None` on its first."""
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        block = dataset_blocks.refusing_block(tx, dataset_id)
-    if block is not None:
-        # The problem a build job fails with under the block (`blocked_build_problem`).
-        raise ProblemError("version_withdrawn", detail=f"Version {block.version_id} was withdrawn.")
     with runtime.request_scope():
+        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            block = build_block(tx, dataset_id)
+        if block is not None:
+            # The problem a build job fails with under the block (`blocked_build_problem`).
+            raise ProblemError(
+                "version_withdrawn", detail=f"Version {block.version_id} was withdrawn."
+            )
         if cost is None:
             try:
                 cost = _estimate(runtime, dataset_id, recorded)
@@ -746,10 +748,10 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     A `spec1` row registers as the v1 mint door registers a definition
     (`LiveSpecRegistry.register_definition`). Its dataset row is written when a version of it
     is published (`builds.publication`). A version 2 row registers and writes its dataset row
-    (`store_definition`), and only while identity version 2 is on. A version 2 row is read by
+    (`store_definition`). A version 2 row is read by
     its bytes (`identity.row_identity`), as route 6 reads it (`known._row_definition`), so an
     alias row added since it was written leaves it promotable. A row of another identity
-    version, a version 2 row while identity version 2 is off, and a version 2 row the grammar
+    version and a version 2 row the grammar
     does not read promote nothing, and so does a version 2 row whose bytes do not hash to
     `dataset_id`, logged at error with the id, since the next answer naming the dataset writes
     its row again. Every registry write and the dataset row insert when absent,
@@ -775,7 +777,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
         if not (isinstance(failed, PoolTimeoutError) or registry_is_unavailable(failed)):
             raise
         raise _registry_unavailable() from None
-    if row.identity_version != 2 or mint_version() != 2:
+    if row.identity_version != 2:
         return None
     read = read_row(dataset_id, row.definition)
     if read is None:
@@ -813,7 +815,7 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
     """Register the canonical identity version 2 definition `canonical` under `dataset_id` and
     write its dataset row, in one transaction (`registry.store_v2_definition`), the store that
     route 8's promotion and route 5 share. A collision is quarantined
-    (`LiveSpecRegistry.register_definition`) and answered.
+    (`LiveSpecRegistry.register_canonical`) and answered.
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry stores
@@ -910,7 +912,11 @@ def _stored_state(
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
     serving = serving_release(runtime)
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with (
+        runtime.request_scope(),
+        phase("pg_version"),
+        runtime.store.transaction(deadline=bounded_deadline(None)) as tx,
+    ):
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
             return None
@@ -920,7 +926,7 @@ def _stored_state(
         now = v2_versions.database_now(tx)
         due = dataset_build_reason(tx, head, serving=serving, now=now)
         refusal = Refusal.of(head.dataset) if due is StaleReason.REFUSED else None
-        if refusal is not None and dataset_blocks.refusing_block(tx, dataset_id) is not None:
+        if refusal is not None and build_block(tx, dataset_id) is not None:
             refusal = None
         if refusal is None and due is not None and due not in ANSWERING_REASONS:
             return None
@@ -934,12 +940,12 @@ def _stored_state(
             if (
                 problem.code == "version_expired"
                 or withdrawn_head_due(head.dataset, now=now)
-                or dataset_blocks.refusing_block(tx, dataset_id) is not None
+                or build_block(tx, dataset_id) is not None
             ):
                 # `_admitted_job` answers for the block, whatever the withdrawn version's own code.
                 return None
             raise problem
-        if due is not None and dataset_blocks.refusing_block(tx, dataset_id) is not None:
+        if due is not None and build_block(tx, dataset_id) is not None:
             due = None
     if refusal is not None:
         if unchecked:

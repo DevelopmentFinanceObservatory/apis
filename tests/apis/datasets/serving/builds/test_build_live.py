@@ -1180,9 +1180,9 @@ def v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     rules = identity_runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
     monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.mint_version.cache_clear()
+    identity_runtime.opens_new_definitions.cache_clear()
     yield
-    identity_runtime.mint_version.cache_clear()
+    identity_runtime.opens_new_definitions.cache_clear()
 
 
 def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(

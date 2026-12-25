@@ -12,6 +12,7 @@ import pytest
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.projection import project
@@ -157,10 +158,10 @@ def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
     part does not name it. The part is `partial`, asked or described, and the next describe
     checks the places again."""
     city = "wikidataId/Q64"
+    with issuing("spec1"):
+        answered = run(**_two_members(city, fell_back=False))
     minted = recompute_identity(
-        run(**_two_members(city, fell_back=False)).spec.definition.identity.model_dump(
-            mode="json", exclude_none=True
-        )
+        answered.spec.definition.identity.model_dump(mode="json", exclude_none=True)
     )
     stored = StoredDefinition(
         spec_id=minted.spec_id,
@@ -180,21 +181,23 @@ def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
     )
     parts = described.DescribedParts()
 
-    part = asyncio.run(
-        described.described_part(
-            stored.spec_id, coverage=False, deps=deps, store=cast(Any, None), parts=parts
+    with issuing(2):
+        part = asyncio.run(
+            described.described_part(
+                stored.spec_id, coverage=False, deps=deps, store=cast(Any, None), parts=parts
+            )
         )
-    )
 
     assert isinstance(part.part, DefinitePart)
     members = [sv.ref.ref for sv in part.part.spec.resolved.members]
     assert members == ([_U_FEMALE] if fell_back else [_U_FEMALE, _U_OVER65])
     assert (not parts._entries) is fell_back
-    asked = offline_resolve(
-        ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)])),
-        llm=FixedBindLLM(),
-        **_two_members(city, fell_back=fell_back),
-    )
+    with issuing(2):
+        asked = offline_resolve(
+            ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)])),
+            llm=FixedBindLLM(),
+            **_two_members(city, fell_back=fell_back),
+        )
     for resolution in (part.resolution, asked):
         (projected,) = project(resolution, context=CONTEXT)["parts"]
         assert projected.get("partial", False) is fell_back

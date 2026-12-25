@@ -104,10 +104,15 @@ from typing import Literal
 
 from google.api_core.exceptions import GoogleAPICallError
 
-from dfo_apis.datasets.identities.dataset_ids import dataset_ids
+from dfo_apis.datasets.identities.dataset_ids import blocked_alike, dataset_ids, linked_ids
 from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
+from dfo_apis.search.families.dataset_content import (
+    known_names,
+    made_from_others,
+    read_names,
+)
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import (
@@ -122,6 +127,8 @@ from dfo_apis.stores.database import (
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import Cause, IdState, pair_name
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
@@ -200,7 +207,8 @@ class Takedown:
     `refused_in_v2`, that have no purge row. The rest are `purged`. `blocks` has the block of each version
     of the closure as it stands after the run, one from an earlier run or one lifted since
     included, and `blocked_datasets` those of their datasets that a standing block refuses, under
-    whichever of the dataset's ids it was set. `ids` are all that the takedown closes, and `left`
+    whichever of the dataset's ids it was set. `names_added` are the datasets whose earlier block
+    lacked a name of their content, which this run stored (`dataset_blocks.add_names`). `ids` are all that the takedown closes, and `left`
     those of them that a repeated one leaves public (`left_public`). `takedown_causes.takedown_ids`
     says where each stands."""
 
@@ -219,6 +227,7 @@ class Takedown:
     withdrawing: list[str] = field(default_factory=list)
     blocks: list[DatasetBlock] = field(default_factory=list)
     blocked_datasets: frozenset[str] = frozenset()
+    names_added: Sequence[str] = ()
     ids: Set[str] = frozenset()
     left: Set[str] = frozenset()
 
@@ -373,7 +382,7 @@ class ApiTakedown:
     """What a takedown of a v1 version did. `revoked` are the pairs of the `family` this run
     revoked, `already` those revoked before, `withdrawn` the v2 ids of the rows it withdrew,
     `withdrawing` those of the family's with no purge row yet, `failed` each listing or write
-    of theirs that failed, and `blocks` and `blocked_datasets` are `Takedown`'s."""
+    of theirs that failed, and `blocks`, `blocked_datasets` and `names_added` are `Takedown`'s."""
 
     family: takedown_closure.ApiFamily
     revoked: Sequence[tuple[str, str]]
@@ -383,6 +392,7 @@ class ApiTakedown:
     failed: Sequence[str]
     blocks: Sequence[DatasetBlock]
     blocked_datasets: frozenset[str]
+    names_added: Sequence[str]
 
 
 def _api_family(
@@ -475,13 +485,16 @@ def take_down_api(
             closed_now |= {version for _, version in revoked}
             if again:
                 closed_now |= set(family.refused_in_v2)
+            content = _names_of(tx, family.blocked)
             blocks = dataset_blocks.set_blocks(
                 tx,
                 family.blocked,
                 set_by=withdrawn_by,
                 source_corrected=source_corrected,
                 closed_now=closed_now,
+                names=content,
             )
+            names_added = dataset_blocks.add_names(tx, family.blocked, content)
             _record_causes(
                 tx,
                 family.causes,
@@ -509,6 +522,7 @@ def take_down_api(
         already=sorted(pairs - revoked),
         blocks=blocks,
         blocked_datasets=blocked,
+        names_added=names_added,
     )
 
 
@@ -672,13 +686,17 @@ def _withdraw_closure(
     outcome.withdrawn = [version_id for version_id in closure if inserted_by_version[version_id]]
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
     closed_now = closure if again else outcome.withdrawn
+    pairs = blocked_pairs(tx, closure, found, closed_now=closed_now)
+    content = _names_of(tx, pairs)
     outcome.blocks = dataset_blocks.set_blocks(
         tx,
-        blocked_pairs(tx, closure, found, closed_now=closed_now),
+        pairs,
         set_by=withdrawn_by,
         source_corrected=source_corrected,
         closed_now=closed_now,
+        names=content,
     )
+    outcome.names_added = dataset_blocks.add_names(tx, pairs, content)
     outcome.blocked_datasets = dataset_blocks.blocked_datasets(
         tx, [block.dataset_id for block in outcome.blocks]
     )
@@ -791,8 +809,26 @@ def _decide(
         raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
 
 
+@dataclass(frozen=True)
+class FiguresWithheld:
+    """The datasets that keep Search from showing the figures of the datasets of a lift, `by` id with
+    what each waits for (`v2_versions.WithheldUntil`): every dataset of the same content
+    (`dataset_content`), whether or not a row binds it to the dataset lifted. `other_sources` are
+    those of them that read another source than the dataset lifted, whose definition leaves the
+    source open. `not_told` are the datasets of the lift whose content could not be worked out. One with no stored definition is
+    left to the others of the lift, and named where none of them has one."""
+
+    by: Mapping[str, v2_versions.WithheldUntil] = field(default_factory=dict)
+    other_sources: Collection[str] = ()
+    not_told: Collection[str] = ()
+
+
 class NotBlocked(ValueError):
-    """The dataset has no block to lift."""
+    """The dataset has no block to lift. `figures` is what still withholds its figures."""
+
+    def __init__(self, message: str, *, figures: FiguresWithheld) -> None:
+        super().__init__(message)
+        self.figures = figures
 
 
 class NotClosed(ValueError):
@@ -812,10 +848,12 @@ class LiftedBlock:
     """What a lift ended, or would end: the dataset's own `blocks`, the blocks of `derived`
     datasets that a takedown of one of its versions set, and `next_build` by withdrawn version
     of its own. `still_refused_by` is a block that refuses the dataset's builds all the same,
-    on a dataset it is derived from. Of the ids that the dataset's takedowns closed, `freed` are
+    on a dataset it is derived from, or on one that reads the same content from the same source
+    (`blocked_alike`). Of the ids that the dataset's takedowns closed, `freed` are
     those a build may issue again, which answer `410` until one does, and `stays_closed` has the
     causes that keep each of the others. `blocked_by` has, for each freed id that a block still
-    keeps closed, the datasets blocked, such as that of another version that closed it."""
+    keeps closed, the datasets blocked, such as that of another version that closed it.
+    `figures` is what withholds the figures once the lift is done."""
 
     blocks: list[DatasetBlock]
     derived: list[DatasetBlock]
@@ -824,6 +862,7 @@ class LiftedBlock:
     freed: list[str]
     stays_closed: Mapping[str, list[Cause]]
     blocked_by: Mapping[str, list[str]]
+    figures: FiguresWithheld
 
 
 class _DryRun(Exception):
@@ -844,7 +883,8 @@ def lift_block(
     (`dataset_blocks.lift`), so their next request builds: each one whose latest version is
     withdrawn is marked stale. The blocks of a v1 dataset and of the v2 ids its definition imports
     to are lifted together, whichever of them is `dataset_id` (`_ids_to_lift`). Without `apply` the same statements run and are rolled back.
-    `serving` is the release `next_build` compares with, `None` when it could not be read.
+    `serving` is the release `next_build` compares with, `None` when it could not be read. The ids
+    of `LiftedBlock.figures` need the graph release bound.
 
     The withdrawals stay, and the lift frees ids that the next build may issue again. An id made
     from a version taken down is free once every block of that version is lifted. One that was
@@ -884,12 +924,25 @@ def lift_block(
             )
             takedown_causes.free_rows(tx, reissue, roots, freed_by=lifted_by, reason=reason)
             freed = takedown_causes.freed_at(tx, closed)
+            figures = _figures_withheld(
+                tx, {dataset_id, *also, *(block.dataset_id for block in (*every, *derived))}
+            )
             if not own and not reissue and freed.keys() == before.keys():
                 raise NotBlocked(
                     f"{dataset_id} has no block"
                     if not every
-                    else f"the block of {dataset_id} was lifted at {every[-1].lifted_at}"
+                    else f"the block of {dataset_id} was lifted at {every[-1].lifted_at}",
+                    figures=figures,
                 )
+            try:
+                alike = blocked_alike(
+                    tx,
+                    also | dataset_blocks.built_from(tx, dataset_id),
+                    dataset_blocks.blocked_since(tx, None),
+                )
+            except ReleaseNotBound:
+                # The line of the command says that the release was not read.
+                alike = set[str]()
             versions = {*(block.version_id for block in (*own, *derived)), *reissue}
             v2_versions.mark_stale_where_latest(tx, sorted(versions))
             lifted = LiftedBlock(
@@ -898,10 +951,11 @@ def lift_block(
                 next_build={
                     block.version_id: _next_build(tx, block.version_id, serving) for block in own
                 },
-                still_refused_by=dataset_blocks.refusing_block(tx, dataset_id, also=also),
+                still_refused_by=dataset_blocks.refusing_block(tx, dataset_id, also=also | alike),
                 freed=sorted(freed),
                 stays_closed=takedown_causes.standing(tx, closed),
                 blocked_by=takedown_causes.blocked_by(tx, freed),
+                figures=figures,
             )
             if not apply:
                 raise _DryRun
@@ -909,6 +963,61 @@ def lift_block(
         pass
     assert lifted is not None
     return lifted
+
+
+def _figures_withheld(tx: Transaction, dataset_ids: Collection[str]) -> FiguresWithheld:
+    """What withholds the figures of `dataset_ids` in `tx`, by the comparison Search makes
+    (`dataset_content.withdrawn_names`). Search shows no figure of a dataset made from others, so
+    one of those counts under its own id alone."""
+    ids, names, not_told = set(dataset_ids), set[str](), set[str]()
+    withdrawn = v2_versions.read_withdrawn_datasets(tx)
+    contents: dict[str, frozenset[str]] = {}
+    try:
+        contents = {each.id: known_names(each) for each in withdrawn}
+        known = v2_versions.known_datasets(tx, {each: {each} for each in ids})
+        for each in known:
+            names |= known_names(each)
+            if each.definitions and not known_names(each) and not made_from_others(each):
+                not_told.add(each.id)
+        if not any(each.definitions or each.names for each in known):
+            not_told |= ids
+    except ReleaseNotBound:
+        not_told |= ids
+    by, elsewhere = dict[str, v2_versions.WithheldUntil](), list[str]()
+    for each in withdrawn:
+        shared = names & contents.get(each.id, frozenset())
+        if ids & each.ids or shared:
+            by[each.id] = each.until
+            if not ids & each.ids and not read_names(shared):
+                elsewhere.append(each.id)
+    return FiguresWithheld(by=by, other_sources=elsewhere, not_told=sorted(not_told))
+
+
+def _names_of(tx: Transaction, pairs: Iterable[tuple[str, str]]) -> dict[str, frozenset[str]]:
+    """The names a block keeps of the content of each dataset of `pairs` (`set_blocks`), with the
+    sources that each version was read from, and none with no graph release bound. An id that a
+    definition imports to and that nothing was stored under has those of the definition, which is
+    blocked with it."""
+    pairs = set(pairs)
+    datasets = {dataset for dataset, _ in pairs}
+    known = v2_versions.known_datasets(tx, {each: {each} for each in datasets})
+    read: dict[str, set[frozenset[str]]] = {each: {frozenset()} for each in datasets}
+    for dataset, trace in v2_versions.recorded_traces(tx, pairs):
+        read[dataset].add(frozenset(source_refs_of(trace)))
+    try:
+        names = {
+            each.id: frozenset().union(*(known_names(each, sources=its) for its in read[each.id]))
+            for each in known
+        }
+    except ReleaseNotBound:
+        return {}
+    undefined = {each.id for each in known if not each.definitions}
+    its = linked_ids(tx, datasets - undefined) if undefined else {}
+    for each in undefined:
+        names[each] = names[each].union(
+            *(names[dataset] for dataset, ids in its.items() if each in ids.own)
+        )
+    return names
 
 
 def _root_names(blocks: Iterable[DatasetBlock]) -> set[str]:

@@ -190,6 +190,7 @@ def test_a_population_read_and_a_named_list_of_its_members_key_apart() -> None:
             origin_catalogue="o",
             un_system_enabled=False,
             today="2026-11-15",
+            identity_version="spec1",
         )
 
     named = ResubmitIdentityPayload(identity=identity)

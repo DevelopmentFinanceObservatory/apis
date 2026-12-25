@@ -143,7 +143,8 @@ class SourceOffer:
     `identity` is the identity minted for it, and `entry` the dataset_resubmit identity entry
     that posts it, including the origin, and echoes the part's words. It is None for a
     part with no words, such as a described dataset, which a request cannot post. `spec_id`
-    is the Spec it answers. `origin` is true for the origin's dataset, whose
+    is the Spec it answers, and `served` the identity of that Spec, which differs from `identity`
+    where that asks a composite for its latest year. `origin` is true for the origin's dataset, whose
     entry posts the origin identity as it is. `measure_label` names the measure the
     request reads. `measure_differs` means the target lacks the origin's measure and the
     election chose a different measure. `years` contains the first and last years with data
@@ -156,6 +157,7 @@ class SourceOffer:
     identity: BaseIdentity
     entry: ResubmitIdentityEntry | None
     spec_id: str
+    served: BaseIdentity
     origin: bool
     measure_label: str | None
     measure_differs: bool
@@ -958,6 +960,7 @@ def _offer(
         identity=identity,
         entry=entry,
         spec_id=identity_spec_id(served),
+        served=served,
         origin=origin,
         measure_label=label,
         measure_differs=measure_differs,

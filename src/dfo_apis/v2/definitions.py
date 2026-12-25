@@ -377,8 +377,7 @@ def imported_v1(
 
 def imported_definition(definition: object, *, rules: IdentityRules) -> tuple[str, str, bytes]:
     """The version 1 id of `definition` and the id and canonical bytes of the identity
-    version 2 dataset route 5's import form stores for it under `rules` (`enabled_rules`
-    while identity version 2 is on). The id map and the refusal records have no entry for
+    version 2 dataset route 5's import form stores for it under `rules`. The id map and the refusal records have no entry for
     that id. It runs `v1_id`, `imported_v1`, then the restore canonicaliser `_post`.
 
     Raises:

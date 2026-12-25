@@ -75,7 +75,6 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     coverage_facts_of,
     definition_version_record,
-    source_refs_of,
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
 from dfo_apis.datasets.wire.models.manifest import (
@@ -85,6 +84,7 @@ from dfo_apis.datasets.wire.models.manifest import (
 )
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue

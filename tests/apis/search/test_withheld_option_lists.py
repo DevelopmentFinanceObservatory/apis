@@ -3,13 +3,14 @@
 
 Route 7 lists the options of `test_provider`'s health aid from the United States to Kenya, over
 coverage that also has the United Kingdom's. `/api` states years on places alone, so it lists the
-places of Kenya's life expectancy, which Uganda has too.
+places of Kenya's life expectancy, which Uganda has too. `/api` issues identity version 1 and
+`/v2` version 2, in one process.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -22,6 +23,8 @@ from fastapi.testclient import TestClient
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS
@@ -45,6 +48,7 @@ from tests.apis.v2.options_support import FailingLLM, StoredDatasets
 from tests.apis.v2.support import fake_graph_checks
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
+from tests.version_2 import version_2
 
 __all__ = ["converting"]
 
@@ -67,8 +71,14 @@ _OPTION_PAGE = jsonschema.Draft202012Validator(
 )
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _version_2() -> Generator[None]:
+    with version_2():
+        yield
+
+
 def _place(ref: str) -> tuple[str, BaseIdentity]:
-    """The life expectancy of the place `ref`, as a Spec built from it states it, with its id."""
+    """The life expectancy of the place `ref`, as `/api` states it, with its id."""
     shape = identity_shape_for(
         pop_type_dcid="Person",
         meas_prop_dcid="lifeExpectancy",
@@ -76,7 +86,8 @@ def _place(ref: str) -> tuple[str, BaseIdentity]:
         meas_qual_dcid=None,
         meas_denom_dcid=None,
     )
-    return make_base(shape, [], entities=[subject_entity(ref)])
+    with issuing("spec1"):
+        return make_base(shape, [], entities=[subject_entity(ref)])
 
 
 def graph_of_two_donors() -> FakeGraph:
@@ -131,8 +142,18 @@ class Doors:
 
     def __post_init__(self) -> None:
         (years,) = place_fixtures._PLACE_OBS.values()
+        variable = {
+            "label": "Life expectancy",
+            "type": "StatisticalVariable",
+            "arcs": {
+                name: {"nodes": [{"dcid": each} for each in values]}
+                for name, values in place_fixtures.LIFE_EXPECTANCY_ARCS[
+                    place_fixtures.LIFE_EXPECTANCY_SV
+                ].items()
+            },
+        }
         places = FakeGraph(
-            nodes=place_fixtures._PLACE_NODES,
+            nodes=place_fixtures._PLACE_NODES | {place_fixtures.LIFE_EXPECTANCY_SV: variable},
             obs={f"{place_fixtures.LIFE_EXPECTANCY_SV}|{ref}": years for ref in _PLACES},
             children=place_fixtures._PLACE_CHILDREN,
         )
@@ -146,17 +167,21 @@ class Doors:
         )
         SEARCH_DEPS_SLOT.set(app, self._deps(places, reader))
         self.v1 = TestClient(app)
+        self._places = (places, reader)
         graph = graph_of_two_donors()
+        self.v2 = self._over(_stored(self.spec), graph, member_walk_reader(graph))
+
+    def _over(self, stored: StoredDefinition, graph: FakeGraph, reader: Any) -> TestClient:
+        """`/v2` over the one dataset `stored`."""
         cell = SearchDepsCell()
-        cell.set(self._deps(graph, member_walk_reader(graph)), request_scope=nullcontext)
-        stored = _stored(self.spec)
-        self.v2 = TestClient(
+        cell.set(self._deps(graph, reader), request_scope=nullcontext)
+        return TestClient(
             build_v2_app(
                 [RouteGroup.SEARCH],
                 datasets=StoredDatasets({stored.spec_id: stored}).runtime(graph=graph),
                 search_deps=cell,
                 search_answers=_services(Definitions(), Ledger()),
-                edit_checks=fake_graph_checks(member_walk_reader(graph)),
+                edit_checks=fake_graph_checks(reader),
             )
         )
 
@@ -194,6 +219,13 @@ class Doors:
             item["has_data"] = covered.pop("has_data", None)
             figures[ref] = covered
         return Listed(figures, items, body["diagnostics"]["warnings"], served.headers)
+
+    def places(self, stored: StoredDefinition) -> Listed:
+        """The places route 7 lists beside that of `stored`."""
+        served = self._over(stored, *self._places).get(
+            f"/v2/datasets/{stored.spec_id}/options", params={"axis": "place"}
+        )
+        return listed_page(served)
 
     def page(self, axis: str, *, headers: Any = None, **params: str) -> Listed:
         """The page of `axis` route 7 serves."""
@@ -322,20 +354,28 @@ def test_a_list_that_states_no_figure_asks_for_no_withdrawal(doors: Doors) -> No
     assert (doors.reader.begun, doors.reader.looked_up) == (0, 0)
 
 
+@pytest.mark.parametrize("own", [True, False], ids=["dataset", "option"])
 @pytest.mark.parametrize("listing", [row[0] for row in _LISTS.values()], ids=_LISTS)
 def test_an_option_whose_dataset_cannot_be_worked_out_states_no_figure(
     doors: Doors,
     listing: Callable[[Doors], Listed],
+    own: bool,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """The other options keep their figures, unless it is the listed dataset that cannot be told
+    from a withdrawn one: then no figure of the list can."""
     before = listing(doors)
+    stated = [ref for ref, figures in before.figures.items() if figures]
+    assert len(stated) > 1
     doors.reader.ids = _UNRELATED
-    _failing_at(monkeypatch, 0)
+    # The listed dataset is worked out first, then each option.
+    _failing_at(monkeypatch, 0 if own else 1)
     with caplog.at_level(logging.ERROR):
         after = listing(doors)
     lost = [ref for ref in before.figures if after.figures[ref] != before.figures[ref]]
-    assert [after.figures[ref] for ref in lost] == [{}]
+    assert lost == stated if own else len(lost) == 1
+    assert not any(after.figures[ref] for ref in lost)
     (warning,) = [w for w in after.warnings if w not in before.warnings]
     assert "answer" not in warning.get("detail", warning.get("message"))
     assert warning["code"] == "withdrawal_check_failed"

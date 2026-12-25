@@ -59,6 +59,7 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.durable_memo import active_request, request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.graph.request_facets import keeping_request_facets
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -1237,17 +1238,18 @@ def _quick_no_data(
 def resolve(request: ResolveRequest) -> ResolveResponse:
     """Synchronous wrapper around ``resolve_async``.
 
-    When called inside a running event loop, runs the pipeline in a worker
-    thread. Its loop is asyncio's on either path. Use ``resolve_async`` for dependency
-    injection.
+    Issues identity version 1, as `/api` does. When called inside a running event loop, runs
+    the pipeline in a worker thread. Its loop is asyncio's on either path. Use
+    ``resolve_async`` for dependency injection.
     """
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(resolve_async(request), loop_factory=asyncio.SelectorEventLoop)
-    # Serial offload (one thread, blocks caller), keeping the caller's bound catalogue.
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        return submit_with_context(
-            pool,
-            lambda: asyncio.run(resolve_async(request), loop_factory=asyncio.SelectorEventLoop),
-        ).result()
+    with issuing("spec1"):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(resolve_async(request), loop_factory=asyncio.SelectorEventLoop)
+        # Serial offload (one thread, blocks caller), keeping the caller's bound catalogue.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return submit_with_context(
+                pool,
+                lambda: asyncio.run(resolve_async(request), loop_factory=asyncio.SelectorEventLoop),
+            ).result()

@@ -23,6 +23,7 @@ from dfo_apis.search.reading.words.normalise import (
     normalise_query,
 )
 from dfo_apis.search.runtime.config import settings
+from dfo_apis.stores.specs.issued import IdentityVersion
 from search.engine.entry.parsed import interpret_parts
 from search.engine.response_cache_keys import (
     interpreted_key,
@@ -69,6 +70,7 @@ def _scope(
     unshown_left_out: bool = False,
     slot_menus_left_out: bool = False,
     unread_base_warned: bool = False,
+    identity_version: IdentityVersion = "spec1",
     base_years_settled: bool = False,
 ) -> dict:
     return scope_document(
@@ -95,6 +97,7 @@ def _scope(
         unshown_left_out=unshown_left_out,
         slot_menus_left_out=slot_menus_left_out,
         unread_base_warned=unread_base_warned,
+        identity_version=identity_version,
         base_years_settled=base_years_settled,
     )
 
@@ -392,6 +395,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         origin_catalogue="build-a",
         un_system_enabled=True,
         definition_rows=False,
+        identity_version="spec1",
     )
     scope_reversed = scope_document(
         today="2026-09-20",
@@ -413,6 +417,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         origin_catalogue="build-a",
         un_system_enabled=True,
         definition_rows=False,
+        identity_version="spec1",
     )
     key_forward = layer1_key(reader=READER, query="gdp kenya", scope=scope_forward)
     key_reversed = layer1_key(reader=READER, query="gdp kenya", scope=scope_reversed)
@@ -435,6 +440,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         pytest.param(
             "unread_base_warned", _scope(unread_base_warned=True), id="unread_base_warned"
         ),
+        pytest.param("identity_version", _scope(identity_version=2), id="identity_version"),
         pytest.param(
             "base_years_settled", _scope(base_years_settled=True), id="base_years_settled"
         ),
@@ -445,7 +451,7 @@ def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: 
     one it had before the switch existed; a request that turns it on keys apart."""
     off = _scope()
     assert member not in off
-    assert on == {**off, member: True}
+    assert on == {**off, member: 2 if member == "identity_version" else True}
     assert layer1_key(reader=READER, query="gdp", scope=off) != layer1_key(
         reader=READER, query="gdp", scope=on
     )

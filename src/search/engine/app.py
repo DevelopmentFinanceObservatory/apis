@@ -53,6 +53,7 @@ from starlette.types import Receive, Scope, Send
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
+from dfo_apis.search.families.dataset_content import withdrawn_names
 from dfo_apis.search.families.values.walked_members import prepare_index_views
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
@@ -83,7 +84,6 @@ from dfo_apis.search.models.doors.stated_scope_door import (
 from dfo_apis.search.models.spec.scope import (
     TextOrigin,
 )
-from dfo_apis.search.models.spec.spec_id import minted_form
 from dfo_apis.search.reading.matches.stated_scope import read_stated_scope
 from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -114,6 +114,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
@@ -245,7 +246,7 @@ from search.engine.region.resubmit_request import options_definition_plan, plan_
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
-from search.engine.withheld_figures import WithdrawnReader, withhold_options, withholding
+from search.engine.withheld_figures import Content, WithdrawnReader, withhold_options, withholding
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.admission.class_executor import Seat
@@ -893,7 +894,7 @@ async def list_options(
             withhold_options,
             options.items,
             ("side", body.for_.role),
-            edited=functools.partial(minted_form, body.identity),
+            content=Content(body.identity),
             withdrawn=await datasets.current(),
         )
         options = options.model_copy(update={"items": held.options})
@@ -1145,10 +1146,8 @@ def _definition_rows(owned: AsyncExitStack) -> DefinitionWriter | None:
         return None
     from dfo_apis.stores.database.definition_rows import DefinitionRows
     from dfo_apis.stores.specs.identity import canonical_row
-    from dfo_apis.stores.specs.runtime import mint_version
 
-    # A confirm reads identity version 2 rows only while version 2 is on, as route 8 does.
-    writer = DefinitionRows(canonical=canonical_row if mint_version() == 2 else None)
+    writer = DefinitionRows(canonical=canonical_row)
     owned.push_async_callback(writer.aclose)
     return writer
 
@@ -1165,7 +1164,7 @@ def _withdrawn_datasets(owned: AsyncExitStack) -> WithdrawnReader | None:
         return None
     from dfo_apis.stores.database.withdrawn_datasets import WithdrawnDatasets
 
-    reader = WithdrawnDatasets()
+    reader = WithdrawnDatasets(named=withdrawn_names)
     owned.push_async_callback(reader.aclose)
     reader.prime()
     return reader
@@ -1749,7 +1748,7 @@ async def _run_first_search(
     failure: BaseException | None = None
     try:
         # The request deadline stops the reads of worker threads the timeout cannot cancel.
-        with request_scope(), request_deadline(limit):
+        with issuing("spec1"), request_scope(), request_deadline(limit):
             async with asyncio.timeout(limit - started):
                 await refresh_generation(deps)
                 await resolve_async(body, **pipeline_deps(deps, uncached=True))
@@ -1835,6 +1834,12 @@ def search_surface(
 
     def request_scope() -> AbstractContextManager[None]:
         return _request_scope(catalogue, release, conversions, variable_breadth)
+
+    @contextmanager
+    def api_request_scope() -> Generator[None]:
+        # The platform runs the whole request in this block, a streamed answer to its last byte.
+        with issuing("spec1"), request_scope():
+            yield
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -1977,7 +1982,7 @@ def search_surface(
         )
         if with_doors
         else {},
-        request_scope=request_scope,
+        request_scope=api_request_scope,
     )
 
 

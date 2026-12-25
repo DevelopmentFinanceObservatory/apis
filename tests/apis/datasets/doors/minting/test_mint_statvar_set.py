@@ -212,12 +212,12 @@ def test_legacy_pin_keeps_its_id_when_v2_is_enabled(monkeypatch):
 
     legacy = mint()
     monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.mint_version.cache_clear()
+    runtime.opens_new_definitions.cache_clear()
     try:
-        assert runtime.mint_version() == 2
+        assert runtime.opens_new_definitions()
         assert mint() == legacy
     finally:
-        runtime.mint_version.cache_clear()
+        runtime.opens_new_definitions.cache_clear()
 
 
 def test_a_mint_manifest_carries_no_revision_unavailable_warning():

@@ -89,6 +89,7 @@ from search.engine.region.result import (
     RegionResult,
 )
 from search.engine.region.state import ResolveState
+from tests.apis.search.scope.test_whole import assert_the_part_is_withdrawn_under_each_id_it_has
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -1808,6 +1809,7 @@ def test_france_s_provider_whole_is_total_oda_to_all_recipients(
         f"recipient:{ALL_RECIPIENTS}",
     )
     assert scope.derived.part.spec_id == part.spec.spec_id
+    assert_the_part_is_withdrawn_under_each_id_it_has(part.spec, whole.spec)
     again = definite_part(
         offline_resolve(
             ResolveRequest(

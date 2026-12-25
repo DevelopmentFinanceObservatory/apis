@@ -30,9 +30,9 @@ it or after it:
    names it writes before it uploads anything (`write_grants.register`), which refuses a
    withdrawn `cv_` or input, and is refused here the same way (`refuse_withdrawn`), so that
    build writes no objects. This check stays for a takedown that commits in between.
-   The block a takedown puts on the dataset (`dataset_blocks.refusing_block`) refuses a build
-   whose `cv_` is not withdrawn too, when the dataset or one it is derived from is blocked, or
-   was until after the build's `read_at`. Takedown writes the block under the retention lock
+   The block a takedown puts on the dataset (`dataset_ids.build_block`) refuses a build
+   whose `cv_` is not withdrawn too, when the dataset, one it is derived from, or one that reads
+   the same content under another id is blocked, or was until after the build's `read_at`. Takedown writes the block under the retention lock
    held exclusive, so a build that began before a takedown publishes before it or not at all.
    Such a refusal observes nothing: the head, `checked_at` and the stale mark stay. Under a
    block every refusal here is `410 version_withdrawn` (`blocked_build_problem`), for a
@@ -128,6 +128,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import NamedTuple, cast
 
+from dfo_apis.datasets.identities.dataset_ids import build_block
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.price_basis import WRITTEN_AMOUNTS
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -154,13 +155,13 @@ from dfo_apis.datasets.wire.warnings import UNIT_CONVERSION_UNAVAILABLE
 from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
 from dfo_apis.stores.database import (
     component_live,
-    dataset_blocks,
     takedown_causes,
     v2_versions,
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
@@ -654,7 +655,7 @@ def _space_withdrawn_head(tx: Transaction, dataset_id: str) -> bool:
         for version_id in _head_version(tx, dataset_id)
     ):
         return False
-    if dataset_blocks.refusing_block(tx, dataset_id) is None:
+    if build_block(tx, dataset_id) is None:
         v2_versions.keep_head(tx, dataset_id=dataset_id)
     return True
 
@@ -779,7 +780,13 @@ def _withdrawn(
     # Lock them in the same order before writing the output's version row.
     v2_versions.lock_versions(tx, [built.version_id, *input_ids, *keepable])
     own = v2_versions.get_withdrawal(tx, built.version_id)
-    blocked = blocked_build_problem(tx, built.dataset_id, read_at=built.read_at)
+    trace = cast("Mapping[str, object] | None", (built.manifest or {}).get("trace"))
+    blocked = blocked_build_problem(
+        tx,
+        built.dataset_id,
+        read_at=built.read_at,
+        sources=None if trace is None else source_refs_of(trace),
+    )
     if blocked is not None:
         return blocked, own
     if own is not None and not takedown_causes.may_end(tx, built.version_id, built.build):
@@ -793,13 +800,18 @@ def _withdrawn(
 
 
 def blocked_build_problem(
-    tx: Transaction, dataset_id: str, *, read_at: datetime | None
+    tx: Transaction,
+    dataset_id: str,
+    *,
+    read_at: datetime | None,
+    sources: Collection[str] | None = None,
 ) -> Mapping[str, object] | None:
     """The `410 version_withdrawn` a build of `dataset_id` that began reading at `read_at`
-    fails with while a block refuses it (`dataset_blocks.refusing_block`), or `None`. It names
+    fails with while a block refuses it (`dataset_ids.build_block`), or `None`. `sources` are the
+    datasets the build read, where it has read them. It names
     the version taken down, and never a replacement: a client reads `version_replaced` from a
     build as a period the source dropped."""
-    block = dataset_blocks.refusing_block(tx, dataset_id, read_at=read_at)
+    block = build_block(tx, dataset_id, read_at=read_at, sources=sources)
     if block is None:
         return None
     return {

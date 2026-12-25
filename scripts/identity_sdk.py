@@ -49,7 +49,7 @@ def check(sdk: Path, python: Path, contract: Path) -> dict[str, int]:
     vectors = json.loads((VECTORS / "vectors.json").read_bytes())
     from dfo_apis.stores.specs import runtime
 
-    if runtime.mint_version() != 2:
+    if not runtime.opens_new_definitions():
         raise ValueError("The SDK probe needs DFO_V2_IDENTITY=true")
     from dfo_apis.search.models.terms.definition import SpecDefinition
 

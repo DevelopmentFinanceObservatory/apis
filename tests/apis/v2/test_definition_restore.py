@@ -24,8 +24,8 @@ _SHAPE = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": 
 def use_rules(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest):
     """Enable identity version 2 and serve the fixture taxonomy with the aliases a test passes."""
     monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.mint_version.cache_clear()
-    request.addfinalizer(runtime.mint_version.cache_clear)
+    runtime.opens_new_definitions.cache_clear()
+    request.addfinalizer(runtime.opens_new_definitions.cache_clear)
     taxonomy = runtime.Taxonomy.model_validate_json(_TAXONOMY.read_bytes())
 
     def use(aliases: dict[str, str]) -> None:

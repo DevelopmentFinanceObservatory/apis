@@ -86,6 +86,7 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.identity import (
     RecomputedIdentity,
+    posted_identity,
     recompute_identity,
 )
 from dfo_apis.stores.specs.reader import SpecReader, StoredDefinition
@@ -399,7 +400,7 @@ def admit_sidecar(
     """Checks an unregistered sidecar and returns its recomputed identity (the canonical
     document, its bytes and digest) and resolved shapes.
 
-    `recompute_identity` canonicalises the posted identity once. Member resolution, the scope
+    `posted_identity` canonicalises the posted identity once. Member resolution, the scope
     role check and the reproducibility check read that canonical document, the one a
     registration stores, so a mint of one sidecar resolves and materialises the same identity
     whichever spelling the caller posted. Its member walks share one set of bounds counted from
@@ -414,7 +415,7 @@ def admit_sidecar(
     """
     bounds = _walk_bounds(deps)
     try:
-        recomputed = recompute_identity(definition.identity)
+        recomputed = posted_identity(definition.identity)
         identity = recomputed.identity
         shapes = resolve_members(
             identity,

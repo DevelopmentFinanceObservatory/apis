@@ -25,11 +25,14 @@ collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers 
 Every 401 it answers carries a `WWW-Authenticate` challenge,
 `access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.
 
-The datasets group declares route 5 (`definitions.definitions_router`) only while identity
-version 2 is on (`DFO_V2_IDENTITY`), a setting fixed per process: with it off, the group serves
-routes 6 and 8 to 11 and `POST /v2/datasets` is not a route. With it on, the app's startup
-fails when the packaged identity taxonomy (`stores.specs.runtime.runtime_rules`) does not load,
-naming the missing file, so a revision without it never serves.
+Every `/v2` request issues identity version 2 (`stores.specs.issued`). New version 2 definitions
+are stored only while `DFO_V2_IDENTITY` is on, a setting fixed per process. With it off, the
+datasets group does not declare route 5, `POST /v2/datasets` (`definitions.definitions_router`),
+and route 4, `POST /v2/search/resolve`, answers a stored `base` alone (`answer.route`). Every
+other route, route 7 among them, only reads stored definitions and is served either way. Stored
+version 2 datasets are read and built either way too, so the app's startup fails when the
+packaged identity taxonomy (`stores.specs.runtime.runtime_rules`) does not load, naming the
+missing file, and a revision without it never serves.
 """
 
 from __future__ import annotations
@@ -56,6 +59,7 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.issued import Issuing
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.callers import resolved_caller
 from dfo_apis.v2.contract import served_openapi_bytes
@@ -363,8 +367,7 @@ def build_v2_app(
                 stack.callback(graph.close)
             if searches:
                 stack.callback(close_live_ledger)
-            if identity_runtime.mint_version() == 2:
-                _check_identity_rules()
+            _check_identity_rules()
             if served is not None:
                 await stack.enter_async_context(served.lifespan(app))
             if live:
@@ -377,6 +380,8 @@ def build_v2_app(
             yield
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.state.offered_routes = ()
+    app.add_middleware(Issuing, version=2)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
     if not shared_class_admission:
         install_class_admission(app)
@@ -387,7 +392,7 @@ def build_v2_app(
         include_routes(app, service_router(release_id=release_id))
     if RouteGroup.DATASETS in groups:
         include_routes(app, datasets_router(cell, allowed_origins=origins))
-        if identity_runtime.mint_version() == 2:
+        if identity_runtime.opens_new_definitions():
             include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
@@ -516,9 +521,7 @@ def _check_identity_rules() -> None:
     try:
         identity_runtime.runtime_rules()
     except FileNotFoundError as exc:
-        raise RuntimeError(
-            f"DFO_V2_IDENTITY is on and the identity taxonomy file {exc.filename} is missing"
-        ) from exc
+        raise RuntimeError(f"the identity taxonomy file {exc.filename} is missing") from exc
 
 
 _PROBLEM_BYTES = 16_384

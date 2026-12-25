@@ -472,7 +472,7 @@ def render_and_store(
     none. `citation_refs` are the sources the bundle names and the datasets whose
     totals the file splits out, `provenance_refs` when `None`. A composite's rows include its
     provenance and its citation identifies its component tables
-    (`dfo_apis.datasets.versions.manifests.manifest.source_refs_of`). A collapse frame mints its version,
+    (`dfo_apis.stores.dataset_records.trace_sources.source_refs_of`). A collapse frame mints its version,
     which its artefact uses. Every other artefact uses `content_version`. `serve` writes
     version records.
 

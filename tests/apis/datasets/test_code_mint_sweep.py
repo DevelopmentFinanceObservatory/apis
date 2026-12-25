@@ -94,6 +94,8 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
         ),
         # A run outcome's shortfall or refusal reason, a field of a maintenance log line.
         ("src/dfo_apis/maintenance/run_outcome.py", "emit_shortfalls", "code"),
+        # The code a rollback is refused with (`migrate.V2_STATE`), in such a line.
+        ("src/dfo_apis/maintenance/way_back.py", "_state", "_CHECK.code"),
         # Why a legacy card stays on v1, one of `mapped_card.DeferralCode`, in such a line.
         ("src/dfo_apis/maintenance/upkeep.py", "map_components_command.run", "outcome.code"),
     }

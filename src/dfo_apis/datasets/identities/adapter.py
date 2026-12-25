@@ -22,7 +22,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import Literal, Protocol, cast
 
-from dfo_spec_kit.identity import IdentityError, validate_identity_core
+from dfo_spec_kit.identity import IDENTITY_VERSION, IdentityError, validate_identity_core
 
 from dfo_apis.datasets.identities.shape import StatVarShape, resolve_shape
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -50,9 +50,8 @@ from dfo_apis.datasets.wire.models.mint import (
 )
 from dfo_apis.datasets.wire.models.register import CanonicalDefinition
 from dfo_apis.stores.specs.errors import SpecIdMismatch
-from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.identity import posted_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -194,16 +193,15 @@ def build_identity_document(
     *,
     scope: Scope | None,
     graph: GraphReader | None = None,
-    version: Literal["spec1", 2] | None = None,
 ) -> dict[str, object]:
-    """Build one pinned identity-core document with an empty `slots` list and the request's scope.
+    """Build one pinned version 1 identity with an empty `slots` list and the request's scope.
 
     Shape constraints and declared roles guide materialisation outside the hash.
     `graph` classifies undeclared scope roles. When absent, those roles map to `InvalidRoleRef`.
     """
     entities = _identity_entities(shape, scope, graph=graph)
     document: dict[str, object] = {
-        "identity_version": mint_version() if version is None else version,
+        "identity_version": IDENTITY_VERSION,
         "shape": {"kind": "stat_var", "id": shape.stat_var.removeprefix(_STAT_VAR_PREFIX)},
         "slots": [],
         "entities": entities,
@@ -1276,7 +1274,7 @@ def verify_sidecar_definition(
     The canonical document is the one a registration stores. Raise `SpecIdMismatch` on
     disagreement. Malformed identities raise `IdentityError`.
     """
-    recomputed = recompute_identity(definition.identity)
+    recomputed = posted_identity(definition.identity)
     if recomputed.spec_id != spec_id:
         raise SpecIdMismatch(supplied=spec_id, computed=recomputed.spec_id)
     return recomputed.identity

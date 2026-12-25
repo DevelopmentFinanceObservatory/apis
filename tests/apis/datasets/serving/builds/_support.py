@@ -6,15 +6,17 @@ storage fails. `DirectoryCopies` copies between two such buckets as `GcsNamedCop
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import copy
 import functools
 import hashlib
 import os
+import threading
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO, override
 
 import httpx
 
@@ -68,6 +70,19 @@ LABELS = {"OECD_DAC2A": "OECD DAC2a", "country/KEN": "Kenya"}
 # The periods the feed holds, a year or a `YYYY-MM` month, and whose years the coverage index
 # holds, a row of value `year - 2014` thousand each.
 YEARS: tuple[int | str, ...] = (2015, 2016)
+
+
+class BoundThread(threading.Thread):
+    """A thread under the graph release its caller has bound, as each thread of the service that
+    builds, publishes or takes down runs. A plain one binds none."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._context = contextvars.copy_context()
+
+    @override
+    def run(self) -> None:
+        self._context.run(super().run)
 
 
 class NoV1Artifacts:

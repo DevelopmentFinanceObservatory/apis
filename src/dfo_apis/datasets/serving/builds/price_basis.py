@@ -20,9 +20,9 @@ from dfo_apis.datasets.serving.reads.other_amounts import (
     shape_member,
 )
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
-from dfo_apis.datasets.versions.manifests.manifest import source_refs_of
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Described, Version, described_under
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (

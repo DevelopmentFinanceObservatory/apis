@@ -15,6 +15,10 @@ without a lifespan, and answers each other `corpus/<leg>.json` through its modul
 `scripts/v1_wire_gate_legs`, with the lifespan entered. Each tree gets a scratch
 directory of its own for its leg inputs, such as its own migrated database.
 
+The head tree is dumped a second time by a process that may store identity version 2
+(`DFO_V2_IDENTITY`). `/api` issues version 1 there too, so the gate compares that dump with
+the head's own.
+
 The gate fails when:
 
 - the environment file names a v2 setting, or the trees' shared fixture files differ;
@@ -24,7 +28,9 @@ The gate fails when:
   a landed `strict` entry changes that status to the one the base answers;
 - a value differs at a JSON pointer that `masks.json` does not list under `exact`, that
   no `value_only` pattern covers with the member on both sides, and that no entry of
-  `differences.json` names with both values, or a `strict` entry matches nothing.
+  `differences.json` names with both values, or a `strict` entry matches nothing;
+- the head's dump with identity version 2 on differs from its dump at default settings
+  anywhere but at the masks and the setting's own value.
 
 `pending` entries in `differences.json` belong to a named unmerged change and may match
 nothing.
@@ -64,6 +70,14 @@ SHARED_FIXTURES = ("tests/data_tools/indexes/origin_catalogue/fake_catalogue.py"
 SAMPLE_CATALOGUE = Path("tests/fixtures/origin_catalogue")
 SYSTEM_PATH = "/usr/bin:/bin"
 PASSED = "V1_WIRE_GATE_"
+HEAD_AT_2 = "head with identity version 2 on"
+# The setting itself, in the settings each dump lists.
+IDENTITY_2_SETTING = {
+    "pointer": "/static/settings/dfo_apis.stores.specs.runtime.IdentitySettings/v2_identity",
+    "base": False,
+    "head": True,
+    "why": "the dump sets it",
+}
 
 
 class GateError(Exception):
@@ -807,14 +821,19 @@ def main(argv: list[str] | None = None) -> int:
         release.mkdir()
         run_probe(base_tree, env, work, "seed", str(release))
         dumps = {}
-        for label, tree in (("base", base_tree), ("head", head_tree)):
+        at_2 = env | {"V1_WIRE_GATE_IDENTITY_2": "true"}
+        for label, name, tree, tree_env in (
+            ("base", "base", base_tree, env),
+            ("head", "head", head_tree, env),
+            (HEAD_AT_2, "head-identity-2", head_tree, at_2),
+        ):
             # Each side has its own HOME, so nothing one side caches there reaches the
             # other. Both read one release directory, since its path is a setting the
             # settings dump compares.
-            out, legs, home = work / f"{label}.json", work / label, work / f"{label}-home"
+            out, legs, home = work / f"{name}.json", work / name, work / f"{name}-home"
             legs.mkdir()
             home.mkdir()
-            run_probe(tree, env, home, "dump", str(release), str(DATA), str(legs), str(out))
+            run_probe(tree, tree_env, home, "dump", str(release), str(DATA), str(legs), str(out))
             dumps[label] = json.loads(out.read_text(encoding="utf-8"))
             if args.keep is not None:
                 args.keep.mkdir(parents=True, exist_ok=True)
@@ -846,6 +865,15 @@ def main(argv: list[str] | None = None) -> int:
         value_only=value_only,
     )
     failures += found
+    found, noted = judge(
+        comparable(dumps["head"]),
+        comparable(dumps[HEAD_AT_2]),
+        masks=masks,
+        allowed={"strict": [IDENTITY_2_SETTING]},
+        value_only=value_only,
+    )
+    failures += [f"with identity version 2 on, {failure}" for failure in found]
+    notes += noted
     for note in notes:
         print(note)
     if failures:

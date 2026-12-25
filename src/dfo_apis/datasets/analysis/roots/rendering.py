@@ -17,7 +17,6 @@ from dfo_apis.datasets.analysis.roots.plans import FrameLayoutFile, logger
 from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot, RootPin, role_scope_of
 from dfo_apis.datasets.frames.groupby import recorded_stat_var_bound
 from dfo_apis.datasets.serving.reads.move_facts_refill import refill_due
-from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of, source_refs_of
 from dfo_apis.datasets.wire.models.manifest import (
     ArtifactEntryModel,
     Manifest,
@@ -26,6 +25,7 @@ from dfo_apis.datasets.wire.models.manifest import (
 )
 from dfo_apis.datasets.wire.warnings import REPORTERS_SUMMED
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.materialise.output.profile import OutputProfile
@@ -236,7 +236,7 @@ def recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> int
 
 def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
     """The datasets a version with `trace` reads rows from: the provenance refs its rows include
-    (`manifest.provenance_refs_of`) and those of its components (`manifest.source_refs_of`),
+    (`trace_sources.provenance_refs_of`) and those of its components (`trace_sources.source_refs_of`),
     each once, in first-seen order."""
     facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
     return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))

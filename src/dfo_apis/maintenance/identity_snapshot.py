@@ -505,6 +505,7 @@ def _declared(*groups: tuple[str, str, str]) -> Mapping[str, str]:
 _CALLER = "a keyed digest of a caller's address or key"
 _TOKEN = "a digest of a write token or of the request made with one"
 _SERIES = "a series of the graph and the deployment that lists it, which name no dataset"
+_CONTENT = "digests of what a definition says and of the sources its rows were read from"
 _MIGRATIONS = "the names and checksums of applied migration files"
 
 UNREAD = _declared(
@@ -536,6 +537,7 @@ UNREAD = _declared(
     ("datasets.dataset_block", "dataset_id", _DATASET),
     ("datasets.dataset_block", "version_id", _VERSION),
     ("datasets.dataset_block", "reason_code", _OWN),
+    ("datasets.dataset_block", "content_names", _CONTENT),
     ("datasets.dataset_block", "set_by lifted_by lift_reason", _OPERATOR),
     ("datasets.dataset_store_schema_migrations", "version content_sha256", _MIGRATIONS),
     ("datasets.description_record", "subject_id content_version", _KEY),

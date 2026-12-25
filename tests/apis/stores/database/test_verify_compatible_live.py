@@ -430,6 +430,21 @@ def _withdrawal(tx: Transaction) -> None:
     )
 
 
+def _withdrawn_head(tx: Transaction) -> None:
+    """A lifted block and a withdrawn latest version, as after a lift that no build has followed."""
+    _v2_version(tx)
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+        ("cv_" + "1" * 32, _DATASET),
+    )
+    _withdrawal(tx)
+    _block(tx)
+    tx.execute(
+        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+        "lift_reason = 'corrected'"
+    )
+
+
 def _revocation(tx: Transaction) -> None:
     pair = ("spec_x", "cv_" + "2" * 32)
     tx.execute(
@@ -457,6 +472,14 @@ _ADDRESSES = "withdrawn_inputs_at_computed_addresses"
 _INPUTS = "withdrawn_components_and_inputs_in_shares"
 _API = "dataset_blocks_in_api"
 _ROWS = "withdrawn_rows_in_api"
+_CONTENTS = "withdrawn_contents"
+_WITHDRAWAL_CODES = {
+    "api_row_withdrawals_present": _ROWS,
+    "share_withdrawals_present": _SHARES,
+    "component_card_withdrawals_present": _CARDS,
+    "computed_address_withdrawals_present": _ADDRESSES,
+    "share_input_withdrawals_present": _INPUTS,
+}
 
 
 def _block(tx: Transaction) -> None:
@@ -474,13 +497,12 @@ def _block(tx: Transaction) -> None:
         (
             _BOOKKEEPING_TABLE,
             _withdrawal,
-            {
-                "api_row_withdrawals_present": _ROWS,
-                "share_withdrawals_present": _SHARES,
-                "component_card_withdrawals_present": _CARDS,
-                "computed_address_withdrawals_present": _ADDRESSES,
-                "share_input_withdrawals_present": _INPUTS,
-            },
+            _WITHDRAWAL_CODES,
+        ),
+        (
+            _BOOKKEEPING_TABLE,
+            _withdrawn_head,
+            _WITHDRAWAL_CODES | {"withheld_contents_present": _CONTENTS},
         ),
         (
             _BOOKKEEPING_TABLE,
@@ -492,7 +514,11 @@ def _block(tx: Transaction) -> None:
                 "share_input_revocations_present": _INPUTS,
             },
         ),
-        (_BOOKKEEPING_TABLE, _block, {"dataset_blocks_in_api_present": _API}),
+        (
+            _BOOKKEEPING_TABLE,
+            _block,
+            {"dataset_blocks_in_api_present": _API, "withheld_contents_present": _CONTENTS},
+        ),
         *(
             (_PRESENTATION_TABLE, partial(_component_withdrawal, cause=cause), codes)
             for cause, codes in (
@@ -514,6 +540,7 @@ def _block(tx: Transaction) -> None:
     ids=[
         "no-takedown",
         "withdrawal",
+        "withdrawn-head",
         "revocation",
         "block",
         "operator",
@@ -548,10 +575,11 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         )
         return ran, _lines(capsys)
 
+    protections = (_ADDRESSES, _API, _CARDS, _CONTENTS, _INPUTS, _ROWS, _SHARES)
     ran, lines = run(silent)
     if not codes:
         asked = {
-            _BOOKKEEPING_TABLE: [_API, _INPUTS, _ADDRESSES, _ROWS, _CARDS, _SHARES],
+            _BOOKKEEPING_TABLE: [_API, _INPUTS, _CONTENTS, _ADDRESSES, _ROWS, _CARDS, _SHARES],
             _PRESENTATION_TABLE: [_INPUTS, _SHARES],
         }
         assert (ran, lines[0]["unstated"]) == (0, asked[table])
@@ -566,14 +594,26 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         for code, protection in codes.items()
     }
     assert ran == _refusal_exit(codes)
+    named = {line["refused"]: line.pop("datasets") for line in lines if "datasets" in line}
+    held = "block" if seed is _block else "withdrawn_latest_version"
+    assert {
+        code: [(each["dataset"], each["withheld_by"]) for each in datasets]
+        for code, datasets in named.items()
+    } == (
+        {"withheld_contents_present": [("spec_x" if seed is _block else _DATASET, held)]}
+        if "withheld_contents_present" in codes
+        else {}
+    )
     assert {line.pop("refused"): line for line in lines} == rows
-    assert run(silent | {"honours": [_ADDRESSES, _API, _CARDS, _INPUTS, _ROWS, _SHARES]})[0] == 0
-    for stated in (_ADDRESSES, _API, _CARDS, _INPUTS, _ROWS, _SHARES):
+    assert run(silent | {"honours": [*protections]})[0] == 0
+    for stated in protections:
         left = {code for code, protection in codes.items() if protection != stated}
         ran, lines = run(silent | {"honours": [stated]})
         assert ran == (_refusal_exit(left) if left else 0)
         assert {line["refused"] for line in lines if "refused" in line} == left
     ran, lines = run(silent, "forward")
+    for line in lines:
+        line.pop("datasets", None)
     assert (ran, {line.pop("warning"): line for line in lines if "warning" in line}) == (0, rows)
 
 
@@ -626,9 +666,129 @@ def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
         else [
             ("dataset_blocks_present", "1029_v2_dataset_block.sql", 1),
             ("dataset_blocks_in_api_present", _API, 1),
+            ("withheld_contents_present", _CONTENTS, 1),
         ]
     )
     assert [(r.code, r.subject, r.count) for r in refusals] == expected
+
+
+def test_a_refusal_names_the_first_withheld_datasets_and_what_ends_each(store):
+    """A dataset with both a block and a withdrawn latest version counts once, as blocked."""
+    with store.transaction() as tx:
+        _withdrawn_head(tx)
+        for number in range(25):
+            tx.execute(
+                "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+                "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+                (f"a_{number:02}" if number else _DATASET, f"cv_{number:032x}"),
+            )
+
+    (refusal,) = [
+        each
+        for each in verify_compatible(connect=connect_live, other=migrate.migration_manifest())
+        if each.code == "withheld_contents_present"
+    ]
+
+    (check,) = [each for each in migrate.V2_STATE[_BOOKKEEPING_TABLE] if each.code == refusal.code]
+    with store.transaction() as tx:
+        counted = tx.fetch_one(check.sql)
+    assert counted == {"count": refusal.count} == {"count": 25}
+    assert [each["dataset"] for each in refusal.datasets] == [f"a_{n:02}" for n in range(1, 21)]
+    assert {each["withheld_by"] for each in refusal.datasets} == {"block"}
+    assert all("admin lift-block" in each["next"] for each in refusal.datasets)
+
+
+@pytest.mark.parametrize(
+    ("headed", "built"),
+    [(True, "spec_x"), (False, "spec_x"), (True, "spec_y")],
+    ids=["head", "no-head", "head-of-the-id-served-now"],
+)
+def test_a_dataset_behind_api_is_counted_after_the_lift_until_a_clean_version(store, headed, built):
+    """The count is that of the datasets Search withholds, by the same rule."""
+    clean = (built, "cv_" + "4" * 32)
+
+    def withheld() -> list[tuple[str, str]]:
+        refusals = verify_compatible(connect=connect_live, other=migrate.migration_manifest())
+        named = [
+            (each["dataset"], each["withheld_by"])
+            for refusal in refusals
+            if refusal.code == "withheld_contents_present"
+            for each in refusal.datasets
+        ]
+        with store.transaction() as tx:
+            assert [each.id for each in v2.read_withdrawn_datasets(tx)] == [one for one, _ in named]
+        return named
+
+    with store.transaction() as tx:
+        _revocation(tx)
+        if headed:
+            tx.execute(
+                "INSERT INTO datasets.subject_head (subject_id, content_version, confirmed_at, "
+                "materialised_at) SELECT subject_id, content_version, now(), now() "
+                "FROM datasets.version_record"
+            )
+    assert withheld() == []
+    with store.transaction() as tx:
+        _block(tx)
+        tx.execute(
+            "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+            "lift_reason = 'corrected'"
+        )
+    assert withheld() == [("spec_x", "withdrawn_latest_version")]
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
+            clean,
+        )
+        if headed:
+            tx.execute(
+                "INSERT INTO datasets.subject_head (subject_id, content_version, confirmed_at, "
+                "materialised_at) VALUES (%s, %s, now(), now()) ON CONFLICT (subject_id) "
+                "DO UPDATE SET content_version = excluded.content_version",
+                clean,
+            )
+        if built != "spec_x":
+            for each in ("spec_x", built):
+                tx.execute(
+                    "INSERT INTO datasets.spec_registry (spec_id, identity_version, "
+                    "identity_bytes, identity_digest) VALUES (%s, 'spec1', '{}', '')",
+                    (each,),
+                )
+            tx.execute(
+                "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) "
+                "VALUES ('spec_x', %s)",
+                (built,),
+            )
+    assert withheld() == []
+
+
+def test_a_count_that_cannot_be_read_stops_the_deploy(store, tmp_path, capsys):
+    """The migrator cannot read the blocks, so the check approves nothing and names the read."""
+    with store.transaction() as tx:
+        tx.execute("ALTER TABLE datasets.dataset_block RENAME COLUMN lifted_at TO lifted")
+    path = tmp_path / "other.json"
+    path.write_text(
+        json.dumps(
+            {
+                "bookkeeping_table": _BOOKKEEPING_TABLE,
+                "migrations": migrate.migration_manifest(),
+                "honours": [_API],
+            }
+        )
+    )
+
+    ran = run_compatibility_check(
+        other_manifest=path,
+        connect=connect_live,
+        migrations_dir=migrate.MIGRATIONS_DIR,
+        bookkeeping_table=_BOOKKEEPING_TABLE,
+    )
+
+    (line,) = _lines(capsys)
+    assert ran == migrate.UNCHECKED_EXIT
+    assert line["unchecked"] == "store_unreadable"
+    assert "withheld_contents_present" in line["error"]
 
 
 def _unreleased_version(store: LiveDatasetStore) -> None:
@@ -688,7 +848,7 @@ def test_the_check_reads_in_a_read_only_session(store, monkeypatch, capsys):
     line = json.loads(capsys.readouterr().out)
     assert ran == migrate.UNCHECKED_EXIT
     assert line["unchecked"] == "store_unreadable"
-    assert line["error"] == "ProgrammingError sqlstate=25006"
+    assert line["error"] == "ProgrammingError step='check writes' sqlstate=25006"
 
 
 @pytest.mark.parametrize(

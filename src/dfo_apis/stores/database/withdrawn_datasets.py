@@ -1,8 +1,9 @@
 """The datasets whose current stored version is withdrawn, as one set per process.
 
-Every Search answer looks its dataset ids up in the set, which `WithdrawnDatasets` reads whole
-(`v2_versions.withdrawn_dataset_ids`) and keeps for `KEPT_S`, so an answer follows a takedown
-within that time. One read runs at a time and every answer waiting for it shares it. A read is
+Every Search answer looks its datasets up in the set, which `WithdrawnDatasets` reads whole
+(`v2_versions.read_withdrawn_datasets`) and keeps for `KEPT_S`, so an answer follows a takedown
+within that time. The caller gives what an answer looks up in a set (`Named`): its ids and the
+names of the contents behind them, which depend on the graph release the answer is served from. One read runs at a time and every answer waiting for it shares it. A read is
 bound with its pool borrow, its dial and its socket reads: by `READ_BUDGET_S` while the last set
 can serve in its place, and by `COLD_BUDGET_S` otherwise, since an instance quiet for `USABLE_S`
 has no set and no open connection. An answer waits as long as the bound of the case it is in.
@@ -11,7 +12,8 @@ A failed read leaves the last set in use until it is `USABLE_S` old, and the nex
 `RETRY_S` and takes up to `COLD_BUDGET_S`, so a dial slower than `READ_BUDGET_S` still brings a
 new set. With no set, or an older one, `current` returns `None`: the caller cannot tell which
 datasets are withdrawn, and each call reads again. Reads that fail for `STALE_S` log
-the event `withdrawn_datasets_stale`, which an operator's alert counts, before the set runs out.
+the event `withdrawn_datasets_stale` before the set runs out. `deploy/takedown.md` gives the alerts
+to set up for it and for the other events that say Search cannot tell what is withdrawn.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from dfo_apis.stores.database.definition_rows import bound_statement
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
-from dfo_apis.stores.database.v2_versions import withdrawn_dataset_ids
+from dfo_apis.stores.database.v2_versions import WithdrawnDataset, read_withdrawn_datasets
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 logger = logging.getLogger(__name__)
@@ -55,16 +57,22 @@ _FIRST_READ_BUDGET_S = 10.0
 """The bound on the read `prime` starts, which dials the first connection of the pool."""
 
 
+type Named = Callable[[tuple[WithdrawnDataset, ...]], frozenset[str]]
+"""Gives what an answer looks its datasets up in, under the release bound to the call
+(`search.families.dataset_content.withdrawn_names`)."""
+
+
 class WithdrawnDatasets:
     """The set, one per app and used on its event loop. It borrows the shared Datasets pool on
     its first read and returns it on `aclose`."""
 
-    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, *, named: Named, clock: Callable[[], float] = time.monotonic) -> None:
+        self._named = named
         self._clock = clock
         self._store: LiveDatasetStore | None = None
         self._borrowing = threading.Lock()
         self._closed = False
-        self._ids: frozenset[str] = frozenset()
+        self._held: tuple[WithdrawnDataset, ...] = ()
         self._read_at: float | None = None
         self._retry_at = 0.0
         self._failing_since: float | None = None
@@ -84,13 +92,23 @@ class WithdrawnDatasets:
         self._start(READ_BUDGET_S if warm else COLD_BUDGET_S)
 
     async def current(self) -> frozenset[str] | None:
-        """The ids of the datasets whose current stored version is withdrawn, or `None` when
-        no set young enough to use was read. A cancelled caller leaves the read running."""
+        """What the withdrawn datasets are looked up by (`Named`), or `None` when no set young
+        enough to use was read, or when it cannot be told. A cancelled caller leaves the read
+        running."""
         if not self._usable(self._clock(), KEPT_S):
             self.begin()
             if self._reading is not None and not self._reading.done():
                 await asyncio.wait({self._reading}, timeout=self._wait_s())
-        return self._ids if self._usable(self._clock(), USABLE_S) else None
+        if not self._usable(self._clock(), USABLE_S):
+            return None
+        if not (held := self._held):
+            return frozenset()
+        try:
+            # In a thread, since the first call after a takedown or a release works them out.
+            return await asyncio.to_thread(self._named, held)
+        except Exception as exc:
+            log_event(logger, logging.ERROR, "withdrawn_datasets_unnamed", error=type(exc).__name__)
+            return None
 
     async def aclose(self) -> None:
         """Wait for a running read, up to `COLD_BUDGET_S`, then return the pool. A read still
@@ -126,7 +144,7 @@ class WithdrawnDatasets:
 
     async def _refresh(self, started: float, budget_s: float) -> None:
         try:
-            ids = await asyncio.to_thread(self._read, time.monotonic() + budget_s)
+            held = await asyncio.to_thread(self._read, time.monotonic() + budget_s)
         except Exception as exc:
             now = self._clock()
             self._retry_at = now + RETRY_S
@@ -143,9 +161,9 @@ class WithdrawnDatasets:
                     figures_shown=self._usable(now, USABLE_S),
                 )
             return
-        self._ids, self._read_at, self._failing_since = ids, started, None
+        self._held, self._read_at, self._failing_since = held, started, None
 
-    def _read(self, deadline: float) -> frozenset[str]:
+    def _read(self, deadline: float) -> tuple[WithdrawnDataset, ...]:
         with self._borrowing:
             if self._closed:
                 raise PoolTimeoutError("the reader is closed")
@@ -154,4 +172,4 @@ class WithdrawnDatasets:
             store = self._store
         with store.transaction(deadline=deadline, bound_io=True) as tx:
             bound_statement(tx, deadline)
-            return withdrawn_dataset_ids(tx)
+            return read_withdrawn_datasets(tx)

@@ -204,7 +204,6 @@ def test_migrate_pins_refuses_a_code_off_the_shared_list_before_it_opens_a_store
         raise AssertionError("the run opened the store")
 
     monkeypatch.setattr(pin_migration, "MaintenanceSettings", lambda: object())
-    monkeypatch.setattr(pin_migration, "mint_version", lambda: 2)
     monkeypatch.setattr(pin_migration, "shared_pool", no_store)
 
     assert pin_migration.migrate_pins_command(dry_run=True, accept_shortfalls=(code,)) == 1

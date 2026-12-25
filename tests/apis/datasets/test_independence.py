@@ -18,12 +18,16 @@ _ENGINE_ONLY_PACKAGES = ("google.genai",)
 
 # The Search modules (package `__init__`s aside, which count with their children) that importing
 # the Datasets surface may load: what it loads once the Search hubs re-export nothing, each
-# named where it now lives.
+# named where it now lives. A block refuses a build of the same content under another id, so the surface
+# compares contents (`families.dataset_content`, which hashes ids with `models.spec.spec_id`). Neither
+# loads Search's settings, which the maintenance job has none of.
 _ALLOWED_SEARCH_MODULES = frozenset(
     {
+        "dfo_apis.search.families.dataset_content",
         "dfo_apis.search.models.parts.departure",
         "dfo_apis.search.models.spec.coverage",
         "dfo_apis.search.models.spec.observations",
+        "dfo_apis.search.models.spec.spec_id",
         "dfo_apis.search.models.terms.base",
         "dfo_apis.search.models.terms.entity",
         "dfo_apis.search.models.terms.grammar",
