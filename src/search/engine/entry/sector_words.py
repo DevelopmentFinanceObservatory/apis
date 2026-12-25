@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from itertools import groupby, pairwise
 from typing import NamedTuple
 
@@ -21,6 +21,7 @@ from dfo_apis.search.models.doors.request import (
     PARSED_MAX_OPERATION_PHRASE_CHARS,
     PARSED_MAX_PART_PURPOSE_CODES,
     PARSED_MAX_VARIABLE_TEXT_CHARS,
+    ParsedEntity,
     ParsedPart,
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import (
@@ -190,6 +191,61 @@ def with_written_codes(
         if len(owners := words.owners(place, parts)) == 1:
             post(owners[0], code)
     return read
+
+
+def sectors_named(text: str, index: CodeIndex) -> dict[str, str]:
+    """The purpose code of each name that `text` is made of, by the name as written:
+    "Communications", or "Communications and Transport". Empty where `text` has another word. Of
+    a sector and a purpose within it that share a name, the sector's."""
+    words = _QueryWords(text, (), (), index)
+    names = words.names(unread=[True] * len(words.tokens))
+    named = {at for name in names for at in range(name.start, name.end)}
+    if any(at not in named and word != "and" for at, word in enumerate(words.folded)):
+        return {}
+    return {
+        words.text(name.start, name.end): min(name.codes, key=lambda code: (len(code), code))
+        for name in names
+    }
+
+
+def with_sector_for_place(
+    parts: Sequence[ParsedPart], places: Mapping[str, Mapping[str, str]], *, index: CodeIndex
+) -> list[ParsedPart]:
+    """`parts` without their entities whose text is in `places`, each with the sectors it names
+    (`sectors_named`). A sector is a purpose code of each such part that asks for aid and names
+    no sector. Where none does, it is a qualifier of each, which applies it or says it does not.
+    A part whose measure names the sector already has it."""
+    words = _QueryWords("", (), parts, index)
+
+    def held(part: ParsedPart) -> dict[str, str]:
+        texts = [entity.text for entity in part.entities or () if _is_sector(entity, places)]
+        return {name: code for text in texts for name, code in places[text].items()}
+
+    aid = {code for part in parts if words.bare(part, coded=True) for code in held(part).values()}
+    read = []
+    for part in parts:
+        if not (sectors := held(part)):
+            read.append(part)
+            continue
+        kept = [entity for entity in part.entities or () if not _is_sector(entity, places)]
+        update: dict[str, object] = {"entities": kept or None}
+        if words.bare(part, coded=True):
+            codes = [*dict.fromkeys([*part.purpose_codes, *sectors.values()])]
+            update["purpose_codes"] = codes
+        else:
+            own = " ".join((part.variable_text, *part.qualifiers))
+            left = [
+                name
+                for name, code in sectors.items()
+                if code not in aid and not writes_words(own, name)
+            ]
+            update["qualifiers"] = [*part.qualifiers, *left]
+        read.append(part.model_copy(update=update))
+    return read
+
+
+def _is_sector(entity: ParsedEntity, places: Container[str]) -> bool:
+    return entity.dcid is None and not entity.excluded and entity.text in places
 
 
 def _with_unread_codes(

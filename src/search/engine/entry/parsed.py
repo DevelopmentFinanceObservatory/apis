@@ -157,6 +157,7 @@ from search.engine.entry.parser_parts import (
     parser_source_requests,
     read_parser_parts,
     read_parser_query,
+    with_sectors_read_as_places,
     with_sources_alone,
 )
 from search.engine.entry.sector_words import compared_sectors
@@ -1201,7 +1202,8 @@ async def read_request(
     """Read `inp`'s deduplicated `parts` into the request the fan-out runs, refusals
     pointing into `pointer_prefixes`.
 
-    A reader's parts are read as the raw-text door's extraction read the query
+    An entity of a reader's that is a sector's name and no place is read as the sector
+    (`parser_parts.with_sectors_read_as_places`). A reader's parts are read as the raw-text door's extraction read the query
     (`parser_parts.read_parser_query`, `read_parser_parts`), which names the stretches no
     field claims (`ReaderContext.unclaimed`) and corrects a name the query writes
     otherwise (`parser_name_corrections`). `exclusions` and `scope_intakes` are read again
@@ -1212,8 +1214,10 @@ async def read_request(
         # The query's words are read as the raw-text door reads them, with each admitted
         # stretch blanked: compared measures stay separate parts, and the stretches no
         # field claims reach the bind of a one-part request.
+        posted = parts
+        parts = await with_sectors_read_as_places(parts, resolver=resolver, deadline=deadline)
         query_reading = read_parser_query(parts, query=exclusions.text)
-        posted, parts = parts, query_reading.parts
+        parts = query_reading.parts
         reader = dataclasses.replace(
             reader,
             unclaimed=tuple(query_reading.unclaimed),
