@@ -107,7 +107,11 @@
     "rows": 14226,
     "rows_exact": true,
     "series": 216,
-    "to": 2025
+    "to": 2025,
+    "years_with_data": {
+     "from": 1960,
+     "to": 2025
+    }
    },
    "dataset": {
     "href": "/v2/datasets/spec_7eabbceeb303316499c68c734c8e66f2",

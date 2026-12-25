@@ -142,7 +142,11 @@
        "series": 1,
        "rows": 65,
        "rows_exact": true,
-       "gaps_known": false
+       "gaps_known": false,
+       "years_with_data": {
+        "from": 1960,
+        "to": 2024
+       }
       },
       "members": {
        "count": 5,
@@ -474,7 +478,11 @@
        "series": 1,
        "rows": 65,
        "rows_exact": true,
-       "gaps_known": false
+       "gaps_known": false,
+       "years_with_data": {
+        "from": 1960,
+        "to": 2024
+       }
       },
       "members": {
        "count": 5,
@@ -702,7 +710,11 @@
        "series": 1,
        "rows": 65,
        "rows_exact": false,
-       "gaps_known": false
+       "gaps_known": false,
+       "years_with_data": {
+        "from": 1960,
+        "to": 2024
+       }
       },
       "members": {
        "count": 1,
@@ -841,7 +853,11 @@
        "series": 1,
        "rows": 64,
        "rows_exact": true,
-       "gaps_known": false
+       "gaps_known": false,
+       "years_with_data": {
+        "from": 1960,
+        "to": 2023
+       }
       },
       "members": {
        "count": 3,
@@ -994,7 +1010,11 @@
        "series": 1,
        "rows": 64,
        "rows_exact": true,
-       "gaps_known": false
+       "gaps_known": false,
+       "years_with_data": {
+        "from": 1960,
+        "to": 2023
+       }
       },
       "members": {
        "count": 1,
@@ -1188,7 +1208,11 @@
        "series": 1,
        "rows": 55,
        "rows_exact": true,
-       "gaps_known": false
+       "gaps_known": false,
+       "years_with_data": {
+        "from": 1970,
+        "to": 2024
+       }
       },
       "members": {
        "count": 1,
@@ -1328,7 +1352,11 @@
        "series": 1,
        "rows": 28,
        "rows_exact": true,
-       "gaps_known": false
+       "gaps_known": false,
+       "years_with_data": {
+        "from": 1990,
+        "to": 2021
+       }
       },
       "members": {
        "count": 1,

@@ -2649,6 +2649,44 @@ def test_each_held_back_run_is_stated_by_its_years_kind_and_source() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("years", "scope", "stated"),
+    [
+        (
+            {"start_year": 1960, "end_year": 2024, "gap_years": [1991], "gaps_known": True},
+            {},
+            {"from": 1960, "to": 2024, "gap_years": [1991]},
+        ),
+        (
+            {"start_year": 1960, "end_year": 2024, "gaps_known": True},
+            {},
+            {"from": 1960, "to": 2024, "gap_years": []},
+        ),
+        (
+            {"start_year": 1960, "end_year": 2024, "gaps_known": False},
+            {},
+            {"from": 1960, "to": 2024},
+        ),
+        ({"start_year": 1960, "end_year": 2024, "gaps_known": True}, {"unsettled": "limit"}, None),
+        (None, {}, None),
+    ],
+    ids=["gaps", "no-gaps", "gaps-unknown", "places-unsettled", "years-unknown"],
+)
+def test_a_part_of_one_year_states_the_years_its_series_hold(
+    years: dict[str, Any] | None, scope: dict[str, Any], stated: dict[str, Any] | None
+) -> None:
+    window = {"start_year": 2020, "end_year": 2020}
+    coverage = _projected(
+        {
+            "coverage": _EXACT_COVERAGE | {"window": window},
+            "years_with_data": years,
+            "scope": scope,
+        }
+    )["coverage"]
+    assert (coverage["from"], coverage["to"]) == (2020, 2020)
+    assert coverage.get("years_with_data") == stated
+
+
 def _registry_group(group: dict[str, Any], registry: bool) -> str:
     """The node that names `group`: its graph node, or with `registry` the membership
     registry id it holds in place of one."""
