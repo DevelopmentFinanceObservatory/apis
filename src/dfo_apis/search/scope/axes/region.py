@@ -51,7 +51,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     RegionReading,
 )
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
-from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLASS
+from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLASS, MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -119,12 +119,16 @@ def oecd_region_reading(region: str) -> RegionReading | None:
     return _READINGS_BY_REGION.get(region)
 
 
-@functools.cache
 def policy_members(ref: str) -> frozenset[str]:
     """The members the membership policy applies for group or region `ref`, empty when it
-    contains none. Cached by ref, since the policy is the process's
-    (`shared_membership_policy`)."""
-    policy = shared_membership_policy()
+    contains none."""
+    return _members_held(shared_membership_policy(), ref)
+
+
+@functools.cache
+def _members_held(policy: MembershipPolicy, ref: str) -> frozenset[str]:
+    """The members `policy` lists for `ref`. Cached by policy and ref, so an answer read under
+    one policy is not given under another."""
     if ref not in policy:
         return frozenset()
     held = policy.members(ref).members

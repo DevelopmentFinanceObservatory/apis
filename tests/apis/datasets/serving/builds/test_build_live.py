@@ -5,7 +5,6 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 from __future__ import annotations
 
 import contextlib
-import copy
 import functools
 import gc
 import hashlib
@@ -28,7 +27,6 @@ from fastapi.testclient import TestClient
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.analysis.builds.build import derived_facts
 from dfo_apis.datasets.doors.worker import app as worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
@@ -36,7 +34,7 @@ from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication, publisher_names
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, STORED_FILE_FORMATS, trace_facts
+from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
@@ -47,7 +45,6 @@ from dfo_apis.datasets.serving.builds.files import (
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
     WORKING_OBJECT_LIFETIME,
-    BuiltVersion,
     DatasetNotRegistered,
     Published,
     Refused,
@@ -77,21 +74,20 @@ from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.text import compose
 from dfo_data_tools.indexes.binding.release import (
-    bound_release_or_none,
-    bound_served_release,
     current_release,
 )
-from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.release.serving.service import get_release_service
-from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.doors.minting import test_mint_composite as composite_mint
 from tests.apis.datasets.serving.builds._support import (
+    _ACTIVATION,
+    _ESTIMATE,
     _STAT_VAR,
     REFRESH_DATE,
     DirectoryObjects,
+    _built,
+    _claimed,
     build_deps,
     publish_registered,
     register_definition,
@@ -116,7 +112,6 @@ pytestmark = [
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
 _CONTRACT = Path(__file__).resolve().parents[5] / "contract" / "identity-v2"
-_ESTIMATE = Estimate(rows=2, requests=1)
 
 # The v1 tables a v1 build writes. A v2 build leaves every one empty.
 _V1_TABLES = (
@@ -153,22 +148,6 @@ _FIRST_DEFERRED_AN_HOUR_AGO = (
     "UPDATE datasets.operation SET resume_state = jsonb_set(resume_state, "
     "'{swap_deferred_since}', to_jsonb(now() - interval '1 hour')) WHERE id = %s"
 )
-
-
-def _claimed(
-    jobs: LiveJobStore, dataset: str, *, mode: str = "latest", build_rule: str = "r1"
-) -> Job:
-    job, _ = jobs.create_or_join(
-        kind="build",
-        dataset=dataset,
-        mode=mode,
-        build_rule=build_rule,
-        estimate=_ESTIMATE,
-        inline=False,
-    )
-    claimed = jobs.claim(job.id, submission_count=job.submission_count)
-    assert claimed is not None
-    return claimed
 
 
 def _build_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
@@ -688,58 +667,6 @@ def test_an_upload_a_takedown_tombstones_fails_and_the_build_answers_withdrawn(
     assert (again.problem["code"], again.problem["status"]) == ("version_withdrawn", 410)
     assert objects.is_tombstone(csv)
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
-
-
-_ACTIVATION = 10
-_BUILT_FILES = {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")}
-
-
-def _built_facts() -> dict[str, object]:
-    """A copy of `_one_row_facts` that a test can change."""
-    return copy.deepcopy(_one_row_facts())
-
-
-@functools.cache
-def _one_row_facts() -> dict[str, object]:
-    """The facts a production writer (`build.derived_facts`) stores for a one-row frame, so a
-    `_built` version reads on route 10 as a built one does. The writer records both stored
-    files and reads the bound release's code index; a call from a test's own thread binds the
-    release the session's release service serves."""
-    frame = frame_of_rows(
-        ("stat_var", "financingRecipient", "time_period", "value", "unit"),
-        [("dcid:SV", "country/KEN", "2024", 1.0, "USD")],
-    )
-    files = {
-        file_format: RecordedFile(object_name=f"cv/job.1/data.{file_format}", bytes=1, sha256="0")
-        for file_format in STORED_FILE_FORMATS
-    }
-    bound = bound_release_or_none() is not None
-    with contextlib.nullcontext() if bound else bound_served_release(get_release_service()):
-        return derived_facts(
-            lambda: iter([frame]),
-            rows_sha256="0" * 64,
-            fields={},
-            files=files,
-            release="f" * 64,
-            resolved=None,
-        )
-
-
-def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
-    return BuiltVersion(
-        **{
-            "dataset_id": dataset,
-            "version_id": "cv_" + "a" * 32,
-            "read_at": read_at,
-            "release": "f" * 64,
-            "release_read_at": read_at,
-            "activation": _ACTIVATION,
-            "files": _BUILT_FILES,
-            "facts": _built_facts(),
-            "sources": (),
-            **fields,
-        }
-    )
 
 
 @pytest.mark.parametrize("named_by", ["inputs", "uncut_versions"])

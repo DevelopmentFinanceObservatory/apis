@@ -16,6 +16,7 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.scope.axes import region
 from dfo_apis.search.scope.axes.region import (
     is_residual,
+    policy_members,
     published_residuals,
     stored_region_groups,
     without_residuals,
@@ -33,6 +34,7 @@ from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from tests.apis.search.scope._axes import explicit, switch
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.fixtures import declare_regions
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _DONOR_TABLE = "provenance/DonorTable"
@@ -312,6 +314,15 @@ def test_a_resolver_group_finds_its_total_by_registry_id():
     add = _region(scope).options[0].binding.model_dump()["add"]
     assert "DACAsiaUnallocated" in add
     assert all(is_residual(dcid, get_index(), axis="destination") for dcid in add)
+
+
+def test_a_regions_members_are_those_of_the_policy_in_force(monkeypatch: pytest.MonkeyPatch):
+    """Members read while another policy is in force do not stay once it is undone."""
+    with monkeypatch.context() as patch:
+        declare_regions(patch, {"SubSaharanAfrica": ["country/GHA"]})
+        assert policy_members("SubSaharanAfrica") == {"country/GHA"}
+
+    assert policy_members("SubSaharanAfrica") == set(_members("SubSaharanAfrica"))
 
 
 # A graph region the OECD counts with other members reads both ways.
