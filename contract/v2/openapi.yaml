@@ -190,7 +190,11 @@ x-problem-registry:
   population_empty: { status: 422, action: stop }
   excluded_by_registry: { status: 422, action: stop }
   recipe_not_declared: { status: 422, action: stop }
-  rate_coverage_gap: { status: 422, action: stop }
+  rate_coverage_gap:
+    status: 422
+    action: stop
+    causes: [rate_missing, deflator_missing, base_year_projected, currency_unmapped]
+    description: The conversion tables lack what the dataset's unit reads. cause says which. Route 7 carries params base_years at constant prices.
   precondition_required: { status: 428, action: fix }
   rate_limited: { status: 429, action: retry }
   allowance_exhausted: { status: 429, action: retry }
@@ -570,7 +574,7 @@ paths:
         - name: axis
           in: query
           required: true
-          description: The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.
+          description: The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as route 4 does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.
           schema: { type: string }
         - name: currency
           in: query
@@ -580,7 +584,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, invalid_api_key, not_found, dataset_unknown, dataset_not_carried_over, rate_limited, allowance_exhausted, internal_error, service_unavailable, upstream_unavailable, upstream_error]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, invalid_api_key, not_found, dataset_unknown, dataset_not_carried_over, rate_limited, allowance_exhausted, internal_error, service_unavailable, upstream_unavailable, upstream_error, rate_coverage_gap, recipe_not_declared, facet_not_available, facet_binding_unsupported, requested_option_unavailable]
       responses:
         "200":
           description: A page of options.
@@ -610,6 +614,7 @@ paths:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "410": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/ProblemRetry" }
@@ -2244,6 +2249,7 @@ components:
               ],
               "coverage": {
                 "kind": "exact",
+                "places": 1,
                 "from": 1960,
                 "to": 2024,
                 "series": 1,
@@ -2474,6 +2480,7 @@ components:
               ],
               "coverage": {
                 "kind": "exact",
+                "places": 1,
                 "from": 1960,
                 "to": 2024,
                 "series": 1,
@@ -2724,6 +2731,15 @@ components:
               maxItems: 2
               description: "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series, and in a problem stored before amounts was stated."
               items: { type: string }
+            base_years:
+              type: array
+              description: With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year, as a refusal's params state it. Empty where none does, as for a dataset whose own years lack a rate.
+              items:
+                type: object
+                required: [from, to]
+                properties:
+                  from: { type: integer }
+                  to: { type: integer }
             period: { type: string, description: A period of the amounts at fault. }
             periods:
               type: array
@@ -3216,7 +3232,7 @@ components:
         detail: { type: string }
         edit:
           $ref: "#/components/schemas/Edit"
-          description: The edit that clears the departure. Absent where no edit of the definition clears it, such as modelled values, an operation DFO does not run or a closest match, which a new question changes.
+          description: The edit that clears the departure. Absent where no edit of the definition clears it, such as modelled values, an operation DFO does not run, years the conversion tables of the dataset's unit lack or a closest match, which a new question changes.
       allOf:
         - if:
             properties:
@@ -3296,7 +3312,10 @@ components:
           type: string
           enum: [exact, breadth, bare]
           description: How the footprint was counted. exact counts the observations in the years served, so from and to are the years the data holds; breadth counts the dimensions the data spans, so from and to bound the years without stating each; bare could not count.
-        places: { type: integer, minimum: 0 }
+        places:
+          type: integer
+          minimum: 0
+          description: The number of places the rows are about, which for a flow are its recipients. Providers are not places, and entity_axes counts them where a part leaves them open. A version counts the places its rows hold, and leaves it out where the rows name no place, as those of providers alone. A part states the same number for its dataset, and leaves it out where only a build can count it, as with several places, a group, or every place.
         from: { type: [integer, "null"] }
         to: { type: [integer, "null"] }
         series:
@@ -3364,12 +3383,22 @@ components:
         action: { $ref: "#/components/schemas/Action" }
         detail:
           type: string
-          description: A no_data refusal states the count of readings DFO elected, such as "DFO elected 3 readings and none has data at Kenya." It ends "No other dataset serves this." when no dataset can serve the request.
+          description: A no_data refusal states the count of readings DFO elected, such as "DFO elected 3 readings and none has data at Kenya." It ends "No other dataset serves this." when no dataset can serve the request. With rate_coverage_gap it states what the conversion lacks, at constant prices the base years that work or that none does, and, for a stored dataset whose own years lack a rate, the years that convert.
         params:
           type: object
           description: The values the refusal names, for code. A no_data refusal carries elected_count where DFO counted the readings it elected; detail states the same count in words.
           properties:
             elected_count: { type: integer, minimum: 0, description: The readings DFO elected for a no_data part. }
+            cause: { type: string, description: "With rate_coverage_gap, what the conversion lacks: rate_missing, deflator_missing, base_year_projected or currency_unmapped." }
+            base_years:
+              type: array
+              description: With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year. Empty where none does, as for a dataset whose own years lack a rate. detail names the nearest to the one asked.
+              items:
+                type: object
+                required: [from, to]
+                properties:
+                  from: { type: integer }
+                  to: { type: integer }
         pointer: { type: string }
         retry_after: { type: integer, minimum: 0 }
         alternatives: { $ref: "#/components/schemas/AlternativeList" }
@@ -3736,10 +3765,10 @@ components:
         available: { type: boolean }
         reason:
           type: string
-          description: "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family, pinned_variable, requested_option_unavailable, invalid_role_ref or service_unavailable. There, requested_option_unavailable is a slot code or facet value the release does not hold, invalid_role_ref a role member the graph has no node for or whose kind the role does not take, and service_unavailable a check the graph did not answer, so asking again can offer the switch. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
+          description: "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family, pinned_variable, requested_option_unavailable, invalid_role_ref, service_unavailable or rate_coverage_gap. There, rate_coverage_gap is a currency without a rate in some year of a dataset of the latest year, which route 5 stores and a build refuses, requested_option_unavailable is a slot code or facet value the release does not hold, invalid_role_ref a role member the graph has no node for or whose kind the role does not take, and service_unavailable a check the graph did not answer, so asking again can offer the switch. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
         params:
           type: object
-          description: "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, and no_change, unit_not_clearable or party_totals_not_clearable for request_invalid. On the unit axis, unit states the option's unit."
+          description: "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, no_change, unit_not_clearable or party_totals_not_clearable for request_invalid, and rate_missing for rate_coverage_gap. On the unit axis, unit states the option's unit."
           additionalProperties: { type: string }
           properties:
             unit:
@@ -3761,6 +3790,15 @@ components:
         years:
           type: array
           description: The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none.
+          minItems: 1
+          items:
+            type: array
+            prefixItems: [{ type: integer }, { type: integer }]
+            items: false
+            minItems: 2
+        years_without_rate:
+          type: array
+          description: On a unit option, the years in which the dataset has rows and the conversion tables have no exchange rate the option reads, as closed spans of first and last year. The edit then also sets the window to years. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.
           minItems: 1
           items:
             type: array
@@ -5871,7 +5909,7 @@ components:
         label: { type: string }
         edit:
           $ref: "#/components/schemas/Edit"
-          description: The edit that states constant prices in the listed currency at this base year, ready to post to route 5. Absent when route 5 refuses it.
+          description: The edit that states constant prices in the listed currency at this base year, ready to post to route 5. Where the constant prices of the currency item have years_without_rate, it also sets the window to their coverage, and it is absent as theirs is. Absent when route 5 refuses it.
         active:
           type: boolean
           description: Whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. A constant-price unit the dataset serves natively, with no unit stated, marks none.
@@ -5885,26 +5923,39 @@ components:
         coverage:
           type: object
           required: [from, to]
-          description: The first and last years a request at this price basis shows, the longest run of consecutive years the dataset serves that the conversion tables convert.
+          description: The first and last years a request at this price basis shows. Where a year has no rate, they are the window that converts and holds the most years with rows, and both are years with rows.
           properties:
             from: { type: integer }
             to: { type: integer }
+        years_without_rate:
+          type: array
+          description: The years in which the dataset has rows and the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the edit then also sets the window to coverage. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.
+          minItems: 1
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: { type: integer }
+              to: { type: integer }
         base_years:
-          type: object
-          required: [from, to]
-          description: At constant prices, the first and last base years a request converts at. role=base_year with this currency lists each.
-          properties:
-            from: { type: integer }
-            to: { type: integer }
+          type: array
+          minItems: 1
+          description: At constant prices, every base year a request converts at, as ascending spans of first and last year, so a year between two spans does not convert. axis=base_year with this currency lists the same years, each with its edit.
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: { type: integer }
+              to: { type: integer }
         base_year:
           type: integer
-          description: At constant prices, the base year a request that names none completes to, within base_years, and the one edit states.
+          description: At constant prices, the base year a question that names none takes, and the one edit states. It is the default base year where that converts, else the latest year before it that has both an exchange rate and a deflator, else the first after it.
         edit:
           $ref: "#/components/schemas/Edit"
-          description: The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. Absent when route 5 refuses it, the unit the dataset already states included.
+          description: The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. With years_without_rate it also sets the window to coverage. Absent when route 5 refuses it, the unit the dataset already states included, and on a dataset of the latest year with years_without_rate, which no window of coverage states.
         active:
           type: boolean
-          description: Whether this currency at this price basis is the unit in force, as route 4's active unit option states it. The currency and price basis are the ones the definition's unit states, a role's national currency read as the code the conversion gives that role, and where the definition states none, the unit facet's currency and the price basis the dataset serves. At most one price basis of one currency item is active. At constant prices role=base_year with this currency marks the stated base year active, which can differ from base_year.
+          description: Whether this currency at this price basis is the unit in force, as route 4's active unit option states it. The currency and price basis are the ones the definition's unit states, a role's national currency read as the code the conversion gives that role, and where the definition states none, the unit facet's currency and the price basis the dataset serves. At most one price basis of one currency item is active. At constant prices axis=base_year with this currency marks the stated base year active, which can differ from base_year.
 
     # ---------- version ----------
     VersionFacts:

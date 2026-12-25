@@ -31,6 +31,7 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.reading.words.unit_text import (
@@ -38,6 +39,9 @@ from dfo_apis.search.reading.words.unit_text import (
     UnitDefaultPolicy,
     bind_unit_text,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.render.parts.departures import departures_from_facts
+from dfo_apis.search.retrieval.units.departures import conversion_period_fact, stale_trailing_fact
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -563,11 +567,41 @@ def test_a_definite_part_whose_place_check_did_not_settle_is_partial() -> None:
     assert "unsettled" not in json.dumps(partial)
 
 
+def _entity(role: str, *refs: str) -> list[dict[str, str]]:
+    return [{"role": role, "ref": ref} for ref in refs]
+
+
+_KENYA = _entity("destination", "country/KEN")
+_GROUP = {"entity_groups": {"destination": {"ref": "africa"}}}
+
+
+@pytest.mark.parametrize(
+    ("res", "places"),
+    [
+        ({"entities": _KENYA}, 1),
+        ({"entities": [*_KENYA, *_entity("origin", "country/DEU", "country/FRA")]}, 1),
+        ({"entities": _entity("observationAbout", "country/KEN")}, 1),
+        ({"entities": _entity("observationAbout", "country/KEN", "country/UGA")}, None),
+        ({"entities": _entity("origin", "country/DEU")}, None),
+        ({"entities": _KENYA} | _GROUP, None),
+        ({}, None),
+    ],
+    ids=["recipient", "and-providers", "place", "places", "provider-alone", "group", "open"],
+)
+def test_a_part_states_the_places_of_its_rows_only_where_a_build_counts_the_same(
+    res: dict[str, Any], places: int | None
+) -> None:
+    """The headline counts one year's parties, 36 providers beside Kenya, and a version counts
+    the places of its rows, Kenya alone."""
+    counts = {"financingProvider": 36, "financingRecipient": 1}
+    coverage = projection._coverage(res | {"headline": {"role_counts": counts}}) or {}
+    assert coverage.get("places") == places
+
+
 def test_a_part_whose_place_check_did_not_settle_counts_no_places_and_no_rows_of_a_pick() -> None:
     """Its scope lists the countries alone. An option keeps the edit that picks it."""
     res = {
         "scope": {"axis": "observationAbout", "members": [{"ref": "country/KEN"}]},
-        "headline": {"role_counts": {"observationAbout": 1}},
         "alternative_measures": [
             {
                 "label": "Deaths",
@@ -580,14 +614,15 @@ def test_a_part_whose_place_check_did_not_settle_counts_no_places_and_no_rows_of
     }
     fell_back = res | {"scope": res["scope"] | {"unsettled": True}}
 
-    def counts(res: dict[str, Any]) -> tuple[Any, Any, Any]:
+    def counts(res: dict[str, Any]) -> tuple[Any, Any]:
         (axis,) = projection._entity_axes(res)
         (alternative,), _ = projection._alternatives(0, {}, res, None, None, None)
-        coverage = projection._coverage(res) or {}
-        return axis["members"], coverage.get("places"), alternative.get("rows")
+        return axis["members"], alternative.get("rows")
 
-    assert counts(res) == (1, 1, 4)
-    assert counts(fell_back) == (None, None, None)
+    assert counts(res) == (1, 4)
+    assert counts(fell_back) == (None, None)
+    named = fell_back | {"entities": _entity("observationAbout", "country/KEN")}
+    assert "places" not in (projection._coverage(named) or {})
 
 
 @pytest.mark.parametrize(
@@ -1235,6 +1270,50 @@ def test_a_window_departure_is_added_where_the_engine_states_none() -> None:
         "2015 to 2020",
     )
     assert schema_errors(answer) == []
+
+
+@pytest.mark.parametrize(
+    ("fact", "clears"),
+    [
+        (
+            conversion_period_fact(
+                served=(2000, 2024),
+                converted=(2016, 2023),
+                limited_by="exchange_rates",
+                requested=None,
+                shown=(2016, 2023),
+            ),
+            False,
+        ),
+        (
+            stale_trailing_fact(asked=(2020, 2024), data_years=(2000, 2017), shown=(2013, 2017)),
+            True,
+        ),
+    ],
+    ids=["conversion", "stale-trailing"],
+)
+def test_a_year_departure_has_an_edit_unless_the_conversion_causes_it(
+    fact: DepartureFact, clears: bool
+) -> None:
+    """Every year of a dataset whose unit lacks a rate in some is a build that refuses. The
+    departure of a trailing window on stale data raises the same warning and keeps the edit
+    that returns the window to every year."""
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    definition = wire["parts"][0]["spec"]["definition"]["identity"]
+    definition["requested_window"] = {"kind": "range", "start_year": 2013, "end_year": 2017}
+    (departure,) = departures_from_facts([fact], family=None, shows_data=True)
+    wire["parts"][0]["departures"] = [
+        departure.model_dump(mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT)
+    ]
+    wire["parts"][0]["warnings"] = [
+        {"code": "date_coverage_partial", "severity": "warn", "message": "Fewer years."}
+    ]
+    answer: dict[str, Any] = {}
+    projection._resolution(answer, wire, {})
+    (stated,) = answer["parts"][0]["departures"]
+    assert stated["code"] == "year_unavailable"
+    assert ("edit" in stated) is clears
 
 
 @pytest.mark.parametrize("kind", ["exact", "breadth", "bare"])
@@ -1897,9 +1976,23 @@ def test_each_source_the_question_names_is_a_name_beside_the_served_one(
     }
 
 
+def _accepting_base_years(response: ResolveResponse) -> ResolveResponse:
+    """`response` with the engine's list of base years, which no recording holds."""
+    for part in response.parts if isinstance(response, Resolution) else ():
+        spec = getattr(part, "spec", None)
+        conversion = spec.resolved.unit_conversion if spec is not None else None
+        for currency in conversion.currencies if conversion is not None else ():
+            low, high = currency.base_year_min, currency.base_year_max
+            if low is not None and high is not None:
+                currency.base_years = list(range(low, high + 1))
+    return response
+
+
 def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
     """Every recorded answer: each response of the contract's client scenarios that
-    validates as a v1 answer, and the sentence panel."""
+    validates as a v1 answer, and the sentence panel. A recording states the range of base
+    years a version 1 answer does, so each currency accepts every year of it
+    (`_accepting_base_years`)."""
     out: list[tuple[str, ResolveResponse]] = []
     for path in sorted(SCENARIO_DIR.glob("*.json")):
         for number, exchange in enumerate(json.loads(path.read_text())["exchanges"]):
@@ -1911,7 +2004,7 @@ def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
             except ValidationError:
                 continue
             out.append((f"{path.stem}/{number}", response))
-    return [*out, *PANEL]
+    return [(name, _accepting_base_years(response)) for name, response in (*out, *PANEL)]
 
 
 def _unit_alternatives(spec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2054,7 +2147,7 @@ def test_a_recorded_part_offers_each_price_basis_it_serves_as_a_unit_row_route_5
     assert checked >= 40
 
 
-_USD = {"code": "USD", "noun": "US dollars", "base_year_min": 2000, "base_year_max": 2023}
+_USD = {"code": "USD", "noun": "US dollars", "base_years": list(range(2000, 2024))}
 _WINDOW = {"start_year": 2000, "end_year": 2024}
 
 
@@ -2113,7 +2206,147 @@ def test_a_constant_price_row_is_the_basis_the_conversion_serves(
     )
 
 
-_KES = {"code": "KES", "noun": "Kenyan shillings", "base_year_min": 2000, "base_year_max": 2023}
+@pytest.mark.parametrize("kind", ["all", "latest"])
+@pytest.mark.usefixtures("fixture_rules")
+def test_a_price_row_without_every_rate_offers_only_an_edit_a_build_accepts(kind: str) -> None:
+    """Kenyan shillings have no rate in 2010. The row's edit states the years that convert, and
+    a dataset of the latest year, which no range states, has none."""
+    base = _FLOW_BASE | {"window": {"kind": kind}}
+    shown = {"start_year": 2011, "end_year": 2024}
+    shillings = _KES | {"current_years": shown, "constant_years": _WINDOW}
+    res = {
+        "facets": {"unit": {"ref": "CurrencyUSD", "currency": "USD"}},
+        "price_bases": [{"prices": "current", "via": "served"}],
+        "unit_conversion": {
+            "currencies": [
+                _USD | {"current_years": _WINDOW, "constant_years": _WINDOW},
+                shillings | {"current_unrated": [2010]},
+            ],
+            "default_base_year": 2024,
+            "role_currencies": {"destination": "KES"},
+        },
+        "download": {"window": _WINDOW},
+    }
+    _, current, constant = projection._unit_alternatives(res, "spec_x", base, base)
+    assert (current["years"], current["years_without_rate"]) == ([[2011, 2024]], [[2010, 2010]])
+    if kind == "latest":
+        assert (current["available"], current["reason"]) == (False, "rate_coverage_gap")
+        assert "edit" not in current
+    else:
+        assert current["edit"]["set"] == {
+            "unit": {"currency": "KES", "prices": "current"},
+            "window": {"kind": "range", "from": 2011, "to": 2024},
+        }
+    assert set(constant["edit"]["set"]) == {"unit"}
+    assert "years_without_rate" not in constant
+
+
+@pytest.mark.parametrize(
+    ("cause", "entities", "years", "said"),
+    [
+        (
+            "rate_missing",
+            ["CurrencySAR@2024"],
+            [*range(2000, 2024), 2025],
+            "There is no exchange rate for Saudi riyals in 2024. "
+            "Constant prices in this currency work with base year 2023 or 2025.",
+        ),
+        (
+            "rate_missing",
+            ["CurrencySAR@2021", "CurrencySAR@2022", "CurrencySAR@2024"],
+            None,
+            "There is no exchange rate for Saudi riyals in 2021 to 2022 and 2024.",
+        ),
+        (
+            "deflator_missing",
+            ["country/DEU@2024"],
+            [],
+            "No deflator covers these figures at this base year. "
+            "No base year converts these figures in this currency.",
+        ),
+    ],
+    ids=["base-year", "current-prices", "nothing-works"],
+)
+@pytest.mark.usefixtures("fixture_rules")
+def test_a_refused_conversion_says_what_it_lacks_and_which_base_years_work(
+    cause: str, entities: list[str], years: list[int] | None, said: str
+) -> None:
+    """The same rows serve in another unit, so the refusal does not say that no dataset
+    does. Its part, tokens and answer state one sentence."""
+    general = "No data is available for this query."
+    token = {"kind": "text", "text": general, "segment": "heading", "entity_refs": []}
+    refused = {
+        "reason": "rate_coverage_gap",
+        "message": general,
+        "elected_count": 4,
+        "cause": {"code": cause, "entities": entities, "truncated": False},
+    }
+    if years is not None:
+        refused["rate_gap"] = {"unrated": {}, "asked": 2024, "accepted": years}
+    part = {"status": "no_data", "no_data": refused, "rendered_sentence": general}
+    wire = {
+        "parts": [part | {"sentence_plan": [token]}],
+        "rendered_sentence": general,
+        "sentence_plan": [token | {"part_index": 0}],
+    }
+    answer: dict[str, Any] = {}
+    projection._resolution(answer, wire, {})
+    (stated,) = answer["parts"]
+    refusal = stated["refusal"]
+    assert refusal["detail"] == f"DFO elected 4 readings. {said}"
+    spans = [{"from": 2000, "to": 2023}, {"from": 2025, "to": 2025}] if years else []
+    assert refusal["params"] == {"elected_count": 4, "cause": cause} | (
+        {} if years is None else {"base_years": spans}
+    )
+    tokens = "".join(t["text"] for t in stated["tokens"])
+    assert (stated["sentence"], tokens, answer["sentence"]) == (said, said, said)
+
+
+@pytest.mark.parametrize(
+    ("gap", "said"),
+    [
+        (
+            {"unrated": {"KES": [*range(1960, 1980)]}, "window": [1980, 2025]},
+            "There is no exchange rate for Kenyan shillings in 1960 to 1979. "
+            "The years 1980 to 2025 convert.",
+        ),
+        (
+            {"unrated": {}},
+            "There is no exchange rate for Kenyan shillings in 1960 to 1969 and other years.",
+        ),
+        (
+            {
+                "unrated": {"KES": [*range(1960, 1980)], "SAR": [2024]},
+                "asked": 2024,
+                "accepted": [],
+                "window": [1980, 2025],
+                "window_base_year": 2023,
+            },
+            "There is no exchange rate for Kenyan shillings in 1960 to 1979 and Saudi riyals in "
+            "2024. No base year converts these figures in this currency. "
+            "The years 1980 to 2025 convert, with base year 2023.",
+        ),
+    ],
+    ids=["whole-gap", "cut-short", "no-base-year"],
+)
+def test_a_long_gap_is_stated_whole_with_the_years_that_convert(
+    gap: dict[str, Any], said: str
+) -> None:
+    """The cause names ten years at most, and the tables say the rest."""
+    cause = {
+        "code": "rate_missing",
+        "entities": [f"CurrencyKES@{year}" for year in range(1960, 1970)],
+        "truncated": True,
+    }
+    facts = projection.rate_gap_facts(
+        {"reason": "rate_coverage_gap", "cause": cause, "rate_gap": gap}
+    )
+    assert facts is not None
+    assert facts[0] == said
+    assert facts[1].get("base_years") == ([] if "accepted" in gap else None)
+
+
+_KES = {"code": "KES", "noun": "Kenyan shillings", "base_years": [*range(2000, 2024), 2025]}
 
 
 @pytest.mark.parametrize(

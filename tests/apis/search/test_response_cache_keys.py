@@ -69,6 +69,7 @@ def _scope(
     unshown_left_out: bool = False,
     slot_menus_left_out: bool = False,
     unread_base_warned: bool = False,
+    base_years_settled: bool = False,
 ) -> dict:
     return scope_document(
         schema_version=schema_version,
@@ -94,6 +95,7 @@ def _scope(
         unshown_left_out=unshown_left_out,
         slot_menus_left_out=slot_menus_left_out,
         unread_base_warned=unread_base_warned,
+        base_years_settled=base_years_settled,
     )
 
 
@@ -432,6 +434,9 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         ),
         pytest.param(
             "unread_base_warned", _scope(unread_base_warned=True), id="unread_base_warned"
+        ),
+        pytest.param(
+            "base_years_settled", _scope(base_years_settled=True), id="base_years_settled"
         ),
     ],
 )

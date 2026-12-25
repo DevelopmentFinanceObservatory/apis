@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import (
     Field,
@@ -520,6 +520,15 @@ class NoData(StrictModel):
             "without unit_alternatives"
         ),
     )
+    rate_gap: SkipJsonSchema[dict[str, Any] | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "on a rate_coverage_gap refusal, the members of `runtime.errors.RateGap`: the "
+            "years without a rate, and the base years and window that convert. Set and "
+            "dumped as search_unfinished is"
+        ),
+    )
     search_unfinished: SkipJsonSchema[bool] = Field(
         default=False,
         exclude=True,
@@ -543,6 +552,8 @@ class NoData(StrictModel):
         # Left unannotated for the reason `PartSource._serialize` gives.
         data = handler(self)
         if info.context and info.context.get(ROW_IDENTITY):
+            if self.rate_gap is not None:
+                data["rate_gap"] = self.rate_gap
             if self.search_unfinished:
                 data["search_unfinished"] = True
             if self.source_unsearched:
