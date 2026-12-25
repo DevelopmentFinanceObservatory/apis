@@ -38,7 +38,7 @@ they reach past the identity's window.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
 from typing import TYPE_CHECKING, Literal
@@ -79,6 +79,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
+    ConversionAvailability,
     CountConversion,
     CountedConversion,
     counted_exact,
@@ -94,7 +95,7 @@ if TYPE_CHECKING:
 
     from dfo_apis.search.models.terms.grammar import RequestedWindow
     from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
-    from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_apis.search.scope.composite import CompositeMint, ServedComponent
     from dfo_data_tools.datacommons.graph.wire.facets import Facet
     from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
@@ -387,30 +388,74 @@ def composite_years(
     composite: CompositeMint,
     *,
     conversion: CountConversion,
-    rates: frozenset[int] | Literal["undecided"] | None,
+    catalogue: ConversionCatalogue | None,
 ) -> YearsWithData | None:
-    """The years some component of `composite` keeps a row in with its window removed
-    (`CompositeMint.served_in_every_year`), and of them only those `rates` has, as
-    `answer_years` states a plain answer's. `conversion` and `rates` are read over the plan of
-    the composite's table identity, whose recipe its components share.
+    """The years in which some component of `composite` keeps a row with its window removed
+    (`CompositeMint.served_in_every_year`), less those a missing exchange rate refuses
+    (`_unrated_years`), so a request for any stated year alone answers. `conversion` is read over
+    the plan of the composite's table identity, whose recipe its components share.
 
-    None when the conversion's effect or its rates cannot be read in memory (`UNDECIDED`), when
-    it leaves rows out and the years it keeps of a serving component are not known
+    None when the conversion's effect cannot be read in memory (`UNDECIDED`), when it leaves
+    rows out and the years it keeps of a serving component are not known
     (`ServedComponent.kept`), when the snapshot lacks a member a component reads
     (`YearCounts.settled`), and when no component has a year."""
-    if conversion == UNDECIDED or rates == UNDECIDED:
+    if conversion == UNDECIDED:
         return None
     served = composite.served_in_every_year()
     if not all(item.years.settled for item in served):
         return None
-    leaves_out = isinstance(conversion, CountedConversion) and (
-        conversion.deflator_role is not None or conversion.target_role is not None
-    )
-    if leaves_out and any(item.served and item.kept is None for item in served):
-        return None
     held = {year for item in served for year in item.served}
-    stated = held if rates is None else held & rates
-    return _years_with_data(stated, stated)
+    if isinstance(conversion, CountedConversion):
+        leaves_out = conversion.deflator_role is not None or conversion.target_role is not None
+        if catalogue is None or (
+            leaves_out and any(item.served and item.kept is None for item in served)
+        ):
+            return None
+        held -= _unrated_years(composite, served, conversion=conversion, catalogue=catalogue)
+    return _years_with_data(held, held)
+
+
+def _unrated_years(
+    composite: CompositeMint,
+    served: Sequence[ServedComponent],
+    *,
+    conversion: CountedConversion,
+    catalogue: ConversionCatalogue,
+) -> set[int]:
+    """The years in which a row of `served` has no exchange rate it converts with under
+    `composite`'s unit request, at the base year included, which a build of that year refuses
+    (`dfo_data_tools.materialise.run.composite`). In each party's own currency, the rows are
+    those of every pair in every component (`served_groups`), each read in its party's."""
+    unit = (composite.identity.facets or {})["unit"]
+    assert isinstance(unit, IdentityFacetValueRequest)
+    request = unit.request
+    converted: dict[str, set[int]] = {}
+    if isinstance(request.currency, str):
+        converted[request.currency] = {year for item in served for year in item.served}
+    else:
+        for item in served:
+            groups = served_groups(item, composite.facts)
+            names = groups.role_names
+            of_recipient = names is not None and names.recipient == conversion.target_role
+            for (recipient, donor), years in groups.pairs.items():
+                code = catalogue.national_currencies.get(recipient if of_recipient else donor)
+                # The conversion leaves out the rows of a party with no currency of its own.
+                if code is not None:
+                    converted.setdefault(code, set()).update(years)
+    availability = ConversionAvailability.of(
+        conversion.tables, conversion.recipe, natives=conversion.natives, deflator_entities=()
+    )
+    return {
+        year
+        for code, years in converted.items()
+        for year in years
+        - availability.converted_years(
+            years=frozenset(years),
+            targets=(code,),
+            prices=request.prices,
+            base_year=request.base_year,
+        ).rates
+    }
 
 
 def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[int]] | None:

@@ -1868,13 +1868,44 @@ class StoredVersions:
                 version = self.version(self.root_versions.get(content, content))
                 if not version.inputs:
                     continue
-                found |= written_amounts(version)
+                found |= self._amounts_in(version)
                 ref = version.dataset_id
             else:
                 pending.extend(node["inputs"].values())
                 ref = bare_dcid(node["frame"]["spec_id"])
             if (amount := self._prices_under(node).declared) is not None:
                 found[ref] = amount
+        return found
+
+    def _amounts_in(self, version: Version) -> dict[str, SeriesAmount]:
+        """What the variables that calculations wrote in the stored derived `version` are amounts
+        in, by id: as its build recorded them, or, for a version stored without this record, from
+        its definition's steps and the step it records for each id (`written_by`). The id of a
+        version that records neither has none."""
+        if WRITTEN_AMOUNTS in version.facts:
+            return written_amounts(version)
+        steps = {step["as"]: step for step in self._definition(version.dataset_id)["steps"]}
+
+        def prices(name: str) -> NativePrices:
+            if name not in steps:
+                return self._native_prices(version.inputs[name])
+            step = steps[name]
+            under = NativePrices()
+            for side in ("input", "of"):
+                if side in step:
+                    under |= prices(step[side])
+            # The per cent of a share is no native unit.
+            return replace(under, in_percent=False) if verb_of(step) == "share_of" else under
+
+        found: dict[str, SeriesAmount] = {}
+        for version_id in version.inputs.values():
+            read = self.version(version_id)
+            if read.inputs:
+                found |= self._amounts_in(read)
+        stored = cast("Mapping[str, str]", version.facts.get(WRITTEN_BY) or {})
+        for ref, name in stored.items():
+            if (amount := prices(name).declared) is not None:
+                found[bare_dcid(ref)] = amount
         return found
 
     def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:

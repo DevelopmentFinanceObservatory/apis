@@ -7,9 +7,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import MappingProxyType
+from typing import Any
 
+import httpx
 import pytest
 
+from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.models.spec.coverage import YearsWithData
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest
@@ -19,10 +22,26 @@ from dfo_apis.search.retrieval.units.conversion import (
     CountedConversion,
     recipe_conversion,
 )
-from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue, RecipeTables
+from dfo_apis.search.retrieval.units.conversion_catalogue import (
+    ConversionCatalogue,
+    RecipeTables,
+    bound_conversion_catalogue,
+)
 from dfo_apis.search.scope.composite import CompositeMint, served_components
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.convertibility import composite_omission_departure
+from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search.scope import test_provider as provider
+from tests.apis.search.support._harness import MATERIALISE_BASE_URL, offline_resolve, walk_arcs
+from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
+from tests.apis.search.test_promote_shape_sample import SampleReader
+from tests.apis.search.test_whole_total_bind_e2e import DAC2A, DAC2A_ATTRIBUTED, DAC2A_MEMBER
+from tests.data_tools.materialise._rate_table_support import (
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
 
 _TAIWAN = "country/TWN"
 _AZERBAIJAN = "country/AZE"
@@ -171,7 +190,7 @@ def test_a_composite_states_the_years_a_build_has_rows_for_outside_its_window(do
     conversion = _constant_dollars(mint)
     whole = _headline(*donors, window=(1960, 2025))
 
-    stated = composite_years(mint, conversion=conversion, rates=None)
+    stated = composite_years(mint, conversion=conversion, catalogue=_CATALOGUE)
 
     # Net flows end in 2017 and grant equivalents follow, so a window of 2019 names one table's.
     assert stated == YearsWithData(start_year=2015, end_year=last, gap_years=gaps)
@@ -181,13 +200,120 @@ def test_a_composite_states_the_years_a_build_has_rows_for_outside_its_window(do
 def test_a_composite_states_no_year_its_conversion_does_not_settle():
     mint = _headline(_TAIWAN)
     conversion = _constant_dollars(mint)
-    rated = frozenset(range(2016, 2024))
 
-    assert composite_years(mint, conversion=conversion, rates=rated) == YearsWithData(
+    def stated(rated: frozenset[int], *, of: CompositeMint = mint) -> YearsWithData | None:
+        tables = replace(conversion.tables, rate_years={"USD": rated})
+        return composite_years(
+            of, conversion=replace(conversion, tables=tables), catalogue=_CATALOGUE
+        )
+
+    assert stated(frozenset(range(2016, 2024))) == YearsWithData(
         start_year=2016, end_year=2023, gap_years=[2022]
     )
-    assert composite_years(mint, conversion=UNDECIDED, rates=None) is None
-    assert composite_years(mint, conversion=conversion, rates=UNDECIDED) is None
-    assert composite_years(mint, conversion=conversion, rates=frozenset()) is None
+    # The base year, 2020, has no rate, so no year converts.
+    assert stated(_YEARS - {2020}) is None
+    assert composite_years(mint, conversion=UNDECIDED, catalogue=_CATALOGUE) is None
+    assert composite_years(mint, conversion=conversion, catalogue=None) is None
     unread = replace(mint, facts=replace(mint.facts, kept_years=None))
-    assert composite_years(unread, conversion=conversion, rates=None) is None
+    assert stated(_YEARS, of=unread) is None
+
+
+_KENYA, _ETHIOPIA = "country/KEN", "country/ETH"
+
+
+@pytest.mark.parametrize("role", ["destination", "origin"])
+@pytest.mark.parametrize("prices", ["current", "constant"])
+@pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+def test_a_year_stated_in_each_party_s_own_currency_is_one_the_definition_answers(
+    role, prices, monkeypatch
+):
+    """Kenya is in the imputed line alone, so the table the answer reads has no row to it, and its
+    currency has no rate in 2019. A year is stated exactly where a request for it alone answers."""
+    party = _KENYA if role == "destination" else "country/FRA"
+    held = {
+        (DAC2A_MEMBER, "country/FRA", _ETHIOPIA): 100,
+        (DAC2A_ATTRIBUTED, "country/FRA", _ETHIOPIA): 7,
+        (DAC2A_ATTRIBUTED, "country/FRA", _KENYA): 11,
+    }
+    dac2a.patched_coverage(monkeypatch, held, unit="CurrencyUSD")
+    currencies = {_KENYA: "KES", _ETHIOPIA: "ETB", "country/FRA": "EUR"}
+    years = frozenset(range(2015, 2023))
+    late = currencies[party]
+    recipe = "ConversionRecipeDAC"
+    catalogue = ConversionCatalogue(
+        recipes=MappingProxyType({DAC2A: recipe}),
+        tables=MappingProxyType(
+            {
+                recipe: RecipeTables(
+                    rate_years={
+                        code: years - {2019} if code == late else years
+                        for code in ("USD", *currencies.values())
+                    },
+                    deflator_years={"country/FRA": years},
+                    base_year_min=2015,
+                    base_year_max=2022,
+                )
+            }
+        ),
+        national_currencies=MappingProxyType(currencies),
+        default_base_year=2021,
+        entity_names=MappingProxyType({}),
+    )
+    graph = dac2a.graph_with_parties()
+    server = RateTableServer(
+        recipe_table_bodies(
+            recipe,
+            rates={
+                f"Currency{code}": dict.fromkeys(sorted(rated), 1.0)
+                for code, rated in catalogue.tables[recipe].rate_years.items()
+            },
+            deflators={"country/FRA": dict.fromkeys(sorted(years), 100.0)},
+        ),
+        fallback=lambda _request: httpx.Response(404),
+    )
+    arcs = conversion_arcs(
+        recipe_id=recipe,
+        provenance_id=DAC2A,
+        currencies={
+            "CurrencyUSD": (),
+            **{f"Currency{c}": (place,) for place, c in currencies.items()},
+        },
+    )
+    clients: dict[str, Any] = {
+        "graph": graph,
+        "llm": ScriptedLLM(dac2a.VARIABLE),
+        "sdmx": dac2a.fake_sdmx(held, unit="CurrencyUSD"),
+        "materialise_graph": SampleReader(serve=True, arcs=walk_arcs(graph) | arcs),
+        "materialise_sdmx": server.client(base_url=MATERIALISE_BASE_URL),
+        "rate_cache": RateTableCache(),
+    }
+    request = {"currency": {"role": role}, "prices": prices}
+    if prices == "constant":
+        request["base_year"] = 2021
+    identity = dac2a.base_identity(DAC2A_INCLUSIVE)
+    document = identity.model_dump(mode="json", exclude_none=True)
+    document["facets"]["unit"] = {"state": "value", "request": request}
+
+    def answered(year: int) -> DefinitePart | None:
+        window = {"kind": "range", "start_year": year, "end_year": year}
+        posted = BaseIdentity.model_validate({**document, "requested_window": window})
+        response = offline_resolve(dac2a.resubmit_request(posted), **clients)
+        (part,) = response.parts
+        return part if isinstance(part, DefinitePart) else None
+
+    with bound_conversion_catalogue(catalogue):
+        parts = {year: answered(year) for year in (2019, 2020, 2021)}
+
+    part = parts[2021]
+    assert part is not None
+    stated = part.spec.resolved.years_with_data
+    assert stated is not None and not stated.gap_years
+    assert {y for y, each in parts.items() if each is not None} == set(
+        range(stated.start_year, stated.end_year + 1)
+    )

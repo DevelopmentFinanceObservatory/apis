@@ -5197,6 +5197,46 @@ def _csv_names(rig, facts: dict, *, column: str = "stat_var_label") -> dict[str,
         return {row["stat_var"]: row[column] for row in rows}
 
 
+@pytest.mark.parametrize("kept", [False, True], ids=["working", "kept"])
+def test_a_version_stored_without_what_its_variables_are_amounts_in_gains_it(rig, kept):
+    """A calculation over it reads this from its steps, and a build that gives it again states it
+    on the row, also on one that is kept."""
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
+    ratio = {"as": "ratio", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+    both = {"as": "both", "op": "join", "input": "part", "of": "ratio", "by": "recipient"}
+    steps = [_SUM, _EACH_SHARE, {**ratio, "operation": "quotient"}, both]
+    joined = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    assert _build(rig, joined).status_code == 201
+    version_id = _latest(rig, joined)
+
+    def facts_of(version: str) -> dict:
+        [(facts,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", version)
+        return facts
+
+    whole = facts_of(version_id)
+    assert len(whole["written_amounts"]) == 2
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'written_amounts' WHERE id = %s", version_id
+    )
+    row = {"as": "row", "op": "filter", "input": "stored"}
+    row |= {"where": {"column": "recipient", "in": ["country/GHA", "country/KEN"]}}
+    over = _derived(rig, {"inputs": {"stored": joined}, "steps": [row]})
+    assert _build(rig, over).status_code == 201
+    assert facts_of(_latest(rig, over))["written_amounts"] == whole["written_amounts"]
+    assert "written_amounts" not in facts_of(version_id)
+
+    if kept:
+        _sql(
+            "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s",
+            version_id,
+        )
+    _sql(_STALE_MARK, joined)
+    assert _build(rig, joined).is_success
+
+    assert _latest(rig, joined) == version_id
+    assert facts_of(version_id)["written_amounts"] == whole["written_amounts"]
+
+
 def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypatch):
     """The rows, the axis, the legend and the picker of a drawing give the name of the step, also
     where a `join` has the rows of two and where a stored calculation wrote them."""

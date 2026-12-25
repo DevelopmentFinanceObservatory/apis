@@ -160,7 +160,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     unserved_entities,
     unserved_members,
 )
-from dfo_apis.search.retrieval.units.conversion import counted_conversion
+from dfo_apis.search.retrieval.units.conversion import counted_conversion, served_facet_keys
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import members_left_out
 from dfo_apis.search.retrieval.units.rate_years import request_rate_years
@@ -1807,13 +1807,12 @@ def build_spec(
         download = composite.download()
         asked = composite.identity.facets
         converts = isinstance((asked or {}).get("unit"), IdentityFacetValueRequest)
-        if scope_settled and (free is not None or not converts):
+        # The units the rows convert from are those of the plan's facets.
+        if scope_settled and (not converts or (free is not None and served_facet_keys(free))):
             years_with_data = composite_years(
                 composite,
                 conversion=counted_conversion(free, asked, catalogue=conversion_catalogue),
-                rates=None
-                if free is None
-                else request_rate_years(free, asked, catalogue=conversion_catalogue),
+                catalogue=conversion_catalogue,
             )
     elif plan is not None:
         conversion = counted_conversion(plan, identity_doc.facets, catalogue=conversion_catalogue)
