@@ -18,6 +18,7 @@ from dfo_data_tools.indexes.unit_words.currency_nouns import (
     CURRENCY_NOUNS,
     CURRENCY_SINGULAR_NOUNS,
 )
+from search.engine.entry.currency_names import CURRENCY_NAMES_BY_CODE
 from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.normal_form import normalise_read
 from search.engine.entry.parser_parts import read_parser_query
@@ -235,3 +236,82 @@ def test_constant_local_currency_keeps_both() -> None:
         "GDP of Kenya in constant local currency", _gdp("Kenya", {"prices": "constant"})
     )
     assert (read.currency, read.prices) == ("local", "constant")
+
+
+@pytest.mark.parametrize(
+    "form",
+    ["Aid to Kenya in {} 4 sectors", "Aid in {} African countries", "Pledged in {}26",
+     "Pledged in {} 28", "The {} programme in Kenya"],
+)  # fmt: skip
+def test_no_code_before_a_word_it_qualifies_asks_for_a_currency(form) -> None:
+    read = {code: _read(form.format(code), _gdp("Kenya", None)) for code in ISO_4217_CODES}
+    assert {code for code, found in read.items() if found != ([(None, None)], [])} == set()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Aid to countries in the CFA franc zone",
+        "Aid from the rand monetary area",
+        "Aide aux pays de la zone franc",
+        "Aid to Kenya in PEN and paper",
+        "Cereal yield of Kenya in pounds per hectare",
+        "Aid in RAND Corporation studies",
+        "In sum, aid to Kenya",
+    ],
+)
+def test_words_that_hold_a_currency_s_name_ask_for_none(query) -> None:
+    assert _read(query, _gdp("Kenya", None)) == ([(None, None)], [])
+
+
+@pytest.mark.parametrize(
+    ("words", "code"),
+    [
+        ("en dollars canadiens", "CAD"),
+        ("en dólares canadienses", "CAD"),
+        ("en francs CFA", "XOF"),
+        ("en francs CFA", "XAF"),
+        ("en francos CFA", "XOF"),
+        ("in rands", "ZAR"),
+        ("en yens", "JPY"),
+        ("in $CAD", "CAD"),
+        ("in CAD$", "CAD"),
+        ("in Canadian $", "CAD"),
+        ("in KES since 2000", "KES"),
+        ("in TRY and euros", "TRY"),
+        ("in PPP dollars", "PPP"),
+        ("in US cents per pound", "USD"),
+    ],
+)
+def test_a_code_that_the_words_can_mean_stays(words, code) -> None:
+    units, _ = _read(f"GDP of Kenya {words}", _gdp("Kenya", {"currency": code}))
+    assert units == [(code, None)]
+
+
+@pytest.mark.parametrize("query", ["US$ aid to Sierra Leone", "Aid in US$ to Sierra Leone"])
+def test_the_leone_of_sierra_leone_is_no_currency(query) -> None:
+    assert _read(query, _gdp("Sierra Leone", {"currency": "USD"})) == ([("USD", None)], [])
+
+
+@pytest.mark.parametrize(("place", "code"), [("Cameroun", "XAF"), ("Sénégal", "XOF")])
+def test_a_country_says_which_cfa_franc(place, code) -> None:
+    catalogue = ConversionCatalogue(
+        recipes=MappingProxyType({}),
+        tables=MappingProxyType({}),
+        national_currencies=MappingProxyType({"country/CMR": "XAF", "country/SEN": "XOF"}),
+        default_base_year=2023,
+    )
+    with bound_conversion_catalogue(catalogue):
+        read = _read(f"Aide au {place} en francs CFA", _gdp(place, {"currency": "XOF"}))
+    assert read == ([(code, None)], [])
+
+
+def test_every_french_spanish_and_portuguese_name_is_read_as_its_currency() -> None:
+    names = {name: code for code, each in CURRENCY_NAMES_BY_CODE.items() for name in each}
+    names = {name: code for name, code in names.items() if not name.endswith(" cfa")}
+    assert CURRENCY_NAMES_BY_CODE.keys() == ISO_4217_CODES
+    read = {
+        name: _read(f"PIB du Kenya en {name}", _gdp("Kenya", {"currency": "KES"})) for name in names
+    }
+    wrong = {name: found for name, found in read.items() if found != ([(names[name], None)], [])}
+    assert wrong == {}
