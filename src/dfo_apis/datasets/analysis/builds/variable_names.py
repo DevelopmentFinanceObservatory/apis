@@ -113,10 +113,12 @@ class _Output:
 @dataclass
 class _Calculation:
     """The steps of a version and of every calculation under it, in one list. `versions` and
-    `definitions` are the rows of them all (`_read_lineage`)."""
+    `definitions` are the rows of them all (`_read_lineage`). Without `led` no name says that its
+    values are ranks, and none that they are changes unless a later step of two sides reads them."""
 
     versions: Mapping[str, Naming]
     definitions: Mapping[str, Mapping[str, Any]]
+    led: bool = True
     steps: list[Step] = field(default_factory=list)
     written: list[_Written] = field(default_factory=list)
     outputs: dict[str, _Output] = field(default_factory=dict)
@@ -147,9 +149,11 @@ class _Calculation:
         read = outputs[step["input"]]
         params = _params(step)
         if "of" not in step:
+            if not self.led and step.get("output") == "position":
+                params["params"].pop("per_period")
             made = self._add(op=step["op"], input=read.step, **params)
             output = replace(read, step=made, members=_members(step, read))
-            if (lead := lead_of(self.steps[-1])) is None:
+            if (lead := lead_of(self.steps[-1])) is None or not self.led:
                 return output
             return replace(
                 output,
@@ -296,6 +300,7 @@ def variable_labels(
     enrichment: LabelLookup,
     deadline: float | None,
     units: Iterable[str] = (),
+    led: bool = True,
 ) -> dict[str, str]:
     """The labels that `written_labels` gives. A reader has its rows by then, so a failed read of
     the store or of a definition costs only the names: each id is then called `CALCULATED`. A
@@ -310,6 +315,7 @@ def variable_labels(
             enrichment=_ReaderLabels(enrichment),
             deadline=deadline,
             units=units,
+            led=led,
         )
     except (*STORE_FAILURES, SpecRegistryError, IdentityError, KeyError, ValueError) as exc:
         logger.warning(
@@ -349,13 +355,16 @@ def written_labels(
     enrichment: LabelLookup,
     deadline: float | None,
     units: Iterable[str] = (),
+    led: bool = True,
 ) -> dict[str, str]:
     """The label of each of `refs`, the ids of the rows' variables without their `dcid:`, that a
     calculation wrote, and of each such id in the unit texts `units`. An id that no step of
     `version` is known by is called `CALCULATED`, so a reader never has the id. `refs` has the
     graph's label of each other variable, which is in the result only where the values are changes
-    of it, "Change in ...", or ranks by it, "Rank by ...". No two variables of the version have one
-    label.
+    of it, "Change in ...", or ranks by it, "Rank by ...". No two of the labels it gives are one.
+
+    Without `led` the labels are those that a card has whose label was made with no such words
+    (`_Calculation`), from the same steps.
 
     Raises:
         DatasetStoreError: the store did not answer.
@@ -377,7 +386,7 @@ def written_labels(
     names: Mapping[str, str] = {}
     titles: Mapping[str, str] = {}
     output = _Output("")
-    calculation = _Calculation(versions, definitions)
+    calculation = _Calculation(versions, definitions, led=led)
     if version.version_id in versions:
         output = calculation.output(version.version_id)
         if wanted:
@@ -393,6 +402,9 @@ def written_labels(
         else:
             name = _step_name(ref, output.variables, names, sure=False)
         rows[ref] = CALCULATED if name is None else as_label(name)
+    for ref, label in sorted(plain.items()):
+        if leads := _leads(ref, output, calculation):
+            rows[ref] = labels[ref] = as_label(led_name(label, leads))
     by_ref = {each.ref: each for each in output.variables if each.ref is not None}
     rows = names_apart(
         rows,
@@ -401,7 +413,7 @@ def written_labels(
         vocabulary=_vocabulary(titles),
         limit=LABEL_MAX,
     )
-    for ref in wanted:
+    for ref in list(labels):
         if ref in rows:
             labels[ref] = rows[ref]
         # A unit can name a step whose rows are not the result's.
@@ -410,32 +422,23 @@ def written_labels(
                 labels[ref] = as_label(name)
         elif name := _step_name(ref, calculation.written, names, sure=True):
             labels[ref] = as_label(name)
-    for ref, label in plain.items():
-        if leads := _leads(ref, output, calculation):
-            labels[ref] = as_label(led_name(label, leads))
     return labels
-
-
-_LEADS = (("change in",), ("rank by",), ("change in", "rank by"), ("rank by", "change in"))
-"""The words that the steps of one calculation can put before a name (`lead_of`). A growth reads no
-growth, and a rank no ranks."""
-
-
-def is_change_of(label: str, of: str) -> bool:
-    """Whether `label` names the changes of what is called `of`, the ranks by it, or the one of the
-    other."""
-    return any(label == as_label(led_name(of, leads)) for leads in _LEADS)
 
 
 def _leads(ref: str, output: _Output, calculation: _Calculation) -> tuple[str, ...]:
     """The words that say what the values under `ref`, a variable that no step of two sides wrote,
-    are of it (`lead_of`). None where the rows can have it in two ways."""
+    are of it (`lead_of`). None where the rows can have it in two ways. A base whose trace names no
+    variables can have any."""
     own = output.own
     if ref.startswith(_SUM):
         own = [each for each in own if each[0] == ref.partition(".")[0]]
     elif len({leads for _, leads in own}) > 1:
-        resolved = {row.dataset_id: row.resolved for row in calculation.versions.values()}
-        own = [each for each in own if f"dcid:{ref}" in resolved.get(each[0], ())]
+        having = {
+            row.dataset_id
+            for row in calculation.versions.values()
+            if not row.inputs and (not row.resolved or f"dcid:{ref}" in row.resolved)
+        }
+        own = [each for each in own if each[0] in having]
     found = {leads for _, leads in own}
     return found.pop() if len(found) == 1 else ()
 
@@ -602,7 +605,6 @@ __all__ = [
     "family_name",
     "frame_variables",
     "is_calculated",
-    "is_change_of",
     "joined_within_label_max",
     "named_facts",
     "resolved_variables",

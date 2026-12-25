@@ -2736,7 +2736,9 @@ _AID_VERSION = ("spec_" + "1" * 32, "cv_" + "1" * 32)
 _INCOME_VERSION = ("spec_" + "2" * 32, "cv_" + "2" * 32)
 
 
-def _input_record(version: tuple[str, str], *, variable: str, recipient: str) -> DescriptionRecord:
+def _input_record(
+    version: tuple[str, str], *, variable: str | None, recipient: str
+) -> DescriptionRecord:
     """A dataset version's record whose title names `variable` and the fixed `recipient`."""
     return DescriptionRecord(
         id=version[0],
@@ -3284,13 +3286,15 @@ def test_load_says_that_the_rows_of_a_variable_are_ranks_by_it(steps, lead):
 
 
 @pytest.mark.parametrize(
-    ("right", "label"),
+    ("right", "other", "label"),
     [
-        pytest.param("s2", "Rank by total population", id="beside-another-dataset"),
-        pytest.param("s1", "Total population", id="beside-its-own-amounts"),
+        pytest.param("s2", "GNI", "Rank by total population", id="beside-another-dataset"),
+        pytest.param("s1", "GNI", "Total population", id="beside-its-own-amounts"),
+        pytest.param("s2", None, "Total population", id="beside-a-dataset-of-several-variables"),
+        pytest.param("s2", "unread", "Total population", id="beside-a-dataset-without-a-record"),
     ],
 )
-def test_load_words_a_joined_variable_as_the_side_that_has_it(right, label):
+def test_load_words_a_joined_variable_as_the_side_that_has_it(right, other, label):
     rows: list[list[object]] = [["dcid:Count_Person", "country/ETH", "2015", 1.0, None, None]]
     steps = [
         _RETRIEVE_AID,
@@ -3306,10 +3310,27 @@ def test_load_words_a_joined_variable_as_the_side_that_has_it(right, label):
     reader.record = reader.record.model_copy(update={"computed": computed})
     reader.inputs = {
         version: _input_record(version, variable=variable, recipient="country/ETH")
-        for version, variable in zip(held, ("Count_Person", "GNI"), strict=True)
+        for version, variable in zip(held, ("Count_Person", other), strict=True)
+        if variable != "unread"
     }
 
     assert store.load(frame_ref=frame_ref).labels["dcid:Count_Person"] == label
+
+
+def test_load_tells_two_variables_apart_after_the_words_of_a_rank():
+    long = "Aid to " + "the least developed countries and " * 6
+    names = {"Aid_One": f"{long[:195]}one", "Aid_Two": f"{long[:195]}two"}
+    rows: list[list[object]] = [
+        [f"dcid:{variable}", "country/ETH", "2015", 1.0, None, None] for variable in names
+    ]
+    steps = [_RETRIEVE_AID, {**_RANKS, "id": "s2", "input": "s1"}]
+    store, frame_ref, _, _ = computed_frame_store(rows=rows, steps=steps, graph_labels=names)
+
+    labels = store.load(frame_ref=frame_ref).labels
+
+    first, second = (labels[f"dcid:{variable}"] for variable in names)
+    assert first != second
+    assert {first[:8], second[:8]} == {"Rank by "}
 
 
 def test_load_names_the_ranks_of_a_share_after_the_share():

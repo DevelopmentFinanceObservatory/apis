@@ -440,19 +440,19 @@ def computed_labels(
             if step.stat_var is not MISSING and step.id in by_step
         )
     labelled = {variable: as_label(name) for variable, name in names.items()}
+    own: dict[str, str] = {}
     if steps:
         written = {step.stat_var: step.id for step in steps if step.stat_var is not MISSING}
         by_a_step = {ref: label for ref, label in labelled.items() if ref in written}
+        for ref in sorted(set(variables) & labels.keys()):
+            bare = ref.removeprefix(STAT_VAR_REF_PREFIX)
+            if bare not in labelled and (over := _leads_of(bare, sources, inputs=inputs)):
+                own[bare] = labels[ref]
+                by_a_step[bare] = as_label(led_name(labels[ref], over))
         labelled |= names_apart(
             by_a_step, steps=steps, written=written, vocabulary=vocabulary, limit=LABEL_MAX
         )
-    found = {f"{STAT_VAR_REF_PREFIX}{variable}": label for variable, label in labelled.items()}
-    if steps:
-        for ref in sorted(set(variables) & labels.keys() - found.keys()):
-            bare = ref.removeprefix(STAT_VAR_REF_PREFIX)
-            if over := _leads_of(bare, sources, inputs=inputs):
-                found |= {ref: as_label(led_name(labels[ref], over)), bare: labels[ref]}
-    return found
+    return own | {f"{STAT_VAR_REF_PREFIX}{variable}": label for variable, label in labelled.items()}
 
 
 def _leads_of(
@@ -462,16 +462,17 @@ def _leads_of(
     inputs: Sequence[DescriptionRecord],
 ) -> tuple[str, ...]:
     """The words that say what the values under `variable`, which a stored version has, are of it,
-    from the `sources` of the rows (`row_sources`). Where they differ, those of the versions of that
-    variable count, and none where these differ too."""
+    from the `sources` of the rows (`row_sources`). Where they differ, a version whose record in
+    `inputs` names another variable alone does not count. One of several variables, or without a
+    record, can have it. None where those that count differ too."""
     read = [(step.input.id, leads) for step, leads in sources if isinstance(step.input, VersionRef)]
     if len({leads for _, leads in read}) > 1:
-        of = {
+        others = {
             held.id
             for held in inputs
-            if held.variables is not None and held.variables.variable == variable
-        } | {variable.partition(".")[0]}
-        read = [each for each in read if each[0] in of]
+            if held.variables is not None and held.variables.variable not in (None, variable)
+        }
+        read = [each for each in read if each[0] not in others]
     return _one({leads for _, leads in read})
 
 
