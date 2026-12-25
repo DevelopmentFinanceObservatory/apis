@@ -1259,17 +1259,18 @@ def _preview(res: Mapping[str, Any]) -> dict | None:
 
 
 def _open_axes(res: Mapping[str, Any]) -> list[dict]:
-    """Every constraint axis that varies across the part's members, with its values. It also says
-    whether a build sums its members over the axis into one complete indicator, which the
-    `summable` of the slot on the axis's property says."""
+    """Every constraint axis that varies across the part's members, with its values: those the
+    question left open, then those the definition binds, marked `bound`. Each says whether a
+    build sums the members over the axis into one complete series, which the `summable` of the
+    slot on the axis's property says, however the slot is bound."""
     summable = {
         ((slot.get("key") or {}).get("property") or {}).get("ref"): bool(slot.get("summable"))
         for slot in res.get("slots") or []
     }
     out = []
-    for fact in res.get("open_axis_facts") or []:
-        if not fact.get("varies"):
-            continue
+    facts = [(fact, False) for fact in res.get("open_axis_facts") or [] if fact.get("varies")]
+    facts += [(fact, True) for fact in res.get("bound_axis_facts") or []]
+    for fact, bound in facts:
         values = [
             {"value": (v.get("value") or {}).get("ref"), "count": v.get("count") or 0}
             for v in fact.get("values") or []
@@ -1283,6 +1284,7 @@ def _open_axes(res: Mapping[str, Any]) -> list[dict]:
                 "unstated": fact.get("undeclared_count") or 0,
                 "summable": summable.get(fact.get("property"), False),
             }
+            | ({"bound": True} if bound else {})
         )
     return out
 

@@ -1097,12 +1097,15 @@ class OpenAxisFact:
     `member_values` maps a member dcid to the value dcid it declares, or `None` when it
     declares none. Keying by member makes a union over overlapping member sets count
     each member once. `value_names` maps a value dcid to its label from the shape's value
-    labels (`ShapeDraft.value_labels`), for values the code index does not label.
+    labels (`ShapeDraft.value_labels`), for values the code index does not label. `bound`
+    says that the definition binds the axis, to several codes or to one whose members state
+    codes inside it, where every other fact is of an axis left open.
     """
 
     property: str
     member_values: Mapping[str, str | None]
     value_names: dict[str, str] = field(default_factory=dict, compare=False)
+    bound: bool = False
 
     @property
     def values(self) -> frozenset[str | None]:
@@ -1124,13 +1127,14 @@ def open_constraint_axes(
     *,
     value_labels: Mapping[str, str],
 ) -> tuple[OpenAxisFact, ...]:
-    """Return unbound constraint axes in first-observed member order.
+    """Return the members' constraint axes in first-observed member order, each one
+    `bound_values` binds marked `OpenAxisFact.bound`.
 
     `members` maps each served member's dcid to its facts. Include unresolved
     properties. A member with no resolved value contributes `None`. Each fact includes
     the labels `value_labels` provides for its values: the shape's value labels
     (`ShapeDraft.value_labels`), which one batched label read gave every constraint value
-    of the shape's members and family. Return `()` when no open axis exists.
+    of the shape's members and family. Return `()` when the members state no axis.
     """
     member_constraints = {dcid: m.read_constraints() for dcid, m in members.items()}
     order: list[str] = []
@@ -1142,8 +1146,6 @@ def open_constraint_axes(
                 order.append(prop)
     facts = []
     for prop in order:
-        if prop in bound_values:
-            continue
         member_values = {
             dcid: constraints.get(prop) for dcid, constraints in member_constraints.items()
         }
@@ -1156,6 +1158,7 @@ def open_constraint_axes(
                     for v in member_values.values()
                     if v is not None and (label := value_labels.get(v)) is not None
                 },
+                bound=prop in bound_values,
             )
         )
     return tuple(facts)

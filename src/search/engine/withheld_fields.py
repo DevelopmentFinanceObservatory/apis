@@ -501,6 +501,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
             "headline": None,
             "years_with_data": None,
             "available_at_place": None,
+            "bound_axis_facts": None,
             "_unserved_entities": (),
             "_unserved_members": (),
             "_data_years": None,

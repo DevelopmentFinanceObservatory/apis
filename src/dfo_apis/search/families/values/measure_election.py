@@ -122,9 +122,9 @@ def served_open_axes(
     *,
     value_labels: Mapping[str, str],
 ) -> tuple[OpenAxisFact, ...]:
-    """The open constraint axes an answer states (`open_constraint_axes`): the axes
-    `bindings` leave unbound, over the members its read serves, `served`, in that order,
-    each read from `member_facts`. A first answer, its resubmit and a nearest-real
+    """The constraint axes of the members an answer's read serves, `served`, in that order,
+    each read from `member_facts` (`open_constraint_axes`): the axes `bindings` leave
+    unbound, and those they bind, marked so. A first answer, its resubmit and a nearest-real
     suggestion state the same facts because each reads them here."""
     return open_constraint_axes(
         bound_values_from_bindings(bindings),

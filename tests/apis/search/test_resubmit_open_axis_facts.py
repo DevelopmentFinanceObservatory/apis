@@ -86,4 +86,6 @@ def test_a_request_with_no_open_axis_still_publishes_none():
 
     assert region.status == "definite"
     assert region.specs[0].resolved.open_axis_facts is None
-    assert region.open_axis_facts == ()
+    assert [(fact.property, fact.bound) for fact in region.open_axis_facts] == [
+        ("activitySource", True)
+    ]

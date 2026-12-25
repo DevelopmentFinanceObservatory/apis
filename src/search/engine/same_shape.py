@@ -443,6 +443,7 @@ def _union_open_axis_facts(group: list[RegionResult]) -> tuple[OpenAxisFact, ...
     for prop in order:
         member_values: dict[str, str | None] = {}
         value_names: dict[str, str] = {}
+        bound = False
         for r in group:
             fact = next((f for f in r.open_axis_facts if f.property == prop), None)
             if fact is None:
@@ -450,8 +451,11 @@ def _union_open_axis_facts(group: list[RegionResult]) -> tuple[OpenAxisFact, ...
             else:
                 member_values.update(fact.member_values)
                 value_names |= fact.value_names
+                bound = bound or fact.bound
         merged.append(
-            OpenAxisFact(property=prop, member_values=member_values, value_names=value_names)
+            OpenAxisFact(
+                property=prop, member_values=member_values, value_names=value_names, bound=bound
+            )
         )
     return tuple(merged)
 
@@ -459,7 +463,7 @@ def _union_open_axis_facts(group: list[RegionResult]) -> tuple[OpenAxisFact, ...
 def _served_member_dcids(region: RegionResult) -> list[str]:
     """The statistical variables ``region`` serves.
 
-    Every open-axis fact keys all served members. A region with no fact reads its
+    Every axis fact keys all served members. A region with no fact reads its
     Spec's members.
     """
     if region.open_axis_facts:

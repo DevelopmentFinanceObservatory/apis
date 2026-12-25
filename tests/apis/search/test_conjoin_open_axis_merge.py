@@ -299,6 +299,32 @@ def test_merged_value_counts_and_undeclared_count_sum_to_the_served_statvars(
     )
 
 
+def test_a_merge_unions_a_bound_axis_apart_from_the_open_ones():
+    """Members bound to one purpose, each serving another code inside it: the merged Spec
+    states the axis among its bound ones alone."""
+    shape = recipient_only_shape()
+    regions = [
+        region_result(
+            where_bound_spec(shape, country, dcid),
+            f"aid to {country}",
+            earliest_index=position,
+            open_axis_facts=(
+                OpenAxisFact(property="crsPurpose", member_values={dcid: code}, bound=True),
+            ),
+        )
+        for position, (country, dcid, code) in enumerate(
+            [("country/KEN", "sv_kenya", "A01"), ("country/ETH", "sv_ethiopia", "A02")]
+        )
+    ]
+
+    ((merged,), _residual) = collapse_same_shape(regions)
+
+    resolved = merged.spec.resolved
+    assert resolved.open_axis_facts is None
+    (fact,) = resolved.bound_axis_facts or []
+    assert (fact.property, fact.distinct_count) == ("crsPurpose", 2)
+
+
 def test_a_group_with_no_open_axis_facts_at_all_publishes_none():
     """Neither member declares any open constraint property: the merge
     must not fabricate one, matching build_spec's own default."""

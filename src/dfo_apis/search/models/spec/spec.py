@@ -5,8 +5,12 @@ from collections.abc import Iterable, Sequence
 from pydantic import (
     Field,
     PrivateAttr,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
     field_validator,
+    model_serializer,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_apis.search.models.spec.coverage import Coverage, Headline, HeldBack, YearsWithData
 from dfo_apis.search.models.spec.observations import SpecObservations
@@ -26,7 +30,7 @@ from dfo_apis.search.models.spec.resolved_facts import (
 )
 from dfo_apis.search.models.spec.scope import PartScope
 from dfo_apis.search.models.spec.trace import ResolutionTrace
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.definition import SpecDefinition
 from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity, is_none
@@ -423,6 +427,18 @@ class ResolvedSpec(StrictModel):
             "Never a member of BaseIdentity, never hashed."
         ),
     )
+    bound_axis_facts: SkipJsonSchema[list[OpenConstraintAxisFact] | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "one entry per constraint axis the definition binds on which this Spec's own "
+            "served StatVar members differ: an axis bound to several codes, or to one code "
+            "whose members state codes inside it. Each entry reads as one of "
+            "open_axis_facts does. None when they differ on no bound axis. Only the engine "
+            "sets it, and a dump carries it only under the `ROW_IDENTITY_CONTEXT` "
+            "serialisation context"
+        ),
+    )
     role_axis_facts: list[RoleAxisFact] | None = Field(
         default=None,
         description=(
@@ -665,6 +681,16 @@ class ResolvedSpec(StrictModel):
         if self._built_shape_label is None:
             raise MembersNotStated("built_shape_label")
         return self._built_shape_label
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if self.bound_axis_facts and info.context and info.context.get(ROW_IDENTITY):
+            data["bound_axis_facts"] = [
+                fact.model_dump(mode="json", exclude_none=True) for fact in self.bound_axis_facts
+            ]
+        return data
 
     def __eq__(self, other: object) -> bool:
         """Equal when the wire state is: the private read facts above are inputs to the
