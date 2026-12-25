@@ -2047,7 +2047,6 @@ def test_a_cited_frames_run_with_no_storage_credentials_refuses_before_a_store_o
 
     module = cited_frames if task == "backfill-cited-frames" else cited_gate
     monkeypatch.setattr(module, "MaintenanceSettings", lambda: object())
-    monkeypatch.setattr(module, "mint_version", lambda: 2)
     monkeypatch.setattr(module, "shared_pool", no_store)
     monkeypatch.setattr(cited_frames.TaskClientSettings, "from_env", lambda: object())
     monkeypatch.setattr(conversation_export.storage, "Client", no_credentials)
@@ -2078,7 +2077,6 @@ def _pin_command(monkeypatch: pytest.MonkeyPatch, task: str, run: Callable[..., 
     module = cited_frames if task == "backfill-cited-frames" else pin_migration
     settings = SimpleNamespace(artifact_bucket_working="working", artifact_bucket_pinned="pinned")
     monkeypatch.setattr(module, "MaintenanceSettings", lambda: settings)
-    monkeypatch.setattr(module, "mint_version", lambda: 2)
     monkeypatch.setattr(module, "LiveArtifactStore", MagicMock())
     monkeypatch.setattr("dfo_apis.presentation.store.provider.shared_pool", MagicMock())
     if module is pin_migration:

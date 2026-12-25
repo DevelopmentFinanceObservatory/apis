@@ -413,7 +413,10 @@ def options_edit(
     such as `provider_not_offered` or `option_not_covered`, else the code of the refusal, such
     as an importer's `no_family`, or the category of the identity error the store raises.
     With no release bound the coverage is unknown (`coverage_unknown`). Any other exception
-    is logged with the option and the base, and raises."""
+    is logged with the option and the base, and raises. While route 5 is closed
+    (`_route_5_closed`) the reason is `service_unavailable`."""
+    if _route_5_closed():
+        return "service_unavailable"
     if bound_release_or_none() is None:
         return "coverage_unknown"
     rules = runtime.runtime_rules()
@@ -479,6 +482,12 @@ def _edit(
     return None if isinstance(edit, EditRefused) else edit
 
 
+def _route_5_closed() -> bool:
+    """Whether a served answer offers its edits while `DFO_V2_IDENTITY` is off, when no route takes
+    them. Inside `edit_checks.unchecked` no request is served."""
+    return edit_checks.current() is not None and not runtime.opens_new_definitions()
+
+
 def _checked_edit(
     base_id: str, base: Mapping[str, Any], edit_set: Mapping[str, Any], clear: list[str]
 ) -> dict[str, Any] | EditRefused:
@@ -487,7 +496,8 @@ def _checked_edit(
     5's code and cause. Inside `edit_checks.checking`, as routes 4 and 7 run, the edit is
     checked as route 5 checks it (`edit_checks.checked_edit`), its slot codes and graph refs
     included. An edit whose check the graph does not answer is not offered
-    (`service_unavailable`, and the scope logs the failure once). Inside `edit_checks.unchecked`
+    (`service_unavailable`, and the scope logs the failure once), and none is while route 5 is
+    closed (`_route_5_closed`), with the same code. Inside `edit_checks.unchecked`
     the edit is applied alone (`v2.edits.edited_definition`).
 
     Raises:
@@ -495,6 +505,8 @@ def _checked_edit(
     """
     if not edit_set and not clear:
         return EditRefused("request_invalid", "no_change")
+    if _route_5_closed():
+        return EditRefused("service_unavailable")
     edit: dict[str, Any] = {"base": base_id}
     if edit_set:
         edit["set"] = dict(edit_set)

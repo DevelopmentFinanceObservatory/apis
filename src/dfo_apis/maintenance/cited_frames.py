@@ -104,7 +104,7 @@ deleted or written, and the action is refused as `keep_in_flight` until a rerun 
 finished or ended. An unexpired imported version missing an object, a tombstone reading as
 missing, has its files placed again the same way and keeps its `expires_at`, which the names'
 registrations already bound. The action is `placed_again`. Where the dataset has
-a block, one that stands or a lifted one (`dataset_blocks.import_blocks`), nothing is imported,
+a block, one that stands or a lifted one (`dataset_ids.import_blocks`), nothing is imported,
 placed again or kept from `ai`'s copy, and the action is refused as `dataset_blocked`: a corrected
 source does not correct the frame. `--accept-blocked` takes one such pair by name, once its values
 are compared with the withdrawn ones.
@@ -222,9 +222,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     working_tier_expired,
 )
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
@@ -699,7 +698,9 @@ def _import(
     version, mapping = planned.version, planned.mapping
     with store.transaction() as tx:
         # Read before the withdrawal, as `pin_migration.keep_planned` does.
-        refusal = keeping.import_refusal(tx, version.dataset_id)
+        refusal = keeping.import_refusal(
+            tx, version.dataset_id, sources=keeping.sources_read(version)
+        )
         row = v2_versions.get_version(tx, version_id)
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         held = row is not None and bool(v2_versions.live_holds(tx, version_id))
@@ -958,7 +959,7 @@ def backfill_cited_frames_command(
     `RunOutcome` (`RunOutcome.emit_shortfalls`), then one `datasets_cited_frames_backfilled`
     line with the count of each final class, the count of each action under `actions`, the
     `passed`, `excluded`, `accepted`, `accepts_unmatched` and `failed` totals, `dry_run` and
-    the outcome's fields. Exits 1 for unreadable settings, identity version 2 off, a
+    the outcome's fields. Exits 1 for unreadable settings, a
     pair accepted twice, an `accept_shortfalls` code outside
     `run_outcome.ACCEPTABLE_SHORTFALLS`, no graph release to open
     (`served_release.RELEASE_UNAVAILABLE`), a refused export, or a failed read of pins or
@@ -977,8 +978,6 @@ def backfill_cited_frames_command(
         accepted = accept_map(accepts or ())
         settings = MaintenanceSettings()
         tasks = TaskClientSettings.from_env()
-        if mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no cited frame has a v2 dataset")
         shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError, DatasetsConfigError) as exc:
         emit(

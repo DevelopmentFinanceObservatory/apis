@@ -69,7 +69,7 @@ another target, an object under a kept file's name with other bytes, a version a
 copying (`keep_in_flight`), and a keep that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
 no `hold` row and no keep, and a run that is not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
 pin whose kept `cv_` would be a new version of a dataset with a block, one that stands or a lifted
-one (`dataset_blocks.import_blocks`), is left as `dataset_blocked` with nothing written, since a
+one (`dataset_ids.import_blocks`), is left as `dataset_blocked` with nothing written, since a
 corrected source does not correct the pinned frame. `--accept-blocked` takes one such pin by name,
 once its values are compared with the withdrawn ones. A
 holder that is gone beside a live one does not get a
@@ -169,7 +169,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredVersion,
     manifest_facts_document,
 )
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
@@ -177,7 +176,7 @@ from dfo_data_tools.materialise.frames.statistics import (
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 logger = logging.getLogger(__name__)
 
@@ -892,7 +891,9 @@ def keep_planned(
     with store.transaction() as tx:
         # Read before the withdrawal: a takedown writes both at once, so a run that sees the
         # block sees the withdrawal, and maps and revokes a pair whose own version went.
-        refusal = keeping.import_refusal(tx, version.dataset_id)
+        refusal = keeping.import_refusal(
+            tx, version.dataset_id, sources=keeping.sources_read(version)
+        )
         row = v2_versions.get_version(tx, version.version_id)
         withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
         held = {
@@ -1147,7 +1148,7 @@ def migrate_pins_command(
     (`BlockAccepts`), the
     accepted and refused lines of its `RunOutcome` (`RunOutcome.emit_shortfalls`), then one
     `datasets_pins_migrated` line with the counts, `dry_run` and the outcome's fields. Exits 1
-    for unreadable settings, identity version 2 off, an `accept_shortfalls` code outside
+    for unreadable settings, an `accept_shortfalls` code outside
     `run_outcome.ACCEPTABLE_SHORTFALLS`, no graph release to open
     (`served_release.RELEASE_UNAVAILABLE`), or a migration that raised, with one
     `datasets_maintenance_failed` line, and, after the summary line, for any failure
@@ -1161,8 +1162,6 @@ def migrate_pins_command(
 
     try:
         settings = MaintenanceSettings()
-        if mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no pin has a v2 dataset")
         accepted = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError) as exc:
         emit(

@@ -42,6 +42,18 @@ class RecomputedIdentity:
         return registry_projection(document, str(document["identity_version"]))
 
 
+def posted_identity(identity_definition: object) -> RecomputedIdentity:
+    """`recompute_identity` of a definition posted to an `/api` door, which takes identity
+    version 1 alone, whatever `DFO_V2_IDENTITY` says. The kit's version 1 reader refuses an
+    identity version 2 document with its `IdentityError`, as it refuses any other document
+    that is not version 1.
+    """
+    _refuse_oversized(identity_definition)
+    projection = identity.build_projection(identity_definition)
+    _refuse_bound_open_axes(projection)
+    return _recomputed(identity.canonicalize(projection))
+
+
 def recompute_identity(identity_definition: object) -> RecomputedIdentity:
     """Recompute identity from the parsed identity-core document, excluding the wire envelope.
 
@@ -49,6 +61,21 @@ def recompute_identity(identity_definition: object) -> RecomputedIdentity:
     bytes, or when `entities` binds a role on the axis of one of `open_roles`
     (`_refuse_bound_open_axes`).
     """
+    if isinstance(identity_definition, dict) and identity_definition.get("identity_version") == 2:
+        _refuse_oversized(identity_definition)
+        return _recomputed(registry_bytes(identity_definition))
+    return posted_identity(identity_definition)
+
+
+def _recomputed(canonical: bytes) -> RecomputedIdentity:
+    return RecomputedIdentity(
+        spec_id=identity.mint_spec_id(canonical),
+        identity_bytes=canonical,
+        identity_digest=hashlib.sha256(canonical).hexdigest(),
+    )
+
+
+def _refuse_oversized(identity_definition: object) -> None:
     compact = json.dumps(identity_definition, separators=(",", ":"), ensure_ascii=False).encode(
         "utf-8"
     )
@@ -58,18 +85,6 @@ def recompute_identity(identity_definition: object) -> RecomputedIdentity:
             f"identity document is {len(compact)} bytes, exceeding the maximum of "
             f"{MAX_IDENTITY_DOCUMENT_BYTES}",
         )
-
-    if isinstance(identity_definition, dict) and identity_definition.get("identity_version") == 2:
-        canonical = registry_bytes(identity_definition)
-    else:
-        projection = identity.build_projection(identity_definition)
-        _refuse_bound_open_axes(projection)
-        canonical = identity.canonicalize(projection)
-    spec_id = identity.mint_spec_id(canonical)
-    identity_digest = hashlib.sha256(canonical).hexdigest()
-    return RecomputedIdentity(
-        spec_id=spec_id, identity_bytes=canonical, identity_digest=identity_digest
-    )
 
 
 def stored_identity(spec_id: str, encoded: bytes) -> RecomputedIdentity:

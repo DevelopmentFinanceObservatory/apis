@@ -23,7 +23,7 @@ from dfo_apis.stores.specs.errors import (
     StoredBytesMismatch,
 )
 from dfo_apis.stores.specs.identity import stored_identity
-from dfo_apis.stores.specs.runtime import mint_version, registry_projection
+from dfo_apis.stores.specs.runtime import registry_projection
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -124,8 +124,6 @@ def read_stored_definitions(
         identity_bytes = cast(bytes, registry_row["identity_bytes"])
         identity_digest = cast(str, registry_row["identity_digest"])
         if version == "2":
-            if mint_version() != 2:
-                continue
             identity = json.loads(stored_identity(spec_id, identity_bytes).identity_bytes)
         else:
             definition = cast(Mapping[str, object], definition_row["definition"])
@@ -213,8 +211,8 @@ class LiveSpecReader:
                     tx.fetch_one(
                         "SELECT 1 FROM datasets.spec_definition "
                         "JOIN datasets.spec_registry USING (spec_id) "
-                        "WHERE spec_id = %s AND (identity_version = 'spec1' OR %s) LIMIT 1",
-                        (spec_id, mint_version() == 2),
+                        "WHERE spec_id = %s LIMIT 1",
+                        (spec_id,),
                     )
                     is not None
                 )
@@ -222,10 +220,8 @@ class LiveSpecReader:
                     cast(str, row["served_spec_id"])
                     for row in tx.fetch_all(
                         "SELECT served_spec_id FROM datasets.spec_alias "
-                        "JOIN datasets.spec_registry ON spec_id = served_spec_id "
-                        "WHERE posted_spec_id = %s AND (identity_version = 'spec1' OR %s) "
-                        "ORDER BY bound_at DESC, served_spec_id",
-                        (spec_id, mint_version() == 2),
+                        "WHERE posted_spec_id = %s ORDER BY bound_at DESC, served_spec_id",
+                        (spec_id,),
                     )
                 )
                 quarantined_ids = _quarantined(tx, [spec_id])

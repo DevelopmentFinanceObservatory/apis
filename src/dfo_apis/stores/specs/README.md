@@ -156,7 +156,7 @@ All domain exceptions inherit from `SpecRegistryError`. Store operations catch d
   - Normalisation, projection building, and canonical serialisation conform to RFC 8785 (JSON Canonicalization Scheme) implemented in `spec-kit`.
   - Spec ID minting uses `dfo_spec_kit.identity.mint_spec_id`.
 - **`datasets_api`**:
-  - **Register Door (`POST /api/datasets/register`)**: Calls `LiveSpecRegistry.register_definition` on a dedicated `ThreadPoolExecutor` with semaphore-gated backpressure. Maps domain exceptions to standard RFC 9457 problem details envelopes.
+  - **Register Door (`POST /api/datasets/register`)**: Calls `LiveSpecRegistry.register_definition`, which takes identity version 1 alone (`identity.posted_identity`), on a dedicated `ThreadPoolExecutor` with semaphore-gated backpressure. Maps domain exceptions to standard RFC 9457 problem details envelopes.
   - **Definition Retrieval Door (`GET /api/datasets/{id}`)**: Uses `LiveSpecReader.read_definition` and `read_definitions` to resolve canonical definitions prior to rehydration and materialisation.
   - **Mint Door (`POST /api/datasets`)**: Persists definitions to the registry during artefact materialisation workflows.
   - **Threading**: All `spec_registry` operations are synchronous. Callers in asynchronous contexts dispatch calls to dedicated thread poo

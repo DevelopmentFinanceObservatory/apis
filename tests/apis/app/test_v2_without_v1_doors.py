@@ -1,8 +1,5 @@
 """Exercise the application lifespans with the legacy HTTP routers omitted."""
 
-import os
-import subprocess
-import sys
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from types import SimpleNamespace
@@ -15,7 +12,6 @@ import dfo_apis.datasets.doors.surface as datasets
 import dfo_apis.graph.app as graph
 import dfo_apis.skills.app as skills
 import dfo_apis.v2.mount as mount
-import tests.apis.stores.database.live_database as live_store
 from dfo_apis.citations import CITE_PREFIX
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
@@ -47,8 +43,6 @@ from tests.fixtures import FakeGraph, make_resolver
 from tests.search_catalogue.support import origin_snapshot
 
 store = versions.store
-_CHILD_DATABASE = "DFO_TEST_V2_WITHOUT_V1_DATABASE"
-_CHILD_TIMEOUT_SECONDS = 120
 _REFRESH = "refresh-secret"
 
 _RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
@@ -100,67 +94,9 @@ def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
     assert client.post("/api/search/stated-scope", json=body, headers=accepted).status_code == 404
 
 
-def _run_v2_child(test_name: str, database: str) -> None:
-    try:
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-u",
-                "-m",
-                "pytest",
-                "-o",
-                "addopts=",
-                "-q",
-                "-s",
-                "--tb=short",
-                "-p",
-                "no:xdist",
-                "-p",
-                "no:testmon",
-                f"{__file__}::{test_name}",
-            ],
-            env={**os.environ, "DFO_V2_IDENTITY": "true", _CHILD_DATABASE: database},
-            timeout=_CHILD_TIMEOUT_SECONDS,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        output = "\n".join(
-            part.decode(errors="replace") if isinstance(part, bytes) else part
-            for part in (exc.stdout, exc.stderr)
-            if part
-        )
-        pytest.fail(f"The v2 journey timed out after {exc.timeout}s.\n{output}", pytrace=False)
-    assert result.returncode == 0 and "1 passed" in result.stdout, result.stdout + result.stderr
-
-
-def test_child_timeout_reports_both_output_streams(monkeypatch):
-    def time_out(args, *, env, timeout, **_kwargs):
-        assert env[_CHILD_DATABASE] == "test_database"
-        assert timeout == _CHILD_TIMEOUT_SECONDS
-        raise subprocess.TimeoutExpired(
-            args, timeout, output=b"child stdout", stderr=b"child stderr"
-        )
-
-    monkeypatch.setattr(subprocess, "run", time_out)
-    with pytest.raises(pytest.fail.Exception, match=r"(?s)timed out.*child stdout.*child stderr"):
-        _run_v2_child("test_v2_without_v1_doors", "test_database")
-
-
 @pytest.mark.live
 @pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN for the v2 journey")
-def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
-    child_database = os.environ.get(_CHILD_DATABASE)
-    if child_database is not None:
-        monkeypatch.setattr(live_store, "database_name", lambda: child_database)
-    else:
-        # The parent owns the clone so fixture teardown drops it even if the child times out.
-        database_name = request.getfixturevalue("live_database")
-        # Search selects the identity models when it is imported.
-        if os.environ.get("DFO_V2_IDENTITY") != "true":
-            _run_v2_child(request.node.name, database_name)
-            return
+def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypatch, request):  # noqa: F811
     request.getfixturevalue("_shared_resolvekit_pack")
     database = request.getfixturevalue("store")
     _enable_v2_identity(monkeypatch, request)

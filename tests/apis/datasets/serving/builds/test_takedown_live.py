@@ -41,6 +41,7 @@ from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.v2.versions import version_problem
 from tests.apis.datasets.serving.builds._support import (
+    BoundThread,
     DirectoryCopies,
     DirectoryObjects,
     build_deps,
@@ -458,7 +459,7 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
     ) as sink:
         sink.write(b"x")
     published: list[object] = []
-    publishing = threading.Thread(
+    publishing = BoundThread(
         target=lambda: published.append(
             publish_registered(
                 store,
@@ -477,7 +478,7 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
     publishing.start()
     assert locked.wait(10)
     outcomes: list[object] = []
-    taking_down = threading.Thread(target=lambda: outcomes.append(_take_down(store, buckets)))
+    taking_down = BoundThread(target=lambda: outcomes.append(_take_down(store, buckets)))
     taking_down.start()
     time.sleep(_BLOCKED)
     release.set()
@@ -510,11 +511,11 @@ def test_a_derived_publication_after_the_takedown_locked_its_input_is_refused(
 
     monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
     outcomes: list[object] = []
-    taking_down = threading.Thread(target=lambda: outcomes.append(_take_down(store, buckets)))
+    taking_down = BoundThread(target=lambda: outcomes.append(_take_down(store, buckets)))
     taking_down.start()
     assert locked.wait(10)
     published: list[object] = []
-    publishing = threading.Thread(
+    publishing = BoundThread(
         target=lambda: published.append(
             publish_registered(
                 store,
@@ -646,11 +647,11 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
 
     monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
     outcomes: list[object] = []
-    taking_down = threading.Thread(target=lambda: outcomes.append(_take_down(store, buckets)))
+    taking_down = BoundThread(target=lambda: outcomes.append(_take_down(store, buckets)))
     taking_down.start()
     assert locked.wait(10)
     published: list[object] = []
-    publishing = threading.Thread(
+    publishing = BoundThread(
         target=lambda: published.append(
             publish_registered(
                 store,
@@ -879,11 +880,11 @@ def test_a_registration_committing_while_the_takedown_waits_is_tombstoned(store,
             registered.set()
             assert release.wait(10)
 
-    registering = threading.Thread(target=register)
+    registering = BoundThread(target=register)
     registering.start()
     assert registered.wait(10)
     outcomes: list[object] = []
-    taking_down = threading.Thread(target=lambda: outcomes.append(_take_down(store, buckets)))
+    taking_down = BoundThread(target=lambda: outcomes.append(_take_down(store, buckets)))
     taking_down.start()
     time.sleep(_BLOCKED)
     release.set()
@@ -1141,7 +1142,7 @@ def test_a_takedown_locks_the_closure_s_dataset_rows_in_id_order(store, jobs, bu
         cursor.execute(
             "UPDATE datasets.v2_dataset SET last_used_at = now() WHERE dataset_id = %s", (low,)
         )
-        taking_down = threading.Thread(
+        taking_down = BoundThread(
             target=lambda: outcomes.append(_take_down(store, buckets)), daemon=True
         )
         taking_down.start()
@@ -1206,10 +1207,10 @@ def test_a_takedown_and_a_publication_reading_a_derived_id_below_its_input_both_
         except Exception as exc:
             outcomes[key] = exc
 
-    taking_down = threading.Thread(
+    taking_down = BoundThread(
         target=run, args=("takedown", lambda: _take_down(store, buckets, version_id=base))
     )
-    publishing = threading.Thread(
+    publishing = BoundThread(
         target=run,
         args=(
             "publication",
@@ -1360,10 +1361,10 @@ def test_two_takedowns_naming_other_replacements_one_wins_and_the_other_names_it
         except TakedownRefused as exc:
             outcomes[replaced_by] = exc
 
-    first = threading.Thread(target=run, args=(_REPLACEMENT,))
+    first = BoundThread(target=run, args=(_REPLACEMENT,))
     first.start()
     assert locked.wait(10)
-    second = threading.Thread(target=run, args=(other,))
+    second = BoundThread(target=run, args=(other,))
     second.start()
     time.sleep(_BLOCKED)
     release.set()

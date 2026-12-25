@@ -1,31 +1,35 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import (
     Discriminator,
     Field,
+    GetCoreSchemaHandler,
     GetJsonSchemaHandler,
     SerializerFunctionWrapHandler,
     StrictInt,
     Tag,
+    ValidatorFunctionWrapHandler,
     WrapSerializer,
+    field_validator,
     model_serializer,
     model_validator,
 )
-from pydantic.json_schema import JsonSchemaValue
-from pydantic_core import CoreSchema, PydanticCustomError
+from pydantic.json_schema import JsonSchemaValue, SkipJsonSchema
+from pydantic_core import CoreSchema, PydanticCustomError, PydanticKnownError, core_schema
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import HeldKind
 from dfo_apis.search.models.terms.vocab import FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
+from dfo_apis.stores.specs.issued import admits_version_2
 from dfo_apis.stores.specs.runtime import (
     engine_bytes,
     input_projection,
     legacy_member_document,
-    mint_version,
-    public_identity_schema,
 )
 from dfo_data_tools.platform.vocabulary.roles import IDENTITY_ENTITY_ROLE_KEYS
 from dfo_data_tools.platform.wire.named import named_capped
@@ -297,6 +301,50 @@ class IdentityBindingAbsent(StrictModel):
     state: Literal["absent"]
 
 
+@dataclass(frozen=True)
+class _Version1Schema:
+    """A field that holds a value of version 1 or of version 2. It is published, and a value is
+    refused, as a field of `version_1` alone.
+
+    `read` returns the version 2 value a posted one states, or `None` for any other. It is asked
+    only where a version 2 identity may be read (`admits_version_2`)."""
+
+    version_1: Any
+    read: Callable[[object], object | None]
+
+    def __get_pydantic_core_schema__(
+        self, _source: object, handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        published = handler(self.version_1)
+
+        def validate(value: object, version_1: ValidatorFunctionWrapHandler) -> object:
+            read = self.read(value) if admits_version_2() else None
+            return version_1(value) if read is None else read
+
+        def serialize(value: object, version_1: SerializerFunctionWrapHandler) -> object:
+            read = self.read(value)
+            if read is None:
+                return version_1(value)
+            return read.model_dump() if isinstance(read, StrictModel) else read
+
+        return core_schema.no_info_wrap_validator_function(
+            validate,
+            published,
+            serialization=core_schema.wrap_serializer_function_ser_schema(
+                serialize, schema=published
+            ),
+        )
+
+
+def _read_absent(value: object) -> IdentityBindingAbsent | None:
+    state = value.get("state") if isinstance(value, dict) else getattr(value, "state", None)
+    return IdentityBindingAbsent.model_validate(value) if state == "absent" else None
+
+
+def _read_version_2(value: object) -> int | None:
+    return 2 if type(value) is int and value == 2 else None
+
+
 class IdentitySlot(StrictModel):
     """One what/how slot's identity contribution: property dcid + binding state.
 
@@ -308,12 +356,14 @@ class IdentitySlot(StrictModel):
     """
 
     property: IdentityString = Field(description="the constraint property dcid")
-    if mint_version() == 2:
-        binding: IdentityBinding | IdentityBindingAbsent = Field(
-            description="this slot's bound state"
-        )
+    # Version 2 alone holds an `IdentityBindingAbsent`. The annotation leaves it out, since
+    # FastAPI publishes every model an annotation holds.
+    if TYPE_CHECKING:
+        binding: IdentityBinding | IdentityBindingAbsent
     else:
-        binding: IdentityBinding = Field(description="this slot's bound state")
+        binding: Annotated[IdentityBinding, _Version1Schema(IdentityBinding, read=_read_absent)] = (
+            Field(description="this slot's bound state")
+        )
 
 
 def _absent(value: object) -> bool:
@@ -537,28 +587,7 @@ def _validate_facet_axis_names(data: Any) -> Any:
     return data
 
 
-class _IdentityVersion(StrictModel):
-    # Keep the published v1 validation and JSON schema unchanged when the switch is off.
-    if TYPE_CHECKING or mint_version() == 2:
-        identity_version: Literal["spec1", 2] = "spec1"
-        family: IdentityString | None = Field(default=None, exclude_if=lambda value: value is None)
-        party_totals: Literal["kept", "left_out"] | None = Field(
-            default=None, exclude_if=lambda value: value is None
-        )
-
-        @model_validator(mode="after")
-        def _version_fields(self) -> Self:
-            if self.identity_version != 2 and {"family", "party_totals"} & self.model_fields_set:
-                raise ValueError("Family and party totals require identity version 2")
-            return self
-    else:
-        identity_version: Literal["spec1"] = Field(
-            default="spec1",
-            description="the identity domain separator this Spec was hashed under",
-        )
-
-
-class BaseIdentity(_IdentityVersion):
+class BaseIdentity(StrictModel):
     """The spec1 identity-core projection document for one Spec: exactly what
     gets hashed to produce its spec_id, serialised once and echoed back
     verbatim -- never re-derived by a second, parallel implementation.
@@ -575,25 +604,13 @@ class BaseIdentity(_IdentityVersion):
     the Spec's spec_id.
     """
 
-    if mint_version() == 2:
-
-        @classmethod
-        def __get_pydantic_json_schema__(
-            cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
-        ) -> JsonSchemaValue:
-            """Describe the same wire forms in OpenAPI and Search's schema."""
-            legacy = handler.resolve_ref_schema(handler(core_schema))
-            props = legacy["properties"]
-            props["identity_version"] = {"const": "spec1", "default": "spec1"}
-            for field in ("family", "party_totals"):
-                props.pop(field, None)
-            props["slots"]["not"] = {
-                "contains": {
-                    "properties": {"binding": {"properties": {"state": {"const": "absent"}}}}
-                }
-            }
-            return {"oneOf": [legacy, public_identity_schema()]}
-
+    # The published schema is version 1's. `/v2` publishes version 2 in its own contract.
+    identity_version: Annotated[
+        Literal["spec1", 2], _Version1Schema(Literal["spec1"], read=_read_version_2)
+    ] = Field(
+        default="spec1",
+        description="the identity domain separator this Spec was hashed under",
+    )
     shape: IdentityShape = Field(description="the shape this Spec was hashed under")
     slots: list[IdentitySlot] = Field(
         max_length=64,
@@ -645,11 +662,18 @@ class BaseIdentity(_IdentityVersion):
         ),
     )
 
+    # Last, so a request on `/api` that sends one is refused after its other faults, as any
+    # member the model does not know.
+    family: SkipJsonSchema[IdentityString | None] = Field(default=None, exclude_if=_absent)
+    party_totals: SkipJsonSchema[Literal["kept", "left_out"] | None] = Field(
+        default=None, exclude_if=_absent
+    )
+
     @model_validator(mode="before")
     @classmethod
     def _classify_facet_axis_names(cls, data: Any) -> Any:
         if (
-            mint_version() == 2
+            admits_version_2()
             and isinstance(data, dict)
             and data.get("identity_version") == 2
             and isinstance(data.get("shape"), dict)
@@ -659,6 +683,19 @@ class BaseIdentity(_IdentityVersion):
             # form (`identity_entry.describe_entry` refuses a public-form one).
             data = input_projection(data)
         return _validate_facet_axis_names(data)
+
+    @field_validator("family", "party_totals", mode="before")
+    @classmethod
+    def _unknown_on_api(cls, value: object) -> object:
+        if not admits_version_2():
+            raise PydanticKnownError("extra_forbidden")
+        return value
+
+    @model_validator(mode="after")
+    def _version_fields(self) -> Self:
+        if self.identity_version != 2 and {"family", "party_totals"} & self.model_fields_set:
+            raise ValueError("Family and party totals require identity version 2")
+        return self
 
     @model_validator(mode="after")
     def _entity_roles_and_request_form(self) -> BaseIdentity:
@@ -714,10 +751,7 @@ def _wire_identity(value: BaseIdentity, handler: SerializerFunctionWrapHandler):
     return handler(value)
 
 
-if TYPE_CHECKING or mint_version() != 2:
-    WireIdentity = BaseIdentity
-else:
-    WireIdentity = Annotated[BaseIdentity, WrapSerializer(_wire_identity, when_used="json")]
+WireIdentity = Annotated[BaseIdentity, WrapSerializer(_wire_identity, when_used="json")]
 
 
 def legacy_read_identity(identity: BaseIdentity) -> BaseIdentity:

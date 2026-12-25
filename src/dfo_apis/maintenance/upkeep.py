@@ -54,6 +54,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     API_VERSION,
     RELIST_AFTER_PURGE,
     TAKEDOWN_TIME_LIMIT,
+    FiguresWithheld,
     HeldByV2,
     NotBlocked,
     NotClosed,
@@ -111,6 +112,7 @@ from dfo_apis.maintenance.edge import (
     purge_dataset_files,
 )
 from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.maintenance.way_back import stating_the_way_back
 from dfo_apis.presentation.components.mapped_card import LiveCardCheck
 from dfo_apis.presentation.components.mapping import (
     Mapped,
@@ -190,8 +192,9 @@ from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
-from dfo_apis.stores.specs.runtime import enabled_rules, import_digest, mint_version
+from dfo_apis.stores.specs.runtime import enabled_rules, import_digest
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
+from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
@@ -202,7 +205,7 @@ from dfo_data_tools.platform.telemetry.job_output import (
     failure_trace,
 )
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
-from dfo_data_tools.release.serving.service import get_release_service
+from dfo_data_tools.release.serving.service import Release, get_release_service
 
 
 class MaintenanceSettings(BaseSettings):
@@ -1236,11 +1239,13 @@ _FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
 @dataclass(frozen=True)
 class _RunImage:
     """The `commit` of the image a takedown runs on, beside `serving`, the commit the operator read
-    from the apis service. `accepted` lets the two differ."""
+    from the apis service. `accepted` lets the two differ. `release_unread` is why the run could not
+    read the served graph release, without which it compares datasets by their ids alone."""
 
     commit: str
     serving: str
     accepted: bool = False
+    release_unread: str | None = None
 
     @property
     def refusal(self) -> str | None:
@@ -1272,6 +1277,7 @@ class _RunImage:
             "image_commit": self.commit,
             "serving_commit": self.serving,
             "other_image_accepted": self.accepted,
+            **({} if self.release_unread is None else {"release_unread": self.release_unread}),
         }
 
 
@@ -2215,6 +2221,12 @@ _REASON_IS_PUBLIC = (
     "nothing in it that must stay internal"
 )
 
+_FIGURES_HIDDEN = (
+    "Search shows no figure of the datasets in figures_hidden_until_built, on /api or on /v2, until "
+    "a build of each has published a version that is not withdrawn. Nothing starts that build: "
+    'send POST /api/datasets with {"input": {"kind": "spec_id", "spec_id": "<the id>"}} for each'
+)
+
 _BLOCK_LIMITS = (
     "a block stops new versions of the datasets named and of those derived from them. While the "
     "graph still has the figures, a new question can reach them in another dataset, with another "
@@ -2780,6 +2792,23 @@ def _still_closed(pairs: Set[tuple[str, str]], left: Collection[str]) -> set[tup
     return {pair for pair in pairs if "@".join(pair) not in left}
 
 
+def _hidden_until_built(
+    store: DatasetStore, closed: Set[tuple[str, str]], *, source_corrected: bool
+) -> dict[str, object]:
+    """`fields` that name the datasets behind `/api` whose current version is one of the v1 pairs
+    `closed`, for a takedown that leaves them open. Search hides their figures until a build all
+    the same. Empty for a run that blocks them, since the line of the lift names them
+    (`_figures_fields`)."""
+    if not source_corrected:
+        return {}
+    with store.transaction() as tx:
+        latest = v2_versions.api_latest(tx, {dataset for dataset, _ in closed})
+    waiting = sorted(dataset for dataset, version in latest.items() if (dataset, version) in closed)
+    if not waiting:
+        return {}
+    return {"figures_hidden_until_built": waiting, "figures_hidden": _FIGURES_HIDDEN}
+
+
 def _plan_takedown(
     *,
     version: str,
@@ -2840,6 +2869,9 @@ def _plan_takedown(
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed, left)
         files, files_read = _report_api_files(store, version, _still_closed(pairs, left))
+        hidden = _hidden_until_built(
+            store, _still_closed(pairs, left), source_corrected=source_corrected
+        )
         others = _report_other_versions(
             store,
             version,
@@ -2909,6 +2941,7 @@ def _plan_takedown(
         **standing.fields,
         **not_covered.fields,
         block_limits=_BLOCK_LIMITS,
+        **hidden,
         reason_is_public=_REASON_IS_PUBLIC,
         undo=_NO_UNDO,
         **slots,
@@ -2928,14 +2961,24 @@ def _plan_takedown(
 def _block_fields(outcome: Takedown) -> dict[str, object]:
     """`fields` for the takedown's own line: the datasets of the versions it reached that are
     blocked now, under any of their ids, those open because a block was lifted or never needed,
-    and the versions whose dataset no row names, for which no block could be set."""
+    the versions whose dataset no row names, for which no block could be set, and the datasets whose
+    earlier block got the names of their content from this run."""
     blocks, blocked = outcome.blocks, outcome.blocked_datasets
     versions = {*outcome.withdrawn, *outcome.already}
     return {
         "blocked_datasets": sorted(blocked),
         "open_datasets": sorted({block.dataset_id for block in blocks} - blocked),
         "versions_without_dataset": sorted(versions - {block.version_id for block in blocks}),
+        "names_added": list(outcome.names_added),
         "block_limits": _BLOCK_LIMITS,
+    }
+
+
+def _figures_fields(figures: FiguresWithheld) -> dict[str, object]:
+    return {
+        "figures_withheld_by": dict(figures.by),
+        "figures_of_other_sources": list(figures.other_sources),
+        "figures_not_told": list(figures.not_told),
     }
 
 
@@ -2950,35 +2993,46 @@ def lift_block_command(
     `freed` lists the ids that a build may issue again, those `reissue` names among them, and
     `stays_closed` each other id the dataset's takedowns closed, with the versions that keep it
     closed and why. `blocked_by` has each freed id that no build may issue yet, with the datasets
-    whose block refuses it.
+    whose block refuses it. `figures_withheld_by` names every dataset of the same content that keeps
+    Search from showing the figures, listed by the operator or not, with what each waits for
+    (`v2_versions.WithheldUntil`), `figures_of_other_sources` those of them whose block is for
+    another source, and `figures_not_told` the ids whose content could not be worked
+    out. The failure line of a dataset with nothing to lift has these too, so the command can be
+    run again after a build.
     The line is a `WARNING` when a build would make a version again that stays closed, or is still
     refused. A release that cannot be read leaves `next_build` `not_known`, with the error in
     `release_unread`. A dataset with nothing to lift or free, or an id of `reissue` that no takedown
     of it keeps closed, writes one `datasets_maintenance_failed` line and exits 1."""
     fields: dict[str, object] = {}
     serving: ServingRelease | None = None
+    release: Release | None = None
     try:
-        serving = ServingRelease.of(get_release_service().snapshot())
+        release = get_release_service().snapshot()
+        serving = ServingRelease.of(release)
     except Exception as exc:
         fields["release_unread"] = failure_text(exc)
     store = LiveDatasetStore(connections=shared_pool())
     try:
-        lifted = lift_block(
-            store,
-            dataset,
-            lifted_by=by,
-            reason=reason,
-            serving=serving,
-            apply=apply,
-            reissue=reissue,
-        )
+        with contextlib.nullcontext() if release is None else bound_release(release):
+            lifted = lift_block(
+                store,
+                dataset,
+                lifted_by=by,
+                reason=reason,
+                serving=serving,
+                apply=apply,
+                reissue=reissue,
+            )
     except (NotBlocked, NotClosed) as exc:
+        if isinstance(exc, NotBlocked):
+            fields |= _figures_fields(exc.figures)
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="lift-block",
             dataset=dataset,
             error=failure_text(exc),
+            **fields,
         )
         return 1
     finally:
@@ -3012,6 +3066,7 @@ def lift_block_command(
         still_refused_by=None if refused is None else described(refused),
         freed=lifted.freed,
         blocked_by=lifted.blocked_by,
+        **_figures_fields(lifted.figures),
         stays_closed={
             each: [f"{cause.why}: {cause.root}" for cause in causes]
             for each, causes in lifted.stays_closed.items()
@@ -3157,6 +3212,11 @@ def _take_down_api(
         files, files_read = _report_api_files(
             store, version, _still_closed(family.reached.pairs, family.left)
         )
+        hidden = _hidden_until_built(
+            store,
+            _still_closed(family.reached.pairs, family.left),
+            source_corrected=source_corrected,
+        )
         others = _report_other_versions(
             store,
             version,
@@ -3210,6 +3270,7 @@ def _take_down_api(
         "reason_is_public": _REASON_IS_PUBLIC,
         "undo": _NO_UNDO,
         "block_limits": _BLOCK_LIMITS,
+        **hidden,
         "refused_in_v2": family.refused_in_v2,
         **not_closed.fields,
         **standing.fields,
@@ -3269,6 +3330,7 @@ def _take_down_api(
         open_datasets=sorted(
             {block.dataset_id for block in outcome.blocks} - outcome.blocked_datasets
         ),
+        names_added=list(outcome.names_added),
         dataset_tags_purged=purged,
         **fields,
     )
@@ -3391,7 +3453,9 @@ def takedown_command(
     `serving` is the commit the apis service names in `x-dfo-commit`. A dry run too is refused
     before a store is opened when it is not a full commit, when this image does not know its own,
     or when the two differ and `accept_other_image` is not given. The run's line has both commits
-    and `other_image_accepted`."""
+    and `other_image_accepted`. The run compares the contents of datasets under the served graph
+    release. When that cannot be read it goes on by their ids alone, and the line has the error in
+    `release_unread`."""
     image = _RunImage(commit=build_commit(), serving=serving, accepted=accept_other_image)
     if (refusal := image.refusal) is not None:
         emit(
@@ -3403,6 +3467,48 @@ def takedown_command(
             error=f"nothing was written: {refusal}",
         )
         return 1
+    release: Release | None = None
+    try:
+        release = get_release_service().snapshot()
+    except Exception as exc:
+        image = replace(image, release_unread=failure_text(exc))
+    with contextlib.nullcontext() if release is None else bound_release(release):
+        return _take_down(
+            image=image,
+            version=version,
+            reason=reason,
+            by=by,
+            replaced_by=replaced_by,
+            dry_run=dry_run,
+            source_corrected=source_corrected,
+            again=again,
+            accept_unnamed=accept_unnamed,
+            accept_standing=accept_standing,
+            accept_uncovered=accept_uncovered,
+            withdraw_live_slots=withdraw_live_slots,
+            time_limit=time_limit,
+            search_limit=search_limit,
+        )
+
+
+def _take_down(
+    *,
+    version: str,
+    reason: str,
+    by: str,
+    replaced_by: str | None,
+    image: _RunImage,
+    dry_run: bool,
+    source_corrected: bool,
+    again: bool,
+    accept_unnamed: int,
+    accept_standing: Sequence[str],
+    accept_uncovered: Sequence[str],
+    withdraw_live_slots: bool,
+    time_limit: int,
+    search_limit: int | None,
+) -> int:
+    """`takedown_command` once its image is accepted, with the served graph release bound."""
     next_run = _NextTakedown(reason=reason, by=by, image=image)
     # What the next command repeats of this one.
     accepted: dict[str, _Option] = {
@@ -3538,6 +3644,9 @@ def takedown_command(
             api = takedown_closure.api_versions(tx, reached, linked=dataset_ids)
         pairs = set().union(*(each.pairs for each in api.values()))
         files, files_read = _report_api_files(store, version, _still_closed(pairs, outcome.left))
+        hidden = _hidden_until_built(
+            store, _still_closed(pairs, outcome.left), source_corrected=source_corrected
+        )
         others = _report_other_versions(
             store,
             version,
@@ -3655,6 +3764,7 @@ def takedown_command(
         soft_deleted_pinned=outcome.soft_deleted,
         undo=_NO_UNDO,
         **blocks,
+        **hidden,
         **waiting,
         **cards.fields,
         **shares.fields,
@@ -3967,7 +4077,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     another taxonomy, which route 5's import form answers. An old id is either mapped or set
     aside: a mapping deletes its set-aside record. A second load under the same taxonomy writes
     nothing. A target the registry has other bytes under is quarantined
-    (`LiveSpecRegistry.register_definition`).
+    (`LiveSpecRegistry.register_canonical`).
 
     Raises:
         ValueError: the rehearsal imported under another cutover taxonomy or other aliases
@@ -3996,8 +4106,8 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             counts[refused.outcome] += 1
             if refused.collided is not None:
                 with contextlib.suppress(IdentityCollision, IdentityQuarantined):
-                    registry.register_definition(
-                        identity_definition=json.loads(refused.collided),
+                    registry.register_canonical(
+                        canonical=refused.collided,
                         schema_version=SCHEMA_VERSION,
                         supplied_spec_id=target.new_id,
                     )
@@ -4058,9 +4168,9 @@ def load_id_map_command(
     target first (`load_id_map`). The report and the snapshot are the objects `report` and
     `snapshot` of `bucket`, each verified against its SHA-256
     (`conversation_export.read_pinned_object`). Writes one `datasets_id_map_loaded` line with
-    the counts. Exits 1, before the database opens, for an object absent or of other bytes
-    (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, a deployment
-    with identity version 2 off, or other aliases than the image serves, and after the load
+    the counts, and a `datasets_way_back_ended` line once the store holds a version 2 definition
+    (`way_back.stating_the_way_back`). Exits 1, before the database opens, for an object absent or
+    of other bytes (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, or other aliases than the image serves, and after the load
     for any refused mapping, among them an `ops_` id the report publishes and the map has no
     redirect for. An `ops_` id the rehearsal holds is set aside, which refuses nothing."""
     try:
@@ -4082,8 +4192,6 @@ def load_id_map_command(
         return 1
     try:
         rehearsal = read_rehearsal(report_bytes, snapshot_bytes)
-        if mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no target can be stored")
     except ValueError as exc:
         emit(
             "datasets_maintenance_failed",
@@ -4105,7 +4213,9 @@ def load_id_map_command(
         )
         return 1
     try:
-        outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
+        store = LiveDatasetStore(connections=shared_pool())
+        with stating_the_way_back(store, task="load-id-map"):
+            outcome = load_id_map(store, rehearsal)
     finally:
         close_shared_pool()
     for ids in batched(sorted(rehearsal.reduction.no_bare_reference), _LOGGED_IDS):

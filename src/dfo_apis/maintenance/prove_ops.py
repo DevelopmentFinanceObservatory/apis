@@ -38,12 +38,13 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsSett
 from dfo_apis.maintenance import conversation_export
 from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
+from dfo_apis.maintenance.way_back import stating_the_way_back
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import get_id_mapping
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release, current_release
@@ -198,12 +199,14 @@ def prove_ops_command(
     ids, `completed` proven, the rest `left` by reason), and exits 1 when a write is refused
     (`ops_proof.REFUSED`) or a bare `ops_` id is left unproven, since an unproven id gets no
     redirect and no later step reads it. `--dry-run` runs check 1 alone,
-    writes nothing, and writes the counts on one `datasets_ops_counted` line.
+    writes nothing, and writes the counts on one `datasets_ops_counted` line. Any other run
+    writes a `datasets_way_back_ended` line once the store holds a version 2 definition, since
+    it registers each one it proves (`way_back.stating_the_way_back`).
 
     The snapshot is the object `snapshot` of `bucket`, verified against `snapshot_sha256`
     (`conversation_export.read_pinned_object`). Exits 1, before the database opens, for an
     object absent or of other bytes (`reason` `unreadable` or `digest_mismatch`), a snapshot it
-    cannot read or identity version 2 off, and for any other failure of the run, each with one
+    cannot read, and for any other failure of the run, each with one
     `datasets_maintenance_failed` line and no report."""
     try:
         with conversation_export.bucket_reads(bucket) as reads:
@@ -225,8 +228,6 @@ def prove_ops_command(
             if not reference.options and not reference.options_unknown
         ]
         settings = MaintenanceSettings()
-        if not dry_run and mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no proven dataset can be stored")
     except (ValueError, ValidationError) as exc:
         emit(
             "datasets_maintenance_failed",
@@ -242,7 +243,10 @@ def prove_ops_command(
         if dry_run:
             emit("datasets_ops_counted", severity="INFO", **count_ops(store, references))
             return 0
-        with _live_prover(store, settings) as prover:
+        with (
+            stating_the_way_back(store, task="prove-ops"),
+            _live_prover(store, settings) as prover,
+        ):
             proved = prover.prove(reference.spec_id for reference in references)
             release = prover.release
             outcomes = by_reference(references, proved)

@@ -51,6 +51,7 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
+from tests.apis.maintenance._way_back import store_of_version_2_definitions
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -289,24 +290,33 @@ def test_the_command_refuses_a_rehearsal_before_opening_the_database(
     assert line["refusal"] == refusal
 
 
-def test_the_command_lists_the_ids_no_reference_names_bare(
+@pytest.mark.parametrize("definitions", [0, 3])
+def test_the_command_lists_the_ids_no_reference_names_bare_and_the_end_of_the_way_back(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
     capsys: pytest.CaptureFixture[str],
+    definitions: int,
 ):
+    """The load registers version 2 definitions, beside which no image from before `/v2` runs."""
     report, snapshot = _rehearsal(tmp_path)
     _enable_v2_identity(monkeypatch, request)
     _bucket(monkeypatch, tmp_path)
     monkeypatch.setattr(upkeep, "serving_digest", lambda rehearsal: "digest")
     monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(
+        upkeep, "LiveDatasetStore", lambda **_: store_of_version_2_definitions(definitions)
+    )
     counts = upkeep.IdMapLoad(*[0] * len(upkeep.IdMapLoad._fields))
     monkeypatch.setattr(upkeep, "load_id_map", lambda store, rehearsal: counts)
 
     pins = [*_pinned("report", report), *_pinned("snapshot", snapshot)]
     assert main(["admin", "load-id-map", "--bucket", "inputs", *pins]) == 0
-    listed, loaded = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    *way_back, listed, loaded = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(line["event"], line["code"], line["definitions"]) for line in way_back] == (
+        [("datasets_way_back_ended", "v2_definitions_present", definitions)] if definitions else []
+    )
     assert (listed["event"], listed["old_ids"]) == (
         "datasets_id_map_no_bare_reference",
         [_NEVER_BARE],
@@ -445,6 +455,30 @@ def test_a_mapping_whose_source_imports_elsewhere_is_refused_and_stores_nothing(
     assert (outcome.conflicting, outcome.loaded, outcome.targets_registered) == (1, 0, 0)
     assert _mappings() == []
     assert _registered(_NEW) == []
+
+
+@_live
+def test_a_target_the_registry_has_other_bytes_under_is_quarantined(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    source_id, dataset_id, _ = _imported(rig)
+    _sql(
+        "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+        "identity_digest) VALUES (%s, '2', %s, %s)",
+        dataset_id,
+        b"other bytes",
+        hashlib.sha256(b"other bytes").hexdigest(),
+    )
+
+    outcome = upkeep.load_id_map(
+        store, _read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    )
+
+    assert (outcome.conflicting, outcome.loaded) == (1, 0)
+    assert _mappings() == []
+    assert _sql("SELECT subject_id FROM datasets.identity_quarantine") == [(dataset_id,)]
 
 
 @_live
@@ -879,7 +913,6 @@ def _prove_ops_command(
 
     monkeypatch.setattr(prove_ops_module, "_live_prover", live_prover)
     monkeypatch.setattr(prove_ops_module, "MaintenanceSettings", lambda: None)
-    monkeypatch.setattr(prove_ops_module, "mint_version", lambda: 2)
     monkeypatch.setattr(prove_ops_module, "shared_pool", object)
     monkeypatch.setattr(prove_ops_module, "close_shared_pool", lambda: None)
     monkeypatch.setattr(prove_ops_module, "LiveDatasetStore", lambda connections: store)
@@ -888,7 +921,10 @@ def _prove_ops_command(
         ["admin", "prove-ops", "--bucket", "inputs", *_pinned("snapshot", snapshot), "--map"]
     )
     # The report is the first line; the run's log lines follow it.
-    return status, json.loads(capsys.readouterr().out.splitlines()[0])
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert "datasets_way_back_ended" in {line.get("event") for line in lines}
+    (report,) = [line for line in lines if "proof_checks" in line]
+    return status, report
 
 
 def _snapshot(tmp_path: Path, references: list[dict[str, Any]]) -> Path:

@@ -429,19 +429,23 @@ def test_the_withdrawn_datasets_are_those_whose_latest_version_is_withdrawn(stor
                 "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
                 (posted_id, served),
             )
-        before = v2.withdrawn_dataset_ids(tx)
+        before = _withdrawn_ids(tx)
         for n in (1, 2):
             v2.insert_withdrawal(tx, version_id=_cv(n), withdrawn_by="ops", reason="takedown")
-        after = v2.withdrawn_dataset_ids(tx)
+        after = _withdrawn_ids(tx)
 
     assert (before, after) == (frozenset(), frozenset({_DATASET, old_id, posted_id}))
+
+
+def _withdrawn_ids(tx: Transaction) -> frozenset[str]:
+    return frozenset().union(*(each.ids for each in v2.read_withdrawn_datasets(tx)))
 
 
 def _blocked(store: LiveDatasetStore, *blocks: tuple[int, str, bool]) -> frozenset[str]:
     """The withdrawn datasets once each block of `blocks`, a version's number, the dataset it is
     set on and whether it is lifted, is written, where there were none before."""
     with store.transaction() as tx:
-        assert v2.withdrawn_dataset_ids(tx) == frozenset()
+        assert _withdrawn_ids(tx) == frozenset()
         for n, dataset_id, lifted in blocks:
             tx.execute(
                 "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
@@ -455,7 +459,7 @@ def _blocked(store: LiveDatasetStore, *blocks: tuple[int, str, bool]) -> frozens
                     "WHERE dataset_id = %s AND version_id = %s",
                     (dataset_id, _cv(n)),
                 )
-        return v2.withdrawn_dataset_ids(tx)
+        return _withdrawn_ids(tx)
 
 
 def _alias(tx: Transaction, posted_id: str, served_id: str) -> None:

@@ -45,6 +45,7 @@ from dfo_apis.search.retrieval.units.departures import conversion_period_fact, s
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.v2.answer import edits, projection, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
@@ -212,14 +213,15 @@ def _offline(case_id: str) -> ResolveResponse | None:
     request = ResolveRequest.model_validate(body)
     materialise_graph, materialise_sdmx, _ = build_materialise_double({})
     try:
-        events = offline_events(
-            request,
-            llm=QuestionLLM(),
-            sdmx=FakeSdmxClient(),
-            materialise_graph=materialise_graph,
-            materialise_sdmx=materialise_sdmx,
-            rate_cache=RateTableCache(),
-        )
+        with issuing(2):
+            events = offline_events(
+                request,
+                llm=QuestionLLM(),
+                sdmx=FakeSdmxClient(),
+                materialise_graph=materialise_graph,
+                materialise_sdmx=materialise_sdmx,
+                rate_cache=RateTableCache(),
+            )
     except EngineInputError:
         return None
     (response,) = [e.response for e in events if isinstance(e, ResponseEvent)]

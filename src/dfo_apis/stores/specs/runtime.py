@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable, Collection, Mapping
 from functools import cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import rfc8785
 from dfo_spec_kit import identity
@@ -59,9 +59,14 @@ class IdentitySettings(BaseSettings):
 
 
 @cache
-def mint_version() -> Literal["spec1", 2]:
-    """The setting is fixed for the lifetime of a service process."""
-    return 2 if IdentitySettings().v2_identity else identity.IDENTITY_VERSION
+def opens_new_definitions() -> bool:
+    """Whether `DFO_V2_IDENTITY` is on, which is fixed for the lifetime of the process. It opens
+    the two doors that store new version 2 definitions: route 5
+    (`dfo_apis.v2.mount.build_v2_app`), and route 4 for a question or parts
+    (`dfo_apis.v2.answer.route`). A stored one is read, built and refreshed whatever it says, and
+    `/api` takes version 1 alone (`identity.posted_identity`). The version an answer issues is
+    its surface's (`stores.specs.issued.issued_version`)."""
+    return IdentitySettings().v2_identity
 
 
 @cache
@@ -114,29 +119,8 @@ def load_rules(directory: Path) -> IdentityRules:
 
 
 def enabled_rules() -> IdentityRules:
-    if mint_version() != 2:
-        raise identity.IdentityError(
-            "unsupported_identity_version", "Identity version 2 is disabled"
-        )
+    """The identity rules in force, the packaged ones (`runtime_rules`)."""
     return runtime_rules()
-
-
-def public_identity_schema() -> dict:
-    """Inline the grammar's local references when embedding it in Search's schema."""
-    schema = json.loads(Path(__file__).with_name("definition.schema.json").read_bytes())
-    definitions = schema.pop("$defs")
-    schema.pop("$schema")
-
-    def inline(value: Any) -> Any:
-        if isinstance(value, dict):
-            if "$ref" in value:
-                return inline(definitions[value["$ref"].removeprefix("#/$defs/")])
-            return {key: inline(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [inline(item) for item in value]
-        return value
-
-    return inline(schema)
 
 
 def unread_members(document: Mapping[str, Any]) -> tuple[str, ...]:
@@ -354,7 +338,6 @@ def _check_roles(projection: dict) -> None:
 @cache
 def rules_digest() -> str:
     """Scope durable answers to the packaged taxonomy and node names."""
-    enabled_rules()
     digest = hashlib.sha256()
     for name in (*TAXONOMY_FILES, "aliases.json"):
         digest.update(
@@ -420,8 +403,8 @@ def registry_projection(document: dict, version: str) -> dict:
     recipient, and a null provenance facet keep the public document.
 
     Raises:
-        IdentityError: the versions disagree, version 2 is disabled, or the engine projection
-            does not write `document` back.
+        IdentityError: the versions disagree, or the engine projection does not write
+            `document` back.
     """
     if version != str(document.get("identity_version")):
         raise identity.IdentityError(
@@ -431,7 +414,6 @@ def registry_projection(document: dict, version: str) -> dict:
         return document
     if version != "2":
         raise identity.IdentityError("unsupported_identity_version", "Unknown registry version")
-    enabled_rules()  # Refuses while identity version 2 is disabled.
     if "inputs" in document or "steps" in document or unread_members(document):
         return document
     projection = engine_definition(document)

@@ -95,7 +95,7 @@ def _definition_rows(write: bool) -> Callable[[LiveDatasetStore], Any]:
 
 def _withdrawn_datasets(store: LiveDatasetStore) -> Any:
     """The read of the withdrawn datasets, which `WithdrawnDatasets` starts with its budget."""
-    reader = WithdrawnDatasets()
+    reader = WithdrawnDatasets(named=lambda held: frozenset())
     reader._store = store
     return reader._read(time.monotonic() + _CUT)
 

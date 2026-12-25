@@ -33,7 +33,6 @@ from dfo_apis.datasets.render.streaming import (
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsConfigError
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
-from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
 from dfo_apis.datasets.versions.storage.version_store import lock_version_links
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.refusals.store_errors import (
@@ -57,6 +56,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     StoredVersion,
 )
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

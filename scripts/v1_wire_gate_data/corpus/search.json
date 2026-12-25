@@ -663,6 +663,146 @@
   "repeat": true
  },
  {
+  "id": "resubmit-version-2",
+  "expect": [
+   422,
+   422
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "dataset_resubmit",
+    "entries": [
+     {
+      "asked": {
+       "excluded_datasets": [],
+       "exclusions": [],
+       "measure": [
+        {
+         "axis": "populationType",
+         "kind": "elected",
+         "value": "FinancialFlow"
+        },
+        {
+         "axis": "measuredProperty",
+         "kind": "elected",
+         "value": "amount"
+        },
+        {
+         "axis": "measurementQualifier",
+         "kind": "elected",
+         "value": "Nominal"
+        },
+        {
+         "axis": "financialFlowType",
+         "kind": "elected",
+         "value": "Disbursement"
+        },
+        {
+         "axis": "nettingBasis",
+         "kind": "elected",
+         "value": "Gross"
+        }
+       ],
+       "question": {
+        "dataset": "provenance/OECDCreditorReportingSystem",
+        "entity_words": {},
+        "members_in_words": true,
+        "named_sets": [],
+        "named_sides": [
+         "origin",
+         "destination"
+        ],
+        "whole_named": [],
+        "whole_sides": []
+       },
+       "warnings": [],
+       "window": "all"
+      },
+      "assumptions": [],
+      "entry_kind": "identity",
+      "identity": {
+       "entities": {
+        "destination": [
+         "country/SEN"
+        ],
+        "origin": [
+         "country/FRA"
+        ]
+       },
+       "identity_version": 2,
+       "requested_window": {
+        "kind": "all"
+       },
+       "shape": {
+        "kind": "statvar_schema",
+        "measured_property": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue"
+       },
+       "slots": [
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "crsCooperationModality"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "crsPurpose"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "crsTypeOfFinance"
+        },
+        {
+         "binding": {
+          "ref": "CRSTypeOfFlow10",
+          "state": "value"
+         },
+         "property": "crsTypeOfFlow"
+        },
+        {
+         "binding": {
+          "ref": "Disbursement",
+          "state": "value"
+         },
+         "property": "financialFlowType"
+        },
+        {
+         "binding": {
+          "ref": "Gross",
+          "state": "value"
+         },
+         "property": "nettingBasis"
+        }
+       ],
+       "family": "FinancialFlow|amount|measuredValue|Nominal|"
+      },
+      "operations": [
+       {
+        "phrase": "untied ODA",
+        "verb": "share_of"
+       }
+      ],
+      "variable_text": "untied ODA"
+     }
+    ],
+    "raw_query": "Share of untied ODA from France to Senegal"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
   "id": "options-untied-share-destination",
   "expect": [
    200,

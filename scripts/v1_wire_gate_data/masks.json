@@ -536,6 +536,36 @@
    "why": "a random per-request trace id"
   },
   {
+   "pattern": "/replay/datasets/definition-members-version-2/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/definition-options-version-2/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/definition-options-version-2-unregistered/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/mint-version-2/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/mint-version-2-unregistered/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/register-version-2/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
    "pattern": "/replay/datasets/register-mismatch/*/body/trace_id",
    "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"

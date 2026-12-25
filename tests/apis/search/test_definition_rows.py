@@ -9,6 +9,8 @@ import time
 from collections.abc import Collection, Mapping
 from contextlib import AsyncExitStack, nullcontext
 from dataclasses import replace
+from pathlib import Path
+from typing import cast
 
 import pytest
 from dfo_spec_kit import identity as identity_kit
@@ -32,6 +34,7 @@ from dfo_apis.search.models.terms.dataset_ref import SPEC_ID, dataset_refs, mark
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.database import definition_rows as definition_rows_store
 from dfo_apis.stores.database.definition_rows import DefinitionRow, DefinitionRows
+from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.v2 import prepare_definition
 from search.engine.app import _definition_rows
 from search.engine.deps import SEARCH_DEPS_SLOT
@@ -46,9 +49,10 @@ from tests.apis.search.support._harness import (
 )
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_dac2a_destination_populations import HELD, SCENARIOS
-from tests.apis.search.test_definition_rows_v2 import fixture_rules, run_at_identity_version_2
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.version_2 import version_2
 
+_TAXONOMY = Path(__file__).resolve().parents[3] / "contract/identity-v2/taxonomy.fixture.json"
 _BODY = {"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}}
 
 
@@ -449,14 +453,28 @@ def test_every_field_that_names_a_dataset_is_a_dataset_ref(monkeypatch, worked_e
     assert named == found - {asked}
 
 
-def test_every_row_an_identity_version_2_answer_writes_defines_its_dataset(tmp_path):
-    """At identity version 2 each row of a DAC2a answer is the public definition whose hash is
-    its key, as route 8 reads it (`prepare_definition`). Runs in a child process with the
-    setting on, which takes a few seconds."""
-    rows = run_at_identity_version_2("test_the_rows_of_a_composite_answer", tmp_path / "rows")
+def test_every_row_an_identity_version_2_answer_writes_defines_its_dataset(monkeypatch):
+    """At identity version 2 each row of the DAC2a answer for ODA from France to every recipient
+    is the public definition whose hash is its key, as route 8 reads it (`prepare_definition`)."""
+    taxonomy = identity_runtime.Taxonomy.model_validate_json(_TAXONOMY.read_bytes())
+    rules = identity_runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
+    dac2a.patched_coverage(monkeypatch, HELD)
+    log: list[tuple[str, object]] = []
+    with version_2():
+        offline_resolve(
+            SCENARIOS["H1"](),
+            graph=dac2a.graph_with_parties(),
+            llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
+            sdmx=dac2a.fake_sdmx(),
+            definition_rows=_Writer(log),
+        )
+    rows: dict[str, DefinitionRow] = {}
+    for call, written in log:
+        if call == "write":
+            rows |= cast("dict[str, DefinitionRow]", written)
 
     assert rows
-    rules = fixture_rules()
     for dataset_id, row in rows.items():
         assert row.identity_version == 2
         assert prepare_definition(row.definition, rules=rules, supplied_id=dataset_id)[0] == (

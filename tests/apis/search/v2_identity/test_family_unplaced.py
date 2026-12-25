@@ -22,8 +22,10 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.v2 import FamilyUnplaced, Taxonomy
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
+from search.engine import app as search_app_module
 from search.engine.app import _note_breadth_fallback
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import candidate_collapse, candidate_grounding
@@ -50,6 +52,7 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
     "_listed_catalogue",
+    "_doors_issue_version_2",
 )
 
 _PEOPLE = "Person|count|measuredValue||"
@@ -69,6 +72,12 @@ _PROPERTIES = (
     "gender",
 )
 _TYPED = "callerTypedThisText"
+
+
+@pytest.fixture
+def _doors_issue_version_2(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Search's own doors, which issue version 1, here serve what `/v2` runs the engine for."""
+    monkeypatch.setattr(search_app_module, "issuing", lambda _version: issuing(2))
 
 
 @pytest.fixture

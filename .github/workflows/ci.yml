@@ -333,14 +333,6 @@ jobs:
             replay_bank true
           fi
 
-      # `BaseIdentity` takes its fields from the identity version when it is
-      # imported, so the version 2 engine tests run in a process of their own.
-      # pytest exits 5 when it collects none, and their conftest fails a skip.
-      - name: Run the identity version 2 engine tests
-        env:
-          DFO_V2_IDENTITY: "true"
-        run: uv run pytest -q -n auto tests/apis/search/v2_identity
-
       # The analysis engine package keeps its tests beside its source, outside the
       # `tests/` tree the shards split.
       - name: Run the analysis engine tests

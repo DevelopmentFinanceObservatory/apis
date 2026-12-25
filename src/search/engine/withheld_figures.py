@@ -2,14 +2,16 @@
 
 A finished answer looks its datasets up in the set of withdrawn ones (`WithdrawnReader`) after
 every cache, so an answer computed or stored before a takedown follows it. `withhold` decides once per
-Spec, by its own `spec_id`, and gives each withheld one a Spec without the facts read from the
+Spec, by its id and the names of its content (`dataset_content`), since a takedown of the dataset one surface
+issues holds for the other too, and gives each withheld one a Spec without the facts read from the
 data (`withheld_fields.FIELDS` rules on every field). The sentence renderers then run on those Specs as they run on any
 other, so a sentence can state only what the Spec still holds. The part keeps its status,
 says why in `resolved.observations.omitted`, and has the `Warning` of the same code:
 
 - `observations_withdrawn` for a dataset in the set.
 - `withdrawal_check_failed` for every dataset, when no set can be had. The answer goes out
-  without figures, since it cannot tell which of them are withdrawn.
+  without figures, since it cannot tell which of them are withdrawn. A dataset whose content cannot
+  be told has it too, while any dataset is withdrawn.
 
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
@@ -30,9 +32,11 @@ answer beside them, call `withhold_options`.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Final, Protocol
 
 from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
@@ -65,7 +69,6 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     SlotValue,
 )
-from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.statvar import ResolvedStatVars, SentenceFacts
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_apis.search.render.heading import (
@@ -98,7 +101,7 @@ from search.engine.withheld_fields import (
     without_data,
     without_others,
 )
-from search.engine.withheld_options import MENU_EVENTS, OptionAxis, Picks, states_figures
+from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
 
 _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
     OBSERVATIONS_WITHDRAWN: (
@@ -128,6 +131,9 @@ _LIST_FAULT: Final = (
 """The two texts of a list of options, which has no answer beside it."""
 
 
+type Reasons = Mapping[str, ObservationsOmissionReason]
+
+
 class WithdrawnReader(Protocol):
     """The set of withdrawn datasets (`stores.database.withdrawn_datasets.WithdrawnDatasets`)."""
 
@@ -148,10 +154,27 @@ class Withheld[T: (Part, ResolveResponse)]:
     picks: Picks = field(default_factory=Picks)
 
 
-def _reason(spec_id: str, withdrawn: frozenset[str] | None) -> ObservationsOmissionReason | None:
+def _reason(
+    spec: Spec, withdrawn: frozenset[str] | None, picks: Picks
+) -> ObservationsOmissionReason | None:
+    """Why `spec` is shown without figures, and None where it keeps them."""
     if withdrawn is None:
         return WITHDRAWAL_CHECK_FAILED
-    return OBSERVATIONS_WITHDRAWN if spec_id in withdrawn else None
+    if not withdrawn:
+        return None
+    names = picks.names_of(spec)
+    if not withdrawn.isdisjoint({spec.spec_id, *names}):
+        return OBSERVATIONS_WITHDRAWN
+    return None if names else WITHDRAWAL_CHECK_FAILED
+
+
+def _reasons(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Reasons:
+    """The reason of each Spec of `part` shown without figures, by its id."""
+    return {
+        spec.spec_id: reason
+        for spec in iter_response_specs([part])
+        if (reason := _reason(spec, withdrawn, picks)) is not None
+    }
 
 
 def withheld_observations(reason: ObservationsOmissionReason) -> SpecObservations:
@@ -187,8 +210,8 @@ def _renderable(spec: Spec) -> Spec:
     return spec
 
 
-def _shown_spec[S: Spec](spec: S, withdrawn: frozenset[str] | None) -> S:
-    """`spec` as it may be shown, its equivalent readings each by their own id. A Spec that
+def _shown_spec[S: Spec](spec: S, reasons: Reasons) -> S:
+    """`spec` as it may be shown for `reasons`, its equivalent readings each by their own. A Spec that
     changes loses its sentence until the caller renders one."""
     resolved = spec.resolved
     twins = resolved.equivalent_readings
@@ -196,9 +219,9 @@ def _shown_spec[S: Spec](spec: S, withdrawn: frozenset[str] | None) -> S:
         twins = [
             shown if shown is twin else with_sentence(_renderable(shown))
             for twin in twins
-            for shown in (_shown_spec(twin, withdrawn),)
+            for shown in (_shown_spec(twin, reasons),)
         ]
-    if (reason := _reason(spec.spec_id, withdrawn)) is not None:
+    if (reason := reasons.get(spec.spec_id)) is not None:
         resolved = without_data(
             resolved,
             slots=_asked_slots(spec),
@@ -245,31 +268,31 @@ def _answering_specs(part: Part) -> list[Spec]:
     return []
 
 
-def _beside_twins(part: Part, withdrawn: frozenset[str] | None) -> dict[str, object]:
+def _beside_twins(part: Part, reasons: Reasons) -> dict[str, object]:
     """The fields of `part`, whose answering Specs keep their figures, that hold a Spec with a
     withheld equivalent reading."""
     if isinstance(part, DefinitePart):
-        return {"spec": _shown_spec(part.spec, withdrawn)}
+        return {"spec": _shown_spec(part.spec, reasons)}
     if isinstance(part, CandidatesPart):
-        specs = [_shown_spec(spec, withdrawn) for spec in part.candidates.specs]
+        specs = [_shown_spec(spec, reasons) for spec in part.candidates.specs]
         return {"candidates": part.candidates.model_copy(update={"specs": specs})}
     if isinstance(part, NoDataPart):
         near = part.no_data
         flagged, alternate = (
-            spec and _shown_spec(spec, withdrawn)
+            spec and _shown_spec(spec, reasons)
             for spec in (near.flagged_match, near.alternate_match)
         )
-        nearest = near.nearest_real and [_shown_spec(s, withdrawn) for s in near.nearest_real]
+        nearest = near.nearest_real and [_shown_spec(s, reasons) for s in near.nearest_real]
         update = {"flagged_match": flagged, "alternate_match": alternate, "nearest_real": nearest}
         return {"no_data": near.model_copy(update=update)}
     return {}
 
 
 def _candidates(
-    part: CandidatesPart, withdrawn: frozenset[str] | None, departures: Sequence[Departure]
+    part: CandidatesPart, reasons: Reasons, departures: Sequence[Departure]
 ) -> dict[str, object]:
-    """The fields of a candidates part whose readings are shown as `withdrawn` allows."""
-    specs = [_renderable(_shown_spec(spec, withdrawn)) for spec in part.candidates.specs]
+    """The fields of a candidates part whose readings are shown as `reasons` allow."""
+    specs = [_renderable(_shown_spec(spec, reasons)) for spec in part.candidates.specs]
     keep = sibling_how_properties(specs)
     specs = [with_sentence(spec, keep_how_properties=keep) for spec in specs]
     candidate_differences(specs, axis_declarations=declared_axis_names())
@@ -287,17 +310,17 @@ def _candidates(
 
 
 def _no_data(
-    part: NoDataPart, withdrawn: frozenset[str] | None, departures: Sequence[Departure]
+    part: NoDataPart, reasons: Reasons, departures: Sequence[Departure]
 ) -> dict[str, object]:
-    """The fields of a refusal whose near matches are shown as `withdrawn` allows. Its
+    """The fields of a refusal whose near matches are shown as `reasons` allow. Its
     sentence is the refusal's own message, which names no match, or the heading of its sentence
     when it was stored without one."""
     near = part.no_data
-    nearest = [_renderable(_shown_spec(spec, withdrawn)) for spec in near.nearest_real or ()]
+    nearest = [_renderable(_shown_spec(spec, reasons)) for spec in near.nearest_real or ()]
     keep = sibling_how_properties(nearest)
 
     def match(spec: Spec | None) -> Spec | None:
-        return with_sentence(_renderable(_shown_spec(spec, withdrawn))) if spec else None
+        return with_sentence(_renderable(_shown_spec(spec, reasons))) if spec else None
 
     heading = "".join(t.text for t in part.sentence_plan or () if t.segment == "heading")
     plan = [
@@ -356,12 +379,12 @@ def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
     )
 
 
-def _bare_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
+def _bare_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Withheld[Part]:
     """`part` with its status, its question and the definitions it answers with, and nothing
     else. A Spec outside `withdrawn` loses its figures too, with the code of one that was not
     checked and the words of a fault (`_FAULT`)."""
     reasons = {
-        spec.spec_id: _reason(spec.spec_id, withdrawn) or WITHDRAWAL_CHECK_FAILED
+        spec.spec_id: _reason(spec, withdrawn, picks) or WITHDRAWAL_CHECK_FAILED
         for spec in iter_response_specs([part])
     }
 
@@ -434,7 +457,7 @@ def withhold_part(
         held = _withhold_part(part, withdrawn, picks)
     except Exception as exc:
         log_failure(exc, "bare_part")
-        return _bare_part(part, withdrawn)
+        return _bare_part(part, withdrawn, picks)
     if not picks.faulted([spec.spec_id for spec in iter_response_specs([part])]):
         return held
     warnings = [*held.shown.warnings, _options_fault()]
@@ -482,11 +505,7 @@ def _reworded(stated: Part | Resolution, texts: Mapping[str, str]) -> dict[str, 
 
 def _withhold_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Withheld[Part]:
     part = _without_total_years(without_others(part, withdrawn, picks), withdrawn, picks)
-    reasons = {
-        spec.spec_id: reason
-        for spec in iter_response_specs([part])
-        if (reason := _reason(spec.spec_id, withdrawn)) is not None
-    }
+    reasons = _reasons(part, withdrawn, picks)
     if not reasons:
         if withdrawn is None and isinstance(part, NoDataPart):
             return _unchecked_refusal(part)
@@ -495,18 +514,18 @@ def _withhold_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -
     if not any(spec.spec_id in reasons for spec in _answering_specs(part)):
         # Equivalent readings alone are withheld, and the answer keeps its figures.
         shown = part.model_copy(
-            update={"warnings": [*part.warnings, *warned], **_beside_twins(part, withdrawn)}
+            update={"warnings": [*part.warnings, *warned], **_beside_twins(part, reasons)}
         )
         return Withheld(shown, reasons, frozenset())
     warnings = [*_kept_warnings(part.warnings, reasons), *warned]
     departures = kept_departures(part.departures)
     given: dict[str, object] = {}
     if isinstance(part, DefinitePart):
-        given = {"spec": with_sentence(_renderable(_shown_spec(part.spec, withdrawn)))}
+        given = {"spec": with_sentence(_renderable(_shown_spec(part.spec, reasons)))}
     elif isinstance(part, CandidatesPart):
-        given = _candidates(part, withdrawn, departures)
+        given = _candidates(part, reasons, departures)
     elif isinstance(part, NoDataPart):
-        given = _no_data(part, withdrawn, departures)
+        given = _no_data(part, reasons, departures)
     return Withheld(without_data(part, warnings=warnings, **given), reasons, frozenset({0}))
 
 
@@ -517,7 +536,7 @@ def _unchecked_refusal(part: NoDataPart) -> Withheld[Part]:
     warnings = _kept_warnings(part.warnings, {})
     if (len(departures), len(warnings)) == (len(part.departures), len(part.warnings)):
         return Withheld(part, {}, frozenset())
-    shown = without_data(part, warnings=warnings, **_no_data(part, None, departures))
+    shown = without_data(part, warnings=warnings, **_no_data(part, {}, departures))
     return Withheld(shown, {}, frozenset({0}))
 
 
@@ -631,47 +650,45 @@ def withhold_options(
     options: Sequence[SlotOption],
     axis: OptionAxis | None,
     *,
-    edited: Callable[[], BaseIdentity],
+    content: Content,
     withdrawn: frozenset[str] | None,
     dataset_id: str | None = None,
 ) -> WithheldOptions:
     """The `options` of `axis` of a dataset, listed without an answer, as an answer with that
-    dataset shows them. `edited` gives the identity a pick of one of them edits. One it cannot
-    give leaves every figure out as a fault does.
+    dataset shows them. A `content` that cannot be looked up leaves every figure out as a fault does.
 
     An option whose pick reads a dataset of `withdrawn` has no row count and no years, and so
     has every option while the dataset itself is withdrawn or `withdrawn` is None. The dataset
-    is withdrawn under `dataset_id`, the id it was asked for by, or under the id that identity
-    mints. A caller that lists the dataset's own figures, and no options, gives no `axis`. Options
+    is withdrawn under `dataset_id`, the id it was asked for by, or under any id with the same
+    content (`dataset_content`). A caller that lists the dataset's own figures, and no options, gives no `axis`. Options
     that state no figure pass unchanged, with no warning."""
     if withdrawn == frozenset() or (axis is not None and not any(map(states_figures, options))):
         return WithheldOptions(list(options))
 
     with Picks() as picks:
         bare = picks.shown_options(options, axis or ("slot", ""), "", None)
-        identity = minted = None
+        names: frozenset[str] = frozenset()
         try:
-            identity = edited()
-            minted = unrecorded_spec_id(identity)
+            names = content.names()
         except Exception as exc:
             log_failure(exc, "options_without_figures", options=len(options))
-        spec_id = dataset_id or minted
+        spec_id = dataset_id or (unrecorded_spec_id(content.identity) if names else None)
         reason = (
             WITHDRAWAL_CHECK_FAILED
             if withdrawn is None
             else OBSERVATIONS_WITHDRAWN
-            if not withdrawn.isdisjoint({dataset_id, minted} - {None})
+            if not withdrawn.isdisjoint({dataset_id, *names} - {None})
             else None
         )
         if reason is not None:
             message = _LIST_WITHDRAWN if reason == OBSERVATIONS_WITHDRAWN else None
             return WithheldOptions(bare, True, [_omission_warning(reason, spec_id, message)])
         fault = _options_fault(_LIST_FAULT)
-        if identity is None or minted is None or spec_id is None:
+        if not names or spec_id is None:
             return WithheldOptions(bare, True, [fault])
         if axis is None:
             return WithheldOptions(list(options))
-        picks.learn(spec_id, identity)
+        picks.learn(spec_id, content)
         shown = picks.shown_options(options, axis, spec_id, withdrawn)
         return WithheldOptions(shown, False, [fault] if picks.faulted() else [])
 
@@ -762,6 +779,15 @@ def _with_options_beside(
     return event.model_copy(update={"late_departures": late, "warnings": warnings})
 
 
+async def off_the_loop[T](withhold: Callable[[], T], withdrawn: frozenset[str] | None) -> T:
+    """What `withhold` leaves of an answer while the datasets `withdrawn` are withdrawn, run in a
+    thread unless none is. Each option of a menu takes a millisecond or two to look up, and an
+    answer can hold a hundred."""
+    if withdrawn == frozenset():
+        return withhold()
+    return await asyncio.to_thread(withhold)
+
+
 async def withholding(
     events: AsyncGenerator[Event], datasets: WithdrawnReader
 ) -> AsyncGenerator[Event]:
@@ -783,12 +809,16 @@ async def withholding(
                     continue
                 if isinstance(event, ResponseEvent):
                     withdrawn = await datasets.current()
-                    answer = withhold(event.response, withdrawn, picks)
+                    answer = await off_the_loop(
+                        partial(withhold, event.response, withdrawn, picks), withdrawn
+                    )
                     if answer.shown is not event.response:
                         held = _sentences(answer.shown) if held else []
                         event = event.model_copy(update={"response": answer.shown})
                 elif answer is not None:
-                    event = _trailing(event, answer, withdrawn)
+                    event = await off_the_loop(
+                        partial(_trailing, event, answer, withdrawn), withdrawn
+                    )
                 for sentence in held:
                     yield sentence
                 held = []
@@ -799,10 +829,14 @@ async def withholding(
 
 
 __all__ = [
+    "Content",
     "OptionAxis",
     "WithdrawnReader",
     "Withheld",
     "WithheldOptions",
+    "log_failure",
+    "off_the_loop",
+    "states_figures",
     "withheld_observations",
     "withhold",
     "withhold_options",

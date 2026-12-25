@@ -4,6 +4,7 @@ and the worker played by the test where a build goes there."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextvars
 import json
@@ -11,7 +12,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Collection, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -61,6 +62,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
@@ -100,6 +102,8 @@ from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from search.engine.definition_rows import definitions_first
+from search.engine.events import SentenceEvent
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
@@ -107,7 +111,6 @@ from tests.apis.datasets.serving.builds._support import (
     register_definition,
 )
 from tests.apis.datasets.test_un_doors import _sidecar
-from tests.apis.search.test_definition_rows_v2 import run_at_identity_version_2
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -337,8 +340,8 @@ def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
     rules = identity_runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
     monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.mint_version.cache_clear()
-    request.addfinalizer(identity_runtime.mint_version.cache_clear)
+    identity_runtime.opens_new_definitions.cache_clear()
+    request.addfinalizer(identity_runtime.opens_new_definitions.cache_clear)
 
 
 def _promotable() -> tuple[str, dict]:
@@ -675,16 +678,43 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
         resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
 
 
+def _rows_search_writes(definition: Mapping[str, object]) -> dict[str, DefinitionRow]:
+    """The rows `definitions_first` writes for the Spec Search mints from the version 1 query of
+    `definition`."""
+    _, canonical = prepare_definition(definition, rules=identity_runtime.enabled_rules())
+    query = identity_runtime.legacy_member_document(
+        identity_runtime.registry_projection(json.loads(canonical), "2")
+    )
+    written: dict[str, DefinitionRow] = {}
+
+    class _Recorder:
+        async def write(self, rows: Mapping[str, DefinitionRow]) -> None:
+            written.update(rows)
+
+        async def confirm(self, dataset_ids: Collection[str]) -> set[str]:
+            return set()
+
+    async def events() -> AsyncGenerator[SentenceEvent]:
+        source = recompute_identity(query)
+        spec_id, _ = mint_identity(identity_runtime.import_search_query(source.identity))
+        yield SentenceEvent(variable_index=0, spec_id=spec_id, sentence_plan=[], slots=[])
+
+    async def run() -> None:
+        async for _ in definitions_first(events(), _Recorder()):
+            pass
+
+    asyncio.run(run())
+    return written
+
+
 def test_the_row_search_writes_for_a_minted_spec_is_built_by_route_8(store, tmp_path, v2_identity):
-    """Search mints an identity version 2 Spec and `definitions_first` writes its row, in a
-    child process with the setting on. Route 8 on the Spec's id promotes the row and builds
-    it."""
+    """Search mints an identity version 2 Spec from the version 1 query of a public definition,
+    and `definitions_first` writes its row. Route 8 on the Spec's id promotes the row and
+    builds it."""
     rig = _rig(store, tmp_path)
     v2_identity()
     dataset_id, _ = _promotable()
-    rows = run_at_identity_version_2(
-        "test_the_rows_of_a_minted_spec", tmp_path / "rows", definition=_V2_DEFINITION
-    )
+    rows = _rows_search_writes(_V2_DEFINITION)
     assert rows.keys() == {dataset_id}
     with store.transaction() as tx:
         write_definition_rows(tx, rows)
@@ -818,7 +848,7 @@ def test_a_dataset_whose_one_version_is_withdrawn_builds_no_figures_in_a_wrong_u
     assert _sql("SELECT id FROM datasets.v2_version") == [(stored,)]
 
 
-def test_a_deployment_without_identity_version_2_promotes_no_version_2_row(
+def test_a_stored_version_2_row_is_built_with_identity_version_2_off(
     store, tmp_path, v2_identity, monkeypatch
 ):
     rig = _rig(store, tmp_path)
@@ -826,12 +856,14 @@ def test_a_deployment_without_identity_version_2_promotes_no_version_2_row(
     dataset_id, definition = _promotable()
     _store_definition(store, dataset_id, definition)
     monkeypatch.delenv("DFO_V2_IDENTITY")
-    identity_runtime.mint_version.cache_clear()
+    identity_runtime.opens_new_definitions.cache_clear()
 
     response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
 
-    assert response.json()["code"] == "dataset_unknown"
-    assert _sql("SELECT 1 FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == []
+    assert response.status_code == 201, response.text
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+    ) == [("2",)]
 
 
 def test_a_spec1_definition_row_is_promoted_and_built(store, tmp_path, v2_identity):

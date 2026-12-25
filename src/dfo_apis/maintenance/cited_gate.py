@@ -155,7 +155,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     working_tier_expired,
 )
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text, key_digest
 
@@ -901,7 +900,7 @@ def cited_frames_gate_command(
     (`RunOutcome.emit_shortfalls`), then one `datasets_cited_frames_gate` line with the count
     of each class, the `passed`, `excluded`, `accepted`, `accepts_unmatched` and `failed` totals
     and the outcome's fields. Exits 1 when an input cannot be read (unreadable settings,
-    identity version 2 off, a pair accepted twice, an `accept_shortfalls` code outside
+    a pair accepted twice, an `accept_shortfalls` code outside
     `run_outcome.ACCEPTABLE_SHORTFALLS`, a refused export, or a failed read of pins or
     references), with one `datasets_maintenance_failed` line, and, after the summary line, when
     any pair failed or could not be judged, an accept entry matched none, or a refusal
@@ -924,8 +923,6 @@ def cited_frames_gate_command(
         return 1
     try:
         settings = MaintenanceSettings()
-        if mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no pair has a v2 dataset")
         shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError) as exc:
         emit(

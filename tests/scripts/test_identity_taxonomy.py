@@ -373,7 +373,7 @@ def base_rules(payload, monkeypatch):
     ]
     taxonomy = Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=rows))
     rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
-    monkeypatch.setattr(runtime, "mint_version", lambda: 2)
+    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: True)
     monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
     return rules, [dict(row.constraint_properties) for row in rows]
 
