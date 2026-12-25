@@ -138,7 +138,14 @@ from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
-from search.engine.withheld_figures import Content, OptionAxis, WithheldOptions, withhold_options
+from search.engine.withheld_figures import (
+    Content,
+    OptionAxis,
+    WithheldOptions,
+    log_failure,
+    states_figures,
+    withhold_options,
+)
 
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
@@ -214,10 +221,12 @@ def options_router(
                 # compared with the canonical id here.
                 offset = 0 if token is None else _offset(token, dataset_id)
                 withdrawn = frozenset() if datasets is None else await datasets.current()
+                shown = slice(offset, offset + page_size)
+                listing, withdrawn = await _with_its_spec(listing, shown, withdrawn)
                 listing, held = await blocking(
                     _withheld,
                     listing,
-                    slice(offset, offset + page_size),
+                    shown,
                     withdrawn=withdrawn,
                     dataset_id=dataset_id,
                 )
@@ -297,7 +306,9 @@ class RoleListing:
 
     `axis` is what a pick of one of `options` binds on the dataset `content`, and None where the
     options are not picks that state figures. `own_years` says whether the options are read from
-    the years the dataset itself serves, as the currencies it converts to are."""
+    the years the dataset itself serves, as the currencies it converts to are. `described` gives
+    the part of a listing whose `content` was read from the stored identity alone, which does not
+    name the sources the dataset reads (`_with_its_spec`)."""
 
     options: Sequence[Any]
     cut: bool
@@ -306,6 +317,27 @@ class RoleListing:
     axis: OptionAxis | None = None
     content: Content | None = None
     own_years: bool = False
+    described: Callable[[], Awaitable[Part]] | None = None
+
+
+async def _with_its_spec(
+    listing: RoleListing, page: slice, withdrawn: frozenset[str] | None
+) -> tuple[RoleListing, frozenset[str] | None]:
+    """`listing` with the content of the Spec `RoleListing.described` gives, and the datasets to
+    withhold. The dataset is described only while one is withdrawn and the page states a figure.
+    One that cannot be described leaves the page without figures (None)."""
+    if not withdrawn or listing.described is None:
+        return listing, withdrawn
+    if not any(states_figures(option) for option in listing.options[page]):
+        return listing, withdrawn
+    try:
+        part = await listing.described()
+    except Exception as exc:
+        log_failure(exc, "option_without_figures")
+        return listing, None
+    if not isinstance(part, DefinitePart):
+        return listing, withdrawn
+    return replace(listing, content=Content.of(part.spec)), withdrawn
 
 
 def _withheld(
@@ -373,9 +405,16 @@ async def _role_listing(
                 )
                 return _slot_properties(described.part)
 
+            async def without_menus() -> Part:
+                described = await described_part(
+                    dataset_id, coverage=False, menus=False, deps=deps, store=store, parts=parts
+                )
+                return described.part
+
             definition = found.definition or {}
             if "unit" not in definition and "unit" not in definition.get("facets", {}):
-                return await entity_listing(found, role, deps=deps, slots=slots)
+                listing = await entity_listing(found, role, deps=deps, slots=slots)
+                return replace(listing, described=without_menus)
             # The listing reads the identity alone, and the engine refuses a unit it cannot
             # serve only once it reads the rows.
             described, listing = await asyncio.gather(
@@ -391,7 +430,7 @@ async def _role_listing(
                 raise listing
             # With the describe lost, a unit no member can serve goes unseen.
             lost = isinstance(described, Exception) and not isinstance(described, NotDescribed)
-            return replace(listing, cut=True) if lost else listing
+            return replace(listing, cut=listing.cut or lost, described=without_menus)
         described = await described_part(
             dataset_id,
             coverage=role not in RESERVED_ROLES,

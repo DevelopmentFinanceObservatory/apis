@@ -22,6 +22,7 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel
 
+from dfo_apis.search.families.dataset_forms import dataset_forms
 from dfo_apis.search.models.doors.outcomes import (
     NoData,
 )
@@ -105,6 +106,7 @@ from search.engine.sources import mint as mint_module
 from search.engine.sources import wire as wire_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer
 from search.engine.sources.wire import with_sources
+from search.engine.withheld_figures import withhold
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -634,6 +636,7 @@ def _offer(origin: PartOrigin, dataset: str, *, home: bool) -> SourceOffer:
         identity=identity,
         entry=ResubmitIdentityEntry(variable_text="ODA", identity=identity, origin=origin),
         spec_id=f"s-{dataset}",
+        served=identity,
         origin=home,
         measure_label="gross disbursements",
         measure_differs=not home,
@@ -1943,6 +1946,37 @@ def test_a_place_edit_of_a_latest_answer_is_served_the_latest_year_of_the_new_pl
         start_year=2023, end_year=2023
     )
     assert edited.asked is not None and edited.asked.window == "latest"
+
+
+def test_a_composite_row_for_the_latest_year_is_withheld_under_every_id_it_has():
+    """Beside IATI, DAC2a's bilateral composite posts the latest window and states the figures of
+    the one year it elects. A takedown on `/v2` withdraws that dataset under its version 2 ids."""
+    document = iati_disbursements() | {"requested_window": {"kind": "latest"}}
+    parts = _respond(
+        DatasetResubmitInput(
+            entries=[
+                ResubmitIdentityEntry(
+                    variable_text="aid", identity=BaseIdentity.model_validate(document)
+                )
+            ]
+        )
+    )
+    (part,) = _definite(parts)
+    row = _row(part, DAC2A)
+    assert row.years is not None and row.series is not None and not row.current
+    assert row.identity is not None and row.identity.requested_window.kind == "latest"
+    assert row.request is not None and row.spec_id is not None
+    (answered,) = _definite(_respond(row.request))
+    assert answered.spec.spec_id == row.spec_id != identity_spec_id(row.identity)
+    ids = set(dataset_forms(answered.spec.definition.identity))
+    assert len(ids) > 1
+
+    for withdrawn in ids:
+        held = withhold(Resolution.model_construct(parts=parts), frozenset({withdrawn}))
+        (after,) = _definite(held.shown.parts)
+        bare = _row(after, DAC2A)
+        assert (bare.years, bare.series) == (None, None)
+        assert after.spec == part.spec
 
 
 def test_every_offer_id_a_switch_posts_is_minted_and_carried_as_an_offered_ref():

@@ -168,6 +168,10 @@ ACTIVE_ANSWERS_PER_INSTANCE = ANSWER_LIMIT
 """Answers whose work an instance runs at once, buffered and streamed together, the same
 figure as its open streams."""
 RATE_LIMIT_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset")
+_CLOSED_RETRY_AFTER_S = 3600
+"""Seconds the refusal of a question asks a caller to wait while `DFO_V2_IDENTITY` is off, which
+a deployment alone changes."""
+
 _ROUTE_CODES = frozenset(
     document()["paths"][PATH]["post"]["x-problem-codes"],
 )
@@ -1153,6 +1157,7 @@ def answer_router(
                 ProblemError(
                     "service_unavailable",
                     detail="New questions are not answered now. A stored dataset is, by its `base`.",
+                    retry_after=_CLOSED_RETRY_AFTER_S,
                 ),
                 _headers({}),
             )

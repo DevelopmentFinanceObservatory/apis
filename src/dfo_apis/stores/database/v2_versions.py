@@ -1090,7 +1090,7 @@ def _clean_latest(column: str) -> str:
 
 _BLOCKED_DATASETS = f"""
             UNION
-            SELECT b.dataset_id FROM datasets.dataset_block b
+            SELECT b.dataset_id, b.dataset_id FROM datasets.dataset_block b
              WHERE b.lifted_at IS NULL AND NOT {_clean_latest("b.dataset_id")}
 """
 """The datasets a standing block keeps without figures, for `withdrawn_dataset_ids`."""
@@ -1100,8 +1100,10 @@ def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
     """The id of every dataset whose current stored version (`latest_version`) is withdrawn, with
     each other id of one: the ids `id_map` pairs, and the posted and served ids `spec_alias`
     pairs. An id whose own current version is clean stays out, and ends the walk. It is the one
-    statement of which datasets Search shows no figure of. A dataset leaves the set when a clean
-    version becomes its latest.
+    statement of which datasets Search shows no figure of. An id leaves the set when a clean
+    version becomes its latest. Search withholds a figure while any id of its content is in the set
+    (`search.engine.withheld_figures`), so the figure returns when a clean version is the latest
+    under every id taken down. `withheld_by` names those left.
 
     The walk starts from the withdrawals and follows indexes, so its cost grows with the
     withdrawals and stays clear of the number of datasets.
@@ -1109,19 +1111,46 @@ def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
     A dataset whose block stands (`datasets.dataset_block`) and that has no clean latest version
     is in the set too, as is a v1 dataset, whose versions are in no v2 table. A database without that table answers
     from the withdrawals alone."""
+    rows = tx.fetch_all(f"{_withheld_walk(tx)} SELECT DISTINCT id FROM withdrawn")
+    return frozenset(cast(str, row["id"]) for row in rows)
+
+
+type WithheldUntil = Literal["lift", "build"]
+"""What ends the hold a dataset has on figures: the `lift` of its block, and then a `build` whose
+version is not withdrawn."""
+
+
+def withheld_by(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, WithheldUntil]:
+    """The datasets that put one of `dataset_ids` among `withdrawn_dataset_ids`, each with what it
+    waits for: every one whose current version is withdrawn or whose block stands."""
+    rows = tx.fetch_all(
+        f"""{_withheld_walk(tx)}
+        SELECT DISTINCT root, EXISTS (
+            SELECT 1 FROM datasets.dataset_block b
+             WHERE b.dataset_id = root AND b.lifted_at IS NULL
+        ) AS blocked
+          FROM withdrawn WHERE id = ANY(%s) ORDER BY root
+        """,
+        (sorted(dataset_ids),),
+    )
+    return {cast(str, row["root"]): "lift" if row["blocked"] else "build" for row in rows}
+
+
+def _withheld_walk(tx: Transaction) -> str:
+    """The `WITH` clause of `withdrawn_dataset_ids`: `withdrawn` has each `id` with the `root` it is
+    reached from, a dataset whose own version or block withholds the figures."""
     blocks = tx.fetch_one("SELECT to_regclass('datasets.dataset_block') IS NOT NULL AS present")
     blocked = _BLOCKED_DATASETS if blocks is not None and blocks["present"] else ""
-    rows = tx.fetch_all(
-        f"""
-        WITH RECURSIVE withdrawn(id) AS (
-            SELECT d.dataset_id
+    return f"""
+        WITH RECURSIVE withdrawn(id, root) AS (
+            SELECT d.dataset_id, d.dataset_id
               FROM datasets.withdrawal w
               JOIN datasets.v2_version v ON v.id = w.version_id
               JOIN datasets.v2_dataset d
                 ON d.dataset_id = v.dataset_id AND d.latest_version = v.id
             {blocked}
             UNION
-            SELECT other.id
+            SELECT other.id, withdrawn.root
               FROM withdrawn CROSS JOIN LATERAL (
                   SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = withdrawn.id
                   UNION ALL
@@ -1135,11 +1164,7 @@ def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
               ) AS other(id)
              WHERE other.id IS NOT NULL
                AND NOT {_clean_latest("other.id")}
-        )
-        SELECT id FROM withdrawn
-        """
-    )
-    return frozenset(cast(str, row["id"]) for row in rows)
+        )"""
 
 
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:

@@ -54,6 +54,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     API_VERSION,
     RELIST_AFTER_PURGE,
     TAKEDOWN_TIME_LIMIT,
+    FiguresWithheld,
     HeldByV2,
     NotBlocked,
     NotClosed,
@@ -193,6 +194,7 @@ from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, import_digest
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
+from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
@@ -203,7 +205,7 @@ from dfo_data_tools.platform.telemetry.job_output import (
     failure_trace,
 )
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
-from dfo_data_tools.release.serving.service import get_release_service
+from dfo_data_tools.release.serving.service import Release, get_release_service
 
 
 class MaintenanceSettings(BaseSettings):
@@ -2940,6 +2942,13 @@ def _block_fields(outcome: Takedown) -> dict[str, object]:
     }
 
 
+def _figures_fields(figures: FiguresWithheld) -> dict[str, object]:
+    return {
+        "figures_withheld_by": dict(figures.by),
+        "figures_not_told": list(figures.not_told),
+    }
+
+
 def lift_block_command(
     *, dataset: str, reason: str, by: str, apply: bool = False, reissue: Sequence[str] = ()
 ) -> int:
@@ -2951,35 +2960,45 @@ def lift_block_command(
     `freed` lists the ids that a build may issue again, those `reissue` names among them, and
     `stays_closed` each other id the dataset's takedowns closed, with the versions that keep it
     closed and why. `blocked_by` has each freed id that no build may issue yet, with the datasets
-    whose block refuses it.
+    whose block refuses it. `figures_withheld_by` names every dataset of the same content that keeps
+    Search from showing the figures, listed by the operator or not, with what each waits for
+    (`v2_versions.WithheldUntil`), and `figures_not_told` the ids whose content could not be worked
+    out. The failure line of a dataset with nothing to lift has both too, so the command can be
+    run again after a build.
     The line is a `WARNING` when a build would make a version again that stays closed, or is still
     refused. A release that cannot be read leaves `next_build` `not_known`, with the error in
     `release_unread`. A dataset with nothing to lift or free, or an id of `reissue` that no takedown
     of it keeps closed, writes one `datasets_maintenance_failed` line and exits 1."""
     fields: dict[str, object] = {}
     serving: ServingRelease | None = None
+    release: Release | None = None
     try:
-        serving = ServingRelease.of(get_release_service().snapshot())
+        release = get_release_service().snapshot()
+        serving = ServingRelease.of(release)
     except Exception as exc:
         fields["release_unread"] = failure_text(exc)
     store = LiveDatasetStore(connections=shared_pool())
     try:
-        lifted = lift_block(
-            store,
-            dataset,
-            lifted_by=by,
-            reason=reason,
-            serving=serving,
-            apply=apply,
-            reissue=reissue,
-        )
+        with contextlib.nullcontext() if release is None else bound_release(release):
+            lifted = lift_block(
+                store,
+                dataset,
+                lifted_by=by,
+                reason=reason,
+                serving=serving,
+                apply=apply,
+                reissue=reissue,
+            )
     except (NotBlocked, NotClosed) as exc:
+        if isinstance(exc, NotBlocked):
+            fields |= _figures_fields(exc.figures)
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="lift-block",
             dataset=dataset,
             error=failure_text(exc),
+            **fields,
         )
         return 1
     finally:
@@ -3013,6 +3032,7 @@ def lift_block_command(
         still_refused_by=None if refused is None else described(refused),
         freed=lifted.freed,
         blocked_by=lifted.blocked_by,
+        **_figures_fields(lifted.figures),
         stays_closed={
             each: [f"{cause.why}: {cause.root}" for cause in causes]
             for each, causes in lifted.stays_closed.items()

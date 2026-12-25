@@ -624,12 +624,12 @@ layers =
     menu
 
 [importlinter:contract:search-families-layers]
-name = Search families: representative on top, axis, count_units, identity_edit, places, series at the bottom
+name = Search families: dataset_forms and representative on top, axis, count_units, identity_edit, places, series at the bottom
 type = layers
 containers = dfo_apis.search.families
 exhaustive = True
 layers =
-    representative
+    dataset_forms | representative
     series_declarations | values
     shape
     axis | count_units | identity_edit | places | series
@@ -945,6 +945,9 @@ forbidden_modules =
     dfo_apis.search.reading
     dfo_apis.search.binding
     dfo_apis.search.retrieval
+ignore_imports =
+    # Annotation-only: imported under TYPE_CHECKING, for a type hint alone.
+    dfo_apis.search.families.values.measure_families -> dfo_apis.search.reading.matches.qualifier_match
 
 [importlinter:contract:datasets-not-language]
 name = Stored datasets and their v2 routes are independent of the language engine

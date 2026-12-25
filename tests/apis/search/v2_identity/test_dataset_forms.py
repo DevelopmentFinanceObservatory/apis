@@ -1,13 +1,15 @@
 """Every identity one dataset's content has, and an answer withdrawn under any of them on either
-surface (`search.engine.dataset_forms`)."""
+surface (`dfo_apis.search.families.dataset_forms`)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
 import pytest
 
+from dfo_apis.search.families.dataset_forms import FormUnknown, dataset_forms
 from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.models.spec.scope import SlotBinding
 from dfo_apis.search.models.spec.spec import Spec
@@ -15,8 +17,8 @@ from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import IdentityVersion, issuing
+from dfo_apis.stores.specs.v2 import Family
 from dfo_apis.v2.edits import public_base
-from search.engine.dataset_forms import FormUnknown, dataset_forms
 from search.engine.envelope import iter_response_specs
 from search.engine.withheld_figures import withhold
 from search.engine.withheld_options import Content
@@ -32,6 +34,7 @@ from tests.apis.search.scope.test_described_scope import (
 from tests.apis.search.support._picks import stated_picks
 from tests.apis.search.test_withheld_figures import RECORDED, _recorded
 
+_ODA = "FinancialFlow|amount|measuredValue|Nominal|"
 _UNRELATED = "spec_" + "f" * 32
 
 
@@ -154,6 +157,77 @@ def test_a_definition_with_a_slot_open_that_its_dataset_fixes_is_withdrawn_under
         assert not whole
         picked = with_slots(spelling, crsPurpose=bound_to("CRSPurposeCode111"))
         assert shown(stored_version_1(picked).spec_id) == (True, False, False)
+
+
+def _of_a_measure_with_several() -> list[Family]:
+    """Each family of the measures that several families publish, and that one version 2 definition
+    can state (`Taxonomy.families_for`)."""
+    by_measure: dict[str, list[Family]] = {}
+    for family in runtime.enabled_rules().working.families:
+        if family.five_tuple.endswith("|"):
+            by_measure.setdefault(family.five_tuple, []).append(family)
+    return [each for several in by_measure.values() if len(several) > 1 for each in several]
+
+
+def _shape(family: Family) -> dict[str, str]:
+    names = ("population_type", "measured_property", "stat_type", "measurement_qualifier")
+    return {
+        "kind": "statvar_schema",
+        **dict(zip(names, family.five_tuple.split("|"), strict=False)),
+    }
+
+
+@pytest.mark.parametrize("stated", ["open", "absent"])
+@pytest.mark.parametrize("family", _of_a_measure_with_several(), ids=lambda family: family.id)
+def test_a_version_2_definition_keeps_its_family_on_the_way_through_version_1(
+    family: Family, stated: str
+) -> None:
+    """Version 1 states no family, and drops a slot that is absent. With every slot absent but the
+    one every family has, only the provenance still says which family it is."""
+    shared = {"financialFlowType", "financialObligationType"}
+    document = {
+        "identity_version": 2,
+        "shape": _shape(family),
+        "family": family.id,
+        "slots": [
+            {"property": prop, "binding": {"state": "unbound" if prop in shared else each}}
+            for prop in sorted(family.properties)
+            for each in ("unbound" if stated == "open" else "absent",)
+        ],
+        "entities": {"destination": ["country/KEN"]},
+        "requested_window": {"kind": "all"},
+    }
+    stored = json.loads(runtime.registry_bytes(document))
+    identity = BaseIdentity.model_validate(runtime.registry_projection(stored, "2"))
+
+    forms = dataset_forms(identity).values()
+
+    assert {form.family for form in forms if form.identity_version == 2} == {family.id}
+    last = [form for form in forms if form.identity_version != 2][-1]
+    placed = runtime.import_search_query(_document(last))
+    assert placed["family"] == family.id
+
+
+def test_the_import_adds_no_family_where_the_fresh_read_chose_one() -> None:
+    """The slot both the CRS and DAC1 have leaves the choice to the source the engine read."""
+    crs, dac1 = (f"provenance/OECD{name}@{_ODA}" for name in ("CreditorReportingSystem", "DAC1"))
+    document = {
+        "identity_version": "spec1",
+        "shape": _shape(next(f for f in _of_a_measure_with_several() if f.id == crs)),
+        "slots": [
+            {"property": "financialFlowType", "binding": {"state": "value", "ref": "Disbursement"}}
+        ],
+        "entities": {"destination": ["country/KEN"]},
+        "requested_window": {"kind": "all"},
+    }
+    identity = BaseIdentity.model_validate(document)
+
+    def families(*sources: str) -> set[str | None]:
+        forms = dataset_forms(identity, sources=sources).values()
+        return {form.family for form in forms if form.identity_version == 2}
+
+    assert families("provenance/OECDCreditorReportingSystem") == {crs}
+    assert {crs, dac1} <= families()
 
 
 def test_a_measure_with_no_family_needs_the_slots_its_answer_leaves_unbound() -> None:

@@ -24,6 +24,7 @@ from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS
@@ -141,8 +142,18 @@ class Doors:
 
     def __post_init__(self) -> None:
         (years,) = place_fixtures._PLACE_OBS.values()
+        variable = {
+            "label": "Life expectancy",
+            "type": "StatisticalVariable",
+            "arcs": {
+                name: {"nodes": [{"dcid": each} for each in values]}
+                for name, values in place_fixtures.LIFE_EXPECTANCY_ARCS[
+                    place_fixtures.LIFE_EXPECTANCY_SV
+                ].items()
+            },
+        }
         places = FakeGraph(
-            nodes=place_fixtures._PLACE_NODES,
+            nodes=place_fixtures._PLACE_NODES | {place_fixtures.LIFE_EXPECTANCY_SV: variable},
             obs={f"{place_fixtures.LIFE_EXPECTANCY_SV}|{ref}": years for ref in _PLACES},
             children=place_fixtures._PLACE_CHILDREN,
         )
@@ -156,17 +167,21 @@ class Doors:
         )
         SEARCH_DEPS_SLOT.set(app, self._deps(places, reader))
         self.v1 = TestClient(app)
+        self._places = (places, reader)
         graph = graph_of_two_donors()
+        self.v2 = self._over(_stored(self.spec), graph, member_walk_reader(graph))
+
+    def _over(self, stored: StoredDefinition, graph: FakeGraph, reader: Any) -> TestClient:
+        """`/v2` over the one dataset `stored`."""
         cell = SearchDepsCell()
-        cell.set(self._deps(graph, member_walk_reader(graph)), request_scope=nullcontext)
-        stored = _stored(self.spec)
-        self.v2 = TestClient(
+        cell.set(self._deps(graph, reader), request_scope=nullcontext)
+        return TestClient(
             build_v2_app(
                 [RouteGroup.SEARCH],
                 datasets=StoredDatasets({stored.spec_id: stored}).runtime(graph=graph),
                 search_deps=cell,
                 search_answers=_services(Definitions(), Ledger()),
-                edit_checks=fake_graph_checks(member_walk_reader(graph)),
+                edit_checks=fake_graph_checks(reader),
             )
         )
 
@@ -204,6 +219,13 @@ class Doors:
             item["has_data"] = covered.pop("has_data", None)
             figures[ref] = covered
         return Listed(figures, items, body["diagnostics"]["warnings"], served.headers)
+
+    def places(self, stored: StoredDefinition) -> Listed:
+        """The places route 7 lists beside that of `stored`."""
+        served = self._over(stored, *self._places).get(
+            f"/v2/datasets/{stored.spec_id}/options", params={"axis": "place"}
+        )
+        return listed_page(served)
 
     def page(self, axis: str, *, headers: Any = None, **params: str) -> Listed:
         """The page of `axis` route 7 serves."""

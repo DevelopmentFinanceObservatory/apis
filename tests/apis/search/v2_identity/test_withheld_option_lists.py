@@ -1,6 +1,7 @@
 """Route 7 over a withdrawn dataset: the dataset each option is looked up as is the one its
 edit stores."""
 
+import json
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import replace
@@ -8,20 +9,29 @@ from functools import partial
 from typing import Any
 
 import pytest
+from dfo_spec_kit.identity import mint_spec_id
 
+from dfo_apis.search.families.dataset_forms import dataset_forms
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.edits import edited_definition
-from search.engine.dataset_forms import dataset_forms
-from tests.apis.search.test_v2_dataset_options import OPEN_DONOR_TO_GUATEMALA, Rig, _options, rig
+from tests.apis.search.test_v2_dataset_options import (
+    OPEN_DONOR_TO_GUATEMALA,
+    Rig,
+    _options,
+    no_families,
+    rig,
+)
 from tests.apis.search.test_withheld_figures import _Reader
 from tests.apis.search.test_withheld_option_lists import (
     _KENYA,
     _PURPOSE,
     _UGANDA,
+    _UNRELATED,
     Doors,
     Listed,
     _place,
@@ -34,6 +44,7 @@ from tests.apis.search.test_withheld_option_lists import (
 __all__ = [
     "converting",
     "doors",
+    "no_families",
     "pytestmark",
     "rig",
 ]
@@ -85,6 +96,31 @@ def test_api_places_are_withdrawn_under_the_version_2_ids_too(doors: Doors) -> N
             doors.reader.ids = frozenset({spec_id})
             figures = doors.api().figures
             assert figures == left if left else not any(figures.values())
+
+
+def test_the_places_of_a_version_2_dataset_with_no_family_are_listed_whole(
+    doors: Doors, no_families: None
+) -> None:
+    """Its identity alone does not tell the ids of the dataset, and its described part does. An
+    unrelated withdrawal then changes nothing on the page."""
+    document = _place(_KENYA)[1].model_dump(mode="json", exclude_none=True)
+    canonical = runtime.registry_bytes(runtime.import_search_query(document, sources=[]))
+    stored = StoredDefinition(
+        spec_id=mint_spec_id(canonical),
+        schema_version=2,
+        identity=runtime.registry_projection(json.loads(canonical), "2"),
+        identity_bytes=canonical,
+        identity_digest="",
+        identity_version="2",
+    )
+    assert "family" not in stored.identity
+    before = doors.places(stored)
+    assert before.rest.keys() >= {_KENYA, _UGANDA}
+
+    doors.reader.ids = _UNRELATED
+    after = doors.places(stored)
+
+    assert (after.rest, after.warnings, after.partial) == (before.rest, [], False)
 
 
 @pytest.mark.parametrize("axis", ["provider", "recipient", _PURPOSE, "crsCooperationModality"])

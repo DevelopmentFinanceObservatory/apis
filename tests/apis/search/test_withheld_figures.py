@@ -268,17 +268,20 @@ def _recorded_answers() -> list[tuple[str, Resolution]]:
 
 
 def _with_source_ids(response: Resolution) -> Resolution:
-    """`response` with the id the engine gives each source row that states years, which no
-    recording holds: the part's own on the current row, else that of the identity it posts."""
+    """`response` with the identity the engine gives each source row that states years, and its
+    id, which no recording holds: the part's own on the current row, else the one it posts."""
 
     def named(row: PartSource, index: int, part: DefinitePart | NoDataPart) -> PartSource:
         entry = row.request.entries[index] if row.request else None
         if row.years is None:
             return row
         if row.current and isinstance(part, DefinitePart):
-            return row.model_copy(update={"spec_id": part.spec.spec_id})
+            served = part.spec.definition.identity
+            return row.model_copy(update={"spec_id": part.spec.spec_id, "served": served})
         assert isinstance(entry, ResubmitIdentityEntry)
-        return row.model_copy(update={"spec_id": identity_spec_id(entry.identity)})
+        return row.model_copy(
+            update={"spec_id": identity_spec_id(entry.identity), "served": entry.identity}
+        )
 
     parts = [
         part.model_copy(update={"sources": [named(row, index, part) for row in part.sources]})

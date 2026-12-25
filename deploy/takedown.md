@@ -543,7 +543,7 @@ If a freed version must stay closed, or one that came back must go again, add `-
 | Cards on it in shares | Show again, with their old titles and words. Remove a share whose words are wrong with `take-down-share`, as in step 8 |
 | Shares you removed | Stay removed |
 | The dataset | Builds again. While the rows are those of a version that is still closed, it answers 410 |
-| Search | Shows figures again when a public version is the latest of the dataset |
+| Search | Shows figures again when a public version is the latest under every id of the dataset. `figures_withheld_by` on the line of the lift [names the ids left](#build-the-datasets-again) |
 
 ## Correct the source and lift the block
 
@@ -594,7 +594,10 @@ Write down the ids in `blocked_datasets` of all your takedowns, and work through
 
 1. Set `DATASET` to the first id left, and do the dry run and the lift below.
 2. Cross off every id that the lift names in `blocks` and `derived_blocks`. One lift can end the blocks of several, and a second lift of the same id exits 1.
-3. Go on until no id is left. Then build them all.
+3. Add every id in `figures_withheld_by` that is not on your list. One dataset can have several ids, on `/api` and on `/v2`, and Search shows its figures only when all of them are clear. `lift` beside an id means that its block still stands, so lift that one too. `build` means that it only needs a build.
+4. Go on until no id is left to lift. Then build them all.
+
+If `figures_not_told` names an id, the run could not work out its other ids. The others may still keep the figures away, so check Search after the builds.
 
 `REASON` is stored and not public. The first command changes nothing:
 
@@ -622,7 +625,7 @@ The line `datasets_block_lifted` confirms it. If `blocked_by` names an id, no bu
 
 ### Build the datasets again
 
-Do this for every id on your list. **Always send this `/api` command first**, because the `/v2` one makes a new public dataset out of an `/api` id:
+Do this for every id on your list, those from `figures_withheld_by` too. **Always send this `/api` command first**, because the `/v2` one makes a new public dataset out of an `/api` id:
 
 ```sh
 DATASET=spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b
@@ -644,6 +647,8 @@ A 410 has two possible causes:
 - On `/v2`, the lift makes the next request build. `version_withdrawn` after a lift means that the build found the withdrawn rows again, or that a block on another dataset still refuses them. Repeat the dry run of the lift with `--reissue` for the id you expect. If `blocked_by` names that id, its rows can be sound: wait for the lift of the dataset it gives.
 
 When `blocked_by` is empty and a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
+
+When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later.
 
 When the new version has the right figure, [answer the person who reported it](#answer-the-person-who-reported-it).
 

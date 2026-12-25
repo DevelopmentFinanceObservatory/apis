@@ -102,12 +102,15 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
+from dfo_spec_kit.identity import IdentityError
 from google.api_core.exceptions import GoogleAPICallError
+from pydantic import ValidationError
 
 from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
+from dfo_apis.search.families.dataset_forms import FormUnknown, stored_forms
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import (
@@ -122,6 +125,8 @@ from dfo_apis.stores.database import (
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import Cause, IdState, pair_name
+from dfo_apis.stores.specs.reader import read_stored_definitions
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
@@ -791,8 +796,24 @@ def _decide(
         raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
 
 
+@dataclass(frozen=True)
+class FiguresWithheld:
+    """The datasets that keep Search from showing the figures of the datasets of a lift, `by` id with
+    what each waits for (`v2_versions.WithheldUntil`): every id of the same content
+    (`stored_forms`), whether or not a row binds it to the dataset lifted. `not_told` are the
+    datasets of the lift whose other ids could not be worked out. One with no stored definition is
+    left to the others of the lift, and named where none of them has one."""
+
+    by: Mapping[str, v2_versions.WithheldUntil] = field(default_factory=dict)
+    not_told: Collection[str] = ()
+
+
 class NotBlocked(ValueError):
-    """The dataset has no block to lift."""
+    """The dataset has no block to lift. `figures` is what still withholds its figures."""
+
+    def __init__(self, message: str, *, figures: FiguresWithheld) -> None:
+        super().__init__(message)
+        self.figures = figures
 
 
 class NotClosed(ValueError):
@@ -815,7 +836,8 @@ class LiftedBlock:
     on a dataset it is derived from. Of the ids that the dataset's takedowns closed, `freed` are
     those a build may issue again, which answer `410` until one does, and `stays_closed` has the
     causes that keep each of the others. `blocked_by` has, for each freed id that a block still
-    keeps closed, the datasets blocked, such as that of another version that closed it."""
+    keeps closed, the datasets blocked, such as that of another version that closed it.
+    `figures` is what withholds the figures once the lift is done."""
 
     blocks: list[DatasetBlock]
     derived: list[DatasetBlock]
@@ -824,6 +846,7 @@ class LiftedBlock:
     freed: list[str]
     stays_closed: Mapping[str, list[Cause]]
     blocked_by: Mapping[str, list[str]]
+    figures: FiguresWithheld
 
 
 class _DryRun(Exception):
@@ -844,7 +867,8 @@ def lift_block(
     (`dataset_blocks.lift`), so their next request builds: each one whose latest version is
     withdrawn is marked stale. The blocks of a v1 dataset and of the v2 ids its definition imports
     to are lifted together, whichever of them is `dataset_id` (`_ids_to_lift`). Without `apply` the same statements run and are rolled back.
-    `serving` is the release `next_build` compares with, `None` when it could not be read.
+    `serving` is the release `next_build` compares with, `None` when it could not be read. The ids
+    of `LiftedBlock.figures` need the graph release bound.
 
     The withdrawals stay, and the lift frees ids that the next build may issue again. An id made
     from a version taken down is free once every block of that version is lifted. One that was
@@ -884,11 +908,15 @@ def lift_block(
             )
             takedown_causes.free_rows(tx, reissue, roots, freed_by=lifted_by, reason=reason)
             freed = takedown_causes.freed_at(tx, closed)
+            figures = _figures_withheld(
+                tx, {dataset_id, *also, *(block.dataset_id for block in (*every, *derived))}
+            )
             if not own and not reissue and freed.keys() == before.keys():
                 raise NotBlocked(
                     f"{dataset_id} has no block"
                     if not every
-                    else f"the block of {dataset_id} was lifted at {every[-1].lifted_at}"
+                    else f"the block of {dataset_id} was lifted at {every[-1].lifted_at}",
+                    figures=figures,
                 )
             versions = {*(block.version_id for block in (*own, *derived)), *reissue}
             v2_versions.mark_stale_where_latest(tx, sorted(versions))
@@ -902,6 +930,7 @@ def lift_block(
                 freed=sorted(freed),
                 stays_closed=takedown_causes.standing(tx, closed),
                 blocked_by=takedown_causes.blocked_by(tx, freed),
+                figures=figures,
             )
             if not apply:
                 raise _DryRun
@@ -909,6 +938,23 @@ def lift_block(
         pass
     assert lifted is not None
     return lifted
+
+
+def _figures_withheld(tx: Transaction, dataset_ids: Collection[str]) -> FiguresWithheld:
+    """What withholds the figures of `dataset_ids` in `tx`. Search shows no figure of a dataset made
+    from others, so one of those counts under its own id alone."""
+    ids, not_told = set(dataset_ids), set[str]()
+    _, stored = read_stored_definitions(tx, sorted(dataset_ids))
+    for dataset_id, definition in stored.items():
+        if "inputs" in definition.identity:
+            continue
+        try:
+            ids |= stored_forms(definition.identity).keys()
+        except (FormUnknown, IdentityError, ReleaseNotBound, ValidationError):
+            not_told.add(dataset_id)
+    if not stored:
+        not_told |= set(dataset_ids)
+    return FiguresWithheld(by=v2_versions.withheld_by(tx, ids), not_told=sorted(not_told))
 
 
 def _root_names(blocks: Iterable[DatasetBlock]) -> set[str]:

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Final, Literal, Self
 
+from dfo_apis.search.families.dataset_forms import FormUnknown, dataset_forms
 from dfo_apis.search.models.parts.departure import Departure, SideTotal
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.options import EntityOptions, SlotOption, SlotOptions
@@ -44,7 +45,6 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
-from search.engine.dataset_forms import FormUnknown, dataset_forms
 from search.engine.events import EntityOptionsEvent, PlaceOptionsEvent, SlotOptionsEvent
 from search.engine.withheld_fields import log_failure
 

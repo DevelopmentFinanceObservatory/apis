@@ -15,10 +15,12 @@ import pytest
 from dfo_frame_grammar import mint_content_version
 from dfo_spec_kit import identity
 
-from dfo_apis.datasets.identities.import_v1 import Reference, V2Ids, import_base, v2_ids
+from dfo_apis.datasets.identities.import_v1 import Held, Reference, V2Ids, import_base, v2_ids
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionWrite
+from dfo_apis.search.families.dataset_forms import dataset_forms
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.database.v2_versions import withdrawn_dataset_ids
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -107,6 +109,14 @@ _SEVEN = _definition(
     ("financialFlowType", "Disbursement"),
     ("nettingBasis", "Gross"),
     entities={"destination": ["country/VNM"], "origin": ["country/KOR"]},
+)
+_SEVERAL = _definition(
+    _FLOWS,
+    ("climatePolicyObjective", None),
+    ("dac2bAidType", None),
+    ("financialFlowType", None),
+    ("nettingBasis", None),
+    entities={"destination": ["country/KEN"], "origin": ["country/GBR"]},
 )
 # It imports to the ids of `_OPEN`, since the import drops a slot that binds nothing.
 _OPEN_TWICE = {
@@ -344,6 +354,67 @@ def test_a_takedown_in_v2_closes_the_api_dataset_that_imports_to_it(
     assert _api_build(store, dataset, _ROWS).state.revocation is not None
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
     assert _api_build(store, other, _CORRECTED).state.revocation is None
+
+
+def test_a_block_in_v2_refuses_the_api_build_of_a_definition_the_importer_cannot_place(
+    store, jobs, buckets, command
+):
+    """The slots of the definition are of two families, so its import is refused. `/v2` reads it
+    afresh in the family of the dataset the code index elects, and a takedown there holds on
+    `/api` too."""
+    with pytest.raises(Held):
+        _ids(_SEVERAL)
+    forms = dataset_forms(BaseIdentity.model_validate(_SEVERAL))
+    (v2_dataset,) = (each for each, form in forms.items() if form.identity_version == 2)
+    dataset = _posted(store, _SEVERAL)
+    _v2_dataset(v2_dataset)
+    _publish(store, jobs, buckets, v2_dataset, _cv(v2_dataset))
+
+    command(buckets, _cv(v2_dataset))
+
+    for rows in (_ROWS, _CORRECTED):
+        with pytest.raises(SnapshotRevoked):
+            _api_build(store, dataset, rows)
+
+
+def test_a_lift_names_every_id_that_still_withholds_the_figures(
+    store, jobs, buckets, command, lift
+):
+    """`/v2` can give one content two ids, and no row binds them. Search shows its figures once
+    both have a version that is not withdrawn. The command names the other id until then, after a
+    build of the first too, when it finds no block of its own left to lift."""
+    datasets = _both_totals(_OPEN)
+    kept, left_out = datasets["kept"], datasets["left_out"]
+    for dataset in (kept, left_out):
+        _sql(
+            "INSERT INTO datasets.spec_definition (spec_id, schema_version, definition) "
+            "VALUES (%s, 2, '{}')",
+            dataset,
+        )
+        _publish(store, jobs, buckets, dataset, _cv(dataset))
+        command(buckets, _cv(dataset))
+    forms = dataset_forms(BaseIdentity.model_validate(_OPEN)).keys()
+
+    def shown() -> bool:
+        """Whether Search shows the figures (`search.engine.withheld_figures`)."""
+        with store.transaction() as tx:
+            return not forms & withdrawn_dataset_ids(tx)
+
+    def withheld_by(*flags: str) -> tuple[int, object]:
+        status, line = lift(kept, *flags)
+        assert line["figures_not_told"] == []
+        return status, line["figures_withheld_by"]
+
+    assert withheld_by() == (0, {kept: "build", left_out: "lift"})
+    assert withheld_by("--apply") == (0, {kept: "build", left_out: "lift"})
+    lift(left_out, "--apply")
+    assert withheld_by("--apply") == (1, {kept: "build", left_out: "build"})
+    _publish(store, jobs, buckets, kept, _cv(kept, _CORRECTED))
+    assert not shown()
+    assert withheld_by("--apply") == (1, {left_out: "build"})
+    _publish(store, jobs, buckets, left_out, _cv(left_out, _CORRECTED))
+    assert shown()
+    assert withheld_by("--apply") == (1, {})
 
 
 @pytest.mark.parametrize("definition", [_NO_FAMILY, _PINNED], ids=["no-family", "pinned"])

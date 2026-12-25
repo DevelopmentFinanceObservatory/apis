@@ -25,6 +25,7 @@ from typing import Any, Final, Protocol, TypeAliasType, cast, get_args
 
 from pydantic import BaseModel
 
+from dfo_apis.search.families.dataset_forms import FormUnknown, dataset_forms
 from dfo_apis.search.models.doors import outcomes, request, response
 from dfo_apis.search.models.parts import asked, assumption, departure, envelope
 from dfo_apis.search.models.spec import (
@@ -43,7 +44,6 @@ from dfo_apis.search.reading.words import extracted_date
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire import problem
 from search.engine import events
-from search.engine.dataset_forms import FormUnknown, dataset_forms
 
 logger = logging.getLogger(__name__)
 
@@ -253,16 +253,9 @@ def _every_id(identity: BaseIdentity) -> Sequence[str]:
 
 
 def _source_ids(source: response.PartSource) -> Sequence[str]:
-    """Every id of the dataset the row `source` answers with: those of the identity its request
-    posts for it. The row of the answer itself posts none, and has its own id."""
-    if source.spec_id is None:
-        return []
-    for entry in source.request.entries if source.request is not None else ():
-        if isinstance(entry, request.ResubmitIdentityEntry):
-            ids = _every_id(entry.identity)
-            if source.spec_id in ids:
-                return ids
-    return [source.spec_id]
+    """Every id of the dataset the row `source` answers with, and none, so that its figures leave,
+    when it does not state that dataset's identity."""
+    return [] if source.served is None else _every_id(source.served)
 
 
 def states_data(code: str) -> bool:
@@ -390,7 +383,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     response.EntityRefs: _row("text refs"),
     response.PartSource: _row(
         "key label kind current status reason measure_label measure_differs caveats request"
-        " identity spec_id",
+        " identity spec_id served",
         emptied={"years": None, "series": None},
         other="years series",
         datasets=_source_ids,

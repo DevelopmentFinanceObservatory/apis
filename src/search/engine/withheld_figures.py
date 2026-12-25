@@ -39,6 +39,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Final, Protocol
 
+from dfo_apis.search.families.dataset_forms import FormUnknown
 from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
@@ -80,7 +81,6 @@ from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.tokens import sentence_from_plan
 from search.engine.assemble import with_sentence
-from search.engine.dataset_forms import FormUnknown
 from search.engine.envelope import iter_response_specs
 from search.engine.events import (
     DoneEvent,
@@ -836,7 +836,9 @@ __all__ = [
     "WithdrawnReader",
     "Withheld",
     "WithheldOptions",
+    "log_failure",
     "off_the_loop",
+    "states_figures",
     "withheld_observations",
     "withhold",
     "withhold_options",
