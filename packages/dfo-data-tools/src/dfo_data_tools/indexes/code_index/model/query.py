@@ -1065,6 +1065,18 @@ class CodeIndex:
             for case in dataset.house_default_for
         }
 
+    def datasets_with_code(self, code_system: str, dcid: str) -> frozenset[str]:
+        """The datasets with a family that has a row at the code `dcid` of `code_system` or
+        at a code below it."""
+        codes = set(self.descendants(dcid))
+        return frozenset(
+            dataset
+            for families in self.families_by_five_tuple.values()
+            for family in families
+            if not codes.isdisjoint(family.values.get(code_system, ()))
+            for dataset in family.datasets
+        )
+
     # --- Descendants ---
 
     def has_children(self, dcid: str) -> bool:

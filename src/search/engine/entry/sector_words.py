@@ -22,6 +22,7 @@ from dfo_apis.search.models.doors.request import (
     PARSED_MAX_VARIABLE_TEXT_CHARS,
     ParsedPart,
 )
+from dfo_apis.search.reading.matches.qualifier_lookup import names_plain_name
 from dfo_apis.search.reading.words.function_words import (
     AMOUNT_WORDS,
     DATA_WORDS,
@@ -34,7 +35,7 @@ from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.code_index.tokens import tokenize, word_tokens
-from search.engine.entry.parsed_fields import PURPOSE_SYSTEM
+from search.engine.entry.parsed_fields import PURPOSE_SYSTEM, writes_code
 
 # The official flows CRS records by sector: ODA, and other official flows.
 _AID_FLOWS = ("CRSTypeOfFlow10", "CRSTypeOfFlow21")
@@ -59,11 +60,14 @@ _ASKING_WORDS = frozenset(
     }
 )  # fmt: skip
 
-# What follows a number that is an amount: "120 million", "151%".
-_SCALE = re.compile(
-    r"[\s-]*(?:%|(?:hundred|thousand|million|billion|trillion|percent|per cent|[kmb]|[mbt]n)s?\b)",
-    re.IGNORECASE,
-)
+# Words that say what kind of thing a sector's name is of, beside the index's own noun
+# ("the education sector"): "education projects".
+_KIND_WORDS = frozenset(
+    {
+        "project", "projects", "programme", "programmes", "program", "programs", "activity",
+        "activities",
+    }
+)  # fmt: skip
 
 # Words that name nothing a sector could be.
 _PLAIN_WORDS = FUNCTION_WORDS | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | _ASKING_WORDS
@@ -93,27 +97,20 @@ def with_sector_words(
 
     A code stays where `query` writes its number, or a whole name of it that the part's fields do
     not hold (`_QueryWords.naming`). The words beside that name are the part's qualifiers.
-    `_lone` puts a lost sector back into the only part, which else does not apply it. Of several parts only one that lost a
+    `_lone` puts a lost sector back into the only part. Of several parts only one that lost a
     code has other words of the query (`_several`)."""
     words = _QueryWords(query, claimed, parts, index)
     read = [words.read_codes(part, own) for part, own in zip(parts, claimed, strict=True)]
-    for _, names, _ in read:
-        words.claim(names)
-    kept = [
-        _with_qualifiers(part, [text for name in names for text in words.beside(name)])
-        for part, names, _ in read
-    ]
+    kept = [words.with_names(part, names) for part, names, _ in read]
     lost = [
         [] if words.names_each(rows, part) else rows
         for (_, _, rows), part in zip(read, parts, strict=True)
     ]
     if len(parts) > 1:
         return _several(kept, lost, words)
+    unread = not parts[0].purpose_codes
     named = bool(read[0][1])
-    unread = named or not parts[0].purpose_codes
-    part = _lone(kept[0], lost=bool(lost[0]), named=named, unread=unread, words=words)
-    said = part == parts[0] and words.bare(part)
-    return [part], [words.unread_names() if said else []]
+    return [_lone(kept[0], lost=bool(lost[0]), named=named, unread=unread, words=words)], [[]]
 
 
 def _lone(
@@ -125,8 +122,9 @@ def _lone(
     three-digit code, directly before the measure. A purpose within a sector counts only where
     a code was lost. The name joins a measure that asks for aid and names no sector, and the
     unclaimed words beside it are qualifiers. A part that lost a code and takes no name posts
-    every unclaimed word. One with a code that the query names (`named`) posts the other sectors
-    the query names. A part whose codes add nothing to its measure is as posted (`unread`)."""
+    every unclaimed word. One with a code that the query names (`named`) posts the other
+    sectors the query names, and one with no code (`unread`) that asks for aid posts the names
+    left over. A part whose codes add nothing to its measure is as posted."""
     names = words.names(lambda name: name.sector or (name.placed and lost))
     if (lost or unread) and words.bare(part) and any(name.placed for name in names):
         return _restored(part, names, words)
@@ -134,6 +132,8 @@ def _lone(
         return _with_qualifiers(part, [words.text(*span) for span in words.stretches()])
     if named:
         return _with_qualifiers(part, [words.text(name.start, name.end) for name in names])
+    if unread and words.bare(part):
+        return _with_qualifiers(part, words.unread_names())
     return part
 
 
@@ -148,7 +148,7 @@ def _several(
     measure of the one part that lost a code, and other words are qualifiers. A part that lost a
     code and has no stretch does not apply those that are no part's, or any where there are
     none. A sector's name that is still no part's is not applied by each part that asks for aid
-    and names no sector."""
+    and names no sector, or where there is none, by each that asks for aid."""
     unapplied: list[list[str]] = [[] for _ in parts]
     losing = [i for i, gone in enumerate(lost) if gone]
     stretches = words.stretches() if losing else []
@@ -172,7 +172,8 @@ def _several(
         else:
             parts[i] = _with_qualifiers(parts[i], [words.text(start, end)])
         words.unread[start:end] = [False] * (end - start)
-    for i in bare.difference(losing):
+    aid = bare or {i for i, part in enumerate(parts) if words.bare(part, coded=True)}
+    for i in aid.difference(losing):
         unapplied[i] = words.unread_names()
     return parts, [[text[:PARSED_MAX_OPERATION_PHRASE_CHARS] for text in own] for own in unapplied]
 
@@ -269,10 +270,34 @@ class _QueryWords:
         held = {fold_word(word) for text in claimed for word in folded_words(text)}
         return [word not in _PLAIN_WORDS and fold_word(word) not in held for word in self.folded]
 
-    def claim(self, names: Iterable[_Name]) -> None:
-        """Take the words of `names` out of the unclaimed ones."""
-        for name in names:
+    def with_names(self, part: ParsedPart, names: Sequence[_Name]) -> ParsedPart:
+        """`part`, whose kept codes the query writes as `names`, with the words beside each name
+        as its qualifiers. A name that stands for a group of codes, as "health" does, is posted
+        too, so the group is read: in a measure that asks for aid in place of the code, else as
+        a qualifier. Each part takes the next place of its name, so a sector named for two
+        parts is read twice."""
+        for named in names:
+            places = (_Name(*place, True, False, codes) for *place, codes in self._written)
+            free = sorted(
+                place
+                for place in places
+                if place.codes & named.codes and any(self.unread[place.start : place.end])
+            )
+            place = next((at for at in free if at.end - at.start == named.end - named.start), named)
+            name = named._replace(start=place.start, end=place.end)
+            beside = self.beside(name)
+            text = self.text(name.start, name.end)
+            stated = any(code in name.codes and self.writes(code) for code in part.purpose_codes)
+            if stated or not self.groups(name):
+                part = _with_qualifiers(part, beside)
+            elif self.bare(part, coded=True):
+                codes = [code for code in part.purpose_codes if code not in name.codes]
+                part = part.model_copy(update={"purpose_codes": codes})
+                part = _restored(part, [name], self)
+            else:
+                part = _with_qualifiers(part, [text, *beside])
             self.unread[name.start : name.end] = [False] * (name.end - name.start)
+        return part
 
     def read_codes(
         self, part: ParsedPart, own: Sequence[str]
@@ -281,24 +306,24 @@ class _QueryWords:
         writes for them, and the rows of the codes it does not state.
 
         A name that a sector and a purpose within it have is the sector's, unless the query writes
-        the number: 23110 beside "energy policy" is 231. A name that stands for a group of codes,
-        as "health" does, joins the measure in place of the code, so the group is read."""
+        the number: 23110 beside "energy policy" is 231."""
         kept, names, lost = [], [], []
-        measure = part
         for code in dict.fromkeys(part.purpose_codes):
-            name, written = self.naming(code, own), self.writes_code(code)
+            name, written = self.naming(code, own), self.writes(code)
             names += [name] if name else []
             if written:
                 kept.append(code)
             elif name is None:
                 lost.append(self.index.code_by_code(PURPOSE_SYSTEM, code))
-            elif self.groups(name) and self.bare(part, coded=True):
-                measure = _restored(measure, [name], self)
             else:
                 sector = code[:_SECTOR_DIGITS]
                 kept.append(sector if sector in name.codes else code)
         codes = [*dict.fromkeys(kept)]
-        return measure.model_copy(update={"purpose_codes": codes}), names, lost
+        return part.model_copy(update={"purpose_codes": codes}), names, lost
+
+    def writes(self, code: str) -> bool:
+        """Whether the query writes `code` as a number."""
+        return writes_code(self.query, code, self.index)
 
     def groups(self, name: _Name) -> bool:
         """Whether `name` stands for a group of codes."""
@@ -319,18 +344,6 @@ class _QueryWords:
             if code in name.codes and (free or not rival):
                 return name._replace(placed=True)
         return None
-
-    def writes_code(self, code: str) -> bool:
-        """Whether the query writes `code` as a number, alone or in a list ("15110,15120"). A
-        number within a longer one ("1,120") and an amount ("120 million") write no code."""
-        for run in re.finditer(r"\d+(?:[.,]\d+)*", self.query):
-            listed = run[0].split(",")
-            if code not in listed or _SCALE.match(self.query, run.end()):
-                continue
-            thousands = re.fullmatch(r"\d{1,3}(?:,\d{3})+", run[0])
-            if not thousands or all(self.index.code_by_code(PURPOSE_SYSTEM, n) for n in listed):
-                return True
-        return False
 
     def bare(self, part: ParsedPart, *, coded: bool = False) -> bool:
         """Whether the part's measure asks for an official flow, by "aid" or a name of its code,
@@ -399,8 +412,18 @@ class _QueryWords:
             first -= 1
         while last < len(self.tokens) and self.unread[last] and not self._between(last):
             last += 1
-        runs = ((first, name.start), (name.end, last))
-        return [self.text(start, end) for start, end in runs if start < end]
+        start, end = name.start, name.end
+        while first < start and self._kind(start - 1):
+            start -= 1
+        while end < last and self._kind(end):
+            end += 1
+        self.unread[start:end] = [False] * (end - start)
+        return [self.text(*run) for run in ((first, start), (end, last)) if run[0] < run[1]]
+
+    def _kind(self, at: int) -> bool:
+        """Whether the word at `at` says only what kind of thing a name is of: "sector"."""
+        noun = self.index.declarations[PURPOSE_SYSTEM].plain_name
+        return self.folded[at] in _KIND_WORDS or names_plain_name(self.folded[at], noun)
 
     def stretches(self) -> list[tuple[int, int]]:
         """The start and end of each stretch of unclaimed words, across "and" and "of". Those

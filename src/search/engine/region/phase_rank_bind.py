@@ -3612,7 +3612,9 @@ def _combine_matches(
     health" binds 12262. Otherwise they leave each other unresolved and the system is not
     forced. A match without offsets joins its neighbours by nothing, and does not take any part when
     a located match names its code, so "health and education ODA" with the query text
-    "health and education ODA to Kenya" still binds {120, 110}. Codes a comparison
+    "health and education ODA to Kenya" still binds {120, 110}. The codes a part posts by
+    their numbers are one list, so they form a union, which joins the codes of other words that
+    neither nest under it nor hold it: "aid for health" with 110 posted. Codes a comparison
     connective governs form no union with each other. A match an exclusion connective
     governs, and each match a union joins to it, drops from the combination, so "health
     excluding malaria control" binds 120, the code the phrase before the connective names.
@@ -3652,7 +3654,11 @@ def _combine_matches(
         # A match of the query text or a dropped phrase is a union, unless it
         # copies a code the variable names, which combines at the variable's offsets.
         named = {m.code_dcid for m in located}
-        unions += [[m] for m in system_matches if _offsets(m) is None and m.code_dcid not in named]
+        others = [m for m in system_matches if _offsets(m) is None and m.code_dcid not in named]
+        posted = [m for m in others if m.posted]
+        unions += [[m] for m in others if not m.posted]
+        if posted:
+            unions.append(posted)
 
         combined: tuple[str, ...] = ()
         refined: list[str] = []
@@ -3674,6 +3680,8 @@ def _combine_matches(
                 combined = codes
             elif _nests_under(combined, codes, index):
                 refined += (*combined, *codes)
+            elif posted:
+                combined = tuple(dict.fromkeys((*combined, *codes)))
             else:
                 break
         else:
@@ -3753,8 +3761,10 @@ def _admitted_qualifier_phrases(
     Substring matching could hide a warning for a broader dropped phrase. A phrase of
     `qualifiers` is admitted too where words of the query stand for its one code alone, so
     the match is of those words ("Conflict, Peace & Security" beside the posted code 152).
-    "Health" stands for 120 and 130 (`concept_grouping`), so it does not admit a posted 120.
+    "Health" stands for 120 and 130 (`concept_grouping`), so it admits a posted 120 only
+    where the question writes "health" for it (`QualifierMatch.shown`).
     """
+    read = {(match.code_system, match.code_dcid) for match in matches}
     alone = {
         (match.code_system, match.code_dcid)
         for match in matches
@@ -3763,8 +3773,8 @@ def _admitted_qualifier_phrases(
     coded = {
         normalize(qualifier.phrase)
         for qualifier in qualifiers or ()
-        if len(qualifier.matches) == 1
-        and (qualifier.matches[0].code_system, qualifier.matches[0].code_dcid) in alone
+        if (posted := qualifier.posted)
+        and (posted.code_system, posted.code_dcid) in (read if posted.shown else alone)
     }
     return frozenset(normalize(match.matched_text) for match in matches) | coded
 
@@ -5821,6 +5831,7 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
 
     # Sidecar offsets index each coded phrase. ``variable`` ranges stay separate.
     already_recorded = {normalize(q.text) for q in resolved}
+    posted = [m.code_dcid for coded in state.qualifiers or () if (m := coded.posted)]
     for coded in state.qualifiers or ():
         for span in coded.spans:
             normalized_phrase = normalize(span.matched_text)
@@ -5835,12 +5846,14 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
                 continue
             named = [GraphRef(ref=row.dcid, label=row.label) for row in code_rows]
             disposition, slot = _qualifier_disposition(
-                [(row.code_system, row.dcid) for row in code_rows], bound_values, index
+                [(row.code_system, row.dcid) for row in code_rows],
+                bound_values,
+                index,
+                union=posted if coded.posted else (),
             )
+            text = coded.shown if coded.posted else span.matched_text
             resolved.append(
-                ResolvedQualifier(
-                    text=span.matched_text, named=named, slot=slot, disposition=disposition
-                )
+                ResolvedQualifier(text=text, named=named, slot=slot, disposition=disposition)
             )
             already_recorded.add(normalized_phrase)
 
@@ -6118,7 +6131,7 @@ def _asked_breakdown_properties(
         match.code_system
         for qualifier in state.qualifiers or ()
         for match in qualifier.matches
-        if match.source == "code"
+        if match.posted
     }
     return frozenset(asked | (coded & names.keys()))
 

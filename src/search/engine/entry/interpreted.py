@@ -21,6 +21,7 @@ from dfo_apis.search.models.doors.request import (
     SourceMention,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.models.terms.vocab import EntryPath
@@ -321,8 +322,13 @@ def finished_region(
         warning_key(warning): exclusion_fact(stretch)
         for warning, stretch in zip(unmet_warnings, unmet, strict=True)
     }
-    shown = {coded.phrase: coded.shown for coded in part.coded_qualifiers if coded.shown}
-    unapplied = [shown.get(phrase, phrase) for phrase in _unapplied_phrases(region, part)]
+    shown = {coded.phrase: _posted_name(coded) for coded in part.coded_qualifiers if coded.posted}
+    within = _posted_within(part) if region.specs else {}
+    unapplied = [
+        shown.get(phrase, phrase)
+        for phrase in _unapplied_phrases(region, part)
+        if phrase not in within
+    ]
     unapplied_warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
     for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
         if (fact := dropped_phrase_fact(phrase)) is not None:
@@ -348,6 +354,7 @@ def finished_region(
             *region.warnings,
             *part.warnings,
             *unapplied_warnings,
+            *within.values(),
             *unmet_warnings,
             *organisation_warnings,
         ),
@@ -357,6 +364,34 @@ def finished_region(
         parsed_form=restatement,
         name_corrections=request.name_corrections or region.name_corrections,
     )
+
+
+def _posted_name(coded: CodedQualifier) -> str:
+    """A posted code as a warning names it: by its name alone where the question does not
+    write the number, else "110 (education)"."""
+    posted = coded.posted
+    if posted is None or posted.shown:
+        return coded.shown
+    return f"{coded.phrase} ({posted.label})"
+
+
+def _posted_within(part: InterpretedPart) -> dict[str, Warning]:
+    """Each posted code of `part` within another it posts, by its phrase, with the warning
+    that the answer is for the wider one: 111 beside 110."""
+    index = get_index()
+    posted = [(coded, match) for coded in part.coded_qualifiers if (match := coded.posted)]
+    return {
+        coded.phrase: Warning(
+            code=QUERY_QUALIFIER_DROPPED,
+            severity="warn",
+            message=f"{_posted_name(coded)} is part of {_posted_name(wider)}, so the answer "
+            f"shows one figure for {_posted_name(wider)}.",
+        )
+        for coded, match in posted
+        for wider, other in posted
+        if other.code_dcid != match.code_dcid
+        and match.code_dcid in index.descendants(other.code_dcid)
+    }
 
 
 def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]:

@@ -716,20 +716,20 @@ _HUMANITARIAN = QualifierMatch(
 
 
 @pytest.mark.parametrize(
-    ("source", "properties", "asked"),
+    ("posted", "properties", "asked"),
     [
-        ("code", {"crsPurpose", "crsChannel"}, {"crsPurpose"}),
+        (True, {"crsPurpose", "crsChannel"}, {"crsPurpose"}),
         # A table with no purpose slot cannot hold the code.
-        ("code", {"dac2aAidType"}, set()),
-        # A word that reads as a code is the binder's to place.
-        ("label", {"crsPurpose", "crsChannel"}, set()),
+        (True, {"dac2aAidType"}, set()),
+        # A code read from words is the binder's to place.
+        (False, {"crsPurpose", "crsChannel"}, set()),
     ],
 )
 def test_a_posted_code_asks_for_the_property_that_holds_it(
-    source: str, properties: set[str], asked: set[str]
+    posted: bool, properties: set[str], asked: set[str]
 ):
     state = _state([], llm=_StubLLM(None), frame=_TO_UGANDA)
-    match = replace(_HUMANITARIAN, source=source, matched_text="700")
+    match = replace(_HUMANITARIAN, source="code", matched_text="700", posted=posted)
     state.qualifiers = (CodedQualifier(phrase="700", spans=(), matches=(match,)),)
 
     read = phase_rank_bind._asked_breakdown_properties(state, properties, query_text=None)
@@ -737,17 +737,71 @@ def test_a_posted_code_asks_for_the_property_that_holds_it(
     assert read == asked
 
 
-@pytest.mark.parametrize(("posted", "admits"), [("120", False), ("230", True)])
-def test_a_code_its_words_read_alone_is_admitted(posted: str, admits: bool):
+@pytest.mark.parametrize(
+    ("posted", "combined"),
+    [
+        (("230", "332"), ("230", "332")),
+        (("332", "230"), ("332", "230")),
+        # A code within another adds nothing to it.
+        (("110", "111"), ("110",)),
+    ],
+)
+def test_codes_posted_by_their_numbers_form_a_union(posted, combined):
+    matches = [
+        replace(
+            _HUMANITARIAN,
+            code_dcid=f"CRSPurposeCode{code}",
+            source="code",
+            matched_text=code,
+            posted=True,
+        )
+        for code in posted
+    ]
+
+    values = phase_rank_bind._combine_matches("aid", matches, get_index()).values
+
+    assert values == {"crsPurpose": tuple(f"CRSPurposeCode{code}" for code in combined)}
+
+
+@pytest.mark.parametrize(
+    ("variable", "words", "posted", "combined"),
+    [
+        ("aid", ("332", "tourism"), "230", ("332", "230")),
+        ("aid for health", ("120", "health"), "110", ("120", "110")),
+        # A code within the one a word names is still the narrower question.
+        ("education aid", ("110", "education"), "112", ("112",)),
+    ],
+)
+def test_a_posted_code_joins_the_code_of_other_words(variable, words, posted, combined):
+    code, text = words
+    start = variable.find(text)
+    at = {"start": start, "end": start + len(text)} if start >= 0 else {}
+    matches = [
+        replace(_HUMANITARIAN, code_dcid=f"CRSPurposeCode{code}", matched_text=text, **at),
+        replace(_HUMANITARIAN, code_dcid=f"CRSPurposeCode{posted}", source="code", posted=True),
+    ]
+
+    values = phase_rank_bind._combine_matches(variable, matches, get_index()).values
+
+    assert values == {"crsPurpose": tuple(f"CRSPurposeCode{code}" for code in combined)}
+
+
+@pytest.mark.parametrize(
+    ("posted", "shown", "admits"),
+    [("120", None, False), ("120", "health", True), ("230", None, True)],
+)
+def test_a_code_its_words_read_is_admitted(posted: str, shown: str | None, admits: bool):
     """ "Energy" stands for 230 alone, so it admits a posted 230. "Health" stands for 120 and
-    130, so an answer over both still warns for a posted 120."""
+    130, so an answer over both still warns for a posted 120, unless "health" is what the
+    question writes for it."""
 
     def read(code: str, text: str) -> QualifierMatch:
         dcid = f"CRSPurposeCode{code}"
         return replace(_HUMANITARIAN, code_dcid=dcid, matched_text=text)
 
     matches = (read("120", "Health"), read("230", "Energy"))
-    coded = CodedQualifier(phrase=posted, spans=(), matches=(read(posted, posted),))
+    match = replace(read(posted, posted), posted=True, shown=shown)
+    coded = CodedQualifier(phrase=posted, spans=(), matches=(match,))
 
     phrases = phase_rank_bind._admitted_qualifier_phrases(matches, (coded,))
 

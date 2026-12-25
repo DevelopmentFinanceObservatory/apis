@@ -438,14 +438,37 @@ PURPOSE_SYSTEM = "crsPurpose"
 PURPOSE_PHRASE = "purpose code"
 
 
-def purpose_qualifier(code: str, index: CodeIndex) -> CodedQualifier | None:
+# What follows a number that is an amount: "120 million", "151%".
+_SCALE = re.compile(
+    r"[\s-]*(?:%|(?:hundred|thousand|million|billion|trillion|percent|per cent|[kmb]|[mbt]n)s?\b)",
+    re.IGNORECASE,
+)
+
+
+def writes_code(query: str, code: str, index: CodeIndex) -> bool:
+    """Whether `query` writes the purpose `code` as a number, alone or in a list
+    ("15110,15120"). A number within a longer one ("1,120", "1998") and an amount ("120
+    million") write no code."""
+    for run in re.finditer(r"\d+(?:[.,]\d+)*", query):
+        listed = run[0].split(",")
+        if code not in listed or _SCALE.match(query, run.end()):
+            continue
+        thousands = re.fullmatch(r"\d{1,3}(?:,\d{3})+", run[0])
+        if not thousands or all(index.code_by_code(PURPOSE_SYSTEM, n) for n in listed):
+            return True
+    return False
+
+
+def purpose_qualifier(code: str, index: CodeIndex, *, query: str = "") -> CodedQualifier | None:
     """`code`, a posted purpose code, as the coded qualifier the raw-text door reads from
     "purpose code <code>": the `crsPurpose` row whose code is `code`, matched by its code.
     The phrase is the code itself, the text the bind admits when it binds the row, so an
-    applied code does not warn. None when crsPurpose lacks such a code."""
+    applied code does not warn. The answer names it by its label where `query` does not write
+    the number (`writes_code`). None when crsPurpose lacks such a code."""
     row = index.code_by_code(PURPOSE_SYSTEM, code)
     if row is None:
         return None
+    shown = row.label if query and not writes_code(query, code, index) else None
     span = QualifierSpan(matched_text=code, start=0, end=len(code), rows=(row,))
     match = QualifierMatch(
         code_system=PURPOSE_SYSTEM,
@@ -453,6 +476,8 @@ def purpose_qualifier(code: str, index: CodeIndex) -> CodedQualifier | None:
         label=row.label,
         source="code",
         matched_text=code,
+        posted=True,
+        shown=shown,
     )
     return CodedQualifier(phrase=code, spans=(span,), matches=(match,))
 
@@ -504,9 +529,8 @@ def read_qualifiers(
         else:
             dropped.append(phrase)
     for code in dict.fromkeys(part.purpose_codes):
-        if (qualifier := purpose_qualifier(code, index)) is not None:
-            shown = qualifier.matches[0].label if query and code not in query else None
-            coded.append(dataclasses.replace(qualifier, shown=shown))
+        if (qualifier := purpose_qualifier(code, index, query=query)) is not None:
+            coded.append(qualifier)
         else:
             dropped.append(f"{PURPOSE_PHRASE} {code}")
     return QualifierReading(

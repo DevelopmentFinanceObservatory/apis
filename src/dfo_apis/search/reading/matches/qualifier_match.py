@@ -94,6 +94,9 @@ class QualifierMatch:
     query text, a dropped phrase, a sidecar. They locate a match and do not take any part in
     its equality, so one code read from the variable and from the query text is one
     match.
+
+    `posted` marks a purpose code a part posts by its number (`ParsedPart.purpose_codes`),
+    and `shown` is the name the answer gives it where the question does not write the number.
     """
 
     code_system: str
@@ -103,6 +106,8 @@ class QualifierMatch:
     matched_text: str
     start: int | None = field(default=None, compare=False)
     end: int | None = field(default=None, compare=False)
+    posted: bool = field(default=False, compare=False)
+    shown: str | None = field(default=None, compare=False)
 
     @property
     def phrase(self) -> str:
@@ -152,14 +157,23 @@ class CodedQualifier:
 
     Span offsets refer to `phrase`, not the consumer's variable text. The
     extraction stage builds this sidecar once so later stages need not rescan.
-    `shown` is the text the answer names it by where the question does not write `phrase`,
-    a purpose code a reader posted for its name.
     """
 
     phrase: str
     spans: tuple[QualifierSpan, ...]
     matches: tuple[QualifierMatch, ...]
-    shown: str | None = field(default=None, compare=False)
+
+    @property
+    def posted(self) -> QualifierMatch | None:
+        """The match of a code posted by its number (`QualifierMatch.posted`), None for a
+        qualifier in words."""
+        return next((match for match in self.matches if match.posted), None)
+
+    @property
+    def shown(self) -> str:
+        """The text the answer names the qualifier by: its phrase, or the name of a posted
+        code whose number the question does not write (`QualifierMatch.shown`)."""
+        return (self.posted.shown if self.posted else None) or self.phrase
 
 
 def recall_text(variable: str, qualifiers: tuple[CodedQualifier, ...] | None) -> str:
@@ -176,7 +190,7 @@ def recall_text(variable: str, qualifiers: tuple[CodedQualifier, ...] | None) ->
         return variable
     composed = variable
     for qualifier in qualifiers:
-        phrase = qualifier.shown or qualifier.phrase
+        phrase = qualifier.shown
         if normalize(phrase) in normalize(composed):
             continue
         composed = f"{composed} {phrase}"

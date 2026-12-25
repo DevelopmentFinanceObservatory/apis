@@ -28,7 +28,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
-from dfo_apis.search.reading.matches.qualifier_match import recall_text
+from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, recall_text
 from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.words.role_text import DoorRole
@@ -52,6 +52,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, without_source_words
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
@@ -257,8 +258,10 @@ async def _stream_one_variable(
     Under `policy.degrade_on_error` a non-infrastructure error becomes `no_data`,
     and without it any error fails the response. `EngineInfraError` and the conversion-table
     failures in `RATE_TABLE_REFUSALS` always fail the response. The part's coded
-    qualifiers' phrases join its measure as its recall and restatement text, while the
-    measure stays bare for structured resolution. A source scope is what the leg answers
+    qualifiers join its measure as its restatement text, each by its phrase or, for a posted
+    code the question does not write, by its name (`recall_text`). The recall searches a
+    posted code by its name. The measure stays bare for structured resolution. A source
+    scope is what the leg answers
     under, and its source words leave the measure (`_measure_words`). Resolution reads the
     measure, its recall text, its role query and the request's `query_text` without the
     provider-scope phrases of the part's scope intake (`stated_scope.without_scope_phrases`).
@@ -311,11 +314,10 @@ async def _stream_one_variable(
         scope phrase states, or the whole text where the phrases fill it. It has a code
         posted by its number by its label, since no name of a series has the number."""
         coded = tuple(
-            dataclasses.replace(
-                coded,
-                phrase=next((m.label for m in coded.matches if m.source == "code"), coded.phrase),
-            )
-            for coded in part.coded_qualifiers
+            CodedQualifier(phrase=posted.label, spans=(), matches=())
+            if (posted := qualifier.posted)
+            else qualifier
+            for qualifier in _served_qualifiers(part, reading.source_scope)
         )
         variable_text = recall_text(texts(reading)[0], coded)
         return without_scope_phrases(variable_text, scope_intake) or variable_text
@@ -361,7 +363,7 @@ async def _stream_one_variable(
             bind_query=without_scope_phrases(part.bind_query, scope_intake) or part.bind_query,
             query_text=query_text and (without_scope_phrases(query_text, scope_intake) or None),
             unclaimed=request.unclaimed,
-            qualifiers=part.coded_qualifiers,
+            qualifiers=_served_qualifiers(part, scope),
             pac=policy.pac,
             graph=deps.graph,
             resolver=deps.resolver,
@@ -436,6 +438,26 @@ async def _stream_one_variable(
     # Ownership attaches the instant `region` is final, ahead of the marker.
     landed.append(region)
     await queue.put(_RegionDone(index=i, region=region))
+
+
+def _served_qualifiers(
+    part: InterpretedPart, scope: SourceScope | SourceRefusal | None
+) -> tuple[CodedQualifier, ...]:
+    """The coded qualifiers of `part` less each code posted by its number that no dataset the
+    part may answer from has rows for (`CodeIndex.datasets_with_code`): the datasets of the
+    sources `scope` names, else the house defaults. Such a code changes no part of the
+    answer, and warns as unapplied (`interpreted._unapplied_phrases`)."""
+    if not any(qualifier.posted for qualifier in part.coded_qualifiers):
+        return part.coded_qualifiers
+    index = get_index()
+    named = isinstance(scope, SourceScope) and scope.named
+    datasets = scope.allowed if named else frozenset(index.house_defaults().values())
+    return tuple(
+        qualifier
+        for qualifier in part.coded_qualifiers
+        if (posted := qualifier.posted) is None
+        or not datasets.isdisjoint(index.datasets_with_code(posted.code_system, posted.code_dcid))
+    )
 
 
 def _measure_words(
