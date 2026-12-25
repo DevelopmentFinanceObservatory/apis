@@ -5231,6 +5231,51 @@ def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
     assert len(reads) == 1
 
 
+_COMPONENTS = [{"provenance": "provenance/One"}, {"provenance": "provenance/Two"}]
+
+
+@pytest.mark.parametrize("held_by", ["roles", "entities", "neither"])
+@pytest.mark.parametrize("components", [[], _COMPONENTS], ids=["one-source", "composite"])
+@pytest.mark.parametrize("unit", ["USDollar", "Person", None])
+def test_the_parts_of_a_manifest_read_for_a_card_give_the_prices_of_the_whole(
+    rig, held_by, components, unit
+):
+    base, _ = _recipients(rig, {"country/GHA": 1000})
+    built = _build(rig, base)
+    assert built.status_code == 201, built.text
+    version_id = built.json()["id"]
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, version_id)
+    assert stored is not None and stored.manifest is not None
+    manifest = json.loads(json.dumps(stored.manifest))
+    identity = manifest["definition"]["identity"]
+    for name in ("roles", "entities"):
+        identity.pop(name, None)
+    if held_by != "neither":
+        identity[held_by] = {"place": ["country/GHA"]}
+    series = [{"ref": f"dcid:worldBank/NY_GDP_MKTP_{end}"} for end in ("PP_CD", "CD")]
+    manifest["trace"] |= {"components": components, "resolved_stat_vars": series}
+    manifest["trace"]["facets"] = [
+        *(each for each in manifest["trace"]["facets"] if each["axis"] != "unit"),
+        {"axis": "unit", "ref": unit},
+    ]
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = %s::jsonb WHERE id = %s",
+        json.dumps(manifest),
+        version_id,
+    )
+
+    with rig.store.transaction() as tx:
+        whole = v2_versions.get_version(tx, version_id)
+        [short] = v2_versions.described_under(tx, [version_id], levels=1, most=1).values()
+
+    assert whole is not None and short.manifest != whole.manifest
+    found = price_basis.native_prices(short, None)
+    assert found == price_basis.native_prices(whole, None)
+    assert found.place == (None if held_by == "neither" or unit == "Person" else "country/GHA")
+    assert bool(found.by_variable) is (unit != "Person")
+
+
 def _built_ago(version_id: str, days: int) -> datetime:
     """Have `version_id` as built `days` ago. Return when."""
     [(at,)] = _sql(

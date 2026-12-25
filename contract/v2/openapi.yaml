@@ -7080,7 +7080,7 @@ components:
         measurementMethod: { type: [string, "null"] }
         provenance: { type: [string, "null"] }
         status: { type: [string, "null"] }
-        unit_label: { type: [string, "null"], description: "The unit's name, such as Constant 2023 US dollars. For a quotient of two amounts of money, Ratio where both are in one currency at the same prices and base year, else the prices of both where they are the same. Null where the graph has no name for it and for any other composed unit, whose unit states both sides." }
+        unit_label: { type: [string, "null"], description: "The unit's name, such as Constant 2023 US dollars. For a quotient of two amounts of money, Ratio where both are in one currency at the same prices and base year, else the units of both sides in words, such as Current PPP international dollars per Person, where a side is in another unit than `unit` names, else the prices of both where they are the same. Null where the graph has no name for it and for any other composed unit, whose unit states both sides." }
         measurementMethod_label: { type: [string, "null"], description: "The method's name in the graph. Null where the graph has no name for it." }
         provenance_label: { type: [string, "null"], description: "The source's name in the graph. Null where the graph has no name for it." }
       patternProperties:

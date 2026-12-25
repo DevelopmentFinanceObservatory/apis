@@ -53,10 +53,9 @@ from dfo_frame_grammar.grammar import ComposedUnit
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds.native_units import (
-    RATIO,
     NativeBasis,
-    is_ratio,
     native_label,
+    quotient_label,
     stated_unit,
 )
 from dfo_apis.datasets.serving.reads.persisted_responses import (
@@ -454,15 +453,15 @@ def _unit_text(
     basis: NativeBasis | None,
 ) -> str | None:
     """A unit's label: a native unit node's as v1's long download names it (`native_label`), with
-    what the row's `basis` says of it, a quotient of money in one unit a ratio
-    (`is_ratio`), and any other converted or composed unit its key text (`unit_key_text`)."""
+    what the row's `basis` says of it, a quotient in the words of `quotient_label`, and any other converted or composed unit its key text (`unit_key_text`)."""
     if unit is None or isinstance(unit, str):
         name = None if unit is None else fields.get(unit, {}).get("label")
         return native_label(unit, basis, name) or name or unit
     if isinstance(unit, Mapping):
         cell = unit_cell_from_json(unit)
-        if isinstance(cell, ComposedUnit) and is_ratio(cell, basis):
-            return RATIO
+        if isinstance(cell, ComposedUnit):
+            named = quotient_label(cell, basis, lambda ref: fields.get(ref, {}).get("label"))
+            return named or unit_key_text(cast("Mapping[str, object]", unit))
         if stated_unit(cell, basis) is not None:
             return native_label(cell, basis, None)
         return unit_key_text(cast("Mapping[str, object]", unit))
