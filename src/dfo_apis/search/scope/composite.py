@@ -27,7 +27,7 @@ import json
 import logging
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import cast
 
@@ -116,6 +116,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import (
 from dfo_data_tools.indexes.series_coverage.coverage_types import Headline as CoverageHeadline
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.reads.latest import elected_year
+from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears, SeriesYears
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.materialise.run.composite import (
     ComponentYears,
@@ -341,13 +342,16 @@ class ServedComponent:
     it serves in the composite within its recipe's periods, and the statistical variables a mint
     of it serves (None when the index does not settle them). `elected` is the year a
     composite under a `latest` window elects, the latest year any of its components serves,
-    and None for any other window."""
+    and None for any other window. `kept` gives the years a conversion keeps of each
+    observation group's rows (`ScopeFacts.kept_years`), which `years`, `served` and every
+    count of the component's groups read, and None where it leaves no row out."""
 
     component: ComponentIdentity
     years: YearCounts
     served: frozenset[int]
     members: frozenset[str] | None
     elected: int | None = None
+    kept: KeptYears | None = None
 
     @property
     def preview_years(self) -> frozenset[int]:
@@ -376,6 +380,9 @@ def served_components(
     (`dfo_data_tools.indexes.code_index.model.composites.component_identities`), it serves no year after its period
     ends. Under a `latest` window either kind elects the latest year any component serves
     (`ServedComponent.elected`), and a member with no data in that year serves nothing.
+    Where `facts` reads the composite's conversion (`ScopeFacts.kept_years`), a component's
+    years with data are those with a row the conversion keeps, as the mint composes the
+    converted rows.
     Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as
     `component_identities` does, and `ValueError` for an identity that binds no
     composite."""
@@ -387,14 +394,31 @@ def served_components(
         return _served(identity, components, facts=facts)
 
 
+def unconverted_components(identity: BaseIdentity, facts: ScopeFacts) -> list[ServedComponent]:
+    """The components composite `identity` would serve with no conversion
+    (`served_components`)."""
+    document = identity.model_dump(mode="json", exclude_none=True)
+    return served_components(document, facts=replace(facts, kept_years=None))
+
+
 def _served(
     identity: Mapping[str, object], components: Sequence[ComponentIdentity], *, facts: ScopeFacts
 ) -> list[ServedComponent]:
+    kept = {
+        component.role: facts.kept_years(component) if facts.kept_years is not None else None
+        for component in components
+    }
     counted = [
-        (component, component_years(component.identity, facts=facts)) for component in components
+        (component, _converted_years(component, kept[component.role], facts=facts))
+        for component in components
     ]
     if _declaration(facts.index, identity).kind == "stacked":
-        covered = stacked_years(_read_years(c, facts=facts) for c, _ in counted)
+        covered = stacked_years(
+            _read_years(c, facts=facts)
+            if kept[c.role] is None or c.recipe.zero_absent
+            else replace(_read_years(c, facts=facts), held=years.held)
+            for c, years in counted
+        )
         held_by_any = frozenset[int]().union(*(years.held for _, years in counted))
         served = [
             (c, years, covered & (held_by_any if c.recipe.zero_absent else years.held))
@@ -406,7 +430,42 @@ def _served(
     window = cast("Mapping[str, object]", identity.get("requested_window") or {"kind": "all"})
     every = frozenset[int]().union(*(years for _, _, years in served))
     elected = max(every) if window.get("kind") == "latest" and every else None
-    return [ServedComponent(c, years, held, _members(c), elected) for c, years, held in served]
+    return [
+        ServedComponent(c, years, held, _members(c), elected, kept[c.role])
+        for c, years, held in served
+    ]
+
+
+def _converted_years(
+    component: ComponentIdentity, kept: KeptYears | None, *, facts: ScopeFacts
+) -> YearCounts:
+    """`component_years` of `component`, counting only the groups whose rows of a year `kept`
+    keeps."""
+    years = component_years(component.identity, facts=facts)
+    if kept is None or not years.held:
+        return years
+    counts = dict.fromkeys(years.counts, 0)
+    with _pinned_reads(component.identity, facts.index):
+        found = facts.coverage.index.series_years(
+            variables=family_variables(facts.index, component.identity),
+            bound=bound_roles(component.identity),
+            first_year=min(counts),
+            last_year=max(counts),
+            kept_years=kept,
+            include=window_include(component.identity),
+        )
+    for held in [] if found is None else _group_years(found, facts.coverage.index):
+        for year in held:
+            counts[year] += 1
+    latest = elected_year(counts) if years.latest is not None else None
+    return replace(years, counts=counts, latest=latest)
+
+
+def _group_years(found: SeriesYears, coverage: CoverageIndex) -> Iterator[frozenset[int]]:
+    """The years each observation group of `found` has data in, in its key order."""
+    epoch = coverage.horizon.epoch_year
+    for bits in found.year_bits():
+        yield frozenset(epoch + offset for offset in range(bits.bit_length()) if bits >> offset & 1)
 
 
 def _in_periods(component: ComponentIdentity, years: frozenset[int]) -> frozenset[int]:
@@ -793,9 +852,12 @@ class CompositeMint:
         return {**stated, "provenance": self.provenance_facet()}
 
     def data_years(self) -> tuple[int, int] | None:
-        """The first and last year some component serves (`ResolvedSpec.data_years`)."""
-        years = self.years
-        return (years[0], years[-1]) if years else None
+        """The first and last year some component has data in before any conversion
+        (`ResolvedSpec.data_years`). A year only a missing deflator leaves out is among them,
+        so the answer states the deflator and not an end of the data."""
+        held = unconverted_components(self.identity, self.facts)
+        years = {year for item in held for year in item.served}
+        return (min(years), max(years)) if years else None
 
     def components(self) -> list[Component]:
         """The composite's components (`CompiledScope.components`)."""
@@ -863,12 +925,12 @@ def served_parties(
     served: Sequence[ServedComponent], coverage: CoverageIndex
 ) -> dict[Role, frozenset[str]]:
     """Get the frame's providers and recipients from each component's served years
-    (`_served_series`) when the snapshot lists its parties (`lists_parties`)."""
+    (`served_series`) when the snapshot lists its parties (`lists_parties`)."""
     parties: dict[Role, set[str]] = {"recipient": set(), "donor": set()}
     for item in served:
         if not item.served:
             continue
-        for (_variable, recipient, donor), _held in _served_series(item, coverage):
+        for (_variable, recipient, donor), _held in served_series(item, coverage):
             parties["recipient"].add(recipient)
             parties["donor"].add(donor)
     return {role: frozenset(held - {ABSENT_ENTITY}) for role, held in parties.items()}
@@ -940,6 +1002,7 @@ def _with_data(
             bound=bound,
             first_year=held[0],
             last_year=held[-1],
+            kept_years=item.kept,
             include=window_include(item.component.identity),
         )
     if found is None:
@@ -1003,8 +1066,9 @@ def composite_download(
     None.
 
     The count reads no facet: it keeps a member's rows under a source, unit or method the
-    mint's facet election leaves out, and counts the zero rows of such a member, and under a
-    unit request it keeps rows a conversion would drop (`unit.conversion.counted_conversion`).
+    mint's facet election leaves out, and counts the zero rows of such a member. Under a unit
+    request it leaves out the rows the conversion drops where `served` read them
+    (`ServedComponent.kept`).
     So `rows` can overstate the file, and `rows_exact` is always false. A component the
     snapshot settles as serving no year (`YearCounts.settled`) writes no row, so it counts
     nothing whatever its members. `rows`, `series` and `window` are None where some other
@@ -1033,7 +1097,7 @@ def composite_download(
     years: set[int] = set()
     cells: set[tuple[str, str, int]] = set()
     for item in writing:
-        for (_variable, recipient, donor), held in _served_series(item, coverage):
+        for (_variable, recipient, donor), held in served_series(item, coverage):
             cells.update((recipient, donor, year) for year in held)
             if not item.component.recipe.zero_absent:
                 rows += len(held)
@@ -1055,7 +1119,7 @@ def composite_download(
     )
 
 
-def _served_series(
+def served_series(
     item: ServedComponent, coverage: CoverageIndex
 ) -> Iterator[tuple[tuple[str, str, str], frozenset[int]]]:
     """Yield each (`StatVar`, recipient, provider) key for `item`'s bound places and the
@@ -1069,18 +1133,13 @@ def _served_series(
             bound=bound_roles(item.component.identity),
             first_year=min(item.served),
             last_year=max(item.served),
+            kept_years=item.kept,
             include=window_include(item.component.identity),
         )
     if found is None:
         return
-    epoch = coverage.horizon.epoch_year
-    for key, bits in zip(found.keys(), found.year_bits(), strict=True):
-        held = frozenset(
-            year
-            for offset in range(bits.bit_length())
-            if bits >> offset & 1 and (year := epoch + offset) in item.served
-        )
-        if held:
+    for key, years in zip(found.keys(), _group_years(found, coverage), strict=True):
+        if held := years & item.served:
             yield key, held
 
 
@@ -1109,6 +1168,8 @@ def _headline(
     members."""
     coverage = facts.coverage.index
     years = sorted({year for item in served for year in item.served}, reverse=True)[:3]
+    if any(item.kept is not None for item in served):
+        return _stated_headline(_kept_headline_years(served, years, coverage), stated)
     counted: list[HeadlineYear] = []
     for year in years:
         reads: dict[_ReadKey, set[str]] = {}
@@ -1124,6 +1185,12 @@ def _headline(
         found = _headline_year(coverage, reads, year)
         if found is not None:
             counted.append(found)
+    return _stated_headline(counted, stated)
+
+
+def _stated_headline(counted: list[HeadlineYear], stated: Headline | None) -> Headline | None:
+    """The headline whose newest years are `counted`, newest first, naming `stated`'s window.
+    None without a year."""
     if not counted:
         return None
     head = counted[0]
@@ -1136,6 +1203,38 @@ def _headline(
         role_counts=head.role_counts,
         recent_years=counted,
     )
+
+
+def _kept_headline_years(
+    served: Sequence[ServedComponent], years: Sequence[int], coverage: CoverageIndex
+) -> list[HeadlineYear]:
+    """The counts of each of `years` over the rows a conversion keeps (`served_series`), as
+    `_headline_year` counts those of a composite no conversion drops rows of. An observation
+    group has one observation a year."""
+    groups = {key: held for item in served for key, held in served_series(item, coverage)}
+    counted: list[HeadlineYear] = []
+    for year in years:
+        serving = [key for key, held in groups.items() if year in held]
+        if not serving:
+            continue
+        names = coverage.role_names.get(serving[0][0])
+        parties = {
+            names.recipient if names is not None else None: {key[1] for key in serving},
+            names.donor if names is not None else None: {key[2] for key in serving},
+        }
+        counted.append(
+            HeadlineYear(
+                year=year,
+                observations=len(serving),
+                series=len(serving),
+                role_counts={
+                    role: count
+                    for role, held in parties.items()
+                    if role is not None and (count := len(held - {ABSENT_ENTITY}))
+                },
+            )
+        )
+    return counted
 
 
 def _pins(identity: Mapping[str, object], index: CodeIndex) -> frozenset[str] | None:

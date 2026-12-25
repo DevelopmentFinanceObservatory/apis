@@ -284,8 +284,21 @@ def test_a_composite_mints_one_frame_over_the_years_both_components_hold():
     assert [f["ref"] for f in provenance_facets] == [_STACKED.provenance]
 
 
-def _riyal_mint(rate_years: tuple[int, ...]) -> httpx.Response:
-    """A mint of the composite in riyals, whose rate table has `rate_years` alone."""
+def riyal_identity() -> dict:
+    """The composite in current riyals."""
+    identity = _identity()
+    identity["facets"]["unit"] = {
+        "state": "value",
+        "request": {"currency": "SAR", "prices": "current"},
+    }
+    return identity
+
+
+def riyal_reads(
+    rate_years: tuple[int, ...],
+) -> tuple[FakeMintGraphReader, httpx.MockTransport, FakeCoverageService]:
+    """The graph, SDMX feed and coverage of the composite's rows in dollars, whose riyal rate
+    table has `rate_years` alone."""
     populated = _populated()
     recipe = "ConversionRecipeDAC"
     rates = {
@@ -313,16 +326,23 @@ def _riyal_mint(rate_years: tuple[int, ...]) -> httpx.Response:
         ),
     }
     bodies = recipe_table_bodies(recipe, rates=rates)
+    return (
+        FakeMintGraphReader(labels={_PROVIDER: "France", _RECIPIENT: "Kenya"}, arcs=arcs),
+        RateTableServer(bodies, fallback=in_dollars).transport(),
+        _coverage(populated, unit="CurrencyUSD"),
+    )
+
+
+def _riyal_mint(rate_years: tuple[int, ...]) -> httpx.Response:
+    """A mint of the composite in riyals, whose rate table has `rate_years` alone."""
+    graph, transport, coverage = riyal_reads(rate_years)
     client = _client(
-        graph=FakeMintGraphReader(labels={_PROVIDER: "France", _RECIPIENT: "Kenya"}, arcs=arcs),
-        sdmx_transport=RateTableServer(bodies, fallback=in_dollars).transport(),
-        coverage=_coverage(populated, unit="CurrencyUSD"),
+        graph=graph,
+        sdmx_transport=transport,
+        coverage=coverage,
         artifact_store=FakeArtifactStore(),
     )
-    identity = _identity()
-    unit = {"state": "value", "request": {"currency": "SAR", "prices": "current"}}
-    identity["facets"]["unit"] = unit
-    return _mint(client, identity=identity)
+    return _mint(client, identity=riyal_identity())
 
 
 def test_a_year_without_a_rate_refuses_a_composite_only_where_it_serves_the_year():

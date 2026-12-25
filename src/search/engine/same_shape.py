@@ -2077,8 +2077,9 @@ def _merged_composite(
     if reads is None:
         raise ValueError("a merge of composite answers needs the request's preview reads")
     # composite_answer reads through resubmit, which imports conjoin, which imports this module.
+    from dfo_apis.search.retrieval.download import composite_facts
+    from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
     from dfo_apis.search.scope.composite import CompositeMint
-    from dfo_apis.search.scope.tables import ScopeFacts
     from search.engine.region.composite_answer import composite_served
 
     composite = identity.model_copy(update={"facets": member.definition.identity.facets})
@@ -2086,7 +2087,7 @@ def _merged_composite(
         identity=composite,
         spec_id=identity_spec_id(composite),
         served=tuple(composite_served(composite, reads=reads)),
-        facts=ScopeFacts(index=get_index(), coverage=reads.coverage),
+        facts=composite_facts(reads.coverage, catalogue=current_conversion_catalogue()),
         catalogue=reads.catalogue,
     )
 
