@@ -82,6 +82,7 @@ _HEALTH, _EDUCATION = ({"column": "purpose", "in": [f"code/{c}"]} for c in ("hea
 _YEAR = {"column": "period", "comparison": "=", "value": 2020}
 _DONOR = {"column": "provider", "in": ["country/FRA"]}
 _SUM = _step("total", "aggregate", "aid", operation="sum", by=[])
+_POSITIONS = {"period": "all", "per_period": True, "limit": "all", "output": "position"}
 
 
 @pytest.fixture
@@ -236,6 +237,41 @@ def named(monkeypatch: pytest.MonkeyPatch):
             [_DIVIDED, _step("s", "share", "each", "gni", operation="quotient")],
             "Gross ODA as a share of gross national income per gross national income",
         ),
+        (
+            [_DIVIDED, _step("r", "rank", "each", **_POSITIONS)],
+            "Rank by gross ODA as a share of gross national income",
+        ),
+        (
+            [
+                _DIVIDED,
+                _step("r", "rank", "each", **_POSITIONS),
+                _step("f", "filter", "r", where=_YEAR),
+                _step("g", "growth", "f", operation="difference"),
+            ],
+            "Change in rank by gross ODA as a share of gross national income",
+        ),
+        (
+            [
+                _DIVIDED,
+                _step("r", "rank", "each", **{**_POSITIONS, "limit": 3, "output": "amount"}),
+            ],
+            "Gross ODA as a share of gross national income",
+        ),
+        *(
+            (
+                [
+                    _step("r", "rank", "aid", **_POSITIONS),
+                    {**_FRANCE, "input": "r"},
+                    {**_GERMANY, "input": second},
+                    _step("d", "compare", "FRA", "DEU", operation="difference"),
+                ],
+                name,
+            )
+            for second, name in [
+                ("r", "Rank by gross ODA, France minus Germany"),
+                ("aid", "Rank by gross ODA (France) minus gross ODA (Germany)"),
+            ]
+        ),
         # The title is shortened, and no member. The year of its prices is no filter.
         (
             [
@@ -305,9 +341,18 @@ def test_each_measure_of_a_dataset_summed_apart_has_its_own_name(named) -> None:
     }
 
 
-def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(named, monkeypatch) -> None:
-    named([_DIVIDED])
-    stream, version = source((_ETH, "2020", 10), variables=(f"dcid:{_REF}",))
+@pytest.mark.parametrize(
+    "steps, ref, name",
+    [
+        ([_DIVIDED], _REF, "Gross ODA as a share of gross national income"),
+        ([_step("r", "rank", "aid", **_POSITIONS)], _AID, "Rank by gross ODA"),
+    ],
+)
+def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(
+    named, monkeypatch, steps, ref, name
+) -> None:
+    named(steps)
+    stream, version = source((_ETH, "2020", 10), variables=(f"dcid:{ref}",))
     lineage, definitions = variable_names._read_lineage(None, None, also=())
     calculation = lineage[_cv(_OVER)]
     version = Version(
@@ -324,13 +369,12 @@ def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(named, monkeypatch)
     monkeypatch.setattr(
         "dfo_apis.presentation.components.chart.chart_manifest", lambda *_, **__: {"computed": True}
     )
-    name = "Gross ODA as a share of gross national income"
 
     drawn = draw_chart(
         stream, version=version, kind="line", intent={}, datasets=_STORE, enrichment=_Labels()
     ).at_revision(component_id=_COMPONENT, revision=1)
 
-    assert drawn.names == {_REF: name}
+    assert drawn.names == {ref: name}
     assert drawn.public()["resolved_payload"]["component"]["y_axis"]["label"] == name
     assert "ops_" not in str(drawn.public()["resolved_payload"]["component"]["series"][0]["label"])
     stream.seek(0)
@@ -444,6 +488,24 @@ def test_two_variables_that_nothing_tells_apart_are_numbered(named) -> None:
     per = {**_DIVIDED, "as": "per", "operation": "quotient"}
     steps = [_DIVIDED, per, _step("both", "join", "each", "per", by="recipient")]
     assert named(steps, refs) == {_REF: f"{either} (1)", _OTHER: f"{either} (2)"}
+
+
+def test_ranks_by_a_variable_the_graph_names_say_so(named) -> None:
+    refs = {"A": "Official aid (net)", _AID: None}
+    ranks = _step("r", "rank", "aid", **_POSITIONS)
+    grown = _step("g", "growth", "aid")
+    named_ranks = {"A": "Rank by official aid (net)", _AID: "Rank by gross ODA"}
+
+    assert named([ranks, _step("f", "filter", "r", where=_DONOR)], refs) == named_ranks
+    assert named([_step("f", "filter", "made", where=_DONOR)], refs, under=[ranks]) == named_ranks
+    assert named([grown, {**ranks, "input": "g"}], refs) == {
+        "A": "Rank by change in official aid (net)",
+        _AID: "Rank by change in gross ODA",
+    }
+    assert named([ranks, {**grown, "input": "r"}], refs) == {
+        "A": "Change in rank by official aid (net)",
+        _AID: "Change in rank by gross ODA",
+    }
 
 
 def test_changes_of_a_variable_the_graph_names_say_so(named) -> None:

@@ -83,9 +83,10 @@ def test_a_difference_a_reader_could_see_is_named(path, value, code):
     assert (found and found[0]) == code
 
 
+@pytest.mark.parametrize("lead", ["Change in", "Rank by", "Rank by change in", "Change in rank by"])
 @pytest.mark.parametrize("saved", ["Gross ODA", "dcid:Aid"])
-def test_a_label_that_says_its_values_are_changes_is_the_same_label(saved):
-    old, new = (_set(_line(), "series/0/label", text) for text in (saved, "Change in gross ODA"))
+def test_a_label_that_says_its_values_are_changes_or_ranks_is_the_same_label(saved, lead):
+    old, new = (_set(_line(), "series/0/label", text) for text in (saved, f"{lead} gross ODA"))
     assert drawing_difference(old, new, name_of={"Aid": "Gross ODA"}.get) is None
 
 

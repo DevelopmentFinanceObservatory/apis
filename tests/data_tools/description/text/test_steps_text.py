@@ -774,6 +774,18 @@ def test_no_steps_is_null_with_a_gap() -> None:
             "change in gross ODA disbursements",
             id="growth",
         ),
+        *(
+            pytest.param(
+                [_retrieve("s1", _ODA), Step(id="s2", op="rank", input="s1", params=params)],
+                name,
+                id=key,
+            )
+            for key, params, name in [
+                ("ranks", {"per_period": True}, "rank by gross ODA disbursements"),
+                ("first-lines", {"per_period": True, "limit": 3}, "gross ODA disbursements"),
+                ("one-rank-of-all-years", {}, "gross ODA disbursements"),
+            ]
+        ),
         pytest.param(
             [_retrieve("s1", _ODA), _ratio("share", {"numerator": "s1", "denominator": "s1"})],
             "share of gross ODA disbursements",
@@ -1297,6 +1309,7 @@ def test_equal_names_are_told_apart_by_what_their_filters_keep() -> None:
 _NAME_BY_COMPOSER_VERSION = {
     "10": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
     "11": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+    "12": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
 }
 """The name each composer version gives a quotient whose step narrows its sides apart."""
 
