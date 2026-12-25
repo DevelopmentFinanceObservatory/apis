@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, cast
 
+from dfo_apis.datasets.serving.builds.native_units import PER, RATIO
 from dfo_apis.datasets.versions.manifests.description_facts import (
     CONVERSION_GAP_CODES,
     CONVERT_OP,
@@ -15,6 +16,8 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
 from dfo_apis.datasets.wire.warnings import UNIT_CONVERSION_UNAVAILABLE
 from dfo_data_tools.description.text.blocks import CAVEATS_MAX
 
+_UNIT = "about.unit"
+_SELECT = "select"
 _RETRIEVE = "retrieve"
 # The operations whose step states no `kept`, since they count nothing.
 _COUNTS_NOTHING = frozenset({_RETRIEVE, SUM_VARIABLES_OP})
@@ -28,21 +31,58 @@ def beside_rows(
 ) -> dict[str, Any]:
     """`description` in the words of the `rows` the card draws, with what it lacks in `gaps`.
 
-    Its unit has the label the rows state, which names their prices, where they have one unit. The
-    parts of a composed unit keep their own words. A step of a `calculation` that nobody counted has gaps for its
-    counts, and the dataset such a step reads has one for how many variables were summed."""
+    Its unit is the one that the rows state (`_unit_of_rows`), and so is that of the last step of a
+    `calculation`, which made them. Rows in several units leave it unknown. A step that nobody
+    counted has gaps for its counts, and the dataset such a step reads has one for how many
+    variables were summed."""
     about, gaps = dict(description["about"]), list(description["gaps"])
+    steps = description["steps"]
     unit = about.get("unit")
     labels = {row.get("unit_label") for row in rows}
-    label = labels.pop() if len(labels) == 1 else None
-    if unit is not None and "ref" in unit and label:
-        about["unit"] = {**unit, "label": label}
-        gaps = [gap for gap in gaps if gap != "about.unit.label"]
+    if len(labels) > 1:
+        about["unit"] = None
+        gaps = [gap for gap in gaps if not gap.startswith(_UNIT)]
+        gaps.append(_UNIT)
+    elif unit is not None and (label := next(iter(labels), None)):
+        about["unit"], named = _unit_of_rows(unit, label)
+        gaps = [gap for gap in gaps if gap not in named]
+        if calculation:
+            steps = _with_last_unit(steps, unit, about["unit"])
     if description["freshness"].get("partial_periods", ()) is None:
         gaps.append("freshness.partial_periods")
     if calculation:
-        gaps += _uncounted(description["steps"] or ())
-    return {**description, "about": about, "gaps": list(dict.fromkeys(gaps))}
+        gaps += _uncounted(steps or ())
+    return {**description, "about": about, "steps": steps, "gaps": list(dict.fromkeys(gaps))}
+
+
+def _unit_of_rows(unit: Mapping[str, Any], label: str) -> tuple[Mapping[str, Any], set[str]]:
+    """`unit` in the words of `label`, the one unit label of the rows, and the gaps that those words
+    fill. A quotient has the words of each side, or, where its sides are in one unit (`RATIO`), that
+    unit on both. One whose label names no side keeps its own words."""
+    if "numerator" not in unit:
+        return {**unit, "label": label}, {f"{_UNIT}.label"}
+    named = {f"{_UNIT}.numerator.label", f"{_UNIT}.denominator.label"}
+    if label == RATIO:
+        same = dict.fromkeys(("numerator", "denominator"), unit["numerator"])
+        return same, {f"{_UNIT}.denominator.label"}
+    if PER not in label:
+        return unit, set()
+    numerator, denominator = label.split(PER, 1)
+    return {
+        "numerator": {**unit["numerator"], "label": numerator},
+        "denominator": {**unit["denominator"], "label": denominator},
+    }, named
+
+
+def _with_last_unit(
+    steps: Sequence[Mapping[str, Any]] | None, unit: Mapping[str, Any], stated: Mapping[str, Any]
+) -> Sequence[Mapping[str, Any]] | None:
+    """`steps` with `stated` as the unit of the last one before the card's, where that is `unit`."""
+    made = [n for n, step in enumerate(steps or ()) if step["op"] != _SELECT]
+    if steps is None or not made or steps[made[-1]].get("unit") != unit:
+        return steps
+    last = made[-1]
+    return [*steps[:last], {**steps[last], "unit": stated}, *steps[last + 1 :]]
 
 
 def _uncounted(steps: Sequence[Mapping[str, Any]]) -> Iterator[str]:

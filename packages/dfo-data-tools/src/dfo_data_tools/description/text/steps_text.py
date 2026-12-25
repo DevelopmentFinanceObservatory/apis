@@ -684,18 +684,20 @@ class _Words:
         return noun if count == 1 else f"{noun}s"
 
     def entities(self, count: int = 2) -> str:
-        """The noun for the step's parties: that of the one role it counts (`_counted_role`), else
-        the plural of the one role its parameters group by, else "entities"."""
-        if (counted_role := self._counted_role()) is not None:
-            return counted_role.singular if count == 1 else counted_role.plural
+        """The noun for the step's parties: that of the one role or the two it counts
+        (`_counted_noun`), else the plural of the one role its parameters group by, else
+        "entities"."""
+        if (noun := self._counted_noun()) is not None:
+            return noun.singular if count == 1 else noun.plural
         axes = {role_key_axis(role) for role in _grouped_roles(self.step)}
         if len(axes) == 1 and (axis := axes.pop()) is not None:
             noun = self.vocabulary.roles(self.family).noun(axis)
             return noun.singular if count == 1 else noun.plural
         return "entity" if count == 1 else "entities"
 
-    def _counted_role(self) -> RoleNoun | None:
-        """The noun of what the step counts, `None` where that is several roles, or unknown. An
+    def _counted_noun(self) -> RoleNoun | None:
+        """The noun of what the step counts: a party of one role, or a pair of two, the one that
+        gives first. `None` where the roles are more, or one is unknown or has no noun. An
         aggregate counts the parties each of its totals adds, or those it keeps apart where it
         states how many. A step of two sides counts the keys of the first, or, without keys, the
         parties the second one adds."""
@@ -714,7 +716,23 @@ class _Words:
             roles = {role: noun for role, noun in roles.items() if role not in keys} or roles
         elif keys:
             roles = {role: noun for role, noun in roles.items() if role in keys}
-        return next(iter(roles.values())) if len(roles) == 1 else None
+        nouns = [
+            roles[role] for role in sorted(roles, key=lambda role: role_key_axis(role) != _ORIGIN)
+        ]
+        match nouns:
+            case [noun]:
+                return noun
+            case [RoleNoun() as first, RoleNoun() as second]:
+                pair = f"of {first.singular} and {second.singular}"
+                return RoleNoun(f"pair {pair}", f"pairs {pair}", first.preposition)
+        return None
+
+    def share_of(self, whole: str) -> str:
+        """The share that each of the step's parties has of `whole`."""
+        party = self.entities(1)
+        if " " in party:
+            return f"the share of each {party} in {whole}"
+        return f"each {party}'s share of {whole}"
 
     def _roles_of(self, read: StepInput | MISSING | None) -> Mapping[str, RoleNoun | None] | None:
         """The roles of which `read`, a dataset version or an earlier step, can have several
@@ -1087,7 +1105,7 @@ def _quotient(words: _Words) -> str:
 def _share(words: _Words) -> str:
     numerator = words.side("numerator", words.input_words("numerator"))
     if words.same_series("numerator", "denominator"):
-        head = f"Took each {words.entities(1)}'s share of the total of {numerator}"
+        head = f"Took {words.share_of(f'the total of {numerator}')}"
         return _sentence(f"{head} for each {words.period()}", words)
     denominator = words.side("denominator", words.input_words("denominator"))
     head = f"Took {numerator} as a share of {denominator}"
@@ -1608,6 +1626,7 @@ def step_output_names(
 _NAMED_MEMBERS: Final = 3
 """The most members of a filter that a name states."""
 
+_ORIGIN: Final = "origin"
 _PERIOD_COLUMNS: Final = ("period", "time_period")
 
 _TIME_WORDS: Final = {"eq": "", "ge": "from ", "le": "to ", "gt": "after ", "lt": "before "}

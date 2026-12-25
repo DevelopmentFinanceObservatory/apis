@@ -190,9 +190,13 @@ class Words:
             wire["definition"] = text
         return wire
 
-    def property(self, prop: str, path: str) -> Wire:
+    def property(self, prop: str, path: str, *, values: Collection[str] = ()) -> Wire:
         """A served reference to a property: a flow role by its family's noun, a constraint
-        or measure axis by its noun, else by its label."""
+        or measure axis by its noun, else by its label. Under `/v2` a place that fills no flow
+        role is a "country" where `values`, all that the property has here, are countries, else a
+        "place"."""
+        if self.v2 and prop == PLACE_PROPERTY:
+            return {"ref": prop, "label": (_place_noun(values) or _PLACE).singular}
         if (axis := axis_for_role(prop)) is not None:
             return {"ref": prop, "label": self.vocabulary.roles(self.family).noun(axis).singular}
         if (noun := self.vocabulary.axis_name(prop)) is not None:
@@ -288,7 +292,9 @@ def fixed_values(
     fixed = [item for item in variables.fixed if item.property not in named]
     return [
         {
-            "property": words.property(item.property, f"about.fixed.{n}.property"),
+            "property": words.property(
+                item.property, f"about.fixed.{n}.property", values=[item.value]
+            ),
             "value": words.defined_ref(item.value, f"about.fixed.{n}.value"),
         }
         for n, item in enumerate(fixed)
@@ -468,10 +474,14 @@ def drawn(record: DescriptionRecord, selection: SelectionFacts, words: Words) ->
     variables declare on their index rows includes the publisher codes of the observation group
     with data for it (`source_codes`). The lists are limited to `DRAWN_VALUES_BUDGET_BYTES`
     (`_within_budget`)."""
-    held = {
-        dimension.property: {value.value for value in dimension.values}
+    recorded = {
+        dimension.property: dimension
         for dimension in (record.variables.dimensions or [] if record.variables else [])
         if dimension.values is not None
+    }
+    held = {
+        prop: {value.value for value in dimension.values or ()}
+        for prop, dimension in recorded.items()
     }
     taken: dict[str, dict[str, None]] = {prop: {} for prop in held}
     for series in selection.series:
@@ -492,6 +502,7 @@ def drawn(record: DescriptionRecord, selection: SelectionFacts, words: Words) ->
                     prop,
                     list(taken[prop]),
                     of=len(held[prop]),
+                    known=_all_values(recorded[prop]),
                     words=words,
                     path=f"about.drawn.dimensions.{n}",
                     coded={
@@ -516,14 +527,15 @@ def _drawn_dimension(
     codes: Sequence[str],
     *,
     of: int,
+    known: Collection[str],
     words: Words,
     path: str,
     coded: Mapping[str, list[Wire]],
 ) -> Wire:
     """A drawn dimension at `path`, its values each with its definition and the publisher
-    codes `coded` gives it."""
+    codes `coded` gives it. `known` are all the values of the dimension, where they are recorded."""
     dimension: Wire = {
-        "property": words.property(prop, f"{path}.property"),
+        "property": words.property(prop, f"{path}.property", values=known),
         "count": len(codes),
         "of": of,
     }
@@ -1016,6 +1028,17 @@ PLACE_PROPERTY: Final = "observationAbout"
 """The property naming the place a variable without flow roles is about."""
 
 _COUNTRY = RoleNoun(singular="country", plural="countries", preposition="in")
+_PLACE = RoleNoun(singular="place", plural="places", preposition="in")
+
+
+def _place_noun(places: Collection[str]) -> RoleNoun | None:
+    """What `places` are where every one is a country, `None` where one is not or none is listed."""
+    return _COUNTRY if places and all(each.startswith(COUNTRY_PREFIX) for each in places) else None
+
+
+def _all_values(dimension: DimensionFacts) -> list[str]:
+    """The values of `dimension`, none where its record does not list every one."""
+    return [] if dimension.partial else [each.value for each in dimension.values or ()]
 
 
 def party_nouns(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) -> PartyNouns:
@@ -1027,11 +1050,7 @@ def party_nouns(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) ->
     for record in records:
         variables = record.variables
         dimensions = () if variables is None else variables.dimensions or ()
-        # The values of a dimension with more than its record lists do not tell what all of them are.
-        held = {
-            each.property: [] if each.partial else [value.value for value in each.values or ()]
-            for each in dimensions
-        }
+        held = {each.property: _all_values(each) for each in dimensions}
         counts = record.series.entities_by_role
         if counts is not None:
             roles = [count.role for count in counts if count.entities > 1]
@@ -1043,9 +1062,7 @@ def party_nouns(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) ->
         nouns[str(record.content_version)] = {
             role: wording.noun(axis)
             if (axis := axis_for_role(role)) is not None
-            else _COUNTRY
-            if held.get(role) and all(place.startswith(COUNTRY_PREFIX) for place in held[role])
-            else None
+            else _place_noun(held.get(role, ()))
             for role in roles
         }
     return nouns

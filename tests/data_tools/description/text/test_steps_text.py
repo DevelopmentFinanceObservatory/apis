@@ -1478,6 +1478,7 @@ _PARTY = RoleNoun(singular="provider", plural="providers", preposition="from")
 _PLACE = RoleNoun(singular="country", plural="countries", preposition="in")
 _FLOW = {"financingProvider": _PARTY}
 _BOTH = {**_FLOW, "financingRecipient": None}
+_PAIR = {"financingRecipient": RoleNoun("recipient", "recipients", "to"), **_FLOW}
 _FROM_GBR = {"column": "financingProvider", "values": ["dcid:country/GBR"]}
 
 
@@ -1502,6 +1503,26 @@ def _keeping(*predicates: dict[str, Any]) -> Step:
         (_summing(62, 72), _FLOW, "covers 62 to 72 providers.", "covers 62 to 72 entities."),
         (_summing(62), {"observationAbout": _PLACE}, "covers 62 countries.", "62 entities."),
         (_summing(62), _BOTH, "covers 62 entities.", "covers 62 entities."),
+        (_summing(62, 72), _PAIR, "62 to 72 pairs of provider and recipient.", "72 entities."),
+        (
+            _counting("rank", params={"rank_by": list(_PAIR)}),
+            _PAIR,
+            "Ranked pairs of provider and recipient by gross ODA disbursements.",
+            "Ranked entities by gross ODA disbursements.",
+        ),
+        (
+            _counting("share", read={"numerator": "s1", "denominator": "s1"}),
+            _PAIR,
+            "the share of each pair of provider and recipient in the total of gross ODA "
+            "disbursements for each year.",
+            "each entity's share of the total of gross ODA disbursements for each year.",
+        ),
+        (
+            _summing(62),
+            {**_PAIR, "observationAbout": _PLACE},
+            "covers 62 entities.",
+            "covers 62 entities.",
+        ),
         (_summing(62), {"observationAbout": None}, "covers 62 entities.", "covers 62 entities."),
         (_summing(62), None, "covers 62 entities.", "covers 62 entities."),
         (
@@ -1602,7 +1623,10 @@ def test_a_v2_sentence_says_what_it_counts_and_keeps(
     [
         (_keeping(_FROM_GBR), "covers 9 recipients."),
         (_counting("aggregate", params={"group_by": ["financingRecipient"]}), "9 recipients."),
-        (_counting("rank", params={"rank_by": ["financingProvider"]}), "covers 9 entities."),
+        (
+            _counting("rank", params={"rank_by": ["financingProvider"]}),
+            "9 pairs of provider and recipient.",
+        ),
         (
             _counting(
                 "share",

@@ -23,9 +23,7 @@ def _described(**members):
     [
         ({"ref": "USDollar"}, ["Current US dollars"] * 2, "Current US dollars"),
         ({"ref": "USDollar", "label": "US dollars"}, ["Current US dollars"], "Current US dollars"),
-        ({"ref": "USDollar", "label": "US dollars"}, ["Current US dollars", "Euro"], "US dollars"),
         ({"ref": "USDollar", "label": "US dollars"}, [None], "US dollars"),
-        ({"numerator": {}, "denominator": {}}, ["In current prices"], None),
     ],
 )
 def test_a_description_names_the_unit_of_the_rows(unit, labels, expected):
@@ -37,6 +35,55 @@ def test_a_description_names_the_unit_of_the_rows(unit, labels, expected):
     assert made["about"]["unit"].get("label") == expected
     known = expected is not None and "label" not in unit
     assert "lead" in made["gaps"] and (not known or made["gaps"] == ["lead"])
+
+
+_AID, _GDP = {"ref": "CurrencyUSD", "label": "US dollars"}, {"ref": "USDollar", "label": "dollars"}
+_PEOPLE = {"stat_var": "Count_Person", "label": "Count_Person"}
+_SIDES = ["about.unit.numerator.label", "about.unit.denominator.label"]
+
+
+@pytest.mark.parametrize(
+    ("sides", "label", "said", "left"),
+    [
+        (
+            (_GDP, _PEOPLE),
+            "Current PPP international dollars per Total population",
+            ("Current PPP international dollars", "Total population"),
+            [],
+        ),
+        ((_AID, _GDP), "Ratio", ("US dollars", "US dollars"), _SIDES[:1]),
+        ((_AID, _PEOPLE), "In current prices", ("US dollars", "Count_Person"), _SIDES),
+    ],
+    ids=["both-sides", "one-unit", "sides-not-named"],
+)
+def test_a_quotient_has_the_unit_of_its_rows_on_the_card_and_on_its_last_step(
+    sides, label, said, left
+):
+    unit = dict(zip(("numerator", "denominator"), sides, strict=True))
+    steps = [
+        {"id": "s1", "op": "aggregate", "input": "s0", "kept": {}, "left_out": [], "unit": unit},
+        {"id": "s2", "op": "quotient", "inputs": {}, "kept": {}, "left_out": [], "unit": unit},
+        {"id": "s3", "op": "select", "input": "s2", "kept": {}, "left_out": [], "unit": None},
+    ]
+    stated = _described(about={"unit": unit}, steps=steps, gaps=_SIDES)
+
+    made = beside_rows(stated, [{"unit_label": label}], calculation=True)
+
+    assert tuple(side["label"] for side in made["about"]["unit"].values()) == said
+    # A client shows one unit on both sides as a ratio.
+    shown = made["about"]["unit"]
+    assert (shown["numerator"] == shown["denominator"]) == (label == "Ratio")
+    assert [step["unit"] for step in made["steps"]] == [unit, shown, None]
+    assert made["gaps"] == left
+
+
+def test_a_card_of_two_units_states_neither():
+    stated = _described(about={"unit": _GDP}, gaps=["about.unit.label"])
+    rows = [{"unit_label": label} for label in ("Current US dollars", "Current euros")]
+
+    made = beside_rows(stated, rows, calculation=False)
+
+    assert (made["about"]["unit"], made["gaps"]) == (None, ["about.unit"])
 
 
 def test_what_nobody_counted_is_named_as_unknown():

@@ -2051,6 +2051,44 @@ def test_the_parties_of_a_dataset_are_named_by_the_role_they_fill(
         assert (roles[role] and roles[role].plural) == noun
 
 
+@pytest.mark.parametrize(
+    ("places", "partial", "label"),
+    [
+        (["country/KEN"], False, "country"),
+        (["africa"], False, "place"),
+        (["country/KEN", "country/GHA"], False, "country"),
+        (["country/KEN", "country/GHA"], True, "place"),
+        (["country/KEN", "africa"], False, "place"),
+    ],
+)
+def test_a_card_of_v2_names_a_place_that_fills_no_flow_role_in_words(places, partial, label):
+    """One place is fixed by the definition. Of several, the card draws the first."""
+    from dfo_data_tools.description.text.compose import describe_card
+
+    place = "observationAbout"
+    values = [DimensionValue(value=each, variables=1) for each in places]
+    dimension = DimensionFacts(
+        property=place, within=None, values=values, undeclared_variables=0, partial=partial
+    )
+    facts = (
+        {"fixed": [FixedValue(property=place, value=places[0])], "dimensions": []}
+        if len(places) == 1
+        else {"fixed": [], "dimensions": [dimension]}
+    )
+    record = _worked_example()
+    record = record.model_copy(update={"variables": record.variables.model_copy(update=facts)})
+    selection = selection_facts(drawn_series("s", {place: places[0]}))
+
+    def labels(v2: bool) -> list[str]:
+        about = describe_card(
+            record, selection, todays_words(), component_id="cmp_12345678", revision=1, v2=v2
+        )["about"]
+        named = [*about["fixed"], *about["drawn"]["dimensions"]]
+        return [each["property"]["label"] for each in named]
+
+    assert (labels(True), labels(False)) == ([label], [place])
+
+
 _WDI = "worldBank/NY_GDP_MKTP_CD"
 _IDS_VARIABLE = "Amount_FinancialFlow_Buyback_PublicOrPubliclyGuaranteed_ByCreditor_Nominal"
 
