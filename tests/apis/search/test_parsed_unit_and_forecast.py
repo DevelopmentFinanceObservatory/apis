@@ -402,8 +402,20 @@ def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, 
         ("tied, in euros", None, None, ["tied, in euros"]),
         ("latest year, in euros", ParsedUnit(currency="JPY"), "JPY", ["latest year, in euros"]),
         ("latest year", None, None, ["latest year"]),
+        ("current", None, None, ["current"]),
+        ("current prices", None, "current prices", []),
     ],
-    ids=["unit-and-time", "unit", "joins", "other-time", "other-words", "at-odds", "no-unit"],
+    ids=[
+        "unit-and-time",
+        "unit",
+        "joins",
+        "other-time",
+        "other-words",
+        "at-odds",
+        "no-unit",
+        "current-says-when",
+        "current-prices",
+    ],
 )
 def test_a_readers_qualifier_that_states_the_unit_is_the_unit(phrase, posted, unit, kept) -> None:
     """A phrase that says more than the unit and the part's own time stays a phrase."""

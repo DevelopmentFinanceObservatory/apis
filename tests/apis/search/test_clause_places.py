@@ -378,6 +378,10 @@ def test_a_donor_the_second_reader_settles_is_not_stated(monkeypatch) -> None:
         ("aid to Turkey per Syrian refugee", ("aid per Syrian refugee", "to Turkey")),
         ("turkey meat imports", ("turkey meat imports", "")),
         (
+            "how much does Nigeria's government spend on health",
+            ("health spending", "in Nigeria's government"),
+        ),
+        (
             "atrasos de deuda de Francia con el Banco Africano de Desarrollo",
             ("debt arrears", "to France, from African Development Bank"),
         ),
