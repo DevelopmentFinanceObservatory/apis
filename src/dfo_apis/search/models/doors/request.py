@@ -1002,6 +1002,10 @@ class ResubmitIdentityPayload(StrictModel):
     The resolver mints its Spec under it and its spec_id, and refuses an answer whose member
     query differs from it (`promote_ground.minted_answer`). Only the engine sets it, so it
     stays out of every dump, and the part memo keys it.
+
+    `stored` marks a described dataset (`entry.dataset_resubmit.DescribeEntry`), whose id
+    names every year of its window (`promote_ground.keeps_every_year`), a composite included.
+    Only the engine sets it, so it stays out of every dump, and the part memo keys it.
     """
 
     identity: WireIdentity = Field(
@@ -1035,6 +1039,11 @@ class ResubmitIdentityPayload(StrictModel):
             "the posted identity the answer is minted as, whose member query `identity` is; "
             "set by the engine alone"
         ),
+    )
+    stored: bool = Field(
+        default=False,
+        exclude=True,
+        description="whether the identity is a stored dataset's; set by the engine alone",
     )
 
 

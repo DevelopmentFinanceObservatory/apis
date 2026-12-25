@@ -17,6 +17,7 @@ from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
 from dfo_analysis_engine.run.calls import CarriedFacts, facts_stand
 from dfo_analysis_engine.run.evaluate import (
+    ComparesUnits,
     Evaluation,
     InputRefused,
     Policy,
@@ -71,6 +72,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     AnalysisStores,
     AnalysisTooLarge,
+    ComparesInputUnits,
     EvaluationFacts,
     HeadsUnsettled,
     Latest,
@@ -589,6 +591,7 @@ def evaluated(
         overlapping=overlapping,
         enrichment=enrichment,
         input_refused=source.input_refused if isinstance(source, RefusesInputs) else None,
+        compared_unit=source.compared_unit if isinstance(source, ComparesInputUnits) else None,
     )
     if source.code_index is None:
         return computed
@@ -633,11 +636,13 @@ def evaluated_frames(
     memberships: Memberships | None = None,
     overlapping: frozenset[str] | None = None,
     enrichment: EnrichmentLookup | None = None,
+    compared_unit: ComparesUnits | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
     (`Engine.matched`). `memberships`, `overlapping` and `enrichment` are as `evaluated` takes
-    them, and `input_refused` as `evaluate.Policy` does. Times under the `evaluate` phase.
+    them, and `input_refused` and `compared_unit` as `evaluate.Policy` does. Times under the
+    `evaluate` phase.
 
     Raises:
         AnalysisTooLarge: The frame passes the rows the publish door stores
@@ -655,6 +660,7 @@ def evaluated_frames(
             overlapping=overlapping,
             enrichment=enrichment,
             input_refused=input_refused,
+            compared_unit=compared_unit,
         )
 
 
@@ -670,6 +676,7 @@ def _evaluated_tree(
     overlapping: frozenset[str] | None,
     enrichment: EnrichmentLookup | None,
     input_refused: InputRefused | None,
+    compared_unit: ComparesUnits | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
@@ -727,6 +734,7 @@ def _evaluated_tree(
                 memberships=memberships,
                 sums_by_members=sums_by_members,
                 input_refused=input_refused,
+                compared_unit=compared_unit,
                 # A derived version states them as warnings (`builds.build.build_derived`).
                 states_coverage=sums_by_members,
             ),

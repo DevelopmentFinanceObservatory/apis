@@ -626,13 +626,21 @@ def _resolved_of(part: Mapping[str, Any]) -> Mapping[str, Any]:
 def _role_count_places(
     row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> bool:
-    """Each v2 part's coverage `places` is the largest of its v1 part's headline role counts,
-    and absent where v1 states none. The breadth dimensions count places, sources,
-    observations and variables, which route 7 states per role."""
+    """Each v2 part's coverage `places` counts the recipients or places of its rows. Where the
+    v1 part names one, and no group on that side, it is the v1 headline's count of the roles
+    other than the provider, or 1 where v1 states no count. Elsewhere it is absent: the rows
+    are of providers alone, or the headline's count is of one year and other years can hold
+    more. The breadth dimensions also count providers, sources, observations and variables,
+    and route 7 states the counts per role."""
     pairs = _pairs(v1, v2)
     for a, b in pairs:
-        counts = (_resolved_of(a).get("headline") or {}).get("role_counts") or {}
-        stated = max(counts.values()) if counts else None
+        resolved = _resolved_of(a)
+        entities = resolved.get("entities") or []
+        named = {e["ref"] for e in entities if e.get("role") != "origin"}
+        groups = set(resolved.get("entity_groups") or {}) - {"origin"}
+        counts = (resolved.get("headline") or {}).get("role_counts") or {}
+        counted = [n for role, n in counts.items() if role != "financingProvider"]
+        stated = max(counted, default=1) if len(named) == 1 and not groups else None
         if (b.get("coverage") or {}).get("places") != stated:
             return False
     return bool(pairs)

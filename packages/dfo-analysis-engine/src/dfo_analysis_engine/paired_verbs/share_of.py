@@ -80,6 +80,7 @@ together.
 
 from __future__ import annotations
 
+import operator
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -119,6 +120,7 @@ from dfo_analysis_engine.kernel.common import (
     first_cross_side_facet_mismatch,
     frame_keeping_role_types,
 )
+from dfo_analysis_engine.kernel.compared_units import UnitsDiffer
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.paired_verbs.two_sided import (
     DenominatorByPartialError,
@@ -190,7 +192,9 @@ class ShareOfUnitMismatchError(Exception):
     divided.
     """
 
-    def __init__(self, *, numerator_unit: UnitCell, denominator_unit: UnitCell) -> None:
+    def __init__(
+        self, *, numerator_unit: UnitCell | None, denominator_unit: UnitCell | None
+    ) -> None:
         self.numerator_unit = numerator_unit
         self.denominator_unit = denominator_unit
         super().__init__(
@@ -469,6 +473,7 @@ def run_share_of(
     overlapping_reporters: frozenset[str] = frozenset(),
     memberships: Memberships | None = None,
     summed: SummedRows | None = None,
+    units_differ: UnitsDiffer = operator.ne,
 ) -> ShareOfResult:
     """Compute `numerator_frame`'s (narrowed by `numerator_entity`) share of
     `denominator_frame`'s (narrowed by `denominator_entity`) value, per
@@ -480,6 +485,7 @@ def run_share_of(
     `overlapping_reporters` names the member provenances whose accounts overlap,
     which the result's `reporters_summed` counts. `memberships` is
     `without_party_totals`'s `members`, for both sides. `summed` is told the rows of each side.
+    `units_differ` says whether two units are unlike, by their cells where it is not given.
     """
     numerator_by = tuple(numerator_by)
     denominator_by = dict(denominator_by or {})
@@ -544,18 +550,15 @@ def run_share_of(
     denominator_has_rows = len(denominator_cells) > 0
     cross_side_facet_warnings: tuple[str, ...] = ()
     if numerator_has_rows and denominator_has_rows:
-        if numerator_unit is None or denominator_unit is None:
-            if denominator_unit is not None:
-                raise ShareOfUnitUnboundError(
-                    unbound_side="numerator",
-                    bound_side="denominator",
-                    bound_unit=denominator_unit,
-                )
-            if numerator_unit is not None:
-                raise ShareOfUnitUnboundError(
-                    unbound_side="denominator", bound_side="numerator", bound_unit=numerator_unit
-                )
-        elif numerator_unit != denominator_unit:
+        if numerator_unit is None and denominator_unit is not None:
+            raise ShareOfUnitUnboundError(
+                unbound_side="numerator", bound_side="denominator", bound_unit=denominator_unit
+            )
+        if denominator_unit is None and numerator_unit is not None:
+            raise ShareOfUnitUnboundError(
+                unbound_side="denominator", bound_side="numerator", bound_unit=numerator_unit
+            )
+        if units_differ(numerator_unit, denominator_unit):
             raise ShareOfUnitMismatchError(
                 numerator_unit=numerator_unit, denominator_unit=denominator_unit
             )

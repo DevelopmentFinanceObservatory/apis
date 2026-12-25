@@ -108,6 +108,7 @@ from search.engine.region.phase_rank_bind import judge_value_requirements
 from search.engine.region.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     UnitConversionRefusal,
+    candidate_unit,
     unit_conversion_refusal,
 )
 from search.engine.region.place_context import (
@@ -187,7 +188,7 @@ def _apply_bound_unit_filter(
         return unit_conversion_refusal(
             state,
             _exc,
-            unit_request=cast(IdentityUnitRequest, state.unit_request),
+            unit_request=cast(IdentityUnitRequest, candidate_unit(state, _refusing)),
             candidate=_refusing,
         )
     return state.no_data("facet_not_available", llm_usage=state.var_usage)
@@ -681,7 +682,7 @@ async def _assemble_definite(
         facet_filter=None if state.unit_request is not None else state.unit_facet_filter,
         bulk_places=_entry.bulk_scope.places if _entry.bulk_scope is not None else None,
         member_facts=_survivor.mat.member_facts,
-        unit_request=state.unit_request,
+        unit_request=candidate_unit(state, _survivor),
         elected=_entry.elected,
         years=None,
         party_totals=_entry.party_totals,

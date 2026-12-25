@@ -23,6 +23,8 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
 import dfo_apis.v2.options as options_module
+from dfo_apis.search.models.doors.outcomes import NoData
+from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.resolved_facts import (
     ConversionCurrency,
     PriceBasisRoute,
@@ -31,12 +33,17 @@ from dfo_apis.search.models.spec.resolved_facts import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.units import conversion
-from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
+from dfo_apis.search.runtime.errors import (
+    EngineInputError,
+    GraphDeadlineFailure,
+    GraphInfraError,
+)
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import described
+from dfo_apis.v2.answer.base import description_unavailable
 from dfo_apis.v2.answer.described import PARTS, described_part
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
@@ -44,11 +51,12 @@ from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.limits.ledger import CountExhausted, Window
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from dfo_apis.v2.options import currency_items
+from dfo_apis.v2.options import base_year_items, currency_items
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region import option_coverage
@@ -891,6 +899,137 @@ def test_a_dataset_route_7_cannot_describe_answers_404(
     assert rig.describes == []
 
 
+@pytest.mark.parametrize("axis", ["currency", "provider"])
+def test_a_definition_the_engine_refuses_states_the_reason_on_routes_7_and_4(
+    rig: Rig, monkeypatch, axis: str
+):
+    """Route 5 stores a unit no build accepts, so the reads of that dataset say why."""
+    error = EngineInputError("No recipe.", code="recipe_not_declared", status=422)
+
+    async def refused(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(described_module, "describe_resolution", refused)
+    _stating_riyals(monkeypatch)
+    with rig.v2() as v2:
+        page = _options(v2, GERMANY_TO_GUATEMALA, axis)
+    assert page.status_code == 422
+    assert (page.json()["code"], page.json()["detail"]) == ("recipe_not_declared", "No recipe.")
+
+    refusal = description_unavailable(
+        described.NotDescribed(GERMANY_TO_GUATEMALA.spec_id, "engine", error)
+    )
+    assert (refusal["code"], refusal["detail"]) == ("recipe_not_declared", "No recipe.")
+
+
+def _stating_riyals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Route 7 reads the public definition of each dataset as stating current riyals."""
+    described_identity = options_module.described_identity
+
+    async def stating(*args, **kwargs):
+        found = await described_identity(*args, **kwargs)
+        unit = {"unit": {"currency": "SAR", "prices": "current"}}
+        return dataclasses.replace(found, definition=dict(found.definition or {}) | unit)
+
+    monkeypatch.setattr(options_module, "described_identity", stating)
+
+
+def _rate_missing(rate_gap: dict[str, Any]) -> NoData:
+    return NoData(
+        reason="rate_coverage_gap",
+        message="No data is available for this query.",
+        cause=Cause(code="rate_missing", entities=["CurrencySAR@2024"], truncated=False),
+        rate_gap=rate_gap,
+    )
+
+
+_NO_RIYAL_BASE = _rate_missing({"unrated": {"SAR": [2024]}, "asked": 2024, "accepted": [2023]})
+_NO_FACET = NoData(reason="facet_not_available", message="No facet serves this unit.")
+
+
+@pytest.mark.parametrize(
+    ("no_data", "axis", "code"),
+    [
+        pytest.param(_NO_RIYAL_BASE, "currency", "rate_coverage_gap", id="target-currency"),
+        pytest.param(_NO_RIYAL_BASE, "provider", "rate_coverage_gap", id="target-provider"),
+        pytest.param(
+            _rate_missing({"unrated": {"SAR": [2024]}}),
+            "provider",
+            "rate_coverage_gap",
+            id="target-at-current-prices",
+        ),
+        pytest.param(_NO_FACET, "currency", "facet_not_available", id="facet-currency"),
+        pytest.param(_NO_FACET, "provider", None, id="facet-provider"),
+        pytest.param(
+            _rate_missing({"unrated": {"KES": [1979]}, "asked": 2023, "accepted": []}),
+            "provider",
+            None,
+            id="native-provider",
+        ),
+        pytest.param(
+            _rate_missing({"unrated": {"SAR": [1979]}, "asked": 2023, "accepted": []}),
+            "provider",
+            None,
+            id="native-riyals-provider",
+        ),
+        pytest.param(
+            NoData(
+                reason="rate_coverage_gap",
+                message="No data is available for this query.",
+                cause=Cause(code="deflator_missing", entities=["country/DEU@2023"]),
+                rate_gap={"unrated": {}, "asked": 2023, "accepted": []},
+            ),
+            "provider",
+            None,
+            id="deflator-provider",
+        ),
+    ],
+)
+def test_a_dataset_refused_as_a_part_lists_the_members_that_can_bring_data(
+    rig: Rig, monkeypatch, no_data: NoData, axis: str, code: str | None
+):
+    """The describe of a definition whose unit cannot be served is a refused part, which has
+    no menu. An entity axis lists its members unless none can serve the unit, since another
+    can have the source, the rate of its own currency or the deflator this one lacks."""
+    described_part = options_module.described_part
+
+    async def refused(*args, **kwargs):
+        found = await described_part(*args, **kwargs)
+        part = NoDataPart(status="no_data", no_data=no_data)
+        resolution = found.resolution.model_copy(update={"parts": [part]})
+        return dataclasses.replace(found, resolution=resolution)
+
+    monkeypatch.setattr(options_module, "described_part", refused)
+    _stating_riyals(monkeypatch)
+    with rig.v2() as v2:
+        page = _options(v2, GERMANY_TO_GUATEMALA, axis)
+
+    if code is None:
+        assert _page(page)
+        return
+    assert (page.status_code, page.json()["code"]) == (422, code)
+    if no_data is _NO_RIYAL_BASE:
+        assert page.json()["cause"] == "rate_missing"
+        assert page.json()["params"] == {"base_years": [{"from": 2023, "to": 2023}]}
+
+
+def test_a_failed_describe_leaves_the_members_listed(rig: Rig, monkeypatch):
+    """The describe beside an entity axis only says whether the unit can be served. Without
+    it the page may list members no build can serve, so it is partial and no cache keeps it."""
+
+    async def lost(*_args, **_kwargs):
+        raise GraphInfraError("the graph did not answer")
+
+    monkeypatch.setattr(described_module, "describe_resolution", lost)
+    with rig.v2() as v2:
+        plain = _options(v2, GERMANY_TO_GUATEMALA, "provider")
+        _stating_riyals(monkeypatch)
+        beside = _options(v2, GERMANY_TO_GUATEMALA, "provider")
+    assert [item["id"] for item in _page(beside)] == [item["id"] for item in _page(plain)]
+    assert (plain.json()["partial"], beside.json()["partial"]) == (False, True)
+    assert "no-store" in beside.headers["cache-control"]
+
+
 def test_a_quarantined_definition_answers_404(rig: Rig):
     rig.datasets.quarantined.add(GERMANY_TO_GUATEMALA.spec_id)
     with rig.v2() as v2:
@@ -1199,14 +1338,18 @@ _CONVERSION = UnitConversion(
             code="EUR",
             noun="euros",
             current_years=TimeWindow(start_year=2015, end_year=2022),
+            current_shown=TimeWindow(start_year=2015, end_year=2022),
             constant_years=TimeWindow(start_year=2016, end_year=2022),
+            constant_shown=TimeWindow(start_year=2016, end_year=2022),
             base_year_min=2019,
             base_year_max=2021,
+            base_years=[2019, 2020, 2021],
         ),
         ConversionCurrency(
             code="GTQ",
             noun="Guatemalan quetzales",
             current_years=TimeWindow(start_year=2015, end_year=2022),
+            current_shown=TimeWindow(start_year=2015, end_year=2022),
             constant_years=None,
             base_year_min=None,
             base_year_max=None,
@@ -1270,7 +1413,7 @@ def test_currencies_list_the_unit_conversion_with_the_edits_that_state_each(rig:
             "current": {"coverage": {"from": 2015, "to": 2022}, "active": False},
             "constant": {
                 "coverage": {"from": 2016, "to": 2022},
-                "base_years": {"from": 2019, "to": 2021},
+                "base_years": [{"from": 2019, "to": 2021}],
                 "base_year": 2021,
                 "active": False,
             },
@@ -1433,7 +1576,7 @@ def test_a_price_basis_whose_years_lack_a_bound_is_not_offered(current, constant
     """`ConversionPrices.coverage` states both years, so a price basis whose conversion
     window lacks either is left off its currency item."""
     euros = _CONVERSION.currencies[0].model_copy(
-        update={"current_years": current, "constant_years": constant}
+        update={"current_shown": current, "constant_shown": constant}
     )
     conversion = _CONVERSION.model_copy(update={"currencies": [euros]})
     (item,) = currency_items(conversion, base_id=GERMANY_TO_GUATEMALA.spec_id, base=None)
@@ -1452,3 +1595,96 @@ def test_the_unit_a_base_states_has_no_edit():
         )
     assert "edit" not in euros["current"]
     assert "edit" in euros["constant"] and "edit" in quetzales["current"]
+
+
+_GAPPED = _CONVERSION.model_copy(
+    update={
+        "currencies": [
+            _CONVERSION.currencies[0].model_copy(
+                update={
+                    "current_shown": TimeWindow(start_year=2017, end_year=2020),
+                    "constant_shown": TimeWindow(start_year=2018, end_year=2022),
+                    "current_unrated": [2015, 2016, 2021],
+                    "constant_unrated": [2017],
+                }
+            )
+        ]
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("window", "sets"),
+    [
+        (None, {}),
+        ({"kind": "all"}, {}),
+        ({"kind": "range", "from": 2015}, {}),
+        ({"kind": "range", "from": 2015, "include": ["partial"]}, {"include": ["partial"]}),
+        ({"kind": "latest"}, None),
+    ],
+    ids=["unstated", "all", "range", "range-including-partial", "latest"],
+)
+def test_the_edit_of_a_currency_without_every_rate_states_the_years_that_convert(window, sets):
+    """A build refuses a year without a rate, so an edit of the unit alone would store a
+    dataset no build serves. A latest window has no range to state, so it has no edit."""
+    base = dict(base_definition(GERMANY_TO_GUATEMALA) or {})
+    base.pop("window", None)
+    base |= {"window": window} if window else {}
+    spec_id = GERMANY_TO_GUATEMALA.spec_id
+    with edit_checks.unchecked():
+        (euros,) = currency_items(_GAPPED, base_id=spec_id, base=base)
+        years = base_year_items(_GAPPED, "EUR", base_id=spec_id, base=base)
+
+    def window_of(first: int, last: int) -> dict[str, Any] | None:
+        return None if sets is None else {"kind": "range", "from": first, "to": last} | sets
+
+    def stated(item: dict[str, Any]) -> dict[str, Any] | None:
+        return item["edit"]["set"]["window"] if "edit" in item else None
+
+    assert euros["current"]["years_without_rate"] == [
+        {"from": 2015, "to": 2016},
+        {"from": 2021, "to": 2021},
+    ]
+    assert euros["constant"]["years_without_rate"] == [{"from": 2017, "to": 2017}]
+    assert stated(euros["current"]) == window_of(2017, 2020)
+    assert [stated(item) for item in (euros["constant"], *years)] == [window_of(2018, 2022)] * 4
+
+
+def test_the_base_years_of_a_currency_with_a_gap_are_every_one_that_converts():
+    """Euros lack a rate in 2020 and in the default year, 2022. The menu lists the years on
+    either side, the offer spans the same years, and it takes the latest before the default."""
+    gapped = _CONVERSION.model_copy(
+        update={
+            "currencies": [
+                _CONVERSION.currencies[0].model_copy(
+                    update={"base_years": [2018, 2019, 2021, 2023, 2024], "base_year_max": 2024}
+                )
+            ]
+        }
+    )
+    base = base_definition(GERMANY_TO_GUATEMALA)
+    spec_id = GERMANY_TO_GUATEMALA.spec_id
+    with edit_checks.unchecked():
+        (euros,) = currency_items(gapped, base_id=spec_id, base=base)
+        years = base_year_items(gapped, "EUR", base_id=spec_id, base=base)
+    offer = euros["constant"]
+    assert offer["base_year"] == 2021
+    assert offer["base_years"] == [
+        {"from": 2018, "to": 2019},
+        {"from": 2021, "to": 2021},
+        {"from": 2023, "to": 2024},
+    ]
+    assert offer["edit"]["set"]["unit"]["base_year"] == 2021
+    assert [item["id"] for item in years] == ["2018", "2019", "2021", "2023", "2024"]
+
+
+def test_a_currency_with_every_rate_edits_the_unit_alone():
+    base = base_definition(GERMANY_TO_GUATEMALA)
+    with edit_checks.unchecked():
+        items = currency_items(_CONVERSION, base_id=GERMANY_TO_GUATEMALA.spec_id, base=base)
+    offers = [
+        item[prices] for item in items for prices in ("current", "constant") if prices in item
+    ]
+    assert [(list(offer["edit"]["set"]), "years_without_rate" in offer) for offer in offers] == [
+        (["unit"], False)
+    ] * 3

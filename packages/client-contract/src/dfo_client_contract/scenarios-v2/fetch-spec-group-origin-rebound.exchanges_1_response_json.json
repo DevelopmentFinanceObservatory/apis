@@ -164,7 +164,6 @@
    "coverage": {
     "from": 1960,
     "kind": "exact",
-    "places": 41,
     "rows": 2128,
     "rows_exact": false,
     "series": 44,

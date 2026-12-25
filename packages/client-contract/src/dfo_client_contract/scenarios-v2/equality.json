@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
+ "approved_list_sha256": "b8453e0df233765873524710da092f691c6f79d8aea2d53be5227e6f67c08dcb",
  "consumer": "contract",
- "contract_sha256": "8e0abb68f3ccca4219a3a49da84578fc45b5526ca1303f651c360260ac058850",
+ "contract_sha256": "9941f06fad5092bfd961fcd5e7f27bb2998a04a5b7346332446a63a1ed1d28de",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -12,18 +12,13 @@
   ],
   "answer-candidates-choose-fetch.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
-    "part": 0
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
     "part": 0
    },
    {
@@ -46,12 +41,12 @@
   ],
   "answer-definite-fetch.exchanges_0_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -63,12 +58,12 @@
   ],
   "answer-mixed-fetch-partial.exchanges_0_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -90,12 +85,12 @@
   ],
   "answer-mixed-fetch-raises.exchanges_0_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -117,48 +112,33 @@
   ],
   "answer-several-readings-folded.exchanges_0_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 1
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 2
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 1
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
-    "part": 2
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
-    "part": 0
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
-    "part": 1
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
     "part": 2
    },
    {
@@ -241,12 +221,12 @@
   ],
   "choose-beside-followed-source.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 1
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 1
    },
@@ -283,29 +263,24 @@
   ],
   "choose-beside-followed-source.exchanges_2_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 1
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 1
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
-    "part": 0
    },
    {
     "entry": "open_axis_values_at_the_cap",
@@ -387,18 +362,13 @@
   ],
   "choose-candidate-echoes-assumptions.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
-    "part": 0
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
     "part": 0
    },
    {
@@ -444,12 +414,12 @@
   ],
   "choose-candidate-two-parts.exchanges_0_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 1
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 1
    },
@@ -459,7 +429,7 @@
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "Coverage.dimensions",
     "part": 1
    },
@@ -476,32 +446,27 @@
   ],
   "choose-candidate-two-parts.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 1
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 1
    },
    {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
-    "part": 0
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "Coverage.dimensions",
     "part": 1
    },
@@ -523,17 +488,17 @@
   ],
   "choose-option-beside-definite.exchanges_0_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "Coverage.dimensions",
     "part": 0
    },
@@ -565,17 +530,17 @@
   ],
   "choose-option-beside-definite.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "Coverage.dimensions",
     "part": 0
    },
@@ -868,12 +833,12 @@
   ],
   "fetch-spec-entity-dropped.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -890,12 +855,12 @@
   ],
   "fetch-spec-entity-rebound.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -971,12 +936,12 @@
   ],
   "fetch-spec-narrowed.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -1086,12 +1051,12 @@
   ],
   "resubmit-candidates-sibling.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -1099,11 +1064,6 @@
     "entry": "ordering_is_rank_order",
     "name": "CandidateSet.ordering",
     "part": 1
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
-    "part": 0
    },
    {
     "entry": "part_sentence_closes_with_its_clauses",
@@ -1135,18 +1095,13 @@
   ],
   "resubmit-placeholder-without-restatement.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
-    "part": 0
-   },
-   {
-    "entry": "places_is_the_largest_role_count",
-    "name": "Coverage.dimensions",
     "part": 0
    },
    {
@@ -1223,12 +1178,12 @@
   ],
   "search-sources-offered.exchanges_1_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -1255,12 +1210,12 @@
   ],
   "search-sources-offered.exchanges_2_response_json.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
@@ -1448,17 +1403,17 @@
   ],
   "urban-population-count.v1.json": [
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.count",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "BreadthDim.label",
     "part": 0
    },
    {
-    "entry": "places_is_the_largest_role_count",
+    "entry": "places_counts_recipients_or_places",
     "name": "Coverage.dimensions",
     "part": 0
    },
@@ -1494,7 +1449,7 @@
   "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
   "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
   "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
-  "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
+  "places_counts_recipients_or_places": "coverage.places counts the recipients or places of the rows where the question names one, and is absent elsewhere; the breadth dimensions, counted per role, are route 7's.",
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
   "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
   "served_years_without_window": "v1 states served years only for a window the question asks; v2 states the years of every exact coverage.",
@@ -2091,7 +2046,7 @@
    "member": "BreadthDim.count",
    "read_by": "website",
    "v1_paths": "parts[].spec.resolved.coverage.dimensions[].count",
-   "v2_home": "coverage.places; per role: route 7 GET /v2/datasets/{id}/options",
+   "v2_home": "coverage.places (recipients or places alone); per role: route 7 GET /v2/datasets/{id}/options",
    "v2_path": "parts[].coverage.places"
   },
   {
@@ -2102,7 +2057,7 @@
    "member": "BreadthDim.label",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.coverage.dimensions[].label",
-   "v2_home": "coverage.places; per role: route 7 GET /v2/datasets/{id}/options",
+   "v2_home": "coverage.places (recipients or places alone); per role: route 7 GET /v2/datasets/{id}/options",
    "v2_path": "parts[].coverage.places"
   },
   {

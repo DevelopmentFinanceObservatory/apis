@@ -45,7 +45,7 @@ from typing import Any, Literal, Protocol
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, UnitCell, unit_cell_from_json
 from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
@@ -58,6 +58,7 @@ from dfo_analysis_engine.kernel.common import (
     KeyPairs,
     entity_roles,
 )
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.keys import YearsHeld
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
@@ -72,7 +73,7 @@ from dfo_analysis_engine.kernel.memberships import (
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
 from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import (
     FAILED,
     added_over_years,
@@ -124,6 +125,7 @@ from dfo_analysis_engine.verbs.rank import RankResult
 from dfo_analysis_engine.verbs.sum_of import SumOfResult
 
 __all__ = [
+    "ComparesUnits",
     "DropReason",
     "DroppedKeys",
     "EvaluatedStep",
@@ -140,6 +142,13 @@ __all__ = [
 
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
+
+# The refusals of a step for the units that its policy compared.
+_UNIT_REFUSALS = (
+    RefusalCode.CROSS_FRAME_UNIT_MISMATCH,
+    RefusalCode.CROSS_FRAME_UNIT_UNBOUND,
+    RefusalCode.UNIT_HETEROGENEOUS,
+)
 
 _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 
@@ -161,6 +170,11 @@ class RootFrame:
 type InputRefused = Callable[[Frame, Mapping[str, Any]], Refusal | None]
 """The refusal of a step that puts the rows of a frame under one key, `None` where it may. The frame
 is given with its node of the computed tree (`Evaluation.tree`), which says what made it."""
+
+
+type ComparesUnits = Callable[[UnitCell | None, Mapping[str, Any]], ComparedUnit]
+"""A `unit` cell of a frame as the two sides of a step compare it. The cell is given with the
+frame's node of the computed tree (`Evaluation.tree`), which says what made it."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -190,7 +204,10 @@ class Policy:
     whose rows no step may put under one key, as those of two measures. It is asked of every
     input of every step, a stored result's as a step's, except one that keeps each variable apart
     (`_keeps_variables`). `None` refuses none, which no policy with `sums_by_members` may
-    state."""
+    state. `compared_unit` reads each unit as every two-sided step compares it, and has a quotient
+    of two unlike units of money refused, and a step that puts the local currencies of several places
+    into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
+    pair."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -201,6 +218,7 @@ class Policy:
     sums_by_members: bool = False
     states_coverage: bool = False
     input_refused: InputRefused | None = None
+    compared_unit: ComparesUnits | None = None
 
     def __post_init__(self) -> None:
         if self.sums_by_members and self.input_refused is None:
@@ -1003,6 +1021,14 @@ class _Walk:
                 period=self.periods.period,
                 latest=self.policy.latest,
             )
+        # What the last comparison of the two sides read, by slot.
+        units: dict[str, ComparedUnit] = {}
+
+        def compared(cell: UnitCell | None, slot: str) -> ComparedUnit:
+            assert self.policy.compared_unit is not None
+            units[slot] = self.policy.compared_unit(cell, trees[slot])
+            return units[slot]
+
         try:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
             if (refused_by := self.policy.input_refused) and not _keeps_variables(built):
@@ -1022,10 +1048,34 @@ class _Walk:
                 else self.policy.total_members(_data_roots(node)),
                 memberships=memberships if self.policy.sums_by_members else None,
                 states_coverage=self.policy.states_coverage,
+                compared_unit=None if self.policy.compared_unit is None else compared,
                 with_amounts=memberships is not None and memberships.check,
                 most_amounts=None if memberships is None else memberships.most_rows,
             )
         except AnalysisRefused as refused:
+            if refused.code is RefusalCode.CROSS_FRAME_UNIT_UNBOUND and self.policy.compared_unit:
+                # The verb refuses a side with no unit before it compares the two.
+                stated = refused.refusal.fix
+                first = "frame_ref"
+                second = next((slot for slot in inputs if slot != first), first)
+                if stated["unbound_side"] not in ("left", "numerator"):
+                    first, second = second, first
+                compared(None, first)
+                compared(unit_cell_from_json(stated["bound_unit"]), second)
+                if len({each.key for each in units.values()}) == 1:
+                    units.clear()
+            if units and refused.code in _UNIT_REFUSALS:
+                apart = any(each.by_place for each in units.values()) and (
+                    len({each.key for each in units.values()}) == 1
+                )
+                mixed = refused.code is RefusalCode.UNIT_HETEROGENEOUS
+                if apart or (not mixed and all(each.money for each in units.values())):
+                    found = {
+                        "sides": {slot: dict(each.about) for slot, each in units.items()},
+                        **({"places_apart": True} if apart else {}),
+                    }
+                    fix = {**refused.refusal.fix, **found}
+                    refused.refusal = replace(refused.refusal, fix=fix)
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
                 refused.verb = str(op_spec["verb"])

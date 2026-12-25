@@ -173,8 +173,10 @@ from search.engine.region.phase_place_materialise import (
 from search.engine.region.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     _unsupported,
+    bind_unit_request,
     code_unit_unservable,
     national_currency_refusal,
+    own_base_year,
     unit_conversion_refusal,
     withdraw_typed_unit,
 )
@@ -275,7 +277,8 @@ async def _decide_bound_unit_convertibility(
     """
     if state.unit_request is None:
         return None
-    if state.materialise_graph is None or state.materialise_sdmx is None:
+    graph, sdmx = state.materialise_graph, state.materialise_sdmx
+    if graph is None or sdmx is None:
         raise EngineInfraError(
             "materialise graph/sdmx client not initialised; cannot decide this "
             "bound unit request's own convertibility"
@@ -294,23 +297,30 @@ async def _decide_bound_unit_convertibility(
     if not _decision_role_bindings:
         return None
     _declared_roles = survivor_declared_roles(mat_result)
-    try:
-        _decided_selections = await asyncio.to_thread(
+
+    def decided(unit_request: IdentityUnitRequest):
+        return asyncio.to_thread(
             decide_spec_unit,
             mat_result.sv_dcids,
-            unit_request=state.unit_request,
+            unit_request=unit_request,
             role_bindings=_decision_role_bindings,
             declared_roles=_declared_roles,
             # The plan's years. Unit-filtered coverage is computed afterwards.
             years=mat_result.preview_years,
-            graph=state.materialise_graph,
-            sdmx=state.materialise_sdmx,
+            graph=graph,
+            sdmx=sdmx,
             coverage=state.coverage.index,
             # The decision ranks the candidates the answer's plan elects from.
             probes=plan_probes(mat_result.read_plan),
             datasets=elected_datasets(mat_result.member_facts),
             deadline=state.deadline,
         )
+
+    try:
+        _decided_selections = await decided(state.unit_request)
+        if (own := own_base_year(state, mat_result, _decided_selections)) is not None:
+            bind_unit_request(state, own)
+            _decided_selections = await decided(state.unit_request)
         # Share this election with coverage narrowing and observation fetches. Repeating it
         # would repeat the graph/SDMX read.
         state.unit_elected_selections = _decided_selections

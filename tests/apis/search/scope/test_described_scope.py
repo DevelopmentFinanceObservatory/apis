@@ -27,16 +27,23 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
+from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
 from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services, call
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets
 from tests.apis.v2.support import fake_graph_checks
+from tests.data_tools.indexes.code_index.aid_identity import (
+    IMPUTED_PROVENANCE,
+    imputed_education_aid_identity,
+)
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -204,3 +211,56 @@ def test_a_dataset_switched_off_its_provider_default_describes_with_its_provider
     _assert_describes(
         switched, "provider", option, basis._graph("health aid", provider._CRS_MEMBERS)
     )
+
+
+UNBOUND = {"state": "unbound"}
+
+
+def bound_to(ref: str) -> dict[str, str]:
+    return {"state": "value", "ref": ref}
+
+
+def with_slots(document: dict[str, Any], **bindings: dict[str, str]) -> dict[str, Any]:
+    """`document` with each slot of `bindings` replaced, or added where it has none."""
+    slots = {slot["property"]: slot["binding"] for slot in document["slots"]} | bindings
+    return document | {
+        "slots": [{"property": prop, "binding": slots[prop]} for prop in sorted(slots)]
+    }
+
+
+IMPUTED = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
+
+
+def imputed_world(monkeypatch: pytest.MonkeyPatch) -> FakeGraph:
+    """Every member of the imputed table for the United States and Kenya."""
+    members = tuple(row.dcid for row in get_index().statvars if IMPUTED_PROVENANCE in row.datasets)
+    flow = RoleNames(donor="financingProvider", recipient="financingRecipient")
+    patch_coverage(
+        monkeypatch,
+        [(dcid, "imputed", basis._USA, basis._KEN, [2020]) for dcid in members],
+        role_names=dict.fromkeys(members, flow),
+        facet_metadata={"imputed": FacetMetadata(provenance_id=IMPUTED_PROVENANCE, unit="USD")},
+    )
+    return basis._graph("aid", members)
+
+
+def stored_version_1(document: dict[str, Any]) -> StoredDefinition:
+    minted = recompute_identity(document)
+    return StoredDefinition(
+        spec_id=minted.spec_id,
+        schema_version=1,
+        identity=minted.identity,
+        identity_bytes=minted.identity_bytes,
+        identity_digest=minted.identity_digest,
+    )
+
+
+@pytest.mark.parametrize("slot", ["dac2aAidType", "crsTypeOfFlow"])
+def test_a_definition_with_a_slot_open_that_its_dataset_fixes_describes_under_its_id(
+    monkeypatch: pytest.MonkeyPatch, slot: str
+):
+    """The answer states the one value every row of the imputed table holds."""
+    stored = stored_version_1(with_slots(IMPUTED, **{slot: UNBOUND}))
+    answered = _route_4(stored, imputed_world(monkeypatch))
+    assert answered["status"] == "definite"
+    assert answered["dataset"]["id"] == stored.spec_id

@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 
 from dfo_apis.v2 import derive
 from dfo_apis.v2.problems import ProblemError
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 
 def test_a_compiled_request_its_schema_refuses_answers_400_at_the_steps(monkeypatch):
@@ -28,7 +29,7 @@ def test_a_compiled_request_its_schema_refuses_answers_400_at_the_steps(monkeypa
             posted=[],
             pointer="/derive",
             restored=False,
-            rollup_roles=frozenset,
+            code_index=lambda: load_index(INDEX_FIXTURE),
         )
 
     assert (refused.value.code, refused.value.pointer) == ("request_invalid", "/derive/steps")

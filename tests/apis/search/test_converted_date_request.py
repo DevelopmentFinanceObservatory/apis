@@ -6,6 +6,7 @@ it serves: a fresh request (`phase_answer._install_filtered_answer`), a resubmit
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -54,17 +55,8 @@ def _answer(date_request: DateRequest, plan: ReadPlan | None = None) -> Filtered
     return FilteredAnswer(CoverageBare(has_data=True), None, plan, date_request)
 
 
-def test_a_fresh_request_states_the_converted_answers_request() -> None:
-    state = fresh_state()
-    state.date_request = _OPTED_IN
-
-    phase_answer._install_filtered_answer(state, _mat(), _answer(_SETTLED))
-
-    assert state.date_request == _SETTLED
-
-
-def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    state = _PromoteState(
+def _promoted() -> _PromoteState:
+    return _PromoteState(
         inp=cast(ResubmitIdentityPayload, None),
         graph=cast(Any, None),
         sdmx=cast(Any, None),
@@ -77,6 +69,19 @@ def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.Mon
         materialise_sdmx=cast(Any, object()),
         coverage=empty_coverage_snapshot(),
     )
+
+
+def test_a_fresh_request_states_the_converted_answers_request() -> None:
+    state = fresh_state()
+    state.date_request = _OPTED_IN
+
+    phase_answer._install_filtered_answer(state, _mat(), _answer(_SETTLED))
+
+    assert state.date_request == _SETTLED
+
+
+def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _promoted()
     state.date_request = _OPTED_IN
     state.narrowed_coverage = CoverageBare(has_data=True)
     state.narrowed_plan = cast(ReadPlan, object())
@@ -89,6 +94,46 @@ def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.Mon
 
     assert state.date_request == _SETTLED
     assert state.narrowed_plan is converted.plan
+
+
+@pytest.mark.parametrize(
+    ("stored", "narrowed"),
+    [
+        ({}, True),
+        ({"minted_as": object()}, False),
+        ({"composite": SimpleNamespace(identity_version=2)}, False),
+        ({"composite": SimpleNamespace(identity_version="spec1")}, True),
+        ({"composite": SimpleNamespace(identity_version="spec1"), "stored": True}, False),
+    ],
+    ids=[
+        "question",
+        "stored",
+        "stored-composite",
+        "posted-spec1-composite",
+        "stored-spec1-composite",
+    ],
+)
+def test_a_rate_gap_narrows_the_answer_unless_a_stored_definition_names_its_years(
+    monkeypatch: pytest.MonkeyPatch, stored: dict[str, Any], narrowed: bool
+) -> None:
+    """The id of a stored definition names every year of its window, so its description is
+    refused at the conversion, as its build is, and never becomes another dataset's. A
+    composite is minted as itself. A posted one of version 1 narrows, as `/api` answers it."""
+    state = _promoted()
+    state.inp = cast(
+        ResubmitIdentityPayload,
+        SimpleNamespace(**{"minted_as": None, "composite": None, "stored": False} | stored),
+    )
+    monkeypatch.setattr(promote_ground, "_converted_by", lambda _state: object())
+    monkeypatch.setattr(promote_ground, "current_conversion_catalogue", lambda: None)
+    monkeypatch.setattr(promote_ground, "survivor_declared_roles", lambda _mat: ())
+    monkeypatch.setattr(promote_ground, "unit_request_period", lambda *_a, **_k: object())
+    monkeypatch.setattr(promote_ground, "deflator_omission_departure", lambda *_a, **_k: None)
+    answer = _mat()
+    monkeypatch.setattr(promote_ground, "_narrowed_to_period", lambda *_a: answer)
+    mat = _mat()
+
+    assert (promote_ground._over_conversion_period(state, mat) is answer) is narrowed
 
 
 def test_each_candidate_states_its_converted_answers_request(

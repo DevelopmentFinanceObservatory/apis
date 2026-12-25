@@ -89,7 +89,6 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.models.terms.identity import (
     IdentityCurrencyRole,
-    IdentityUnitRequest,
 )
 from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
@@ -129,7 +128,6 @@ from dfo_apis.search.retrieval.materialise.standard_members import Candidates, N
 from dfo_apis.search.retrieval.units.base_year import declared_base_year
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import direction_inferred
-from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_satisfies
 from dfo_apis.search.runtime.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from dfo_apis.search.runtime.degraded_reads import (
     LOST_READ_ERRORS,
@@ -224,6 +222,7 @@ from search.engine.region.phase_shared import (
     _role_incompatible_no_data,
     _role_not_resolved_no_data,
     _unsupported,
+    bind_unit_request,
 )
 from search.engine.region.place_context import (
     PlaceContext,
@@ -260,7 +259,6 @@ from search.engine.region.refs import provenance_labels
 from search.engine.region.related_read import cancel_related_reads
 from search.engine.region.requirements import record_reading, settle_answer, stray_values
 from search.engine.region.result import (
-    FacetAxisFilter,
     RegionResult,
     source_code_refusal_result,
 )
@@ -2291,24 +2289,7 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
                     llm_usage=state.var_usage,
                 )
         else:
-            _unit_request = state.unit_request = IdentityUnitRequest(
-                currency=unit_outcome.currency,
-                prices=unit_outcome.prices,
-                base_year=unit_outcome.base_year,
-            )
-            state.bound_unit_outcome = unit_outcome
-            # Use the literal predicate for display facets and coverage. Observation fetches
-            # use the request-aware election so converted native facets remain eligible.
-            state.unit_facet_filter = {
-                "unit": FacetAxisFilter(
-                    predicate=lambda f: (
-                        f.unit is not None
-                        and _unit_satisfies(
-                            state.graph, _unit_request, f.unit, deadline=state.deadline
-                        )
-                    )
-                )
-            }
+            bind_unit_request(state, unit_outcome)
     if pin is not None:
         _bind_code_unit(state, pin)
 
@@ -2320,10 +2301,6 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
         {"unit": "bound"} if _bound_unit_outcome is not None or state.code_unit is not None else {}
     )
     state.bound_facet_axes = _bound_facet_axes
-    _unit_request_basis = state.unit_request_basis = (
-        _bound_unit_outcome.request_basis if _bound_unit_outcome is not None else None
-    )
-
     return None
 
 

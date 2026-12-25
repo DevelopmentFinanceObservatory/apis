@@ -2949,6 +2949,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /v2/datasets/{id}/options",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions"
           ],
@@ -3128,6 +3129,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /v2/datasets/{id}/options",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
             "POST /v2/search/resolve"
@@ -6854,6 +6856,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /v2/datasets/{id}/options",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions"
           ],
@@ -6861,7 +6864,13 @@
           "http_status": 422
         }
       ],
-      "lifecycle": "active"
+      "lifecycle": "active",
+      "causes": [
+        "base_year_projected",
+        "currency_unmapped",
+        "deflator_missing",
+        "rate_missing"
+      ]
     },
     {
       "code": "rate_limited",
@@ -7021,6 +7030,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /v2/datasets/{id}/options",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions"
           ],
@@ -7727,6 +7737,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /v2/datasets/{id}/options",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions"
           ],

@@ -42,7 +42,8 @@ in this order:
 
    - an `aggregate` by a role at a level over anything but an input that is a base dataset,
      by a role with no code hierarchy whose codes add up to their ancestors (`level_axes` of
-     the code index's declarations), or by an `operation` other than `sum`:
+     the code index's declarations), by an `operation` other than `sum`, or at a level above
+     a code the dataset binds, which it holds in part (`_check_level`):
      `rollup_not_summable`.
    - a `growth` over a span of periods (a `growth`, or a `rank` or `aggregate` that makes one
      value of several years, through any `filter`), and a `rank` over a span at any period but
@@ -52,7 +53,8 @@ in this order:
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
      that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
    - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
-     base dataset may name a code column the dataset leaves out whose codes add up to its total,
+     base dataset may name a code column the dataset leaves out, or binds to one code, whose codes
+     add up to its total,
      `lines.Lines.codes`), a `join` or `compare` by a
      column a side lacks, a `compare` that states no `by` whose sides have different key
      columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
@@ -140,6 +142,7 @@ from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import withdrawal_problem
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
@@ -148,6 +151,8 @@ _OPS_ID = r"^ops_[0-9a-f]{32}$"
 _CV_ID = r"^cv_[0-9a-f]{32}$"
 _FIXED = frozenset({"dataset", "version"})
 _DERIVE = frozenset({"inputs", "steps"})
+_NAMED_CODES = 3
+"""The most codes a refusal names."""
 
 
 type _Target = tuple[str, str | None]
@@ -618,9 +623,9 @@ def _check_lines(
                 problem.pointer = f"{pointer}/inputs/{name}"
                 raise
 
-    def rollup_roles() -> frozenset[str]:
+    def code_index() -> CodeIndex:
         with runtime.request_scope():
-            return frozenset(level_axes(runtime.definition_deps().code_index.declarations))
+            return runtime.definition_deps().code_index
 
     try:
         _check_steps(
@@ -629,7 +634,7 @@ def _check_lines(
             posted=posted,
             pointer=pointer,
             restored=restored,
-            rollup_roles=rollup_roles,
+            code_index=code_index,
         )
     except _PartyUnstated as refused:
         if (request := _opened(refused, document, tree=tree)) is not None:
@@ -667,11 +672,11 @@ def _check_steps(
     posted: Sequence[Any],
     pointer: str,
     restored: bool,
-    rollup_roles: Callable[[], frozenset[str]],
+    code_index: Callable[[], CodeIndex],
 ) -> None:
     """The checks of the module docstring's steps 5 to 7 over the input lines `inputs`, which
     state each share's `match` in `document`. A `restored` definition states it
-    already. `rollup_roles` gives the roles an `aggregate` may roll up by level.
+    already. `code_index` gives the code index, read where an `aggregate` rolls up by level.
 
     Raises:
         ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
@@ -692,7 +697,7 @@ def _check_steps(
                 _check_partition(step, source, at=at)
             case "aggregate":
                 _check_aggregate(
-                    step, posted_step, source, at=at, aliases=aliases, rollup_roles=rollup_roles
+                    step, posted_step, source, at=at, aliases=aliases, code_index=code_index
                 )
             case "share":
                 _check_share(step, lines, at=at, restored=restored)
@@ -811,7 +816,7 @@ def _check_aggregate(
     *,
     at: str,
     aliases: Mapping[str, str],
-    rollup_roles: Callable[[], frozenset[str]],
+    code_index: Callable[[], CodeIndex],
 ) -> None:
     """Refuse an `aggregate` by a column its input lacks, and a roll-up by level the module
     docstring's step 5 rules out."""
@@ -832,7 +837,8 @@ def _check_aggregate(
                 ),
                 pointer=item_at,
             )
-        allowed = rollup_roles()
+        index = code_index()
+        allowed = level_axes(index.declarations)
         if word not in allowed:
             raise ProblemError(
                 "rollup_not_summable",
@@ -848,6 +854,44 @@ def _check_aggregate(
                 detail="A role at a level rolls its codes up by sum alone.",
                 pointer=f"{at}/operation",
             )
+        _check_level(word, item["level"], source, index=index, pointer=item_at)
+
+
+def _check_level(column: str, level: int, source: Lines, *, index: CodeIndex, pointer: str) -> None:
+    """Refuse a `level` whose lines would have the name of a code the dataset holds in part: one
+    above a code it binds `column` to, unless it binds the code there or one above that too."""
+    bound = source.bound.get(column, frozenset())
+    held = {code for each in bound for code in index.expansion(each)}
+
+    def in_part(depth: int) -> list[str]:
+        above = {code: index.ancestor_at_depth(code, depth) for code in bound}
+        return sorted(code for code, over in above.items() if over is not None and over not in held)
+
+    if not (cut := in_part(level)):
+        return
+    deepest = max(_levels_above(code, index=index) for code in held)
+    whole = [str(depth) for depth in range(level + 1, deepest + 1) if not in_part(depth)]
+    named = ", ".join(
+        f"{code} (level {_levels_above(code, index=index)})" for code in cut[:_NAMED_CODES]
+    )
+    more = f" and {len(cut) - _NAMED_CODES} more" if len(cut) > _NAMED_CODES else ""
+    raise ProblemError(
+        "rollup_not_summable",
+        detail=(
+            f"The dataset binds {column} to {named}{more}, and level {level} lies above. A line "
+            "there would have the name of a code and only part of its amounts. "
+            f"Send level {' or '.join(whole)}, or {column} alone for a line for each code."
+        ),
+        pointer=pointer,
+    )
+
+
+def _levels_above(code: str, *, index: CodeIndex) -> int:
+    """How many codes lie above `code`."""
+    depth = 0
+    while index.ancestor_at_depth(code, depth + 1) is not None:
+        depth += 1
+    return depth
 
 
 def _check_pairs(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: str) -> None:
@@ -1017,18 +1061,26 @@ def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:
 
 def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
     """The edit that gives `name` a line for each code of the first of `words` that is a code column
-    the base dataset under it leaves out, empty where none is."""
+    the base dataset under it leaves out or binds, empty where none is."""
     for word in sorted(words):
+        held = " and ".join(sorted(lines.bound.get(word, ())))
+        states = f" The dataset under {name} " + (
+            f"binds {word} to {held}" if held else f"leaves {word} out"
+        )
         if word in lines.codes:
             return (
-                f" The dataset under {name} leaves {word} out. Add an aggregate step directly over "
-                f"that dataset by {word} and each other column to keep, and read that step here."
+                f"{states}. Add an aggregate step directly over that dataset by {word} and each "
+                "other column to keep, and read that step here."
             )
         if word in lines.overlapping:
+            why = (
+                f"the codes of {word} do not add up"
+                if held
+                else "its codes do not add up to the dataset's total"
+            )
             return (
-                f" The dataset under {name} leaves {word} out, and its codes do not add up to the "
-                f"dataset's total. Set shape.slots.{word} of that dataset to a set of codes for a "
-                "line for each."
+                f"{states}, and {why}. Set shape.slots.{word} of that dataset to a set of codes "
+                "for a line for each."
             )
     return ""
 

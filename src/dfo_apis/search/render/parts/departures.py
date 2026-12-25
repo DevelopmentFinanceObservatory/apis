@@ -85,6 +85,7 @@ def departures_from_facts(
             asked=fact.asked,
             shown=fact.shown,
             text=departure_text(fact, family=family, shows_data=shows_data),
+            by_conversion=True if fact.converted_years is not None else None,
             **_other_dataset(fact, shows_data=shows_data),
         )
         for fact in ordered_facts(facts)

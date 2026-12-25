@@ -177,7 +177,7 @@
    "coverage": {
     "from": 1995,
     "kind": "exact",
-    "places": 16,
+    "places": 1,
     "rows": 309,
     "rows_exact": true,
     "series": 58,

@@ -1,0 +1,99 @@
+"""What the amounts of a series of money are in, where its variables do not state it in the graph.
+
+A variable states its prices in its `measurementQualifier`. The World Bank's and many UN variables
+have none, some of the World Bank's have no unit either, and its purchasing-power amounts are served
+in US dollars. `data/series_prices.toml` declares the currency and the prices of each such series
+(`SeriesAmount`), and names the series that are of no amount though their titles name a currency.
+The prices that the registry declares for a UN series come first.
+"""
+
+from __future__ import annotations
+
+import importlib.resources
+import tomllib
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from functools import cache
+from importlib.resources.abc import Traversable
+from typing import Any, Final, Literal
+
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
+
+type SeriesPrices = Literal["current", "constant", "not_known"]
+type SeriesCurrency = Literal["USD", "international", "local", "not_known"]
+"""`international` is purchasing-power dollars, and `local` the currency of each row's place."""
+
+_FILENAME: Final = "series_prices.toml"
+_BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValue": "constant"}
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesAmount:
+    """The `currency` and `prices` of a series. Series of one `collection` in one currency at
+    constant prices have one base year, which is not stated here, and those in local currency are
+    in one currency at each place. `None` for a series that no other is known to share it with."""
+
+    currency: SeriesCurrency
+    prices: SeriesPrices
+    collection: str | None = None
+
+    @property
+    def varies_by_place(self) -> bool:
+        """Whether each place has a currency of its own."""
+        return self.currency == "local"
+
+
+def packaged_series_prices() -> Traversable:
+    """The packaged `data/series_prices.toml`, readable from an installed wheel."""
+    return importlib.resources.files(__package__) / "data" / _FILENAME
+
+
+@cache
+def _listed() -> dict[str, Any]:
+    return tomllib.loads(packaged_series_prices().read_text("utf-8"))
+
+
+@cache
+def _series_amounts() -> dict[str, SeriesAmount]:
+    listed = _listed()
+    found = {
+        series: SeriesAmount(each["currency"], each["prices"], each.get("collection"))
+        for each in listed["amounts"]
+        for series in each["series"]
+    }
+    for series, declared in load_registry().series_declarations().items():
+        prices = _BY_QUALIFIER.get(declared.measurement_qualifier or "")
+        # A share of output has the prices of the output, and is no amount.
+        if prices and series not in listed["not_money"]:
+            of_series = found.get(series, SeriesAmount("not_known", prices))
+            found[series] = replace(of_series, prices=prices)
+    return found
+
+
+def declared_amount(names: Iterable[str]) -> SeriesAmount | None:
+    """What is declared for a series by any of the `names` it goes by: its variable, its population
+    type, its measure or its family's five-tuple. `None` for a series that is not listed."""
+    declared = _series_amounts()
+    return next((declared[name] for name in names if name in declared), None)
+
+
+def in_current_dollars(series: str) -> str | None:
+    """The series of the same measure in current US dollars, `None` where none is served."""
+    return _listed()["in_current_dollars"].get(series)
+
+
+def rate_currency(series: str) -> Literal["USD", "international"] | None:
+    """The currency that the exchange rate `series`, of local currency per unit of it, converts
+    into. `None` for a series that is no such rate."""
+    return _listed()["exchange_rates"].get(series)
+
+
+__all__ = [
+    "SeriesAmount",
+    "SeriesCurrency",
+    "SeriesPrices",
+    "declared_amount",
+    "in_current_dollars",
+    "packaged_series_prices",
+    "rate_currency",
+]
