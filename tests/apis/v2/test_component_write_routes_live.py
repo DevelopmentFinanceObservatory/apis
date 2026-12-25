@@ -1422,9 +1422,9 @@ def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_p
 
     bodies = [reader.get(path, headers=_FIRST_PARTY).json() for path in reads]
 
-    assert {"kind": "reporters_summed", "text": "Added twice."} in bodies[0]["description"][
-        "caveats"
-    ]
+    repeated = {"kind": "reporters_summed", "text": "Added twice.", "severity": "warn"}
+    assert repeated in bodies[0]["description"]["caveats"]
+    assert not schema_errors("Description", bodies[0]["description"])
     assert bodies[0]["description"]["describes"]["component_id"] == made.json()["id"]
     assert all(each["description"] == bodies[0]["description"] for each in bodies)
     assert not any("description" in each["payload"] for each in bodies)
@@ -3145,11 +3145,14 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
         assert drawn.json().get("warnings") == public.json().get("warnings")
         return public.json().get("warnings")
 
-    publish(first, [stale, overlap, unlisted])
+    # As a version kept from a v1 record has it.
+    projected = {"code": "deflator_projected", "severity": "info", "detail": "A projected rate."}
+    publish(first, [stale, overlap, unlisted, projected])
+    projected = projected | {"severity": "warn"}
     card = {"kind": "table", "source": {"dataset": rig.dataset}}
     live = client.post(_PATH, json=card, headers=guest).json()["id"]
     *of_version, not_kept = warnings(live)
-    assert (of_version, not_kept["code"]) == ([overlap, unlisted], "not_kept")
+    assert (of_version, not_kept["code"]) == ([overlap, unlisted, projected], "not_kept")
     note = client.post(_PATH, json={"kind": "note", "text": "Aid"}, headers=guest).json()["id"]
     notes = client.post(_PATH, json={"kind": "page", "items": [note]}, headers=guest).json()["id"]
     assert (warnings(note), warnings(notes)) == (None, None)
@@ -3157,9 +3160,9 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     kept = client.post(_PATH, json=fixed, headers=mint()).json()["id"]
     page = client.post(_PATH, json={"kind": "page", "items": [kept]}, headers=mint()).json()["id"]
 
-    assert warnings(kept) == [overlap, unlisted]
+    assert warnings(kept) == [overlap, unlisted, projected]
     (item,) = client.get(f"{_PATH}/{page}?expand=items").json()["items"]
-    assert item["warnings"] == [overlap, unlisted]
+    assert item["warnings"] == [overlap, unlisted, projected]
 
     publish(second, [summed])
     services = rig.runtime.build_services
@@ -3171,7 +3174,7 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     )
     assert switched == "switched"
     assert [one["code"] for one in warnings(live)] == ["reporters_summed", "not_kept"]
-    assert warnings(kept) == [overlap, unlisted]
+    assert warnings(kept) == [overlap, unlisted, projected]
 
 
 @pytest.mark.parametrize("gone", ["expired", "withdrawn", "lost"])

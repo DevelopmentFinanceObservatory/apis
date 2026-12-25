@@ -53,6 +53,22 @@ def _body(version: Version) -> dict[str, object]:
     )
 
 
+def test_each_warning_has_the_severity_of_the_contract():
+    kept = [
+        {"code": "deflator_projected", "severity": "info", "detail": "A projected rate."},
+        {"code": "enrichment_unavailable", "severity": "warn", "detail": "Names not read."},
+        {"code": "undeclared", "severity": "info", "detail": "A later code."},
+    ]
+    version = _version(facts={"facts_format": 1, "warnings": kept})
+
+    assert _body(version)["warnings"] == [
+        kept[0] | {"severity": "warn"},
+        kept[1] | {"severity": "info"},
+        kept[2],
+    ]
+    assert kept[0]["severity"] == "info"
+
+
 def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
     body = _body(_version())
 

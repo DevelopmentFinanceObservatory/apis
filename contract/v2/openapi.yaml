@@ -71,7 +71,7 @@ x-warning-codes:
   description: Warning codes of answers, parts, candidates, versions and components. None of them carries another warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.
   not_refreshed: { severity: warn }
   binding_folded: { severity: info }
-  not_kept: { severity: warn, optional-params: [version, expires_at] }
+  not_kept: { severity: info, optional-params: [version, expires_at] }
   loose_match: { severity: info, params: [label] }
   members_left_out: { severity: warn, optional-params: [members, combinations, kind, rows, step, input, count, periods_without_rows], x-members: "The members of the group the answer left out. On a derived dataset, the group totals that the read of an input or one of its steps left out, the unallocated amounts a step left out, or the first 20 members a step left out of its input, wholly or in some years, for the reason kind states. Absent where the step reads several columns and each member it left out of some rows is in others, which combinations then names, and where the step has one line, so that it left out rows alone.", x-combinations: "The first 20 combinations of members left out of a step that reads several columns, each one member of every column it reads, where kind is neither total nor residual.", x-kind: "total where a derived step, or the read of an input whose definition says nothing of the party, left out group totals, because they can include the amounts of other parties listed with them, residual where it left out amounts that name no single member, unmatched where a share, compare or join left out members one of its sides has and the other lacks in every period, period_unmatched where it left out members both of its sides have values for, in no common period, or zero_denominator where a quotient left out members its of is zero for in every period both sides have. some_periods_unmatched where a share, compare or join kept the members and left out the periods the other side has no value for, and some_zero_denominators where a quotient kept them and left out the periods its of is zero for. first_year_missing or last_year_missing where a growth left out members with no value in the first or the last period it reads, and no_rate where it can state no change for them, as from or to zero, between a negative and a positive value, or past the largest number. no_figure_in_period where a rank left out members with no value in its period. unit_missing where a step left out rows that state no unit, beside others that do. level_unknown where a filter on place_level left out places the graph gives no type, so that their level is not known. A published group that the code lists have as a total or as unallocated amounts is not among them.", x-rows: "The number of rows left out, where kind is total, residual, some_periods_unmatched, some_zero_denominators or unit_missing. Where the read of an input left them out, it counts the rows of the whole input, of which one figure can read fewer. Any other kind leaves out every row of its members.", x-input: "The input or step name the members come from, where kind is neither total nor residual. Where kind is total, the input that was read without them, with no step. Where kind is unmatched, some_periods_unmatched or unit_missing it can be the step's of, and otherwise it is the step's input.", x-count: "How many members were left out, wholly or in some years, where kind is neither total nor residual. A step that reads several columns counts each combination of their members once.", x-step: "The as of the step that left them out. Absent where more than one step runs the same operation, and where the read of an input left them out.", x-periods_without_rows: "The periods in which the input lists only group totals for some or all of its series, so that the read of the input left no row of those series there. Present only where kind is total and there is such a period." }
   places_or_donors_overlap: { severity: warn, optional-params: [members, shared, in_some_years_of, period], x-members: "The two places or donors a value adds up, averages or takes away although both include the same amounts, or may. One node where a value counts one place or donor more than once. Absent, with every other param, where the check could not be made.", x-shared: "The place or donor both members include, which is one of the two where the other includes it. Absent where it is not known whether they share one.", x-in_some_years_of: "The id of the member that included shared in some years only, so the value may count it twice. Absent where shared is in both in the period.", x-period: "The period of an amount both members include, as the rows state it. Absent where none is known." }
@@ -122,7 +122,7 @@ x-warning-codes:
   withheld_by_registry: { severity: warn }
   coverage_below_scope: { severity: warn, optional-params: [reasons, places, combinations, count, codes, code_count], x-reasons: "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.", x-places: "With places_without_data, the first five of the places the definition names that the source has no data for. With codes_without_data, the first five of the places or parties that lack a code in one or more years.", x-combinations: "With codes_without_data, in place of places where the rows have several members of more than one role, the first five combinations of members that lack a code in one or more years.", x-count: "With places_without_data, how many such places there are. With codes_without_data, how many places or combinations lack a code.", x-codes: "With codes_without_data, the first five of the codes that some parties have no figure of, those that lack the most first.", x-code_count: "With codes_without_data, how many such codes there are." }
   empty_result: { severity: warn }
-  enrichment_unavailable: { severity: warn }
+  enrichment_unavailable: { severity: info }
   facet_default_selected: { severity: warn }
   official_donors_read: { severity: info }
   processing_level_undeclared: { severity: warn }
@@ -130,6 +130,13 @@ x-warning-codes:
   reporters_summed: { severity: warn }
   revision_unavailable: { severity: info }
   stat_vars_summed: { severity: info }
+x-caveat-kinds:
+  description: The kinds of a description's caveats that are no warning code, each with its severity. A kind that is a warning code has the severity of that code under x-warning-codes. info marks a caveat that says nothing against the figures themselves.
+  estimated: { severity: warn }
+  provisional: { severity: warn }
+  break_in_series: { severity: warn }
+  coverage_gap: { severity: warn }
+  change_left_out: { severity: info }
 x-assumption-codes:
   description: Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can. A code listed with a value shape has its value in that shape, and Assumption requires it.
   expanded_to_children: { value: "a non-empty list of {id, label}, the children added to the group the words named" }
@@ -7066,7 +7073,7 @@ components:
           description: What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once. A warning that the figures are not in the unit they are labelled with, unit_conversion_unavailable, is always among the caveats.
           items:
             type: object
-            required: [kind, text]
+            required: [kind, text, severity]
             properties:
               kind:
                 description: What the caveat is about. A client shows the text of a kind it does not know.
@@ -7075,6 +7082,11 @@ components:
                     enum: [estimated, provisional, break_in_series, coverage_gap, reporters_summed, reporters_combined, change_left_out, places_or_donors_overlap, official_donors_read, deflator_projected, currency_unmapped_omitted, deflator_missing_omitted, withheld_by_registry, un_system_unavailable, unit_conversion_unavailable]
                   - { type: string }
               text: { type: string }
+              severity:
+                description: Whether the caveat concerns the figures themselves. info does not, and every other value does. It is declared for each kind under x-caveat-kinds or x-warning-codes, and a caveat that repeats a warning has the severity of that warning. A severity the client does not know reads as warn.
+                anyOf:
+                  - { type: string, enum: [info, warn, degraded] }
+                  - { type: string }
               series:
                 type: array
                 items: { $ref: "#/components/schemas/DescriptionRef" }

@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from typing import get_args
+
 import pytest
 
 from dfo_apis.v2.card_description import beside_rows, beside_warnings
+from dfo_data_tools.assembler.mint.provenance import WARNINGS_AS_CAVEATS
+from dfo_data_tools.description.records.facts import CaveatFact
+from tests.apis.v2.support import contract
 
 
 def _described(**members):
@@ -239,6 +244,40 @@ def test_what_nobody_counted_is_named_as_unknown():
     assert made["steps"] == steps
 
 
+@pytest.mark.parametrize(
+    ("kind", "severity"),
+    [
+        ("estimated", "warn"),
+        ("provisional", "warn"),
+        ("break_in_series", "warn"),
+        ("coverage_gap", "warn"),
+        ("reporters_summed", "warn"),
+        ("reporters_combined", "warn"),
+        ("change_left_out", "info"),
+        ("places_or_donors_overlap", "warn"),
+        ("official_donors_read", "info"),
+        ("unknown_to_the_contract", "warn"),
+    ],
+)
+def test_a_caveat_says_whether_it_concerns_the_figures(kind, severity):
+    """Composed at the read, whatever the version stores."""
+    caveat = {"kind": kind, "text": "Mine."}
+
+    made = beside_rows(_described(caveats=[caveat]), [], calculation=False)
+
+    assert made["caveats"] == [caveat | {"severity": severity}]
+    assert "severity" not in caveat
+
+
+def test_the_contract_declares_a_severity_for_each_kind_of_caveat():
+    declared = contract()["x-warning-codes"].keys() | contract()["x-caveat-kinds"].keys()
+    caveat = contract()["components"]["schemas"]["Description"]["properties"]["caveats"]["items"]
+    listed = {*caveat["properties"]["kind"]["anyOf"][0]["enum"]}
+    composed = {*get_args(CaveatFact.model_fields["kind"].annotation), *WARNINGS_AS_CAVEATS}
+
+    assert composed <= listed <= declared
+
+
 _ENTITY = {"ref": "country/KEN"}
 
 
@@ -271,11 +310,13 @@ def test_a_caveat_that_repeats_a_warning_is_stated_as_the_warning(caveat, code, 
         gaps=["caveats.0.entities.0.label", "caveats.2.series.0.label", "lead"],
     )
 
-    made = beside_warnings(stated, [{"code": code, "detail": "Theirs."}], trace=trace)
+    made = beside_warnings(
+        stated, [{"code": code, "detail": "Theirs.", "severity": "told"}], trace=trace
+    )
 
-    assert made["caveats"] == [{"kind": code, "text": "Theirs."}, other]
+    assert made["caveats"] == [{"kind": code, "text": "Theirs.", "severity": "told"}, other]
     assert made["gaps"] == ["caveats.1.series.0.label", "lead"]
-    unrelated = [{"code": "not_kept", "detail": "Theirs."}]
+    unrelated = [{"code": "not_kept", "detail": "Theirs.", "severity": "info"}]
     assert beside_warnings(stated, unrelated, trace=trace) == stated
 
 
@@ -292,8 +333,8 @@ def test_a_gap_of_another_cause_keeps_its_own_words(caveat, trace):
         caveats=[{"kind": "coverage_gap", "text": "Mine.", **caveat}],
     )
     warnings = [
-        {"code": "un_system_unavailable", "detail": "Theirs."},
-        {"code": "deflator_missing_omitted", "detail": "Theirs."},
+        {"code": "un_system_unavailable", "detail": "Theirs.", "severity": "warn"},
+        {"code": "deflator_missing_omitted", "detail": "Theirs.", "severity": "warn"},
     ]
 
     assert beside_warnings(stated, warnings, trace=trace) == stated
@@ -301,8 +342,16 @@ def test_a_gap_of_another_cause_keeps_its_own_words(caveat, trace):
 
 def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names():
     held = {"kind": "break_in_series", "series": [{"ref": "a"}], "text": "Mine."}
-    caution = {"code": "unit_conversion_unavailable", "detail": "Not in that unit."}
-    said = {"kind": "unit_conversion_unavailable", "text": "Not in that unit."}
+    caution = {
+        "code": "unit_conversion_unavailable",
+        "detail": "Not in that unit.",
+        "severity": "degraded",
+    }
+    said = {
+        "kind": "unit_conversion_unavailable",
+        "text": "Not in that unit.",
+        "severity": "degraded",
+    }
     gaps = ["caveats.0.series.0.label", "caveats.49.series.0.label"]
 
     made = beside_warnings(_described(caveats=[held] * 50, gaps=gaps), [caution, caution], trace={})

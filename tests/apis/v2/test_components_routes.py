@@ -40,7 +40,7 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import contract, schema_errors
 from tests.apis.v2.token_support import install_signer
 
 NOTE = "comp_" + "0" * 25 + "1"
@@ -553,6 +553,8 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
     store.heads[NOTE]["owner_kind"] = "guest"
     [warning] = client.get(f"/v2/components/{NOTE}").json()["warnings"]
     assert warning["code"] == "not_kept" and "params" not in warning
+    declared = contract()["x-warning-codes"]["not_kept"]
+    assert warning["severity"] == declared["severity"] == "info"
 
 
 @pytest.mark.parametrize(

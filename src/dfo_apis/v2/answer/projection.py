@@ -1009,7 +1009,7 @@ def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
     components. The engine does not say which components."""
     stat_vars = res.get("stat_vars") or {}
     return [
-        {"code": code, "severity": _severity(code)}
+        {"code": code, "severity": contract.warning_severity(code)}
         for code in ("sums_components", "splices_components")
         if stat_vars.get(code)
     ]
@@ -1567,10 +1567,6 @@ def dataset_warnings(items: Iterable[Mapping[str, Any]], dataset_id: str) -> lis
     return _warnings(items, dataset_id)
 
 
-def _severity(code: str) -> str:
-    return contract.document()["x-warning-codes"][code]["severity"]
-
-
 def _loose_match(res: Mapping[str, Any]) -> list[dict]:
     """`loose_match` for a reading matched on a weak or missing retrieval score: the engine
     grades it `medium`, or `low` beside a rival. The only admissible reading with data and a
@@ -1580,7 +1576,10 @@ def _loose_match(res: Mapping[str, Any]) -> list[dict]:
     label = res.get("measure_label") or (res.get("shape") or {}).get("label")
     params = {"label": label} if label else None
     return [
-        _compact({"code": "loose_match", "severity": _severity("loose_match")} | {"params": params})
+        _compact(
+            {"code": "loose_match", "severity": contract.warning_severity("loose_match")}
+            | {"params": params}
+        )
     ]
 
 
@@ -1668,7 +1667,11 @@ def _per_series_variables(res: Mapping[str, Any]) -> tuple[dict[str, str], bool]
 
 
 def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
-    return {"code": code, "severity": _severity(code), "params": {"members": members}}
+    return {
+        "code": code,
+        "severity": contract.warning_severity(code),
+        "params": {"members": members},
+    }
 
 
 # ---------------------------------------------------------------- alternatives

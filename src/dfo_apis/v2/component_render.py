@@ -37,6 +37,7 @@ from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
 from dfo_apis.v2.card_description import beside_rows, beside_warnings
+from dfo_apis.v2.contract import warning_severity
 from dfo_apis.v2.frame_rows import native_prices_of, served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -46,6 +47,7 @@ from dfo_apis.v2.versions import (
     is_kept,
     rebuild_request,
     retention,
+    stated_warnings,
     version_href,
     wire_time,
 )
@@ -520,13 +522,13 @@ def attach_drawing(
     drawn = body.get("drawn_on")
     if version is not None and drawn is not None and drawn["version"] == version.version_id:
         drawn.update(retention(version))
-    warnings = reader_warnings(version.facts) if version is not None else []
+    warnings = stated_warnings(reader_warnings(version.facts)) if version is not None else []
     # A legacy card can show rows that no stored version holds.
     keeps = is_kept(version) if version is not None else "payload" not in body
     if component.owner_kind in {None, "guest"} and not keeps:
         warning: dict[str, Any] = {
             "code": "not_kept",
-            "severity": "warn",
+            "severity": warning_severity("not_kept"),
             "detail": "This component does not keep its version.",
         }
         if version is not None and version.expires_at is not None:

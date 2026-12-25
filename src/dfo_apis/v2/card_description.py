@@ -14,6 +14,7 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     WARNING_DESTINATIONS,
 )
 from dfo_apis.datasets.wire.warnings import UNIT_CONVERSION_UNAVAILABLE
+from dfo_apis.v2.contract import caveat_severity
 from dfo_data_tools.description.text.blocks import CAVEATS_MAX
 from dfo_data_tools.description.text.steps_text import singular_label
 
@@ -37,8 +38,9 @@ def beside_rows(
 
     Its unit is the one that the rows state (`_unit_of_rows`), and the steps of a
     `calculation` that its figures came through name it alike (`_step_units`). Rows in several units
-    leave the card's unknown. A step that nobody counted has gaps for its counts, and the dataset
-    such a step reads has one for how many variables were summed."""
+    leave the card's unknown. Each caveat has the severity of its kind (`caveat_severity`). A step
+    that nobody counted has gaps for its counts, and the dataset such a step reads has one for how
+    many variables were summed."""
     about, gaps = dict(description["about"]), list(description["gaps"])
     steps = description["steps"]
     unit = about.get("unit")
@@ -58,11 +60,20 @@ def beside_rows(
             ]
             filled = tuple(f"steps.{step_id}.unit." for step_id in units)
             gaps = [gap for gap in gaps if not gap.startswith(filled)]
+    caveats = [
+        {**caveat, "severity": caveat_severity(caveat["kind"])} for caveat in description["caveats"]
+    ]
     if description["freshness"].get("partial_periods", ()) is None:
         gaps.append("freshness.partial_periods")
     if calculation:
         gaps += _uncounted(steps or ())
-    return {**description, "about": about, "steps": steps, "gaps": list(dict.fromkeys(gaps))}
+    return {
+        **description,
+        "about": about,
+        "steps": steps,
+        "caveats": caveats,
+        "gaps": list(dict.fromkeys(gaps)),
+    }
 
 
 def _unit_of_rows(unit: Mapping[str, Any], label: str) -> tuple[Mapping[str, Any], set[str]]:
@@ -169,18 +180,21 @@ def beside_warnings(
     trace: Mapping[str, Any],
 ) -> Mapping[str, Any]:
     """`description` with each caveat that repeats one of the component's `warnings` as that
-    warning states it: its `code` as the `kind`, its `detail` as the `text`, and once. A warning that
-    the figures are not in the unit they are labelled with is the first caveat, since the
-    description names that unit and the version's record does not know the warning. `trace` is what
-    the version's manifest records of its build."""
+    warning states it: its `code` as the `kind`, its `detail` as the `text`, its `severity`, and
+    once. A warning that the figures are not in the unit they are labelled with is the first
+    caveat, since the description names that unit and the version's record does not know the
+    warning. `trace` is what the version's manifest records of its build."""
     details = {warning["code"]: warning["detail"] for warning in warnings}
     ops = {step["id"]: step["op"] for step in description["steps"] or ()}
+    severities = {warning["code"]: warning["severity"] for warning in warnings}
+
+    def stated(code: str, text: str) -> Mapping[str, Any]:
+        return {"kind": code, "text": text, "severity": severities[code]}
+
     wrong_unit = [
         warning["detail"] for warning in warnings if warning["code"] == UNIT_CONVERSION_UNAVAILABLE
     ]
-    caveats: list[Mapping[str, Any]] = [
-        {"kind": UNIT_CONVERSION_UNAVAILABLE, "text": text} for text in dict.fromkeys(wrong_unit)
-    ]
+    caveats = [stated(UNIT_CONVERSION_UNAVAILABLE, text) for text in dict.fromkeys(wrong_unit)]
     placed: dict[str, int] = {}
     for index, caveat in enumerate(description["caveats"]):
         if len(caveats) == CAVEATS_MAX:
@@ -190,7 +204,7 @@ def beside_warnings(
             placed[f"{_CAVEATS}{index}."] = len(caveats)
             caveats.append(caveat)
         elif not any(each["kind"] == code for each in caveats):
-            caveats.append({"kind": code, "text": details[code]})
+            caveats.append(stated(code, details[code]))
     gaps = [
         gap if held is None else f"{_CAVEATS}{placed[held]}.{gap.removeprefix(held)}"
         for gap in description["gaps"]
