@@ -51,13 +51,14 @@ def _two_donors() -> Frame:
 @dataclass(kw_only=True)
 class _Headline(StoredVersions):
     """`StoredVersions` over `base`, the rows of the datasets `a` and `b` of `provenance`, each of
-    its window in `windows`, `gone` where their definitions are, and `stored`, the steps of a dataset computed from another,
-    `None` where its definition is gone."""
+    its window in `windows`, those in `gone` with no definition, and `stored`, the steps of a dataset
+    computed from others, `None` where its definition is gone. Datasets are named by one letter
+    each, and an origin of several letters is several datasets."""
 
     base: Frame
     provenance: str = _HEADLINE.provenance
     windows: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
-    gone: bool = False
+    gone: str = ""
     stored: Mapping[str, tuple[str, list[dict[str, Any]] | None]] = field(default_factory=dict)
     warnings: Mapping[str, list[dict[str, Any]]] = field(default_factory=dict)
 
@@ -70,7 +71,7 @@ class _Headline(StoredVersions):
         return SimpleNamespace(
             dataset_id=_dataset(name),
             version_id=version_id,
-            inputs={} if origin is None else {origin: _version(origin).version_id},
+            inputs={each: _version(each).version_id for each in origin or ""},
             resolved_periods=None,
             manifest={"trace": _counts([self.base])} if origin is None else None,
             facts={"warnings": self.warnings.get(name, [])},
@@ -78,7 +79,7 @@ class _Headline(StoredVersions):
 
     def _definition(self, dataset_id: str) -> Any:
         if dataset_id in (_dataset("a"), _dataset("b")):
-            if self.gone:
+            if dataset_id[-1] in self.gone:
                 raise InputUnreadable("gone")
             return {
                 "facets": {"provenance": self.provenance},
@@ -98,13 +99,15 @@ class _Headline(StoredVersions):
     def tree(self, *names: Any) -> tuple[dict[str, Any], dict[str, Lines]]:
         """The definition of the steps last in `names` over the dataset before, and its lines."""
         origin, steps = names
-        definition = _canonical(
-            {"identity_version": 2, "inputs": {origin: _dataset(origin)}, "steps": steps}
-        )
-        if origin not in self.stored:
-            return definition, {origin: _LINES}
-        below = self.stored[origin]
-        return definition, {origin: output_lines(*self.tree(below[0], below[1] or [_YEARLY]))}
+        inputs = {name: _dataset(name) for name in origin}
+        definition = _canonical({"identity_version": 2, "inputs": inputs, "steps": steps})
+        return definition, {name: self._lines(name) for name in origin}
+
+    def _lines(self, name: str) -> Lines:
+        if name not in self.stored:
+            return _LINES
+        origin, steps = self.stored[name]
+        return output_lines(*self.tree(origin, steps or [_YEARLY]))
 
     def stored_frame(self, version: Any) -> Any:
         name = version.dataset_id[-1]
@@ -115,7 +118,8 @@ class _Headline(StoredVersions):
 
     def computed(self, origin: str, steps: list[dict[str, Any]], **asked: Any) -> Any:
         definition, lines = self.tree(origin, steps)
-        request = derived_request(definition, versions={origin: _version(origin)}, lines=lines)
+        versions = {name: _version(name) for name in origin}
+        request = derived_request(definition, versions=versions, lines=lines)
         return compute_analysis(
             request,
             source=self.reading(definition),
@@ -141,13 +145,13 @@ def _source(*, base: Frame | None = None, **stated: Any) -> _Headline:
 def _stated(
     source: _Headline, origin: str, steps: list[dict[str, Any]], *, measure: str | None = None
 ) -> list[dict[str, Any]]:
-    """The `measures_mixed` warnings of a build of `steps` over the dataset `origin`, which a
-    reader calls by its `measure`."""
-    versions = {origin: _version(origin)}
+    """The `measures_mixed` warnings of a build of `steps` over the datasets `origin`, each of
+    which a reader calls by its `measure`."""
+    versions = {name: _version(name) for name in origin}
     definition, lines = source.tree(origin, steps)
     source.read_inputs_again(definition, versions)
     evaluation = source.computed(origin, steps, states_result=True)
-    sides = Sides(definition["steps"], {origin: measure})
+    sides = Sides(definition["steps"], dict.fromkeys(origin, measure))
     own = measure_warnings(source.measures_mixed(evaluation, versions), sides=sides)
     passed = source.passed_on(definition, versions=versions, lines=lines, own=own, sides=sides)
     return cast(Any, [each for each in (*own, *passed) if each["code"] == "measures_mixed"])
@@ -439,7 +443,9 @@ def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named
     [mixed] = _mixed(NOT_KNOWN)
     sides = Sides([], {"a": measure})
     [caution] = measure_warnings([replace(mixed, inputs=("a",))], sides=sides)
-    source = _source(stored={"e": ("a", None)}, warnings={"e": [caution]}, gone=not named)
+    source = _source(
+        stored={"e": ("a", None)}, warnings={"e": [caution]}, gone="" if named else "a"
+    )
 
     [warning] = _stated(source, "e", [step], measure=measure)
 
@@ -539,18 +545,59 @@ def test_a_window_that_reaches_one_measure_mixes_none(member, names, window, mix
     [((2018, 2025), (2017, 2018), [(2017, 2018)]), ((2005, 2016), (2010, 2015), [])],
     ids=["another-measure", "the-same"],
 )
-@pytest.mark.parametrize("stored", [False, True], ids=["bases", "calculations"])
-def test_two_datasets_of_one_measure_each_mix_the_two(second, years, spans, stored):
+@pytest.mark.parametrize("names", ["ab", "ef", "c"], ids=["bases", "calculations", "one-of-both"])
+@pytest.mark.parametrize("gone", ["", "a", "ab"], ids=["none-gone", "one-gone", "both-gone"])
+def test_two_datasets_of_one_measure_each_mix_the_two(second, years, spans, names, gone):
     """A calculation can take a year of net flows from one input and one of grant equivalents
-    from another, each of which holds one measure alone."""
+    from another, each of which holds one measure alone. A base whose definition is gone can
+    hold either measure of what another reads. Where every definition is gone, no base says
+    which dataset to check."""
     windows = {"a": (2010, 2017), "b": second}
     source = _source(
         windows={name: {"kind": "range", "from": a, "to": b} for name, (a, b) in windows.items()},
-        stored={"e": ("a", [_YEARLY]), "f": ("b", [{**_YEARLY, "input": "b"}])} if stored else {},
+        stored={
+            "e": ("a", [_YEARLY]),
+            "f": ("b", [{**_YEARLY, "input": "b"}]),
+            "c": ("ab", [_YEARLY]),
+        },
+        gone=gone,
     )
-    versions = {name: _version(name) for name in ("ef" if stored else "ab")}
+    versions = {name: _version(name) for name in names}
     across = source.computed("a", [_growth(*years)], states_result=True)
     unknown = cast(Any, SimpleNamespace(amounts=NOT_KNOWN, frame=across.frame))
 
-    assert _spans(_warned(source.measures_mixed(across, versions))) == spans
-    assert bool(source.measures_mixed(unknown, versions)) is bool(spans)
+    known = [] if gone == "ab" else spans
+    assert _spans(_warned(source.measures_mixed(across, versions))) == known
+    assert bool(source.measures_mixed(unknown, versions)) is (gone == "a" or bool(known))
+
+
+@pytest.mark.parametrize("gone", ["", "a"], ids=["none-gone", "one-gone"])
+def test_the_rows_say_that_a_yearly_difference_mixes_nothing(gone):
+    """No step adds, so the stored input is computed again for its measures alone, which its base
+    leaves open only where it has no definition."""
+    window = {"kind": "range", "from": 2018, "to": 2025}
+    source = _source(
+        windows={"a": window, "b": window},
+        stored={"e": ("a", [_only("k", "a", "GBR")])},
+        gone=gone,
+    )
+    step = {"as": "d", "op": "compare", "input": "e", "of": "b", "by": ["provider"]}
+
+    assert _stated(source, "eb", [{**step, "operation": "difference"}]) == []
+    assert (_version("e").version_id in source.not_read_again) is (not gone)
+
+
+@pytest.mark.parametrize("gone", ["", "a"], ids=["none-gone", "one-gone"])
+def test_what_an_input_says_is_checked_where_one_of_its_bases_is_gone(gone):
+    """The other base names the dataset, and the rows of the input say which of its years mix."""
+    [caution] = _warned(_mixed(NOT_KNOWN))
+    halves = {"a": (2010, 2017), "b": (2018, 2025)}
+    source = _source(
+        windows={name: {"kind": "range", "from": a, "to": b} for name, (a, b) in halves.items()},
+        stored={"c": ("ab", [_YEARLY])},
+        warnings={"c": [caution]},
+        gone=gone,
+    )
+
+    assert _stated(source, "c", [{**_RANK, "input": "c", "period": 2018}]) == []
+    assert _spans(_stated(source, "c", [_growth(2017, 2018, input="c")])) == [(2017, 2018)]

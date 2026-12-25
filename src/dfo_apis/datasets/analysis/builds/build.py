@@ -343,6 +343,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
 from dfo_data_tools.indexes.code_index.model.types import (
     ANY_AXIS,
+    CompositeDeclaration,
     PartyRow,
     summable_axes,
 )
@@ -852,12 +853,20 @@ class StoredVersions:
             self._read_again(versions, permit=permit, ledger=ledger)
             return
         # No step adds, and what one takes away holds no difference, so nothing is checked. A value
-        # can still rest on two measures of a dataset that its input was made from.
-        mixing = {read.composite.provenance for read in self._mixing(versions)}
+        # can still rest on two measures of a dataset that its input was made from, or may be made
+        # from where a definition is gone.
+        ids = [version.version_id for version in versions.values()]
+        mixing = {composite.provenance for composite in self._may_mix(ids)}
         spliced = {
             name: each
             for name, each in versions.items()
-            if any(read.composite.provenance in mixing for read in self.spliced(each.version_id))
+            if mixing
+            and (
+                each.version_id in self.base_gone
+                or any(
+                    read.composite.provenance in mixing for read in self.spliced(each.version_id)
+                )
+            )
         }
         if spliced:
             self._read_again(spliced, permit=permit, ledger=ledger)
@@ -886,10 +895,14 @@ class StoredVersions:
             self.spliced_reads[version_id] = combined(found)
         return self.spliced_reads[version_id]
 
-    def _mixing(self, versions: Mapping[str, InputVersion]) -> list[SplicedRead]:
-        """What `versions` read together of each spliced composite they read several measures of."""
-        reads = [each for one in versions.values() for each in self.spliced(one.version_id)]
-        return [read for read in combined(reads) if read.mixes]
+    def _may_mix(self, version_ids: Collection[str]) -> list[CompositeDeclaration]:
+        """The spliced composites whose measures a value over `version_ids` can mix: those they
+        read several measures of between them. A base whose definition is gone can read any measure
+        of a composite that another base names, so each of those counts. Where no base names one,
+        there is none to check."""
+        reads = combined(each for one in version_ids for each in self.spliced(one))
+        gone = not self.base_gone.isdisjoint(version_ids)
+        return [read.composite for read in reads if gone or read.mixes]
 
     def measures_mixed(
         self, evaluation: Evaluation, versions: Mapping[str, InputVersion]
@@ -903,7 +916,7 @@ class StoredVersions:
         mixed = measures_mixed(
             evaluation.amounts,
             frame=evaluation.frame,
-            composites=[read.composite for read in self._mixing(versions)],
+            composites=self._may_mix([version.version_id for version in versions.values()]),
         )
         return [replace(each, inputs=tuple(inputs[each.composite.provenance])) for each in mixed]
 
@@ -1117,8 +1130,9 @@ class StoredVersions:
     def _measures_known(self, version_id: str, *, own: Sequence[Mapping[str, Any]]) -> bool:
         """Whether the measures that a value over the input `version_id` counts are known, so
         that the `own` cautions of the version name those it mixes. Where its bases read one
-        measure between them, no value of it mixes two."""
-        if not any(read.mixes for read in self.spliced(version_id)):
+        measure between them, no value of it mixes two, and where a base is gone and no other
+        names a composite, nothing was checked."""
+        if not self._may_mix([version_id]):
             return version_id not in self.base_gone
         return version_id not in self.not_read_again and not any(
             each["code"] == MEASURES_MIXED and "spans" not in each["params"] for each in own
