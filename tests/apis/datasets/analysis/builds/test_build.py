@@ -383,7 +383,7 @@ class _Flows(StoredVersions):
             version_id=version_id,
             inputs={},
             facts={},
-            manifest=None,
+            manifest={},
         )
 
     def rows(self, version: Any) -> int:

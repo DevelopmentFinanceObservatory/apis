@@ -20,6 +20,7 @@ from dfo_analysis_engine.paired_verbs.quotient_of import (
     QuotientOfNoKeyMatchedError,
     QuotientOfPeriodsDisjointError,
     QuotientOfSideUnitUnsupportedError,
+    QuotientOfUnitMismatchError,
     QuotientOfZeroDenominatorError,
 )
 from dfo_analysis_engine.paired_verbs.share_of import (
@@ -256,6 +257,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
     "quotient_of": _Vocabulary(
         errors=(
             QuotientOfSideUnitUnsupportedError,
+            QuotientOfUnitMismatchError,
             QuotientOfNoKeyMatchedError,
             QuotientOfPeriodsDisjointError,
             QuotientOfZeroDenominatorError,
@@ -500,7 +502,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
             return Refusal.non_finite_result(
                 group_key={"time_period": exc.time_period}, aggregation="share_of"
             )
-        case ShareOfUnitMismatchError():
+        case ShareOfUnitMismatchError() | QuotientOfUnitMismatchError():
             return Refusal.cross_frame_unit_mismatch(
                 left_label="numerator",
                 left_unit=exc.numerator_unit,

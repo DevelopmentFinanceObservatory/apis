@@ -1123,6 +1123,7 @@ def _status_part(
         include_skills=include_skills,
         skills_index=skills_index,
         cause=region.cause,
+        rate_gap=region.rate_gap,
         window_gap_fact=region.window_gap_fact,
         departure_facts=surviving_facts(
             raised,

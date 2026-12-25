@@ -151,6 +151,7 @@ from search.engine.core import (
 )
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
+from search.engine.region.base_year_default import settling_base_years
 from search.engine.region.observations.party_totals import leaving_party_totals_out
 from search.engine.region.unread_base import warning_unread_bases
 from search.engine.region.unshown_reads import leaving_unshown_out
@@ -457,7 +458,8 @@ async def _engine_answer(
     mints with an open party role leaves party totals out (`stores.specs.v2.
     PARTY_TOTALS_DEFAULT`), so the run previews without them
     (`party_totals.leaving_party_totals_out`). The run leaves out the previews and menus no
-    part shows (`unshown_reads.leaving_unshown_out`). On a parts body, a part's posted base
+    part shows (`unshown_reads.leaving_unshown_out`). A constant-price question that names no
+    base year takes one its currency has a rate for (`base_year_default.settling_base_years`). On a parts body, a part's posted base
     that no base is read from warns that it was not applied (`_unread_base_switch`).
     """
     options = request.response_options
@@ -475,6 +477,7 @@ async def _engine_answer(
         spending(spend),
         leaving_party_totals_out(),
         leaving_unshown_out(),
+        settling_base_years(),
         _unread_base_switch(request),
     ):
         async with _within(budget):

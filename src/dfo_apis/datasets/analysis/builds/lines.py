@@ -20,7 +20,8 @@ version has a row for every party: the definition says nothing of it, so no step
 (`Lines.unstated`), and a step reads its rows without their group totals
 (`serving.builds.unstated_parties`). Neither is a slot it leaves unbound a column. Its rows still
 hold every code of such a slot, so an `aggregate` directly over the definition may name one whose
-codes add up to the total (`Lines.codes`), and its root is then summed by that slot too. An open
+codes add up to the total (`Lines.codes`), and its root is then summed by that slot too. The same
+goes for a slot bound to one code, whose rows hold that code and those below it. An open
 role that is no party
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
@@ -36,7 +37,7 @@ arguments, so both read the same lines.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
@@ -45,7 +46,12 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.specs.definition import ROLES, public_definition
 from dfo_apis.stores.specs.derived import bound_offset, several_periods
-from dfo_apis.stores.specs.runtime import holds_every_place, left_out_codes
+from dfo_apis.stores.specs.runtime import (
+    bound_codes,
+    holds_every_place,
+    is_summable,
+    left_out_codes,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -68,11 +74,13 @@ class Lines:
     `stat_var_<slot>` columns. `base` is whether the frame is a base dataset's version as
     built, which a root rendering can roll up by level. `positions` is whether the values are
     positions in a ranking, which are no amounts. `codes` are the code columns a base definition
-    under this frame leaves out whose codes add up to its total, which an `aggregate` directly over
-    the base may name, and `overlapping` those whose codes do not
-    (`stores.specs.runtime.left_out_codes`). `unstated` are the parties of a flow the base
-    definition neither binds nor opens. None of the three is a column of this frame. `broken_down`
-    are the columns of this frame that a base definition under it leaves out and a step named: a
+    under this frame leaves out, or binds to one code, whose codes add up to its total, which an
+    `aggregate` directly over the base may name, and `overlapping` such columns whose codes do not
+    (`stores.specs.runtime.left_out_codes`). `bound` are the codes a base definition binds
+    each code column to. `unstated` are the parties of a flow the base
+    definition neither binds nor opens. None of `codes`, `overlapping` and `unstated` is a column of
+    this frame. `broken_down` are the columns of this frame that were `codes` of a base definition
+    under it and a step named: a
     latest period is counted without them (`tree.derived_request`). `spans` is
     whether each line has one value for several years, or a value made with one, as a yearly amount
     divided by a peak: its period says where that value comes from, as the year of a line's peak,
@@ -86,6 +94,7 @@ class Lines:
     positions: bool = False
     codes: frozenset[str] = frozenset()
     overlapping: frozenset[str] = frozenset()
+    bound: Mapping[str, frozenset[str]] = field(default_factory=dict)
     unstated: frozenset[str] = frozenset()
     broken_down: frozenset[str] = frozenset()
     spans: bool = False
@@ -165,13 +174,17 @@ def base_lines(
         frozenset(map(name, left_out)) - named - slots - _FLOW_PARTIES
         for left_out in left_out_codes(definition)
     )
+    held = bound_codes(definition)
+    one_code = {slot for slot, bound in held.items() if len(bound) == 1}
+    summable = {slot for slot in one_code if is_summable(slot)}
     return Lines(
         keys=frozenset(keys | slots),
         columns=frozenset(columns),
         slots=frozenset(slots),
         base=True,
-        codes=codes,
-        overlapping=overlapping,
+        codes=codes | set(map(name, summable)),
+        overlapping=overlapping | set(map(name, one_code - summable)),
+        bound={name(slot): bound for slot, bound in held.items()},
         unstated=unstated,
     )
 
@@ -257,6 +270,7 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
         spans=spans,
         codes=source.codes - lines.names,
         overlapping=source.overlapping - lines.names,
+        bound=source.bound,
         broken_down=named.union(*(side.broken_down for side in sides)) & lines.names,
     )
 
@@ -324,6 +338,7 @@ def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> 
         base=False,
         codes=frozenset(),
         overlapping=frozenset(),
+        bound={},
         unstated=frozenset(),
     )
 

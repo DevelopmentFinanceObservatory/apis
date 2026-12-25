@@ -71,6 +71,7 @@ def _scope(
     slot_menus_left_out: bool = False,
     unread_base_warned: bool = False,
     identity_version: IdentityVersion = "spec1",
+    base_years_settled: bool = False,
 ) -> dict:
     return scope_document(
         schema_version=schema_version,
@@ -97,6 +98,7 @@ def _scope(
         slot_menus_left_out=slot_menus_left_out,
         unread_base_warned=unread_base_warned,
         identity_version=identity_version,
+        base_years_settled=base_years_settled,
     )
 
 
@@ -439,6 +441,9 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
             "unread_base_warned", _scope(unread_base_warned=True), id="unread_base_warned"
         ),
         pytest.param("identity_version", _scope(identity_version=2), id="identity_version"),
+        pytest.param(
+            "base_years_settled", _scope(base_years_settled=True), id="base_years_settled"
+        ),
     ],
 )
 def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: dict) -> None:

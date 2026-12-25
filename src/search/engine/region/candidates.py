@@ -58,6 +58,7 @@ from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.materialise.dispatch import (
@@ -143,7 +144,11 @@ class _Candidate:
     its settling's measure election forced and its declared and slot defaults bound
     (`_Alternate`), which its Spec marks as the elected Spec marks
     `ResolveState.measure_elected_properties` and `ResolveState.defaulted_properties`. The
-    elected shape reads all four from the state and leaves them empty."""
+    elected shape reads all four from the state and leaves them empty.
+
+    `unit` is the part's constant-price request at the base year this candidate converts at,
+    where that is another than the part's (`phase_shared.own_base_year`), else None. Each
+    candidate settles its own, whatever the others take."""
 
     shape: ShapeDraft
     bindings: list[SlotBindingDraft]
@@ -159,6 +164,7 @@ class _Candidate:
     grouped: frozenset[str] = field(default=frozenset(), kw_only=True)
     measure_elected: frozenset[str] = field(default=frozenset(), kw_only=True)
     defaulted: frozenset[str] = field(default=frozenset(), kw_only=True)
+    unit: BoundUnitRequest | None = field(default=None, kw_only=True)
 
 
 def _prewarm_places(

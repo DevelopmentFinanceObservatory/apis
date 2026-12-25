@@ -513,6 +513,27 @@ def _resolved(resolved: dict, v2_part: dict, **v1_part: object) -> tuple[dict, d
     return _definite({"spec": {"spec_id": "s", "resolved": resolved}} | v1_part, v2_part)
 
 
+def _place_count(
+    named: list[str],
+    places: int | None,
+    *,
+    group: str | None = None,
+    counts: dict[str, int] | None = None,
+) -> tuple[dict, dict]:
+    """A part that names one entity on each role of `named`, 74 providers and one recipient
+    in its headline year, beside a v2 part whose coverage counts `places`."""
+    resolved = {
+        "entities": [{"role": role, "ref": f"country/{n}"} for n, role in enumerate(named)],
+        "entity_groups": {group: {"label": "a group"}} if group else {},
+        "headline": {
+            "role_counts": {"financingProvider": 74, "financingRecipient": 1}
+            if counts is None
+            else counts
+        },
+    }
+    return _resolved(resolved, {"coverage": {} if places is None else {"places": places}})
+
+
 def _ordered(shown: list[str]) -> tuple[dict, dict]:
     specs = {"ordering": "intent_rank", "specs": [{"spec_id": "a"}, {"spec_id": "b"}]}
     v1 = {"parts": [{"status": "candidates", "candidates": specs}]}
@@ -617,17 +638,29 @@ def _warned(v1: list[str], v2: list[str]) -> tuple[dict, dict]:
         ("facet_basis", "ResolvedFacet.basis", _basis("p/B"), False),
         ("stated_where_v1_states", "ResolvedSpec.concept_label", _concept("health"), True),
         ("stated_where_v1_states", "ResolvedSpec.concept_label", _concept("education"), False),
+        ("role_count_places", "BreadthDim.count", _place_count(["destination"], 1), True),
+        ("role_count_places", "BreadthDim.count", _place_count(["destination"], 74), False),
+        ("role_count_places", "BreadthDim.count", _place_count(["destination"], None), False),
         (
             "role_count_places",
             "BreadthDim.count",
-            _resolved({"headline": {"role_counts": {"a": 3, "b": 9}}}, {"coverage": {"places": 9}}),
+            _place_count(["destination"], 1, group="origin"),
             True,
         ),
         (
             "role_count_places",
             "BreadthDim.count",
-            _resolved({"headline": {"role_counts": {"a": 3, "b": 9}}}, {"coverage": {"places": 3}}),
+            _place_count(["destination"], 1, group="destination"),
             False,
+        ),
+        ("role_count_places", "BreadthDim.count", _place_count(["origin"], None), True),
+        ("role_count_places", "BreadthDim.count", _place_count(["origin"], 74), False),
+        ("role_count_places", "BreadthDim.count", _place_count(["destination"] * 2, 1), False),
+        (
+            "role_count_places",
+            "BreadthDim.count",
+            _place_count(["observationAbout"], 1, counts={}),
+            True,
         ),
     ],
     ids=[
@@ -650,8 +683,15 @@ def _warned(v1: list[str], v2: list[str]) -> tuple[dict, dict]:
         "bound-source-asked-another",
         "concept-stated-where-v1-states-it",
         "concept-dropped",
-        "places-largest-role-count",
-        "places-another-count",
+        "places-the-recipient-named",
+        "places-the-providers",
+        "places-missing",
+        "places-beside-a-provider-group",
+        "places-of-a-recipient-group",
+        "places-absent-for-a-provider-alone",
+        "places-of-a-provider-alone",
+        "places-of-several",
+        "places-with-no-headline-counts",
     ],
 )
 def test_each_relation_holds_on_its_values_and_refuses_a_changed_one(check, member, pair, passes):

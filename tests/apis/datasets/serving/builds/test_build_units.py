@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import mint_content_version, stream_frame_sha256
+from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 
 from dfo_apis.datasets.doors.worker.v2_jobs import (
     _fail,
@@ -22,6 +23,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     job_problem,
     period_gone_problem,
 )
+from dfo_apis.datasets.render.unit_labels import composed_prices_label
 from dfo_apis.datasets.serving.builds.build import (
     JobProgress,
     under_recorded_periods,
@@ -894,3 +896,26 @@ def test_a_dfo_source_is_known_by_the_release_whatever_else_the_build_read(
     assert {source.source: source.known_by for source in sources} == known_by
     by_source = {source.source: source.revision for source in sources}
     assert by_source["dfo/X"] == release.source_revision("dfo/X")
+
+
+_DONOR = UnitRequest(currency="USD", prices="constant", base_year=2024, deflation_basis="donor")
+
+
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "native", "label"),
+    [
+        ("CurrencyUSD", "USDollar", "current", "In current prices"),
+        ("USDollar", "USDollar", "constant", "In constant prices"),
+        ("USDollar", UnitRequest(currency="USD", prices="current"), "current", "In current prices"),
+        (_DONOR, _DONOR, None, "In constant 2024 donor prices"),
+        # A version stored before the two had to agree.
+        (_DONOR, "USDollar", "current", None),
+        ("USDollar", "USDollar", None, None),
+        (_DONOR, StatVarPart("dcid:Count_Person"), None, None),
+        ("USDollar", "Person", "current", None),
+    ],
+)
+def test_a_quotient_of_money_has_the_prices_of_its_sides(numerator, denominator, native, label):
+    unit = ComposedUnit(numerator, denominator)
+
+    assert composed_prices_label(unit, native_prices=native) == label

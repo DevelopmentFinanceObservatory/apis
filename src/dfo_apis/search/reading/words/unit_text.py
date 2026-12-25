@@ -606,6 +606,16 @@ def complete(assembled: _Assembled, *, policy: UnitDefaultPolicy) -> BoundUnitRe
     )
 
 
+def with_base_year(bound: BoundUnitRequest, base_year: int) -> BoundUnitRequest:
+    """`bound` completed with `base_year` instead of the year its policy gave, under the hash
+    of that request. The basis stays: the text still names no year."""
+    return replace(
+        bound,
+        base_year=base_year,
+        request_hash=_hash_completed_request(bound.currency, bound.prices, base_year),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------

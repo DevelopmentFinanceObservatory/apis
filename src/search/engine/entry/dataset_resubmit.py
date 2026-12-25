@@ -983,6 +983,7 @@ async def handle(
                 populations=dict(table.populations),
                 composite=None if read is identity else identity,
                 minted_as=identity if posted is None and read is identity else None,
+                stored=posted is None,
             )
         )
         # The memo keys the payload alone, so the origin is decided outside it.

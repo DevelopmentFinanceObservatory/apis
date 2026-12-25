@@ -212,6 +212,7 @@ from search.engine.region.whole_totals import whole_total_warnings
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
     from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
+    from dfo_apis.search.runtime.errors import RateGap
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.options.population_memo import OptionsPopulationMemo
@@ -2242,6 +2243,7 @@ class ResolveState:
         resolved_entity_dcids: Mapping[str, str] | None = None,
         role_not_admitted_entities: tuple[RoleNotAdmittedEntity, ...] = (),
         cause: Cause | None = None,
+        rate_gap: RateGap | None = None,
         unbound_qualifiers: tuple[ResolvedQualifier, ...] = (),
         unbound_sources: tuple[ResolvedQualifier, ...] = (),
         unit_alternatives: tuple[UnitAlternative, ...] = (),
@@ -2325,6 +2327,7 @@ class ResolveState:
             no_measure_matched=no_measure_matched,
             role_not_admitted_entities=role_not_admitted_entities,
             cause=cause,
+            rate_gap=rate_gap,
             window_gap_fact=(
                 window_gap_fact(_mat_result.window_gap)
                 if reason == "no_observations" and isinstance(_mat_result, Materialised)

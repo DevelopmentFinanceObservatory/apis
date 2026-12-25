@@ -61,6 +61,7 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine import core
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
+from search.engine.region.base_year_default import settles_base_years
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.unread_base import warns_unread_bases
 from search.engine.withheld_figures import WithdrawnReader
@@ -525,14 +526,15 @@ def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
     _assert_stream_equals_buffer(buffered, streamed)
 
 
-def test_a_question_runs_the_engine_leaving_party_totals_out():
-    """Route 4 mints every definition with an open party role leaving party totals out, so its
+def test_a_question_runs_the_engine_leaving_party_totals_out_and_settling_base_years():
+    """Route 4 takes a base year the currency has a rate for where the question names none
+    (`base_year_default.settling_base_years`), which a version 1 run does not. It mints every definition with an open party role leaving party totals out, so its
     engine run previews without them (`party_totals.leaving_party_totals_out`), and a version
     1 run outside it keeps them."""
     seen: list[bool] = []
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
-        seen.append(leaves_party_totals_out())
+        seen.append(leaves_party_totals_out() and settles_base_years())
         return _PANEL["weo-008"]
 
     with patch.object(route, "resolve_async", engine):
@@ -541,6 +543,7 @@ def test_a_question_runs_the_engine_leaving_party_totals_out():
     assert seen
     assert all(seen)
     assert not leaves_party_totals_out()
+    assert not settles_base_years()
 
 
 @pytest.mark.parametrize(

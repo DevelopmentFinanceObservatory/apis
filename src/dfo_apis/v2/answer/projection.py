@@ -19,7 +19,7 @@ Route 4 writes the row of every id an event names from that map before it sends 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
@@ -44,6 +44,8 @@ from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
+from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.retrieval.units.conversion import nearest_base_years, settled_base_year
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -59,6 +61,7 @@ from dfo_apis.v2.answer.candidates import (
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.naming import Named
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
 
 MAX_CANDIDATES = 6
@@ -285,11 +288,36 @@ def _resolution(
     ]
     statuses = {p["status"] for p in parts}
     answer["status"] = statuses.pop() if len(statuses) == 1 else "mixed"
-    _put(answer, "sentence", wire.get("rendered_sentence"))
+    _put(answer, "sentence", _answer_sentence(wire))
     answer["parts"] = parts
     _put(answer, "guides", sorted(wire.get("skills") or {}))
     if any(p.get("steps") and p.get("dataset") for p in parts):
         answer["next"] = [dict(DEFINITION_POST)]
+
+
+def _answer_sentence(wire: Mapping[str, Any]) -> str | None:
+    """The engine's sentence, with what a conversion lacks (`_rate_gap`) in place of the
+    engine's general sentence for each part it refused. A sentence several parts share
+    states each of theirs once."""
+    gaps = {
+        i: (p.get("rendered_sentence"), gap)
+        for i, p in enumerate(wire.get("parts") or [])
+        if (gap := _rate_gap(p.get("no_data") or {}))
+    }
+    plan = wire.get("sentence_plan")
+    if not gaps or not plan:
+        return wire.get("rendered_sentence")
+
+    def stated(token: Mapping[str, Any]) -> str:
+        owner = token.get("part_index")
+        owned = [
+            gap
+            for i, (general, gap) in gaps.items()
+            if owner in (None, i) and token["text"] == general
+        ]
+        return " ".join(dict.fromkeys(owned)) or token["text"]
+
+    return "".join(map(stated, plan))
 
 
 # ---------------------------------------------------------------- part
@@ -377,6 +405,9 @@ def _part(
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
         own_plan, own_sentence = None, None
+    elif gap := _rate_gap(nd):
+        own_plan = [dict(own_plan[0], text=gap)] if own_plan else None
+        own_sentence = gap
     plan = own_plan or _spec_plan(p, res, definite=p["status"] == "definite")
     out: dict[str, Any] = {"index": index, "status": status}
     _put(out, "question", p.get("variable_text"))
@@ -414,7 +445,10 @@ def _part(
     assumptions = [_assumption(a, base_id, base) for a in p.get("assumptions") or []]
     assumptions += _expansions(res, base_id, base)
     _put(out, "assumptions", assumptions)
-    departures = [_departure(d, base_id, base) for d in p.get("departures") or []]
+    narrowed = any(d.get("by_conversion") for d in p.get("departures") or [])
+    departures = [
+        _departure(d, base_id, base, narrowed=narrowed) for d in p.get("departures") or []
+    ]
     departures += _unbound_departures(nd)
     departures += _dropped_departures(res)
     coverage = _coverage(res) if status == "definite" else None
@@ -1006,11 +1040,17 @@ def _expansions(res: Mapping[str, Any], base_id: str | None, base: dict | None) 
     return out
 
 
-def _departure(d: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+def _departure(
+    d: Mapping[str, Any], base_id: str | None, base: dict | None, *, narrowed: bool
+) -> dict:
+    """A departure of the part, with the edit that clears it. On a part `narrowed` to the years
+    its conversion tables hold (`Departure.by_conversion`), `year_unavailable` has none: the
+    unit leaves the other years out, and a build of every year refuses one without a rate."""
+    clears = not (narrowed and d.get("code") == "year_unavailable")
     return _compact(
         {"code": d.get("code"), "about": d.get("binding_ref"), "asked": d.get("asked")}
         | {"served": d.get("shown"), "detail": d.get("text")}
-        | {"edit": _clear(base_id, base, d.get("binding_ref"))}
+        | {"edit": _clear(base_id, base, d.get("binding_ref")) if clears else None}
     )
 
 
@@ -1173,7 +1213,6 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     sv = res.get("stat_vars") or {}
     window = (download or {}).get("window") or cov.get("window") or {}
     dates = {} if _unsettled(res) else sv.get("data_date_range") or {}
-    roles = head.get("role_counts") or {}
     runs = cov.get("held_back") or []
     held = [
         f"{_span(h['start_year'], h['end_year'])} ({h['kind']}{', served' if h.get('served') else ''})"
@@ -1186,7 +1225,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     return _compact(
         {
             "kind": cov.get("kind"),
-            "places": max(roles.values()) if roles and not _unsettled(res) else None,
+            "places": _places(res),
             "from": _year(window.get("start_year") or dates.get("start")),
             "to": _year(window.get("end_year") or dates.get("end")),
             **_counts(res),
@@ -1204,6 +1243,20 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "gaps_known": gaps,
         }
     )
+
+
+def _places(res: Mapping[str, Any]) -> int | None:
+    """The places the part's rows are about, as a built version counts them
+    (`builds.facts.coverage_facts`): the recipients of a flow, or the places of any other
+    measure. Known before a build where the part names one, whose rows it serves. Several
+    named, a group of them or an open role can include places with no row, so there it is
+    None. A group of providers leaves the recipient named beside it alone.
+    `_entity_axes` counts an open role, its providers included."""
+    named = {e["ref"] for e in res.get("entities") or [] if e.get("role") != "origin"}
+    grouped = any(role != "origin" for role in res.get("entity_groups") or {})
+    if len(named) != 1 or grouped or _unsettled(res):
+        return None
+    return 1
 
 
 def _series_count(res: Mapping[str, Any]) -> int | None:
@@ -1683,10 +1736,11 @@ def _unit_alternatives(
       entity the part binds, at every price basis that currency converts.
 
     A price or currency row states the definition's `unit` member: `currency`, `prices`,
-    and at constant prices the conversion's `default_base_year` clamped to the currency's
-    base years. Every row is available with the edit route 5 stores, else unavailable with
-    the code and cause route 5 refuses it with (`_unit_choice`, `_switch`). A row covers
-    the years its conversion states (`years`) where they are fewer than the part serves.
+    and at constant prices the base year a question that names none takes
+    (`conversion.settled_base_year`). Every row is available with the edit route 5 stores, else unavailable with
+    the code and cause route 5, or a build of the edit, refuses it with (`_conversion_choice`,
+    `_switch`). A row covers the years its conversion states (`years`) where they are fewer
+    than the part serves, and names the dataset's years its rates lack (`years_without_rate`).
     Every row whose label is built from a unit (`_unit_label`) states that unit and its noun
     as `params.unit` (`_with_unit`), the served one included. A row of another definition,
     labelled by it, and a served unit whose price basis is unknown, labelled by its name,
@@ -1712,23 +1766,24 @@ def _unit_alternatives(
 
     def price_row(code: str, prices: str) -> None:
         currency = currencies.get(code) or {}
-        years = currency.get(f"{prices}_years")
+        years = currency.get(f"{prices}_shown", currency.get(f"{prices}_years"))
         target: dict[str, Any] = {"currency": code, "prices": prices}
         if prices == "constant":
-            low, high = currency.get("base_year_min"), currency.get("base_year_max")
-            default = conversion.get("default_base_year")
-            if low is None or high is None or default is None:
+            if not (accepted := currency.get("base_years")):
                 return
-            target["base_year"] = min(max(default, low), high)
+            target["base_year"] = settled_base_year(accepted, conversion["default_base_year"])
         if years is None or (code, prices) == (served_code, served_prices):
             return
         noun = currency.get("noun") or code
+        unrated = currency.get(f"{prices}_unrated") or []
+        choice = _conversion_choice(base_id, edit_base, target, years=years, unrated=unrated)
         rows.append(
             _compact(
                 {"relation": "scope", "axis": "unit"}
                 | {"label": _unit_label(target, noun), "active": False}
-                | _with_unit(_unit_choice(base_id, edit_base, target), target, noun)
+                | _with_unit(choice, target, noun)
                 | {"years": _fewer_years(years, window)}
+                | {"years_without_rate": [list(run) for run in edits.year_runs(unrated)] or None}
             )
         )
 
@@ -1833,6 +1888,22 @@ def _unit_choice(
     if not base_id:
         return {"available": False, "reason": "dataset_unknown"}
     return _checked(edits.unit_edit(base_id, base, unit))
+
+
+def _conversion_choice(
+    base_id: str | None,
+    base: Mapping[str, Any] | edits.EditRefused,
+    unit: Mapping[str, Any],
+    *,
+    years: Mapping[str, Any],
+    unrated: Collection[int],
+) -> dict[str, Any]:
+    """`_unit_choice` for a unit the part converts to over `years`, whose rates lack the years
+    `unrated` of the dataset. Its edit is one a build accepts (`edits.conversion_edit`)."""
+    if not base_id or not unrated:
+        return _unit_choice(base_id, base, unit)
+    span = (years["start_year"], years["end_year"])
+    return _checked(edits.conversion_edit(base_id, base, unit, years=span, unrated=unrated))
 
 
 def _checked(edit: dict[str, Any] | edits.EditRefused) -> dict[str, Any]:
@@ -2060,6 +2131,8 @@ def _no_data_refusal(
     elected reading's public definition, and leaves the rest. It is offered where route 5
     stores it (`_unit_choice`). A choice no route 4 body states is named in the detail
     (`_left_out`), which then says nothing of other datasets, since the choice may serve. So
+    does a conversion the tables cannot make (`_rate_gap`), since the same rows serve in
+    another unit, with the cause and the base years that work in `params`. So
     does a set named by a role word (`_names_role_set`), a ratio refused for the party it
     divides by, whose alternatives ask what is held,
     and a part whose search left a data source out (`unsearched`), whether it did not finish
@@ -2086,12 +2159,14 @@ def _no_data_refusal(
     if count := nd.get("elected_count"):
         noun = "reading" if count == 1 else "readings"
         sentences.append(f"DFO elected {count} {noun}.")
-    if message := nd.get("message"):
+    gap = _rate_gap(nd)
+    if message := gap or nd.get("message"):
         sentences.append(message)
     if left_out:
         sentences.append(_left_out(left_out))
     elif not (
         serving
+        or gap
         or unsearched
         or (alternatives and nd["reason"] == "denominator_not_available")
         or _names_role_set(nd)
@@ -2103,13 +2178,86 @@ def _no_data_refusal(
         "action": _action(code),
         "detail": " ".join(sentences),
     }
-    if count:
-        refusal["params"] = {"elected_count": count}
+    params = {"elected_count": count} if count else {}
+    if gap:
+        params |= _rate_gap_params(nd)
+    _put(refusal, "params", params)
     _put(refusal, "alternatives", alternatives)
     if serving:
         href = f"/v2/datasets/{serving[0]}"
         refusal["next"] = [{"method": "GET", "href": href}]
     return refusal
+
+
+_GAP_CAUSES = {
+    "deflator_missing": "No deflator covers these figures at this base year.",
+    "base_year_projected": "The deflators for this base year are projections.",
+    "currency_unmapped": "The places of this data have no single national currency on record.",
+}
+
+
+def _rate_gap(nd: Mapping[str, Any]) -> str | None:
+    """What a `rate_coverage_gap` refusal lacks, in words: the rate and its years, or the
+    deflators, then what converts instead (`_converts_instead`). None for any other
+    refusal. The cause names its first years alone, and the rest are those the tables lack
+    (`RateGap.unrated`), stated where they hold every year the cause names."""
+    cause, gap = nd.get("cause") or {}, nd.get("rate_gap") or {}
+    if nd.get("reason") != "rate_coverage_gap" or not cause:
+        return None
+    if cause["code"] == "rate_missing":
+        lacking: dict[str, list[int]] = {}
+        for key in cause.get("entities") or []:
+            unit, _, year = key.partition("@")
+            if year.isdigit():
+                lacking.setdefault(unit.removeprefix("Currency"), []).append(int(year))
+        cut = bool(cause.get("truncated"))
+        unrated = gap.get("unrated") or {}
+        if cut and all(
+            set(years) <= set(unrated.get(code) or ()) for code, years in lacking.items()
+        ):
+            lacking, cut = {code: list(years) for code, years in unrated.items()}, False
+        named = [
+            f"{currency_noun(code, label=None)} in "
+            + join_labels([_span(first, last) for first, last in edits.year_runs(years)])
+            for code, years in lacking.items()
+        ] + (["other years"] if cut else [])
+        text = f"There is no exchange rate for {join_labels(named)}." if lacking else ""
+    else:
+        text = _GAP_CAUSES.get(cause["code"], "")
+    text = text or "The conversion tables do not cover these figures in this unit."
+    return " ".join([text, *_converts_instead(gap)])
+
+
+def _converts_instead(gap: Mapping[str, Any]) -> list[str]:
+    """The sentences on what converts where a unit request is refused (`RateGap`): at constant
+    prices the base years nearest to the one asked at which the same rows convert
+    (`nearest_base_years`), or that none does, then the narrower window that converts."""
+    out = []
+    if (base_years := gap.get("accepted")) is not None:
+        if years := nearest_base_years(base_years, gap["asked"]):
+            named = " or ".join(map(str, years))
+            return [f"Constant prices in this currency work with base year {named}."]
+        out.append("No base year converts these figures in this currency.")
+    if window := gap.get("window"):
+        year = gap.get("window_base_year")
+        at = f", with base year {year}" if year is not None else ""
+        out.append(f"The years {_span(*window)} convert{at}.")
+    return out
+
+
+def _rate_gap_params(nd: Mapping[str, Any]) -> dict[str, Any]:
+    """The `params` of a refusal `_rate_gap` words: what the conversion lacks, and at constant
+    prices every base year that converts the same rows, as spans (`edits.year_spans`)."""
+    params: dict[str, Any] = {"cause": nd["cause"]["code"]}
+    if (base_years := (nd.get("rate_gap") or {}).get("accepted")) is not None:
+        params["base_years"] = edits.year_spans(base_years)
+    return params
+
+
+def rate_gap_facts(nd: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The detail and `params` of the v1 `no_data` member `nd`, where the conversion tables
+    lack what its unit reads. None for any other refusal."""
+    return None if (text := _rate_gap(nd)) is None else (text, _rate_gap_params(nd))
 
 
 def refusal_code(nd: Mapping[str, Any]) -> str:

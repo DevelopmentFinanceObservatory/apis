@@ -55,11 +55,11 @@ from typing import Literal, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import UNIT_COLUMN, VALUE_COLUMN, Frame
-from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, UnitCell
+from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, ComposedUnit, UnitCell
 
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
-from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
+from dfo_apis.datasets.render.unit_labels import composed_prices_label, unit_currency, unit_label
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -126,12 +126,14 @@ class CsvEnrichment:
     (`facts.read_entity_fields`), the code index, whose code rows give a code's
     publisher code and whose party rows give a party's kind, and the price basis of a `StatVar`
     whose native currency unit states none (`bundle.native_price_basis`), which completes that
-    unit's label as the facts' `series` state it. With no code index a code is a
+    unit's label as the facts' `series` state it, and those of the native sides of a quotient of
+    money (`price_basis.quotient_prices`). With no code index a code is a
     node's ISO3 code alone and no party has a kind."""
 
     fields: Mapping[str, Mapping[str, str]]
     code_index: CodeIndex | None
     price_basis: Callable[[object], PriceBasis | None] = lambda _stat_var: None
+    quotient_prices: PriceBasis | None = None
 
 
 NO_ENRICHMENT = CsvEnrichment(fields={}, code_index=None)
@@ -281,6 +283,7 @@ class _FacetLabels:
 
     def __init__(self, enrichment: CsvEnrichment) -> None:
         self._fields = enrichment.fields
+        self._quotient_prices = enrichment.quotient_prices
         self._price_basis = functools.cache(enrichment.price_basis)
         # Keyed by the cell's served text, since a converted or composed cell is a mapping.
         self._unit_labels: dict[tuple[str | None, PriceBasis | None], str | None] = {}
@@ -320,8 +323,11 @@ class _FacetLabels:
 
     def _unit_label(self, unit: UnitCell | None, price_basis: PriceBasis | None) -> str | None:
         """The label of a `unit` cell, as v1's long download names it (`unit_label`): a currency
-        by its price basis and noun, any other native unit by its graph name. A composed unit has
-        none, since its cell already states both sides."""
+        by its price basis and noun, any other native unit by its graph name. A quotient of money
+        has the prices of its sides. Any other composed unit has none, since its cell already states
+        both sides."""
+        if isinstance(unit, ComposedUnit):
+            return composed_prices_label(unit, native_prices=self._quotient_prices)
         parts = split_unit(unit, currency_of=unit_currency, native_price_basis=price_basis)
         return None if parts is None else unit_label(parts, self._name(unit)) or None
 

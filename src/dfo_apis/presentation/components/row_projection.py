@@ -18,10 +18,14 @@ from typing import Any
 import pyarrow as pa
 from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cell_array, unit_cell_from_json
 
-from dfo_apis.datasets.analysis.builds.variable_names import frame_variables, variable_labels
+from dfo_apis.datasets.analysis.builds.variable_names import (
+    frame_codes,
+    frame_variables,
+    variable_labels,
+)
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
 from dfo_apis.datasets.serving.builds.files import LABEL_FIELD, CsvEnrichment, enriched_chunks
-from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
+from dfo_apis.datasets.serving.builds.price_basis import quotient_prices, version_price_basis
 from dfo_apis.presentation.components.selection import bounded_rows, encoded
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
@@ -75,16 +79,21 @@ def read_enrichment(
     if names is None:
         names = variable_labels(
             {ref: fields.get(ref, {}).get(LABEL_FIELD) for ref in frame_variables(table)},
+            codes={ref: fields.get(ref, {}).get(LABEL_FIELD) for ref in frame_codes(table)},
             version=version,
             datasets=datasets,
             enrichment=lookup,
             deadline=deadline,
         )
-    fields = {**fields, **{ref: {LABEL_FIELD: label} for ref, label in names.items()}}
+    fields = {
+        **fields,
+        **{ref: {**fields.get(ref, {}), LABEL_FIELD: label} for ref, label in names.items()},
+    }
     return CsvEnrichment(
         fields=fields,
         code_index=code_index,
         price_basis=version_price_basis(version, code_index),
+        quotient_prices=quotient_prices(version),
     )
 
 

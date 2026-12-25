@@ -12,6 +12,9 @@ corrected, with no graph or model call:
   shape's declared default fixed, named by the code's full label in the code index
   ("official development assistance" for `CRSTypeOfFlow10`, whose short name is "ODA").
   A part a same-shape merge serves reads the provenance from its request's Spec.
+- the base year of a constant-price request that names none, where the year the conversion
+  tables declare does not convert and the answer takes the nearest that does
+  (`conversion.settled_base_year`), with the table that lacks the declared year.
 - a flow role no request word asked for, read across every entity on it with data
   ("every provider", "every creditor"): one the engine's role scope default filled
   (`resolved.scope` on that axis), whatever its member count, or one the heading states
@@ -49,6 +52,7 @@ from dfo_apis.search.models.parts.assumption import (
     Assumption,
 )
 from dfo_apis.search.models.parts.departure import (
+    UNIT_REF,
     WHERE_REF,
     role_ref,
 )
@@ -64,6 +68,7 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.grammar import (
     SentenceToken,
 )
+from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest
 from dfo_apis.search.render.heading import Heading, heading_for
 from dfo_apis.search.render.phrases.labels import humanize_ref, join_labels
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -108,7 +113,7 @@ def assumptions_for(
 ) -> list[Assumption]:
     """The values `spec` filled that its request did not ask for, in clause order: name
     corrections in `resolved.entities` order, then declared defaults in
-    `trace.slot_filters` order, then open roles, then the place scope. ``corrections`` are
+    `trace.slot_filters` order, then a base year (`_base_year`), then open roles, then the place scope. ``corrections`` are
     the names the request's door corrected (`RegionResult.name_corrections`). Each states
     a `name_corrected` item while `spec` binds its entity.
     ``own_spec`` is the Spec the part's request resolved to before a same-shape merge
@@ -156,7 +161,11 @@ def assumptions_for(
         if (ref := slot_filter.key.as_ref()) in fixed
         and fixed[ref] == _defaulted_values(slot_filter)
     ]
-    filled = [*_open_roles(spec, heading, asked_axes, operations), *_place_scope(spec)]
+    filled = [
+        *_base_year(spec),
+        *_open_roles(spec, heading, asked_axes, operations),
+        *_place_scope(spec),
+    ]
     if echo is None:
         named = _name_corrections(spec, corrections)
     else:
@@ -253,6 +262,35 @@ def _declared_default(slot_filter: ResolvedFilter, *, refs: set[str]) -> Assumpt
         text=declared_default_text(stated),
         refs=[value.ref for value in stated.refs],
     )
+
+
+_LACKS = {"exchange_rates": "no exchange rate", "deflators": "no deflator"}
+
+
+def _base_year(spec: Spec) -> list[Assumption]:
+    """The base year `spec`'s constant prices take where its request named none and the
+    declared one does not convert: "constant 2023 prices, since 2024 has no exchange rate".
+    An answer at the declared year states none, since its unit names the year."""
+    unit = (spec.definition.identity.facets or {}).get("unit")
+    resolved, conversion = spec.resolved.facets.get("unit"), spec.resolved.unit_conversion
+    if (
+        not isinstance(unit, IdentityFacetValueRequest)
+        or unit.request.base_year is None
+        or resolved is None
+        or (resolved.request_basis or {}).get("base_year") != "declared_default"
+        or conversion is None
+        or conversion.default_base_year == unit.request.base_year
+    ):
+        return []
+    year, default = unit.request.base_year, conversion.default_base_year
+    return [
+        Assumption(
+            kind="declared_default",
+            binding_ref=UNIT_REF,
+            text=f"constant {year} prices, since {default} has {_LACKS[conversion.default_year_lacks]}",
+            refs=[str(year)],
+        )
+    ]
 
 
 def common_assumptions(lists: Sequence[Sequence[Assumption]]) -> list[Assumption]:

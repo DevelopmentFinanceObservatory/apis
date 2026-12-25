@@ -107,6 +107,7 @@ def scope_document(
     row_identities: bool = False,
     unread_base_warned: bool = False,
     identity_version: IdentityVersion,
+    base_years_settled: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -151,6 +152,9 @@ def scope_document(
     `counts_bound_options` is whether its answers count the other values of a bound slot
     (`bound_options.counts_bound_options`), as route 7's and the description of a base do,
     and appears only when true.
+    `base_years_settled` is whether a constant-price question that names no base year takes
+    one its currency has a rate for (`base_year_default.settles_base_years`), and appears
+    only when true.
     `unread_base_warned` is whether the request warns of a posted base it reads no base from
     (`unread_base.warns_unread_bases`), as route 4's do, so a warned answer never serves a
     version 1 request. The member appears only when it is true.
@@ -193,6 +197,8 @@ def scope_document(
         document["unread_base_warned"] = True
     if identity_version == 2:
         document["identity_version"] = 2
+    if base_years_settled:
+        document["base_years_settled"] = True
     return document
 
 
@@ -340,7 +346,9 @@ def part_memo_key(
     key. The composite a payload answers as enters whole, so a table answer stored for its
     table identity never serves the composite. The identity a payload is minted as
     (`ResubmitIdentityPayload.minted_as`) enters whole too, so two stored definitions with
-    one member query never serve one another's Spec. `preview_years`, the years a composite's
+    one member query never serve one another's Spec. A stored dataset's payload
+    (`ResubmitIdentityPayload.stored`) keys apart from a posted one of the same identity, which
+    can answer fewer years. `preview_years`, the years a composite's
     component preview reads rows in (`EngineOptions.preview_years`), enters sorted where set,
     so a preview read in one composite's years never serves another's.
     `engine_flags` are the four enrichment flags of the call's `EngineOptions`. The build commit covers the
@@ -377,6 +385,8 @@ def part_memo_key(
         document["composite"] = payload.composite.model_dump(mode="json")
     if payload.minted_as is not None:
         document["minted_as"] = payload.minted_as.model_dump(mode="json")
+    if payload.stored:
+        document["stored"] = True
     if preview_years is not None:
         document["preview_years"] = sorted(preview_years)
     if party_totals_left_out:
