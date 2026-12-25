@@ -1394,7 +1394,7 @@ def _maybe_enrich_slot_options(
             exc,
             "option coverage probe",
             f" for shape {shape_draft.shape_id!r}; slot options returned without coverage.",
-        )
+        ).losing("slot")
     current = {
         b.property_dcid: frozenset(b.value_dcids)
         for b in bindings
@@ -1450,7 +1450,7 @@ def _build_and_enrich_entity_options(
                 "entity options label probe",
                 f" for shape {shape_draft.shape_id!r}; entity options returned with dcid-only "
                 "labels.",
-            ),
+            ).losing("entity"),
         )
 
 
@@ -1519,7 +1519,7 @@ def _stream_slot_options_events(
                     exc,
                     "entity options label probe",
                     f" for spec {spec_id!r}; entity options returned with dcid-only labels.",
-                )
+                ).losing("entity")
 
         facet_options: list[FacetOptions] = []
         facet_warn: Warning | None = None
@@ -1879,7 +1879,8 @@ def _maybe_build_facet_options(
             probe.probe_entities,
             exc_info=True,
         )
-        return [], lost_probe(exc, "facet options build", "; facet_options was not populated.")
+        lost = lost_probe(exc, "facet options build", "; facet_options was not populated.")
+        return [], lost.losing("facet")
 
 
 # Probe inputs follow _stream_slot_options_events' positional fields, then its

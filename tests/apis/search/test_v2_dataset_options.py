@@ -30,6 +30,7 @@ from dfo_apis.search.models.spec.resolved_facts import (
     UnitConversion,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.retrieval.units import conversion
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -50,6 +51,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
+from search.engine.region import option_coverage
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -96,6 +98,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 _PURPOSE = "crsPurpose"
+_DESCRIBED_ROLES = ("currency", "unit", "source", "method")
 _MODALITY = "crsCooperationModality"
 _KEN = "country/KEN"
 _GBR = "country/GBR"
@@ -836,6 +839,38 @@ def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monk
         assert response.headers["Cache-Control"] == "no-store"
         assert "ETag" not in response.headers
     assert rig.describes == [True, True]
+
+
+@pytest.mark.parametrize(
+    ("module", "lost", "partial"),
+    [
+        pytest.param(option_coverage, "standard_option_coverage", {_PURPOSE}, id="slot"),
+        pytest.param(option_coverage, "_enrich_entity_options", set(), id="entity-labels"),
+        pytest.param(option_coverage, "_facet_options", {"unit", "source", "method"}, id="facet"),
+        pytest.param(conversion, "conversion_catalogue_unavailable", {"currency"}, id="currency"),
+        pytest.param(
+            described_module, "_unsettled", {_PURPOSE, *_DESCRIBED_ROLES}, id="places-unsettled"
+        ),
+    ],
+)
+def test_a_lost_read_marks_partial_only_the_lists_it_fills(
+    rig: Rig, monkeypatch, module, lost: str, partial: set[str]
+):
+    def read(*_args, **_kwargs):
+        if module is not option_coverage:
+            return True
+        raise GraphInfraError("lost")
+
+    monkeypatch.setattr(module, lost, read)
+    if lost == "standard_option_coverage":
+        monkeypatch.setattr(option_coverage, "_uncounted", lambda _menu: True)
+    monkeypatch.setattr(conversion, "_states_currency", lambda _spec: True)
+    dataset = OPEN_DONOR_TO_GUATEMALA
+    with rig.v2() as v2:
+        pages = {r: _options(v2, dataset, r).json() for r in (*_DESCRIBED_ROLES, _PURPOSE)}
+    assert {role for role, page in pages.items() if page["partial"]} == partial
+    # A cut part is not kept, so every picker describes again.
+    assert len(rig.describes) == len(pages)
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pydantic import Field
+from typing import Literal, Self
+
+from pydantic import Field, PrivateAttr
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.dataset_ref import DatasetRef
@@ -24,6 +26,10 @@ class QueryEcho(StrictModel):
     extract_skipped: bool = Field(
         description="true when the extraction step was skipped for this request"
     )
+
+
+type Menu = Literal["slot", "entity", "facet", "currency"]
+"""A kind of option menu a part lists."""
 
 
 def _is_none(value: object) -> bool:
@@ -119,6 +125,18 @@ class Warning(StrictModel):
             "every other code and every other query_qualifier_dropped warning"
         ),
     )
+    _lost_menu: Menu | None = PrivateAttr(default=None)
+
+    @property
+    def lost_menu(self) -> Menu | None:
+        """The one kind of menu the lost read behind this warning fills, None when the read
+        may touch more of the answer. It stays inside the process."""
+        return self._lost_menu
+
+    def losing(self, menu: Menu) -> Self:
+        """This warning, marked as a lost read that fills `menu` alone."""
+        self._lost_menu = menu
+        return self
 
 
 class Timing(StrictModel):

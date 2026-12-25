@@ -397,7 +397,8 @@ async def _role_listing(
     listing = role_listing(
         described.part, role, base_id=dataset_id, base=described.definition, currency=currency
     )
-    return replace(listing, cut=described.cut or listing.cut)
+    menu = "facet" if role in FACET_ROLES else "currency" if role in CONVERSION_ROLES else "slot"
+    return replace(listing, cut=described.cuts(menu) or listing.cut)
 
 
 def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
@@ -591,7 +592,7 @@ def role_listing(
     """The options `role`, any role but an entity role (`entity_listing`), lists on `part`,
     the part of dataset `base_id`, whose public definition is `base`
     (`identity_entry.base_definition`). With no `base`, no item has an `edit`. The listing is
-    whole. The part's describe says whether its reads were cut.
+    whole. `DescribedPart.cuts` says whether a read behind the role's menu was cut.
 
     A constraint-slot item counted with rows has the edit that binds the slot to its code
     (`_slot_edit`), also when the page leaves those rows out, and one left uncounted has none,
