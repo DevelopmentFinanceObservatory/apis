@@ -50,6 +50,7 @@ not_money = [
 
 # Local currency for one unit of each currency.
 [exchange_rates]
+"undata/sdg/SERIES-PA_NUS_ATLS" = "USD"
 "worldBank/PA_NUS_ATLS" = "USD"
 "worldBank/PA_NUS_FCRF" = "USD"
 "worldBank/PA_NUS_PPP" = "international"

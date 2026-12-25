@@ -781,6 +781,99 @@ def test_constant_local_currency_over_an_exchange_rate_is_in_no_known_dollars(ra
     assert converted.key == compared_unit(cell, native=native).key
 
 
+_RATE = "worldBank/PA_NUS_FCRF"
+_UN_RATE = "undata/sdg/PA_NUS_ATLS"
+_RATIO = "undata/UNIT_MEASURE-RATIO"
+
+
+def test_constant_local_currency_over_a_rate_is_of_the_base_year_of_each_place(monkeypatch):
+    converted = {**_PER_PLACE, "as": "c", "input": "a", "of": "b"}
+    rank = {"as": "r", "op": "rank", "input": "c", "by": "value", "period": 2021}
+    rank |= {"order": "desc", "limit": 10}
+
+    def built(*steps, series=_OUTPUT + "KN"):
+        return _built(
+            monkeypatch,
+            (None, None),
+            converted,
+            *steps,
+            qualifiers=("", ""),
+            measures=(series, _RATE),
+            places=(_TWO_PLACES, _TWO_PLACES),
+        )
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built(rank)
+    assert "base year is each place's own" in str(refused.value)
+    assert f"read {_GDP} for c" in str(refused.value)
+    of_one = {"column": "place", "in": ["country/KEN"]}
+    kept = {"as": "one", "op": "filter", "input": "c", "where": of_one}
+    assert len(built(kept, {**rank, "input": "one"})) == 1
+    # Wages at prices that nobody states are ranked in dollars all the same.
+    assert len(built(rank, series="undata/ilo/SERIES-EAR_EMTA_NB_LCU")) == 2
+
+
+@pytest.mark.parametrize(("rate", "unit"), [(_RATE, None), (_UN_RATE, _RATIO)])
+def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, rate, unit):
+    def built(step, *places, series=_TAX, cell=None):
+        return _built(
+            monkeypatch,
+            (cell, unit),
+            {**step, "as": "c", "input": "a", "of": "b"},
+            qualifiers=("", ""),
+            measures=(series, rate),
+            populations=("", "undata/sdg/SERIES-PA_NUS_ATLS" if unit else ""),
+            places=places,
+        )
+
+    for places in [
+        ("country/KEN", "country/GHA"),
+        (_TWO_PLACES, "country/GHA"),
+        ("country/KEN", _TWO_PLACES),
+    ]:
+        with pytest.raises(AnalysisRefused) as refused:
+            built(_QUOTIENT, *places)
+        assert refused.value.code is not RefusalCode.OP_SPEC_INVALID
+        assert "one place" in str(refused.value) or "several places" in str(refused.value)
+    assert built(_QUOTIENT, "country/KEN", "country/KEN")
+    assert len(built(_PER_PLACE, _TWO_PLACES, _TWO_PLACES)) == 4
+    # An amount in dollars and a number of people are in no currency of a place.
+    assert built(_QUOTIENT, "country/KEN", "country/GHA", series=_GDP, cell="USDollar")
+    assert built(_QUOTIENT, "country/KEN", "country/GHA", series="Count_Person")
+
+
+def test_the_refusal_of_a_rate_of_another_place_names_the_rate_and_an_edit(monkeypatch):
+    of = {"qualifiers": ("", ""), "measures": (_TAX, _RATE)}
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(
+            monkeypatch,
+            (None, None),
+            _two(_QUOTIENT),
+            places=("country/KEN", "country/GHA"),
+            **of,
+        )
+
+    assert "b converts the currency of its own place alone" in str(refused.value)
+    assert "Use figures of one place on both sides." in str(refused.value)
+
+
+def test_local_currency_over_the_rate_of_the_un_is_in_dollars(monkeypatch):
+    converted = {**_PER_PLACE, "as": "c", "input": "a", "of": "b"}
+    rank = {"as": "r", "op": "rank", "input": "c", "by": "value", "period": 2021}
+    rows = _built(
+        monkeypatch,
+        (None, _RATIO),
+        converted,
+        {**rank, "order": "desc", "limit": 10},
+        qualifiers=("", ""),
+        measures=(_TAX, _UN_RATE),
+        populations=("", "undata/sdg/SERIES-PA_NUS_ATLS"),
+        places=(_TWO_PLACES, _TWO_PLACES),
+    )
+
+    assert len(rows) == 2
+
+
 _AID_PER_HEAD = "worldBank/DT_ODA_ODAT_PC_ZS"
 
 

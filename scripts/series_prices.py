@@ -137,7 +137,8 @@ _WHO: Mapping[SeriesCurrency, tuple[str, ...]] = {
 # Growth rates in per cent, for which the registry declares the prices of the output they are of.
 _GROWTH_RATES = frozenset(["undata/sdg/SERIES-NY_GDP_PCAP", "undata/sdg/SERIES-SL_EMP_PCAP"])
 # The series at constant prices whose base year no served values prove: they have no pair at current
-# prices, no values at the places the check reads, or a pair that equals them in no year. They are in a collection by their publisher's list.
+# prices, no values at the places the check reads, or a pair that equals them in no year. They are in
+# a collection by their publisher's list.
 _NO_PAIR = frozenset(["undata/unido/SERIES-SDG9_NV_IND_MANFPC"]) | frozenset(
     _WORLD_BANK + code
     for code in (
@@ -168,6 +169,7 @@ _UN_PAIRS: Mapping[str, tuple[str, str]] = {
 }
 # Exchange rates, of local currency for one unit of the currency they convert into.
 _RATES: Mapping[str, SeriesCurrency] = {
+    "undata/sdg/SERIES-PA_NUS_ATLS": "USD",
     "worldBank/PA_NUS_ATLS": "USD",
     "worldBank/PA_NUS_FCRF": "USD",
     "worldBank/PA_NUS_PPP": "international",

@@ -1067,6 +1067,10 @@ class _Walk:
             if units and refused.code in _UNIT_REFUSALS:
                 apart = any(each.by_place for each in units.values()) and (
                     len({each.key for each in units.values()}) == 1
+                    or (
+                        op_spec["verb"] == "quotient_of"
+                        and any(each.of_place for each in units.values())
+                    )
                 )
                 mixed = refused.code is RefusalCode.UNIT_HETEROGENEOUS
                 if apart or (not mixed and all(each.money for each in units.values())):

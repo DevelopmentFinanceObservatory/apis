@@ -18,10 +18,12 @@ from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    RateCurrency,
     SeriesAmount,
     SeriesPrices,
     declared_amount,
     in_current_dollars,
+    rate_currency,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
 from dfo_data_tools.materialise.output.projection import PriceBasis
@@ -58,8 +60,9 @@ class NativePrices:
     prices that are not known, the `series` they are of, what is declared for each of those
     (`amounts`), the series of its measure in current US dollars (`in_dollars`, `None` where none is
     served), the one place each holds (`places`, `None` for several), and whether one of them has no
-    unit at all (`unnamed`) or is an amount served in per cent (`in_percent`). `unsaid` are the series of which nothing says that they are
-    money or not."""
+    unit at all (`unnamed`) or is an amount served in per cent (`in_percent`). `unsaid` are the series of which nothing says
+    that they are money or not. `rates` are the native units of no money, each with the currency
+    that the exchange rate in it converts into, `None` for any other series."""
 
     prices: frozenset[PriceBasis | None] = frozenset()
     series: frozenset[Hashable] = frozenset()
@@ -69,6 +72,7 @@ class NativePrices:
     unnamed: bool = False
     in_percent: bool = False
     unsaid: frozenset[Hashable] = frozenset()
+    rates: frozenset[tuple[str | None, RateCurrency | None]] = frozenset()
 
     def __or__(self, other: NativePrices) -> NativePrices:
         return NativePrices(
@@ -80,12 +84,19 @@ class NativePrices:
             unnamed=self.unnamed or other.unnamed,
             in_percent=self.in_percent or other.in_percent,
             unsaid=self.unsaid | other.unsaid,
+            rates=self.rates | other.rates,
         )
 
     @property
     def one(self) -> PriceBasis | None:
         """The prices of every native unit, `None` where they are several or not known."""
         return next(iter(self.prices)) if len(self.prices) == 1 else None
+
+    def rate_in(self, unit: str | None) -> RateCurrency | None:
+        """The currency that the exchange rate in the native `unit` converts into, `None` where a
+        series in that unit is no such rate."""
+        found = {currency for each, currency in self.rates if each == unit}
+        return next(iter(found)) if len(found) == 1 else None
 
     @property
     def amount(self) -> SeriesAmount | None:
@@ -140,14 +151,26 @@ def native_prices(version: Version, code_index: CodeIndex | None) -> NativePrice
     series: Hashable = version.dataset_id
     # The unit of one amount of aid per person is per cent in the graph.
     in_percent = named == {"Percent"} and all(map(_series, named_by.values()))
+    into = {
+        next((to for name in names if (to := rate_currency(name))), None)
+        for names in named_by.values()
+    }
+    rates = frozenset(
+        (None if unit is None else bare_dcid(unit), to) for unit in units for to in into
+    )
+    places = frozenset({_one_place(identity)})
     if units and units == named and not in_percent and not any(map(_is_money, named)):
-        return NativePrices()
+        return NativePrices(rates=rates, places=places if into != {None} else frozenset())
     if refs:
         series = (frozenset(_series(names) or ref for ref, names in named_by.items()), sources)
     stated = series_prices(refs, shape=shape, code_index=code_index)
     amounts = {declared_amount(names) for names in named_by.values()}
     if units == {None} and stated == {None}:
-        return NativePrices(unsaid=frozenset({series}))
+        return NativePrices(
+            unsaid=frozenset({series}),
+            rates=rates,
+            places=places if into != {None} else frozenset(),
+        )
     return NativePrices(
         prices=frozenset(None if each == "not_known" else each for each in stated),
         series=frozenset({series}),
@@ -155,7 +178,7 @@ def native_prices(version: Version, code_index: CodeIndex | None) -> NativePrice
         in_dollars=frozenset(
             in_current_dollars(_series(names) or "") for names in named_by.values()
         ),
-        places=frozenset({_one_place(identity)}),
+        places=places,
         unnamed=None in units and any(amounts),
         in_percent=in_percent,
     )
