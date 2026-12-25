@@ -94,6 +94,7 @@ if TYPE_CHECKING:
 
     from dfo_apis.search.models.terms.grammar import RequestedWindow
     from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
+    from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.datacommons.graph.wire.facets import Facet
     from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
@@ -380,6 +381,36 @@ def answer_years(
     }
     held_years = found_years if rates is None else found_years & rates
     return _years_with_data(held_years, held_years)
+
+
+def composite_years(
+    composite: CompositeMint,
+    *,
+    conversion: CountConversion,
+    rates: frozenset[int] | Literal["undecided"] | None,
+) -> YearsWithData | None:
+    """The years some component of `composite` keeps a row in with its window removed
+    (`CompositeMint.served_in_every_year`), and of them only those `rates` has, as
+    `answer_years` states a plain answer's. `conversion` and `rates` are read over the plan of
+    the composite's table identity, whose recipe its components share.
+
+    None when the conversion's effect or its rates cannot be read in memory (`UNDECIDED`), when
+    it leaves rows out and the years it keeps of a serving component are not known
+    (`ServedComponent.kept`), when the snapshot lacks a member a component reads
+    (`YearCounts.settled`), and when no component has a year."""
+    if conversion == UNDECIDED or rates == UNDECIDED:
+        return None
+    served = composite.served_in_every_year()
+    if not all(item.years.settled for item in served):
+        return None
+    leaves_out = isinstance(conversion, CountedConversion) and (
+        conversion.deflator_role is not None or conversion.target_role is not None
+    )
+    if leaves_out and any(item.served and item.kept is None for item in served):
+        return None
+    held = {year for item in served for year in item.served}
+    stated = held if rates is None else held & rates
+    return _years_with_data(stated, stated)
 
 
 def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[int]] | None:
