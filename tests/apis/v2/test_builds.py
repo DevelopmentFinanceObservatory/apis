@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from dfo_apis.datasets.doors.worker.v2_jobs import ANONYMOUS_ROWS
+from dfo_apis.datasets.doors.worker.v2_jobs import ANONYMOUS_REQUESTS, ANONYMOUS_ROWS
 from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_MAX,
     CALLER_QUEUED_TOTAL_MAX,
@@ -31,13 +31,45 @@ def test_an_anonymous_background_build_is_refused_with_the_builds_scope_challeng
     }
 
 
-def test_an_anonymous_build_over_the_rows_cap_is_refused_with_the_builds_scope_challenge():
+_GUEST = V2Caller(Tier.ANONYMOUS, "ip:" + "c" * 32)
+
+
+def test_the_contract_states_the_anonymous_build_limits_and_admits_a_build_at_both():
+    stated = document()["x-limits"]["anonymous"]["largest_build"]
+    assert stated == {"rows": ANONYMOUS_ROWS, "source_requests": ANONYMOUS_REQUESTS}
+    at_both = Estimate(rows=ANONYMOUS_ROWS, requests=ANONYMOUS_REQUESTS)
+    assert admit(at_both, caller=_GUEST, priority="foreground") is None
+
+
+@pytest.mark.parametrize(
+    ("rows", "requests", "params"),
+    [
+        pytest.param(300_001, 150, {"rows_estimated": 300_001, "cap": 300_000}, id="rows"),
+        pytest.param(300_000, 151, {"requests_estimated": 151, "requests_cap": 150}, id="requests"),
+        pytest.param(
+            300_001,
+            151,
+            {
+                "rows_estimated": 300_001,
+                "cap": 300_000,
+                "requests_estimated": 151,
+                "requests_cap": 150,
+            },
+            id="both",
+        ),
+    ],
+)
+def test_an_anonymous_build_over_a_cap_is_refused_naming_it_with_the_builds_scope_challenge(
+    rows, requests, params
+):
     with pytest.raises(ProblemError, match="unauthenticated") as refused:
-        admit(
-            Estimate(rows=ANONYMOUS_ROWS + 1, requests=1),
-            caller=V2Caller(Tier.ANONYMOUS, "ip:" + "c" * 32),
-            priority="foreground",
-        )
+        admit(Estimate(rows=rows, requests=requests), caller=_GUEST, priority="foreground")
+    assert refused.value.params == params
+    signed_in = V2Caller(Tier.SIGNED_IN, "user:" + "c" * 32)
+    assert (
+        admit(Estimate(rows=rows, requests=requests), caller=signed_in, priority="foreground")
+        is None
+    )
     assert refused.value.headers == {
         "WWW-Authenticate": 'Bearer realm="dfo", error="insufficient_scope", scope="builds"'
     }

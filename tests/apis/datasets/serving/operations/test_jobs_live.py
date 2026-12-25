@@ -39,6 +39,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUE_FULL,
     CALLER_QUEUED_MAX,
     CALLER_QUEUED_TOTAL_MAX,
+    GUEST_BACKLOG_FULL,
     INTERNAL_ERROR,
     JOB_KINDS,
     JOB_LEASE_SECONDS,
@@ -49,6 +50,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     Job,
     LiveJobStore,
     complete_job,
+    guest_options,
     insert_file_job,
     insert_pass_job,
     rebuild_mode,
@@ -131,7 +133,14 @@ def jobs(store, clock) -> LiveJobStore:
     return LiveJobStore(store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS)
 
 
-def _create(jobs: LiveJobStore, *, inline: bool, mode: str = "latest", caller: str | None = None):
+def _create(
+    jobs: LiveJobStore,
+    *,
+    inline: bool,
+    mode: str = "latest",
+    caller: str | None = None,
+    options: dict | None = None,
+):
     return jobs.create_or_join(
         kind="build",
         dataset=_DATASET,
@@ -140,6 +149,7 @@ def _create(jobs: LiveJobStore, *, inline: bool, mode: str = "latest", caller: s
         estimate=_ESTIMATE,
         inline=inline,
         caller=caller,
+        options=options,
     )
 
 
@@ -1828,3 +1838,18 @@ def test_a_hand_off_past_the_backlog_cap_fails_the_job_at_its_attempt(store, clo
     assert failed is not None
     assert (failed.state, failed.attempt_count, failed.problem) == ("failed", 1, BACKLOG_FULL)
     assert handed is not None and handed.state == "pending"
+
+
+def test_a_guests_hand_off_fails_at_half_the_backlog_and_another_callers_does_not(store, clock):
+    jobs = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
+    guest, _ = _create(jobs, inline=True, options=dict(guest_options(None)))
+    other, _ = _create(jobs, inline=True, mode=rebuild_mode("cv_" + "a" * 32))
+
+    failed = jobs.hand_off(guest.id, attempt=1)
+    # A guest's job still running takes its place in the count.
+    _create(jobs, inline=True, options=dict(guest_options(None)))
+    handed = jobs.hand_off(other.id, attempt=1)
+
+    assert failed is not None and handed is not None
+    assert (failed.state, failed.problem) == ("failed", GUEST_BACKLOG_FULL)
+    assert handed.state == "pending"

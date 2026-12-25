@@ -48,7 +48,7 @@ A breaking change is one a client written against this document can fail on: rem
 | anonymous | read-heavy | minute 60, day 3000 |
 | anonymous | file_redirects | day 1000, bytes_day 10737418240 |
 | anonymous | component_writes | day 500, mcp_without_token_day 50 |
-| anonymous | largest_build | rows 100000, source_requests 40 |
+| anonymous | largest_build | rows 300000, source_requests 150 |
 | signed-in | answer | minute 60, day 5000 |
 | signed-in | build | minute 30, day 1000 |
 | signed-in | write | minute 60, day 5000 |

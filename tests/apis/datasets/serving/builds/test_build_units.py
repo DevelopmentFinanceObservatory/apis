@@ -411,7 +411,9 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
     monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
     monkeypatch.setattr(v2_jobs, "_fixed_version", input_gone)
     jobs = _RecordingJobs()
-    job = SimpleNamespace(id="job_d", dataset="ds_derived", attempt_count=1, waiting_on=None)
+    job = SimpleNamespace(
+        id="job_d", dataset="ds_derived", attempt_count=1, waiting_on=None, options={}
+    )
 
     outcome = v2_jobs._derived_outcome(
         job,  # ty: ignore[invalid-argument-type]
@@ -654,7 +656,7 @@ def test_a_joined_input_failed_at_its_callers_queue_cap_raises_the_problem_its_c
             return joined, False
 
     monkeypatch.setattr(v2_jobs, "tree_estimate", lambda *_, **__: SimpleNamespace(estimate=None))
-    job = SimpleNamespace(build_rule="r1", priority="foreground", caller=derived_caller)
+    job = SimpleNamespace(build_rule="r1", priority="foreground", caller=derived_caller, options={})
 
     with pytest.raises(v2_jobs.InputBuildFailed) as failed:
         v2_jobs._input_build(

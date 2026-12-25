@@ -60,8 +60,9 @@ every caller, starting no input build when it fails them. Over the contract's ce
 started in its process (`run_build_job`'s `inline`), past the synchronous budget or with a
 row of its tree uncounted fails it with a retryable `503 service_unavailable`
 (`OVER_SYNC_BUDGET`), so each caller comes back through route 8 and is admitted, or refused,
-under its tier. A job has no tier: callers of different tiers share it, and each is
-checked against the tier limits at route 8 alone. A job resumed while it waits
+under its tier. Callers of different tiers share a job, and each is checked against its own
+limits at route 8. A worker attempt of a job inserted for an anonymous caller (`jobs.guest_options`)
+whose tree has since grown past that caller's limits fails the same way (`OVER_GUEST_CAP`). A job resumed while it waits
 on an input's job (`waiting_on`) reads that job first: a failed one fails the job with its
 problem, a live one defers the job again, and any other outcome lets the attempt go on. The
 build then takes the version of every input (`input_versions`). A fixed input is its version,
@@ -202,6 +203,7 @@ from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_waiters
 from dfo_apis.datasets.serving.operations.jobs import (
+    GUEST_TIER,
     INTERNAL_ERROR,
     FileKind,
     Job,
@@ -209,6 +211,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JobStore,
     problem_for,
     rebuild_mode,
+    started_for_guest,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
@@ -273,12 +276,24 @@ FILE_VERSION_GONE: Mapping[str, object] = {
 # The contract's build limits (`x-limits`): every build, then an anonymous caller's.
 CEILING_ROWS = 2_000_000
 CEILING_REQUESTS = 800
-ANONYMOUS_ROWS = 100_000
-ANONYMOUS_REQUESTS = 40
+ANONYMOUS_ROWS = 300_000
+ANONYMOUS_REQUESTS = 150
 
-ANONYMOUS_TIER = "anonymous"
+ANONYMOUS_TIER = GUEST_TIER
 """The tier (`V2Caller.tier`) of an anonymous caller, whom `limit_problem` holds to
 `ANONYMOUS_ROWS` and `ANONYMOUS_REQUESTS`."""
+
+# The problem a derived build started for an anonymous caller fails with once its inputs cost
+# more than that caller may build. Any caller may have joined the job, so each one asks route 8
+# again, which refuses an anonymous caller by the new cost and builds for any other.
+OVER_GUEST_CAP: Mapping[str, object] = {
+    "status": 503,
+    "code": "service_unavailable",
+    "action": "retry",
+    "detail": "The build grew past what an anonymous caller may build. Ask again to have it "
+    "priced again.",
+    "retry_after": 1,
+}
 
 # The problem an inline derived attempt past the synchronous budget fails with: each caller
 # retries through route 8, which sends the build to the worker or refuses it.
@@ -338,24 +353,33 @@ def limit_problem(estimate: Estimate, *, tier: str) -> Mapping[str, object] | No
     """The problem route 8 refuses a build of `estimate` with under the caller's `tier`, or
     `None` within its limits: `ceiling_problem` for every tier, then for `ANONYMOUS_TIER`,
     over `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS`, `401 unauthenticated` with cause
-    `build_over_anonymous_cap`, params `{rows_estimated, cap}` (the estimated rows and
-    `ANONYMOUS_ROWS`), and a `next` template for `POST /v2/datasets`, where a caller stores a
-    narrower definition."""
+    `build_over_anonymous_cap` and a `next` template for `POST /v2/datasets`, where a caller
+    stores a narrower definition. Its detail and params name each limit the build is over:
+    `rows_estimated` and `cap` for the rows, `requests_estimated` and `requests_cap` for the
+    source requests."""
     if (refused := ceiling_problem(estimate)) is not None:
         return refused
-    if tier == ANONYMOUS_TIER and (
-        estimate.rows > ANONYMOUS_ROWS or estimate.requests > ANONYMOUS_REQUESTS
-    ):
+    if tier != ANONYMOUS_TIER:
+        return None
+    over: list[str] = []
+    params: dict[str, int] = {}
+    if estimate.rows > ANONYMOUS_ROWS:
+        over.append(f"{estimate.rows:,} rows, over the {ANONYMOUS_ROWS:,}")
+        params |= {"rows_estimated": estimate.rows, "cap": ANONYMOUS_ROWS}
+    if estimate.requests > ANONYMOUS_REQUESTS:
+        over.append(f"{estimate.requests:,} source requests, over the {ANONYMOUS_REQUESTS:,}")
+        params |= {"requests_estimated": estimate.requests, "requests_cap": ANONYMOUS_REQUESTS}
+    if over:
         return {
             "status": 401,
             "code": "unauthenticated",
             "action": "fix",
             "detail": (
-                f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
-                "needs a signed-in caller. Sign in, or post a narrower definition."
+                f"The build needs about {', and '.join(over)} that a caller who is not signed "
+                "in may build. Sign in, or post a narrower definition."
             ),
             "cause": "build_over_anonymous_cap",
-            "params": {"rows_estimated": estimate.rows, "cap": ANONYMOUS_ROWS},
+            "params": params,
             "next": [
                 {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
             ],
@@ -803,6 +827,8 @@ def _derived_outcome(
     refused = ceiling_problem(cost.estimate)
     if refused is None and inline and not _within_sync_budget(cost, deps=deps):
         refused = OVER_SYNC_BUDGET
+    elif refused is None and not inline and _past_guest_cap(job, cost):
+        refused = OVER_GUEST_CAP
     if refused is not None:
         job_store.fail(job.id, attempt=job.attempt_count, problem=refused)
         return None
@@ -895,6 +921,15 @@ def _derived_outcome(
             raise
         job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
         return None
+
+
+def _past_guest_cap(job: Job, cost: TreeEstimate) -> bool:
+    """Whether `job` was started for an anonymous caller (`jobs.guest_options`) and its inputs now cost
+    more than that caller may build, or an amount not known: an input that went stale or
+    expired after route 8 read the price is built again here."""
+    return started_for_guest(job.options) and (
+        cost.uncounted or limit_problem(cost.estimate, tier=ANONYMOUS_TIER) is not None
+    )
 
 
 def _within_sync_budget(cost: TreeEstimate, *, deps: DefinitionDeps) -> bool:
@@ -1368,6 +1403,7 @@ def _input_build(
         inline=True,
         priority=job.priority,
         caller=None if uncharged else job.caller,
+        options={} if uncharged else job.options,
     )
     if inserted and input_job.state == "running":
         if uncharged and stop is not None and not _within_sync_budget(cost, deps=deps):
@@ -1913,6 +1949,7 @@ __all__ = [
     "CEILING_ROWS",
     "FILE_VERSION_GONE",
     "JOB_RUNNERS",
+    "OVER_GUEST_CAP",
     "OVER_SYNC_BUDGET",
     "REBUILD_MODE_PREFIX",
     "VERSION_GONE",

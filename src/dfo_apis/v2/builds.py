@@ -66,14 +66,18 @@
    that finds no build seat joins the key's live job, for any tier, and with none waits for a
    seat, then answers `503 capacity_exhausted`. Any other signed-in or first-party caller's build goes to the
    worker: one past the budget, one with no slot, and one whose request does not wait
-   (`Prefer: wait=0`, `"priority": "background"`, or no open-wait room). An anonymous caller never
-   inserts a worker job: its inline build reaches the worker only through a hand-off, which
-   meets the caps a worker insert meets. With no slot, past the budget, or not waiting, it
-   joins the key's live job (`LiveJobStore.join_live`), raising a queued background build to
-   the foreground as any join does. With none to join, a build past the budget answers `401 unauthenticated` naming
-   the definition post, one asked with `Prefer: wait=0` answers the `401 unauthenticated` of a
-   build that runs after its request (`runs_after_request`), one with no slot waits for one,
-   then answers `503 capacity_exhausted`, and one with no open-wait room answers that at once.
+   (`Prefer: wait=0`, `"priority": "background"`, or no open-wait room).
+
+   An anonymous caller's build past the budget goes to the worker too, on the background
+   queue, when its request waits and every row is counted, and goes on after the wait ends. It
+   meets the caps any worker insert meets, its caller's limits by the address as well as the
+   subject, and only half of the backlog is open to it (`jobs.GUEST_HEADROOM_SHARE`). The caller asking again joins it where it is queued. Every other anonymous build
+   without a slot joins the key's live job (`_joined_only`), and one within the budget raises
+   a queued background build to the foreground as any join does. With none to join, one asked
+   with `Prefer: wait=0` answers the `401 unauthenticated` of a build its request does not wait for
+   (`runs_after_request`), one whose rows are not known answers `401 unauthenticated` naming
+   the definition post, one with no slot waits for one, then answers
+   `503 capacity_exhausted`, and one with no open-wait room answers that at once.
 
    The wait for a seat or slot (`_when_seated`) lasts at most `SEAT_WAIT_SECONDS` and ends
    with the request's own wait, or when the reader disconnects. It is a sleep on the event
@@ -88,8 +92,10 @@
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs besides
    those the build waits on (`v2_jobs.input_builds`), or `CALLER_QUEUED_TOTAL_MAX` in all, and
-   one that joins a live job is never refused by those limits. A job stores no tier: callers of
-   every tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
+   one that joins a live job is never refused by those limits. Callers of every tier share a
+   job, and the worker's recheck checks it against the limits of every caller. A job inserted for
+   an anonymous caller says so (`jobs.guest_options`), and a derived one whose inputs have since
+   grown past that caller's limits fails with a problem that asks each caller to ask again. A new
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
@@ -117,8 +123,8 @@ that started it was anonymous, and to the queue `dispatch.job_queue` gives other
 records no later joiner, so a signed-in caller who joined an anonymous caller's build waits on
 the background queue until a foreground request raises it. The hand-off meets the caps a
 worker insert meets, the backlog and the caller's two limits, and fails the job with the problem
-route 8 answers for that cap when it is over one, so an anonymous caller still never queues
-more work than those caps allow. A build that ends the race with its own completion keeps it:
+route 8 answers for that cap when it is over one, so an anonymous caller never queues more
+work than those caps allow. A build that ends the race with its own completion keeps it:
 the hand-off of a job that left `running` does nothing. An attempt that has already lost the
 job finds the hand-off refused and ends. An enqueue that fails leaves the job pending with no
 recorded dispatch, which its recovery dispatches (`dispatch.claim_and_dispatch_job`, the
@@ -184,9 +190,12 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     dispatch_job_if_due,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
+    BACKLOG_FULL,
     CALLER_QUEUE_FULL,
+    GUEST_BACKLOG_FULL,
     CallerQueueFull,
     Job,
+    guest_options,
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
@@ -339,8 +348,8 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
 
 
 def runs_after_request(*, background: bool) -> ProblemError:
-    """The `401 unauthenticated` of an anonymous build that would run after its request ends,
-    which only the worker runs and an anonymous caller never starts: one asked at
+    """The `401 unauthenticated` of an anonymous build whose request does not wait for it,
+    which starts none: one asked at
     `"priority": "background"` (`admit`), and one asked with `Prefer: wait=0` that finds no live job
     to join (`_joined_only`)."""
     if background:
@@ -351,8 +360,8 @@ def runs_after_request(*, background: bool) -> ProblemError:
         )
     return ProblemError(
         "unauthenticated",
-        detail="A build that runs after its request needs a signed-in caller. Send Prefer: "
-        "wait=N with N above zero, or sign in.",
+        detail="A build of a caller who is not signed in starts only for a request that waits. "
+        "Send Prefer: wait=N with N above zero, or sign in.",
         headers=scope_challenge("builds"),
     )
 
@@ -480,16 +489,20 @@ def _job_for(
     inline = slot is not None
     try:
         _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows, inline=inline)
-        if tier is Tier.ANONYMOUS and not inline:
-            joined = _joined_only(
-                runtime,
-                dataset_id=dataset_id,
-                mode=mode,
-                cost=cost,
-                budget=budget,
-                declined=wait_declined,
-            )
-            return joined, None
+        guest = tier is Tier.ANONYMOUS
+        if guest and not inline:
+            if budget or cost.uncounted or wait_deadline is None:
+                joined = _joined_only(
+                    runtime,
+                    dataset_id=dataset_id,
+                    mode=mode,
+                    cost=cost,
+                    budget=budget,
+                    declined=wait_declined,
+                )
+                return joined, None
+            # Only the worker runs this build. The guest waits for it on the background queue.
+            priority = "background"
         needs: Collection[tuple[str, str]] = ()
         if not inline:
             # Only a worker insert meets the caller's limits, so a request that joins a live
@@ -518,12 +531,11 @@ def _job_for(
                 inline=inline,
                 priority=priority,
                 caller=caller.key,
+                options=guest_options(caller.address_key) if guest else None,
                 needs=needs,
             )
         except OperationBacklogFull:
-            raise ProblemError(
-                "capacity_exhausted", detail="The build queue is full.", retry_after=30
-            ) from None
+            raise stored_problem(GUEST_BACKLOG_FULL if guest else BACKLOG_FULL) from None
         except CallerQueueFull:
             raise ProblemError(
                 "rate_limited", detail=str(CALLER_QUEUE_FULL["detail"]), retry_after=60
@@ -535,7 +547,7 @@ def _job_for(
             run = InlineRun(
                 job=job,
                 deadline=wait_deadline,
-                priority="background" if tier is Tier.ANONYMOUS else None,
+                priority="background" if guest else None,
             )
             transferred, slot = slot, None
             if isinstance(transferred, Seat):
@@ -569,28 +581,32 @@ def _joined_only(
     budget: bool,
     declined: bool,
 ) -> Job:
-    """The anonymous caller's join of the key's live job, raised to the foreground as any
-    foreground join raises it (`LiveJobStore.join_live`). An anonymous caller inserts no worker
-    job, so with no live job it is refused: `401 unauthenticated` naming the definition post for
-    a build past the synchronous budget, which only the worker runs; `runs_after_request` for
-    one whose request `declined` a wait, which would run after the request; and
-    `503 capacity_exhausted` for any other, which a free slot and an open wait would run."""
+    """The anonymous caller's join of the key's live job, for a request that may insert none.
+    A build within the synchronous budget is raised to the foreground as any foreground join
+    raises it (`LiveJobStore.join_live`), and one past it stays on the queue it is on. With no
+    live job the request is refused: `runs_after_request` for one that `declined` a wait; `401 unauthenticated` naming the definition post for a build
+    whose rows are not known, which no limit can admit; and `503 capacity_exhausted` for any
+    other, which a free slot or an open wait would run."""
     joined = runtime.job_store.join_live(
-        kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
+        kind="build",
+        dataset=dataset_id,
+        mode=mode,
+        build_rule=runtime.build_rule,
+        priority="foreground" if budget else "background",
     )
     if joined is not None:
         job, raised = joined
         return _dispatched(runtime, job, written=raised)
-    if not budget:
+    if declined:
+        raise runs_after_request(background=False)
+    if cost.uncounted:
         raise ProblemError(
             "unauthenticated",
-            detail="A build past the synchronous budget runs on the worker and needs a signed-in "
+            detail="The size of this build is not known before it runs, so it needs a signed-in "
             "caller. Sign in, or post a narrower definition.",
             next_requests=[DEFINITION_POST],
             headers=scope_challenge("builds"),
         )
-    if declined:
-        raise runs_after_request(background=False)
     raise BuildSeatsBusy(
         detail="Every build slot or wait open to anonymous callers is busy.",
         retry_after=CAPACITY_RETRY_AFTER_SECONDS,

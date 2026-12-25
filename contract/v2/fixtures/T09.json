@@ -99,7 +99,7 @@
      "code": "too_many_rows",
      "status": 422,
      "action": "fix",
-     "detail": "This build is about 3,100,000 rows. Every build stops at 2,000,000 rows, and a build without a token stops at 100,000 rows or 40 source requests. The next request narrows the years to 2021 onwards, about 96,000 rows. A signed-in caller can build up to 2,000,000 rows.",
+     "detail": "This build is about 3,100,000 rows. Every build stops at 2,000,000 rows, and a build without a token stops at 300,000 rows or 150 source requests. The next request narrows the years to 2021 onwards, about 96,000 rows. A signed-in caller can build up to 2,000,000 rows.",
      "next": [
       {
        "method": "POST",
@@ -947,7 +947,7 @@
  ],
  "pass_check": [
   "too_many_rows",
-  "100,000 rows",
+  "300,000 rows",
   "refine \\{"
  ],
  "token": false
