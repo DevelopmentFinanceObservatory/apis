@@ -57,8 +57,6 @@ from search.engine.entry.clause_places import (
     lost_places,
     merges_clauses,
     misreads_clauses,
-    shares_in_doubt,
-    with_clause_places,
 )
 from search.engine.entry.entity_guard import (
     drops_every_place,
@@ -186,9 +184,8 @@ def _request(
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
     clamped (`clamped`), with the clamp's warnings, without the years `query` does not give
     (`invented_years.without_invented_years`), with the purpose codes that `query` writes and
-    `target` leaves out (`sector_words.with_written_codes`), a part for each of the sectors that
-    `query` compares (`sector_words.with_compared_apart`), and the places of its own clause in
-    each part (`clause_places.with_clause_places`). Without `routing` the request's
+    `target` leaves out (`sector_words.with_written_codes`), and a part for each of the sectors
+    that `query` compares (`sector_words.with_compared_apart`). Without `routing` the request's
     `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
     route the analysis reads as.
 
@@ -207,7 +204,6 @@ def _request(
         index=get_index(),
     )
     parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())
-    parts = with_clause_places(parts, query=query, index=get_index())
     request = request.model_copy(update={"parts": parts})
     refuse_unanswerable(request)
     if not routing:
@@ -220,16 +216,13 @@ def _request(
 def misreading(request: ParsedInput, *, query: str) -> str | None:
     """Why the fallback reads `query` in place of `request`, the parser's reading of it: a place
     of the query is in no part (`ENTITY_DROPPED`, `clause_places.lost_places`), or the parts are
-    not its clauses or share a place its words leave open (`CLAUSES_MISREAD`,
-    `clause_places.misreads_clauses` and `shares_in_doubt`). None when `request` stands."""
+    not its clauses (`CLAUSES_MISREAD`, `clause_places.misreads_clauses`). None when `request`
+    stands."""
     if request.target_kind != "resolution":
         return None
     if lost_places(request.parts, query=query):
         return ENTITY_DROPPED
-    index = get_index()
-    if misreads_clauses(request.parts, query=query, index=index) or shares_in_doubt(
-        request.parts, query=query, index=index
-    ):
+    if misreads_clauses(request.parts, query=query, index=get_index()):
         return CLAUSES_MISREAD
     return None
 
