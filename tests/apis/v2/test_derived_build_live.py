@@ -6083,23 +6083,32 @@ def test_a_dataset_of_nothing_but_wrong_figures_is_refused(rig):
 def test_a_stored_version_gains_the_caution_of_figures_that_differ_and_keeps_its_rows(
     rig, monkeypatch
 ):
+    """A dataset, and a ranking stored over it."""
     values = {"country/KEN": 9.0, "country/GHA": 5.0}
     base = _countries(rig, values, _MANUFACTURING)
     stored = _build(rig, base).json()
-    assert "figures_differ_from_source" not in str(stored.get("warnings"))
+    derived = _derived(rig, {"inputs": {"made": base}, "steps": [_rank("made")]})
+    ranking = _build(rig, derived).json()
+    for facts in (stored, ranking):
+        assert "figures_differ_from_source" not in str(facts.get("warnings"))
     listed = {"caution": {_MANUFACTURING: {"country/GHA": frozenset({2015, 2016})}}}
     monkeypatch.setattr(wrong_figures, "known_wrong", lambda treatment: listed.get(treatment, {}))
     _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
 
     again = _build(rig, base)
 
-    assert again.is_success and again.json()["id"] == stored["id"], again.text
-    assert not schema_errors("VersionFacts", again.json())
-    [caution] = [
-        each for each in again.json()["warnings"] if each["code"] == "figures_differ_from_source"
-    ]
-    assert [place["id"] for place in caution["params"]["places"]] == ["country/GHA"]
-    assert "(2016)" in caution["detail"]
+    ranked = _build(rig, derived)
+    for built, before in ((again, stored), (ranked, ranking)):
+        assert built.is_success and built.json()["id"] == before["id"], built.text
+        assert not schema_errors("VersionFacts", built.json())
+        [caution] = [
+            each
+            for each in built.json()["warnings"]
+            if each["code"] == "figures_differ_from_source"
+        ]
+        [place] = caution["params"]["places"]
+        assert (place["id"], place["years"]) == ("country/GHA", [2016])
+        assert "(2016)" in caution["detail"]
 
 
 def _described(rig, version_id: str, *, kind: str = "bar", intent: dict | None = None) -> dict:

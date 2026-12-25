@@ -256,6 +256,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
 )
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads, with_sums
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
+from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS, years_read
 from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
     counted_twice_message,
@@ -353,6 +354,7 @@ from dfo_apis.datasets.serving.builds.unstated_parties import (
     reads_without_totals,
     unstated_parties,
 )
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -1186,6 +1188,16 @@ class StoredVersions:
                 return True
         return False
 
+    def mixes_years(self, version_id: str) -> bool:
+        """Whether the version, or a calculation it is made from, takes several years together or
+        chooses between them, so that its rows do not tell every year they come from."""
+        row = self.version(version_id)
+        return bool(row.inputs) and self.has_step(
+            self._definition(row.dataset_id),
+            self._recorded_inputs(row),
+            such=lambda step: step["op"] == "growth" or _adds_years(step),
+        )
+
     def follows_open(
         self, definition: Mapping[str, Any], versions: Mapping[str, InputVersion]
     ) -> bool:
@@ -1234,9 +1246,10 @@ class StoredVersions:
         lines: Mapping[str, Lines],
         own: Sequence[Mapping[str, Any]],
         sides: Sides,
+        years: Mapping[str, frozenset[int]],
     ) -> list[dict[str, object]]:
         """The cautions of `versions`, the inputs of `definition`, that a version of it states
-        beside its `own` (`passed_on.passed_on`)."""
+        beside its `own` (`passed_on.passed_on`). `years` are those it reads of each version."""
         rows = {name: self.version(version.version_id) for name, version in versions.items()}
 
         def steps_of(name: str) -> Sequence[Mapping[str, Any]]:
@@ -1257,6 +1270,7 @@ class StoredVersions:
             steps_of=steps_of,
             sides=sides,
             at_level=self._at_level,
+            years={name: years[row.version_id] for name, row in rows.items()},
             several={
                 name: self.several_parties.get(row.version_id, frozenset())
                 for name, row in rows.items()
@@ -3057,8 +3071,16 @@ def build_derived(
             inputs=[source.version(each) for each in input_ids],
             each_place_alone=not source.has_step(definition, versions, such=reads_others),
         )
+        years = dict.fromkeys(input_ids, frozenset[int]())
+        for root, read in years_read(computed.evaluation.tree)[1].items():
+            read_of = computed.roots[root].dataset.content_version
+            years[read_of] |= read
         early = last_years_before(
-            computed.evaluation, inputs=[source.version(each) for each in input_ids]
+            computed.evaluation,
+            inputs=[
+                (source.version(each), ALL_YEARS if source.mixes_years(each) else years[each])
+                for each in input_ids
+            ],
         )
         named += [*unchecked_at, *early]
         newer = cast("Mapping[str, Any]", (resolved or {}).get("newer") or {})
@@ -3182,7 +3204,7 @@ def build_derived(
         if unchecked := [name for name, version in versions.items() if version.unchecked]:
             warnings.append(not_checked_again(unchecked, sides=sides))
         warnings += source.passed_on(
-            definition, versions=versions, lines=lines, own=warnings, sides=sides
+            definition, versions=versions, lines=lines, own=warnings, sides=sides, years=years
         )
         if warnings:
             facts["warnings"] = warnings
@@ -3280,7 +3302,7 @@ def _recautioned_files(
 ) -> Mapping[FileFormat, RecordedFile] | None:
     """The files of the stored version that `built` gives again and says more of, so that publication
     replaces it whole, and `None` for any other. It was checked under earlier rules, or states other
-    cautions of amounts that count twice. A version whose check was settled keeps what it states
+    cautions of amounts that count twice, or of figures that are not their publisher's. A version whose check was settled keeps what it states
     where a later one could not be made. One that `averages` and does not state the years its
     donors reported in is replaced where `built` states them."""
     with store.transaction() as tx:
@@ -3298,6 +3320,7 @@ def _recautioned_files(
         about = {
             AMOUNTS_OVERLAP,
             CURRENCY_NOT_YET_SHARED,
+            FIGURES_DIFFER,
             PLACES_OR_DONORS_OVERLAP,
             *UNIT_NOT_AS_STATED_CODES,
         }

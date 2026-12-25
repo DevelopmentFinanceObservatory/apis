@@ -26,6 +26,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import known_wrong
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, FacetCoverage, Role
 from dfo_data_tools.indexes.series_coverage.facets import FacetCandidate as _CoverageFacetCandidate
 from dfo_data_tools.indexes.series_coverage.facets import (
@@ -974,11 +975,16 @@ def shared_latest_year(
 ) -> SharedYear | None:
     """The latest year that the named places of a read share, by the facets it dispatches for each
     `(variable, place)` (`dfo_analysis_engine.run.anchor.shared_year`). A year whose rows the read
-    cuts counts for no place (`facet_cut`). `None` where a facet's dates are not all read or one is
+    cuts counts for no place (`facet_cut`), nor does one whose figure a build refuses
+    (`series_prices.known_wrong`). Where such years leave one place, or places with no year by the
+    rule, it is the newest year left. `None` where a facet's dates are not all read or one is
     no calendar year, and where no year meets the rule."""
     lines: dict[tuple[str, str], set[int]] = {}
+    refused = False
     for key, facets in series.items():
         years = lines.setdefault(key, set())
+        variable, place = (each.removeprefix(STAT_VAR_REF_PREFIX) for each in key)
+        wrong = known_wrong("refuse").get(variable, {}).get(place, ())
         for facet in facets:
             if not facet.obs_count:
                 continue
@@ -992,9 +998,13 @@ def shared_latest_year(
             for date in facet.dates:
                 if len(date) != 4 or not date.isdigit():
                     return None
-                if cut(date) == date:
+                if int(date) in wrong:
+                    refused = True
+                elif cut(date) == date:
                     years.add(int(date))
-    return shared_year(lines)
+    found = shared_year(lines)
+    left = set[int]().union(*lines.values())
+    return SharedYear(max(left)) if found is None and refused and left else found
 
 
 def merge_facets_by_series(

@@ -121,7 +121,7 @@ from dfo_analysis_engine.run.calls import (
     refused_parameter,
 )
 from dfo_analysis_engine.run.checked_calls import ADDING, call_verb, shared_places
-from dfo_analysis_engine.run.currency_years import PlaceYear, place_years, years_before
+from dfo_analysis_engine.run.currency_years import EarlyYears, PlaceYear, place_years, years_before
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -525,8 +525,8 @@ class EvaluatedStep:
     much of the years behind its values its rows have, where it makes one value of several years
     (`kernel.keys.YearsHeld`). `cells_short` is the grid of a step served below the coverage floor
     (`calls.VerbCall.cells_short`). `unsure_at` are the places at which it takes two amounts together
-    that may be in two units (`kernel.compared_units.places_unsure`). `until` has each place whose
-    amounts of years before its currency it takes together with another's, with the last such year
+    that may be in two units (`kernel.compared_units.places_unsure`). `early_years` has, by place,
+    the years before its currency whose amounts it takes together with another's
     (`run.currency_years`)."""
 
     node: int
@@ -544,7 +544,7 @@ class EvaluatedStep:
     keys_at_zero: Mapping[str, tuple[KeyPairs, ...]] = field(default_factory=dict, repr=False)
     cells_short: FloorGrid | None = None
     unsure_at: frozenset[str] = frozenset()
-    until: Mapping[str, int] = field(default_factory=dict)
+    early_years: Mapping[str, EarlyYears] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1152,8 +1152,8 @@ class _Walk:
 
     def _years_before(
         self, op_spec: OpSpecVariant, inputs: Mapping[str, Input], trees: Mapping[str, Any], cv: str
-    ) -> dict[str, int]:
-        """`EvaluatedStep.until` of `op_spec`, whose `inputs` `trees` computed and whose result is of
+    ) -> dict[str, EarlyYears]:
+        """`EvaluatedStep.early_years` of `op_spec`, whose `inputs` `trees` computed and whose result is of
         the content version `cv`."""
         if (compared := self.policy.compared_unit) is None:
             return {}
@@ -1427,7 +1427,7 @@ class _Walk:
                 else at_zero,
                 cells_short=call.cells_short,
                 unsure_at=frozenset() if (sides := two_sides()) is None else places_unsure(*sides),
-                until=self._years_before(built, inputs, trees, call.ref.content_version),
+                early_years=self._years_before(built, inputs, trees, call.ref.content_version),
             )
         )
         rule = call.carry_rule

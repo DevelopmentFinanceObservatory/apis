@@ -10,6 +10,8 @@ import pytest
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
+from dfo_apis.datasets.serving.builds.wrong_figures import wrong_figures_cautions
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
@@ -56,6 +58,7 @@ def _passed(
     own: tuple[dict[str, Any], ...] = (),
     last_step: dict[str, Any] | None = None,
     several: Collection[str] = (),
+    years: Collection[int] = ALL_YEARS,
 ) -> list[dict[str, Any]]:
     inputs = {name: "spec_" + name * 32 for name in cautions}
     definition = canonical_definition(
@@ -70,6 +73,7 @@ def _passed(
         sides=Sides(definition["steps"], {name: f"measure {name}" for name in inputs}),
         several=dict.fromkeys(inputs, several),
         at_level=lambda places, level: frozenset(places) & _AT_LEVEL[level],
+        years=dict.fromkeys(inputs, years),
     )
     for warning in found:
         assert not schema_errors("Warning", warning)
@@ -155,6 +159,25 @@ def test_a_caution_of_wrong_figures_is_passed_on_with_its_places_and_its_own_wor
 
     assert warning["params"] == caution["params"]
     assert caution["detail"] in warning["detail"]
+
+
+@pytest.mark.parametrize("wrong", ["refused", "cautioned"])
+def test_a_calculation_passes_on_the_wrong_figures_of_the_years_it_reads(wrong):
+    places = {"country/ALB": frozenset({2008, 2021, 2022}), "country/MKD": frozenset({2020})}
+    fields = {"country/ALB": {"label": "Albania"}, "country/MKD": {"label": "North Macedonia"}}
+    stated = {"refused": {}, "cautioned": {}, wrong: places}
+    [caution] = wrong_figures_cautions(**stated, fields=fields)
+    albania = {"id": "country/ALB", "label": "Albania"}
+
+    [whole] = _passed({"a": [caution]}, _rank())
+    [some] = _passed({"a": [caution]}, _rank(), years={2019, 2021, 2022})
+
+    assert whole["params"] == caution["params"]
+    assert [each["years"] for each in whole["params"]["places"]] == [[2008, 2021, 2022], [2020]]
+    assert some["params"]["places"] == [{**albania, "years": [2021, 2022]}]
+    assert some["params"]["count"] == 1
+    assert "Albania (2021, 2022)." in some["detail"] and "Macedonia" not in some["detail"]
+    assert _passed({"a": [caution]}, _rank(), years={2019}) == []
 
 
 @pytest.mark.parametrize(

@@ -13,6 +13,7 @@ from typing import Any, cast
 
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds.reader_words import listed
+from dfo_apis.datasets.analysis.builds.years_read import years_read
 from dfo_apis.datasets.wire.warnings import (
     CURRENCY_NOT_YET_SHARED,
     CURRENCY_NOT_YET_SHARED_SEVERITY,
@@ -21,21 +22,27 @@ from dfo_apis.datasets.wire.warnings import (
 from dfo_apis.stores.database.v2_versions import Version
 
 
-def last_years_before(evaluation: Evaluation, *, inputs: Iterable[Version]) -> dict[str, int]:
+def last_years_before(
+    evaluation: Evaluation, *, inputs: Iterable[tuple[Version, frozenset[int]]]
+) -> dict[str, int]:
     """The last year before the euro of each place whose earlier amounts `evaluation` takes together
-    with another's, or a calculation among its `inputs` does in years that it has."""
-    periods = evaluation.frame.table.column("time_period").unique().to_pylist()
-    first = min((int(str(period)[:4]) for period in periods), default=0)
+    with another's in a year that reaches its result (`years_read`), or a calculation among its
+    `inputs` does. Each input has the years read of it, every year for one whose rows do not tell the
+    years they come from. It names places without the years of each, so a place is stated too where
+    those read include one before its euro in which it has no amount."""
     stated = {
         each["id"]: each["until"]
-        for version in inputs
+        for version, years in inputs
         for warning in cast("list[dict[str, Any]]", version.facts.get("warnings") or ())
         if warning["code"] == CURRENCY_NOT_YET_SHARED
         for each in warning["params"]["places"]
-        if each["until"] >= first
+        if each["until"] >= min(years, default=each["until"] + 1)
     }
+    taken, _ = years_read(evaluation.tree)
     for step in evaluation.steps:
-        stated |= step.until
+        for place, early in step.early_years.items():
+            if early.years & taken[step.node]:
+                stated[place] = early.until
     return dict(sorted(stated.items()))
 
 

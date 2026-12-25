@@ -292,7 +292,7 @@ def counted_years(
             and (span is None or span[0] <= year <= span[1])
             and (newest is None or year <= newest)
             and str(year) not in read.without
-            and all(_passes(year, each) for each in periods)
+            and all(passes(year, each) for each in periods)
         )
 
     low, high = _bounds(periods)
@@ -312,7 +312,8 @@ def _is_code(column: str) -> bool:
     ).startswith("financing")
 
 
-def _passes(year: int, predicate: Mapping[str, Any]) -> bool:
+def passes(year: int, predicate: Mapping[str, Any]) -> bool:
+    """Whether a filter by the period `predicate` keeps `year`."""
     if predicate["kind"] == "category_match":
         return str(year) in predicate["values"]
     if predicate["kind"] != "ordered_threshold":

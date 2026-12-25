@@ -62,7 +62,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -443,7 +443,8 @@ def _build_version(
     )
     left_out: tuple[PartyTotalsLeftOutModel, ...] | None = None
     uncut_rows = materialised.result.frame_sha256
-    right, refused = leave_wrong_figures_out(materialised.result, deps=deps)
+    variables = [request.stat_var for request in requests]
+    right, refused = leave_wrong_figures_out(materialised.result, variables=variables, deps=deps)
     materialised = replace(materialised, result=right)
     # The rows before each cut, and the datasets that a version of them can be of.
     uncut = dict.fromkeys((uncut_rows, right.frame_sha256))
@@ -573,7 +574,9 @@ def _build_version(
     )
     shape = cast("Mapping[str, object]", query.identity.get("shape") or {})
     cautions = wrong_figures_cautions(
-        refused=refused, cautioned=wrong_years(result.frame_chunks, "caution"), fields=fields
+        refused=refused,
+        cautioned=wrong_years(result.frame_chunks, "caution", variables=variables),
+        fields=fields,
     )
     if (caution := other_amounts_caution(requests, shape)) is not None:
         cautions.append(caution)
@@ -609,15 +612,15 @@ def _build_version(
 
 
 def leave_wrong_figures_out(
-    result: MaterialisationResult, *, deps: DefinitionDeps
+    result: MaterialisationResult, *, variables: Iterable[str], deps: DefinitionDeps
 ) -> tuple[MaterialisationResult, WrongYears]:
-    """`result` less its figures that are known to be wrong (`wrong_figures`), and their places and
-    years. One with none of them is `result` itself.
+    """`result`, of `variables`, less its figures that are known to be wrong (`wrong_figures`), and
+    their places and years. One with none of them is `result` itself.
 
     Raises:
         FiguresKnownWrong: it has no other rows.
     """
-    refused = wrong_years(result.frame_chunks, "refuse")
+    refused = wrong_years(result.frame_chunks, "refuse", variables=variables)
     if not refused:
         return result, refused
     kept = without_refused(result.frame_chunks)

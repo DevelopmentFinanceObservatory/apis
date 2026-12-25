@@ -2238,6 +2238,54 @@ def test_euro_amounts_from_before_a_place_had_the_euro_are_counted_with_a_cautio
     assert last_years_before(found, inputs=[]) == until
 
 
+_PEAK = {
+    "as": "peak",
+    "op": "aggregate",
+    "input": "a",
+    "by": [],
+    "period": "all",
+    "operation": "max",
+}
+_GROWN = {"as": "grown", "op": "growth", "input": "a", "operation": "difference"}
+
+
+def _since(year: int, *, of: str) -> dict[str, Any]:
+    where = {"column": "period", "comparison": ">=", "value": year}
+    return {"as": "since", "op": "filter", "input": of, "where": where}
+
+
+@pytest.mark.parametrize(
+    ("steps", "stated"),
+    [
+        pytest.param([_since(2005, of="a")], False, id="years-dropped"),
+        pytest.param([_since(2000, of="a")], True, id="one-kept"),
+        pytest.param([_PEAK], True, id="pick"),
+        pytest.param(
+            [_since(2005, of="a"), {**_PEAK, "input": "since"}],
+            False,
+            id="pick-of-later-years",
+        ),
+        pytest.param(
+            [{**_GROWN, "period": {"from": 2000, "to": 2005}}],
+            True,
+            id="growth",
+        ),
+    ],
+)
+def test_the_caution_of_early_euros_stays_where_their_years_reach_the_result(
+    monkeypatch, steps, stated
+):
+    """How large was the output of Greece and Germany together, of some of the years or their peak?"""
+    both = (_GREECE, _GERMANY)
+    years = ("1985", "2000", "2005")
+    summed = {**_TOTALS[0], "as": "by_year", "input": "a", "by": ["period"]}
+    summed.pop("period", None)
+    above = [{**step, "input": "by_year"} if step["input"] == "a" else step for step in steps]
+    found = _euros(monkeypatch, summed, *above, places=(both, both), years=years)
+
+    assert (_GREECE in last_years_before(found, inputs=[])) is stated
+
+
 def test_only_the_euros_of_the_outlook_have_the_caution(monkeypatch):
     at = {"places": ((_GREECE, _GERMANY),) * 2, "years": ("1985", "2005")}
     asked = UnitRequest(currency="EUR", prices="current")
@@ -2261,8 +2309,9 @@ def test_a_calculation_has_one_caution_with_the_places_of_its_inputs(monkeypatch
             "Version", SimpleNamespace(facts={"warnings": [currency_caution(until, fields=fields)]})
         )
 
-    # The years of an input that the calculation does not read are left out.
-    inputs = [stored({_GREECE: 2000}), stored({_GERMANY: 1998})]
+    # An input states only places with an early year among those read of it.
+    read = frozenset({2000, 2020})
+    inputs = [(stored({_GREECE: 2000}), read), (stored({_GERMANY: 1998}), read)]
     assert last_years_before(found, inputs=inputs) == {_GREECE: 2000, _CROATIA: 2022}
     caution = currency_caution({_GERMANY: 1998, _GREECE: 2000}, fields=fields)
     assert "Germany (until 1998) and Greece (until 2000)" in str(caution["detail"])

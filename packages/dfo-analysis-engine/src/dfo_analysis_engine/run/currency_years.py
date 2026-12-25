@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
+from typing import NamedTuple
 
 from dfo_frame_grammar import Frame, unit_cells, unit_codes
 from dfo_frame_grammar.grammar import (
@@ -28,6 +29,14 @@ from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 type PlaceYear = tuple[str, int, int | None]
 """A place and a year of its amounts, with the last year before its currency where that is no
 earlier."""
+
+
+class EarlyYears(NamedTuple):
+    """The `years` before a place's currency whose amounts a step takes together with another place's,
+    and the last year before that currency, `until`."""
+
+    until: int
+    years: frozenset[int]
 
 
 def place_years(
@@ -57,9 +66,9 @@ def place_years(
 
 def years_before(
     op_spec: OpSpecVariant, inputs: Mapping[str, Input], rows: Collection[PlaceYear]
-) -> dict[str, int]:
-    """The last year before its currency of each place whose amounts of such a year `op_spec` takes
-    together with another place's. `rows` are those its `inputs` are of."""
+) -> dict[str, EarlyYears]:
+    """The years before its currency of each place whose amounts of such a year `op_spec` takes together
+    with another place's. `rows` are those its `inputs` are of."""
     keys: Collection[str] = ()
     if isinstance(op_spec, AggregateOpSpec):
         keys = op_spec.group_by
@@ -80,11 +89,12 @@ def years_before(
     together = defaultdict[int | None, set[str]](set)
     for place, year, _ in rows:
         together[year if TIME_PERIOD_COLUMN in keys else None].add(place)
-    return {
-        place: until
-        for place, year, until in rows
-        if until is not None and len(together[year if TIME_PERIOD_COLUMN in keys else None]) > 1
-    }
+    early: dict[str, EarlyYears] = {}
+    for place, year, until in rows:
+        if until is not None and len(together[year if TIME_PERIOD_COLUMN in keys else None]) > 1:
+            years = early[place].years if place in early else frozenset[int]()
+            early[place] = EarlyYears(until, years | {year})
+    return early
 
 
-__all__ = ["PlaceYear", "place_years", "years_before"]
+__all__ = ["EarlyYears", "PlaceYear", "place_years", "years_before"]

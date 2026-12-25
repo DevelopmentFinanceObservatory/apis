@@ -144,6 +144,29 @@ _GROUP = {f"P{at:02}": (2021, 2023) for at in range(16)} | {"P16": (2021,)}
             {"a": _TWO}, {"a": None}, [_TOP], "2023", ("2023", "half1"), 1, None, id="open-role"
         ),
         pytest.param(
+            {"a": {"KEN": (2021, 2022, 2024), "UGA": (2021, 2022), "TZA": (2022,)}},
+            {"a": ["KEN", "UGA", "TZA"]},
+            [_TOP],
+            "2022",
+            ("2022", "half1"),
+            0,
+            ("2024", "TZA", "UGA"),
+            id="a-minority-has-a-newer-year",
+        ),
+        pytest.param(
+            {
+                "a": {"KEN": (2016, 2020, 2024), "UGA": (2016, 2020), "TZA": (2016, 2020)},
+                "b": dict.fromkeys(("KEN", "UGA", "TZA"), (2016,)),
+            },
+            {"a": ["KEN", "UGA", "TZA"], "b": None},
+            [_TOP, _JOIN],
+            "2020",
+            ("2016", "half1"),
+            0,
+            ("2020", "KEN", "TZA", "UGA"),
+            id="years-back-count-from-the-year-of-half",
+        ),
+        pytest.param(
             {"a": _TWO},
             {"a": None},
             [_KEEP, {**_TOP, "input": "kept"}],

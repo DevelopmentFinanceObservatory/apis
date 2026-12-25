@@ -44,7 +44,8 @@ recipe's rule alone gives, so neither refuses a recipe that has a latest period 
 `MAX_YEARS_BACK` years older than the newest any of the named has, the period is the newest shared
 by all the named who have one within those years (`_of_those_near`). Where a year without a row counts as zero
 (`kernel.keys.ZeroYears`) and another series of the same root has a row in it, a named place or
-party has that year. `ResolvedPeriods.newer` has the year given up for the names.
+party has that year. `ResolvedPeriods.newer` has the newest year any of the named has, where the
+period is older.
 """
 
 from __future__ import annotations
@@ -147,9 +148,10 @@ class LeftOutSeries:
 
 @dataclass(frozen=True, kw_only=True)
 class Newer:
-    """The `period` the recipe's rule alone gives, or the newest any of the named has where that rule
-    gives none or an old one (`_of_those_near`), newer than the one every named place or party has,
-    and those `without` it, each its members in the order of their columns."""
+    """The newest `period` any of the named places or parties has, no more than `MAX_YEARS_BACK` years
+    newer than the one of the recipe's rule, where the latest period is older, and those `without` it,
+    each its members in the order of their columns. Where no pair of the named has the period of the
+    rule, and none a newer one, it is that period."""
 
     period: str
     without: tuple[tuple[str, ...], ...]
@@ -159,7 +161,7 @@ class Newer:
 class ResolvedPeriods:
     """The latest period a recipe's rolling op-specs count from, the rule that
     chose it (`dfo_frame_grammar.ANCHOR_RULE` or `NAMED_RULE`), the groups it leaves out, and
-    the `newer` period of the recipe's rule alone, where some of the named lack it."""
+    the `newer` period that only some of the named have."""
 
     period: str
     rule: str
@@ -220,14 +222,13 @@ def latest_period(
         AnalysisRefused: `rolling_anchor_unresolved` or `rolling_grain_unsupported`.
     """
     if asked is None:
-        return _over(populations, roots)
+        return _over(populations, roots)[0]
     own = {population.spec_id for population in _flat(populations)}
-    alone = _over(populations, [root for root in roots if root[0] in own], asked=asked)
+    alone, rule_alone = _over(populations, [root for root in roots if root[0] in own], asked=asked)
     if asked.pairs is None:
         return alone
-    rule_alone = alone.period if alone.newer is None else alone.newer.period
     try:
-        paired = _over(asked.pairs, roots, asked=asked, newest=rule_alone)
+        paired, _ = _over(asked.pairs, roots, asked=asked, newest=rule_alone)
     except AnalysisRefused as refused:
         if refused.refusal.code != "rolling_anchor_unresolved":
             raise
@@ -275,11 +276,13 @@ def _of_those_near(
 @dataclass(frozen=True, kw_only=True)
 class _Chosen:
     """The latest period of a list of named members (`_of_named`), `None` where nothing gives one,
-    the rule that gave it, and the newer one it gives up for them."""
+    the rule that gave it, the newer one some of them have, and the period `MAX_YEARS_BACK` counts
+    `back_from`."""
 
     anchor: Anchor[tuple[int, int]] | None
     rule: str = ANCHOR_RULE
     newer: Newer | None = None
+    back_from: str | None = None
 
 
 def _of_named(
@@ -295,7 +298,8 @@ def _of_named(
     near = _of_those_near(members, counted, None if alone is None else alone.period)
     if near is not None:
         anchor, newer = near
-        return _Chosen(anchor=anchor, rule=NAMED_RULE, newer=newer)
+        back_from = None if newer is None else newer.period
+        return _Chosen(anchor=anchor, rule=NAMED_RULE, newer=newer, back_from=back_from)
     if alone is None:
         return _Chosen(anchor=None)
     of_rule = newest or alone.period
@@ -309,18 +313,17 @@ def _of_named(
         anchor = of_all
     elif not _too_old(of_all.period, of_rule):
         anchor, rule = of_all, NAMED_RULE
-    without = sorted(key for key, years in members.items() if of_rule not in years)
-    newer = (
-        Newer(period=of_rule, without=tuple(without))
-        if without and anchor.period < of_rule
-        else None
-    )
-    return _Chosen(anchor=anchor, rule=rule, newer=newer)
+    held_by_any = {year for years in members.values() for year in years}
+    late = max({of_rule, *(year for year in held_by_any if not _too_old(of_rule, year))})
+    without = sorted(key for key, years in members.items() if late not in years)
+    newer = Newer(period=late, without=tuple(without)) if without and anchor.period < late else None
+    back_from = of_rule if anchor.period < of_rule else None
+    return _Chosen(anchor=anchor, rule=rule, newer=newer, back_from=back_from)
 
 
 class SharedYear(NamedTuple):
-    """The latest `year` that the named places of a plain read share, with the `newer` year it gave up
-    and the places without it (`Newer`)."""
+    """The latest `year` that the named places of a plain read share, with the `newer` year that only
+    some of them have and the places without it (`Newer`)."""
 
     year: int
     newer: tuple[str, tuple[str, ...]] | None = None
@@ -359,10 +362,11 @@ def _over(
     *,
     asked: Asked | None = None,
     newest: str | None = None,
-) -> ResolvedPeriods:
+) -> tuple[ResolvedPeriods, str]:
     """The latest period over `populations`, which every one of the names `asked` for has where one
     is no more than `MAX_YEARS_BACK` years older than `newest`, or than the rule's own, or else those
-    of them with a recent figure (`_of_those_near`)."""
+    of them with a recent figure (`_of_those_near`). Beside it is the period those years count back
+    from."""
     frames = [_Root(spec_id=spec_id, frame=frame) for spec_id, frame in roots]
     _too_many(populations)
     _unmatched(populations, frames)
@@ -396,7 +400,7 @@ def _over(
     datasets = [
         frozenset(each.spec_id for each in _flat([population])) for population in populations
     ]
-    return ResolvedPeriods(
+    found = ResolvedPeriods(
         period=anchor.period,
         rule=chosen.rule,
         left_out=tuple(
@@ -410,6 +414,7 @@ def _over(
         ),
         newer=chosen.newer,
     )
+    return found, chosen.back_from or found.period
 
 
 def _named_columns(

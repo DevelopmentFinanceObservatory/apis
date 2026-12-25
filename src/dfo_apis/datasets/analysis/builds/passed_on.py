@@ -7,7 +7,7 @@ calculation above it.
 
 A caution about members holds for the rows a calculation reads. A `filter` that names members, or
 keeps a level of place, before any step reads the others leaves the rest out (`readings`), so a caution about only those is
-left out too.
+left out too. A caution of wrong figures passes on with the years that the calculation reads.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     SERIES_WITHOUT_DATA,
     YEARS_WITHOUT_DATA,
 )
-from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER, of_years
 from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
     PLACES_OR_DONORS_OVERLAP,
@@ -103,13 +103,14 @@ def passed_on(
     sides: Sides,
     several: Mapping[str, Collection[str]],
     at_level: Callable[[Collection[str], str], frozenset[str]],
+    years: Mapping[str, Collection[int]],
 ) -> list[dict[str, object]]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
     each sentence once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
     `own` the cautions of the calculation itself, which none here repeats, and `steps_of` gives
     the steps of an input that is a calculation, and none for any other. `sides` words the inputs,
     `several` are the party columns each has several members of, and `at_level` gives those of some
-    places that sit at a level of place."""
+    places that sit at a level of place. `years` are those read of each input (`years_read`)."""
     read = readings(definition, lines)
     of_members = readings(_naming_members(definition, cautions, at_level=at_level), lines)
     found: dict[tuple[str, str | None], dict[str, Any]] = {}
@@ -121,7 +122,9 @@ def passed_on(
         steps = steps_of(name) if cautions[name] else ()
         paired = any("of" in step for step in steps)
         for caution in cautions[name]:
-            for each in _apart(caution):
+            for stated_there in _apart(caution):
+                if (each := of_years(stated_there, years[name])) is None:
+                    continue
                 # A level of place names no members, so the data of all countries stays all of them.
                 countries = each.get("params", {}).get("reasons") == [COUNTRIES_WITH_DATA]
                 if not _holds(
