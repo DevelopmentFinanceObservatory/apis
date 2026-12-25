@@ -18,8 +18,8 @@ import pytest
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm import LLM
-from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target
-from dfo_apis.search.runtime.clients.parser_fallback import read_with_gemini
+from dfo_apis.search.runtime.clients.parser_contract import Target
+from dfo_apis.search.runtime.clients.parser_fallback import FALLBACK_DIGEST, read_with_gemini
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine.entry import parser_read
@@ -133,12 +133,12 @@ def test_a_fallback_sample_replays_under_its_reader(tmp_path: Path) -> None:
             == recorded
             == (
                 Target.model_validate(TARGET),
-                f"gemini-fallback-test@{PROMPT_DIGEST}",
+                f"gemini-fallback-test@{FALLBACK_DIGEST}",
             )
         )
         fetch.assert_awaited_once()
     (key,) = replay._reads  # the one recorded key
-    assert key.startswith(f"fallback-gemini-fallback-test@{PROMPT_DIGEST}-")
+    assert key.startswith(f"fallback-gemini-fallback-test@{FALLBACK_DIGEST}-")
     with pytest.raises(BankError, match="bank miss fallback-"):
         _fallback(replay, year=2027)
     with pytest.raises(BankError, match="bank miss fallback-"):

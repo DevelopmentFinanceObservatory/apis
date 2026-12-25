@@ -14,7 +14,6 @@ reaches this copy before it reaches production.
 """
 
 import copy
-import hashlib
 import json
 from collections.abc import Iterable, Sequence
 from importlib import resources
@@ -1014,13 +1013,10 @@ def _read(name: str) -> str:
 
 
 PROMPT = _read(PROMPT_FILE)
-"""The fallback's system prompt, as search-ft exports it."""
+"""The fallback's system prompt as search-ft exports it, to which `parser_fallback` adds a rule."""
 
 # The fallback's user message: the current year, then the query as a JSON string.
 MESSAGE_TEMPLATE = "The current year is {year}.\n\n{query}"
-
-PROMPT_DIGEST = hashlib.sha256((PROMPT + MESSAGE_TEMPLATE).encode()).hexdigest()[:12]
-"""A short hash of `PROMPT` and `MESSAGE_TEMPLATE`, which names the fallback's reading."""
 
 
 def exported_schema() -> dict[str, Any]:

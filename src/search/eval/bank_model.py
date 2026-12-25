@@ -36,8 +36,8 @@ from dfo_apis.search.runtime.clients import parser_service, spend
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_apis.search.runtime.clients.llm import LLM, _input_bound
 from dfo_apis.search.runtime.clients.llm_clients import schema_digest
-from dfo_apis.search.runtime.clients.parser_contract import PROMPT as FALLBACK_PROMPT
 from dfo_apis.search.runtime.clients.parser_contract import Target
+from dfo_apis.search.runtime.clients.parser_fallback import SYSTEM_PROMPT as FALLBACK_PROMPT
 from dfo_apis.search.runtime.clients.parser_fallback import fallback_reader
 from dfo_apis.search.runtime.config import SearchSettings, settings
 from dfo_data_tools.platform.cloud_run_auth import id_token_minter

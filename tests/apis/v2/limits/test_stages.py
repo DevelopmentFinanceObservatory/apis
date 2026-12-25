@@ -12,7 +12,8 @@ from google.genai.types import GenerateContentConfig
 
 from dfo_apis.search.runtime.clients.llm import _input_bound
 from dfo_apis.search.runtime.clients.llm_clients import STAGE_OUTPUT_TOKENS
-from dfo_apis.search.runtime.clients.parser_contract import PROMPT, Target, fallback_message
+from dfo_apis.search.runtime.clients.parser_contract import Target, fallback_message
+from dfo_apis.search.runtime.clients.parser_fallback import SYSTEM_PROMPT
 from dfo_apis.search.runtime.config import SearchSettings
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.limits.stages import (
@@ -60,7 +61,7 @@ def test_a_partial_jev_rollout_reserves_for_the_costlier_route():
 
 
 def test_the_query_read_reserves_its_prompt_and_a_query_of_its_allowance():
-    config = GenerateContentConfig(system_instruction=PROMPT, response_schema=Target)
+    config = GenerateContentConfig(system_instruction=SYSTEM_PROMPT, response_schema=Target)
     query = "x" * (QUERY_BYTES - len('""'))
     assert _input_bound(fallback_message(query, year=2026), config) <= query_read_input_tokens()
 

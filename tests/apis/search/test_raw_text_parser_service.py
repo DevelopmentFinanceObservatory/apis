@@ -18,7 +18,8 @@ from dfo_apis.search.models.doors.response import CatalogueAnswer, ResolveRespon
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm_clients import parse
-from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
+from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
+from dfo_apis.search.runtime.clients.parser_fallback import FALLBACK_DIGEST
 from dfo_apis.search.runtime.errors import LLMInfraError, QuestionUnread, classify_refusal
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.v2.answer.route import problem_of
@@ -47,7 +48,7 @@ _QUERY = "fertility rate in Kenya"
 _MODEL = "exp8-test"
 _FALLBACK_MODEL = "gemini-fallback-test"
 _PARSER_READER = f"parser:{_MODEL}"
-_FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{PROMPT_DIGEST}"
+_FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{FALLBACK_DIGEST}"
 _LOGGER = "search.engine.entry.parser_read"
 _REPLIES = Path(__file__).parents[2] / "fixtures" / "parser_replies"
 
