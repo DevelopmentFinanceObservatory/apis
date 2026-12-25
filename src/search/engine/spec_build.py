@@ -138,6 +138,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.download import (
     answer_years,
+    converted_headline,
     download_facts,
     download_years,
     window_free,
@@ -1805,6 +1806,13 @@ def build_spec(
         conversion_catalogue = current_conversion_catalogue()
         conversion = counted_conversion(plan, identity_doc.facets, catalogue=conversion_catalogue)
         if coverage_index is not None:
+            headline = converted_headline(
+                headline,
+                plan,
+                coverage_index,
+                window=identity_window(identity_doc),
+                conversion=conversion,
+            )
             # A definition leaving party totals out downloads the rows a build of it keeps.
             totals = definition_party_totals(identity_doc)
             download = download_facts(
@@ -1949,6 +1957,7 @@ def build_spec(
         )
         .stating_group_totals(role_group_totals(named_groups, hashed_entities))
         .stating_data_years(years)
+        .stating_components(composite.components() if composite is not None else ())
         .stating_held_members(stat_vars_with_points(plan) if composite is None else frozenset())
         .stating_continued(
             composite is None and serves_continuation(_previewed(plan, preview_years))

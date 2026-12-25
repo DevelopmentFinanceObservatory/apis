@@ -28,7 +28,7 @@ from dfo_apis.search.models.spec.resolved_facts import (
     SpecAlternativeMeasure,
     UnitConversion,
 )
-from dfo_apis.search.models.spec.scope import PartScope
+from dfo_apis.search.models.spec.scope import Component, PartScope
 from dfo_apis.search.models.spec.trace import ResolutionTrace
 from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.dataset_ref import DatasetRef
@@ -510,6 +510,9 @@ class ResolvedSpec(StrictModel):
     # (`ResolvedSpec.unserved_members`), which the part states in its departures alike.
     _unserved_members: tuple[GraphRef, ...] = PrivateAttr(default=())
     _data_years: tuple[int, int] | None = PrivateAttr(default=None)
+    # The components a composite answer is minted from, with the years each serves
+    # (`ResolvedSpec.components`), which its scope states.
+    _components: tuple[Component, ...] = PrivateAttr(default=())
     # The statistical variables the answer's read plan serves a point of in its years
     # (`ResolvedSpec.held_members`), which a `codes_summed` departure reads.
     _held_members: frozenset[str] = PrivateAttr(default=frozenset())
@@ -599,6 +602,14 @@ class ResolvedSpec(StrictModel):
         `data_date_range` is clipped to the window. A `year_unavailable` departure states
         this span as where the data starts and ends."""
         return self._data_years
+
+    @property
+    def components(self) -> tuple[Component, ...]:
+        """The components a composite answer is minted from, each with the years it serves
+        once converted (`composite.CompositeMint.components`). Its scope states them
+        (`engine.assemble.with_scope_choices`). Empty for any other answer and for a Spec
+        rebuilt from its wire form."""
+        return self._components
 
     @property
     def held_members(self) -> frozenset[str]:
@@ -733,6 +744,12 @@ class ResolvedSpec(StrictModel):
         """A copy whose `data_years` are `years`."""
         stated = self.model_copy()
         stated._data_years = years
+        return stated
+
+    def stating_components(self, components: Iterable[Component]) -> ResolvedSpec:
+        """A copy whose `components` are `components`."""
+        stated = self.model_copy()
+        stated._components = tuple(components)
         return stated
 
     def stating_held_members(self, members: frozenset[str]) -> ResolvedSpec:

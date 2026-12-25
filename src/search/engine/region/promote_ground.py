@@ -367,6 +367,7 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
             state.elected_unit or {},
             declared_roles=survivor_declared_roles(mat_result),
             catalogue=catalogue,
+            composite=state.composite,
         )
         if not keeps_every_year(state.inp)
         else None
