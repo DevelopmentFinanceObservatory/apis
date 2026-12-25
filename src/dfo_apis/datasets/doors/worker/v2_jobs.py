@@ -1792,9 +1792,12 @@ def _run_file(
             if definition is None:
                 job_store.fail(job.id, attempt=job.attempt_count, problem=FILE_VERSION_GONE)
                 return
+            with services.store.transaction() as tx:
+                data_built_at = v2_versions.data_built_at(tx, version)
             inputs = BundleInputs(
                 definition=definition,
                 site_url=services.site_url or PublicSiteSettings().public_site_url,
+                data_built_at=data_built_at,
                 emit_v2_paths=deps.settings.site.emit_v2_paths,
             )
         try:

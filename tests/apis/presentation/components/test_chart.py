@@ -424,7 +424,9 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
     )
     parent = "cv_" + "4" * 32
     root = "cv_" + "5" * 32
-    version = replace(version, inputs={"input": parent})
+    version = replace(
+        version, inputs={"input": parent}, facts={"data_built_at": "2020-01-02T00:00:00+00:00"}
+    )
 
     class Inputs:
         def transaction(self, *, deadline: float | None = None):
@@ -485,6 +487,7 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
         "https://example.com/aid",
         "CC BY 4.0",
     )
+    assert citation["retrieved"] == "2020-01-02"
     assert "processed by the Development Finance Observatory" in reply["provenance"]["citation"]
 
 

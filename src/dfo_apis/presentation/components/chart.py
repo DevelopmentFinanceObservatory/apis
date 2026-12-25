@@ -9,11 +9,12 @@ import re
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from datetime import UTC
+from datetime import UTC, datetime
 from io import BytesIO
 from itertools import zip_longest
-from typing import TYPE_CHECKING, BinaryIO, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 import pyarrow.parquet as pq
 from dfo_frame_grammar import (
@@ -211,7 +212,7 @@ def draw_chart(
             clock=lambda: version.built_at,
             stored_selection=stored_selection,
         )
-        _validate_drawing(candidate.minted, release=release)
+        _validate_drawing(candidate.minted, release=release, dated=frame.retrieved_on is not None)
         rows = _drawn_rows(frame, series=candidate.series, minted=candidate.minted)
         chart = {
             "catalog_version": release.catalog_version,
@@ -398,6 +399,7 @@ def _read_frame(
     document = canonical_frame_document(table)
     # The lineage read keeps the bound request deadline, as the label read below does.
     manifest = chart_manifest(version, datasets=datasets, deadline=bounded_deadline(None))
+    data_built_at = _data_built_at(version, datasets=datasets)
     continuation = frame_continuation(manifest=manifest)
     resolved = version.resolved_periods or {}
     period, rule = resolved.get("period"), resolved.get("rule")
@@ -418,7 +420,7 @@ def _read_frame(
         structural_view=compute_structural_view(frame=document, continuation=continuation),
         manifest=manifest,
         labels=labels,
-        retrieved_on=version.built_at.astimezone(UTC).date(),
+        retrieved_on=None if data_built_at is None else data_built_at.astimezone(UTC).date(),
         anchor=RollingAnchor(period=period, rule=rule, left_out=None)
         if isinstance(period, str) and isinstance(rule, str)
         else None,
@@ -456,6 +458,19 @@ def _labels(
         deadline=bounded_deadline(None),
     )
     return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
+
+
+def _data_built_at(version: Version, *, datasets: DatasetStore | None) -> datetime | None:
+    """When the data of `version` were built (`v2_versions.data_built_at`), `None` for a derived
+    version with no store to read."""
+    if not version.inputs:
+        return version.built_at
+    if datasets is None:
+        return None
+    from dfo_apis.stores.database import v2_versions
+
+    with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+        return v2_versions.data_built_at(tx, version)
 
 
 def chart_manifest(
@@ -536,10 +551,13 @@ def _payload(minted: MintedComponent, *, release: CatalogueRelease) -> dict[str,
     }
 
 
-def _validate_drawing(minted: MintedComponent, *, release: CatalogueRelease) -> None:
-    """Validate the baked fields before an ID and revision exist."""
+def _validate_drawing(
+    minted: MintedComponent, *, release: CatalogueRelease, dated: bool = True
+) -> None:
+    """Validate the baked fields before an ID and revision exist. Not `dated`, the sources need no
+    `retrieved`, which a drawing leaves out where the date of its data is not known."""
     payload = _payload(minted, release=release)
-    schema = release.envelope_schema
+    schema = release.envelope_schema if dated else _undated_schema(release.envelope_schema)
     required = cast("Sequence[str]", schema["required"])
     validate(
         schema={
@@ -552,6 +570,14 @@ def _validate_drawing(minted: MintedComponent, *, release: CatalogueRelease) -> 
         registry=component_registry(release),
     )
     check_source_refs(payload)
+
+
+def _undated_schema(schema: Mapping[str, object]) -> dict[str, object]:
+    """The envelope `schema` with `retrieved` optional on a source."""
+    undated = deepcopy(dict(schema))
+    defs = cast("dict[str, Any]", undated["$defs"])
+    defs["provenance"]["properties"]["sources"]["items"]["required"].remove("retrieved")
+    return undated
 
 
 def _drawn_rows(

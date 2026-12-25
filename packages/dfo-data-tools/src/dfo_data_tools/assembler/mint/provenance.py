@@ -137,7 +137,7 @@ def _build_sources_for_refs(
     the ref (`citation_sources_by_ref`). Without one, `name` is the frame's
     label of the ref, else `UNNAMED_SOURCE`, `url` is `""` and `licence` is
     `_LICENCE_NOT_STATED`, since the envelope requires all three. `retrieved`
-    is the frame's `retrieved_on`.
+    is the frame's `retrieved_on`, left out where the frame has none.
     A `None` ref, a row that names no provenance, on a derived (`ops_`) frame
     stands for every source the manifest cites, its roots' sources, and maps to
     the first of them. On a dataset frame, or with no cited source, it is the
@@ -151,7 +151,7 @@ def _build_sources_for_refs(
     on a dataset version minted before the origin catalogue.
     """
     citation_by_ref = citation_sources_by_ref(resolved_frame.manifest)
-    retrieved = resolved_frame.retrieved_on.isoformat()
+    retrieved = resolved_frame.retrieved_on
     derived = resolved_frame.manifest.get(
         "computed"
     ) is True or resolved_frame.frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX)
@@ -176,8 +176,9 @@ def _build_sources_for_refs(
             else _source_name(raw_ref, cited=cited, labels=resolved_frame.labels)[:LABEL_MAX],
             "url": str(cited.get("url") or ""),
             "licence": str(cited.get("license") or _LICENCE_NOT_STATED)[:_LICENCE_MAX],
-            "retrieved": retrieved,
         }
+        if retrieved is not None:
+            source["retrieved"] = retrieved.isoformat()
         if raw_ref is not None and len(raw_ref) <= _REF_MAX:
             source["ref"] = raw_ref
         for member, key in (("source", "ref"), ("data_commons", "id")):
@@ -240,7 +241,7 @@ def build_all_sources(
 
 
 def _build_citation(
-    *, sources: Sequence[Mapping[str, object]], retrieved: datetime.date, processed: bool
+    *, sources: Sequence[Mapping[str, object]], retrieved: datetime.date | None, processed: bool
 ) -> str:
     """The envelope's citation: `dfo_data_tools.description.text.citation.citation_line` over the sources' names,
     limited to `_CITATION_MAX` characters."""

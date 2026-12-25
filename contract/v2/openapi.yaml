@@ -4073,6 +4073,7 @@ components:
       properties:
         id: { $ref: "#/components/schemas/VersionId" }
         built_at: { type: string, format: date-time }
+        data_built_at: { $ref: "#/components/schemas/VersionFactsBase/properties/data_built_at" }
         release: { $ref: "#/components/schemas/ReleaseId" }
         stale: { type: boolean }
         retention: { $ref: "#/components/schemas/Retention" }
@@ -5839,6 +5840,7 @@ components:
       required: [rows_sha256, facts_format, coverage, series, series_total, files]
       properties:
         facts_format: { const: 1 }
+        data_built_at: { $ref: "#/components/schemas/VersionFactsBase/properties/data_built_at" }
         release: { $ref: "#/components/schemas/ReleaseId" }
         sentence: { type: string }
         rows_sha256: { $ref: "#/components/schemas/VersionFactsBase/properties/rows_sha256" }
@@ -5859,6 +5861,8 @@ components:
           properties:
             rules: { type: integer, minimum: 1 }
             tries: { type: integer, minimum: 1, maximum: 3 }
+            tried_under: { type: integer, minimum: 1, description: The version of the rules that the tries were made under. }
+            tried_at: { type: string, format: date-time, description: The time of the last try. }
         written_by:
           type: object
           description: Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.
@@ -5882,6 +5886,10 @@ components:
           format: uri
           description: The link to cite the version by, /v/{cv} on the public site the service is configured with, such as https://developmentfinance.org/v/cv_... in production. CITATION.cff, README and datapackage.json in the bundle print it.
         built_at: { type: string, format: date-time }
+        data_built_at:
+          type: string
+          format: date-time
+          description: The time the data were built, which says how old they are. On a base version it equals built_at. On a derived version it is the oldest built_at of the base versions under it, through every derived version between, while built_at is when the calculation ran. Absent where that is not known, as when a version under it has no record left or was built again since.
         release: { $ref: "#/components/schemas/ReleaseId" }
         sentence: { type: string }
         rows_sha256:

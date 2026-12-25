@@ -1197,6 +1197,59 @@ def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Linea
     }
 
 
+DATA_BUILT_AT = "data_built_at"
+"""The member of a derived version's facts that states when its data were built, an ISO 8601 time."""
+
+
+def data_built_at(tx: Transaction, version: Version) -> datetime | None:
+    """When the data of `version` were built, as `data_built_ats` gives it."""
+    return data_built_ats(tx, [version])[version.version_id]
+
+
+def data_built_ats(tx: Transaction, versions: Sequence[Version]) -> dict[str, datetime | None]:
+    """When the data of each of `versions` were built, by id: `built_at` for a version that read no
+    other, and for a derived one the oldest `built_at` among the versions under it, through every
+    derived version between. A derived version states it in its facts (`DATA_BUILT_AT`), and only
+    those that do not are read from the rows of their inputs (`oldest_built_at`), where `None` is a
+    date those rows do not give."""
+    dates: dict[str, datetime | None] = {}
+    unstated: list[str] = []
+    for version in versions:
+        stated = version.facts.get(DATA_BUILT_AT)
+        if not version.inputs:
+            dates[version.version_id] = version.built_at
+        elif isinstance(stated, str):
+            dates[version.version_id] = datetime.fromisoformat(stated)
+        else:
+            unstated.append(version.version_id)
+    return dates | oldest_built_at(tx, unstated)
+
+
+def oldest_built_at(tx: Transaction, version_ids: Collection[str]) -> dict[str, datetime | None]:
+    """When the data of the versions with these ids were built, by id, from their rows alone. `None`
+    where a version under one has no row, or was built after the version that read it: it was built
+    again since, and the date of the build that was read is not recorded."""
+    if not version_ids:
+        return {}
+    rows = tx.fetch_all(
+        "WITH RECURSIVE under(root, id, built_at, stated, inputs, known) AS ("
+        "SELECT given.id, given.id, v.built_at, v.facts ->> %s, v.inputs, v.id IS NOT NULL "
+        "FROM unnest(%s::text[]) AS given(id) LEFT JOIN datasets.v2_version v ON v.id = given.id "
+        "UNION "
+        "SELECT under.root, input.id, v.built_at, v.facts ->> %s, v.inputs, "
+        "COALESCE(v.built_at <= under.built_at, false) FROM under "
+        "CROSS JOIN LATERAL jsonb_each_text(under.inputs) AS input(name, id) "
+        "LEFT JOIN datasets.v2_version v ON v.id = input.id WHERE under.stated IS NULL) "
+        "SELECT root, bool_and(known) AS known, "
+        "min(COALESCE(stated::timestamptz, built_at)) AS oldest FROM under GROUP BY root",
+        (DATA_BUILT_AT, sorted(set(version_ids)), DATA_BUILT_AT),
+    )
+    return {
+        cast(str, row["root"]): cast(datetime, row["oldest"]) if row["known"] else None
+        for row in rows
+    }
+
+
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
     """The row of `version_id`, a replacing version, while a reader can follow a replaced
     version's `next` to it: stored, with no withdrawal record and not expired on the database

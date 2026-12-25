@@ -13,8 +13,9 @@ import json
 import os
 import threading
 import time
+import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import cast
 
 import httpx
@@ -34,7 +35,7 @@ from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds import measure_changes
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds import takedown
@@ -59,7 +60,7 @@ from dfo_apis.datasets.versions.manifests.contributors import recorded_contribut
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
-from dfo_apis.presentation.components.chart import frame_view
+from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -72,8 +73,10 @@ from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
+from dfo_apis.v2.citation_links import landing_page
 from dfo_apis.v2.component_render import version_payload
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.versions import wire_time
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -4972,3 +4975,128 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig):
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
         assert len(by_unit) == 2
+
+
+def _built_ago(version_id: str, days: int) -> datetime:
+    """Have `version_id` as built `days` ago. Return when."""
+    [(at,)] = _sql(
+        "UPDATE datasets.v2_version SET built_at = date_trunc('second', now()) "
+        "- make_interval(days => %s) WHERE id = %s RETURNING built_at",
+        days,
+        version_id,
+    )
+    return at
+
+
+def _data_dates(rig, version: dict) -> list[str | None]:
+    """The `data_built_at` that each route which states `version` gives it."""
+    dataset = f"/v2/datasets/{version['dataset']['id']}"
+    read = rig.client.get(f"{dataset}/versions/{version['id']}")
+    assert read.status_code == 200, read.text
+    assert not schema_errors("VersionFacts", read.json())
+    latest = rig.client.get(dataset).json()["latest_version"]
+    listed = rig.client.get(f"{dataset}/versions").json()["items"][0]
+    assert not schema_errors("VersionRef", listed)
+    return [body.get("data_built_at") for body in (read.json(), latest, listed)]
+
+
+def _drawn(rig, version_id: str) -> Mapping[str, object]:
+    """The provenance of a chart of `version_id`."""
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, version_id)
+    assert version is not None
+    tier, name = file_location(version, "parquet")
+    with rig.runtime.request_scope(), rig.runtime.files.open(tier, name) as stream:
+        drawing = draw_chart(
+            stream, version=version, kind="line", intent={"title": "Aid"}, datasets=rig.store
+        )
+    chart = drawing.at_revision(component_id="comp_" + "3" * 26, revision=1).public()
+    return chart["resolved_payload"]["provenance"]
+
+
+def _two_deep(rig) -> tuple[dict, dict, dict]:
+    """The versions of a dataset read three weeks ago, of a calculation over it, and of one over
+    that calculation."""
+    _, base = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    created = _build(rig, base).json()
+    _built_ago(created["id"], 21)
+    first = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    second = _derived(
+        rig, {"inputs": {"ranked": first}, "steps": [_keeps("ranked", "country/GHA")]}
+    )
+    built = _build(rig, second)
+    assert built.status_code == 201, built.text
+    ranked = rig.client.get(f"/v2/datasets/{first}/versions/{_latest(rig, first)}")
+    return created, ranked.json(), built.json()
+
+
+@pytest.mark.parametrize("stated", [True, False], ids=["stated", "stored-before"])
+def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, stated):
+    """The version, the lists, the drawing, the bundle and the landing page say so, also of a
+    version whose facts do not state it."""
+    base, first, second = _two_deep(rig)
+    [(at,)] = _sql("SELECT built_at FROM datasets.v2_version WHERE id = %s", base["id"])
+    if not stated:
+        _sql("UPDATE datasets.v2_version SET facts = facts - 'data_built_at'")
+
+    for version in (base, first, second):
+        assert _data_dates(rig, version) == [wire_time(at)] * 3
+    assert second["built_at"] > wire_time(at)
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, second["id"])
+    assert ("data_built_at" in stored.facts) == stated
+    assert second["id"] == derived_version_id(
+        dataset_id=second["dataset"]["id"],
+        rows_sha256=second["rows_sha256"],
+        inputs=second["inputs"],
+        resolved_periods=second.get("resolved_periods"),
+    )
+    sources = _drawn(rig, second["id"])["sources"]
+    assert sources and {source["retrieved"] for source in sources} == {at.date().isoformat()}
+    assert f"from data of {wire_time(at)}" in landing_page(
+        stored, data_built_at=at, site="https://s"
+    )
+    [(job, submitted)] = _sql(
+        "SELECT id, submission_count FROM datasets.operation WHERE kind = 'bundle' AND dataset = %s",
+        second["dataset"]["id"],
+    )
+    run_file_job(
+        job=rig.runtime.job_store.claim(job, submission_count=submitted),
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, second["id"])
+    tier, name = file_location(stored, "bundle")
+    with rig.runtime.files.open(tier, name) as stream, zipfile.ZipFile(stream) as bundle:
+        package = json.loads(bundle.read("datapackage.json"))
+    assert package["dfo"]["data_built_at"] == wire_time(at)
+
+
+@pytest.mark.parametrize("lost", ["gone", "built-again"])
+def test_a_calculation_gives_no_date_where_that_of_its_data_is_lost(rig, lost):
+    """Its record is gone, or another build took its place. A date the facts state stands."""
+    base, first, second = _two_deep(rig)
+    [(at,)] = _sql("SELECT built_at FROM datasets.v2_version WHERE id = %s", base["id"])
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'data_built_at' WHERE id = %s", second["id"]
+    )
+    if lost == "gone":
+        _sql(
+            "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+            json.dumps({"aid": "cv_" + "0" * 32}),
+            first["id"],
+        )
+    else:
+        _built_ago(base["id"], -1)
+
+    assert _data_dates(rig, second) == [wire_time(at)] * 3
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'data_built_at' WHERE id = %s", first["id"]
+    )
+
+    assert _data_dates(rig, second) == [None] * 3
+    provenance = _drawn(rig, second["id"])
+    assert all("retrieved" not in source for source in provenance["sources"])
+    assert "(20" not in provenance["citation"]

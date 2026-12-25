@@ -9209,6 +9209,9 @@
       "type": "string",
       "format": "date-time"
      },
+     "data_built_at": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/data_built_at"
+     },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
@@ -11728,6 +11731,9 @@
      "facts_format": {
       "const": 1
      },
+     "data_built_at": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/data_built_at"
+     },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
@@ -11780,6 +11786,16 @@
         "type": "integer",
         "minimum": 1,
         "maximum": 3
+       },
+       "tried_under": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "The version of the rules that the tries were made under."
+       },
+       "tried_at": {
+        "type": "string",
+        "format": "date-time",
+        "description": "The time of the last try."
        }
       }
      },
@@ -11830,6 +11846,11 @@
      "built_at": {
       "type": "string",
       "format": "date-time"
+     },
+     "data_built_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The time the data were built, which says how old they are. On a base version it equals built_at. On a derived version it is the oldest built_at of the base versions under it, through every derived version between, while built_at is when the calculation ran. Absent where that is not known, as when a version under it has no record left or was built again since."
      },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"

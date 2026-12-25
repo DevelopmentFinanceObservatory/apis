@@ -860,6 +860,12 @@ def _write_version(
         left = None if issued_again else v2_versions.get_withdrawal(tx, built.version_id)
         if left is not None:
             return left
+    facts = built.facts
+    if built.inputs:
+        dates = v2_versions.oldest_built_at(tx, built.inputs.values()).values()
+        if None not in dates:
+            data_built_at = min(date for date in dates if date is not None)
+            facts = {**facts, v2_versions.DATA_BUILT_AT: data_built_at.isoformat()}
     version = v2_versions.Version(
         version_id=built.version_id,
         dataset_id=built.dataset_id,
@@ -867,7 +873,7 @@ def _write_version(
         read_at=built.read_at,
         release=built.release,
         release_read_at=built.release_read_at,
-        facts=built.facts,
+        facts=facts,
         files=built.files,
         window_end=built.window_end,
         resolved_periods=built.resolved_periods,
