@@ -5,8 +5,9 @@ then a definition row an answer stored, and writes nothing). It runs `describe_r
 over its definition, the engine's describe entry. That entry reads the stored identity as stored at
 either identity version and calls no model. With `coverage` it asks the engine for option
 coverage (`include_option_coverage`), the probes that give every constraint-slot option its
-rows and parent and every entity option its coverage. Without `menus` it reads no slot, unit
-or method menu, for a reader of the part's other facts alone. With `answer` it asks for the reads a
+rows and parent and every entity option its coverage. Without it the part
+lists no slot menu. Without `menus` it lists no unit or method menu either, for a reader of the
+part's other facts alone. With `answer` it asks for the reads a
 route 4 answer shows, observations and skills.
 
 Parts are cached per instance in `DescribedParts`. The key has the generation stamp the request
@@ -77,7 +78,7 @@ class DescribedPart:
     """One dataset's described part, with the one-part `resolution` it came from, which an
     answer projects, and the public `definition` it describes. `coverage` is true when the
     engine ran the option coverage probes for it, `answer` when it read the observations and
-    skills a route 4 answer shows, `menus` when it lists the slot and facet menus, and `cut`
+    skills a route 4 answer shows, `menus` when it lists every facet menu, and `cut`
     when a read behind it was cut or failed. A cut part may lack options or counts a complete read would give. `definition` is the identity
     version 2 public definition an edit of the dataset applies to, `None` for a spec1
     definition the importer reads (`identity_entry.base_definition`). `identity` is the stored
@@ -137,7 +138,7 @@ them (`describe_resolution`)."""
 
 
 def _reads_menus(*, coverage: bool, answer: bool, menus: bool) -> bool:
-    """Whether a describe with these flags lists the slot and facet menus."""
+    """Whether a describe with these flags lists every facet menu."""
     return coverage or (menus and not answer)
 
 
@@ -220,7 +221,7 @@ async def described_part(
     quarantined id is refused before the cache is read. `named` keeps the stored definition,
     which route 4 writes as the dataset's definition row before it names the id, a refusal's
     links included. `answer` asks for the observations and skills a route 4 answer shows.
-    `menus` false says the caller reads no option menu, so any kept part serves it.
+    `menus` false says the caller reads no facet menu, so any kept part serves it.
     `skip_cache` is the request's cache policy: with it the describe neither reads nor
     writes `parts`. A describe runs under `budget`, the caller's request budget, or a new
     one when omitted. The stored definition's connection borrow ends by `budget`'s hard

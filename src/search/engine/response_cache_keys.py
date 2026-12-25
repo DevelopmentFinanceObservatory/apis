@@ -101,6 +101,7 @@ def scope_document(
     studio_routing: bool = False,
     party_totals_left_out: bool = False,
     unshown_left_out: bool = False,
+    slot_menus_left_out: bool = False,
     counts_bound_options: bool = False,
     row_identities: bool = False,
     unread_base_warned: bool = False,
@@ -139,6 +140,9 @@ def scope_document(
     `unshown_left_out` is whether its answers leave out the previews and menus route 4 does
     not show (`region.unshown_reads.leaves_unshown_out`), so such an answer never serves a
     request that shows them. The member appears only when it is true.
+    `slot_menus_left_out` is whether its answers list no slot menu
+    (`region.unshown_reads.leaves_slot_menus_out`). It appears only where it is true and
+    `unshown_left_out`, which covers it, is not.
     `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
     so an entry stored without them never serves a process whose `/v2` routes read them. The
     member appears only when it is true.
@@ -174,6 +178,8 @@ def scope_document(
         document["party_totals_left_out"] = True
     if unshown_left_out:
         document["unshown_left_out"] = True
+    elif slot_menus_left_out:
+        document["slot_menus_left_out"] = True
     if counts_bound_options:
         document["counts_bound_options"] = True
     if row_identities:
@@ -313,6 +319,7 @@ def part_memo_key(
     today: str,
     party_totals_left_out: bool = False,
     unshown_left_out: bool = False,
+    slot_menus_left_out: bool = False,
     counts_bound_options: bool = False,
 ) -> str:
     """Key one resubmitted identity's region in the part memo.
@@ -337,7 +344,8 @@ def part_memo_key(
     fresh answers leave party totals out (`observations.party_totals.leaves_party_totals_out`),
     which a spec1 payload's preview reads, enters only when true, and so do
     `unshown_left_out`, whether its answers leave out the previews and menus route 4 does not
-    show (`region.unshown_reads.leaves_unshown_out`), and
+    show (`region.unshown_reads.leaves_unshown_out`), or else `slot_menus_left_out`, whether
+    they list no slot menu (`region.unshown_reads.leaves_slot_menus_out`), and
     `counts_bound_options`, whether its answers count the other values of a bound slot
     (`bound_options.counts_bound_options`)."""
     document: dict[str, object] = {
@@ -366,6 +374,8 @@ def part_memo_key(
         document["party_totals_left_out"] = True
     if unshown_left_out:
         document["unshown_left_out"] = True
+    elif slot_menus_left_out:
+        document["slot_menus_left_out"] = True
     if counts_bound_options:
         document["counts_bound_options"] = True
     return _digest("m", document)

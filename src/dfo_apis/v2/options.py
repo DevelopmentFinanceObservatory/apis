@@ -29,7 +29,7 @@ alternatives use (`AlternativeScope.axis`). Each item states its `kind`: `entity
 
 Every role but an entity role lists from the dataset's described part (`described_part`),
 described with what the role lists alone. A constraint slot takes option coverage, which counts
-its options. A facet takes the menus without it. `currency` and `base_year` list the part's unit
+its options. A facet takes the facet menus without it, and no slot menu is read for one. `currency` and `base_year` list the part's unit
 conversion and take neither, so they read no other value of a slot. A kept part that has more
 serves a role that takes less.
 

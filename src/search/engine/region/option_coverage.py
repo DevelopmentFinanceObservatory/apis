@@ -176,7 +176,7 @@ from search.engine.region.probe_results import (
 )
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
-from search.engine.region.unshown_reads import facet_menu_axes, leaves_unshown_out
+from search.engine.region.unshown_reads import facet_menu_axes, leaves_slot_menus_out
 from search.engine.spec_build import RoleAxisFactInput
 
 logger = logging.getLogger(__name__)
@@ -1159,9 +1159,9 @@ def counted_slot_options(
     """An answer's grounded slot menus counted from its facts (`option_axis_facts`,
     `count_slot_options`). `facets_pinned` is whether the answer's identity binds a facet
     value, which makes every count an upper bound, and `conversion` how its unit request
-    changes the counts (`unit.conversion.counted_conversion`). An answer that leaves the
-    unshown out lists no menu and counts none (`unshown_reads.leaves_unshown_out`)."""
-    if leaves_unshown_out():
+    changes the counts (`unit.conversion.counted_conversion`). An answer that leaves
+    slot menus out lists none and counts none (`unshown_reads.leaves_slot_menus_out`)."""
+    if leaves_slot_menus_out():
         return CountedSlotOptions(options=[], facts=())
     facts = option_axis_facts(
         shape,

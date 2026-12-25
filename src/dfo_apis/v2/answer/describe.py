@@ -15,7 +15,7 @@ from search.engine.core import RequestBudget, resolve_async
 from search.engine.deps import SearchDeps, pipeline_deps
 from search.engine.entry.describe import DescribeInput, DescribeRequest
 from search.engine.region.bound_options import counting_bound_options
-from search.engine.region.unshown_reads import leaving_unshown_out
+from search.engine.region.unshown_reads import leaving_slot_menus_out, leaving_unshown_out
 
 
 async def describe(stored: StoredDefinition, *, context: SearchDeps) -> Part:
@@ -55,7 +55,8 @@ async def describe_resolution(
     a route 4 answer shows: the part's preview and the departures its observations raise, and the
     answer's `guides`. An `answer` without `option_coverage` leaves out the previews and menus no
     route 4 part shows (`unshown_reads.leaving_unshown_out`), and so does a describe without
-    `option_coverage` that asks for no `menus`. `budget` is the caller's request
+    `option_coverage` that asks for no `menus`. Any run without `option_coverage` lists no slot
+    menu (`unshown_reads.leaving_slot_menus_out`), so it reads no family for one. `budget` is the caller's request
     budget, whose deadlines the run keeps. Without one the run starts a budget. The run counts
     the other values of a bound slot (`bound_options.counting_bound_options`). Raises as
     `describe` does.
@@ -73,7 +74,11 @@ async def describe_resolution(
         input=DescribeInput(entry=describe_entry(stored)), response_options=options
     )
     unshown = not option_coverage and (answer or not menus)
-    with counting_bound_options(), leaving_unshown_out(unshown):
+    with (
+        counting_bound_options(),
+        leaving_unshown_out(unshown),
+        leaving_slot_menus_out(not option_coverage),
+    ):
         response = await resolve_async(request, budget=budget, **pipeline_deps(context))
     if not isinstance(response, Resolution):
         raise TypeError(f"A described dataset resolved to a {response.kind} answer")

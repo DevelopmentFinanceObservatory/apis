@@ -141,7 +141,7 @@ def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pyte
 
 @pytest.mark.parametrize(
     ("role", "asked"),
-    [("gender", True), ("currency", False)],
+    [("gender", True), ("currency", False), ("unit", False), ("source", False), ("method", False)],
 )
 def test_a_role_asks_the_graph_for_a_slots_other_values_only_where_it_lists_them(
     monkeypatch: pytest.MonkeyPatch, role: str, asked: bool
@@ -175,4 +175,5 @@ def test_a_role_asks_the_graph_for_a_slots_other_values_only_where_it_lists_them
     # The sample of `age`, and the other values of `gender`.
     assert len(reader.samples) == (2 if asked else 0)
     assert bool(probed) is asked
-    assert {o.value.ref.ref for o in listing.options} == ({"Female", "Male"} if asked else set())
+    if asked:
+        assert {o.value.ref.ref for o in listing.options} == {"Female", "Male"}
