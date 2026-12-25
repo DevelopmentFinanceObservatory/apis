@@ -1,0 +1,252 @@
+"""The years without a row that an average over years counts as zero.
+
+A donor's amounts have a row for each year it gave something, and mostly none for a year it gave
+nothing, so an average over the rows alone is one over the years with aid. In a dataset declared so
+(`declarations.ABSENT_YEARS_READ_ZERO`) a mean over years counts the years asked for in which the
+donor reported (`counted_years`). It leaves these out:
+
+- A year in which the donor reported nothing of the same measure to that dataset, which the
+  release's coverage gives: it began later, stopped, or nobody has reported the year yet. A line
+  that adds several donors counts a year in which any of them reported.
+- A year in which a line has rows of group totals alone, which the read of an input left out.
+- A year after the last an input has, where a later release than the input's gives the coverage.
+
+An input counts by this rule where each step between it and the mean keeps rows or adds them within
+a year. A value that a step chose, divided or compared can be missing for another reason, as can an
+amount whose conversion has no deflator or rate.
+
+A version records the years its donors reported (`YEARS_REPORTED`), so a rebuild of it repeats its
+figures. A version without that member averaged the years with a row alone, and so does its rebuild,
+while its dataset is built again (`staleness.StaleReason.ABSENT_YEARS`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from itertools import pairwise
+from typing import Any
+
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN
+
+from dfo_analysis_engine.kernel.keys import ZeroYears
+from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_analysis_engine.vocabulary.place_type import party_roles_on
+from dfo_apis.datasets.analysis.builds.absent_codes import ComputedTree
+from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
+from dfo_apis.datasets.frames.groupby import bare_dcid
+from dfo_apis.datasets.serving.builds.unstated_parties import YEARS_REPORTED
+from dfo_apis.stores.database.v2_versions import Version
+from dfo_data_tools.indexes.code_index.model.declarations import ABSENT_YEARS_READ_ZERO
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+
+_DONORS = frozenset(party_roles_on("origin"))
+"""The columns that name a donor: the provider, and in IATI the agency that extends the money."""
+_BASIS = ("financialFlowType", "financialObligationType", "nettingBasis")
+"""The properties that say on what basis an amount is measured, beside its five-tuple."""
+
+type Runs = list[list[int]]
+"""Years as the first and last of each run of them."""
+
+
+@dataclass(frozen=True)
+class BaseRead:
+    """The base `version` that a result has the rows of, or their sums within a year, and the
+    predicates those rows passed."""
+
+    version: Version
+    predicates: tuple[Mapping[str, Any], ...]
+    without: frozenset[str] = frozenset()
+
+
+def base_read(
+    under: ComputedTree | None,
+    node: Mapping[str, Any],
+    *,
+    version_of: Callable[[str], Version],
+    stored: Callable[[str], ComputedTree | None],
+    without: Callable[[str], Collection[str]],
+) -> BaseRead | None:
+    """What the result of `node` reads, `None` where a step above its base does more than keep rows
+    or add them within a year. `under` is the calculation `node` is of, `None` for the one being
+    computed. `version_of` finds the version of a root by its content version. `stored` gives the
+    tree of a version that is itself a calculation, and `without` the periods in which a base has
+    rows of group totals alone."""
+    predicates: list[Mapping[str, Any]] = []
+    while "root" not in node:
+        verb, parameters = node["op_spec"]["verb"], node["op_spec"]["parameters"]
+        if verb == Verb.FILTER:
+            if any(each["column"] == VALUE_COLUMN for each in parameters["predicates"]):
+                return None
+            predicates += parameters["predicates"]
+        elif (
+            verb != Verb.AGGREGATE
+            or parameters["aggregation"] != "sum"
+            or TIME_PERIOD_COLUMN not in parameters["group_by"]
+        ):
+            return None
+        node = node["inputs"]["frame_ref"]
+    version = version_of(
+        node["frame"]["content_version"]
+        if under is None
+        else under.roots[node["root"]].dataset.content_version
+    )
+    if not version.inputs:
+        return BaseRead(version, tuple(predicates), frozenset(without(version.version_id)))
+    if (again := stored(version.version_id)) is None:
+        return None
+    found = base_read(again, again.tree, version_of=version_of, stored=stored, without=without)
+    if found is None:
+        return None
+    return BaseRead(found.version, (*predicates, *found.predicates), found.without)
+
+
+def reported_with(refs: Collection[str], index: CodeIndex) -> tuple[str, ...]:
+    """The variables that say in what years a donor reported the amounts `refs`: those of the same
+    measure and basis in the same datasets, whatever their codes. None where a dataset of theirs is
+    not declared to read a year without a row as zero, or one of them is no amount of a flow."""
+    rows = [index.statvar_by_dcid(bare_dcid(ref)) for ref in refs]
+    kinds: set[object] = set()
+    datasets: set[str] = set()
+    for row in rows:
+        if (
+            row is None
+            or not row.datasets
+            or not ABSENT_YEARS_READ_ZERO.issuperset(row.datasets)
+            or _DONORS.isdisjoint(row.observation_properties)
+            or row.measurement_denominator is not None
+        ):
+            return ()
+        kinds.add(_measure(row))
+        datasets.update(row.datasets)
+    return tuple(
+        row.dcid
+        for row in index.statvars
+        if not datasets.isdisjoint(row.datasets) and _measure(row) in kinds
+    )
+
+
+def _measure(row: StatVarRow) -> tuple[object, ...]:
+    return row_five_tuple(row), *(row.constraint_properties.get(name) for name in _BASIS)
+
+
+def counted_years(
+    read: BaseRead,
+    definition: Mapping[str, Any],
+    *,
+    reported: Callable[[frozenset[str]], frozenset[int]],
+    newest: int | None,
+) -> ZeroYears | None:
+    """The years without a row that a mean over `read` counts as zero. `definition` is that of its
+    base, as either identity version writes it, `reported` gives the years in which any of
+    some donors reported, of every donor for none, and `newest` is the last year the coverage may
+    say anything of. `None` where the input states one year, or its steps keep none of its donors."""
+    window = definition.get("requested_window") or definition.get("window") or {}
+    first, last = (
+        window.get("start_year", window.get("from")),
+        window.get("end_year", window.get("to")),
+    )
+    if window.get("kind") == "latest":
+        return None
+    roles = definition.get("entities") or definition.get("roles") or {}
+    named: frozenset[str] | None = None
+    donor_keys = ("provider", "origin", *sorted(_DONORS))
+    if bound := next((roles[key] for key in donor_keys if roles.get(key)), None):
+        named = frozenset(map(bare_dcid, [bound] if isinstance(bound, str) else bound))
+    periods = [each for each in read.predicates if each["column"] == TIME_PERIOD_COLUMN]
+    # A predicate on the kind or level of a donor names none, so only a line of one donor tells.
+    told = True
+    for each in read.predicates:
+        column = each["column"]
+        if not column.removeprefix(STAT_VAR_PREFIX).startswith(tuple(_DONORS)):
+            continue
+        if each["kind"] != "category_match" or column not in _DONORS:
+            told = False
+            continue
+        kept = frozenset(map(bare_dcid, each["values"]))
+        named = kept if named is None else named & kept
+    if named is not None and not named:
+        return None
+
+    def of_line(cells: Mapping[str, str]) -> frozenset[int]:
+        own = frozenset(bare_dcid(cell) for column, cell in cells.items() if column in _DONORS)
+        described = any(
+            column.removeprefix(STAT_VAR_PREFIX).startswith(tuple(_DONORS)) for column in cells
+        )
+        if not own and (described or not told):
+            return frozenset()
+        donors = own or named
+        return frozenset(
+            year
+            for year in reported(donors or frozenset())
+            if (newest is None or year <= newest)
+            and str(year) not in read.without
+            and all(_passes(year, each) for each in periods)
+        )
+
+    low, high = _bounds(periods)
+    return ZeroYears(
+        of_line=of_line,
+        first=max((year for year in (first, low) if year is not None), default=None),
+        last=min((year for year in (last, high) if year is not None), default=None),
+    )
+
+
+def _passes(year: int, predicate: Mapping[str, Any]) -> bool:
+    if predicate["kind"] == "category_match":
+        return str(year) in predicate["values"]
+    if predicate["kind"] != "ordered_threshold":
+        return False
+    value = int(str(predicate["value"])[:4])
+    return {
+        "gt": year > value,
+        "gte": year >= value,
+        "lt": year < value,
+        "lte": year <= value,
+        "eq": year == value,
+        "ne": year != value,
+    }[predicate["op"]]
+
+
+def _bounds(periods: Iterable[Mapping[str, Any]]) -> tuple[int | None, int | None]:
+    """The first and last years that the predicates `periods` ask for."""
+    lows: list[int] = []
+    highs: list[int] = []
+    for each in periods:
+        if each["kind"] == "category_match":
+            years = [int(str(value)[:4]) for value in each["values"]]
+            lows.append(min(years))
+            highs.append(max(years))
+        elif each["kind"] == "ordered_threshold":
+            value, op = int(str(each["value"])[:4]), each["op"]
+            if op in ("gt", "gte", "eq"):
+                lows.append(value + (op == "gt"))
+            if op in ("lt", "lte", "eq"):
+                highs.append(value - (op == "lt"))
+    return max(lows, default=None), min(highs, default=None)
+
+
+def runs(years: Iterable[int]) -> Runs:
+    """`years` as the first and last of each run of them."""
+    ordered = sorted(years)
+    starts = [now for before, now in pairwise(ordered) if now != before + 1]
+    ends = [before for before, now in pairwise(ordered) if now != before + 1]
+    return [list(run) for run in zip(ordered[:1] + starts, ends + ordered[-1:], strict=True)]
+
+
+def years_in(found: Sequence[Sequence[int]]) -> frozenset[int]:
+    """The years of `found`, as `runs` states them."""
+    return frozenset(year for first, last in found for year in range(first, last + 1))
+
+
+__all__ = [
+    "YEARS_REPORTED",
+    "BaseRead",
+    "base_read",
+    "counted_years",
+    "reported_with",
+    "runs",
+    "years_in",
+]

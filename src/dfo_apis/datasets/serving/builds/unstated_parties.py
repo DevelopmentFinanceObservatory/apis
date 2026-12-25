@@ -31,6 +31,11 @@ TOTALS_LEFT_OUT = TRACE_KEY
 """The member of a derived version's facts that names the group totals its inputs were read
 without."""
 
+YEARS_REPORTED = "years_reported"
+"""The member of a derived version's facts that holds the years each donor of an average over years
+reported in (`analysis.builds.absent_years`), by base version and donor, empty where none was read.
+A version without it averaged the years with a row alone."""
+
 
 def unstated_parties(
     version: Version, *, definition: Callable[[], Mapping[str, Any] | None]
@@ -68,6 +73,11 @@ def parties_read_with_totals(definition: Mapping[str, Any]) -> frozenset[RoleAxi
     return frozenset(axis for axis in axes if axis is not None)
 
 
+def averages(step: Mapping[str, Any]) -> bool:
+    """Whether the canonical `step` makes a mean."""
+    return step.get("operation") == "mean"
+
+
 def reads_without_totals(facts: Mapping[str, object]) -> bool:
     """Whether the derived version with `facts` read its inputs without the group totals of the
     parties their definitions leave unstated."""
@@ -76,6 +86,8 @@ def reads_without_totals(facts: Mapping[str, object]) -> bool:
 
 __all__ = [
     "TOTALS_LEFT_OUT",
+    "YEARS_REPORTED",
+    "averages",
     "parties_read_with_totals",
     "reads_without_totals",
     "unstated_parties",

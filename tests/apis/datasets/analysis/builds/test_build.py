@@ -1838,6 +1838,8 @@ def _checked(*, rules: int = SHARED_AMOUNTS_RULES, tries: int = 0, codes: tuple[
         (_checked(tries=3), _checked(tries=3), False),
         ({}, _checked(), True),
         ({}, _checked(tries=1), True),
+        (_checked(), {**_checked(), "years_reported": {}}, True),
+        (*[{**_checked(), "years_reported": {}}] * 2, False),
     ],
     ids=[
         "same",
@@ -1849,6 +1851,8 @@ def _checked(*, rules: int = SHARED_AMOUNTS_RULES, tries: int = 0, codes: tuple[
         "tried-enough",
         "no-rules",
         "no-rules-then-cut",
+        "no-years",
+        "same-years",
     ],
 )
 def test_a_version_given_again_is_replaced_where_its_check_says_more(
@@ -1860,7 +1864,7 @@ def test_a_version_given_again_is_replaced_where_its_check_says_more(
     store = cast(Any, SimpleNamespace(transaction=nullcontext))
     again = cast(Any, SimpleNamespace(version_id="cv_a", facts=given))
 
-    found = build._recautioned_files(store, again)
+    found = build._recautioned_files(store, again, averages=True)
 
     assert found == (files if replaced else None)
 

@@ -428,7 +428,11 @@ class DatasetDeclaration:
     `absent_observation` says whether an observation the table has no row
     for reads as zero. This per-dataset reporting fact differs from
     `CodeSystemDeclaration.absent_reading`, which governs an undeclared
-    constraint property on a `StatVar` row.
+    constraint property on a `StatVar` row. It is read for a sum that lacks a code, as a DAC1 total
+    without one of its aid types, whose amount may not have been reported. Whether a year without a
+    row counts as zero in an average over years is another question
+    (`dfo_data_tools.indexes.code_index.model.declarations.ABSENT_YEARS_READ_ZERO`): a DAC1 donor
+    with no row for an aid type in a year it reported gave none.
 
     `account` says whose account of a flow the table gives
     (`dfo_data_tools.platform.vocabulary.roles.FlowAccount`). It names the two parties of a

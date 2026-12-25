@@ -56,6 +56,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     QUOTIENT_PRICES,
     WRITTEN_AMOUNTS,
 )
+from dfo_apis.datasets.serving.builds.unstated_parties import YEARS_REPORTED
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
@@ -74,7 +75,14 @@ from dfo_apis.v2.problems import ProblemError
 _ROW_MEMBERS = ("id", "dataset", "built_at", v2_versions.DATA_BUILT_AT, "release", "files")
 
 # The stored facts no route serves.
-_KEPT_BACK = (AMOUNTS_CHECK, KEEPS_AMOUNTS, QUOTIENT_PRICES, WRITTEN_AMOUNTS, WRITTEN_BY)
+_KEPT_BACK = (
+    AMOUNTS_CHECK,
+    KEEPS_AMOUNTS,
+    QUOTIENT_PRICES,
+    WRITTEN_AMOUNTS,
+    WRITTEN_BY,
+    YEARS_REPORTED,
+)
 
 # Members of a version's body that the stored facts never hold.
 _RENDERED_ONLY = frozenset({"trace", "inputs"})

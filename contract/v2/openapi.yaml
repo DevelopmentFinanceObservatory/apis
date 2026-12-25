@@ -84,7 +84,7 @@ x-warning-codes:
   alternates_unevaluated: { severity: info }
   artifact_pair_stale: { severity: warn }
   availability_probe_failed: { severity: warn }
-  date_coverage_partial: { severity: warn, optional-params: [step, input, years, years_present, members, combinations, count], x-step: "On a derived dataset, the as of the step that makes one value of several years and lacks a value in some of them. A warning on an answer carries no param.", x-input: "The input or step name the step reads.", x-years: "How many years the step asks for. With period all, every year from the first to the last that any member has a value in. No years are stated for a step over values of several years each, such as a mean of every country's peak.", x-years_present: "How many of those years any member has a value in. A year counts where any period in it has a value.", x-members: "The first 20 members with a value in only some of the years_present. A year that no member has a value in counts against none of them. Each is counted over the years it has. Members that a sum, max or min adds together or picks from are not checked one by one, so a provider that stops reporting is not named in a total by recipient. Absent where the step reads several columns, which combinations then names, and where every member has a value in each of the years_present.", x-combinations: "The first 20 combinations of members with a value in only some of the years_present, where the step reads several columns.", x-count: "How many members, or combinations of members, have a value in only some of the years_present." }
+  date_coverage_partial: { severity: warn, optional-params: [step, input, years, years_present, members, combinations, count, counted_as_zero], x-step: "On a derived dataset, the as of the step that makes one value of several years and lacks a value in some of them. A warning on an answer carries no param.", x-input: "The input or step name the step reads.", x-years: "How many years the step asks for. With period all, every year from the first to the last that any member has a value in. No years are stated for a step over values of several years each, such as a mean of every country's peak.", x-years_present: "How many of those years any member has a value in. A year counts where any period in it has a value. Where a mean counts a year without one as zero, that year is among them.", x-members: "The first 20 members with a value in only some of the years_present. A year that no member has a value in counts against none of them. Each is counted over the years it has. Members that a sum, max or min adds together or picks from are not checked one by one, so a provider that stops reporting is not named in a total by recipient. Absent where the step reads several columns, which combinations then names, and where every member has a value in each of the years_present.", x-combinations: "The first 20 combinations of members with a value in only some of the years_present, where the step reads several columns.", x-count: "How many members, or combinations of members, have a value in only some of the years_present.", x-counted_as_zero: "True on a warning of its own for a mean over years of aid: members, or combinations, are then those with no recorded aid in some of the years asked for, and each of those years counts as zero in their mean. A year in which the donor reported nothing to the dataset does not count." }
   combinations_missing: { severity: warn, params: [step, input, present, expected], x-step: "On a derived dataset, the as of a rank with per_period true, or of an aggregate with allow_sparse true, whose input has a value in under half of the combinations it reads.", x-input: "The input or step name the step reads.", x-present: "How many of the expected combinations have a value.", x-expected: "How many combinations there can be. For an aggregate, those of the members of its columns with one another, times the years where it keeps them apart. For a rank, those that have a value in any of its years, times the years. A year in which no member has a value is not counted, and neither is a code column such as crsPurpose, since a member with nothing under a code is no gap." }
   bilateral_reading_unavailable: { severity: info, optional-params: [why, slot] }
   catalogue_index_drift: { severity: warn }
@@ -3583,6 +3583,7 @@ components:
                       minItems: 2
                       items: { $ref: "#/components/schemas/LabelledNode" }
                   count: { type: integer, minimum: 1 }
+                  counted_as_zero: { type: boolean, const: true }
         - if:
             properties:
               code:
@@ -6047,6 +6048,15 @@ components:
               prices: { enum: [current, constant, not_known] }
               collection: { type: string }
               base_year: { type: integer }
+        years_reported:
+          type: object
+          description: Of a derived version, the years in which donors reported aid, which a mean over years counts as zero where a line has no row, as the first and last year of each run. They are by the version that has the amounts, then by the ids of the donors, an empty name for every donor. Empty where no mean counts such a year. A version without this member averaged the years with a row alone.
+          propertyNames: { pattern: "^cv_[0-9a-f]{32}$" }
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: array
+              items: { type: array, minItems: 2, maxItems: 2, items: { type: integer } }
         written_by:
           type: object
           description: Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.

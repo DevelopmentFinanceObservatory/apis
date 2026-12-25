@@ -500,6 +500,18 @@ _MULTILATERAL_PROVIDER = PartyWord(
     party=DAC_MULTILATERALS,
     where={"destination": "country"},
 )
+ABSENT_YEARS_READ_ZERO: frozenset[str] = frozenset(
+    {CRS, _IMPUTED_MULTILATERAL_SECTORS, IATI, DAC1, DAC2A, _DAC2B}
+)
+"""The datasets in which a year without a row counts as zero in an average over years, where the
+donor reported in that year.
+
+This asks another question than `DatasetDeclaration.absent_observation`, which says whether a code
+that a sum lacks is zero. In DAC1 a donor with no row for debt relief in a year gave none, so its
+average over years counts that year as zero. A total over aid types that lacks one of them may lack
+a part the donor never reported, so DAC1 reads an absent code as unknown. A calculation of `/v2`
+alone reads this, and no release holds it. A dataset not named here, such as climate finance or
+debt, keeps an average over the years with a row."""
 DATASETS: tuple[DatasetDeclaration, ...] = (
     DatasetDeclaration(
         id=CRS,

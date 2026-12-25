@@ -234,9 +234,15 @@ def _why(kind: str, *, mine: str, other: str, one: bool, period: str) -> str:
 
 
 def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
-    """A value made of several years, some of which have no figure."""
+    """A value made of several years, some of which have no figure, or count as zero."""
     asked, present, side = params["years"], params["years_present"], sides.called(params["input"])
     of = "" if side == DATA else f" of {side}"
+    if params.get("counted_as_zero"):
+        text = f"The average{of} counts a year with no recorded aid as zero."
+        if params.get("count"):
+            have = "has" if params["count"] == 1 else "have"
+            text += f" {_members(params)} {have} no recorded aid in some of the years."
+        return text
     text = f"One value{of} is made of {_counted(asked, 'year')}"
     if present < asked:
         text += f", and only {present:,} of them {'has' if present == 1 else 'have'} figures"
