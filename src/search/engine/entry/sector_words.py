@@ -100,7 +100,8 @@ def with_sector_words(
     """`parts`, a reader's of `query`, each with the purpose codes `query` states and the sector
     its fields leave out, then the words each part does not apply, then the names it does not
     apply where it answers with a flow (`_QueryWords.left_after`). `claimed` are the words each
-    part's fields hold.
+    part's fields hold, less its entities', which claim no sector's name outside their own place
+    (`_QueryWords.entities`).
 
     A code stays where `query` writes its number, or a whole name of it that the part's fields do
     not hold (`_QueryWords.naming`). The words beside that name are the part's qualifiers.
@@ -166,7 +167,7 @@ def compared_sectors(
     and 110"). Between the two stand only words that join, say an amount, or are the measure's.
     A list that is itself one side ("compare GDP with aid for 120 and 110", "compare aid for 120
     and 110 with 2015") compares no sectors."""
-    words = _QueryWords(query, (), (), index)
+    words = _QueryWords(query, (), parts, index)
     if not COMPARISON_CONNECTIVES & {*words.folded}:
         return SectorComparison()
     codes = {code for part in parts for code in part.purpose_codes}
@@ -238,7 +239,7 @@ def with_compared_apart(
     each sector `query` writes, so each has its own answer. Codes of one name stay together, and
     a code `query` does not write stays on the first. A part whose measure names a sector of its
     own stays whole, as all do where the parts would be more than `most`."""
-    words = _QueryWords(query, (), (), index)
+    words = _QueryWords(query, (), parts, index)
     apart: list[ParsedPart] = []
     for part in parts:
         if (
@@ -386,16 +387,16 @@ class _QueryWords:
         self.index = index
         self.tokens = word_tokens(query)
         self.folded = [token.text.casefold().removesuffix("'s") for token in self.tokens]
+        self.entities = [
+            folded_words(entity.text) for part in parts for entity in part.entities or ()
+        ]
         self.unread = self._unclaimed([text for own in claimed for text in own])
+        self._claim_entities()
         self.measures = [
             span for part in parts for span in self._runs(folded_words(part.variable_text))
         ]
         # An unread word may stand for a place posted under another name, "Canadian" for Canada.
-        self.places_written = all(
-            run_starts(self.folded, folded_words(entity.text))
-            for part in parts
-            for entity in part.entities or ()
-        )
+        self.places_written = all(run_starts(self.folded, entity) for entity in self.entities)
 
     def text(self, start: int, end: int) -> str:
         """The words as the query writes them, "&" as "and", which the code names write."""
@@ -435,6 +436,33 @@ class _QueryWords:
         """Whether each word is none of `claimed` and could name a sector."""
         held = {fold_word(word) for text in claimed for word in folded_words(text)}
         return [word not in _PLAIN_WORDS and fold_word(word) not in held for word in self.folded]
+
+    def _claim_entities(self) -> None:
+        """Claim the words of each entity, wherever they stand, but for a sector's name outside
+        the entity's own place: "health" of "World Health Organization aid for health"."""
+        held = {fold_word(word) for entity in self.entities for word in entity}
+        named = {at for start, end, _ in self._written for at in range(start, end)}
+        for at, word in enumerate(self.folded):
+            self.unread[at] &= at in named or fold_word(word) not in held
+
+    @functools.cached_property
+    def _entity_places(self) -> list[tuple[int, int]]:
+        """The start and end of each place where the query writes an entity: its whole text, or
+        where it is nowhere whole, a run of two or more of its words, "World Health" of "World
+        Health Organisation" for "World Health Organization"."""
+        places: list[tuple[int, int]] = []
+        for entity in self.entities:
+            if whole := self._runs(entity):
+                places += whole
+                continue
+            own = {fold_word(word) for word in entity}
+            telling = own - FUNCTION_WORDS
+            held = [fold_word(word) in {*own, "and"} for word in self.folded]
+            for its, run in groupby(range(len(held)), held.__getitem__):
+                found = [*run]
+                if its and len(telling & {fold_word(self.folded[at]) for at in found}) > 1:
+                    places.append((found[0], found[-1] + 1))
+        return places
 
     def with_names(
         self, part: ParsedPart, names: Sequence[_Name], *, lost: Sequence[CodeRow | None]
@@ -566,10 +594,16 @@ class _QueryWords:
 
     @functools.cached_property
     def _written(self) -> list[tuple[int, int, frozenset[str]]]:
-        """The start, end and codes of every whole purpose name in the query, the longest first."""
+        """The start, end and codes of every whole purpose name in the query, the longest first.
+        One within an entity's place is the entity's, and is none."""
         longest = _longest_name(self.index)
         spans = ((at, end) for at in range(len(self.tokens)) for end in self._ends(at, longest))
-        found = [(*span, codes) for span in spans if (codes := self._codes(*span))]
+        found = [
+            (*span, codes)
+            for span in spans
+            if not any(start <= span[0] and span[1] <= end for start, end in self._entity_places)
+            and (codes := self._codes(*span))
+        ]
         return sorted(found, key=lambda name: name[0] - name[1])
 
     def beside(self, name: _Name) -> list[str]:

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
+from dfo_apis.search.reading.matches.qualifier_lookup import COMPARISON_CONNECTIVES
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
@@ -292,12 +293,24 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     sectors = compared_sectors(parts, query=query, index=index)
     in_comparison = [not sectors.codes.isdisjoint(part.purpose_codes) for part in parts]
     parts, unapplied, unread_sectors = with_sector_words(
-        parts, query=query, claimed=[_claimed([part]) for part in parts], index=index
+        parts,
+        query=query,
+        claimed=[_claimed([part], entities=False) for part in parts],
+        index=index,
     )
     role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
     read = [
-        part.model_copy(update={"separate": True})
-        if (marked or compared) and not part.separate
+        part.model_copy(
+            update={
+                "separate": True,
+                "qualifiers": [
+                    text
+                    for text in part.qualifiers
+                    if text.casefold() not in COMPARISON_CONNECTIVES
+                ],
+            }
+        )
+        if marked or compared
         else part
         for part, marked, compared in zip(parts, reading.separate, in_comparison, strict=True)
     ]
@@ -394,16 +407,16 @@ def _with_side_word(part: ParsedPart, *, axis: RoleAxis, word: str) -> ParsedPar
     return part.model_copy(update={"open_roles": stated})
 
 
-def _claimed(parts: Sequence[ParsedPart]) -> list[str]:
-    """The query words the parts' fields claim: each measure, entity, source mention,
-    code, qualifier, breakdown, purpose code, operation phrase, time and unit text, and each year a date
+def _claimed(parts: Sequence[ParsedPart], *, entities: bool = True) -> list[str]:
+    """The query words the parts' fields claim: each measure, entity (with `entities`), source
+    mention, code, qualifier, breakdown, purpose code, operation phrase, time and unit text, and each year a date
     gives, as the raw-text door lists its extraction's."""
     return [
         text
         for part in parts
         for text in (
             part.variable_text,
-            *(entity.text for entity in part.entities or ()),
+            *(entity.text for entity in part.entities or () if entities),
             *(mention.text or "" for mention in part.sources),
             part.source_code or "",
             *part.qualifiers,
