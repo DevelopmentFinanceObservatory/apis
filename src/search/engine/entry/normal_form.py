@@ -13,7 +13,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from dfo_apis.search.models.doors.request import Operation, ParsedPart
+from dfo_apis.search.models.doors.request import (
+    PARSED_MAX_VARIABLE_TEXT_CHARS,
+    Operation,
+    ParsedPart,
+)
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.reading.words.dates import is_forecast_target
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
@@ -38,6 +42,7 @@ def normalise_read(
     - A currency the query writes as the measure's qualifier joins the qualifiers
       (`parsed_fields.with_currency_qualifier`), and constant prices alone name the price
       basis "real" (`parsed_fields.with_price_basis`).
+    - An "&" between two words of the measure is "and", as the names of codes write it.
     - An included source mention whose words name no admitted source leaves the sources
       and joins the qualifiers (`parsed_fields.without_unmatched_sources`), so the part
       warns for it as a phrase not applied in place of refusing `source_not_resolved`, as
@@ -56,6 +61,9 @@ def normalise_read(
     normal = []
     for part in parts:
         part = with_price_basis(with_currency_qualifier(part, unclaimed=reader.unclaimed))
+        measure = part.variable_text.replace(" & ", " and ")
+        if measure != part.variable_text and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
+            part = part.model_copy(update={"variable_text": measure})
         part, unmatched = without_unmatched_sources(part)
         if unmatched:
             part = part.model_copy(update={"qualifiers": [*part.qualifiers, *unmatched]})

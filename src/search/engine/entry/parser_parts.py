@@ -278,8 +278,8 @@ class ParserQueryReading:
 def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
     """`parts`, which the parser service read from `query`, read against its words
     (`ParserQueryReading`). A part posted `separate` stays so. A sector the reader left out,
-    or wrote as a number the query does not have, is back in its part's measure first
-    (`sector_words.with_sector_words`)."""
+    or wrote as a number the query does not have, is back in the query's words first, in the
+    measure or as a qualifier (`sector_words.with_sector_words`)."""
     parts = with_sector_words(parts, query=query, claimed=_claimed(parts), index=get_index())
     reading = read_sources(query, [part.variable_text for part in parts])
     role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
