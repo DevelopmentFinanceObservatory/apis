@@ -41,21 +41,27 @@ import functools
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, UnitCell, unit_cell_from_json
+from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    UnitCell,
+    unit_cell_from_json,
+)
 from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
-from dfo_analysis_engine.kernel.columnar import no_sets
+from dfo_analysis_engine.kernel.columnar import distinct, in_periods, no_sets
 from dfo_analysis_engine.kernel.common import (
     Exclusions,
     FloorGrid,
     GapReason,
     KeyPairs,
+    Units,
     entity_roles,
 )
 from dfo_analysis_engine.kernel.compared_units import (
@@ -128,7 +134,7 @@ from dfo_analysis_engine.verbs.compare import CompareResult
 from dfo_analysis_engine.verbs.filter import FilterResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.verbs.join import JoinResult
-from dfo_analysis_engine.verbs.rank import RankResult
+from dfo_analysis_engine.verbs.rank import RankResult, year_in_window
 from dfo_analysis_engine.verbs.sum_of import SumOfResult
 
 __all__ = [
@@ -220,7 +226,11 @@ class Policy:
     into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
     pair. `zero_years` gives, for the computed tree of the input of a mean or lowest value over
     years, or of a change between two, the years without a row that it counts as zero
-    (`kernel.keys.ZeroYears`), and `None` for an input whose missing rows say nothing. `None` counts none."""
+    (`kernel.keys.ZeroYears`), and `None` for an input whose missing rows say nothing. `None`
+    counts none. `is_ratio` says of a unit whether its values are ratios, and has a step that
+    adds several years of them into one value refused, with the periods in the refusal's `fix`,
+    whatever steps are between it and the ratio. `None` refuses a sum of composed units alone
+    (`composed_unit_sum_unsupported`)."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -233,6 +243,7 @@ class Policy:
     input_refused: InputRefused | None = None
     compared_unit: ComparesUnits | None = None
     zero_years: CountsZeroYears | None = None
+    is_ratio: Callable[[UnitCell], bool] | None = None
 
     def __post_init__(self) -> None:
         if self.sums_by_members and self.input_refused is None:
@@ -994,6 +1005,50 @@ def _counts_zero_years(op_spec: OpSpecVariant) -> bool:
     )
 
 
+def _years_added(op_spec: OpSpecVariant, frame: Frame) -> list[str]:
+    """The periods of `frame` that `op_spec` reads, where it adds two of them or more into one value.
+    Empty for any other call, and for one that names a column `frame` lacks."""
+    if not isinstance(op_spec, AggregateOpSpec | RankOpSpec) or op_spec.aggregation != "sum":
+        return []
+    if isinstance(op_spec, AggregateOpSpec):
+        keys = {*op_spec.group_by}
+    else:
+        keys = {*op_spec.rank_by, *op_spec.partition_by}
+        if op_spec.per_period:
+            keys.add(TIME_PERIOD_COLUMN)
+    table = frame.table
+    if TIME_PERIOD_COLUMN in keys or not keys <= {*table.column_names}:
+        return []
+    periods = distinct(table, TIME_PERIOD_COLUMN)
+    if (
+        isinstance(op_spec, RankOpSpec)
+        and op_spec.window_start is not None
+        and op_spec.window_end is not None
+    ):
+        start, end = int(op_spec.window_start), int(op_spec.window_end)
+        periods = [
+            period for period in periods if year_in_window(period, start_year=start, end_year=end)
+        ]
+        table = table.filter(in_periods(table, periods))
+    if len(periods) < 2:
+        return []
+    lines = table.group_by([*keys]).aggregate([(TIME_PERIOD_COLUMN, "count_distinct")])
+    counts = cast("list[int]", lines.column(f"{TIME_PERIOD_COLUMN}_count_distinct").to_pylist())
+    return periods if max(counts) > 1 else []
+
+
+def _refuse_ratios_added(
+    op_spec: OpSpecVariant, frame: Frame, *, is_ratio: Callable[[UnitCell], bool]
+) -> None:
+    """Refuse `composed_unit_sum_unsupported` for an `op_spec` that adds several years of ratios."""
+    if not (periods := _years_added(op_spec, frame)):
+        return
+    units = Units.of(frame.table).declared()
+    if units and all(map(is_ratio, units)):
+        refusal = Refusal.composed_unit_sum_unsupported(verb=op_spec.verb, unit=units[0])
+        raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "periods": periods}))
+
+
 @dataclass(kw_only=True)
 class _Walk:
     roots: Mapping[int, _Root]
@@ -1068,6 +1123,10 @@ class _Walk:
                 for slot, each in inputs.items():
                     if (refusal := refused_by(each.frame, trees[slot])) is not None:
                         raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
+            if self.policy.is_ratio is not None:
+                _refuse_ratios_added(
+                    built, inputs["frame_ref"].frame, is_ratio=self.policy.is_ratio
+                )
             call = call_verb(
                 built,
                 inputs,

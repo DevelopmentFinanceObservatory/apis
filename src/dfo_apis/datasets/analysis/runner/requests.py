@@ -1273,6 +1273,15 @@ class CountsAbsentYears(Protocol):
 
 
 @runtime_checkable
+class KnowsRatios(Protocol):
+    """A root source that says which units are of ratios, whose years no step may add."""
+
+    def is_ratio(self, unit: UnitCell) -> bool:
+        """Whether the values in `unit` are ratios (`evaluate.Policy`)."""
+        ...
+
+
+@runtime_checkable
 class ComparesInputUnits(Protocol):
     """A root source that says what the units of its rows are."""
 

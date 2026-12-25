@@ -243,6 +243,18 @@ def test_amounts_in_unlike_units_are_refused_with_the_unit_to_state(
     assert _built(monkeypatch, (_CURRENT, _CURRENT), *steps)
 
 
+@pytest.mark.parametrize("ratio", [_SHARE, _QUOTIENT], ids=["share", "quotient"])
+def test_the_years_of_a_ratio_of_two_stored_datasets_are_not_added(monkeypatch, ratio):
+    years = {"as": "s", "op": "aggregate", "input": "r", "by": [], "period": "all"}
+    units = (_CURRENT, _CURRENT)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, units, _two(ratio), {**years, "operation": "sum"})
+
+    assert refused.value.code is RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+    assert _built(monkeypatch, units, _two(ratio), {**years, "operation": "mean"})
+
+
 @pytest.mark.parametrize(
     ("units", "qualifiers"),
     [

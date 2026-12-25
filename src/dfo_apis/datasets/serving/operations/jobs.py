@@ -201,6 +201,8 @@ CALLER_QUEUED_MAX = 4
 # The most inputs a derived definition may name, the contract's `derive_inputs` bound
 # (`x-input-bounds`), which route 6 checks.
 DERIVE_INPUTS_MAX = 8
+# The most steps it may have, the contract's `derive_steps`.
+DERIVE_STEPS_MAX = 20
 
 # Queued jobs one caller may have in all, those a new build waits on included: a derived build
 # and the most inputs it may name. A deeper tree whose builds are all asked for can need more,

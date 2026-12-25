@@ -138,6 +138,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, BinaryIO, Protocol, cast
 
+from dfo_analysis_engine.kernel.memberships import AtOneDate
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
@@ -157,11 +158,13 @@ from dfo_apis.datasets.analysis.builds.build import (
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, ends_before_it_starts
+from dfo_apis.datasets.analysis.builds.variable_names import resolved_variables
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.step_refusals import (
     Labels,
     levels_mixed_detail,
+    ratio_of_totals,
     step_refusal_detail,
 )
 from dfo_apis.datasets.identities.adapter import identity_composite
@@ -212,6 +215,7 @@ from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definit
 from dfo_apis.datasets.serving.operations.amounts_check import checked_before
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_waiters
 from dfo_apis.datasets.serving.operations.jobs import (
+    DERIVE_STEPS_MAX,
     GUEST_TIER,
     INTERNAL_ERROR,
     REBUILD_MODE_PREFIX,
@@ -237,6 +241,8 @@ from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.series_relations import at_one_date as held_at
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -1005,6 +1011,7 @@ def _derived_outcome(
             raise
         with services.store.transaction() as tx:
             lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
+            held = _held_at_one_date(tx, versions, code_index=deps.code_index)
         if refused.code is RefusalCode.PLACE_LEVELS_MIXED and refused.verb == "rank":
             raise DefinitionNotBuildable(
                 levels_mixed_detail(
@@ -1016,7 +1023,13 @@ def _derived_outcome(
         )
         _fail_refused(
             job,
-            step_refused_problem(refused, definition=definition, lines=lines, labels=_labels(deps)),
+            step_refused_problem(
+                refused,
+                definition=definition,
+                lines=lines,
+                labels=_labels(deps),
+                at_one_date=held,
+            ),
             inputs=inputs_recorded,
             job_store=job_store,
             services=services,
@@ -1028,6 +1041,27 @@ def _derived_outcome(
             raise
         job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
         return None
+
+
+def _held_at_one_date(
+    tx: Transaction, versions: Mapping[str, InputVersion], *, code_index: CodeIndex | None
+) -> frozenset[str]:
+    """The inputs among `versions` with a variable whose amounts are held at one date, such as a
+    debt or a population, those that a stored calculation reads with them."""
+    if code_index is None:
+        return frozenset()
+    kind = partial(held_at, index=code_index)
+
+    def held(version_id: str) -> bool:
+        version = v2_versions.get_version(tx, version_id)
+        if version is None:
+            return False
+        return any(map(held, version.inputs.values())) or any(
+            kind(variable) in (AtOneDate.MONEY, AtOneDate.PEOPLE)
+            for variable in resolved_variables(version)
+        )
+
+    return frozenset(name for name, version in versions.items() if held(version.version_id))
 
 
 def _past_guest_cap(job: Job, cost: TreeEstimate) -> bool:
@@ -1969,16 +2003,32 @@ def step_refused_problem(
     definition: Mapping[str, Any],
     lines: Mapping[str, Lines],
     labels: Labels,
+    at_one_date: Collection[str] = (),
 ) -> dict[str, object]:
     """The `/v2` problem for a derived build whose data one of its steps refuses. The engine's
     code is stored, which `v2.codes.stored_problem` answers as `derive_step_invalid` with that
     code as its cause, or as the v2 code of a size ceiling. Its detail is in the words of
     `definition`, the `lines` of its inputs and the `labels` of what it names
-    (`step_refusals.step_refusal_detail`). A step whose period ends before it starts
+    (`step_refusals.step_refusal_detail`), with the inputs whose amounts are `at_one_date`. Where
+    the definition says how to divide the totals of a ratio whose years a step adds, `next` stores
+    the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it starts
     (`tree.ends_before_it_starts`), the one invalid argument a build meets, is stored as the v2
     problem it answers, with a cause of its own."""
     backwards = refused.code is RefusalCode.OP_SPEC_INVALID
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
+    settled = ratio_of_totals(
+        refused,
+        definition,
+        at_one_date=at_one_date,
+        most_steps=DERIVE_STEPS_MAX,
+    )
+    detail = (
+        "A step's result is too large to store. Narrow its inputs, or add a filter step."
+        if ceiling
+        else step_refusal_detail(
+            refused, definition, lines=lines, labels=labels, at_one_date=at_one_date
+        )
+    )
     return {
         "status": 422,
         **(
@@ -1987,10 +2037,11 @@ def step_refused_problem(
             else {"code": refused.code.value}
         ),
         "action": "fix",
-        "detail": (
-            "A step's result is too large to store. Narrow its inputs, or add a filter step."
-            if ceiling
-            else step_refusal_detail(refused, definition, lines=lines, labels=labels)
+        "detail": detail if settled is None else f"{detail} The request in next divides the sums.",
+        **(
+            {}
+            if settled is None
+            else {"next": [{"method": "POST", "href": "/v2/datasets", "body": {"derive": settled}}]}
         ),
     }
 

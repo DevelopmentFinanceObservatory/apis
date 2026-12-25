@@ -8,6 +8,7 @@ from typing import Any, overload
 
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.kernel.columnar import distinct
@@ -77,6 +78,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     CountsAbsentYears,
     EvaluationFacts,
     HeadsUnsettled,
+    KnowsRatios,
     Latest,
     LocatedRoot,
     RefusesInputs,
@@ -595,6 +597,7 @@ def evaluated(
         input_refused=source.input_refused if isinstance(source, RefusesInputs) else None,
         compared_unit=source.compared_unit if isinstance(source, ComparesInputUnits) else None,
         zero_years=source.zero_years if isinstance(source, CountsAbsentYears) else None,
+        is_ratio=source.is_ratio if isinstance(source, KnowsRatios) else None,
     )
     if source.code_index is None:
         return computed
@@ -641,11 +644,13 @@ def evaluated_frames(
     enrichment: EnrichmentLookup | None = None,
     compared_unit: ComparesUnits | None = None,
     zero_years: CountsZeroYears | None = None,
+    is_ratio: Callable[[UnitCell], bool] | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
     (`Engine.matched`). `memberships`, `overlapping` and `enrichment` are as `evaluated` takes
-    them, and `input_refused`, `compared_unit` and `zero_years` as `evaluate.Policy` does.
+    them, and `input_refused`, `compared_unit`, `zero_years` and `is_ratio` as
+    `evaluate.Policy` does.
     Times under the `evaluate` phase.
 
     Raises:
@@ -666,6 +671,7 @@ def evaluated_frames(
             input_refused=input_refused,
             compared_unit=compared_unit,
             zero_years=zero_years,
+            is_ratio=is_ratio,
         )
 
 
@@ -683,6 +689,7 @@ def _evaluated_tree(
     input_refused: InputRefused | None,
     compared_unit: ComparesUnits | None,
     zero_years: CountsZeroYears | None,
+    is_ratio: Callable[[UnitCell], bool] | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
@@ -742,6 +749,7 @@ def _evaluated_tree(
                 input_refused=input_refused,
                 compared_unit=compared_unit,
                 zero_years=zero_years,
+                is_ratio=is_ratio,
                 # A derived version states them as warnings (`builds.build.build_derived`).
                 states_coverage=sums_by_members,
             ),

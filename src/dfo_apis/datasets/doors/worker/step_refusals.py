@@ -18,6 +18,11 @@ from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode, deflated_apart
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval
+from dfo_apis.datasets.analysis.builds.divided_totals import (
+    divided_totals,
+    inputs_read,
+    ratio_sides,
+)
 from dfo_apis.datasets.analysis.builds.lines import (
     Lines,
     relative_periods,
@@ -195,15 +200,41 @@ def step_refusal_detail(
     *,
     lines: Mapping[str, Lines],
     labels: Labels = _no_labels,
+    at_one_date: Collection[str] = (),
 ) -> str:
     """What the step of `definition` that raised `refused` found, and a change to the definition
     that settles it. `lines` are the lines of the definition's inputs by name, which say the
-    columns a step can filter on. A place or party has its name from `labels` with its id after
+    columns a step can filter on, and `at_one_date` the inputs whose amounts are held at one date,
+    whose years do not add up. A place or party has its name from `labels` with its id after
     it, since a filter step reads the id, and its name alone from then on."""
     refusal = _marked(refused.refusal)
     step = None if refused.path is None else step_at(definition, refused.path)
     name = None if step is None else str(step["as"])
-    return _named(_step_detail(refusal, refused.verb, name, definition, lines=lines), labels)
+    detail = _ratios_added(refusal, name, definition, at_one_date=at_one_date)
+    if detail is None:
+        detail = _step_detail(refusal, refused.verb, name, definition, lines=lines)
+    return _named(detail, labels)
+
+
+def ratio_of_totals(
+    refused: AnalysisRefused,
+    definition: Mapping[str, Any],
+    *,
+    at_one_date: Collection[str],
+    most_steps: int,
+) -> dict[str, Any] | None:
+    """The `inputs` and `steps` that settle the `refused` sum of several years of a ratio in
+    `definition` (`divided_totals`), or `None` for any other refusal, where the definition does not
+    say how, and where a side reads an input `at_one_date`, whose years do not add up."""
+    periods = refused.refusal.fix.get("periods")
+    if refused.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED or not periods:
+        return None
+    if refused.path is None or (step := step_at(definition, refused.path)) is None:
+        return None
+    sides = ratio_sides(definition, step["as"])
+    if sides is None or inputs_read(definition, sides) & {*at_one_date}:
+        return None
+    return divided_totals(definition, step["as"], periods=periods, most_steps=most_steps)
 
 
 def levels_mixed_detail(
@@ -309,6 +340,38 @@ def _step_detail(
         mean=", or set the step's operation to mean" if verb in _REDUCING else "",
     )
     return detail[0].upper() + detail[1:]
+
+
+def _ratios_added(
+    refusal: Refusal,
+    name: str | None,
+    definition: Mapping[str, Any],
+    *,
+    at_one_date: Collection[str],
+) -> str | None:
+    """Why the step `name` cannot add several years of a ratio, and how to get the ratio of the
+    years together. `None` for any other refusal."""
+    if (
+        refusal.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+        or name is None
+        or "periods" not in refusal.fix
+    ):
+        return None
+    why = (
+        f"The step {name} adds up a ratio over several years, and the sum is not the ratio of "
+        "those years together."
+    )
+    sides = ratio_sides(definition, name)
+    if sides is not None and inputs_read(definition, sides) & {*at_one_date}:
+        return (
+            f"{why} Read one year, or set the step's operation to mean. The amounts it divides "
+            "are held at one date, so their years do not add up either."
+        )
+    two = "the two amounts that the ratio divides" if sides is None else " and ".join(sides)
+    return (
+        f"{why} Add up {two} over the same years first, then divide the sums with a share step, "
+        "or set the step's operation to mean."
+    )
 
 
 def _amounts_apart(
