@@ -17,7 +17,10 @@ import pytest
 
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import MintedQueryMismatch
+from dfo_apis.stores.specs.runtime import import_search_query
 from search.engine.region import promote_validate
+from search.engine.region.promote_ground import minted_answer
+from search.engine.spec_build import AnswerIdentity
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_described_scope as described
 from tests.apis.search.scope.test_described_scope import (
@@ -122,3 +125,57 @@ def test_an_answer_that_reads_other_rows_than_a_version_1_definition_is_an_error
     ):
         described._described(stored_version_1(document), graph)
     assert mismatch.value.members == ["slots"]
+
+
+_DAC1_SOURCE = "provenance/OECDDAC1"
+_CRS_SOURCE = "provenance/OECDCreditorReportingSystem"
+
+
+def _named(document: dict[str, Any], source: str) -> dict[str, Any]:
+    return document | {"facets": {"provenance": bound_to(source)}}
+
+
+def _answer(document: dict[str, Any], source: str) -> AnswerIdentity:
+    """An answer to `document` read from `source`, none of which its elected dataset
+    serves, so it names no source (`spec_build.elected_sources`)."""
+    identity = import_search_query(document, sources=[source])
+    return AnswerIdentity(
+        spec_id="",
+        identity=BaseIdentity.model_validate(identity),
+        slots=[],
+        facets=None,
+        hashed_entities=[],
+        resolved_sources=[],
+        named_groups=(),
+        entity_groups={},
+        served_datasets=frozenset(),
+    )
+
+
+# Grant equivalents with no slot bound, which DAC1 and the CRS both publish.
+_EITHER = _GRANT_EQUIVALENTS | {"slots": _GRANT_EQUIVALENTS["slots"][1:]}
+
+
+def test_a_definition_naming_no_source_is_read_under_the_family_of_its_answer() -> None:
+    """Nothing in the definition or in the answer's sources tells the two datasets apart, and
+    the answer's identity states which one it read."""
+    stored = BaseIdentity.model_validate(_EITHER)
+    minted = minted_answer(_answer(_EITHER, _DAC1_SOURCE), stored)
+    assert minted.identity == stored
+
+
+@pytest.mark.parametrize(
+    ("document", "answered"),
+    [
+        pytest.param(_GRANT_EQUIVALENTS, _EITHER, id="a-family-without-its-slot"),
+        pytest.param(
+            _named(_EITHER, _DAC1_SOURCE), _named(_EITHER, _CRS_SOURCE), id="another-source"
+        ),
+        pytest.param(_named(_EITHER, _DAC1_SOURCE), _EITHER, id="a-source-it-does-not-name"),
+    ],
+)
+def test_an_answer_of_another_family_than_a_version_1_definition_is_an_error(
+    document: dict[str, Any], answered: dict[str, Any]
+) -> None:
+    with pytest.raises(MintedQueryMismatch):
+        minted_answer(_answer(answered, _CRS_SOURCE), BaseIdentity.model_validate(document))
