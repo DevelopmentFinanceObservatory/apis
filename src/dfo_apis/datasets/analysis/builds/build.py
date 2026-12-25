@@ -111,7 +111,8 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
+from types import MappingProxyType
 from typing import Any, Literal, cast
 
 import pyarrow as pa
@@ -306,10 +307,13 @@ from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.builds.price_basis import (
     KEEPS_AMOUNTS,
     QUOTIENT_PRICES,
+    WRITTEN_AMOUNTS,
     NativePrices,
     prices_of,
     stored_amounts_caution,
     versions_under,
+    with_written,
+    written_amounts,
 )
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
@@ -368,6 +372,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     summable_axes,
 )
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
@@ -1834,15 +1839,43 @@ class StoredVersions:
         return self._prices_under(tree).one
 
     def amounts_basis(
-        self, version_ids: Iterable[str], *, keeps_amounts: bool
+        self,
+        version_ids: Iterable[str],
+        *,
+        keeps_amounts: bool,
+        written: Mapping[str, SeriesAmount] = MappingProxyType({}),
     ) -> Callable[[object], NativeBasis | None]:
         """What the native units of the rows computed from `version_ids` are at, by `stat_var`
         (`NativePrices.basis_of`), as `price_basis.version_prices` reads it of the version. A value
-        with no unit is an amount only where every step `keeps_amounts`."""
+        with no unit is an amount only where every step `keeps_amounts`. `written` is what the
+        variables that calculations wrote are amounts in (`amounts_written`)."""
         prices = NativePrices()
         for version_id in version_ids:
             prices |= self._native_prices(version_id)
+        prices = with_written(prices, written)
         return (prices if keeps_amounts else replace(prices, unnamed=False)).basis_of
+
+    def amounts_written(self, tree: Mapping[str, Any]) -> dict[str, SeriesAmount]:
+        """What each variable that the steps of `tree` and the calculations it reads wrote is an
+        amount in, by id. One computed from amounts of several kinds, or of a kind not known, has
+        none."""
+        found: dict[str, SeriesAmount] = {}
+        pending = [tree]
+        while pending:
+            node = pending.pop()
+            if "root" in node:
+                content = node["frame"]["content_version"]
+                version = self.version(self.root_versions.get(content, content))
+                if not version.inputs:
+                    continue
+                found |= written_amounts(version)
+                ref = version.dataset_id
+            else:
+                pending.extend(node["inputs"].values())
+                ref = bare_dcid(node["frame"]["spec_id"])
+            if (amount := self._prices_under(node).declared) is not None:
+                found[ref] = amount
+        return found
 
     def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:
         """What is known of the native units of every input that `tree` reads (`_native_prices`)."""
@@ -2742,7 +2775,13 @@ def build_derived(
         )
         quotient_at = source.quotient_prices(frame, computed.evaluation.tree)
         keeps_amounts = not source.has_step(definition, versions, such=_gives_no_amounts)
-        price_basis = source.amounts_basis(input_ids, keeps_amounts=keeps_amounts)
+        in_rows = set(map(bare_dcid, variables))
+        written = {
+            ref: amount
+            for ref, amount in source.amounts_written(computed.evaluation.tree).items()
+            if ref in in_rows
+        }
+        price_basis = source.amounts_basis(input_ids, keeps_amounts=keeps_amounts, written=written)
         row_fields = {
             **fields,
             **{ref: {**fields.get(ref, {}), "label": name} for ref, name in names.items()},
@@ -2832,6 +2871,11 @@ def build_derived(
             facts[WRITTEN_BY] = of_steps
         if quotient_at is not None:
             facts[QUOTIENT_PRICES] = quotient_at
+        if written:
+            facts[WRITTEN_AMOUNTS] = {
+                ref: {name: value for name, value in asdict(amount).items() if value is not None}
+                for ref, amount in written.items()
+            }
         facts[AMOUNTS_CHECK] = AmountsCheck.after(
             stored,
             settled=not open_again(

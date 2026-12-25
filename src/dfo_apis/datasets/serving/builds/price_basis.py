@@ -42,6 +42,10 @@ QUOTIENT_PRICES = "quotient_prices"
 """The member of a derived version's facts with the prices of the native units its quotients
 divide, which no route serves. Its rows state the two units and not their prices."""
 
+WRITTEN_AMOUNTS = "written_amounts"
+"""The member of a derived version's facts with what each variable that a calculation wrote is an
+amount in, by the id of the variable, which no route serves. The id names no series."""
+
 _DATASET: Final = "spec_"
 
 KEEPS_AMOUNTS = "keeps_amounts"
@@ -203,6 +207,14 @@ class NativePrices:
         return next(iter(self.amounts)) if len(self.amounts) == 1 else None
 
     @property
+    def declared(self) -> SeriesAmount | None:
+        """`amount`, `None` where the variables of the series state other prices than it does."""
+        if self.amount is None:
+            return None
+        prices = None if self.amount.prices == "not_known" else self.amount.prices
+        return self.amount if self.one == prices else None
+
+    @property
     def dollars(self) -> str | None:
         """The one series in current US dollars of every series' measure."""
         return next(iter(self.in_dollars)) if len(self.in_dollars) == 1 else None
@@ -276,8 +288,22 @@ def version_prices(
     with datasets.transaction(deadline=deadline) as tx:
         rows = described_under(tx, ids, levels=DERIVE_DEPTH, most=MOST_DESCRIBED)
     prices = prices_of(versions_under(ids, read=lambda _level: rows).values(), code_index)
+    if isinstance(version, Version):
+        prices = with_written(prices, written_amounts(version))
     keeps = isinstance(version, Version) and version.facts.get(KEEPS_AMOUNTS) is True
     return prices if keeps else replace(prices, unnamed=False)
+
+
+def written_amounts(version: Version) -> dict[str, SeriesAmount]:
+    """What the variables that calculations wrote in `version` are amounts in, by id, as its build
+    recorded them (`WRITTEN_AMOUNTS`)."""
+    found = cast("Mapping[str, Mapping[str, Any]]", version.facts.get(WRITTEN_AMOUNTS) or {})
+    return {ref: SeriesAmount(**amount) for ref, amount in found.items()}
+
+
+def with_written(prices: NativePrices, written: Mapping[str, SeriesAmount]) -> NativePrices:
+    """`prices` with what each variable that a calculation wrote is an amount in."""
+    return replace(prices, by_variable=prices.by_variable | frozenset(written.items()))
 
 
 def priced_unit(
@@ -522,6 +548,7 @@ __all__ = [
     "KEEPS_AMOUNTS",
     "MOST_DESCRIBED",
     "QUOTIENT_PRICES",
+    "WRITTEN_AMOUNTS",
     "NativePrices",
     "native_prices",
     "other_amounts_caution",
@@ -534,4 +561,6 @@ __all__ = [
     "version_price_basis",
     "version_prices",
     "versions_under",
+    "with_written",
+    "written_amounts",
 ]

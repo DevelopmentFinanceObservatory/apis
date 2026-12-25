@@ -40,6 +40,7 @@ from dfo_apis.datasets.analysis.builds import measure_changes, variable_names
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
+from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds import price_basis, takedown
@@ -5215,7 +5216,8 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     for dataset in (joined, over):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
-        assert not {"written_by", "quotient_prices", "keeps_amounts"} & created.json().keys()
+        kept_back = {"written_by", "written_amounts", "quotient_prices", "keeps_amounts"}
+        assert not kept_back & created.json().keys()
         # An id is in no label of the facts, also of a version stored with one.
         first, second = sorted(expected)
         labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
@@ -5230,6 +5232,8 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         quotients.append(facts.get("quotient_prices"))
         ids = {name: ref for ref, name in _csv_names(rig, created.json()).items()}
         assert ids.keys() == expected
+        # The version over the stored one says what its variables are amounts in as well.
+        assert facts["written_amounts"].keys() == {bare_dcid(ref) for ref in ids.values()}
         bare = json.dumps(facts["series"]).replace(first, ids[first]).replace(second, ids[second])
         _sql(
             "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",

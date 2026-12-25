@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from contextlib import nullcontext
+from dataclasses import asdict
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -29,6 +31,7 @@ from dfo_apis.datasets.serving.builds.native_units import (
 )
 from dfo_apis.datasets.serving.builds.price_basis import (
     KEEPS_AMOUNTS,
+    WRITTEN_AMOUNTS,
     NativePrices,
     native_prices,
     other_amounts_caution,
@@ -39,6 +42,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
 )
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    SeriesAmount,
     declared_amount,
     in_current_dollars,
 )
@@ -1743,3 +1747,68 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
     assert str(caution["detail"]).startswith(f"The figures are in {are}, not in")
     dollars = in_current_dollars(series)
     assert (f"read {dollars}" in str(error.value)) is (dollars is not None)
+
+
+def _computed(dataset_id: str, inputs: dict[str, str], written: dict[str, SeriesAmount]) -> Version:
+    """A stored version computed from `inputs`, which records what its variables are amounts in."""
+    amounts = json.loads(json.dumps({ref: asdict(amount) for ref, amount in written.items()}))
+    return Version(
+        version_id="cv_computed",
+        dataset_id=dataset_id,
+        built_at=_BUILT,
+        read_at=_BUILT,
+        release=None,
+        release_read_at=_BUILT,
+        facts={WRITTEN_AMOUNTS: amounts},
+        files={},
+        inputs=inputs,
+    )
+
+
+def test_a_variable_a_calculation_wrote_is_in_the_unit_of_what_it_is_computed_from(monkeypatch):
+    """A join keeps the rows of two steps, whose ids name no series, and of a calculation that a
+    dataset of its own already holds."""
+
+    def root(name: str) -> dict[str, Any]:
+        return {"root": name, "frame": {"content_version": name}}
+
+    def step(verb: str, written: str, *over: dict[str, Any]) -> dict[str, Any]:
+        inputs = dict(zip(("a", "b"), over, strict=False))
+        return {"op_spec": {"verb": verb}, "frame": {"spec_id": written}, "inputs": inputs}
+
+    source = StoredVersions(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=None,
+    )
+    source.versions |= _MIXED
+    real = source.amounts_written(step("compare", "ops_real", root("cv_real"), root("cv_real")))
+    source.versions["cv_inner"] = _computed("spec_inner", {"a": "cv_ppp"}, real)
+    ppp = step("quotient_of", "ops_ppp", root("cv_ppp"), root("cv_people"))
+    usd = step("quotient_of", "ops_usd", root("cv_usd"), root("cv_people"))
+    both = step("compare", "ops_both", root("cv_ppp"), root("cv_usd"))
+    tree = step(
+        "join",
+        "ops_join",
+        step("join", "ops_j", ppp, usd),
+        step("join", "ops_k", both, root("cv_inner")),
+    )
+
+    written = source.amounts_written(tree)
+    inputs = ["cv_ppp", "cv_usd", "cv_real", "cv_people"]
+    top = _computed("spec_top", {name: name for name in inputs}, written)
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: _MIXED)
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+    read = version_prices(top, None, datasets=datasets)
+    of_build = source.amounts_basis(inputs, keeps_amounts=False, written=written)
+
+    stated = {ref: priced_unit("USDollar", f"dcid:{ref}", prices=read) for ref in written}
+    assert stated == {
+        "ops_ppp": _PPP_NOW,
+        "ops_usd": {"currency": "USD", "prices": "current"},
+        "ops_real": _REAL_DOLLARS,
+        "spec_inner": _PPP_NOW,
+    }
+    assert priced_unit("USDollar", "dcid:ops_both", prices=read) is None
+    assert all(of_build(ref) == read.basis_of(ref) for ref in written)
