@@ -96,10 +96,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
-from dfo_apis.datasets.serving.builds.price_basis import (
-    other_amounts_caution,
-    version_price_basis,
-)
+from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -111,6 +108,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
+from dfo_apis.datasets.serving.reads.other_amounts import other_amounts_caution
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     raw_fetch_guard,
 )

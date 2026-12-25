@@ -65,6 +65,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import REVOKED, SCOPE_UNSETT
 from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.submit import submit_over_budget
+from dfo_apis.datasets.serving.reads.other_amounts import refuse_relabelled
 from dfo_apis.datasets.wire.codes.materialise import (
     CompositeUnservable,
     CompositeWindowUnsupported,
@@ -729,6 +730,8 @@ def serve_mint(
         # Work within the budget meets the same refusal as it starts (`materialise_and_record`).
         with phase("block_read"):
             definition_deps.version_writer.refuse_blocked(stored.spec_id)
+        if served.head is None:
+            refuse_relabelled(stored, requests)
     try:
         submit_over_budget(
             subject_id=stored.spec_id,

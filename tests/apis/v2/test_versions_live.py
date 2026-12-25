@@ -36,7 +36,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds import build, later_files, price_basis
+from dfo_apis.datasets.serving.builds import build, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -57,6 +57,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     ENQUEUE_TIMEOUT_SECONDS,
     FakeTaskClient,
 )
+from dfo_apis.datasets.serving.reads import other_amounts
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
@@ -727,8 +728,8 @@ def _asked_in_us_dollars(monkeypatch: pytest.MonkeyPatch) -> None:
             for each in requests
         ]
 
-    for module, name in ((v2_jobs, "refuse_other_amounts"), (build, "other_amounts_caution")):
-        checks = getattr(price_basis, name)
+    for module, name in ((other_amounts, "refuse_other_amounts"), (build, "other_amounts_caution")):
+        checks = getattr(other_amounts, name)
         monkeypatch.setattr(
             module, name, lambda requests, *shape, checks=checks: checks(asked(requests), *shape)
         )

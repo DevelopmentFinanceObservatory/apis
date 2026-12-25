@@ -34,12 +34,14 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     WRITTEN_AMOUNTS,
     NativePrices,
     native_prices,
-    other_amounts_caution,
     priced_unit,
-    refuse_other_amounts,
-    stored_amounts_caution,
     version_price_basis,
     version_prices,
+)
+from dfo_apis.datasets.serving.reads.other_amounts import (
+    other_amounts_caution,
+    refuse_other_amounts,
+    stored_amounts_caution,
 )
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (

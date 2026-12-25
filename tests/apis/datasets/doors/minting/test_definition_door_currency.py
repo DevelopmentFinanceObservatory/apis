@@ -50,6 +50,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.origin_catalogue.tables import series_prices
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
@@ -76,11 +78,17 @@ from tests.apis.datasets.doors.minting.test_definition_door import (
     _STAT_VAR_B,
     _STAT_VAR_REF,
     _coverage_service,
+    _currency_graph,
+    _currency_sdmx_transport,
     _described_two_member_graph,
     _mint_one_spec,
     _multi_stat_var_sdmx_transport,
+    _register_currency_spec,
 )
 from tests.apis.datasets.doors.minting.test_definition_door import _client as _base_client
+from tests.apis.datasets.doors.minting.test_definition_door import (
+    _unit_request_identity as _identity_asking_for,
+)
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_materialise_semaphore import _FrameTrackingLedger
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
@@ -1579,3 +1587,65 @@ def test_an_empty_probe_writes_nothing_until_its_registry_check_completes():
     assert arrived.json()["coverage"]["rows"] == 1
     assert arrived.json()["content_version"] != empty["content_version"]
     assert head_store.head_for(spec_id).content_version == arrived.json()["content_version"]
+
+
+@pytest.mark.parametrize(
+    "amount",
+    [
+        SeriesAmount("USD", "constant", None, 2015),
+        SeriesAmount("international", "current"),
+    ],
+    ids=["constant", "purchasing-power"],
+)
+@pytest.mark.parametrize("state", ["new", "stored"])
+def test_a_unit_that_would_only_rename_the_figures_refuses_a_dataset_with_no_version(
+    monkeypatch, amount, state
+):
+    """The graph gives these figures the unit of current US dollars. A dataset that has a version
+    keeps it, and a later build makes it again as it is."""
+    head_store = _FakeHeadStore()
+    version_store = FakeVersionRecordDatasetStore()
+    client = _base_client(
+        graph=_currency_graph(
+            unit="CurrencyUSD", extra_arcs={"CurrencyUSD": {"typeOf": ("CurrencyUnit",)}}
+        ),
+        sdmx_transport=_currency_sdmx_transport("CurrencyUSD"),
+        coverage=_coverage_service(unit="CurrencyUSD"),
+        head_writer=head_store,
+        version_store=version_store,
+        artifact_store=_RenderableArtifactStore(
+            inventory=LiveArtifactInventory(store=version_store)
+        ),
+    )
+    identity = _identity_asking_for({"currency": "USD", "prices": "current"})
+    spec_id = _register_currency_spec(client, identity=identity)
+    body = {
+        "schema_version": 1,
+        "input": {
+            "kind": "spec_id",
+            "spec_id": spec_id,
+            "definition": wire_definition_for(spec_id=spec_id, identity=identity),
+        },
+        "options": {"bundle": False},
+    }
+    if state != "new":
+        first = client.post("/api/datasets", json=body)
+        assert first.status_code == 200, first.text
+        head_store.age_head(spec_id, age=_PAST_MAX_AGE)
+    monkeypatch.setattr(series_prices, "_series_amounts", lambda: {_STAT_VAR: amount})
+
+    minted = client.post("/api/datasets", json=body)
+    read = client.get(f"/api/datasets/{spec_id}")
+
+    for answer in (minted, read):
+        if state == "stored":
+            assert answer.status_code == 200, answer.text
+            assert answer.json()["content_version"] == first.json()["content_version"]
+            continue
+        assert answer.status_code == 422, answer.text
+        problem = answer.json()
+        assert problem["code"] == "recipe_not_declared"
+        assert problem["cause"]["code"] == "nominal_undeclared"
+        assert "pointer" not in problem
+    if state == "stored":
+        assert minted.json()["trace"]["served_from"] == "materialise"

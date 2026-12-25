@@ -930,7 +930,7 @@ def _state_unit_caution(
     tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
 ) -> None:
     """State on the locked `row`, which keeps its own facts, the warning of a build's `facts` that its
-    figures are not in the unit asked for (`price_basis.other_amounts_caution`), in place of the one
+    figures are not in the unit asked for (`other_amounts.other_amounts_caution`), in place of the one
     it has, which goes where the build gives none."""
     stated = cast("list[Mapping[str, object]]", row.facts.get("warnings") or [])
     built = cast("list[Mapping[str, object]]", facts.get("warnings") or [])

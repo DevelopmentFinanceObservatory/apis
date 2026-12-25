@@ -190,7 +190,6 @@ from dfo_apis.datasets.serving.builds.later_files import (
     write_later_file,
     xlsx_rows,
 )
-from dfo_apis.datasets.serving.builds.price_basis import refuse_other_amounts
 from dfo_apis.datasets.serving.builds.publication import (
     Publication,
     Published,
@@ -226,6 +225,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     started_for_guest,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.serving.reads.other_amounts import refuse_relabelled
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.shared_amounts import UNLIKE_UNITS, certain_cause
 from dfo_apis.stores.artifacts.named import NamedReads
@@ -508,12 +508,12 @@ def resolve_build_requests(
     """The definition a build of `dataset_id` records and the requests its members build, as
     the module docstring describes. Route 8's estimate reads the same. A unit that would only rename
     the figures is refused to a dataset with no version in `store`. One that has a version is built
-    again, and its version warns of the unit (`price_basis.other_amounts_caution`).
+    again, and its version warns of the unit (`other_amounts.other_amounts_caution`).
 
     Raises:
         SpecNotFound: `dataset_id` is not registered.
         DefinitionNotBuildable: as `legacy_build_definition` and `scope_to_family`.
-        RecipeNotDeclaredError: as `refuse_other_amounts`.
+        RecipeNotDeclaredError: as `refuse_relabelled`.
     """
     with phase("resolve"):
         stored = deps.spec_reader.read_definition(dataset_id)
@@ -524,23 +524,22 @@ def resolve_build_requests(
                 stored, code_index=deps.code_index, registry=deps.registry
             )
             requests = rehydrate_stored(served, deps=deps)
-            _refuse_other_amounts(served, requests, store=store)
+            _refuse_relabelled(served, requests, store=store)
             return served, requests
         requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
-    _refuse_other_amounts(stored, requests, store=store)
+    _refuse_relabelled(stored, requests, store=store)
     return stored, scope_to_family(stored, requests)
 
 
-def _refuse_other_amounts(
+def _refuse_relabelled(
     definition: StoredDefinition,
     requests: Sequence[MaterialisationRequest],
     *,
     store: DatasetStore,
 ) -> None:
-    """`refuse_other_amounts` for a dataset with no version but withdrawn ones."""
-    shape = definition.identity.get("shape")
+    """`refuse_relabelled` for a dataset with no version but withdrawn ones."""
     try:
-        refuse_other_amounts(requests, cast("Mapping[str, object]", shape or {}))
+        refuse_relabelled(definition, requests)
     except RecipeNotDeclaredError:
         with store.transaction() as tx:
             if v2_versions.has_version(tx, definition.spec_id):

@@ -310,7 +310,6 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     WRITTEN_AMOUNTS,
     NativePrices,
     prices_of,
-    stored_amounts_caution,
     versions_under,
     with_written,
     written_amounts,
@@ -332,6 +331,7 @@ from dfo_apis.datasets.serving.builds.unstated_parties import (
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.serving.reads.other_amounts import stored_amounts_caution
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions

@@ -191,7 +191,7 @@ def is_ratio(unit: ComposedUnit, basis: NativeBasis | None) -> bool:
 def _only_asked_for(cell: object, basis: NativeBasis | None) -> bool:
     """Whether `cell` is a unit that a definition asked for and no conversion made. None converts
     an amount declared in purchasing-power dollars or at constant prices
-    (`price_basis.refuse_other_amounts`), so its figures are the declared ones."""
+    (`other_amounts.refuse_other_amounts`), so its figures are the declared ones."""
     return (
         isinstance(cell, UnitRequest)
         and basis is not None
