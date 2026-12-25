@@ -213,9 +213,10 @@ named last, as a member state does for the European Union's aid. It decides whic
 finding names, and never whether there is one."""
 
 
-SHARED_AMOUNTS_RULES = 3
+SHARED_AMOUNTS_RULES = 4
 """The version of the rules by which a result is refused, or has a caution, for what its values add
-up: the checks of `run.amounts`, and the facts of series, places and parties that they are given.
+up: the checks of `run.amounts`, the facts of series, places and parties that they are given, and
+the refusal of amounts in the currencies of several places (`run.checked_calls`).
 Whoever changes a check, or a declared fact such as a row of `NESTINGS` in the code index, raises it
 in the same change where that alters what is refused or cautioned. A caller stores it with a result,
 so that one checked under earlier rules can be told."""

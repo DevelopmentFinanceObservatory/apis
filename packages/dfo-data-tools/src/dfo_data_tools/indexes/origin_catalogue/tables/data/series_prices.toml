@@ -3,14 +3,16 @@
 # five-tuple of a family. The series of one collection share the base year of their constant
 # prices, and in local currency the currency of each place.
 
-# Series of no amount, whose titles name a currency.
+# Series of no amount, whose titles name a currency or which the registry gives prices.
 not_money = [
   "undata/sdg/SERIES-NV_IND_MANF",
   "undata/sdg/SERIES-NV_IND_MANF_CD",
+  "undata/sdg/SERIES-NY_GDP_PCAP",
   "undata/sdg/SERIES-SI_RMT_COST",
   "undata/sdg/SERIES-SI_RMT_COST_BC",
   "undata/sdg/SERIES-SI_RMT_COST_SC",
   "undata/sdg/SERIES-SI_RMT_COST_SND",
+  "undata/sdg/SERIES-SL_EMP_PCAP",
   "undata/unido/SERIES-SDG9_EN_ATM_CO2MVA",
   "undata/who/SERIES-CCO_1",
   "worldBank/6_1_PRIMARY_ENERGY_INTENSITY",
@@ -48,6 +50,7 @@ not_money = [
 
 # Local currency for one unit of each currency.
 [exchange_rates]
+"undata/sdg/SERIES-PA_NUS_ATLS" = "USD"
 "worldBank/PA_NUS_ATLS" = "USD"
 "worldBank/PA_NUS_FCRF" = "USD"
 "worldBank/PA_NUS_PPP" = "international"
@@ -190,6 +193,7 @@ prices = "constant"
 series = [
   "undata/sdg/SERIES-DC_TOF_URBINFRA",
   "undata/sdg/SERIES-EG_IFF_RANDN",
+  "undata/sdg/SERIES-GF_COM_PPPI_KD",
   "undata/sdg/SERIES-NV_IND_MANFPC",
   "worldBank/EA_PRD_AGRI_KD",
   "worldBank/GFDD_OI_07",
@@ -430,6 +434,11 @@ series = [
   "undata/who/SERIES-CIG_PRICE_USD",
   "undata/who/SERIES-DENTAL_HE_PC",
   "undata/who/SERIES-GHED_PER_CAP",
+  "who/GHED_CHE_pc_US_SHA2011",
+  "who/GHED_EXT_pc_US_SHA2011",
+  "who/GHED_GGHE-D_pc_US_SHA2011",
+  "who/GHED_OOP_pc_US_SHA2011",
+  "who/GHED_PVT-D_pc_US_SHA2011",
   "worldBank/OECD_TSAL_1_E0",
   "worldBank/OECD_TSAL_1_E15",
   "worldBank/OECD_TSAL_1_ETOP",
@@ -633,6 +642,11 @@ series = [
   "undata/unido/SERIES-INDSTAT4_21_M",
   "undata/who/SERIES-CIG_AFFORD_LCU",
   "undata/who/SERIES-CIG_PRICE_LCU",
+  "undata/who/SERIES-DEM_RES_EXP_SR",
+  "who/GDO_q18x2x1_1",
+  "who/GDO_q18x2x3_1",
+  "who/GDO_q18x2x3_2",
+  "who/GDO_q18x2x3_3",
 ]
 
 [[amounts]]

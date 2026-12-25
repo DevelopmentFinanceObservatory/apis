@@ -22,6 +22,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registr
 type SeriesPrices = Literal["current", "constant", "not_known"]
 type SeriesCurrency = Literal["USD", "international", "local", "not_known"]
 """`international` is purchasing-power dollars, and `local` the currency of each row's place."""
+type RateCurrency = Literal["USD", "international"]
 
 _FILENAME: Final = "series_prices.toml"
 _BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValue": "constant"}
@@ -82,13 +83,14 @@ def in_current_dollars(series: str) -> str | None:
     return _listed()["in_current_dollars"].get(series)
 
 
-def rate_currency(series: str) -> Literal["USD", "international"] | None:
+def rate_currency(series: str) -> RateCurrency | None:
     """The currency that the exchange rate `series`, of local currency per unit of it, converts
     into. `None` for a series that is no such rate."""
     return _listed()["exchange_rates"].get(series)
 
 
 __all__ = [
+    "RateCurrency",
     "SeriesAmount",
     "SeriesCurrency",
     "SeriesPrices",

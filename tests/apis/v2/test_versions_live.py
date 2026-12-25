@@ -95,6 +95,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphCli
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run import dependencies
@@ -708,6 +709,33 @@ def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_p
 
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "requested_option_unavailable"
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+
+
+def test_purchasing_power_dollars_asked_for_as_us_dollars_refuse_at_the_estimate(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    unit = FacetBinding(state="request", request=UnitRequest(currency="USD", prices="current"))
+    read = v2_jobs.rehydrate_stored
+
+    def asked(*args, **options):
+        return [
+            replace(
+                each,
+                stat_var="dcid:worldBank/NY_GDP_MKTP_PP_CD",
+                facet_bindings={**each.facet_bindings, "unit": unit},
+            )
+            for each in read(*args, **options)
+        ]
+
+    monkeypatch.setattr(v2_jobs, "rehydrate_stored", asked)
+
+    refused = rig.post()
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "recipe_not_declared"
+    assert "read worldBank/NY_GDP_MKTP_CD for current US dollars" in refused.json()["detail"]
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
 
 
