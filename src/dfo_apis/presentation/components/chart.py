@@ -464,10 +464,12 @@ def _labels(
     led: bool,
 ) -> dict[str, str]:
     """The graph's label of each node `frame` names, and the name of each variable that a step of
-    `version` wrote (`variable_names.variable_labels`), under its id with `dcid:` and without."""
+    `version` wrote (`variable_names.variable_labels`), under its id with `dcid:` and without. With
+    `led` a series the graph misnames has its publisher's name (`with_publisher_names`)."""
     if enrichment is None:
         return {}
     from dfo_apis.datasets.serving.builds.facts import frame_refs
+    from dfo_apis.datasets.serving.builds.publisher_names import with_publisher_names
 
     refs = frame_refs(lambda: iter((frame,)))
     try:
@@ -477,6 +479,8 @@ def _labels(
             "Component labels unavailable for %d references: %s", len(refs), type(exc).__name__
         )
         facts = {}
+    if led:
+        facts = with_publisher_names({ref: facts.get(ref, {}) for ref in refs})
     bare = {ref: values["label"] for ref, values in facts.items() if values.get("label")}
     bare |= variable_labels(
         {ref: bare.get(ref) for ref in frame_variables(frame.table)},

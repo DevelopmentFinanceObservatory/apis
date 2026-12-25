@@ -58,6 +58,7 @@ from dfo_apis.datasets.serving.builds.native_units import (
     quotient_label,
     stated_unit,
 )
+from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
     refs_from_resolved_stat_vars,
@@ -178,7 +179,8 @@ def read_entity_fields(
     enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
 ) -> EntityFields:
     """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
-    one batched read bounded by `deadline`.
+    one batched read bounded by `deadline`, with the publisher's name of a series the graph
+    misnames (`with_publisher_names`).
 
     Raises:
         GraphReadError: the read failed, one past its byte cap included, so the build's attempt
@@ -188,7 +190,7 @@ def read_entity_fields(
     if not requested:
         return {}
     try:
-        return enrichment.lookup(requested, deadline=deadline)
+        return with_publisher_names(enrichment.lookup(requested, deadline=deadline))
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
 
@@ -392,7 +394,7 @@ def describe_build(
         figures=result.series_statistics.figures,
         collapsed=None,
         code_index=deps.code_index,
-        enrichment=deps.enrichment,
+        enrichment=cast("EnrichmentLookup", PublisherNames(deps.enrichment)),
         deadline=deps.deadline,
     )
     title = describers.version.title if describers.version is not None else None
