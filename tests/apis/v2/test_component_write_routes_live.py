@@ -2607,7 +2607,9 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     drawn = drawing.get(drawing_url, headers={"x-dfo-principal": _REFRESH})
     assert drawn.status_code == 200, drawn.text
     assert drawn.headers["cache-control"] == "no-store"
-    assert drawn.json()["presentation"]["dimensions"]
+    view = drawn.json()["presentation"]
+    [units] = [each["values"] for each in view["dimensions"] if each["name"] == "unit"]
+    assert units and all(view["labels"][unit] != unit for unit in units)
     assert not schema_errors("VersionDrawing", drawn.json()), schema_errors(
         "VersionDrawing", drawn.json()
     )

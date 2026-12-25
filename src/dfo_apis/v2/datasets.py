@@ -135,6 +135,7 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
+from dfo_apis.v2.frame_rows import price_basis_of
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,
@@ -873,6 +874,8 @@ def _frame_view(
     if "parquet" not in version.files:
         raise _cannot_make(version, "frame")
     tier, name = file_location(version, "parquet")
+    with runtime.request_scope():
+        price_basis = price_basis_of(runtime, version)
     pages = (
         runtime.page_reads.holding() if current_classes() is None else contextlib.nullcontext(True)
     )
@@ -892,6 +895,7 @@ def _frame_view(
                     query=query,
                     datasets=runtime.store,
                     enrichment=runtime.enrichment,
+                    price_basis=price_basis,
                 )
     except ObjectMissing:
         raise _expired(version, what="frame") from None

@@ -34,7 +34,7 @@ from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
-from dfo_apis.v2.frame_rows import native_prices_of, served_rows
+from dfo_apis.v2.frame_rows import native_prices_of, price_basis_of, served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -167,6 +167,9 @@ def stored_payload(
                 datasets=runtime.store,
                 enrichment=runtime.enrichment if revision is not None else None,
                 priced_unit=None if prices is None else partial(priced_unit, prices=prices),
+                price_basis=None
+                if prices is None
+                else price_basis_of(runtime, version, prices=prices),
                 stored_selection=revision is not None,
                 saved_on=saved_on(
                     revision.editing_state if revision is not None else state,

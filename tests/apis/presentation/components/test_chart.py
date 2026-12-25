@@ -758,6 +758,59 @@ def test_a_card_states_the_prices_it_is_told_and_no_others(kind, unit, prices, s
     assert drawn() == unit
 
 
+@pytest.mark.parametrize(
+    ("unit", "prices", "label"),
+    [
+        ("CurrencyUSD", "current", "Current US dollars"),
+        ("CurrencyUSD", None, "US dollars"),
+        (
+            {
+                "currency": "USD",
+                "prices": "constant",
+                "base_year": 2022,
+                "deflation_basis": "donor",
+            },
+            None,
+            "Constant 2022 US dollars, donor prices",
+        ),
+        (_IN_DOLLARS, "current", "Ratio"),
+        ("Person", None, "People"),
+    ],
+)
+def test_a_picker_and_a_table_name_a_unit_as_the_rows_do(unit, prices, label) -> None:
+    names = {"CurrencyUSD": "US Dollar", "Person": "People"}
+
+    class Labels:
+        def lookup(self, refs, *, deadline):
+            return {ref: {"label": names[ref]} for ref in refs if ref in names}
+
+    def named(price_basis=None, **drawing):
+        stream, version = source((_ETH, "2020", 10), unit=unit)
+        view = frame_view(stream, version=version, enrichment=Labels(), price_basis=price_basis)
+        [text] = next(one["values"] for one in view["dimensions"] if one["name"] == "unit")
+        stream.seek(0)
+        intent = {"select": {"unit": text}}
+        chart = draw_chart(
+            stream,
+            version=version,
+            kind="table",
+            intent=intent,
+            enrichment=Labels(),
+            price_basis=price_basis,
+            **drawing,
+        )
+        public = chart.at_revision(component_id=_COMPONENT, revision=1).public()
+        [row] = public["resolved_payload"]["component"]["rows"]
+        return view["labels"].get(text), row["dimensions"]["unit"]
+
+    told = NativePrices(prices=frozenset({prices}))
+    read = named(told.basis_of, priced_unit=partial(priced_unit, prices=told))
+    assert read == (label, label)
+    # The check of a saved card against v1 passes no basis and compares the graph's name.
+    if isinstance(unit, str):
+        assert named() == (names[unit], names[unit])
+
+
 def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:
     unit = {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
     stream, version = source((_ETH, "2020", 10), unit=unit, variables=("dcid:ops_1",))
