@@ -129,6 +129,7 @@ from datetime import datetime, timedelta
 from typing import NamedTuple, cast
 
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
+from dfo_apis.datasets.serving.builds.price_basis import WRITTEN_AMOUNTS
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -910,7 +911,19 @@ def _write_version(
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
     if not any(written):
         _state_unit_caution(tx, row, facts=facts)
+        _state_written_amounts(tx, row, facts=facts)
     return written
+
+
+def _state_written_amounts(
+    tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
+) -> None:
+    """State on the locked `row`, which keeps its own facts, what a build's `facts` say its
+    computed variables are amounts in (`price_basis.WRITTEN_AMOUNTS`), where it says nothing or
+    something else. The rows are the same, so what the build found holds of them."""
+    now = facts.get(WRITTEN_AMOUNTS)
+    if now is not None and now != row.facts.get(WRITTEN_AMOUNTS):
+        v2_versions.state_facts(tx, row.version_id, {WRITTEN_AMOUNTS: now})
 
 
 def _state_unit_caution(
