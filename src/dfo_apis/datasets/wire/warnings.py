@@ -130,8 +130,8 @@ def reporters_combined_message(count: int) -> str:
 
 UNIT_NOT_AS_STATED = "unit_not_as_stated"
 """The warning of a version whose figures are not in the unit that its definition states, or of a
-`/v2` version that puts amounts in several currencies into one figure, where nothing converts them.
-A build of a new one is refused."""
+`/v2` version that puts amounts in several currencies into one figure, where nothing converts them, or
+adds several years of a ratio, whose sum is not in its unit. A build of a new one is refused."""
 
 UNIT_NOT_AS_STATED_SEVERITY = "degraded"
 
@@ -141,9 +141,9 @@ have the other one until a build or a check gives the warning again. It can go o
 has it."""
 
 
-def unlike_units_caution(fault: str) -> dict[str, object]:
+def stored_fault_caution(fault: str) -> dict[str, object]:
     """The `UNIT_NOT_AS_STATED` warning of a stored calculation whose steps a build refuses to
-    a new one, where `fault` says what they combine (`shared_amounts.UNLIKE_UNITS`)."""
+    a new one, where `fault` says what is wrong with them (`shared_amounts.STORED_FAULTS`)."""
     return {
         "code": UNIT_NOT_AS_STATED,
         "severity": UNIT_NOT_AS_STATED_SEVERITY,

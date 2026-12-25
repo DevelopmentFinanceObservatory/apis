@@ -2011,6 +2011,19 @@ def test_a_variable_a_calculation_wrote_is_in_the_unit_of_what_it_is_computed_fr
     assert all(of_build(ref) == read.basis_of(ref) for ref in written)
 
 
+def test_the_unit_that_a_series_is_in_already_is_not_refused():
+    unit = FacetBinding(state="request", request=AskedUnit("USD", "constant", 2015))
+    asked = MaterialisationRequest(
+        stat_var=f"dcid:{_REAL_GDP}",
+        role_bindings={},
+        declared_roles=(_PLACE,),
+        facet_bindings={"unit": unit},
+        window=RequestedWindow(kind="all"),
+    )
+
+    refuse_other_amounts([asked])
+
+
 def test_a_refused_unit_names_the_base_year_of_a_series_declared_by_its_population_type():
     unit = FacetBinding(state="request", request=AskedUnit("USD", "constant", 2015))
     asked = MaterialisationRequest(

@@ -47,7 +47,7 @@ class SharedAmountsCause(StrEnum):
     SHARE_PART_OUTSIDE = "share_part_outside"
 
 
-UNLIKE_UNITS: Mapping[str, str] = {
+STORED_FAULTS: Mapping[str, str] = {
     RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value: (
         "Values in different units, such as two currencies or the prices of two years, are combined."
     ),
@@ -57,17 +57,21 @@ UNLIKE_UNITS: Mapping[str, str] = {
     RefusalCode.UNIT_HETEROGENEOUS.value: (
         "Values in different units, such as the currencies of two countries, are put into one figure."
     ),
+    RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value: (
+        "Percentages or other ratios of several years are added into one figure."
+    ),
 }
-"""The refusals of a step whose amounts are in unlike units, which the rows of its inputs settle, with
-what a stored version that has the fault says of itself: a warning names no step and no input."""
+"""The refusals of a step that puts amounts in unlike units into one figure or adds several years of a
+ratio, which the rows of its inputs settle, with what a stored version that has the fault says of
+itself: a warning names no step and no input."""
 
 
 def certain_cause(problem: Mapping[str, object]) -> str | None:
-    """The `SharedAmountsCause` or the one of `UNLIKE_UNITS` that a build failed with `problem` for.
+    """The `SharedAmountsCause` or the one of `STORED_FAULTS` that a build failed with `problem` for.
     `None` for any other lasting refusal, which can come from a fault or a limit of the service that a
     later deployment removes, and a record of it would hold the dataset back until an input moves."""
     cause = problem.get("cause") or problem.get("code")
-    return str(cause) if cause in {*SharedAmountsCause, *UNLIKE_UNITS} else None
+    return str(cause) if cause in {*SharedAmountsCause, *STORED_FAULTS} else None
 
 
 @dataclass(frozen=True, slots=True)

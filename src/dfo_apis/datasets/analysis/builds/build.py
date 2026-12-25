@@ -356,14 +356,14 @@ from dfo_apis.datasets.serving.reads.other_amounts import stored_amounts_caution
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.description_facts import CONVERSION_GAP_CODES
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP, UNLIKE_UNITS
+from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP, STORED_FAULTS
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_SUMMED,
     UNIT_NOT_AS_STATED_CODES,
     reporters_summed_message,
-    unlike_units_caution,
+    stored_fault_caution,
 )
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -749,6 +749,7 @@ def _dataset_of(value: Any) -> str:
 
 
 _WRONG_UNIT: Mapping[str, str] = {"cause": RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value}
+_ADDED_RATIOS: Mapping[str, str] = {"cause": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value}
 
 
 @dataclass(kw_only=True)
@@ -1191,9 +1192,10 @@ class StoredVersions:
         self, version_id: str, wrong_units: bool
     ) -> tuple[str, Mapping[str, Any]] | None:
         """The dataset and the caution of the first version that surely counts amounts twice, or that is a
-        calculation of amounts in unlike units (`unlike_units_caution`), of `version_id` and those it
-        was computed from, and `None` where none says so. With `wrong_units`, a base version whose
-        figures are not in the unit it asks for is one too (`stored_amounts_caution`)."""
+        calculation of amounts in unlike units or of several years of a ratio (`stored_fault_caution`),
+        of `version_id` and those it was computed from, and `None` where none says so. With
+        `wrong_units`, a base version whose figures are not in the unit it asks for is one too
+        (`stored_amounts_caution`)."""
         version = self.version(version_id)
         if wrong_units and (caution := stored_amounts_caution(version)) is not None:
             return version.dataset_id, {**caution, "params": _WRONG_UNIT}
@@ -1201,7 +1203,9 @@ class StoredVersions:
             if "inputs" in warning:
                 continue
             if warning["code"] in UNIT_NOT_AS_STATED_CODES and (version.inputs or wrong_units):
-                return version.dataset_id, {**warning, "params": _WRONG_UNIT}
+                ratios = stored_fault_caution(STORED_FAULTS[_ADDED_RATIOS["cause"]])["detail"]
+                params = _ADDED_RATIOS if warning["detail"] == ratios else _WRONG_UNIT
+                return version.dataset_id, {**warning, "params": params}
             counted_twice = warning["code"] == AMOUNTS_OVERLAP
             if counted_twice and (warning.get("params") or {}).get("cause"):
                 return version.dataset_id, warning
@@ -1991,8 +1995,9 @@ class StoredVersions:
         )
 
     def is_ratio(self, unit: UnitCell) -> bool:
-        """Whether the values in `unit` are ratios (`additivity.is_ratio`)."""
-        return is_ratio(unit)
+        """Whether the values in `unit` are ratios (`additivity.is_ratio`), which a step may not add
+        over years. False for all in a stored version given again (`units_as_stated`)."""
+        return not self.units_as_stated and is_ratio(unit)
 
     def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
         """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's
@@ -2775,16 +2780,16 @@ def build_derived(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
-    unlike: AnalysisRefused | None = None,
+    stored_fault: AnalysisRefused | None = None,
 ) -> Publication:
     """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
     over the input `versions`, and publish it, as the module docstring describes, replacing
-    the files of a row that lost one (`keeping.lost_files`). With `unlike`, the refusal of a step
-    whose amounts are in unlike units (`UNLIKE_UNITS`), give the stored version that `recorded` is of
-    again with its units compared by their cells alone, and with a warning of what is wrong with it.
+    the files of a row that lost one (`keeping.lost_files`). With `stored_fault`, the refusal of a step
+    that `STORED_FAULTS` names, give the stored version that `recorded` is of again with its units
+    compared by their cells alone and its years of ratios added, and with a warning of what is wrong with it.
 
     Raises:
-        AnalysisRefused: `unlike`, where the build gives another version.
+        AnalysisRefused: `stored_fault`, where the build gives another version.
         DefinitionNotBuildable: A summed root sums nothing.
         GraphReadError: The graph failed the check of what the values count twice, or the labels.
         InputUnreadable: An input version cannot be read.
@@ -2807,7 +2812,7 @@ def build_derived(
         release=release.release_id,
         coverage=deps.coverage.current,
         checks_codes=_checks_amounts(definition["steps"]),
-        units_as_stated=unlike is not None,
+        units_as_stated=stored_fault is not None,
     ).reading(definition, lines=lines, period=recorded.period)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
@@ -2938,8 +2943,8 @@ def build_derived(
             resolved_periods=resolved,
             party_totals_left_out=without_totals,
         )
-        if unlike is not None and version_id != recorded.version_id:
-            raise unlike
+        if stored_fault is not None and version_id != recorded.version_id:
+            raise stored_fault
         refuse_certain_faults(computed.evaluation, version_id)
         with services.store.transaction() as tx:
             grant = write_grants.register(
@@ -3059,7 +3064,11 @@ def build_derived(
             words=words,
             asked=asked,
         )
-        of_units = [] if unlike is None else [unlike_units_caution(UNLIKE_UNITS[unlike.code.value])]
+        of_units = (
+            []
+            if stored_fault is None
+            else [stored_fault_caution(STORED_FAULTS[stored_fault.code.value])]
+        )
         if unchecked_at:
             two_series = len(frozenset().union(*words.held.values())) == 2
             caution = base_year_caution(unchecked_at, fields=fields, two_series=two_series)

@@ -96,12 +96,13 @@ def refuse_other_amounts(
     requests: Iterable[MaterialisationRequest], shape: Mapping[str, object] = _NO_SHAPE
 ) -> None:
     """Refuse a unit that would only rename the figures of a series (`_other_amounts`), of the
-    definition with `shape`.
+    definition with `shape`. The unit that the figures are in already (`met`) renames nothing.
 
     Raises:
         RecipeNotDeclaredError: `nominal_undeclared`, for the first such series.
     """
-    if (found := _other_amounts(_asked_in_a_unit(requests), shape)) is None:
+    found = _other_amounts(_asked_in_a_unit(requests), shape)
+    if found is None or found.met:
         return
     other = f", or read {found.in_dollars} for current US dollars" if found.in_dollars else ""
     raise RecipeNotDeclaredError(
