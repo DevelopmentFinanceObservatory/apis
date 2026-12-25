@@ -28,7 +28,7 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.scope.axes.basis import elect_basis, elect_part_basis
-from dfo_data_tools.indexes.code_index.model.scope_conventions import PartShape
+from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE, PartShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -757,6 +757,7 @@ def test_a_restricted_part_without_a_direction_keeps_the_convention_its_datasets
         datasets=["provenance/OECDDAC2A"],
         directions=directions,
         admitted_systems=("crsTypeOfFinance",),
+        admitted_codes=(),
         sector_systems=(),
         window=TimeWindow(start_year=2020, end_year=2020),
         entries=(),
@@ -764,6 +765,36 @@ def test_a_restricted_part_without_a_direction_keeps_the_convention_its_datasets
 
     assert basis is not None
     assert (basis.convention.shape, basis.basis) == ("recipient_all_sectors", "net")
+
+
+_DAC1 = "provenance/OECDDAC1"
+
+
+@pytest.mark.parametrize(
+    ("datasets", "directions", "code", "basis"),
+    [
+        pytest.param((_DAC1,), (), OECD_HEADLINE.line[1], "net", id="the-plain-total"),
+        pytest.param((_DAC1,), (), None, "net", id="no-code"),
+        pytest.param((_DAC1,), (), "dac1AidType_another_line", None, id="a-line-of-the-total"),
+        pytest.param(
+            (_DAC1,), ("origin",), "dac1AidType_another_line", "net", id="a-named-providers-line"
+        ),
+        pytest.param(("provenance/OECDDAC2A",), (), None, None, id="another-dataset"),
+    ],
+)
+def test_a_part_that_names_no_place_takes_the_providers_convention_for_the_plain_total(
+    datasets, directions, code, basis
+) -> None:
+    election = elect_part_basis(
+        datasets=datasets,
+        directions=directions,
+        admitted_systems=("dac1AidType",) if code else (),
+        admitted_codes=(code,) if code else (),
+        sector_systems=("crsPurpose",),
+        window=TimeWindow(start_year=2015, end_year=2015),
+        entries=(),
+    )
+    assert (None if election is None else election.basis) == basis
 
 
 @pytest.mark.parametrize(

@@ -23,6 +23,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.scope.axes import headline
+from dfo_apis.search.scope.axes.basis import HEADLINE_OPTION, held_option
 from dfo_apis.search.scope.axes.headline import headline_providers, is_headline
 from dfo_apis.search.scope.edits import ScopeTableError
 from search.engine.region import candidate_admission
@@ -164,13 +165,24 @@ def test_an_answer_left_alone_among_readings_is_judged_by_the_rule(
     assert _unread(_answer("headline ODA", "2015-2020", llm=llm)) == ["headline"]
 
 
+@pytest.mark.parametrize("variable", ["headline ODA", "ODA"])
+@pytest.mark.parametrize(
+    ("time", "option"),
+    [
+        ("2015", "measure_basis:net"),
+        ("2015-2020", HEADLINE_OPTION),
+        ("2022", "measure_basis:grant_equivalent"),
+    ],
+)
 def test_with_no_provider_named_the_dac_total_is_the_headline(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, variable: str, time: str, option: str
 ) -> None:
     basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=(basis._USA, providers._DAC_COUNTRIES))
-    part = _answer("headline ODA", "2022", provider=None)
+    part = _answer(variable, time, provider=None)
     assert isinstance(part, DefinitePart), part
-    assert part.spec.definition.identity.entities["origin"] == [providers._DAC_COUNTRIES]
+    identity = part.spec.definition.identity
+    assert identity.entities["origin"] == [providers._DAC_COUNTRIES]
+    assert held_option(identity) == option
 
 
 _POOL = (("United States", basis._USA), ("multilaterals", providers._DAC_MULTILATERALS))
