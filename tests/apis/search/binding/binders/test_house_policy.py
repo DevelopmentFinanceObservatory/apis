@@ -597,7 +597,7 @@ def test_the_window_is_pre_grant_equivalent_when_it_starts_before_2018(
         pytest.param(
             {"Japan": ("origin",)}, [], "donor", _CONVENTION_DATASETS["donor"], id="donor-only"
         ),
-        pytest.param({}, [], None, None, id="no-place"),
+        pytest.param({}, [], None, _CONVENTION_DATASETS["donor"], id="no-place"),
     ],
 )
 def test_the_part_names_the_kind_of_question_its_default_dataset_answers(
@@ -608,7 +608,8 @@ def test_the_part_names_the_kind_of_question_its_default_dataset_answers(
 ):
     """A part's convention dataset is the one its basis convention reads. A place named
     without a direction gives a part outside a sector no convention until the direction
-    settles, so the kind's house default stands."""
+    settles, so the kind's house default stands. One that names no place and no line of the total
+    reads the providers' dataset."""
     context = context_of(
         _frame(places=places),
         qualifiers,
