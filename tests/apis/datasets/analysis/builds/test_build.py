@@ -1838,8 +1838,17 @@ def _checked(*, rules: int = SHARED_AMOUNTS_RULES, tries: int = 0, codes: tuple[
         (_checked(tries=3), _checked(tries=3), False),
         ({}, _checked(), True),
         ({}, _checked(tries=1), True),
-        (_checked(), {**_checked(), "years_reported": {}}, True),
-        (*[{**_checked(), "years_reported": {}}] * 2, False),
+        (
+            {**_checked(), "sums_cover_years": True},
+            {**_checked(), "years_reported": {}, "sums_cover_years": True},
+            True,
+        ),
+        (*[{**_checked(), "years_reported": {}, "sums_cover_years": True}] * 2, False),
+        (
+            {**_checked(), "years_reported": {}},
+            {**_checked(), "years_reported": {}, "sums_cover_years": True},
+            True,
+        ),
     ],
     ids=[
         "same",
@@ -1853,6 +1862,7 @@ def _checked(*, rules: int = SHARED_AMOUNTS_RULES, tries: int = 0, codes: tuple[
         "no-rules-then-cut",
         "no-years",
         "same-years",
+        "no-years-of-sums",
     ],
 )
 def test_a_version_given_again_is_replaced_where_its_check_says_more(
@@ -1864,7 +1874,8 @@ def test_a_version_given_again_is_replaced_where_its_check_says_more(
     store = cast(Any, SimpleNamespace(transaction=nullcontext))
     again = cast(Any, SimpleNamespace(version_id="cv_a", facts=given))
 
-    found = build._recautioned_files(store, again, averages=True)
+    steps = [{"op": "aggregate", "period": "all", "operation": each} for each in ("mean", "sum")]
+    found = build._recautioned_files(store, again, steps=steps)
 
     assert found == (files if replaced else None)
 

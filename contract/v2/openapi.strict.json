@@ -12390,6 +12390,11 @@
        }
       }
      },
+     "sums_cover_years": {
+      "type": "boolean",
+      "const": true,
+      "description": "Of a derived version, that the period of a sum over years reaches over the years without a row that are next to those with one and count as zero for every line it adds, as years_reported states them. A version without this member has the period of the years with a row alone."
+     },
      "years_reported": {
       "type": "object",
       "description": "Of a derived version, the years in which donors reported aid, which a mean or a lowest value over years, or a growth in its first or last year, counts as zero where a line has no row, as the first and last year of each run. They are by the version that has the amounts, then by the ids of the donors, an empty name for every donor. Where a line has some of the codes of that version, an entry by the ids of those codes has the years in which any donor has an amount under them, and a year counts only where both have it. An entry by \"to \" and the id of a recipient has the first and last year of aid to it in any table of the same publisher, and no year outside them counts. It is empty for a recipient the tables do not list, and absent from a version that did not read it. Empty where no step counts such a year. A version without this member read the years with a row alone.",

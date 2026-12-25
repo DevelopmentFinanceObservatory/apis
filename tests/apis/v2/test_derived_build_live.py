@@ -1663,6 +1663,15 @@ def _values_of(rig, version_id: str) -> list[float]:
     return sorted(frame.table.column("value").to_pylist())
 
 
+def _figures_of(rig, version_id: str) -> list[tuple[str, float]]:
+    """The period and value of each row the version `version_id` stored."""
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, version_id)
+    assert record is not None
+    frame = read_version_frame(record, reads=rig.runtime.build_services.reads)
+    return [(row["time_period"], row["value"]) for row in frame.table.to_pylist()]
+
+
 _SUM = {"as": "total", "op": "aggregate", "input": "aid", "by": "period", "operation": "sum"}
 _EACH_SHARE = {"as": "part", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
 
@@ -1958,6 +1967,50 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
         rebuilt = _build(rig, derived, rebuild=version)
         assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
         assert _values_of(rig, version) == figures
+
+
+def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig, monkeypatch):
+    """Germany gives Kenya an amount in 2016 and Uganda one in 2017. A total stored by the years
+    with a row alone keeps its period when it is built again by its id, and its dataset gets a next
+    version."""
+    kenya, uganda = "country/KEN", "country/UGA"
+    _, base = _recipients(rig, {kenya: 10.0, uganda: 30.0}, years={uganda: 2017})
+    monkeypatch.setattr(derived_build, "reported_with", lambda *_: (_STAT_VAR,))
+    whole = {**_SUM, "by": [], "period": "all"}
+    years = {"as": "years", "op": "filter", "input": "aid"}
+    years |= {"where": {"column": "period", "in": ["2016", "2017"]}}
+    kept = {"as": "kept", "op": "filter", "input": "years"}
+    kept |= {"where": {"column": "recipient", "in": [kenya]}}
+    steps = [years, kept, {**whole, "input": "kept"}]
+    one = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    every = _derived(rig, {"inputs": {"aid": base}, "steps": [whole]})
+    with monkeypatch.context() as earlier:
+        earlier.setattr(derived_build, "counted_years", lambda *_, **__: None)
+        first = _build(rig, one).json()["id"]
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'sums_cover_years' WHERE id = %s",
+        first,
+    )
+    share = {"as": "part", "op": "share", "input": "one", "of": "every"}
+    of_all = _derived(rig, {"inputs": {"one": one, "every": every}, "steps": [share]})
+
+    built = _build(rig, of_all)
+
+    assert built.status_code == 201, built.text
+    assert _figures_of(rig, built.json()["id"]) == [("2016/2017", 25.0)]
+    second = _latest(rig, one)
+    assert second != first
+    assert _figures_of(rig, second) == [("2016/2017", 10.0)]
+    assert not _stale(rig, one)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        first,
+    )
+    rebuilt = _build(rig, one, rebuild=first)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, first), rebuilt.text
+    assert _figures_of(rig, first) == [("2016", 10.0)]
+    assert "sums_cover_years" not in _facts_of(first)
 
 
 def test_a_rebuild_keeps_the_member_of_a_version_that_counted_no_year(rig):

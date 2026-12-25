@@ -153,6 +153,25 @@ def _source(
 
 def _run(source: _Aid, *steps: Mapping[str, Any], keys: Sequence[str] = ("provider", "recipient")):
     """The figures of the last step by member, and the warnings about years."""
+    evaluation, warnings, read = _evaluated(source, *steps, keys=keys)
+    member = next(
+        (
+            name
+            for name in ("financingRecipient", "financingProvider")
+            if name in evaluation.frame.columns
+        ),
+        None,
+    )
+    figures = {
+        row[member] if member else None: pytest.approx(row["value"])
+        for row in evaluation.frame.table.to_pylist()
+    }
+    return figures, warnings, read
+
+
+def _evaluated(
+    source: _Aid, *steps: Mapping[str, Any], keys: Sequence[str] = ("provider", "recipient")
+):
     named: list[dict[str, Any]] = []
     for step in steps:
         named.append({"input": named[-1]["as"] if named else "a", **step})
@@ -174,19 +193,7 @@ def _run(source: _Aid, *steps: Mapping[str, Any], keys: Sequence[str] = ("provid
     )
     for warning in warnings:
         assert not schema_errors("Warning", warning)
-    member = next(
-        (
-            name
-            for name in ("financingRecipient", "financingProvider")
-            if name in evaluation.frame.columns
-        ),
-        None,
-    )
-    figures = {
-        row[member] if member else None: pytest.approx(row["value"])
-        for row in evaluation.frame.table.to_pylist()
-    }
-    return figures, warnings, read
+    return evaluation, warnings, read
 
 
 @pytest.mark.parametrize("step", [_MEAN, _RANK], ids=["average", "ranking"])
@@ -380,12 +387,34 @@ def test_a_recipient_counts_as_zero_between_its_first_and_last_year_of_aid(of_gr
     assert summed == {_FRA: mean}
 
 
-@pytest.mark.parametrize("operation", ["sum", "max"])
-def test_no_other_operation_counts_a_year_without_a_row(operation):
-    figures, warnings, _ = _run(_source(_ROWS, _REPORTED), {**_MEAN, "operation": operation})
+def test_the_highest_year_counts_no_year_without_a_row():
+    figures, warnings, _ = _run(_source(_ROWS, _REPORTED), {**_MEAN, "operation": "max"})
 
-    assert figures[_AGO] == {"sum": 12.0, "max": 10.0}[operation]
+    assert figures[_AGO] == 10.0
     assert not any("counted_as_zero" in warning["params"] for warning in warnings)
+
+
+@pytest.mark.parametrize("step", [_MEAN, _RANK], ids=["total", "ranking"])
+@pytest.mark.parametrize(
+    ("until", "changes", "period", "counted"),
+    [
+        (2022, {}, "2018/2022", True),
+        (2021, {}, "2018/2021", True),
+        (2022, {"variable": "Count_Person"}, "2019/2021", False),
+        (2022, {"sums_cover_years": False}, "2019/2021", False),
+    ],
+    ids=["asked", "not-reported", "not-declared", "stored-before"],
+)
+def test_a_total_is_over_the_asked_years_that_count_as_zero(step, until, changes, period, counted):
+    """Angola has rows in 2019 and 2021 alone. The total is the same over any of the years."""
+    rows = [row for row in _ROWS if row[1] == _AGO]
+    source = _source(rows, {(_FRA, _NET): range(2010, until + 1)}, **changes)
+
+    evaluation, warnings, _ = _evaluated(source, {**step, "operation": "sum"})
+
+    [row] = evaluation.frame.table.to_pylist()
+    assert (row["time_period"], row["value"]) == (period, 12.0)
+    assert any(each["params"].get("counted_as_zero") for each in warnings) == counted
 
 
 @pytest.mark.parametrize(

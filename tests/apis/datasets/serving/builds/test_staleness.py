@@ -358,6 +358,7 @@ def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_curre
 
 
 _BOUND = {"roles": {"provider": ["country/DEU"]}}
+_ADDED = {"op": "aggregate", "period": "all", "operation": "sum"}
 
 
 @pytest.mark.parametrize(
@@ -371,7 +372,10 @@ _BOUND = {"roles": {"provider": ["country/DEU"]}}
         ({"years_reported": {}}, {**_BOUND, "steps": [{"operation": "mean"}]}, None),
         ({}, {**_BOUND, "steps": [{"operation": "min"}]}, StaleReason.ABSENT_YEARS),
         ({}, {**_BOUND, "steps": [{"op": "growth"}]}, StaleReason.ABSENT_YEARS),
-        ({}, {**_BOUND, "steps": [{"operation": "sum"}]}, None),
+        ({}, {**_BOUND, "steps": [{**_ADDED, "period": "each"}]}, None),
+        ({"years_reported": {}}, {**_BOUND, "steps": [_ADDED]}, StaleReason.ABSENT_YEARS),
+        ({"years_reported": {}}, {**_BOUND, "steps": [{"op": "rank"}]}, StaleReason.ABSENT_YEARS),
+        ({"sums_cover_years": True}, {**_BOUND, "steps": [_ADDED]}, None),
     ],
     ids=[
         "every-row",
@@ -382,7 +386,10 @@ _BOUND = {"roles": {"provider": ["country/DEU"]}}
         "mean-of-reported-years",
         "lowest",
         "change",
-        "sum",
+        "sum-of-each-year",
+        "sum-over-years",
+        "ranked-sum",
+        "sum-that-covers-years",
     ],
 )
 def test_a_derived_head_computed_under_an_earlier_rule_is_due_a_build(

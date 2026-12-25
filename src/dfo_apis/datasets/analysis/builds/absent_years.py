@@ -4,9 +4,9 @@ A donor's amounts have a row for each year it gave something, and mostly none fo
 nothing, so an average over the rows alone is one over the years with aid. In a dataset declared so
 (`declarations.ABSENT_YEARS_READ_ZERO`) a mean over years counts the years asked for in which the
 donor reported (`counted_years`), and so does the lowest value. A change from one year to another reads zero in
-either year by the same rule. A total over years is the same with them, and is one over the years of
-the total it is divided by where those it has no row in count (`evaluate.Policy.zero_years`). All
-leave these out:
+either year by the same rule. A total over years is the same with them, and its period reaches over
+those next to the years with a row in which every line it adds counts one
+(`dfo_analysis_engine.kernel.keys.years_summed`). All leave these out:
 
 - A year in which the donor reported nothing of the same measure to that dataset, which the
   release's coverage gives: it began later, stopped, or nobody has reported the year yet. A line
@@ -22,13 +22,15 @@ leave these out:
 - A year in which a line has rows of group totals alone, which the read of an input left out.
 - A year after the last an input has, where a later release than the input's gives the coverage.
 
-An input counts by this rule where each step between it and the mean or change keeps rows or adds them within
+An input counts by this rule where each step between it and the mean, total or change keeps rows or adds them within
 a year. A value that a step chose, divided or compared can be missing for another reason, as can an
 amount whose conversion has no deflator or rate.
 
 A version records the years its donors reported and its codes were in use, and the first and last
-year of aid of its recipients (`YEARS_REPORTED`), so a rebuild of it repeats its figures. A version without that member read the years with a row alone, and so does its rebuild,
-while its dataset is built again (`staleness.StaleReason.ABSENT_YEARS`).
+year of aid of its recipients (`YEARS_REPORTED`), so a rebuild of it repeats its figures. A version without that member read the years with a row
+alone, and so does its rebuild, while its dataset is built again
+(`staleness.StaleReason.ABSENT_YEARS`). The same holds for the period of its totals and the member
+`SUMS_COVER_YEARS`.
 """
 
 from __future__ import annotations
