@@ -610,11 +610,38 @@ def test_local_currency_of_several_places_makes_no_one_figure(
     assert len(built({"as": "l", "op": "filter", "input": "a", "where": kept})) == 4
 
 
-def test_a_currency_that_nothing_states_is_not_called_local(monkeypatch):
-    series = "undata/sdg/SERIES-GF_COM_PPPI_KD"
-    of_two = {"measures": (series, series), "places": _TWO_PLACES, "qualifiers": ("", "")}
+@pytest.mark.parametrize(
+    ("series", "unit", "of_each_place"),
+    [
+        ("who/GDO_q18x2x1_1", None, True),
+        ("undata/who/SERIES-DEM_RES_EXP_SR", "undata/UNIT_MEASURE-CR_LCU", True),
+        ("who/GHED_CHE_pc_US_SHA2011", None, False),
+        ("undata/sdg/SERIES-GF_COM_PPPI_KD", "undata/UNIT_MEASURE-CR_USD_K", False),
+    ],
+)
+def test_two_places_of_a_series_match_by_the_currency_its_source_states(
+    monkeypatch, series, unit, of_each_place
+):
+    def built(places):
+        of_two = {"measures": (series, series), "places": places, "qualifiers": ("", "")}
+        return _built(monkeypatch, (unit, unit), _two(_QUOTIENT), **of_two)
 
-    assert len(_built(monkeypatch, (None, None), _two(_DIFFERENCE), **of_two)) == 2
+    assert built(("country/KEN", "country/KEN"))
+    if not of_each_place:
+        assert built(_TWO_PLACES)
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        built(_TWO_PLACES)
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert "local currency" in str(refused.value)
+
+
+@pytest.mark.parametrize("rate", ["NY_GDP_PCAP", "SL_EMP_PCAP"])
+def test_a_growth_rate_of_real_output_is_no_amount(monkeypatch, rate):
+    measures = (f"undata/sdg/SERIES-{rate}", "worldBank/NY_GDP_MKTP_KD_ZG")
+    of_two = {"measures": measures, "qualifiers": ("", "")}
+
+    assert len(_built(monkeypatch, ("Percent", "Percent"), _two(_DIFFERENCE), **of_two)) == 2
 
 
 _TAX = "worldBank/GC_TAX_TOTL_CN"
