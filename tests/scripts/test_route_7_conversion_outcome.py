@@ -61,6 +61,7 @@ _IDENTITY = json.loads(
     ).read_bytes()
 )["exchanges"][0]["response"]["json"]["parts"][0]["spec"]["definition"]["identity"]
 _DEFINITION = SimpleNamespace(identity=BaseIdentity.model_validate(_IDENTITY))
+_TRACE = SimpleNamespace(resolved_sources=[])
 _PART = DefinitePart.model_construct(
     spec=SimpleNamespace(
         definition=_DEFINITION,
@@ -72,6 +73,8 @@ _PART = DefinitePart.model_construct(
             entity_options=[],
             facet_options=[],
             slot_options=[],
+            slots=[],
+            trace=_TRACE,
         ),
     )
 )
@@ -279,6 +282,7 @@ def _slot_part(menu: dict[str, Any]) -> Any:
                 slots=[],
                 slot_options=[SlotOptions.model_validate(menu)],
                 facet_options=[],
+                trace=_TRACE,
             ),
         )
     )

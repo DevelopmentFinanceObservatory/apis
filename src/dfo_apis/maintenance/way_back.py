@@ -45,7 +45,7 @@ def _state(store: DatasetStore, task: str) -> None:
             "datasets_way_back_ended",
             severity="WARNING",
             task=task,
-            code=_CODE,
+            code=_CHECK.code,
             definitions=count,
             detail="The store holds version 2 definitions, so a rollback to an image from before "
             "/v2 is refused for good, with DFO_V2_IDENTITY off too.",
