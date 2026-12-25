@@ -3544,7 +3544,7 @@
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].values[].value",
    "v2_home": "parts[].open_axes[].values[].value",
-   "v2_path": "parts[].open_axes[].values[].value"
+   "v2_path": "parts[].open_axes[bound!=true].values[].value"
   },
   {
    "blocked": "",
@@ -3555,7 +3555,7 @@
    "read_by": "website",
    "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].distinct_count",
    "v2_home": "parts[].open_axes[].distinct",
-   "v2_path": "parts[].open_axes[].distinct"
+   "v2_path": "parts[].open_axes[bound!=true].distinct"
   },
   {
    "blocked": "",
@@ -3566,7 +3566,7 @@
    "read_by": "ai website",
    "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].property",
    "v2_home": "parts[].open_axes[].axis",
-   "v2_path": "parts[].open_axes[].axis"
+   "v2_path": "parts[].open_axes[bound!=true].axis"
   },
   {
    "blocked": "",
@@ -3577,7 +3577,7 @@
    "read_by": "website",
    "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].undeclared_count",
    "v2_home": "parts[].open_axes[].unstated",
-   "v2_path": "parts[].open_axes[].unstated"
+   "v2_path": "parts[].open_axes[bound!=true].unstated"
   },
   {
    "blocked": "",
@@ -3588,7 +3588,7 @@
    "read_by": "sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].values",
    "v2_home": "parts[].open_axes[].values",
-   "v2_path": "parts[].open_axes[].values"
+   "v2_path": "parts[].open_axes[bound!=true].values"
   },
   {
    "blocked": "",
@@ -3599,7 +3599,7 @@
    "read_by": "website",
    "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].property",
    "v2_home": "parts[].open_axes (only varying axes are listed)",
-   "v2_path": "parts[].open_axes[].axis"
+   "v2_path": "parts[].open_axes[bound!=true].axis"
   },
   {
    "blocked": "",
@@ -4776,7 +4776,7 @@
    "read_by": "website",
    "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].property",
    "v2_home": "parts[].open_axes",
-   "v2_path": "parts[].open_axes[].axis"
+   "v2_path": "parts[].open_axes[bound!=true].axis"
   },
   {
    "blocked": "",
@@ -5590,7 +5590,7 @@
    "read_by": "ai",
    "v1_paths": "event:sentence:slots[].summable",
    "v2_home": "open_axes[].summable, the summable of the slot on each open axis",
-   "v2_path": "parts[].open_axes[].summable"
+   "v2_path": "parts[].open_axes[bound!=true].summable"
   },
   {
    "blocked": "",
