@@ -644,6 +644,31 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
         ),
         # One in a qualifier is a code of that part.
         ("Aid to Kenya for 120", [_part("aid", qualifiers=["120"])], [["120"]], [()]),
+        (
+            "Aid to Kenya and GDP of Kenya, for 120",
+            [_part("aid", qualifiers=["120"]), _part("GDP", qualifiers=["120"])],
+            [["120"], []],
+            [(), ()],
+        ),
+        # So is a sector's name in one.
+        (
+            "Aid to Uganda for tourism and total aid to Kenya",
+            [_part("aid", places=("Uganda",), qualifiers=["tourism"]), _part("total aid")],
+            [["332"], []],
+            [(), ()],
+        ),
+        (
+            "Aid to Kenya for energy and tourism, and GDP of Kenya",
+            [_part("aid", qualifiers=["energy"]), _part("aid", qualifiers=["tourism"])],
+            [["230"], ["332"]],
+            [(), ()],
+        ),
+        (
+            "aid to all countries unspecified",
+            [_part("aid", qualifiers=["unspecified"])],
+            [[]],
+            [()],
+        ),
         # One that could be another part's is said.
         (
             "Aid to Kenya for 120 and aid to Uganda for 110",

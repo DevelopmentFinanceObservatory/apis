@@ -102,38 +102,26 @@ class _RefusedBinder(PinnedReader):
 
 
 class _RefusedReader(PinnedReader):
-    """Reads every query as `reading`, or as one the contract refuses when it is None."""
+    """Reads every query as one the parsed door refuses: past its 128-character cap on an
+    entity's text."""
 
-    def __init__(self, reading=None) -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self._answers = ReadingLLM(reading or {})
-        self._refuses = reading is None
-
-    async def generate_structured(self, *, prompt, system, schema):
-        if self._refuses and schema is Target:
-            self.queries.append(QUERY_A)
-            raise LLMOutputRefused("a reading the contract refuses")
-        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+        self._answers = ReadingLLM(
+            target(measures=["aid"], entities=[entity("European Union " * 10, "origin")])
+        )
 
 
 @pytest.mark.parametrize(
     ("refusing", "warned"),
     [
         (_RefusedReader, False),
-        # Past the door's 128-character cap on an entity's text.
-        (
-            partial(
-                _RefusedReader,
-                target(measures=["aid"], entities=[entity("European Union " * 10, "origin")]),
-            ),
-            False,
-        ),
         (_RefusedBinder, True),
     ],
-    ids=["reading_by_the_contract", "reading_by_the_parsed_door", "bind_by_the_schema"],
+    ids=["reading_by_the_parsed_door", "bind_by_the_schema"],
 )
 def test_an_answer_on_a_refused_sample_stays_in_its_instance(refusing, warned) -> None:
-    """One sample the contract, the door or the bind schema refuses says nothing of the next,
+    """One sample the door or the bind schema refuses says nothing of the next,
     so a second instance asks the model for itself. The instance that asked keeps its answer."""
     rows, cache = Rows(), ResponseCache()
     refused, _, reader = resolve(rows, llm=refusing(), cache=cache)

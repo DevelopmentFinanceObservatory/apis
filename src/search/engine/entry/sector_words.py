@@ -153,27 +153,42 @@ def with_written_codes(
 ) -> list[ParsedPart]:
     """`parts` with each purpose code that `query` writes and none of them reads
     (`_QueryWords.unread_codes`) on the part it stands with, one that asks for aid and names no
-    sector, and one that a part has as a qualifier among that part's codes. `claimed` are the words
-    each part's fields hold. A code that could be another
-    part's, or is past the door's cap, is left to `with_sector_words`, which says so."""
+    sector. `claimed` are the words each part's fields hold. A code that could be another
+    part's, or is past the door's cap, is left to `with_sector_words`, which says so.
+
+    Such a part's qualifier that is a code, or a sector's whole name in the query, is posted as
+    the code (`_QueryWords.stated_code`), and a part of another kind with the same qualifier
+    loses it."""
     words = _QueryWords(query, claimed, parts, index)
-    held = {
-        code: [i]
-        for i, part in enumerate(parts)
-        for code in part.qualifiers
-        if code in words.stated_codes
-    }
-    left = {code: words.owners(at, parts) for code, at in words.unread_codes(parts).items()}
     read = list(parts)
-    for code, owners in (held | left).items():
-        if len(owners) != 1 or not words.bare(part := read[owners[0]], coded=True):
-            continue
-        codes = [*dict.fromkeys([*part.purpose_codes, code])]
-        if len(codes) <= PARSED_MAX_PART_PURPOSE_CODES:
-            qualifiers = [text for text in part.qualifiers if text != code]
-            read[owners[0]] = part.model_copy(
-                update={"purpose_codes": codes, "qualifiers": qualifiers}
+    takes = [words.bare(part, coded=True) for part in parts]
+
+    def post(i: int, code: str, *, held: str | None = None) -> bool:
+        codes = [*dict.fromkeys([*read[i].purpose_codes, code])]
+        if not takes[i] or len(codes) > PARSED_MAX_PART_PURPOSE_CODES:
+            return False
+        qualifiers = [text for text in read[i].qualifiers if text != held]
+        read[i] = read[i].model_copy(update={"purpose_codes": codes, "qualifiers": qualifiers})
+        return True
+
+    posted = {
+        text
+        for i, part in enumerate(parts)
+        for text in part.qualifiers
+        if (code := words.stated_code(text)) and post(i, code, held=text)
+    }
+    if posted:
+        read = [
+            part
+            if takes[i]
+            else part.model_copy(
+                update={"qualifiers": [text for text in part.qualifiers if text not in posted]}
             )
+            for i, part in enumerate(read)
+        ]
+    for code, place in words.unread_codes(parts).items():
+        if len(owners := words.owners(place, parts)) == 1:
+            post(owners[0], code)
     return read
 
 
@@ -530,6 +545,30 @@ class _QueryWords:
                 for place in listed:
                     stated.setdefault(self.query[place.start : place.end], place)
         return stated
+
+    def stated_code(self, text: str) -> str | None:
+        """The purpose code `text` is, as a number the query states (`stated_codes`) or a whole
+        name of it that the query writes before the measure, or after one of
+        `_SECTOR_PREPOSITIONS`, alone or in a list ("for energy and tourism"). Of a sector and a
+        purpose within it, the sector's."""
+        if text in self.stated_codes:
+            return text
+        folded = folded_words(text)
+        named = (
+            codes
+            for start, end, codes in self._written
+            if self.folded[start:end] == folded
+            and (self._listed(start) or any(self.leads(start, end, at) for at in self.measures))
+        )
+        return min(next(named, ()), key=lambda code: (len(code), code), default=None)
+
+    def _listed(self, start: int) -> bool:
+        """Whether one of `_SECTOR_PREPOSITIONS` stands before the word at `start`, across
+        purposes' names and what joins them."""
+        named = {at for first, end, _ in self._written for at in range(first, end)}
+        before = (at for at in range(start - 1, -1, -1) if at not in named)
+        at = next((at for at in before if self.folded[at] not in {"and", "the"}), None)
+        return at is not None and self.folded[at] in _SECTOR_PREPOSITIONS
 
     def unread_codes(self, parts: Sequence[ParsedPart]) -> dict[str, _Place]:
         """The `stated_codes` in no field of `parts`, nor the code of a sector's name in one's

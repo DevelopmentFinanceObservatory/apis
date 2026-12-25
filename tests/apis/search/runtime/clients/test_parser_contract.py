@@ -570,3 +570,78 @@ def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates
     asked_dates, asked_forecast = forecast_reading(asked, stated=None, today_year=2026)
     assert read_forecast == asked_forecast
     assert dates_to_request(read_dates) == dates_to_request(asked_dates)
+
+
+@pytest.mark.parametrize(
+    ("part", "kept"),
+    [
+        ({"purpose": ["tourism"]}, {"qualifiers": ["tourism"]}),
+        ({"purpose": ["1511", "230"]}, {"purpose": ["230"], "qualifiers": ["1511"]}),
+        # The measure has the word, or another field the number.
+        ({"measure": "energy aid", "purpose": ["energy"]}, {"measure": "energy aid"}),
+        (
+            {"purpose": ["120"], "dates": [{"kind": "point", "start": "120", "end": "120"}]},
+            {"purpose": ["120"]},
+        ),
+        ({"dates": [{"kind": "point", "start": "0120"}]}, {"qualifiers": ["120"]}),
+        (
+            {"dates": [{"kind": "range", "start": "2019", "end": "2009"}, {"kind": "latest"}]},
+            {"qualifiers": ["2019 to 2009"], "dates": [{"kind": "latest"}]},
+        ),
+        (
+            {"unit": {"currency": "euros", "prices": "constant"}},
+            {"unit": {"prices": "constant"}, "qualifiers": ["euros"]},
+        ),
+        ({"quantity": {"form": "share", "scale": 5, "base": "GNI"}}, {"qualifiers": ["GNI"]}),
+        ({"qualifiers": ["", "top 5"]}, {"qualifiers": ["top 5"]}),
+        ({"members": ["donor"]}, {"qualifiers": ["by donor"]}),
+        ({"sources": [{"name": "CRS", "exclude": "maybe"}]}, {"qualifiers": ["CRS"]}),
+        ({"measure": None, "code": "DT TDS"}, {"measure": "DT TDS"}),
+    ],
+)
+def test_a_malformed_field_is_a_qualifier_of_its_part(part, kept) -> None:
+    rest = {"entities": [{"text": "Kenya"}]}
+    target = Target.model_validate(
+        {"kind": "resolution", "parts": [{"measure": "aid", **part}], **rest}
+    )
+    expected = {"kind": "resolution", "parts": [{"measure": "aid", **kept}], **rest}
+    assert target.model_dump() == Target.model_validate(expected).model_dump()
+    assert target.unread == ()
+
+
+def test_a_malformed_date_for_every_part_is_on_each_without_its_own() -> None:
+    target = Target.model_validate(
+        {
+            "kind": "resolution",
+            "parts": [{"measure": "aid"}, {"measure": "GDP", "dates": [{"kind": "latest"}]}],
+            "dates": [{"kind": "point", "start": "120"}],
+        }
+    )
+    assert [part.qualifiers for part in target.parts] == [["120"], []]
+
+
+def test_a_part_with_no_measure_is_none_and_its_words_are_unread() -> None:
+    target = Target.model_validate(
+        {
+            "kind": "resolution",
+            "parts": [{"measure": "aid"}, {"measure": "", "entities": [{"text": "Mali"}]}],
+        }
+    )
+    assert [part.measure for part in target.parts] == ["aid"]
+    assert target.unread == ("Mali",)
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        {"kind": "resolution", "parts": [{"measure": ""}]},
+        {"kind": "resolution", "parts": [{"measure": "aid", "entities": [{"text": ""}]}]},
+        {"kind": "resolution", "parts": [{"measure": "aid"}], "entities": [{"role": "origin"}]},
+        {"kind": "resolution", "parts": "aid"},
+        {"kind": "figures", "parts": [{"measure": "aid"}]},
+        {"kind": "resolution", "parts": [{"measure": "aid", "channel": "NGO"}]},
+    ],
+)
+def test_a_reading_without_a_measure_or_with_a_malformed_place_is_refused(reading) -> None:
+    with pytest.raises(ValidationError):
+        Target.model_validate(reading)

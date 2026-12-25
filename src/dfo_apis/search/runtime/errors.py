@@ -28,7 +28,12 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     UpstreamVersionChangedError,
 )
 from dfo_data_tools.platform.web import refusal
-from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemSpec
+from dfo_data_tools.platform.wire.problem import (
+    BACKPRESSURE_HEADERS,
+    Alternative,
+    Cause,
+    ProblemSpec,
+)
 from dfo_data_tools.platform.wire.validation import (
     error_field_loc,
     pointer_for_error,
@@ -188,6 +193,8 @@ def classify_refusal(exc: BaseException) -> ProblemSpec | None:
             if client_side
             else ProblemSpec(status=503, code="service_unavailable", retryable=True)
         )
+        if isinstance(exc, QuestionUnread):
+            problem = problem._replace(detail=exc.detail, headers=BACKPRESSURE_HEADERS)
         return problem._replace(
             log=f"Engine infrastructure error: {exc}",
             log_traceback=True,
@@ -240,16 +247,31 @@ so it raises `LLMOutputRefused`, which a caller may answer for and the response 
 stores; any other validation error is an infrastructure failure."""
 
 
-class LLMOutputRefused(LLMInfraError):
-    """The model answered with JSON its response schema refuses on purpose, such as a
-    binding that names no value (`clients.llm_clients.SCHEMA_REFUSAL`). Gemini leaves the parsed
-    response empty for it. A caller whose schema refuses an answer on purpose can answer
-    for it. Every other caller sees an `LLMInfraError`. `usage` is the refused call's token
-    usage, `None` when the model reported none."""
+class LLMOutputInvalid(LLMInfraError):
+    """The model answered, and its response schema cannot read the answer. Another sample may
+    fit it, so a caller can ask again. `usage` is the call's token usage, `None` when the model
+    reported none."""
 
     def __init__(self, message: str, *, usage: dict | None = None) -> None:
         super().__init__(message)
         self.usage = usage
+
+
+class QuestionUnread(EngineInfraError):
+    """No reader gave a usable reading of the question: the model's output did not fit the
+    contract, and neither did a second sample. `detail` is the sentence a caller reads."""
+
+    detail = "The question could not be read this time. Ask it again, or word it another way."
+
+    def __init__(self) -> None:
+        super().__init__(self.detail)
+
+
+class LLMOutputRefused(LLMOutputInvalid):
+    """The model answered with JSON its response schema refuses on purpose, such as a
+    binding that names no value (`clients.llm_clients.SCHEMA_REFUSAL`). Gemini leaves the parsed
+    response empty for it. A caller whose schema refuses an answer on purpose can answer
+    for it. Every other caller sees an `LLMInfraError`."""
 
 
 class GraphInfraError(EngineInfraError):
