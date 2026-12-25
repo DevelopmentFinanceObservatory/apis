@@ -238,7 +238,8 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     asked, present, side = params["years"], params["years_present"], sides.called(params["input"])
     of = "" if side == DATA else f" of {side}"
     if (year := params.get("zero_year")) is not None:
-        text = f"The change{of} counts {year} as zero"
+        text = f"The change{of} counts" if asked > 1 else f"The figures{of} count"
+        text += f" {year} as zero"
         if not params.get("count"):
             return f"{text}, a year with no recorded aid."
         have = "has" if params["count"] == 1 else "have"
@@ -261,6 +262,15 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         have = "has" if count == 1 else "have"
         text += f" {_members(params)} {have} figures for only some of the years with data."
     return text
+
+
+def newer_period_text(params: Mapping[str, Any]) -> str:
+    """The latest period where some of the places or parties a reader names lack a newer one."""
+    have = "has" if params["count"] == 1 else "have"
+    return (
+        f"The latest year here is {params['latest_period']}, because {_members(params)} {have} no "
+        f"figure for {params['newer_period']}."
+    )
 
 
 def cells_text(
@@ -332,6 +342,7 @@ __all__ = [
     "keys_text",
     "listed",
     "measures_text",
+    "newer_period_text",
     "parties_text",
     "period_word",
     "sentence",

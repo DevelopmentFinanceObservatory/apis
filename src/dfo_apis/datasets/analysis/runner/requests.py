@@ -1272,6 +1272,27 @@ class CountsAbsentYears(Protocol):
         ...
 
 
+@dataclass(frozen=True, kw_only=True)
+class LatestAsked:
+    """How the reader of an analysis asked for its latest period, by the `spec_id` of a dataset:
+    `named`, the axes on which it lists places or parties the reader names, and `partners`, the
+    datasets that a step matches with one counted from the latest period and that state no such
+    period themselves (`dfo_analysis_engine.run.anchor.Asked`). `period` is the latest period a
+    rebuild repeats."""
+
+    named: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    partners: frozenset[str] = frozenset()
+    period: str | None = None
+
+
+@runtime_checkable
+class AsksForLatest(Protocol):
+    """A root source that says how the reader asked for the latest period."""
+
+    @property
+    def latest_asked(self) -> LatestAsked | None: ...
+
+
 @runtime_checkable
 class KnowsRatios(Protocol):
     """A root source that says which units are of ratios, whose years no step may add."""

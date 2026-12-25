@@ -7962,17 +7962,34 @@
        ]
       },
       "then": {
-       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those.",
+       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those. Where the latest period is older than another that some of the named members lack, it states both periods and those members instead.",
        "properties": {
         "params": {
          "type": "object",
-         "required": [
-          "step",
-          "input",
-          "years",
-          "years_present"
+         "anyOf": [
+          {
+           "required": [
+            "step",
+            "input",
+            "years",
+            "years_present"
+           ]
+          },
+          {
+           "required": [
+            "latest_period",
+            "newer_period",
+            "count"
+           ]
+          }
          ],
          "properties": {
+          "latest_period": {
+           "type": "string"
+          },
+          "newer_period": {
+           "type": "string"
+          },
           "step": {
            "type": "string"
           },
@@ -7981,7 +7998,7 @@
           },
           "years": {
            "type": "integer",
-           "minimum": 2
+           "minimum": 1
           },
           "years_present": {
            "type": "integer",
@@ -12476,7 +12493,7 @@
      },
      "resolved_periods": {
       "type": "object",
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides, also where one of the two inputs alone is read through a relative period and the other keeps its years. Where a definition or a filter lists 2 to 16 places or parties, the reader names them, and the rule is named1, the newest such period that every one of them has, where it is no more than 5 years older than the one half1 gives. A year without a row that counts as zero, in which another series of the input has a row, is one they have, and the rows of that year then state the zero. A longer list, or a role left open, is a group, for which half1 stands. Where no period meets the pairs or the names, the period is the one the rule gives without them, and left_out has the series that lack it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
       "dependentRequired": {
        "period": [
         "rule",
@@ -12489,6 +12506,11 @@
        "left_out": [
         "period",
         "rule"
+       ],
+       "newer": [
+        "period",
+        "rule",
+        "left_out"
        ]
       },
       "anyOf": [
@@ -12510,7 +12532,7 @@
        },
        "rule": {
         "type": "string",
-        "description": "The rule that chose the period, half1 for a derived dataset."
+        "description": "The rule that chose the period, for a derived dataset half1 or, where every named place or party has the period and half1 alone would give another, named1."
        },
        "left_out": {
         "type": "array",
@@ -12527,6 +12549,31 @@
           },
           "label": {
            "type": "string"
+          }
+         }
+        }
+       },
+       "newer": {
+        "type": "object",
+        "description": "The later period that half1 alone gives, where the period is an older one because some of the named places or parties have no value in it. A warning date_coverage_partial names them.",
+        "required": [
+         "period",
+         "without"
+        ],
+        "properties": {
+         "period": {
+          "type": "string"
+         },
+         "without": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The ids of each named place or party without a value in that later period, or of each combination of them.",
+          "items": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "string"
+           }
           }
          }
         }

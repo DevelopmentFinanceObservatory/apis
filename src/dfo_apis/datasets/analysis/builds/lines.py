@@ -43,6 +43,7 @@ from typing import Any, Literal
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
+from dfo_analysis_engine.run.anchor import MAX_NAMED
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.specs.definition import ROLES, public_definition
 from dfo_apis.stores.specs.derived import bound_offset, several_periods
@@ -84,7 +85,10 @@ class Lines:
     latest period is counted without them (`tree.derived_request`). `spans` is
     whether each line has one value for several years, or a value made with one, as a yearly amount
     divided by a peak: its period says where that value comes from, as the year of a line's peak,
-    and not which years the line has."""
+    and not which years the line has. `named` are the party and place columns whose members a
+    reader names: a definition lists them, and no more than one question can name
+    (`dfo_analysis_engine.run.anchor.MAX_NAMED`). A definition writes a group out as its members, so
+    a longer list is a group, and a group as small as the G7 reads as its members by name."""
 
     keys: frozenset[str]
     columns: frozenset[str] = frozenset()
@@ -98,6 +102,7 @@ class Lines:
     unstated: frozenset[str] = frozenset()
     broken_down: frozenset[str] = frozenset()
     spans: bool = False
+    named: frozenset[str] = frozenset()
 
     @property
     def names(self) -> frozenset[str]:
@@ -155,6 +160,11 @@ def base_lines(
     columns: set[str] = set()
     for role, members in definition.get("roles", {}).items():
         (keys if isinstance(members, list) and len(members) > 1 else columns).add(role_name(role))
+    named_lists = {
+        role_name(role)
+        for role, members in definition.get("roles", {}).items()
+        if isinstance(members, list) and is_named(members)
+    }
     slots = opened - PARTY_WORDS
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
@@ -186,7 +196,13 @@ def base_lines(
         overlapping=overlapping | set(map(name, one_code - summable)),
         bound={name(slot): bound for slot, bound in held.items()},
         unstated=unstated,
+        named=frozenset(named_lists & PARTY_WORDS),
     )
+
+
+def is_named(members: Sequence[str]) -> bool:
+    """Whether a list of `members` is one a reader names (`Lines.named`)."""
+    return 1 < len(members) <= MAX_NAMED
 
 
 def by_items(step: Mapping[str, Any]) -> list[Any]:
@@ -272,7 +288,28 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
         overlapping=source.overlapping - lines.names,
         bound=source.bound,
         broken_down=named.union(*(side.broken_down for side in sides)) & lines.names,
+        named=_named(step, source, inputs) & lines.names,
     )
+
+
+def _named(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) -> frozenset[str]:
+    """The columns of `source`, the input of `step`, whose members a reader names on either side of
+    it, or in the list it keeps."""
+    match step["op"]:
+        case "filter":
+            where = step["where"]
+            kept = is_named(where["in"]) if "in" in where else False
+            return source.named | ({where["column"]} & PARTY_WORDS if kept else set())
+        case "aggregate":
+            # The groups of a level are no members a reader names.
+            return source.named - {item["role"] for item in by_items(step) if is_level(item)}
+        case "share" | "join" | "compare":
+            pairs = (
+                compare_pairs(step, inputs) if step["op"] == "compare" else pairs_of(step.get("by"))
+            )
+            of = inputs[step["of"]].named
+            return source.named | {key for key, paired in pairs.items() if paired in of}
+    return source.named
 
 
 def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) -> Lines:

@@ -256,6 +256,85 @@ def test_a_change_counts_no_year_the_donor_did_not_report():
     assert warning["params"]["zero_year"] == 2022
 
 
+_LATEST = {"as": "l", "op": "rank", "by": "value", "period": "latest", "limit": "all"}
+_KEPT = {
+    "as": "k",
+    "op": "filter",
+    "where": {"column": "period", "comparison": "=", "value": "latest"},
+}
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [[_LATEST], [_KEPT], [_KEPT, {**_LATEST, "period": "all"}]],
+    ids=["rank", "filter", "both"],
+)
+@pytest.mark.parametrize(
+    ("until", "period", "newer"),
+    [(2022, "2022", None), (2021, "2021", "2022")],
+    ids=["all", "one-late"],
+)
+def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, newer):
+    """Korea reported in every year up to `until`, and has a loan in 2019 alone."""
+    rows = [*((_FRA, _KEN, year, 10.0) for year in range(2018, 2023)), (_KOR, _KEN, 2019, 5.0)]
+    source = _source(
+        rows,
+        {(_FRA, _NET): range(2010, 2023), (_KOR, _NET): range(2010, until + 1)},
+        provider=(_FRA, _KOR),
+        window={"kind": "all"},
+    )
+    definition = canonical_definition(
+        {
+            "identity_version": 2,
+            "inputs": {"a": _A.dataset_id},
+            "steps": [
+                {"input": "a" if not at else steps[at - 1]["as"], **step}
+                for at, step in enumerate(steps)
+            ],
+        }
+    )
+    named = frozenset({"provider"})
+    lines = {"a": Lines(keys=frozenset({"provider", "recipient"}), named=named, base=True)}
+
+    def run(source: _Aid, repeated: str | None):
+        read = source.reading(definition, lines=lines, period=repeated)
+        request = derived_request(definition, versions={"a": _A}, lines=lines, period=repeated)
+        return compute_analysis(request, source=read, memberships=read.memberships).evaluation, read
+
+    built, read = run(source, None)
+    again, _ = run(replace(source, recorded_years=read.years_reported), period)
+    before, _ = run(replace(source, recorded_years={}), period)
+
+    def figures(evaluation: Any) -> dict[str, float]:
+        table = evaluation.frame.table.to_pylist()
+        assert {row["time_period"] for row in table} == {period}
+        return {row["financingProvider"]: row["value"] for row in table}
+
+    assert figures(built) == figures(again) == {_FRA: 10.0, _KOR: 0.0}
+    assert figures(before) == {_FRA: 10.0}
+    resolved = built.resolved_periods
+    assert resolved is not None
+    assert (resolved.newer and (resolved.newer.period, resolved.newer.without)) == (
+        newer and (newer, ((_KOR,),))
+    )
+    [warning] = build.years_warnings(
+        build.years_lacking(built, definition=definition, lines=lines),
+        sides=Sides(definition["steps"], {}),
+        fields={},
+    )
+    assert not schema_errors("Warning", warning)
+    assert warning["params"]["zero_year"] == int(period)
+    assert [each["id"] for each in warning["params"]["members"]] == [_KOR]
+    document = build.resolution(resolved, recorded=build.Recorded(), growth_from={}, left_out=[])
+    if newer:
+        assert document is not None
+        late = build.newer_period_warning(document, fields={})
+        assert not schema_errors("Warning", late)
+        assert [each["id"] for each in late["params"]["members"]] == [_KOR]
+        repeated = build.Recorded(period=period, document=document)
+        assert document == build.resolution(None, recorded=repeated, growth_from={}, left_out=[])
+
+
 @pytest.mark.parametrize("operation", ["sum", "max"])
 def test_no_other_operation_counts_a_year_without_a_row(operation):
     figures, warnings, _ = _run(_source(_ROWS, _REPORTED), {**_MEAN, "operation": operation})

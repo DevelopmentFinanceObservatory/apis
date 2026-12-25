@@ -34,13 +34,22 @@ with the failed check in `fix["detail"]`. Where no key of a pairing has a period
 both sides, `fix["latest_periods"]` has the latest period of each side, and
 `fix["latest_shared_period"]` the latest that both have, for unlike keys. Periods
 other than calendar years use `rolling_grain_unsupported`.
+
+A caller can state how a reader asked for the latest period (`Asked`). Where the reader names the
+places or parties, the period is the newest one every one of them has, a pair on both sides. Where
+one side alone of a pairing counts from the latest period, the pairs count and not that side alone.
+Each holds only where a period meets it, no more than `MAX_YEARS_BACK` years older than the one the
+recipe's rule alone gives, so neither refuses a recipe that has a latest period without it, and
+`left_out` then names who lacks the period. Where a year without a row counts as zero
+(`kernel.keys.ZeroYears`) and another series of the same root has a row in it, a named place or
+party has that year. `ResolvedPeriods.newer` has the year given up for the names.
 """
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 import pyarrow as pa
@@ -63,6 +72,7 @@ from dfo_spec_kit.identity import canonicalize
 
 from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.common import Units
+from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.calls import Input
 from dfo_analysis_engine.spec.op_spec import (
@@ -81,9 +91,32 @@ from dfo_analysis_engine.verbs.filter import (
     FilterUnknownColumnError,
     run_filter,
 )
+from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 from dfo_analysis_engine.vocabulary.time_grain import is_interval, time_grain
 
-__all__ = ["MAX_DISTINCT_POPULATIONS", "LeftOutSeries", "ResolvedPeriods", "latest_period"]
+__all__ = [
+    "MAX_DISTINCT_POPULATIONS",
+    "MAX_NAMED",
+    "MAX_YEARS_BACK",
+    "NAMED_RULE",
+    "Asked",
+    "LeftOutSeries",
+    "Newer",
+    "ResolvedPeriods",
+    "latest_period",
+    "named_columns_under",
+]
+
+NAMED_RULE = "named1"
+"""The rule of a latest period that every named place or party has."""
+
+MAX_NAMED = 16
+"""The most members of a list that a reader names, as many as one part of a question may. A longer
+list is a group written out."""
+
+MAX_YEARS_BACK = 5
+"""How many years older than the latest period of the recipe's rule the one all the named have, or
+the pairs, may be. Past that the rule's own stands."""
 
 # How many periods a `rolling_grain_unsupported` refusal names.
 _NAMED_PERIODS = 3
@@ -99,20 +132,33 @@ MAX_DISTINCT_POPULATIONS = 64
 @dataclass(frozen=True, kw_only=True)
 class LeftOutSeries:
     """An observation group counted towards the latest period that has no value at it:
-    `root` indexes the populations. `coordinates` gives the group key by column."""
+    `root` indexes the populations. `coordinates` gives the group key by column, and `datasets`
+    the `spec_id` of each dataset the population is over."""
 
     root: int
     coordinates: Mapping[str, str]
+    datasets: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, kw_only=True)
+class Newer:
+    """The `period` the recipe's rule alone gives, newer than the one every named place or party
+    has, and those `without` it, each its members in the order of their columns."""
+
+    period: str
+    without: tuple[tuple[str, ...], ...]
 
 
 @dataclass(frozen=True, kw_only=True)
 class ResolvedPeriods:
     """The latest period a recipe's rolling op-specs count from, the rule that
-    chose it (`dfo_frame_grammar.ANCHOR_RULE`), and the groups it leaves out."""
+    chose it (`dfo_frame_grammar.ANCHOR_RULE` or `NAMED_RULE`), the groups it leaves out, and
+    the `newer` period of the recipe's rule alone, where some of the named lack it."""
 
     period: str
     rule: str
     left_out: tuple[LeftOutSeries, ...]
+    newer: Newer | None = None
 
     def as_json(self) -> dict[str, Any]:
         """`{period, rule, left_out}`, the recipe's `anchor` member."""
@@ -127,6 +173,21 @@ class ResolvedPeriods:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Asked:
+    """How a reader asked for the latest period. `named` has, by the `spec_id` of a dataset, the
+    axes (`place_type.IDENTITY_KEY_AXES`) on which it lists the places or parties the reader names.
+    A filter to such a list names them too. `pairs` are the populations to count first, `None` for
+    the recipe's own. `zero_years` gives the years without a row that count as zero in the frame of
+    a root, by its node of a computed tree. `period` is the latest period a rebuild repeats, whose
+    tree has no relative one."""
+
+    named: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    pairs: Sequence[Population] | None = None
+    zero_years: Callable[[Mapping[str, Any]], ZeroYears | None] | None = None
+    period: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Root:
     """One root frame the latest period is taken over, by its dataset's `spec_id`."""
 
@@ -135,18 +196,54 @@ class _Root:
 
 
 def latest_period(
-    populations: Sequence[Population], roots: Sequence[tuple[str, Input]]
+    populations: Sequence[Population],
+    roots: Sequence[tuple[str, Input]],
+    *,
+    asked: Asked | None = None,
 ) -> ResolvedPeriods:
-    """The latest period of `roots` over `populations`. See the module docstring.
+    """The latest period of `roots` over `populations`, as `asked`. See the module docstring.
 
     Args:
         populations: The canonical populations every rolling op-spec includes.
         roots: Each distinct root frame the rolling periods are taken over, by
             its dataset's `spec_id`.
+        asked: How the reader asked for the period, `None` for the recipe's rule alone. Its
+            `pairs` may read a root that `populations` does not.
 
     Raises:
         AnalysisRefused: `rolling_anchor_unresolved` or `rolling_grain_unsupported`.
     """
+    if asked is None:
+        return _over(populations, roots)
+    own = {population.spec_id for population in _flat(populations)}
+    alone = _over(populations, [root for root in roots if root[0] in own], asked=asked)
+    if asked.pairs is None:
+        return alone
+    rule_alone = alone.period if alone.newer is None else alone.newer.period
+    try:
+        paired = _over(asked.pairs, roots, asked=asked, newest=rule_alone)
+    except AnalysisRefused as refused:
+        if refused.refusal.code != "rolling_anchor_unresolved":
+            raise
+        return alone
+    if paired.period == alone.period or _too_old(paired.period, rule_alone):
+        return alone
+    return paired
+
+
+def _too_old(period: str, newest: str) -> bool:
+    return int(newest) - int(period) > MAX_YEARS_BACK
+
+
+def _over(
+    populations: Sequence[Population],
+    roots: Sequence[tuple[str, Input]],
+    *,
+    asked: Asked | None = None,
+    newest: str | None = None,
+) -> ResolvedPeriods:
+    """The latest period over `populations`, which every one of the names `asked` for has where one
+    is no more than `MAX_YEARS_BACK` years older than `newest`, or than the rule's own."""
     frames = [_Root(spec_id=spec_id, frame=frame) for spec_id, frame in roots]
     _too_many(populations)
     _unmatched(populations, frames)
@@ -165,14 +262,141 @@ def latest_period(
         )
         years = next((found for found in apart if found is not None), {})
         raise AnalysisRefused(replace(refused.refusal, fix={**fix, **years})) from refused.__cause__
+    rule = ANCHOR_RULE
+    newer = None
+    of_rule = newest or anchor.period
+    if asked is not None:
+        with_zeros = _Reading(frames, plain=reading, asked=asked)
+        members = _named_members(populations, with_zeros, asked.named)
+        if members:
+            held = [{(-1, number): years} for number, years in enumerate(members.values())]
+            counted, owners, coordinates = _counted(populations, with_zeros)
+            try:
+                of_all = latest_anchor([*counted, *held])
+            except RollingAnchorUnresolved:
+                of_all = anchor
+            if of_all.period == anchor.period:
+                anchor = of_all
+            elif not _too_old(of_all.period, of_rule):
+                anchor, rule = of_all, NAMED_RULE
+        without = sorted(key for key, years in members.items() if of_rule not in years)
+        if without and anchor.period < of_rule:
+            newer = Newer(period=of_rule, without=tuple(without))
+    datasets = [
+        frozenset(each.spec_id for each in _flat([population])) for population in populations
+    ]
     return ResolvedPeriods(
         period=anchor.period,
-        rule=ANCHOR_RULE,
+        rule=rule,
         left_out=tuple(
-            LeftOutSeries(root=owners[position], coordinates=coordinates[key])
+            LeftOutSeries(
+                root=owners[position],
+                coordinates=coordinates[key],
+                datasets=datasets[owners[position]],
+            )
             for position, key in anchor.left_out
+            if position < len(counted)
         ),
+        newer=newer,
     )
+
+
+def _named_columns(
+    population: RootPopulation, columns: Iterable[str], named: Mapping[str, frozenset[str]]
+) -> set[str]:
+    """The role columns among `columns` whose members a reader names in `population`: those its
+    dataset lists on the axis, and those a filter keeps a list of."""
+    axes = named.get(population.spec_id, frozenset[str]())
+    return {
+        column
+        for column in columns
+        if (axis := IDENTITY_KEY_AXES.get(column)) is not None
+        and (axis in axes or 1 < len(population.bindings.get(column, ())) <= MAX_NAMED)
+    }
+
+
+def named_columns_under(
+    tree: Mapping[str, Any], columns: Iterable[str], named: Mapping[str, frozenset[str]]
+) -> tuple[str, ...]:
+    """The role columns among `columns`, those of the frame the computed `tree` gives, whose members
+    a reader names, sorted: those its dataset lists on the axis, by `named`, and those a filter
+    keeps a list of. None where the rows are of two inputs."""
+    listed: set[str] = set()
+    while "root" not in tree:
+        if len(tree["inputs"]) != 1:
+            return ()
+        listed |= {
+            each["column"]
+            for each in tree["op_spec"]["parameters"].get("predicates", ())
+            if each["kind"] == "category_match" and 1 < len(each["values"]) <= MAX_NAMED
+        }
+        [tree] = tree["inputs"].values()
+    axes = named.get(tree["frame"]["spec_id"], frozenset[str]())
+    return tuple(
+        sorted(
+            column
+            for column in columns
+            if (axis := IDENTITY_KEY_AXES.get(column)) is not None
+            and (axis in axes or column in listed)
+        )
+    )
+
+
+def _named_members(
+    populations: Sequence[Population], reading: _Reading, named: Mapping[str, frozenset[str]]
+) -> dict[tuple[str, ...], set[str]]:
+    """Each named member of `populations`, or combination of them on several columns, with every
+    period it has in all that name it. A key of a pairing is named where either side names it, and
+    has the periods both sides have."""
+    found: dict[tuple[str, ...], set[str]] = {}
+
+    def add(columns: set[str], series: Iterable[tuple[Mapping[str, str], set[str]]]) -> None:
+        ordered = sorted(columns)
+        periods: defaultdict[tuple[str, ...], set[str]] = defaultdict(set)
+        for cells, held in series:
+            if all(column in cells for column in ordered):
+                periods[tuple(cells[column] for column in ordered)] |= held
+        if ordered and len(periods) > 1:
+            for key, held in periods.items():
+                found[key] = found[key] & held if key in found else held
+
+    def flat(population: RootPopulation, keys: frozenset[str]) -> None:
+        for columns, series in reading.frames(population):
+            add(_named_columns(population, columns - keys, named), series)
+
+    def names(side: Sequence[Population], columns: Iterable[str]) -> set[str]:
+        wanted = set(columns)
+        return {column for each in _flat(side) for column in _named_columns(each, wanted, named)}
+
+    for population in populations:
+        if not isinstance(population, PairingPopulation):
+            flat(population, frozenset())
+            continue
+        left, right = population.pair
+        of_right = names(right, population.keys.values())
+        keys = names(left, population.keys) | {
+            key for key, paired in population.keys.items() if paired in of_right
+        }
+        wanted, by_key = reading.pseudo_series(population)
+        add(keys, ((dict(zip(wanted, key, strict=True)), held) for key, held in by_key.items()))
+        paired = frozenset(
+            column
+            for each in _pairings(population)
+            for pair in each.keys.items()
+            for column in pair
+        )
+        for each in _flat([population]):
+            flat(each, paired)
+    return found
+
+
+def _pairings(population: PairingPopulation) -> Iterator[PairingPopulation]:
+    """`population` and every pairing on a side of it."""
+    yield population
+    for side in population.pair:
+        for each in side:
+            if isinstance(each, PairingPopulation):
+                yield from _pairings(each)
 
 
 def _unresolved(detail: str, reason: str, **context: object) -> AnalysisRefused:
@@ -367,13 +591,20 @@ class _Reading:
     """The observation groups `resolve_anchor` counts, read from the admitted root frames.
     `held` gathers every period read, which must all be calendar years. Each
     reading is kept by the content of its population, so a population stated
-    on several branches is read once; the kept values are shared, never changed."""
+    on several branches is read once; the kept values are shared, never changed. With `plain`, the
+    reading of the rows alone, each group of a root that names members as `asked` has the years
+    that count as zero too."""
 
     def __init__(
         self,
         roots: Sequence[_Root],
+        *,
+        plain: _Reading | None = None,
+        asked: Asked | None = None,
     ) -> None:
         self.roots = roots
+        self.plain = plain
+        self.asked = asked
         self.held: set[str] = set()
         self._frames: dict[str, _Frames] = {}
         self._carried: dict[str, frozenset[str]] = {}
@@ -386,6 +617,10 @@ class _Reading:
         if (read := self._frames.get(key)) is not None:
             return read
         found: _Frames = []
+        if self.plain is not None:
+            found = self._with_zero_years(population, self.plain.frames(population))
+            self._frames[key] = found
+            return found
         for root in self.roots:
             if root.spec_id != population.spec_id:
                 continue
@@ -394,6 +629,33 @@ class _Reading:
             self.held.update(period for _, periods in series for period in periods)
             found.append((frozenset(table.column_names), series))
         self._frames[key] = found
+        return found
+
+    def _with_zero_years(self, population: RootPopulation, frames: _Frames) -> _Frames:
+        """`frames`, what `population` keeps of each root, with the years that count as zero in
+        each group where any group of the root has a row."""
+        asked = self.asked
+        if asked is None or asked.zero_years is None:
+            return frames
+        roots = [root for root in self.roots if root.spec_id == population.spec_id]
+        found: _Frames = []
+        for root, (columns, series) in zip(roots, frames, strict=True):
+            pair = {"spec_id": root.spec_id, "content_version": root.frame.content_version}
+            if not _named_columns(population, columns, asked.named) or (
+                (zeros := asked.zero_years({"frame": pair, "root": 0})) is None
+            ):
+                found.append((columns, series))
+                continue
+            years = set().union(*(held for _, held in series))
+            found.append(
+                (
+                    columns,
+                    [
+                        (cells, held | (years & set(map(str, zeros.of_line(cells)))))
+                        for cells, held in series
+                    ],
+                )
+            )
         return found
 
     def carried(self, populations: Sequence[Population]) -> frozenset[str]:
