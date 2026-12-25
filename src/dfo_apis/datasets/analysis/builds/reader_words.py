@@ -176,15 +176,18 @@ def keys_text(
 ) -> str:
     """The members, or some of their rows, that a step left out, and why. `of_named` counts the
     series left out by the member a reader names, with how many each has. The text states it in
-    place of the series where they are more than `NAMED`, or all that the members have."""
+    place of the series where they are more than `NAMED`, or all that the members have. Where some
+    member keeps a series, it counts those of each, and it is of them that it gives the reason."""
     mine, other = sides.pair(params["step"], params["input"])
     rows, count = params.get("rows"), params.get("count", 0)
-    names = members_text(params) if count else ""
-    if of_named and (count > NAMED or all(lost == held for _, lost, held in of_named)):
+    names, series = members_text(params) if count else "", 0
+    whole = all(lost == held for _, lost, held in of_named)
+    if of_named and (whole or count > NAMED):
+        series = 0 if whole else count
         count = len(of_named)
         names = listed(
             [
-                name if lost == held else f"{name}, for {lost:,} of {held:,} series,"
+                name if whole else f"{name}, for {_of_series(lost, held)},"
                 for name, lost, held in of_named
             ]
         ).replace(",,", ",")
@@ -205,11 +208,21 @@ def keys_text(
         one=size == 1,
         period=sides.period,
         ranked=ranked,
+        series=series,
     )
     return f"{what} {are} left out, because {why}."
 
 
-def _why(kind: str, *, mine: str, other: str, one: bool, period: str, ranked: bool) -> str:
+def _of_series(lost: int, held: int) -> str:
+    """How many of the `held` series of a member are left out, in words."""
+    if lost < held:
+        return f"{lost:,} of {held:,} series"
+    return "its only series" if held == 1 else f"all {held:,} series"
+
+
+def _why(
+    kind: str, *, mine: str, other: str, one: bool, period: str, ranked: bool, series: int
+) -> str:
     them, they, have = ("it", "it", "has") if one else ("them", "they", "have")
     match kind:
         case "unmatched":
@@ -233,6 +246,8 @@ def _why(kind: str, *, mine: str, other: str, one: bool, period: str, ranked: bo
             )
         case "no_figure_in_period":
             read = f"{period}s ranked" if ranked else f"{period} kept"
+            if series:
+                they, have = "those series", "have"
             return f"{they} {have} no figure for the {read}"
         case "unit_missing":
             return f"{they} {'states' if one else 'state'} no unit, and other figures do"

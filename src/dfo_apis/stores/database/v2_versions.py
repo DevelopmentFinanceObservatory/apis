@@ -817,6 +817,15 @@ def replace_files(
     )
 
 
+def state_periods(tx: Transaction, version_id: str, periods: Mapping[str, object]) -> None:
+    """Make `periods` the version's `resolved_periods`, which a rebuild of it reads under. Every
+    other column stays. The caller locks the row first (`lock_version`)."""
+    tx.execute(
+        "UPDATE datasets.v2_version SET resolved_periods = %s::jsonb WHERE id = %s",
+        (dict(periods), version_id),
+    )
+
+
 def state_facts(tx: Transaction, version_id: str, stated: Mapping[str, object]) -> None:
     """Write the members `stated` over those of the version's `facts`. Every other member and column
     stays. The caller locks the row first (`lock_version`)."""

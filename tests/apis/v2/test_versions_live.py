@@ -829,6 +829,42 @@ def test_a_dataset_says_which_places_have_no_figure_for_a_newer_year(store, tmp_
     assert (again["id"], again["warnings"]) == (first["id"], first["warnings"])
 
 
+def test_a_refresh_with_the_same_rows_names_the_places_that_lack_the_newer_year_today(
+    store, tmp_path, monkeypatch
+):
+    """Two places lack 2023, then one of them reports it, then the other's row has no newer year
+    beside it. The rows of 2022 stay the same."""
+    rig = _rig(store, tmp_path)
+    reads = build.materialise_definition
+    lacking: list[tuple[str, ...]] = []
+
+    def read(**asked):
+        found = reads(**asked)
+        newer = ("2023", lacking[-1]) if lacking[-1] else None
+        late = LatestYear(elected=2022, served=2022, newer=newer)
+        given = replace(found.result.dependencies, latest_years=(("dcid:Gini", late),))
+        return replace(found, result=replace(found.result, dependencies=given))
+
+    monkeypatch.setattr(build, "materialise_definition", read)
+    seen = []
+    for places in (("country/KEN", "country/UGA"), ("country/UGA",), ()):
+        lacking.append(places)
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+        answer = rig.post()
+        assert answer.is_success, answer.text
+        seen.append(answer.json())
+        named = [
+            tuple(member["id"] for member in each["params"]["members"])
+            for each in seen[-1].get("warnings") or []
+            if each["code"] == "date_coverage_partial"
+        ]
+        assert named == ([places] if places else [])
+        # A rebuild reads under these, so it names the same places.
+        [(periods,)] = _sql("SELECT resolved_periods FROM datasets.v2_version")
+        assert tuple((periods["latest_years"][0].get("newer") or {}).get("without", ())) == places
+    assert len({facts["id"] for facts in seen}) == 1
+
+
 def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_path, monkeypatch):
     rig = _rig(store, tmp_path)
     stored = rig.post().json()["id"]

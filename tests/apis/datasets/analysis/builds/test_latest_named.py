@@ -347,19 +347,29 @@ def test_a_step_over_the_latest_year_names_who_it_leaves_out(step):
 
 
 @pytest.mark.parametrize(
-    ("lacking", "words"),
+    ("lacking", "words", "who"),
     [
-        pytest.param({"FRA": 7}, "France, for 7 of 9 series, is left out", id="many-of-one-donor"),
-        pytest.param({"FRA": 2}, "France with ", id="few-are-listed"),
-        pytest.param({"FRA": 9}, "France is left out", id="all-of-one-donor"),
+        pytest.param(
+            {"FRA": 7},
+            "France, for 7 of 9 series, is left out",
+            "those series have",
+            id="many-of-one-donor",
+        ),
+        pytest.param({"FRA": 2}, "France with ", "they have", id="few-are-listed"),
+        pytest.param({"FRA": 9}, "France is left out", "it has", id="all-of-one-donor"),
+        pytest.param(
+            {"FRA": 9, "HUN": 9}, "France and Hungary are left out", "they have", id="all-of-two"
+        ),
         pytest.param(
             {"FRA": 7, "HUN": 9, "KOR": 1},
-            "France, for 7 of 9 series, Hungary, and Korea, for 1 of 9 series, are left out",
+            "France, for 7 of 9 series, Hungary, for all 9 series, and Korea, for 1 of 9 series, "
+            "are left out",
+            "those series have",
             id="three-donors",
         ),
     ],
 )
-def test_who_had_no_aid_figure_in_the_latest_year_is_told_by_donor(lacking, words):
+def test_who_had_no_aid_figure_in_the_latest_year_is_told_by_donor(lacking, words, who):
     """Which of the aid from France, Hungary and Korea to African countries was largest in
     the latest year? Each gives to nine countries, and an amount to no one country, which no ranking
     of countries counts."""
@@ -391,4 +401,5 @@ def test_who_had_no_aid_figure_in_the_latest_year_is_told_by_donor(lacking, word
     )
 
     assert warning["detail"].startswith(words)
+    assert f"because {who} no figure for the years ranked" in warning["detail"]
     assert warning["params"]["count"] == sum(lacking.values())
