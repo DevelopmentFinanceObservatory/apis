@@ -21,7 +21,7 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
 - A failure that a retry can clear counts a try. The version keeps the `rules` it was checked
   under, with `tried_under` and `tried_at` for the rules and the time of the try.
 - A rebuild refused for amounts in unlike units (`shared_amounts.UNLIKE_UNITS`) is the last one: the version
-  takes today's rules and a caution in the words of the refusal. No new calculation reads such a
+  takes today's rules and a caution of those units. No new calculation reads such a
   version (`StoredVersions.certain_fault`).
 - Any other failure, and a rebuild that gives another `cv_`, is the last one: the version takes
   today's rules and the caution that the check could not be made.
@@ -141,8 +141,9 @@ def record_unmade_check(
         v2_versions.state_facts(tx, version_id, {AMOUNTS_CHECK: check.document})
         return
     stated = cast("list[Mapping[str, Any]]", row.facts.get("warnings") or [])
-    if problem is not None and certain_cause(problem) in UNLIKE_UNITS:
-        caution = unlike_units_caution(str(problem["detail"]))
+    cause = None if problem is None else certain_cause(problem)
+    if cause is not None and cause in UNLIKE_UNITS:
+        caution = unlike_units_caution(UNLIKE_UNITS[cause])
         others = [
             each
             for each in stated

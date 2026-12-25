@@ -46,14 +46,19 @@ class SharedAmountsCause(StrEnum):
     SHARE_PART_OUTSIDE = "share_part_outside"
 
 
-UNLIKE_UNITS = frozenset(
-    {
-        RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value,
-        RefusalCode.CROSS_FRAME_UNIT_UNBOUND.value,
-        RefusalCode.UNIT_HETEROGENEOUS.value,
-    }
-)
-"""The refusals of a step whose amounts are in unlike units, which the rows of its inputs settle."""
+UNLIKE_UNITS: Mapping[str, str] = {
+    RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value: (
+        "Values in different units, such as two currencies or the prices of two years, are combined."
+    ),
+    RefusalCode.CROSS_FRAME_UNIT_UNBOUND.value: (
+        "Values that have a unit are combined with values whose unit the data does not state."
+    ),
+    RefusalCode.UNIT_HETEROGENEOUS.value: (
+        "Values in different units, such as the currencies of two countries, are put into one figure."
+    ),
+}
+"""The refusals of a step whose amounts are in unlike units, which the rows of its inputs settle, with
+what a stored version that has the fault says of itself: a warning names no step and no input."""
 
 
 def certain_cause(problem: Mapping[str, object]) -> str | None:

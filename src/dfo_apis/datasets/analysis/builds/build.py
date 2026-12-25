@@ -331,7 +331,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
+from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP, UNLIKE_UNITS
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
@@ -743,7 +743,7 @@ class StoredVersions:
     # What the `filter` steps leave of the rows of each dataset (`tree.kept_by_filters`).
     filtered: Mapping[str, Sequence[Sequence[Mapping[str, Any]]]] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
-    # Whether a step compares units by their cells alone (`UnlikeUnits`).
+    # Whether a step compares units by their cells alone (`build_derived`).
     units_as_stated: bool = False
     coverage: Callable[[], CoverageIndex] | None = None
     checks_codes: bool = False
@@ -2524,15 +2524,6 @@ def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
     return pc.min(periods).as_py()
 
 
-@dataclass(frozen=True, slots=True)
-class UnlikeUnits:
-    """Why a rebuild of a stored version was `refused`, whose steps put amounts in unlike units into one
-    figure, with the `detail` of that refusal."""
-
-    refused: AnalysisRefused
-    detail: str
-
-
 def build_derived(
     *,
     job: Job,
@@ -2542,16 +2533,16 @@ def build_derived(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
-    unlike: UnlikeUnits | None = None,
+    unlike: AnalysisRefused | None = None,
 ) -> Publication:
     """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
     over the input `versions`, and publish it, as the module docstring describes, replacing
-    the files of a row that lost one (`keeping.lost_files`). With `unlike`, give the stored version
-    that `recorded` is of again with its units compared by their cells alone, and with a warning of
-    what is wrong with it.
+    the files of a row that lost one (`keeping.lost_files`). With `unlike`, the refusal of a step
+    whose amounts are in unlike units (`UNLIKE_UNITS`), give the stored version that `recorded` is of
+    again with its units compared by their cells alone, and with a warning of what is wrong with it.
 
     Raises:
-        AnalysisRefused: The refusal of `unlike`, where the build gives another version.
+        AnalysisRefused: `unlike`, where the build gives another version.
         DefinitionNotBuildable: A summed root sums nothing.
         GraphReadError: The graph failed the check of what the values count twice, or the labels.
         InputUnreadable: An input version cannot be read.
@@ -2703,7 +2694,7 @@ def build_derived(
             party_totals_left_out=without_totals,
         )
         if unlike is not None and version_id != recorded.version_id:
-            raise unlike.refused
+            raise unlike
         refuse_certain_faults(computed.evaluation, version_id)
         with services.store.transaction() as tx:
             grant = write_grants.register(
@@ -2807,7 +2798,7 @@ def build_derived(
             words=words,
             asked=asked,
         )
-        of_units = [] if unlike is None else [unlike_units_caution(unlike.detail)]
+        of_units = [] if unlike is None else [unlike_units_caution(UNLIKE_UNITS[unlike.code.value])]
         warnings = [*of_units, *of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
@@ -3690,7 +3681,6 @@ __all__ = [
     "PartiesLeftOut",
     "Recorded",
     "StoredVersions",
-    "UnlikeUnits",
     "build_derived",
     "cells_short",
     "cells_warnings",

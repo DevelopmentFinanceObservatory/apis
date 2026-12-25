@@ -11,6 +11,7 @@ import functools
 import io
 import json
 import os
+import re
 import threading
 import time
 import zipfile
@@ -846,6 +847,10 @@ def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch)
     assert caution["params"]["periods"] == ["2015", "2016"]
 
 
+# What the warning of a stored total may not name: a step or an input of its definition.
+_NAMED = re.compile(r"\b(step|input|aid|total)\b")
+
+
 def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     """A total of the taxes of Kenya and Ghana in local currency, stored before a build refused it and
     checked under earlier rules, and its version."""
@@ -903,13 +908,12 @@ def test_no_new_calculation_reads_a_stored_total_of_two_currencies(
     assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
     assert (problem["code"], problem["pointer"]) == ("derive_step_invalid", "/derive/inputs/totals")
     assert problem["cause"] == "cross_frame_unit_mismatch"
-    assert "local currency of each place" in problem["detail"]
     shown = rig.client.get(f"/v2/datasets/{total}/versions/{stored}")
     assert shown.status_code == 200, shown.text
     assert not schema_errors("VersionFacts", shown.json())
     [caution] = shown.json()["warnings"]
     assert caution["code"] == "unit_conversion_unavailable"
-    assert "local currency of each place" in caution["detail"]
+    assert not _NAMED.search(caution["detail"]), caution["detail"]
     assert _facts_of(stored)["amounts_check"] == {"rules": SHARED_AMOUNTS_RULES}
     assert _values_of(rig, stored) == figures
 
@@ -928,6 +932,9 @@ def test_an_expired_total_of_two_currencies_is_given_again_and_no_next_one_is_tr
     rebuilt = _build(rig, total, rebuild=stored)
 
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, stored), rebuilt.text
+    [caution] = rebuilt.json()["warnings"]
+    assert caution["code"] == "unit_conversion_unavailable"
+    assert not _NAMED.search(caution["detail"]), caution["detail"]
     assert _values_of(rig, stored) == figures
     _sql(_STALE_MARK, total)
     assert _build(rig, total).json()["cause"] == "unit_heterogeneous"
