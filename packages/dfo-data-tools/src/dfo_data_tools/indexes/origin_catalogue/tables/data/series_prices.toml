@@ -1,80 +1,192 @@
-# The prices of amounts of money whose variables state no measurementQualifier in the graph.
+# The currency and prices of series of money whose variables do not state them in the graph.
 # Written by scripts/series_prices.py. A series is a World Bank measure, a UN indicator, or the
-# five-tuple of a family.
+# five-tuple of a family. The series of one collection share the base year of their constant
+# prices, and in local currency the currency of each place.
 
-constant = [
-  "undata/sdg/SERIES-NV_IND_MANFPC",
+# Series of no amount, whose titles name a currency.
+not_money = [
+  "undata/sdg/SERIES-NV_IND_MANF",
+  "undata/sdg/SERIES-NV_IND_MANF_CD",
+  "undata/sdg/SERIES-SI_RMT_COST",
+  "undata/sdg/SERIES-SI_RMT_COST_BC",
+  "undata/sdg/SERIES-SI_RMT_COST_SC",
+  "undata/sdg/SERIES-SI_RMT_COST_SND",
+  "undata/unido/SERIES-SDG9_EN_ATM_CO2MVA",
+  "undata/who/SERIES-CCO_1",
+  "worldBank/6_1_PRIMARY_ENERGY_INTENSITY",
+  "worldBank/EG_EGY_PRIM_PP_KD",
+  "worldBank/HF_UHC_NOP1_CG",
+  "worldBank/HF_UHC_NOP1_ZS",
+  "worldBank/HF_UHC_NOP2_CG",
+  "worldBank/HF_UHC_NOP2_ZS",
+  "worldBank/HF_UHC_NOP3_CG",
+  "worldBank/HF_UHC_NOP3_ZS",
+  "worldBank/HF_UHC_NOP4_CG",
+  "worldBank/HF_UHC_NOP4_ZS",
+  "worldBank/HF_UHC_NOPX_ZS",
+  "worldBank/PA_NUS_ATLS",
+  "worldBank/PA_NUS_FCRF",
+  "worldBank/PA_NUS_PPP",
+  "worldBank/PA_NUS_PRVT_PP",
+  "worldBank/SI_POV_DDAY",
+]
+
+# In a collection by the World Bank's own list, since no pair at current prices proves their
+# base year:
+#   worldBank/ER_GDP_FWTL_M3_KD
+#   worldBank/NE_CON_PRVT_PC_KD
+#   worldBank/NV_AGR_EMPL_KD
+#   worldBank/NV_FSM_TOTL_KN
+#   worldBank/NV_IND_EMPL_KD
+#   worldBank/NV_SRV_EMPL_KD
+#   worldBank/NY_EXP_CAPM_KN
+#   worldBank/NY_GDP_DISC_KN
+#   worldBank/NY_GDY_TOTL_KN
+#   worldBank/NY_GNP_PCAP_KD
+#   worldBank/NY_GNP_PCAP_PP_KD
+#   worldBank/NY_TRF_NCTR_KN
+#   worldBank/NY_TTF_GNFS_KN
+
+# The series of the same measure in current US dollars.
+[in_current_dollars]
+"undata/unido/SERIES-NA_COD" = "undata/unido/SERIES-NA_CUD"
+"undata/unido/SERIES-NA_GDPCOD" = "undata/unido/SERIES-NA_GDPCUD"
+"worldBank/DC_ODA_TOTL_KD" = "worldBank/DC_ODA_TOTL_CD"
+"worldBank/DT_ODA_ALLD_KD" = "worldBank/DT_ODA_ALLD_CD"
+"worldBank/DT_ODA_OATL_KD" = "worldBank/DT_ODA_OATL_CD"
+"worldBank/DT_ODA_ODAT_KD" = "worldBank/DT_ODA_ODAT_CD"
+"worldBank/NE_CON_GOVT_CN" = "worldBank/NE_CON_GOVT_CD"
+"worldBank/NE_CON_GOVT_KD" = "worldBank/NE_CON_GOVT_CD"
+"worldBank/NE_CON_GOVT_KN" = "worldBank/NE_CON_GOVT_CD"
+"worldBank/NE_CON_PRVT_CN" = "worldBank/NE_CON_PRVT_CD"
+"worldBank/NE_CON_PRVT_KD" = "worldBank/NE_CON_PRVT_CD"
+"worldBank/NE_CON_PRVT_KN" = "worldBank/NE_CON_PRVT_CD"
+"worldBank/NE_CON_PRVT_PP_CD" = "worldBank/NE_CON_PRVT_CD"
+"worldBank/NE_CON_PRVT_PP_KD" = "worldBank/NE_CON_PRVT_CD"
+"worldBank/NE_CON_TOTL_CN" = "worldBank/NE_CON_TOTL_CD"
+"worldBank/NE_CON_TOTL_KD" = "worldBank/NE_CON_TOTL_CD"
+"worldBank/NE_CON_TOTL_KN" = "worldBank/NE_CON_TOTL_CD"
+"worldBank/NE_DAB_TOTL_CN" = "worldBank/NE_DAB_TOTL_CD"
+"worldBank/NE_DAB_TOTL_KD" = "worldBank/NE_DAB_TOTL_CD"
+"worldBank/NE_DAB_TOTL_KN" = "worldBank/NE_DAB_TOTL_CD"
+"worldBank/NE_EXP_GNFS_CN" = "worldBank/NE_EXP_GNFS_CD"
+"worldBank/NE_EXP_GNFS_KD" = "worldBank/NE_EXP_GNFS_CD"
+"worldBank/NE_EXP_GNFS_KN" = "worldBank/NE_EXP_GNFS_CD"
+"worldBank/NE_GDI_FTOT_CN" = "worldBank/NE_GDI_FTOT_CD"
+"worldBank/NE_GDI_FTOT_KD" = "worldBank/NE_GDI_FTOT_CD"
+"worldBank/NE_GDI_FTOT_KN" = "worldBank/NE_GDI_FTOT_CD"
+"worldBank/NE_GDI_STKB_CN" = "worldBank/NE_GDI_STKB_CD"
+"worldBank/NE_GDI_STKB_KN" = "worldBank/NE_GDI_STKB_CD"
+"worldBank/NE_GDI_TOTL_CN" = "worldBank/NE_GDI_TOTL_CD"
+"worldBank/NE_GDI_TOTL_KD" = "worldBank/NE_GDI_TOTL_CD"
+"worldBank/NE_GDI_TOTL_KN" = "worldBank/NE_GDI_TOTL_CD"
+"worldBank/NE_IMP_GNFS_CN" = "worldBank/NE_IMP_GNFS_CD"
+"worldBank/NE_IMP_GNFS_KD" = "worldBank/NE_IMP_GNFS_CD"
+"worldBank/NE_IMP_GNFS_KN" = "worldBank/NE_IMP_GNFS_CD"
+"worldBank/NE_RSB_GNFS_CN" = "worldBank/NE_RSB_GNFS_CD"
+"worldBank/NE_RSB_GNFS_KN" = "worldBank/NE_RSB_GNFS_CD"
+"worldBank/NV_AGR_TOTL_CN" = "worldBank/NV_AGR_TOTL_CD"
+"worldBank/NV_AGR_TOTL_KD" = "worldBank/NV_AGR_TOTL_CD"
+"worldBank/NV_AGR_TOTL_KN" = "worldBank/NV_AGR_TOTL_CD"
+"worldBank/NV_IND_MANF_CN" = "worldBank/NV_IND_MANF_CD"
+"worldBank/NV_IND_MANF_KD" = "worldBank/NV_IND_MANF_CD"
+"worldBank/NV_IND_MANF_KN" = "worldBank/NV_IND_MANF_CD"
+"worldBank/NV_IND_TOTL_CN" = "worldBank/NV_IND_TOTL_CD"
+"worldBank/NV_IND_TOTL_KD" = "worldBank/NV_IND_TOTL_CD"
+"worldBank/NV_IND_TOTL_KN" = "worldBank/NV_IND_TOTL_CD"
+"worldBank/NV_SRV_TOTL_CN" = "worldBank/NV_SRV_TOTL_CD"
+"worldBank/NV_SRV_TOTL_KD" = "worldBank/NV_SRV_TOTL_CD"
+"worldBank/NV_SRV_TOTL_KN" = "worldBank/NV_SRV_TOTL_CD"
+"worldBank/NY_ADJ_NNTY_KD" = "worldBank/NY_ADJ_NNTY_CD"
+"worldBank/NY_ADJ_NNTY_PC_KD" = "worldBank/NY_ADJ_NNTY_PC_CD"
+"worldBank/NY_GDP_FCST_CN" = "worldBank/NY_GDP_FCST_CD"
+"worldBank/NY_GDP_FCST_KD" = "worldBank/NY_GDP_FCST_CD"
+"worldBank/NY_GDP_FCST_KN" = "worldBank/NY_GDP_FCST_CD"
+"worldBank/NY_GDP_MKTP_CN" = "worldBank/NY_GDP_MKTP_CD"
+"worldBank/NY_GDP_MKTP_KD" = "worldBank/NY_GDP_MKTP_CD"
+"worldBank/NY_GDP_MKTP_KN" = "worldBank/NY_GDP_MKTP_CD"
+"worldBank/NY_GDP_MKTP_PP_CD" = "worldBank/NY_GDP_MKTP_CD"
+"worldBank/NY_GDP_MKTP_PP_KD" = "worldBank/NY_GDP_MKTP_CD"
+"worldBank/NY_GDP_PCAP_CN" = "worldBank/NY_GDP_PCAP_CD"
+"worldBank/NY_GDP_PCAP_KD" = "worldBank/NY_GDP_PCAP_CD"
+"worldBank/NY_GDP_PCAP_KN" = "worldBank/NY_GDP_PCAP_CD"
+"worldBank/NY_GDP_PCAP_PP_CD" = "worldBank/NY_GDP_PCAP_CD"
+"worldBank/NY_GDP_PCAP_PP_KD" = "worldBank/NY_GDP_PCAP_CD"
+"worldBank/NY_GDS_TOTL_CN" = "worldBank/NY_GDS_TOTL_CD"
+"worldBank/NY_GNP_MKTP_CN" = "worldBank/NY_GNP_MKTP_CD"
+"worldBank/NY_GNP_MKTP_KD" = "worldBank/NY_GNP_MKTP_CD"
+"worldBank/NY_GNP_MKTP_KN" = "worldBank/NY_GNP_MKTP_CD"
+"worldBank/NY_GNP_MKTP_PP_CD" = "worldBank/NY_GNP_MKTP_CD"
+"worldBank/NY_GNP_MKTP_PP_KD" = "worldBank/NY_GNP_MKTP_CD"
+"worldBank/NY_GNS_ICTR_CN" = "worldBank/NY_GNS_ICTR_CD"
+"worldBank/NY_GSR_NFCY_CN" = "worldBank/NY_GSR_NFCY_CD"
+"worldBank/NY_GSR_NFCY_KN" = "worldBank/NY_GSR_NFCY_CD"
+"worldBank/NY_TAX_NIND_CN" = "worldBank/NY_TAX_NIND_CD"
+"worldBank/NY_TAX_NIND_KN" = "worldBank/NY_TAX_NIND_CD"
+"worldBank/NY_TRF_NCTR_CN" = "worldBank/NY_TRF_NCTR_CD"
+"worldBank/NY_TRF_NCTR_KN" = "worldBank/NY_TRF_NCTR_CD"
+
+[[amounts]]
+currency = "USD"
+prices = "constant"
+collection = "UNIDO national accounts"
+series = [
   "undata/unido/SERIES-NA_COD",
   "undata/unido/SERIES-NA_GDPCOD",
   "undata/unido/SERIES-SDG9_NV_IND_MANFPC",
+]
+
+[[amounts]]
+currency = "USD"
+prices = "constant"
+collection = "World Bank aid"
+series = [
   "worldBank/DC_ODA_TOTL_KD",
   "worldBank/DT_ODA_ALLD_KD",
   "worldBank/DT_ODA_OATL_KD",
   "worldBank/DT_ODA_ODAT_KD",
-  "worldBank/EA_PRD_AGRI_KD",
+]
+
+[[amounts]]
+currency = "USD"
+prices = "constant"
+collection = "World Development Indicators"
+series = [
   "worldBank/ER_GDP_FWTL_M3_KD",
-  "worldBank/GFDD_OI_07",
   "worldBank/NE_CON_GOVT_KD",
-  "worldBank/NE_CON_GOVT_KN",
-  "worldBank/NE_CON_PCAP_PP_KD",
   "worldBank/NE_CON_PRVT_KD",
-  "worldBank/NE_CON_PRVT_KN",
   "worldBank/NE_CON_PRVT_PC_KD",
-  "worldBank/NE_CON_PRVT_PP_KD",
   "worldBank/NE_CON_TOTL_KD",
-  "worldBank/NE_CON_TOTL_KN",
   "worldBank/NE_DAB_TOTL_KD",
-  "worldBank/NE_DAB_TOTL_KN",
   "worldBank/NE_EXP_GNFS_KD",
-  "worldBank/NE_EXP_GNFS_KN",
   "worldBank/NE_GDI_FTOT_KD",
-  "worldBank/NE_GDI_FTOT_KN",
-  "worldBank/NE_GDI_STKB_KN",
   "worldBank/NE_GDI_TOTL_KD",
-  "worldBank/NE_GDI_TOTL_KN",
   "worldBank/NE_IMP_GNFS_KD",
-  "worldBank/NE_IMP_GNFS_KN",
-  "worldBank/NE_RSB_GNFS_KN",
   "worldBank/NV_AGR_EMPL_KD",
   "worldBank/NV_AGR_TOTL_KD",
-  "worldBank/NV_AGR_TOTL_KN",
-  "worldBank/NV_FSM_TOTL_KN",
   "worldBank/NV_IND_EMPL_KD",
   "worldBank/NV_IND_MANF_KD",
-  "worldBank/NV_IND_MANF_KN",
   "worldBank/NV_IND_TOTL_KD",
-  "worldBank/NV_IND_TOTL_KN",
   "worldBank/NV_SRV_EMPL_KD",
   "worldBank/NV_SRV_TOTL_KD",
-  "worldBank/NV_SRV_TOTL_KN",
   "worldBank/NY_ADJ_NNTY_KD",
   "worldBank/NY_ADJ_NNTY_PC_KD",
-  "worldBank/NY_EXP_CAPM_KN",
-  "worldBank/NY_GDP_DISC_KN",
   "worldBank/NY_GDP_FCST_KD",
-  "worldBank/NY_GDP_FCST_KN",
   "worldBank/NY_GDP_MKTP_KD",
-  "worldBank/NY_GDP_MKTP_KN",
-  "worldBank/NY_GDP_MKTP_PP_KD",
   "worldBank/NY_GDP_PCAP_KD",
-  "worldBank/NY_GDP_PCAP_KN",
-  "worldBank/NY_GDP_PCAP_PP_KD",
-  "worldBank/NY_GDY_TOTL_KN",
   "worldBank/NY_GNP_MKTP_KD",
-  "worldBank/NY_GNP_MKTP_KN",
-  "worldBank/NY_GNP_MKTP_PP_KD",
   "worldBank/NY_GNP_PCAP_KD",
-  "worldBank/NY_GNP_PCAP_KN",
-  "worldBank/NY_GNP_PCAP_PP_KD",
-  "worldBank/NY_GSR_NFCY_KN",
-  "worldBank/NY_TAX_NIND_KN",
-  "worldBank/NY_TRF_NCTR_KN",
-  "worldBank/NY_TTF_GNFS_KN",
-  "worldBank/UIS_XUNIT_PPPCONST_1_FSGOV",
-  "worldBank/UIS_XUNIT_PPPCONST_23_FSGOV",
-  "worldBank/UIS_XUNIT_PPPCONST_2_FSGOV",
-  "worldBank/UIS_XUNIT_PPPCONST_3_FSGOV",
-  "worldBank/UIS_XUNIT_PPPCONST_56_FSGOV",
+]
+
+[[amounts]]
+currency = "USD"
+prices = "constant"
+series = [
+  "undata/sdg/SERIES-DC_TOF_URBINFRA",
+  "undata/sdg/SERIES-EG_IFF_RANDN",
+  "undata/sdg/SERIES-NV_IND_MANFPC",
+  "worldBank/EA_PRD_AGRI_KD",
+  "worldBank/GFDD_OI_07",
   "worldBank/UIS_XUNIT_USCONST_1_FSGOV",
   "worldBank/UIS_XUNIT_USCONST_23_FSGOV",
   "worldBank/UIS_XUNIT_USCONST_2_FSGOV",
@@ -82,7 +194,10 @@ constant = [
   "worldBank/UIS_XUNIT_USCONST_56_FSGOV",
 ]
 
-current = [
+[[amounts]]
+currency = "USD"
+prices = "current"
+series = [
   "undata/sdg/SERIES-BN_KLT_PTXL_CD",
   "undata/sdg/SERIES-ER_FFS_CMPT_CD",
   "undata/sdg/SERIES-ER_FFS_CMPT_PC_CD",
@@ -215,6 +330,215 @@ current = [
   "worldBank/EP_PMP_SGAS_CD",
   "worldBank/FI_RES_TOTL_CD",
   "worldBank/FI_RES_XGLD_CD",
+  "worldBank/IC_IMP_CSBC_CD",
+  "worldBank/IC_IMP_CSDC_CD",
+  "worldBank/IE_PPI_ENGY_CD",
+  "worldBank/IE_PPI_TELE_CD",
+  "worldBank/IE_PPI_TRAN_CD",
+  "worldBank/IE_PPI_WATR_CD",
+  "worldBank/IE_PPN_ENGY_CD",
+  "worldBank/IE_PPN_TRAN_CD",
+  "worldBank/NE_CON_GOVT_CD",
+  "worldBank/NE_CON_PRVT_CD",
+  "worldBank/NE_CON_TOTL_CD",
+  "worldBank/NE_DAB_TOTL_CD",
+  "worldBank/NE_EXP_GNFS_CD",
+  "worldBank/NE_GDI_FTOT_CD",
+  "worldBank/NE_GDI_STKB_CD",
+  "worldBank/NE_GDI_TOTL_CD",
+  "worldBank/NE_IMP_GNFS_CD",
+  "worldBank/NE_RSB_GNFS_CD",
+  "worldBank/NV_AGR_TOTL_CD",
+  "worldBank/NV_IND_MANF_CD",
+  "worldBank/NV_IND_TOTL_CD",
+  "worldBank/NV_SRV_TOTL_CD",
+  "worldBank/NY_ADJ_AEDU_CD",
+  "worldBank/NY_ADJ_DCO2_CD",
+  "worldBank/NY_ADJ_DFOR_CD",
+  "worldBank/NY_ADJ_DKAP_CD",
+  "worldBank/NY_ADJ_DMIN_CD",
+  "worldBank/NY_ADJ_DNGY_CD",
+  "worldBank/NY_ADJ_DPEM_CD",
+  "worldBank/NY_ADJ_NNAT_CD",
+  "worldBank/NY_ADJ_NNTY_CD",
+  "worldBank/NY_ADJ_NNTY_PC_CD",
+  "worldBank/NY_ADJ_SVNG_CD",
+  "worldBank/NY_ADJ_SVNX_CD",
+  "worldBank/NY_GDP_FCST_CD",
+  "worldBank/NY_GDP_MKTP_CD",
+  "worldBank/NY_GDP_PCAP_CD",
+  "worldBank/NY_GDS_TOTL_CD",
+  "worldBank/NY_GNP_ATLS_CD",
+  "worldBank/NY_GNP_MKTP_CD",
+  "worldBank/NY_GNP_MKTP_PC_CD",
+  "worldBank/NY_GNP_PCAP_CD",
+  "worldBank/NY_GNS_ICTR_CD",
+  "worldBank/NY_GSR_NFCY_CD",
+  "worldBank/NY_TAX_NIND_CD",
+  "worldBank/NY_TRF_NCTR_CD",
+  "worldBank/TX_VAL_MRCH_CD_WT",
+  "worldBank/TX_VAL_MRCH_WL_CD",
+  "worldBank/TX_VAL_SERV_CD_WT",
+  "worldBank/TX_VAL_TECH_CD",
+]
+
+[[amounts]]
+currency = "USD"
+prices = "not_known"
+series = [
+  "undata/ilo/SERIES-EAR_EHRA_NB_USD",
+  "undata/ilo/SERIES-EAR_EMTA_NB_USD",
+  "undata/ilo/SERIES-EAR_INEE_NB_USD",
+  "undata/itu/SERIES-I154_FBB5_USD",
+  "undata/itu/SERIES-I271MB_5GB_USD",
+  "undata/sdg/SERIES-AG_PRD_XSUBDY",
+  "undata/sdg/SERIES-DC_ENVTECH_EXP",
+  "undata/sdg/SERIES-DC_ENVTECH_IMP",
+  "undata/sdg/SERIES-DC_ENVTECH_REXP",
+  "undata/sdg/SERIES-DC_ENVTECH_RIMP",
+  "undata/sdg/SERIES-DC_ENVTECH_TT",
+  "undata/sdg/SERIES-DC_FIN_CLIMB",
+  "undata/sdg/SERIES-DC_FIN_CLIMM",
+  "undata/sdg/SERIES-DC_FIN_CLIMT",
+  "undata/sdg/SERIES-DC_FIN_GEN",
+  "undata/sdg/SERIES-DC_FIN_TOT",
+  "undata/sdg/SERIES-DC_OSSD_GRT",
+  "undata/sdg/SERIES-DC_OSSD_GRT_SSC",
+  "undata/sdg/SERIES-DC_OSSD_MPF",
+  "undata/sdg/SERIES-DC_OSSD_OFFCL",
+  "undata/sdg/SERIES-DC_OSSD_OFFNL",
+  "undata/sdg/SERIES-DC_OSSD_PRVGRT",
+  "undata/sdg/SERIES-SG_STT_CAPTY",
+  "undata/unido/SERIES-INDSTAT3_05_USD",
+  "undata/unido/SERIES-INDSTAT3_11T14_USD",
+  "undata/unido/SERIES-INDSTAT3_17T20_USD",
+  "undata/unido/SERIES-INDSTAT3_21_USD",
+  "undata/unido/SERIES-INDSTAT4_05_USD",
+  "undata/unido/SERIES-INDSTAT4_11T14_USD",
+  "undata/unido/SERIES-INDSTAT4_17T20_USD",
+  "undata/unido/SERIES-INDSTAT4_21_USD",
+  "undata/unido/SERIES-MMTD_M",
+  "undata/unido/SERIES-MMTD_X",
+  "undata/unido/SERIES-MTD_M",
+  "undata/unido/SERIES-MTD_X",
+  "undata/who/SERIES-CIG_PRICE_USD",
+  "undata/who/SERIES-DENTAL_HE_PC",
+  "undata/who/SERIES-GHED_PER_CAP",
+  "worldBank/OECD_TSAL_1_E0",
+  "worldBank/OECD_TSAL_1_E15",
+  "worldBank/OECD_TSAL_1_ETOP",
+  "worldBank/OECD_TSAL_2_E0",
+  "worldBank/OECD_TSAL_2_E15",
+  "worldBank/OECD_TSAL_2_ETOP",
+  "worldBank/OECD_TSAL_3_E0",
+  "worldBank/OECD_TSAL_3_E15",
+  "worldBank/OECD_TSAL_3_ETOP",
+  "worldBank/UIS_XUNIT_US_1_FSGOV",
+  "worldBank/UIS_XUNIT_US_23_FSGOV",
+  "worldBank/UIS_XUNIT_US_2_FSGOV",
+  "worldBank/UIS_XUNIT_US_3_FSGOV",
+  "worldBank/UIS_XUNIT_US_4_FSGOV",
+  "worldBank/UIS_XUNIT_US_56_FSGOV",
+]
+
+[[amounts]]
+currency = "international"
+prices = "constant"
+collection = "World Development Indicators"
+series = [
+  "worldBank/NE_CON_PCAP_PP_KD",
+  "worldBank/NE_CON_PRVT_PP_KD",
+  "worldBank/NY_GDP_MKTP_PP_KD",
+  "worldBank/NY_GDP_PCAP_PP_KD",
+  "worldBank/NY_GNP_MKTP_PP_KD",
+  "worldBank/NY_GNP_PCAP_PP_KD",
+]
+
+[[amounts]]
+currency = "international"
+prices = "constant"
+series = [
+  "worldBank/UIS_XUNIT_PPPCONST_1_FSGOV",
+  "worldBank/UIS_XUNIT_PPPCONST_23_FSGOV",
+  "worldBank/UIS_XUNIT_PPPCONST_2_FSGOV",
+  "worldBank/UIS_XUNIT_PPPCONST_3_FSGOV",
+  "worldBank/UIS_XUNIT_PPPCONST_56_FSGOV",
+]
+
+[[amounts]]
+currency = "international"
+prices = "current"
+collection = "World Development Indicators"
+series = [
+  "worldBank/NE_CON_PCAP_PP_CD",
+  "worldBank/NE_CON_PRVT_PP_CD",
+  "worldBank/NY_GDP_MKTP_PP_CD",
+  "worldBank/NY_GDP_PCAP_PP_CD",
+  "worldBank/NY_GNP_MKTP_PP_CD",
+  "worldBank/NY_GNP_PCAP_PP_CD",
+]
+
+[[amounts]]
+currency = "international"
+prices = "not_known"
+series = [
+  "undata/ilo/SERIES-EAR_EHRA_NB_PPP",
+  "undata/ilo/SERIES-EAR_EMTA_NB_PPP",
+  "undata/ilo/SERIES-EAR_INEE_NB_PPP",
+  "undata/ilo/SERIES-GDP_211P_NB",
+  "undata/ilo/SERIES-GDP_2HRW_NB",
+  "undata/itu/SERIES-I154_FBB5_PPP",
+  "undata/itu/SERIES-I271MB_5GB_PPP",
+  "undata/undphdro/SERIES-HDI_gnipc",
+  "undata/who/SERIES-CIG_AFFORD_PPP",
+  "undata/who/SERIES-CIG_PRICE_PPP",
+  "worldBank/HF_UHC_OOP_CG",
+  "worldBank/UIS_XUNIT_PPP_1_FSGOV",
+  "worldBank/UIS_XUNIT_PPP_23_FSGOV",
+  "worldBank/UIS_XUNIT_PPP_2_FSGOV",
+  "worldBank/UIS_XUNIT_PPP_3_FSGOV",
+  "worldBank/UIS_XUNIT_PPP_56_FSGOV",
+]
+
+[[amounts]]
+currency = "local"
+prices = "constant"
+collection = "World Development Indicators"
+series = [
+  "worldBank/NE_CON_GOVT_KN",
+  "worldBank/NE_CON_PRVT_KN",
+  "worldBank/NE_CON_TOTL_KN",
+  "worldBank/NE_DAB_TOTL_KN",
+  "worldBank/NE_EXP_GNFS_KN",
+  "worldBank/NE_GDI_FTOT_KN",
+  "worldBank/NE_GDI_STKB_KN",
+  "worldBank/NE_GDI_TOTL_KN",
+  "worldBank/NE_IMP_GNFS_KN",
+  "worldBank/NE_RSB_GNFS_KN",
+  "worldBank/NV_AGR_TOTL_KN",
+  "worldBank/NV_FSM_TOTL_KN",
+  "worldBank/NV_IND_MANF_KN",
+  "worldBank/NV_IND_TOTL_KN",
+  "worldBank/NV_SRV_TOTL_KN",
+  "worldBank/NY_EXP_CAPM_KN",
+  "worldBank/NY_GDP_DISC_KN",
+  "worldBank/NY_GDP_FCST_KN",
+  "worldBank/NY_GDP_MKTP_KN",
+  "worldBank/NY_GDP_PCAP_KN",
+  "worldBank/NY_GDY_TOTL_KN",
+  "worldBank/NY_GNP_MKTP_KN",
+  "worldBank/NY_GNP_PCAP_KN",
+  "worldBank/NY_GSR_NFCY_KN",
+  "worldBank/NY_TAX_NIND_KN",
+  "worldBank/NY_TRF_NCTR_KN",
+  "worldBank/NY_TTF_GNFS_KN",
+]
+
+[[amounts]]
+currency = "local"
+prices = "current"
+collection = "World Development Indicators"
+series = [
   "worldBank/FM_AST_DOMS_CN",
   "worldBank/FM_AST_NFRG_CN",
   "worldBank/FM_LBL_BMNY_CN",
@@ -239,95 +563,64 @@ current = [
   "worldBank/GC_XPN_OTHR_CN",
   "worldBank/GC_XPN_TOTL_CN",
   "worldBank/GC_XPN_TRFT_CN",
-  "worldBank/IC_IMP_CSBC_CD",
-  "worldBank/IC_IMP_CSDC_CD",
-  "worldBank/IE_PPI_ENGY_CD",
-  "worldBank/IE_PPI_TELE_CD",
-  "worldBank/IE_PPI_TRAN_CD",
-  "worldBank/IE_PPI_WATR_CD",
-  "worldBank/IE_PPN_ENGY_CD",
-  "worldBank/IE_PPN_TRAN_CD",
-  "worldBank/NE_CON_GOVT_CD",
   "worldBank/NE_CON_GOVT_CN",
-  "worldBank/NE_CON_PCAP_PP_CD",
-  "worldBank/NE_CON_PRVT_CD",
   "worldBank/NE_CON_PRVT_CN",
   "worldBank/NE_CON_PRVT_CN_AD",
-  "worldBank/NE_CON_PRVT_PP_CD",
-  "worldBank/NE_CON_TOTL_CD",
   "worldBank/NE_CON_TOTL_CN",
-  "worldBank/NE_DAB_TOTL_CD",
   "worldBank/NE_DAB_TOTL_CN",
-  "worldBank/NE_EXP_GNFS_CD",
   "worldBank/NE_EXP_GNFS_CN",
   "worldBank/NE_GDI_FPRV_CN",
-  "worldBank/NE_GDI_FTOT_CD",
   "worldBank/NE_GDI_FTOT_CN",
-  "worldBank/NE_GDI_STKB_CD",
   "worldBank/NE_GDI_STKB_CN",
-  "worldBank/NE_GDI_TOTL_CD",
   "worldBank/NE_GDI_TOTL_CN",
-  "worldBank/NE_IMP_GNFS_CD",
   "worldBank/NE_IMP_GNFS_CN",
-  "worldBank/NE_RSB_GNFS_CD",
   "worldBank/NE_RSB_GNFS_CN",
-  "worldBank/NV_AGR_TOTL_CD",
   "worldBank/NV_AGR_TOTL_CN",
   "worldBank/NV_FSM_TOTL_CN",
-  "worldBank/NV_IND_MANF_CD",
   "worldBank/NV_IND_MANF_CN",
-  "worldBank/NV_IND_TOTL_CD",
   "worldBank/NV_IND_TOTL_CN",
-  "worldBank/NV_SRV_TOTL_CD",
   "worldBank/NV_SRV_TOTL_CN",
-  "worldBank/NY_ADJ_AEDU_CD",
-  "worldBank/NY_ADJ_DCO2_CD",
-  "worldBank/NY_ADJ_DFOR_CD",
-  "worldBank/NY_ADJ_DKAP_CD",
-  "worldBank/NY_ADJ_DMIN_CD",
-  "worldBank/NY_ADJ_DNGY_CD",
-  "worldBank/NY_ADJ_DPEM_CD",
-  "worldBank/NY_ADJ_NNAT_CD",
-  "worldBank/NY_ADJ_NNTY_CD",
-  "worldBank/NY_ADJ_NNTY_PC_CD",
-  "worldBank/NY_ADJ_SVNG_CD",
-  "worldBank/NY_ADJ_SVNX_CD",
   "worldBank/NY_GDP_DISC_CN",
-  "worldBank/NY_GDP_FCST_CD",
   "worldBank/NY_GDP_FCST_CN",
-  "worldBank/NY_GDP_MKTP_CD",
   "worldBank/NY_GDP_MKTP_CN",
   "worldBank/NY_GDP_MKTP_CN_AD",
-  "worldBank/NY_GDP_MKTP_PP_CD",
-  "worldBank/NY_GDP_PCAP_CD",
   "worldBank/NY_GDP_PCAP_CN",
-  "worldBank/NY_GDP_PCAP_PP_CD",
-  "worldBank/NY_GDS_TOTL_CD",
   "worldBank/NY_GDS_TOTL_CN",
-  "worldBank/NY_GNP_ATLS_CD",
-  "worldBank/NY_GNP_MKTP_CD",
   "worldBank/NY_GNP_MKTP_CN",
   "worldBank/NY_GNP_MKTP_CN_AD",
-  "worldBank/NY_GNP_MKTP_PC_CD",
-  "worldBank/NY_GNP_MKTP_PP_CD",
-  "worldBank/NY_GNP_PCAP_CD",
   "worldBank/NY_GNP_PCAP_CN",
-  "worldBank/NY_GNP_PCAP_PP_CD",
-  "worldBank/NY_GNS_ICTR_CD",
   "worldBank/NY_GNS_ICTR_CN",
-  "worldBank/NY_GSR_NFCY_CD",
   "worldBank/NY_GSR_NFCY_CN",
-  "worldBank/NY_TAX_NIND_CD",
   "worldBank/NY_TAX_NIND_CN",
-  "worldBank/NY_TRF_NCTR_CD",
   "worldBank/NY_TRF_NCTR_CN",
-  "worldBank/TX_VAL_MRCH_CD_WT",
-  "worldBank/TX_VAL_MRCH_WL_CD",
-  "worldBank/TX_VAL_SERV_CD_WT",
-  "worldBank/TX_VAL_TECH_CD",
 ]
 
-not_known = [
+[[amounts]]
+currency = "local"
+prices = "not_known"
+series = [
+  "undata/ilo/SERIES-EAR_EHRA_NB_LCU",
+  "undata/ilo/SERIES-EAR_EMTA_NB_LCU",
+  "undata/ilo/SERIES-EAR_INEE_NB_LCU",
+  "undata/itu/SERIES-I271MB_5GB",
+  "undata/sdg/SERIES-GR_G14_XDC",
+  "undata/sdg/SERIES-SL_EMP_EARN",
+  "undata/unido/SERIES-INDSTAT3_05_M",
+  "undata/unido/SERIES-INDSTAT3_11T14_M",
+  "undata/unido/SERIES-INDSTAT3_17T20_M",
+  "undata/unido/SERIES-INDSTAT3_21_M",
+  "undata/unido/SERIES-INDSTAT4_05_M",
+  "undata/unido/SERIES-INDSTAT4_11T14_M",
+  "undata/unido/SERIES-INDSTAT4_17T20_M",
+  "undata/unido/SERIES-INDSTAT4_21_M",
+  "undata/who/SERIES-CIG_AFFORD_LCU",
+  "undata/who/SERIES-CIG_PRICE_LCU",
+]
+
+[[amounts]]
+currency = "not_known"
+prices = "not_known"
+series = [
   "Amount|wagesDaily|meanValue||",
   "Debt|amountOutstanding|measuredValue||",
   "Debt|amount|measuredValue||",
@@ -345,66 +638,4 @@ not_known = [
   "Person|wagesMonthly|meanValue||",
   "Remittance|amount|measuredValue||",
   "Stock|amount|measuredValue||",
-  "undata/ilo/SERIES-EAR_EHRA_NB_LCU",
-  "undata/ilo/SERIES-EAR_EHRA_NB_PPP",
-  "undata/ilo/SERIES-EAR_EHRA_NB_USD",
-  "undata/ilo/SERIES-EAR_EMTA_NB_LCU",
-  "undata/ilo/SERIES-EAR_EMTA_NB_PPP",
-  "undata/ilo/SERIES-EAR_EMTA_NB_USD",
-  "undata/ilo/SERIES-EAR_INEE_NB_LCU",
-  "undata/ilo/SERIES-EAR_INEE_NB_PPP",
-  "undata/ilo/SERIES-EAR_INEE_NB_USD",
-  "undata/itu/SERIES-I154_FBB5_PPP",
-  "undata/itu/SERIES-I154_FBB5_USD",
-  "undata/itu/SERIES-I271MB_5GB",
-  "undata/itu/SERIES-I271MB_5GB_PPP",
-  "undata/itu/SERIES-I271MB_5GB_USD",
-  "undata/sdg/SERIES-GR_G14_XDC",
-  "undata/sdg/SERIES-SL_EMP_EARN",
-  "undata/unido/SERIES-INDSTAT3_05_M",
-  "undata/unido/SERIES-INDSTAT3_05_USD",
-  "undata/unido/SERIES-INDSTAT3_11T14_M",
-  "undata/unido/SERIES-INDSTAT3_11T14_USD",
-  "undata/unido/SERIES-INDSTAT3_17T20_M",
-  "undata/unido/SERIES-INDSTAT3_17T20_USD",
-  "undata/unido/SERIES-INDSTAT3_21_M",
-  "undata/unido/SERIES-INDSTAT3_21_USD",
-  "undata/unido/SERIES-INDSTAT4_05_M",
-  "undata/unido/SERIES-INDSTAT4_05_USD",
-  "undata/unido/SERIES-INDSTAT4_11T14_M",
-  "undata/unido/SERIES-INDSTAT4_11T14_USD",
-  "undata/unido/SERIES-INDSTAT4_17T20_M",
-  "undata/unido/SERIES-INDSTAT4_17T20_USD",
-  "undata/unido/SERIES-INDSTAT4_21_M",
-  "undata/unido/SERIES-INDSTAT4_21_USD",
-  "undata/unido/SERIES-MMTD_M",
-  "undata/unido/SERIES-MMTD_X",
-  "undata/unido/SERIES-MTD_M",
-  "undata/unido/SERIES-MTD_X",
-  "undata/who/SERIES-CIG_AFFORD_LCU",
-  "undata/who/SERIES-CIG_AFFORD_PPP",
-  "undata/who/SERIES-CIG_PRICE_LCU",
-  "undata/who/SERIES-CIG_PRICE_PPP",
-  "undata/who/SERIES-CIG_PRICE_USD",
-  "worldBank/HF_UHC_OOP_CG",
-  "worldBank/OECD_TSAL_1_E0",
-  "worldBank/OECD_TSAL_1_E15",
-  "worldBank/OECD_TSAL_1_ETOP",
-  "worldBank/OECD_TSAL_2_E0",
-  "worldBank/OECD_TSAL_2_E15",
-  "worldBank/OECD_TSAL_2_ETOP",
-  "worldBank/OECD_TSAL_3_E0",
-  "worldBank/OECD_TSAL_3_E15",
-  "worldBank/OECD_TSAL_3_ETOP",
-  "worldBank/UIS_XUNIT_PPP_1_FSGOV",
-  "worldBank/UIS_XUNIT_PPP_23_FSGOV",
-  "worldBank/UIS_XUNIT_PPP_2_FSGOV",
-  "worldBank/UIS_XUNIT_PPP_3_FSGOV",
-  "worldBank/UIS_XUNIT_PPP_56_FSGOV",
-  "worldBank/UIS_XUNIT_US_1_FSGOV",
-  "worldBank/UIS_XUNIT_US_23_FSGOV",
-  "worldBank/UIS_XUNIT_US_2_FSGOV",
-  "worldBank/UIS_XUNIT_US_3_FSGOV",
-  "worldBank/UIS_XUNIT_US_4_FSGOV",
-  "worldBank/UIS_XUNIT_US_56_FSGOV",
 ]

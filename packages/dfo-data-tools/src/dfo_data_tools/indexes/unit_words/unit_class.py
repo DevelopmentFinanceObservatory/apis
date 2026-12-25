@@ -25,6 +25,7 @@ The class comes from graph types:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -69,8 +70,13 @@ _PURCHASING_POWER_UNITS: Final = frozenset(
 )
 _PLAIN_CURRENCY: Final = "USD"
 
-_UNNAMED_CURRENCY: Final = "NationalCurrency"
-_UN_CURRENCIES: Final = "undata/UNIT_MEASURE-CR_"
+_NATIONAL_CURRENCY: Final = "NationalCurrency"
+_UN_UNITS: Final = "undata/UNIT_MEASURE-"
+_CURRENCY_PART: Final = re.compile(r"(?:^|_)CR_(?P<currency>[A-Z]{3})?(?P<purchasing_power>_PPP)?")
+
+type UnnamedCurrency = Literal["USD", "international", "local", "other"]
+"""`local` is the currency of each place, `international` purchasing-power dollars, and `other` a
+currency that is the same at every place or that the unit does not name."""
 
 type UnitKind = Literal[
     "currency", "purchasing_power", "percent", "relative_change", "other", "none"
@@ -102,12 +108,28 @@ def is_purchasing_power(unit: str) -> bool:
 
 
 def is_unnamed_currency(unit: str) -> bool:
-    """Whether `unit` is an amount of money in a currency that the unit registry cannot name: the
-    national currency of each place, or a code of the UN's currency units, such as
-    `undata/UNIT_MEASURE-CR_LCU`."""
+    """Whether `unit` is an amount of money that the unit registry cannot read
+    (`unnamed_currency`)."""
+    return unnamed_currency(unit) is not None
+
+
+def unnamed_currency(unit: str) -> UnnamedCurrency | None:
+    """The currency of a unit of money that the unit registry cannot read, `None` for a unit that
+    it reads or that is no money. It is the national currency of each place, or a UN unit whose
+    code has a currency part, alone (`CR_LCU`) or on either side of a ratio
+    (`RATIO_CR_USD_PER_COUNT_POP`)."""
     if isinstance(parse_unit(unit), Money | UnpricedMoney):
-        return False
-    return unit == _UNNAMED_CURRENCY or unit.startswith(_UN_CURRENCIES)
+        return None
+    if unit == _NATIONAL_CURRENCY:
+        return "local"
+    if not unit.startswith(_UN_UNITS):
+        return None
+    found = _CURRENCY_PART.search(unit.removeprefix(_UN_UNITS))
+    if found is None:
+        return None
+    if found["currency"] == "USD":
+        return "international" if found["purchasing_power"] else "USD"
+    return "local" if found["currency"] in ("LCU", "XDC") else "other"
 
 
 def is_per_head_denominator(denominator: str | None) -> bool:

@@ -23,7 +23,7 @@ from typing import cast
 import httpx
 import pyarrow as pa
 import pytest
-from dfo_frame_grammar import build_frame_from_arrow
+from dfo_frame_grammar import build_frame_from_arrow, unit_cell_from_json
 from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -85,6 +85,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.types import YearPeriod
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
@@ -170,8 +171,8 @@ def rig(store, tmp_path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixtur
 @pytest.fixture(autouse=True)
 def _at_current_prices(monkeypatch):
     """Every figure of the rig is in dollars, and its variables state no prices."""
-    declared = price_basis.declared_prices
-    monkeypatch.setattr(price_basis, "declared_prices", lambda names: declared(names) or "current")
+    declared, dollars = price_basis.declared_amount, SeriesAmount("USD", "current")
+    monkeypatch.setattr(price_basis, "declared_amount", lambda names: declared(names) or dollars)
 
 
 def _base(rig) -> str:
@@ -597,6 +598,63 @@ def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str) -> str:
         base_version,
     )
     return base
+
+
+def test_a_stored_quotient_of_constant_figures_labelled_current_opens_and_its_next_build_refuses(
+    rig, monkeypatch
+):
+    """Its definition states current US dollars, which no conversion made of constant figures."""
+    real, current = "worldBank/NY_GDP_MKTP_KD", "worldBank/NY_GDP_MKTP_CD"
+    _, first = _recipients(rig, {"country/KEN": 1000})
+    assert _build(rig, first).status_code == 201
+    with rig.store.transaction() as tx:
+        stated = json.loads(read_stored_definitions(tx, [first])[1][first].identity_bytes)
+    stated["roles"] = {"provider": stated["roles"]["provider"]}
+    second, canonical = prepare_definition(stated, rules=enabled_rules())
+    _store_definition(rig.store, second, json.loads(canonical))
+    assert _build(rig, second).status_code == 201
+    converted = unit_cell_from_json({"currency": "USD", "prices": "current"})
+    frames = {}
+    for dataset, variable, unit in ((first, real, converted), (second, current, "USDollar")):
+        version = _latest(rig, dataset)
+        frames[version] = frame_of_rows(
+            ("stat_var", "financingRecipient", "time_period", "value", "unit"),
+            [(f"dcid:{variable}", "country/KEN", "2016", 4.0, unit)],
+        )
+        _sql(
+            "UPDATE datasets.v2_version SET manifest = "
+            "jsonb_set(manifest, '{trace,resolved_stat_vars}', %s::jsonb) WHERE id = %s",
+            json.dumps([{"ref": f"dcid:{variable}"}]),
+            version,
+        )
+
+    def read(version, *, reads):
+        found = frames.get(version.version_id)
+        return read_version_frame(version, reads=reads) if found is None else found
+
+    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    ratio = {"as": "ratio", "op": "share", "input": "a", "of": "b", "operation": "quotient"}
+    derived = _derived(
+        rig, {"inputs": {"a": first, "b": second}, "steps": [{**ratio, "by": "recipient"}]}
+    )
+    with monkeypatch.context() as before:
+        dollars = SeriesAmount("USD", "current")
+        before.setattr(price_basis, "declared_amount", lambda _names: dollars)
+        built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    _sql(_STALE_MARK, derived)
+
+    refused = _build(rig, derived)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["cause"]) == (
+        "derive_step_invalid",
+        "cross_frame_unit_mismatch",
+    )
+    assert "a is in US dollars at constant prices" in problem["detail"]
+    opened = rig.client.get(f"/v2/datasets/{derived}/versions/{built.json()['id']}")
+    assert opened.status_code == 200, opened.text
 
 
 @pytest.mark.parametrize("depth", [0, 1, 2], ids=["own-step", "step-of-its-input", "two-deep"])

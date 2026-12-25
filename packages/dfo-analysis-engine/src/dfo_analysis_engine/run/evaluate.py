@@ -45,7 +45,7 @@ from typing import Any, Literal, Protocol
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, UnitCell
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, UnitCell, unit_cell_from_json
 from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
@@ -143,6 +143,13 @@ __all__ = [
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
 
+# The refusals of a step for the units that its policy compared.
+_UNIT_REFUSALS = (
+    RefusalCode.CROSS_FRAME_UNIT_MISMATCH,
+    RefusalCode.CROSS_FRAME_UNIT_UNBOUND,
+    RefusalCode.UNIT_HETEROGENEOUS,
+)
+
 _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 
 
@@ -198,8 +205,9 @@ class Policy:
     input of every step, a stored result's as a step's, except one that keeps each variable apart
     (`_keeps_variables`). `None` refuses none, which no policy with `sums_by_members` may
     state. `compared_unit` reads each unit as every two-sided step compares it, and has a quotient
-    of two unlike units of money refused (`kernel.compared_units`). `None` compares the cells as
-    they are and divides any pair."""
+    of two unlike units of money refused, and a step that puts the local currencies of several places
+    into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
+    pair."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -1045,15 +1053,29 @@ class _Walk:
                 most_amounts=None if memberships is None else memberships.most_rows,
             )
         except AnalysisRefused as refused:
-            if refused.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH and all(
-                each.money for each in units.values()
-            ):
-                found = {
-                    "unpriced_slots": [slot for slot, each in units.items() if not each.priced],
-                    "fixed_slots": [slot for slot, each in units.items() if not each.convertible],
-                }
-                fix = refused.refusal.fix | {name: slots for name, slots in found.items() if slots}
-                refused.refusal = replace(refused.refusal, fix=fix)
+            if refused.code is RefusalCode.CROSS_FRAME_UNIT_UNBOUND and self.policy.compared_unit:
+                # The verb refuses a side with no unit before it compares the two.
+                stated = refused.refusal.fix
+                first = "frame_ref"
+                second = next((slot for slot in inputs if slot != first), first)
+                if stated["unbound_side"] not in ("left", "numerator"):
+                    first, second = second, first
+                compared(None, first)
+                compared(unit_cell_from_json(stated["bound_unit"]), second)
+                if len({each.key for each in units.values()}) == 1:
+                    units.clear()
+            if units and refused.code in _UNIT_REFUSALS:
+                apart = any(each.by_place for each in units.values()) and (
+                    len({each.key for each in units.values()}) == 1
+                )
+                mixed = refused.code is RefusalCode.UNIT_HETEROGENEOUS
+                if apart or (not mixed and all(each.money for each in units.values())):
+                    found = {
+                        "sides": {slot: dict(each.about) for slot, each in units.items()},
+                        **({"places_apart": True} if apart else {}),
+                    }
+                    fix = {**refused.refusal.fix, **found}
+                    refused.refusal = replace(refused.refusal, fix=fix)
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
                 refused.verb = str(op_spec["verb"])

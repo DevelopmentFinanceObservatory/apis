@@ -273,15 +273,15 @@ def _step_detail(
         )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
-    if slots := refusal.fix.get("fixed_slots"):
-        return _sentence(_not_convertible(slots, name, definition, step=step))
-    if slots := refusal.fix.get("unpriced_slots"):
-        return _sentence(_not_priced(slots, name, definition, step=step))
     if _deflated_apart(refusal):
         return _sentence(
             f"the two sides of {step} are in constant prices taken from different deflators. State "
             "current prices in the definitions of both inputs."
         )
+    if (sides := refusal.fix.get("sides")) and (
+        words := _amounts_apart(sides, refusal, name, definition, step=step)
+    ):
+        return _sentence(words)
     if (apart := _sides_apart(refusal)) is not None:
         found = next((each for each in definition["steps"] if each["as"] == name), None)
         words = _sides_words(apart, found, definition, step=step, verb=verb, lines=lines)
@@ -307,41 +307,98 @@ def _step_detail(
     return detail[0].upper() + detail[1:]
 
 
-def _not_priced(
-    slots: Sequence[str], name: str | None, definition: Mapping[str, Any], *, step: str
-) -> str:
-    """That the prices of what `step` reads in `slots` are not known, so its two sides cannot be
-    told to be in one unit (`compared_units.compared_unit`)."""
-    sides = _sides_in(slots, name, definition)
-    return (
-        f"{step} needs both sides at the same prices, and the prices of {' and '.join(sides)} are "
-        "not known. State the same unit in the definitions of both inputs."
-    )
+def _amounts_apart(
+    sides: Mapping[str, Mapping[str, Any]],
+    refusal: Refusal,
+    name: str | None,
+    definition: Mapping[str, Any],
+    *,
+    step: str,
+) -> str | None:
+    """What each of the `sides` of `step`, amounts of money by slot (`compared_units`), is in, and
+    the edits that put them in one unit. `None` where a unit that both definitions state does."""
+    at = next((each for each in definition["steps"] if each["as"] == name), None)
+    read = {"its input": next(iter(sides.values()))}
+    if at is not None:
+        # A step names its input before the data it takes with it, whichever the engine reads first.
+        by_member = {side_of(at, slot): about for slot, about in sides.items()}
+        read = {str(at[member]): by_member[member] for member in sorted(by_member)}
+    if refusal.fix.get("places_apart"):
+        each = " and ".join(read)
+        dollars = [_in_dollars(side, about) for side, about in read.items()]
+        way = f", or read {' and '.join(filter(None, dollars))}" if all(dollars) else ""
+        if refusal.code is RefusalCode.UNIT_HETEROGENEOUS:
+            ranks = at is not None and at["op"] == "rank"
+            does = (
+                "ranks several places together" if ranks else "puts several places into one figure"
+            )
+            edit = (
+                "Keep one place with a filter step before it" if ranks else "Keep the places apart"
+            )
+            return (
+                f"{step} {does}, and {each} is in the local currency of each place, which no "
+                f"definition converts. {edit}{way}."
+            )
+        two = None not in {about["place"] for about in read.values()}
+        edit = "Use figures of one place on both sides" if two else "Pair the two sides by place"
+        return (
+            f"{step} needs both sides at one place, since {each} "
+            f"{'is' if len(read) == 1 else 'are'} in the local currency of each place, which no "
+            f"definition converts. {edit}{way}."
+        )
+    if all(about.get("convertible") for about in read.values()):
+        return None
+    found = " and ".join(f"{side} is {_in_words(about)}" for side, about in read.items())
+    needs = f"{step} needs both sides in one currency at the same prices, and {found}."
+    if len(read) == 1:
+        return f"{needs} Use another series."
+    edits = []
+    for side, about in read.items():
+        current = (about["currency"], about["prices"]) == ("USD", "current")
+        if edit := _in_dollars(side, about):
+            edits.append(f"read {edit}")
+        elif about["convertible"] and not current:
+            edits.append(f"state current US dollars in the definition of {side}")
+        elif about["vouched"]:
+            edits.append(
+                f"state current US dollars in the definition of {side}, only if you know that its "
+                "figures are at current prices, since the data does not say so"
+            )
+        elif not current:
+            alike = (
+                f"other series of the {about['collection']} in the same currency and prices"
+                if about["collection"]
+                else "figures of the same series"
+            )
+            return (
+                f"{needs} The data has no series of {side} in current US dollars, so use {side} "
+                f"with {alike} alone."
+            )
+    joined = ", and ".join(edits)
+    return f"{needs} {joined[0].upper()}{joined[1:]}." if edits else needs
 
 
-def _not_convertible(
-    slots: Sequence[str], name: str | None, definition: Mapping[str, Any], *, step: str
-) -> str:
-    """That what `step` reads in `slots` is in constant prices of its own, in purchasing-power
-    dollars or in a currency with no name, which no definition can convert."""
-    sides = _sides_in(slots, name, definition)
-    if len(sides) == 1:
-        edit = f"Use a series at the same prices as {sides[0]} for the other side, or use another series in its place."
-    else:
-        edit = "Use two series that state one currency and the same prices."
-    return (
-        f"{step} needs both sides in one currency at the same prices, and {' and '.join(sides)} "
-        f"cannot be converted to another unit. {edit}"
-    )
+def _in_dollars(side: str, about: Mapping[str, Any]) -> str | None:
+    """The series to read in place of `side`, for its measure in current US dollars."""
+    series = about.get("in_dollars")
+    return f"{_MARK}{series}{_MARK} for {side}" if series else None
 
 
-def _sides_in(slots: Sequence[str], name: str | None, definition: Mapping[str, Any]) -> list[str]:
-    """What the step `name` of `definition` reads in `slots`."""
-    found = next((each for each in definition["steps"] if each["as"] == name), None)
-    if found is None:
-        return ["its inputs"]
-    read = {side_of(found, slot) for slot in slots}
-    return list(dict.fromkeys(str(found[side]) for side in ("input", "of") if side in read))
+def _in_words(about: Mapping[str, Any]) -> str:
+    """The currency and prices of an amount of money, "in US dollars at current prices"."""
+    currency = {
+        "USD": "US dollars",
+        "international": "purchasing-power dollars",
+        "local": "the local currency of each place",
+        None: "a currency that the data does not name",
+    }.get(about["currency"], about["currency"])
+    if about["prices"] is None:
+        return f"in {currency} at prices that the data does not state"
+    if about["prices"] == "current":
+        return f"in {currency} at current prices"
+    if about["base_year"] is None:
+        return f"in {currency} at constant prices, whose base year the data does not state"
+    return f"in {currency} at constant {about['base_year']} prices"
 
 
 def _deflated_apart(refusal: Refusal) -> bool:
@@ -349,7 +406,8 @@ def _deflated_apart(refusal: Refusal) -> bool:
     deflated them, which no unit stated in constant prices settles."""
     if refusal.code is not RefusalCode.CROSS_FRAME_UNIT_MISMATCH:
         return False
-    left, right = (unit_cell_from_json(unit) for unit in refusal.fix.values())
+    units = (unit for key, unit in refusal.fix.items() if key not in ("sides", "places_apart"))
+    left, right = map(unit_cell_from_json, units)
     return left is not None and right is not None and deflated_apart(left, right)
 
 

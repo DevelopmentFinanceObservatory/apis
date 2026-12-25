@@ -9,8 +9,9 @@ refused.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable
-from dataclasses import dataclass
+from collections.abc import Callable, Hashable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
 
 from dfo_frame_grammar.grammar import UnitCell
 
@@ -18,13 +19,16 @@ from dfo_frame_grammar.grammar import UnitCell
 @dataclass(frozen=True, slots=True)
 class ComparedUnit:
     """A `unit` cell as it is compared: two cells are one unit when their `key`s are equal.
-    `money` marks an amount of money, `priced` is false for one at prices that are not known, and
-    `convertible` is false for one in a unit that no conversion starts from."""
+    `money` marks an amount of money. `by_place` marks one in the currency of its own place, which
+    is one unit with another only at one place: `place` is the place of all the rows, `None` where
+    they are of several. `about` is what a caller tells a reader of the unit, which a refusal
+    states in its `fix` for each side."""
 
     key: Hashable
     money: bool = False
-    priced: bool = True
-    convertible: bool = True
+    by_place: bool = False
+    place: str | None = None
+    about: Mapping[str, Any] = field(default_factory=dict, hash=False, compare=False)
 
 
 type ReadsUnit = Callable[[UnitCell | None, str], ComparedUnit]
@@ -34,20 +38,29 @@ rows that state no unit, which can be money all the same."""
 type UnitsDiffer = Callable[[UnitCell | None, UnitCell | None], bool]
 """Whether the units of a call's first and second side are unlike, by its frame slots' order."""
 
+type AtOnePlace = Callable[[str | None, str | None], bool]
+"""Whether a call takes its two sides together at one place, given each side's `ComparedUnit.place`."""
+
+
+def _never_at_one_place(_first: str | None, _second: str | None) -> bool:
+    return False
+
 
 @dataclass(frozen=True, slots=True)
 class SideUnits:
     """The units of a call's two sides compared by `read`, `None` for the cells as they are. The
-    first side reads the slot `frame_ref`, and the second the slot `second`."""
+    first side reads the slot `frame_ref`, and the second the slot `second`. `at_one_place` is asked
+    of two amounts each in the currency of its own place."""
 
     read: ReadsUnit | None
     second: str
+    at_one_place: AtOnePlace = field(default=_never_at_one_place)
 
     def differ(self, first: UnitCell | None, second: UnitCell | None) -> bool:
         """Whether the sides are in two units."""
         if self.read is None:
             return first != second
-        return self.read(first, "frame_ref").key != self.read(second, self.second).key
+        return self._unlike(self.read(first, "frame_ref"), self.read(second, self.second))
 
     def money_differs(self, first: UnitCell | None, second: UnitCell | None) -> bool:
         """Whether both sides are money, in two units. Never where the cells are as they are,
@@ -55,7 +68,12 @@ class SideUnits:
         if self.read is None:
             return False
         one, other = self.read(first, "frame_ref"), self.read(second, self.second)
-        return one.money and other.money and one.key != other.key
+        return one.money and other.money and self._unlike(one, other)
+
+    def _unlike(self, one: ComparedUnit, other: ComparedUnit) -> bool:
+        if one.key != other.key:
+            return True
+        return (one.by_place or other.by_place) and not self.at_one_place(one.place, other.place)
 
 
-__all__ = ["ComparedUnit", "ReadsUnit", "SideUnits", "UnitsDiffer"]
+__all__ = ["AtOnePlace", "ComparedUnit", "ReadsUnit", "SideUnits", "UnitsDiffer"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 from typing import Any
 
@@ -30,8 +31,9 @@ _RECIPIENT = UnitRequest(
     currency="USD", prices="constant", base_year=2024, deflation_basis="recipient"
 )
 
+_PLACE = "observationAbout"
 _AT = {name: InputVersion(f"spec_{name * 32}", f"cv_{name * 32}") for name in "ab"}
-_LINES = {name: Lines(keys=frozenset(), columns=frozenset({"recipient"})) for name in "ab"}
+_LINES = {name: Lines(keys=frozenset(), columns=frozenset({"place"})) for name in "ab"}
 _MEMBERSHIPS = Memberships(
     parties=lambda _ref: None,
     places=lambda _refs: (),
@@ -58,6 +60,10 @@ _NOMINAL = ("Nominal", "Nominal")
 _REAL = ("RealValue", "RealValue")
 
 
+def _held(place: str | tuple[str, ...]) -> list[str]:
+    return [place] if isinstance(place, str) else list(place)
+
+
 def _version(
     version_id: str,
     *,
@@ -65,12 +71,19 @@ def _version(
     qualifier: str | None = "",
     measure: str = "",
     unit: str | None = "USDollar",
+    place: str | tuple[str, ...] = "country/KEN",
+    population: str = "",
     inputs: dict[str, str] | None = None,
 ) -> Any:
     """A stored version of two rows, whose statistical variables have the measurement `qualifier`,
     or one computed from `inputs`. With no `qualifier` at all it has no manifest to state one. Its
     trace records its one variable, `measure`, and the native `unit` it read."""
-    shape = {"measured_property": {"ref": measure}, "measurement_qualifier": qualifier or None}
+    shape = {
+        "population_type": population,
+        "measured_property": {"ref": measure},
+        "measurement_qualifier": qualifier or None,
+    }
+    identity = {"shape": shape, "entities": {_PLACE: _held(place)}}
     trace = {
         "resolved_stat_vars": [{"ref": f"dcid:{measure}"}] if measure else [],
         "facets": [{"axis": "unit", "ref": unit}],
@@ -82,7 +95,7 @@ def _version(
         facts={"coverage": {"rows": 2}},
         manifest=None
         if inputs or qualifier is None
-        else {"trace": trace, "definition": {"identity": {"shape": shape}}},
+        else {"trace": trace, "definition": {"identity": identity}},
     )
 
 
@@ -92,9 +105,13 @@ def _built(
     *steps: dict[str, Any],
     qualifiers: tuple[str | None, str | None] = ("Nominal", "Nominal"),
     measures: tuple[str, str] = ("", ""),
+    places: tuple[str | tuple[str, ...], str | tuple[str, ...]] = ("country/KEN", "country/KEN"),
+    populations: tuple[str, str] = ("", ""),
+    role: str = _PLACE,
 ) -> list[dict[str, Any]]:
     """The rows of the calculation of `steps` over 10 in the first of `units` and 4 in the second,
-    whose statistical variables are `measures` and have the measurement `qualifiers`."""
+    whose statistical variables are `measures` and have the measurement `qualifiers`, each at its one
+    of `places` in the column `role`."""
     definition = {
         "identity_version": 2,
         "inputs": {name: version.dataset_id for name, version in _AT.items()},
@@ -102,10 +119,16 @@ def _built(
     }
     frames = {
         version.version_id: frame_of_rows(
-            ("stat_var", "recipient", "time_period", "value", "unit"),
-            [(f"dcid:{name}", "country/KEN", year, value, unit) for year in ("2020", "2021")],
+            ("stat_var", role, "time_period", "value", "unit"),
+            [
+                (f"dcid:{name}", each, year, value, unit)
+                for each in _held(place)
+                for year in ("2020", "2021")
+            ],
         )
-        for (name, version), value, unit in zip(_AT.items(), (10.0, 4.0), units, strict=True)
+        for (name, version), value, unit, place in zip(
+            _AT.items(), (10.0, 4.0), units, places, strict=True
+        )
     }
     monkeypatch.setattr(
         build, "read_version_frame", lambda version, *, reads: frames[version.version_id]
@@ -116,18 +139,20 @@ def _built(
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=None,
         definitions={
-            version.dataset_id: {"identity_version": 2, "roles": {"recipient": ["country/KEN"]}}
-            for version in _AT.values()
+            version.dataset_id: {"identity_version": 2, "roles": {"place": _held(place)}}
+            for version, place in zip(_AT.values(), places, strict=True)
         },
     ).reading(definition)
-    for version, qualifier, measure, unit in zip(
-        _AT.values(), qualifiers, measures, units, strict=True
+    for version, qualifier, measure, unit, place, population in zip(
+        _AT.values(), qualifiers, measures, units, places, populations, strict=True
     ):
         source.versions[version.version_id] = _version(
             version.version_id,
             dataset_id=version.dataset_id,
             qualifier=qualifier,
             measure=measure,
+            place=place,
+            population=population,
             unit=unit if unit is None or isinstance(unit, str) else "CurrencyUSD",
         )
     request = derived_request(definition, versions=_AT, lines=_LINES)
@@ -207,54 +232,410 @@ _REAL_GDP = "worldBank/NY_GDP_MKTP_KD"
 _LOCAL_GDP = "worldBank/NY_GDP_MKTP_CN"
 
 
+_EXPORTS_IN_DOLLARS = "worldBank/NE_EXP_GNFS_CD"
+_AID, _AID_IN_DOLLARS = "worldBank/DT_ODA_ODAT_KD", "worldBank/DT_ODA_ODAT_CD"
+_DOLLARS = ("USDollar", "USDollar")
+
+
 @pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
 @pytest.mark.parametrize(
-    ("units", "qualifiers", "measures", "sides", "edit"),
+    ("units", "qualifiers", "measures", "found", "edit", "edited"),
     [
         pytest.param(
-            (None, None), ("", ""), (_REAL_GDP, _LOCAL_GDP), "a and b cannot", "two", id="no-unit"
+            (None, None),
+            ("", ""),
+            (_AID, _REAL_GDP),
+            "a is in US dollars at constant prices, whose base year the data does not state",
+            f"Read {_AID_IN_DOLLARS} for a, and read {_GDP} for b.",
+            (_DOLLARS, (_AID_IN_DOLLARS, _GDP), ("", "")),
+            id="two-base-years",
+        ),
+        pytest.param(
+            (None, None),
+            ("", ""),
+            (_REAL_GDP, _LOCAL_GDP),
+            "b is in the local currency of each place at current prices",
+            f"Read {_GDP} for a, and read {_GDP} for b.",
+            (_DOLLARS, (_GDP, _GDP), ("", "")),
+            id="real-and-local",
+        ),
+        pytest.param(
+            ("CurrencyKES", None),
+            ("Nominal", ""),
+            ("Spending", _LOCAL_GDP),
+            "a is in KES at current prices",
+            f"State current US dollars in the definition of a, and read {_GDP} for b.",
+            ((_CURRENT, "USDollar"), ("Spending", _GDP), ("Nominal", "")),
+            id="convertible-and-local",
         ),
         pytest.param(
             ("USDollar", "USDollar"),
             ("RealValue", "Nominal"),
             ("Real", "Amount"),
-            "a cannot",
-            "prices as a",
-            id="stated",
+            "a is in US dollars at constant prices, whose base year the data does not state",
+            "use a with figures of the same series alone",
+            (_DOLLARS, ("Real", "Real"), _REAL),
+            id="no-current-series",
         ),
         pytest.param(
-            ("USDollar", "USDollar"), _REAL, ("Real", "Other"), "a and b", "two", id="no-base-year"
+            (None, None),
+            ("", ""),
+            ("worldBank/GC_TAX_INTT_CN", "worldBank/NY_GDP_MKTP_KN"),
+            "a is in the local currency of each place at current prices",
+            "use a with other series of the World Development Indicators in the same currency",
+            ((None, None), ("worldBank/GC_TAX_INTT_CN", "worldBank/GC_REV_XGRT_CN"), ("", "")),
+            id="local-with-no-dollars",
         ),
         pytest.param(
             ("PPPInternationalDollar", "USDollar"),
             _NOMINAL,
             ("One", "Two"),
-            "a cannot",
-            "prices as a",
+            "a is in purchasing-power dollars at current prices",
+            "use a with figures of the same series alone",
+            (("PPPInternationalDollar",) * 2, ("One", "One"), _NOMINAL),
             id="purchasing-power",
-        ),
-        pytest.param(
-            ("undata/UNIT_MEASURE-CR_LCU", "undata/UNIT_MEASURE-CR_LCU"),
-            ("", ""),
-            ("One", "Two"),
-            "a and b cannot",
-            "two",
-            id="currency-with-no-name",
         ),
     ],
 )
-def test_an_amount_no_definition_can_convert_is_refused_with_another_series_to_use(
-    monkeypatch, step, units, qualifiers, measures, sides, edit
+def test_a_refusal_says_what_each_side_is_in_and_its_edit_builds(
+    monkeypatch, step, units, qualifiers, measures, found, edit, edited
 ):
     with pytest.raises(AnalysisRefused) as refused:
         _built(monkeypatch, units, _two(step), qualifiers=qualifiers, measures=measures)
 
-    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
-    assert sides in str(refused.value)
+    assert refused.value.code in (
+        RefusalCode.CROSS_FRAME_UNIT_MISMATCH,
+        RefusalCode.CROSS_FRAME_UNIT_UNBOUND,
+    )
+    assert found in str(refused.value)
     assert edit in str(refused.value)
-    assert "definitions of both inputs" not in str(refused.value)
-    # The edit the detail names is one that builds.
-    assert _built(monkeypatch, ("USDollar",) * 2, _two(step), measures=(_GDP, _GDP))
+    in_units, series, stated = edited
+    assert _built(monkeypatch, in_units, _two(step), qualifiers=stated, measures=series)
+
+
+_PER_HEAD_IN_DOLLARS = "undata/UNIT_MEASURE-RATIO_CR_USD_PER_COUNT_POP"
+_HEALTH = "undata/who/SERIES-GHED_PER_CAP"
+_PAY = "undata/ilo/SERIES-EAR_EMTA_NB_PPP"
+_PRODUCT = "undata/unido/SERIES-NA_COD"
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize(
+    ("unit", "indicator"),
+    [
+        (_PER_HEAD_IN_DOLLARS, _HEALTH),
+        ("undata/UNIT_MEASURE-CR_USD_PPP_2021", _PAY),
+        ("undata/UNIT_MEASURE-CR_USD_K", _PRODUCT),
+    ],
+)
+def test_two_breakdowns_of_one_indicator_are_one_unit(monkeypatch, step, turned, unit, indicator):
+    """Women and men, government and total, one product and all of them: each is a variable."""
+    variables = (f"{indicator}.PART--ONE", f"{indicator}.PART--TWO")
+    rows = _built(
+        monkeypatch,
+        (unit, unit),
+        _two(step),
+        qualifiers=("", ""),
+        measures=variables[::-1] if turned else variables,
+        populations=(indicator, indicator),
+    )
+
+    assert len(rows) == 2
+
+
+@pytest.mark.parametrize("names", [("a", "b"), ("b", "a")])
+@pytest.mark.parametrize(
+    ("unit", "indicator", "other", "measure"),
+    [
+        (_PER_HEAD_IN_DOLLARS, _HEALTH, None, "worldBank/NY_GDP_PCAP_KD"),
+        (_PER_HEAD_IN_DOLLARS, _HEALTH, "USDollar", "worldBank/NY_GDP_PCAP_CD"),
+        (
+            "undata/UNIT_MEASURE-RATIO_CR_USD_PPP_PER_COUNT_POP",
+            "undata/undphdro/SERIES-HDI_gnipc",
+            "USDollar",
+            "worldBank/NY_GDP_PCAP_CD",
+        ),
+    ],
+)
+def test_un_amounts_per_head_divide_by_no_other_money(
+    monkeypatch, names, unit, indicator, other, measure
+):
+    step = {"as": "r", "input": names[0], "of": names[1], **_QUOTIENT}
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(
+            monkeypatch,
+            (unit, other),
+            step,
+            qualifiers=("", ""),
+            measures=(f"{indicator}.PART--ONE", measure),
+            populations=(indicator, ""),
+        )
+
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert "at prices that the data does not state" in str(refused.value)
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _DIFFERENCE])
+def test_constant_figures_that_a_definition_calls_current_dollars_are_constant(monkeypatch, step):
+    """No conversion starts from constant prices, so the figures under the unit are the native
+    ones."""
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(
+            monkeypatch,
+            (_CURRENT, "USDollar"),
+            _two(step),
+            qualifiers=("", ""),
+            measures=(_REAL_GDP, _GDP),
+        )
+
+    assert "a is in US dollars at constant prices" in str(refused.value)
+    assert f"Read {_GDP} for a." in str(refused.value)
+
+
+def test_a_reader_can_state_the_prices_that_the_data_does_not(monkeypatch):
+    measures = ("undata/who/SERIES-CIG_PRICE_USD", _GDP)
+    of_series = {"qualifiers": ("", ""), "measures": measures}
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, _DOLLARS, _two(_QUOTIENT), **of_series)
+
+    assert "only if you know that its figures are at current prices" in str(refused.value)
+    assert _built(monkeypatch, (_CURRENT, "USDollar"), _two(_QUOTIENT), **of_series)
+
+
+_KEPT = [
+    {
+        "as": f"{name}_total",
+        "op": "aggregate",
+        "input": name,
+        "by": ["place", "period"],
+        "operation": "sum",
+    }
+    for name in "ab"
+]
+_FILTERED = [
+    {
+        "as": f"{name}_total",
+        "op": "filter",
+        "input": name,
+        "where": {"column": "place", "in": ["country/KEN"]},
+    }
+    for name in "ab"
+]
+
+
+@pytest.mark.parametrize("before", [_KEPT, _FILTERED], ids=["sum", "filter"])
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize(("other", "same"), [(_REAL_GDP, True), (_AID, False)])
+def test_a_collection_matches_after_other_steps(monkeypatch, before, turned, other, same):
+    measures = ("worldBank/NE_EXP_GNFS_KD", other)
+    steps = [*before, {**_two(_QUOTIENT), "input": "a_total", "of": "b_total"}]
+
+    def built():
+        return _built(
+            monkeypatch,
+            (None, None),
+            *steps,
+            qualifiers=("", ""),
+            measures=measures[::-1] if turned else measures,
+        )
+
+    if same:
+        assert len(built()) == 2
+        return
+    with pytest.raises(AnalysisRefused):
+        built()
+
+
+_EXPORTS = "worldBank/NE_EXP_GNFS_"
+_OUTPUT = "worldBank/NY_GDP_MKTP_"
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+@pytest.mark.parametrize("names", [("a", "b"), ("b", "a")])
+@pytest.mark.parametrize(
+    ("units", "measures", "same"),
+    [
+        pytest.param((None, None), (_EXPORTS + "KD", _OUTPUT + "KD"), True, id="constant-dollars"),
+        pytest.param((None, None), (_EXPORTS + "CN", _OUTPUT + "CN"), True, id="local-currency"),
+        pytest.param((None, None), (_EXPORTS + "KN", _OUTPUT + "KN"), True, id="constant-local"),
+        pytest.param(
+            (None, None),
+            ("worldBank/GC_TAX_INTT_CN", "worldBank/GC_REV_XGRT_CN"),
+            True,
+            id="local-currency-taxes",
+        ),
+        pytest.param((None, None), (_OUTPUT + "PP_KD", _REAL_GDP), False, id="constant-ppp"),
+        pytest.param((None, None), (_EXPORTS + "KN", _OUTPUT + "CN"), False, id="local-prices"),
+        # Aid is at another base year than output.
+        pytest.param((None, None), ("worldBank/DT_ODA_ODAT_KD", _REAL_GDP), False, id="aid"),
+        pytest.param((None, "USDollar"), (_REAL_GDP, "Other"), False, id="another-source"),
+        # The World Bank serves both in US dollars.
+        pytest.param(("USDollar",) * 2, (_OUTPUT + "PP_CD", _GDP), False, id="current-ppp"),
+        pytest.param(
+            ("USDollar", "USDollar"),
+            ("worldBank/NE_CON_PRVT_PP_CD", _OUTPUT + "PP_CD"),
+            True,
+            id="one-ppp-collection",
+        ),
+    ],
+)
+def test_two_series_are_one_unit_by_the_currency_prices_and_collection_declared(
+    monkeypatch, step, names, units, measures, same
+):
+    step = {"as": "r", "input": names[0], "of": names[1], **step}
+    qualifiers = tuple("RealValue" if each == "Other" else "" for each in measures)
+
+    def built():
+        return _built(monkeypatch, units, step, qualifiers=qualifiers, measures=measures)
+
+    if same:
+        assert len(built()) == 2
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        built()
+    assert refused.value.code in (
+        RefusalCode.CROSS_FRAME_UNIT_MISMATCH,
+        RefusalCode.CROSS_FRAME_UNIT_UNBOUND,
+    )
+
+
+_TWO_PLACES = ("country/KEN", "country/GHA")
+_TOTALS = [
+    {"as": f"{name}_total", "op": "aggregate", "input": name, "by": ["period"], "operation": "sum"}
+    for name in "ab"
+]
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+@pytest.mark.parametrize("totals", [False, True], ids=["rows", "without-the-place"])
+@pytest.mark.parametrize(
+    ("unit", "measure"),
+    [(None, _LOCAL_GDP), ("undata/UNIT_MEASURE-CR_LCU", "undata/ilo/SERIES-EAR_EMTA_NB_LCU")],
+    ids=["no-unit", "currency-with-no-name"],
+)
+def test_local_currency_is_one_unit_at_one_place_alone(monkeypatch, step, totals, unit, measure):
+    """The place is in the rows, or in the definition of the data under a step without it."""
+    steps = [_two(step)]
+    if totals:
+        steps = [*_TOTALS, {**_two(step), "input": "a_total", "of": "b_total"}]
+    of_one = {"qualifiers": ("", ""), "measures": (measure, measure)}
+
+    assert len(_built(monkeypatch, (unit, unit), *steps, **of_one)) == 2
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, (unit, unit), *steps, **of_one, places=_TWO_PLACES)
+
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert "Use figures of one place on both sides" in str(refused.value)
+
+    both = {"places": (_TWO_PLACES, _TWO_PLACES)}
+    if totals or step["op"] == "compare":
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, (unit, unit), *steps, **of_one, **both)
+
+    assert "Pair the two sides by place" in str(refused.value)
+    paired = {**_two(step), "by": ["place"], "match": "keyed"}
+    assert len(_built(monkeypatch, (unit, unit), paired, **of_one, **both)) == 4
+
+
+@pytest.mark.parametrize(
+    ("measure", "unit"),
+    [(_LOCAL_GDP, None), ("undata/ilo/SERIES-EAR_EMTA_NB_LCU", "undata/UNIT_MEASURE-CR_LCU")],
+)
+@pytest.mark.parametrize("operation", ["sum", "mean", "max"])
+def test_local_currency_of_several_places_makes_no_one_figure(
+    monkeypatch, measure, unit, operation
+):
+    def built(*steps, series=measure, cell=unit):
+        return _built(
+            monkeypatch,
+            (cell, cell),
+            *steps,
+            qualifiers=("", ""),
+            measures=(series, series),
+            places=(_TWO_PLACES, "country/KEN"),
+        )
+
+    total = {**_TOTALS[0], "operation": operation}
+    with pytest.raises(AnalysisRefused) as refused:
+        built(total)
+
+    assert refused.value.code is RefusalCode.UNIT_HETEROGENEOUS
+    assert "puts several places into one figure" in str(refused.value)
+    assert (f"read {_GDP} for a" in str(refused.value)) is (measure == _LOCAL_GDP)
+    # Each edit it names builds: the places apart, and the series in dollars.
+    assert len(built({**total, "by": ["place", "period"]})) == 4
+    assert len(built(total, series=_GDP, cell="USDollar")) == 2
+    rank = {"as": "top", "op": "rank", "input": "a", "by": "value", "period": 2021}
+    rank |= {"order": "desc", "limit": 10}
+    with pytest.raises(AnalysisRefused) as refused:
+        built(rank)
+    assert "ranks several places together" in str(refused.value)
+    assert "Keep one place with a filter step before it" in str(refused.value)
+    of_one = {"column": "place", "in": ["country/KEN"]}
+    kept_one = {"as": "one", "op": "filter", "input": "a", "where": of_one}
+    assert len(built(kept_one, {**rank, "input": "one"})) == 1
+    assert len(built(rank, series=_GDP, cell="USDollar")) == 2
+    # So do changes, shares and a listing within each place.
+    assert len(built({**_GROWTH, "input": "a"})) == 2
+    of_itself = {**_QUOTIENT, "as": "r", "input": "a", "of": "a", "match": "keyed"}
+    of_itself["by"] = ["place"]
+    assert len(built(of_itself)) == 4
+    kept = {"column": "place", "in": list(_TWO_PLACES)}
+    assert len(built({"as": "l", "op": "filter", "input": "a", "where": kept})) == 4
+
+
+def test_a_total_of_two_units_at_two_places_is_refused_for_its_units(monkeypatch):
+    """US dollars at one place and purchasing-power dollars at the other, at constant prices."""
+    mixed = frame_of_rows(
+        ("stat_var", _PLACE, "time_period", "value", "unit"),
+        [
+            ("dcid:a", place, "2020", 1.0, unit)
+            for place, unit in zip(_TWO_PLACES, ("USDollar", "PPPInternationalDollar"), strict=True)
+        ],
+    )
+    monkeypatch.setattr(sys.modules[__name__], "frame_of_rows", lambda *_: mixed)
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(
+            monkeypatch,
+            _DOLLARS,
+            _TOTALS[0],
+            qualifiers=_REAL,
+            places=(_TWO_PLACES, _TWO_PLACES),
+        )
+
+    assert refused.value.code is RefusalCode.UNIT_HETEROGENEOUS
+    assert "both sides" not in str(refused.value)
+    assert "local currency" not in str(refused.value)
+
+
+def test_dollars_of_two_places_are_one_unit(monkeypatch):
+    rows = _built(
+        monkeypatch,
+        (None, None),
+        _two(_QUOTIENT),
+        qualifiers=("", ""),
+        measures=(_REAL_GDP, _REAL_GDP),
+        places=_TWO_PLACES,
+    )
+
+    assert len(rows) == 2
+
+
+@pytest.mark.parametrize(
+    ("unit", "by_place"),
+    [
+        (ComposedUnit(StatVarPart(f"dcid:{_LOCAL_GDP}"), StatVarPart("dcid:Count_Person")), True),
+        (
+            ComposedUnit(StatVarPart(f"dcid:{_EXPORTS}CN"), StatVarPart(f"dcid:{_LOCAL_GDP}")),
+            False,
+        ),
+        (ComposedUnit(StatVarPart(f"dcid:{_GDP}"), StatVarPart("dcid:Count_Person")), False),
+    ],
+)
+def test_a_quotient_is_in_the_currency_of_its_place_where_one_side_alone_is(unit, by_place):
+    assert compared_unit(unit, native=NativePrices()).by_place is by_place
 
 
 @pytest.mark.parametrize("names", [("a", "b"), ("b", "a")])
@@ -269,8 +650,8 @@ def test_real_output_divided_by_nominal_is_refused_though_it_states_no_unit(monk
             measures=(_REAL_GDP, _GDP),
         )
 
-    assert "a cannot be converted" in str(refused.value)
-    assert "a series at the same prices as a" in str(refused.value)
+    assert "a is in US dollars at constant prices, whose base year" in str(refused.value)
+    assert f"Read {_GDP} for a." in str(refused.value)
 
 
 def test_debt_divides_by_output_that_states_no_prices(monkeypatch):
@@ -309,30 +690,49 @@ def test_one_series_at_two_base_years_is_two_units(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("units", "qualifiers", "sides"),
+    ("units", "qualifiers", "found", "edited"),
     [
-        pytest.param(("USDollar", _CURRENT), (None, "Nominal"), "a", id="one-side"),
-        pytest.param(("USDollar", "USDollar"), (None, None), "a and b", id="both"),
-        pytest.param(("USDollar", "INR"), ("Nominal", ""), "b", id="none-stated"),
+        pytest.param(
+            ("USDollar", _CURRENT),
+            (None, "Nominal"),
+            "a is in US dollars at prices",
+            (_CURRENT, _CURRENT),
+            id="one-side",
+        ),
+        pytest.param(
+            ("USDollar", "USDollar"),
+            (None, None),
+            "b is in US dollars at prices",
+            (_CURRENT, _CURRENT),
+            id="both",
+        ),
+        pytest.param(
+            ("USDollar", "INR"),
+            ("Nominal", ""),
+            "b is in INR at prices",
+            ("INR", "INR"),
+            id="none-stated",
+        ),
     ],
 )
 @pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
 def test_an_amount_at_prices_not_known_is_refused_by_the_input_it_is_of(
-    monkeypatch, units, qualifiers, sides, step
+    monkeypatch, units, qualifiers, found, edited, step
 ):
     with pytest.raises(AnalysisRefused) as refused:
         _built(monkeypatch, units, _two(step), qualifiers=qualifiers)
 
     assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
-    assert f"the prices of {sides} are not known" in str(refused.value)
-    assert _built(monkeypatch, (_CURRENT, _CURRENT), _two(step), qualifiers=qualifiers)
+    assert f"{found} that the data does not state" in str(refused.value)
+    stated = ("", "") if edited == ("INR", "INR") else qualifiers
+    assert _built(monkeypatch, edited, _two(step), qualifiers=stated, measures=("One", "One"))
 
 
 def test_no_prices_are_missing_where_the_other_side_is_no_money(monkeypatch):
     with pytest.raises(AnalysisRefused) as refused:
         _built(monkeypatch, ("USDollar", "Percent"), _two(_DIFFERENCE), qualifiers=(None, ""))
 
-    assert "not known" not in str(refused.value)
+    assert "does not state" not in str(refused.value)
 
 
 _REAL_PER_HEAD = ComposedUnit("dcid:USDollar", StatVarPart("dcid:Count_Person"))
@@ -377,6 +777,7 @@ def test_rows_from_several_inputs(native, left, right, same):
     ],
 )
 def test_a_calculation_is_at_the_prices_of_the_data_under_it(bases, same):
+    """Beside an amount converted to current US dollars."""
     source = StoredVersions(
         store=None,  # ty: ignore[invalid-argument-type]
         reads={},
@@ -389,9 +790,9 @@ def test_a_calculation_is_at_the_prices_of_the_data_under_it(bases, same):
         source.versions[name] = _version(name, qualifier=qualifier)
     tree = {"frame": {"content_version": "cv_top"}, "root": 0}
 
-    keys = [source.compared_unit(unit, tree).key for unit in ("USDollar", _CURRENT)]
+    converted = compared_unit(_CURRENT, native=_native("current"))
 
-    assert (keys[0] == keys[1]) is same
+    assert (source.compared_unit("USDollar", tree).key == converted.key) is same
 
 
 _ROWS = {
