@@ -20,7 +20,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
     MeasuresMixed,
     measure_warnings,
     measures_mixed,
-    spliced_composite,
+    spliced_read,
 )
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -50,11 +50,14 @@ def _two_donors() -> Frame:
 
 @dataclass(kw_only=True)
 class _Headline(StoredVersions):
-    """`StoredVersions` over `base`, the rows of the dataset `a` of `provenance`, and `stored`,
-    the steps of a dataset computed from another, `None` where its definition is gone."""
+    """`StoredVersions` over `base`, the rows of the datasets `a` and `b` of `provenance`, each of
+    its window in `windows`, `gone` where their definitions are, and `stored`, the steps of a dataset computed from another,
+    `None` where its definition is gone."""
 
     base: Frame
     provenance: str = _HEADLINE.provenance
+    windows: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    gone: bool = False
     stored: Mapping[str, tuple[str, list[dict[str, Any]] | None]] = field(default_factory=dict)
     warnings: Mapping[str, list[dict[str, Any]]] = field(default_factory=dict)
 
@@ -74,8 +77,13 @@ class _Headline(StoredVersions):
         )
 
     def _definition(self, dataset_id: str) -> Any:
-        if dataset_id == _dataset("a"):
-            return {"facets": {"provenance": self.provenance}}
+        if dataset_id in (_dataset("a"), _dataset("b")):
+            if self.gone:
+                raise InputUnreadable("gone")
+            return {
+                "facets": {"provenance": self.provenance},
+                "window": dict(self.windows.get(dataset_id[-1], {"kind": "all"})),
+            }
         return {"steps": self.stored[dataset_id[-1]][1] or []}
 
     def rows(self, version: Any) -> int:
@@ -431,9 +439,7 @@ def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named
     [mixed] = _mixed(NOT_KNOWN)
     sides = Sides([], {"a": measure})
     [caution] = measure_warnings([replace(mixed, inputs=("a",))], sides=sides)
-    source = _source(stored={"e": ("a", None)}, warnings={"e": [caution]})
-    if not named:
-        source.composites = {_version(name).version_id: () for name in "ae"}
+    source = _source(stored={"e": ("a", None)}, warnings={"e": [caution]}, gone=not named)
 
     [warning] = _stated(source, "e", [step], measure=measure)
 
@@ -443,6 +449,35 @@ def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named
         return
     lead = "" if measure else "In the data used here: "
     assert (warning["detail"], warning["inputs"]) == (f"{lead}{caution['detail']}", ["e"])
+
+
+@pytest.mark.parametrize(
+    ("window", "warned"),
+    [
+        ({"kind": "range", "from": 2021, "to": 2025}, False),
+        ({"kind": "range", "from": 2010, "to": 2025}, True),
+    ],
+    ids=["one-measure", "two-measures"],
+)
+@pytest.mark.parametrize("origin", ["a", "e", "f"], ids=["base", "stored", "stored-over-stored"])
+def test_a_window_of_one_measure_drops_a_warning_that_two_may_mix(window, warned, origin):
+    """Where the rows that a value counts are not known, the window of the base says whether two
+    measures can mix, through each calculation between them, and what a stored one says of it is
+    passed on for a window of two alone."""
+    [caution] = _warned(_mixed(NOT_KNOWN))
+    source = _source(
+        windows={"a": window},
+        stored={"e": ("a", None), "f": ("e", [{**_YEARLY, "input": "e"}])},
+        warnings={"e": [caution], "f": [caution]},
+    )
+    versions = {origin: _version(origin)}
+    evaluation = cast(Any, SimpleNamespace(amounts=NOT_KNOWN, frame=_two_donors()))
+
+    own = measure_warnings(source.measures_mixed(evaluation, versions), sides=Sides([], {}))
+    assert bool(own) is warned
+
+    step = {**_RANK, "input": origin, "period": 2022}
+    assert bool(_stated(source, origin, [step])) is (warned and origin != "a")
 
 
 def test_years_that_are_not_known_are_not_named():
@@ -456,8 +491,66 @@ def test_years_that_are_not_known_are_not_named():
 def test_either_identity_version_names_its_composite(facet):
     def read(ref: str) -> object:
         bound = ref if isinstance(facet, str) else {**facet, "ref": ref}
-        return spliced_composite({"facets": {"provenance": bound}})
+        found = spliced_read({"facets": {"provenance": bound}})
+        return None if found is None else found.composite
 
     stacked = next(composite for composite in COMPOSITES if composite.kind != "spliced")
     assert read(_HEADLINE.provenance) is _HEADLINE
     assert read(stacked.provenance) is None
+
+
+_LAST_NET = next(r.periods.last for r in _HEADLINE.components if r.periods and r.periods.last)
+
+
+@pytest.mark.parametrize(
+    ("window", "mixes"),
+    [
+        pytest.param(("range", _LAST_NET + 1, _LAST_NET + 5), False, id="after"),
+        pytest.param(("range", _LAST_NET + 1, None), False, id="after-open-end"),
+        pytest.param(("range", _LAST_NET - 5, _LAST_NET), False, id="before"),
+        pytest.param(("range", None, _LAST_NET), False, id="before-open-start"),
+        pytest.param(("range", _LAST_NET, _LAST_NET + 1), True, id="across"),
+        pytest.param(("range", _LAST_NET, None), True, id="open-end-across"),
+        pytest.param(("range", None, _LAST_NET + 1), True, id="open-start-across"),
+        pytest.param(("all", None, None), True, id="all"),
+        pytest.param(("latest", None, None), True, id="latest"),
+        pytest.param(None, True, id="missing"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("member", "names"),
+    [("requested_window", ("start_year", "end_year")), ("window", ("from", "to"))],
+    ids=["version-1", "version-2"],
+)
+def test_a_window_that_reaches_one_measure_mixes_none(member, names, window, mixes):
+    definition: dict[str, Any] = {"facets": {"provenance": _HEADLINE.provenance}}
+    if window is not None:
+        kind, *years = window
+        bounds = {name: year for name, year in zip(names, years, strict=True) if year is not None}
+        definition[member] = {"kind": kind, **bounds}
+
+    read = spliced_read(definition)
+
+    assert read is not None and read.mixes is mixes
+
+
+@pytest.mark.parametrize(
+    ("second", "years", "spans"),
+    [((2018, 2025), (2017, 2018), [(2017, 2018)]), ((2005, 2016), (2010, 2015), [])],
+    ids=["another-measure", "the-same"],
+)
+@pytest.mark.parametrize("stored", [False, True], ids=["bases", "calculations"])
+def test_two_datasets_of_one_measure_each_mix_the_two(second, years, spans, stored):
+    """A calculation can take a year of net flows from one input and one of grant equivalents
+    from another, each of which holds one measure alone."""
+    windows = {"a": (2010, 2017), "b": second}
+    source = _source(
+        windows={name: {"kind": "range", "from": a, "to": b} for name, (a, b) in windows.items()},
+        stored={"e": ("a", [_YEARLY]), "f": ("b", [{**_YEARLY, "input": "b"}])} if stored else {},
+    )
+    versions = {name: _version(name) for name in ("ef" if stored else "ab")}
+    across = source.computed("a", [_growth(*years)], states_result=True)
+    unknown = cast(Any, SimpleNamespace(amounts=NOT_KNOWN, frame=across.frame))
+
+    assert _spans(_warned(source.measures_mixed(across, versions))) == spans
+    assert bool(source.measures_mixed(unknown, versions)) is bool(spans)
