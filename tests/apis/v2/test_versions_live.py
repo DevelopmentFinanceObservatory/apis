@@ -794,10 +794,12 @@ def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_
     assert len(first) == 1
     assert refreshed() == first
     monkeypatch.setattr(
-        build, "other_amounts_caution", lambda asked: {**(says(asked) or {}), "detail": "Reworded."}
+        build,
+        "other_amounts_caution",
+        lambda *asked: {**(says(*asked) or {}), "detail": "Reworded."},
     )
     assert refreshed() == ["Reworded."]
-    monkeypatch.setattr(build, "other_amounts_caution", lambda _asked: None)
+    monkeypatch.setattr(build, "other_amounts_caution", lambda *_asked: None)
     assert refreshed() == []
     assert _sql("SELECT files FROM datasets.v2_version") == [(before,)]
     assert _sql("SELECT 1 FROM datasets.operation WHERE state = 'failed'") == []

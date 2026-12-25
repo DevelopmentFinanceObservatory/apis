@@ -148,7 +148,9 @@ class _Candidate:
 
     `unit` is the part's constant-price request at the base year this candidate converts at,
     where that is another than the part's (`phase_shared.own_base_year`), else None. Each
-    candidate settles its own, whatever the others take."""
+    candidate settles its own, whatever the others take. `as_declared` marks a candidate whose
+    series is declared in the unit the part asks for (`phase_shared.asks_for_declared_unit`): it
+    answers as it is, and its Spec binds no unit."""
 
     shape: ShapeDraft
     bindings: list[SlotBindingDraft]
@@ -165,6 +167,7 @@ class _Candidate:
     measure_elected: frozenset[str] = field(default=frozenset(), kw_only=True)
     defaulted: frozenset[str] = field(default=frozenset(), kw_only=True)
     unit: BoundUnitRequest | None = field(default=None, kw_only=True)
+    as_declared: bool = field(default=False, kw_only=True)
 
 
 def _prewarm_places(

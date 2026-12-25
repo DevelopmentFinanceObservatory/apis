@@ -6,7 +6,7 @@ import sys
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitRequest
@@ -34,6 +34,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     other_amounts_caution,
     priced_unit,
     refuse_other_amounts,
+    stored_amounts_caution,
     version_price_basis,
     version_prices,
 )
@@ -1840,6 +1841,21 @@ def test_a_refused_unit_names_the_base_year_of_a_series_declared_by_its_populati
         refuse_other_amounts([asked], shape)
 
     assert "SERIES-NA_GDPCOD is in US dollars at constant 2020 prices" in str(error.value)
+    # A version stored before the refusal says the same of its figures, at its build and later.
+    facets = {"unit": {"request": {"currency": "USD", "prices": "constant", "base_year": 2015}}}
+    stored = SimpleNamespace(
+        inputs={},
+        manifest={
+            "definition": {"identity": {"shape": shape, "facets": facets}},
+            "trace": {"resolved_stat_vars": [{"ref": asked.stat_var}]},
+        },
+    )
+    for caution in (
+        other_amounts_caution([asked], shape),
+        stored_amounts_caution(cast(Version, stored)),
+    ):
+        assert caution is not None
+        assert "Its figures are in US dollars at constant 2020 prices." in str(caution["detail"])
 
 
 @pytest.mark.parametrize(("year", "warned"), [(2015, False), (2020, True)])

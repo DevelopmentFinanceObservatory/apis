@@ -287,7 +287,7 @@ async def _decide_bound_unit_convertibility(
     that the series is declared in is dropped (`asks_for_declared_unit`). Success stores selections
     on ``state``. Recipe errors retain their cause.
     """
-    if asks_for_declared_unit(state):
+    if asks_for_declared_unit(state, state.shape_draft):
         drop_unit_request(state)
     if state.unit_request is None:
         return None
