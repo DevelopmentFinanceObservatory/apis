@@ -3,9 +3,9 @@ the version, so every reader that names its units gives them the words its build
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Final, cast
+from typing import Any, Final, cast
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
@@ -346,22 +346,36 @@ class _OtherAmounts:
     in_dollars: str | None
 
 
-def _other_amounts(requests: Iterable[MaterialisationRequest]) -> _OtherAmounts | None:
-    """The first of `requests` that asks for a unit of a series declared in purchasing-power dollars
-    or at constant prices. No recipe converts either, and the graph serves some of them in the unit
-    of current US dollars, so the request only renames their figures."""
-    for request in requests:
-        series = bare_dcid(request.stat_var)
-        binding = request.facet_bindings.get("unit")
+_CURRENCIES: Mapping[str, str] = {
+    "USD": "US dollars",
+    "international": "purchasing-power dollars",
+    "local": "the currency of each place",
+    "not_known": "a currency that its source does not name",
+}
+
+
+def _other_amounts(series_asked: Iterable[str]) -> _OtherAmounts | None:
+    """The first of `series_asked`, each asked for in a unit, that is declared in purchasing-power
+    dollars or at constant prices. No recipe converts either, and the graph serves some of them in
+    the unit of current US dollars, so the request only renames their figures."""
+    for series in map(bare_dcid, series_asked):
         declared = declared_amount([series])
-        if binding is None or binding.request is None or declared is None:
+        if declared is None:
             continue
         if declared.currency != "international" and declared.prices != "constant":
             continue
-        kind = "purchasing-power dollars" if declared.currency == "international" else "amounts"
-        prices = "constant" if declared.prices == "constant" else "current"
-        return _OtherAmounts(series, f"{kind} at {prices} prices", in_current_dollars(series))
+        year = "" if declared.base_year is None else f"{declared.base_year} "
+        prices = {"current": " at current prices", "constant": f" at constant {year}prices"}
+        are = _CURRENCIES[declared.currency] + prices.get(declared.prices, "")
+        return _OtherAmounts(series, are, in_current_dollars(series))
     return None
+
+
+def _asked_in_a_unit(requests: Iterable[MaterialisationRequest]) -> Iterator[str]:
+    for request in requests:
+        binding = request.facet_bindings.get("unit")
+        if binding is not None and binding.request is not None:
+            yield request.stat_var
 
 
 def refuse_other_amounts(requests: Iterable[MaterialisationRequest]) -> None:
@@ -370,7 +384,7 @@ def refuse_other_amounts(requests: Iterable[MaterialisationRequest]) -> None:
     Raises:
         RecipeNotDeclaredError: `nominal_undeclared`, for the first such series.
     """
-    if (found := _other_amounts(requests)) is None:
+    if (found := _other_amounts(_asked_in_a_unit(requests))) is None:
         return
     other = f", or read {found.in_dollars} for current US dollars" if found.in_dollars else ""
     raise RecipeNotDeclaredError(
@@ -383,7 +397,11 @@ def other_amounts_caution(
     requests: Iterable[MaterialisationRequest],
 ) -> dict[str, object] | None:
     """The warning of a version whose definition `refuse_other_amounts` refuses to a new dataset."""
-    if (found := _other_amounts(requests)) is None:
+    return _caution(_other_amounts(_asked_in_a_unit(requests)))
+
+
+def _caution(found: _OtherAmounts | None) -> dict[str, object] | None:
+    if found is None:
         return None
     other = f" For current US dollars, read {found.in_dollars}." if found.in_dollars else ""
     return {
