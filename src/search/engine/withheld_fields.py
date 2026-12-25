@@ -343,7 +343,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         none="llm_usage",
     ),
     envelope.Timing: _row("total by_step", none="total by_step"),
-    envelope.Warning: _row("code severity message spec_id params", own="params"),
+    envelope.Warning: _row("code severity message spec_id params _lost_menu", own="params"),
     response.DefinitePart: _row(
         f"{_PART} asked sources excluded_sources search_unfinished",
         # The Spec holds a definite part's sentence.

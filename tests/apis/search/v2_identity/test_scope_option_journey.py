@@ -28,6 +28,7 @@ from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.admission import Admitted
 from dfo_apis.v2.limits.ledger import Window
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from tests.apis.search.scope import test_basis as basis
@@ -79,7 +80,14 @@ def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
         ),
         request_scope=nullcontext,
     )
-    runtime = SimpleNamespace(store=store, admission=_Admitted(), request_scope=nullcontext)
+    runtime = SimpleNamespace(
+        store=store,
+        admission=_Admitted(),
+        request_scope=nullcontext,
+        definition_deps=lambda: SimpleNamespace(
+            code_index=get_index(), graph=member_walk_reader(graph)
+        ),
+    )
     return build_v2_app(
         [RouteGroup.SEARCH, RouteGroup.DATASETS],
         datasets=runtime,  # type: ignore[arg-type]
@@ -152,3 +160,62 @@ def test_an_answers_provider_option_edits_on_route_5_and_describes_held(first: S
     assert unknown.status_code == 422, unknown.text
     problem = unknown.json()
     assert (problem["code"], problem["pointer"]) == ("requested_option_unavailable", "/options/0")
+
+
+@pytest.fixture
+def headline(monkeypatch: pytest.MonkeyPatch) -> Spec:
+    """The United States' OECD headline ODA of 2000 to 2025."""
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS)
+    for module in (definitions_module, answer_edits):
+        monkeypatch.setattr(
+            module, "get_coverage_service", lambda: search_core.get_coverage_service()
+        )
+    spec = basis._ask("aid", time="2000-2025", recipient=False)
+    assert basis._basis_choice(spec)[0] == "measure_basis:oecd_headline"
+    return spec
+
+
+@pytest.mark.parametrize(
+    ("years", "held"),
+    [
+        pytest.param((2021, 2025), "measure_basis:grant_equivalent", id="from-2018"),
+        pytest.param((2010, 2015), "measure_basis:net", id="before-2018"),
+    ],
+)
+def test_the_headline_cut_to_one_side_of_2018_describes_and_edits(
+    headline: Spec, years: tuple[int, int], held: str
+):
+    """A window edit on route 5 cuts the headline to years it counts on one basis. Route 4
+    describes that dataset, whole and streamed, holding that basis once and no headline option,
+    and route 5 stores every edit it offers. Its window set back gives the first dataset."""
+    stored = _stored(headline)
+    app = _app(
+        StoredDatasets({stored.spec_id: stored}),
+        basis._graph("aid", basis._ALL_MEMBERS),
+        FailingLLM(),
+    )
+    client = TestClient(app)
+
+    def cut(base: str, window: tuple[int, int]) -> str:
+        edit = {"window": {"kind": "range", "from": window[0], "to": window[1]}}
+        reply = client.post("/v2/datasets", json={"base": base, "set": edit})
+        assert reply.status_code in (200, 201), reply.text
+        return reply.json()["id"]
+
+    edited = cut(stored.spec_id, years)
+
+    options = [
+        a for a in _described(app, edited)["alternatives"] if a.get("axis") == "measure_basis"
+    ]
+    assert [(a["id"], a["settled_by"]) for a in options if a["active"]] == [(held, "held")]
+    assert "measure_basis:oecd_headline" not in {a["id"] for a in options}
+    offered = [a["edit"] for a in options if "edit" in a]
+    assert offered
+    for edit in offered:
+        reply = client.post("/v2/datasets", json=edit)
+        assert reply.status_code in (200, 201), reply.text
+    kept = client.post("/v2/datasets", json={"base": edited, "options": [held]})
+    assert kept.json()["id"] == edited
+    streamed = asyncio.run(call(app, {"base": edited}, sse=True))
+    assert streamed.status == 200 and "internal_error" not in str(streamed.body)
+    assert cut(edited, (2000, 2025)) == stored.spec_id

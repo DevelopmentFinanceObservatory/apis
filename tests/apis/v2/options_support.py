@@ -56,6 +56,8 @@ class _Transaction:
             return
         if "INSERT INTO datasets.spec_definition" in sql:
             spec_id, schema_version, _ = params
+            if str(spec_id) in self._store.stored:
+                return  # ON CONFLICT DO NOTHING
             registered = self._store.registered[str(spec_id)]
             self._store.stored[str(spec_id)] = StoredDefinition(
                 spec_id=str(spec_id),

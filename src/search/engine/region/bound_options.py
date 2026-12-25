@@ -112,7 +112,7 @@ def read_bound_options(
                     "some other options of this answer's bound slots could not be read; "
                     "they are missing or listed without a row count."
                 ),
-            )
+            ).losing("slot")
         )
     return options
 

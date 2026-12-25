@@ -108,7 +108,7 @@ def passed_on(
     places that sit at a level of place."""
     read = readings(definition, lines)
     of_members = readings(_naming_members(definition, cautions, at_level=at_level), lines)
-    found: dict[str, dict[str, Any]] = {}
+    found: dict[tuple[str, str | None], dict[str, Any]] = {}
     noun = _noun(definition["steps"][-1])
     # The inputs of each caution, by the sentence it has, `None` for one worded from its reason,
     # and by whether the input passed it on and whether it is a calculation of two sides.
@@ -131,26 +131,28 @@ def passed_on(
                 entry = {key: each[key] for key in each if key not in ("inputs", "detail")}
                 if entry["code"] == AMOUNTS_OVERLAP and "params" in entry:
                     entry["params"] = _without_inputs(entry["params"])
-                key = json.dumps(entry, sort_keys=True)
-                found[key] = entry
+                key = json.dumps(_as_first_stated(entry), sort_keys=True)
                 stated = "inputs" in each
                 worded = _worded(entry) and (not stated or sides.has_measure(name))
                 detail = None if worded else each.get("detail")
+                if (key, detail) not in found or "amounts" in entry.get("params", {}):
+                    found[key, detail] = entry
                 of.setdefault((key, detail, stated and not worded, paired), []).append(name)
-    merged: dict[tuple[str, str], list[str]] = {}
+    merged: dict[tuple[str, str], tuple[dict[str, Any], list[str]]] = {}
     for (key, detail, stated, paired), names in of.items():
+        entry = found[key, detail]
         text = _detail(
-            found[key], names, detail=detail, noun=noun, sides=sides, stated=stated, paired=paired
+            entry, names, detail=detail, noun=noun, sides=sides, stated=stated, paired=paired
         )
-        merged.setdefault((key, text), []).extend(names)
+        merged.setdefault((key, text), (entry, []))[1].extend(names)
     codes = {warning["code"] for warning in own} | {entry["code"] for entry in found.values()}
     repeated = {what for warning in own if (what := _what(warning)) is not None}
     return [
-        {**found[key], "detail": text, "inputs": sorted(set(names))}
-        for (key, text), names in merged.items()
-        if _what(found[key]) not in repeated
+        {**entry, "detail": text, "inputs": sorted(set(names))}
+        for (_, text), (entry, names) in merged.items()
+        if _what(entry) not in repeated
         # A value that adds reporters says already that the rows have several.
-        and not (found[key]["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in codes)
+        and not (entry["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in codes)
     ]
 
 
@@ -282,13 +284,25 @@ def _what(warning: Caution) -> tuple[str, str] | None:
         case code if code in (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP):
             # The two that overlap are the same in another year and under another name. A check that
             # could not be made names none, and its sentence says which it is. One series pair can have
-            # a fault in the figures, the years and the share.
+            # a fault in the figures, the years and the share. A share of one series can name it once
+            # or twice.
             params = warning.get("params", {})
-            members = sorted(each["id"] for each in params.get("members", ()))
+            members = sorted({each["id"] for each in params.get("members", ())})
             return code, json.dumps([params.get("check"), members or warning.get("detail")])
         case code if code == MEASURES_MIXED or lacks_codes(warning):
             return code, json.dumps(warning.get("params"), sort_keys=True)
     return None
+
+
+def _as_first_stated(entry: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`entry` as a version stored before `AMOUNTS_OVERLAP` had `amounts` states it, with a share of
+    one series naming that series once. Two versions that differ in this alone carry one caution."""
+    if entry["code"] != AMOUNTS_OVERLAP or "params" not in entry:
+        return entry
+    params = {key: value for key, value in entry["params"].items() if key != "amounts"}
+    if members := params.get("members"):
+        params["members"] = [each for at, each in enumerate(members) if each not in members[:at]]
+    return {**entry, "params": params}
 
 
 def _without_inputs(params: Mapping[str, Any]) -> dict[str, Any]:

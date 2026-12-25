@@ -45,6 +45,7 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.families.values.measure_election import index_decides_membership
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part, Resolution
+from dfo_apis.search.models.parts.envelope import Menu
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
@@ -83,7 +84,8 @@ class DescribedPart:
     answer projects, and the public `definition` it describes. `coverage` is true when the
     engine ran the option coverage probes for it, `answer` when it read the observations and
     skills a route 4 answer shows, and `cut` when a read behind it was cut or failed. A cut
-    part may lack options or counts a complete read would give. `definition` is the identity
+    part may lack options or counts a complete read would give. `cut_menus` has the only menus
+    the lost reads fill, None when one may touch more of the part. `definition` is the identity
     version 2 public definition an edit of the dataset applies to, `None` for a spec1
     definition the importer reads (`identity_entry.base_definition`). `identity` is the stored
     identity as the engine reads it (`identity_entry.describe_entry`)."""
@@ -95,11 +97,16 @@ class DescribedPart:
     cut: bool
     definition: Mapping[str, Any] | None
     identity: BaseIdentity
+    cut_menus: frozenset[Menu] | None = None
 
     @property
     def part(self) -> Part:
         (part,) = self.resolution.parts
         return part
+
+    def cuts(self, menu: Menu) -> bool:
+        """Whether a cut or failed read may leave `menu` incomplete."""
+        return self.cut and (self.cut_menus is None or menu in self.cut_menus)
 
 
 class DefinitionWithheld(ProblemError):
@@ -258,14 +265,16 @@ async def described_part(
         )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
         raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
+    cut = _cut(resolution)
     described = DescribedPart(
         dataset_id=dataset_id,
         resolution=resolution,
         coverage=coverage,
         answer=answer,
-        cut=_cut(resolution),
+        cut=cut,
         definition=definition,
         identity=identity,
+        cut_menus=_cut_menus(resolution) if cut else None,
     )
     if not skip_cache:
         parts.keep(stamp, stored, described, release=release)
@@ -338,6 +347,19 @@ def _cut(resolution: Resolution) -> bool:
         refused_at_build=frozenset(),
         skills_index_incomplete=False,
     )
+
+
+def _cut_menus(resolution: Resolution) -> frozenset[Menu] | None:
+    """The menus the lost reads behind `resolution` fill (`Warning.lost_menu`), None when it
+    is cut without them too."""
+    holders = (resolution.diagnostics, *resolution.parts)
+    rest = [
+        h.model_copy(update={"warnings": [w for w in h.warnings if w.lost_menu is None]})
+        for h in holders
+    ]
+    if _cut(resolution.model_copy(update={"diagnostics": rest[0], "parts": rest[1:]})):
+        return None
+    return frozenset(w.lost_menu for h in holders for w in h.warnings if w.lost_menu is not None)
 
 
 def _unsettled(part: Part) -> bool:

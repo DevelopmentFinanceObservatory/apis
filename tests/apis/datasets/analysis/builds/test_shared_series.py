@@ -4,6 +4,7 @@ the words of its inputs, and the graph read behind them."""
 from __future__ import annotations
 
 import dataclasses
+import re
 from typing import Any, cast
 
 import pytest
@@ -111,7 +112,23 @@ def _problem(
     if not node:
         faults = [dataclasses.replace(fault, node=None) for fault in faults]
     words = _words(definition, held, measures=measures, names=names)
-    return refused(faults, evaluation=evaluation, words=words).problem
+    problem = refused(faults, evaluation=evaluation, words=words).problem
+    _names_its_amounts(problem)
+    for other in cast(Any, problem)["params"].get("others", ()):
+        _names_its_amounts(other)
+    return problem
+
+
+_NAMED = re.compile(r'(?<!operation )"[^"]+"(?: (?:in|from|to) (?:Kenya|Nigeria))?')
+"""An amount as a sentence names it: a name in quotation marks, with its place or party."""
+
+
+def _names_its_amounts(stated: Any) -> None:
+    """Assert that `amounts` has every amount that the detail of `stated` names, and no other."""
+    amounts = stated["params"].get("amounts", [])
+    assert amounts or "amounts" not in stated["params"]
+    assert set(_NAMED.findall(stated["detail"])) == {each for each in amounts if '"' in each}
+    assert all(each.lower() in stated["detail"].lower() for each in amounts)
 
 
 def _words(
@@ -134,7 +151,10 @@ def _words(
 def _cautions(steps: list[dict[str, Any]], held: dict[str, tuple[str, list]]) -> list[Any]:
     evaluation, definition = _evaluated(steps, held)
     words = _words(definition, held)
-    return cautions(evaluation, words=words, asked=Asked(years=True, share=True))
+    found = cautions(evaluation, words=words, asked=Asked(years=True, share=True))
+    for each in found:
+        _names_its_amounts(each)
+    return found
 
 
 def _sum(name: str, source: str, *by: str) -> dict[str, Any]:
@@ -179,6 +199,7 @@ def test_two_series_that_share_amounts_are_named_by_what_each_input_measures():
             {"id": _DEBT, "label": "Debt stocks"},
             {"id": _LONG_TERM, "label": "Long-term debt"},
         ],
+        "amounts": ['"Debt"', '"Long-term debt"'],
         "period": "2020",
     }
     # A step that only filters an input gives no measure away, so its input is called by name.
@@ -199,6 +220,7 @@ def test_a_series_is_never_called_by_its_id(measures, names, said):
 
     assert said in problem["detail"]
     assert "Amount_" not in problem["detail"]
+    assert ("amounts" in problem["params"]) is bool(names)
 
 
 def test_the_years_of_a_debt_are_refused_at_the_step_that_adds_them():
@@ -207,30 +229,40 @@ def test_the_years_of_a_debt_are_refused_at_the_step_that_adds_them():
     assert (problem["cause"], problem["pointer"]) == ("stock_added_over_years", "/derive/steps/0")
     assert problem["detail"].startswith('"Debt stocks" is an amount at one date')
     assert problem["detail"].endswith("The fault is in the step total, which reads a.")
+    assert problem["params"]["amounts"] == ['"Debt stocks"']
 
 
 @pytest.mark.parametrize(
-    ("held", "said", "nameless"),
+    ("held", "said", "nameless", "amounts"),
     [
         (
             {"a": (_DEBT, _KENYA), "b": (_DEBT, _NIGERIA)},
             '"Debt stocks" in Kenya is not part of "Debt stocks" in Nigeria',
             "The numerator is not part of the denominator",
+            ['"Debt stocks" in Kenya', '"Debt stocks" in Nigeria'],
         ),
         (
             _TWO,
             '"Debt stocks" includes "Long-term debt", so the total',
             "The numerator includes the denominator",
+            ['"Debt stocks"', '"Long-term debt"'],
         ),
     ],
     ids=["outside", "reversed"],
 )
-def test_a_share_of_a_total_without_its_part_is_refused(held, said, nameless):
+def test_a_share_of_a_total_without_its_part_is_refused(held, said, nameless, amounts):
     problem = _problem([_pair("part", "a", "b", "share")], held)
 
     assert (problem["cause"], problem["pointer"]) == ("share_part_outside", "/derive/steps/0")
     assert said in problem["detail"]
-    assert nameless in _problem([_pair("part", "a", "b", "share")], held, names={})["detail"]
+    # The part, then the total, also where both are of one series.
+    assert [each["id"] for each in problem["params"]["members"]] == [
+        each for each, _ in held.values()
+    ]
+    assert problem["params"]["amounts"] == amounts
+    unnamed = _problem([_pair("part", "a", "b", "share")], held, names={})
+    assert nameless in unnamed["detail"]
+    assert unnamed["params"]["amounts"] == ["the numerator", "the denominator"]
 
 
 def test_one_refusal_names_every_fault_and_points_at_the_last_step_where_none_is_known():
@@ -322,7 +354,7 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
             [_pair("part", "a", "b", "share")],
             {"a": (_DEBT, _KENYA), "b": (_DEBT, _NIGERIA)},
             '"Debt stocks" in Kenya is not part of "Debt stocks" in Nigeria',
-            [_DEBT],
+            [_DEBT, _DEBT],
             id="share-certain",
         ),
         pytest.param(
@@ -339,7 +371,7 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
                 "b": ("Count_Unknown", _NIGERIA),
             },
             "The denominator has no amount in Kenya for 2021, which the numerator includes",
-            ["Count_Unknown"],
+            ["Count_Unknown", "Count_Unknown"],
             id="share-lacking",
         ),
     ],
@@ -401,7 +433,7 @@ def test_the_caution_of_two_donors_names_them_and_is_no_caution_of_places():
     [warning] = _cautions_of(ended, _TWO, _NEITHER)
 
     assert '"Debt stocks" from Kenya and "Debt stocks" from Nigeria' in warning["detail"]
-    assert "params" in warning
+    _names_its_amounts(warning)
     assert of_places(ended) is None
 
 

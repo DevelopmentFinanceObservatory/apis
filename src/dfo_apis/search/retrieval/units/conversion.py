@@ -424,7 +424,7 @@ def conversion_unavailable_warning(spec: Spec) -> Warning | None:
             "currency conversion offers are unavailable because the conversion tables have "
             "not loaded; this answer may still convert, so try again shortly."
         ),
-    )
+    ).losing("currency")
 
 
 def unit_conversion(
