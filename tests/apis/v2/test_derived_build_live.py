@@ -1927,7 +1927,10 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
     assert _values_of(rig, second) == [2.0, 5.0]
     facts = _facts_of(second)
     assert not schema_errors("StoredVersionFacts", facts)
-    assert [*facts["years_reported"].values()] == [{"country/DEU": [[2016, 2017]]}]
+    # In what years a recipient had aid is not known here, which its entry records.
+    assert [*facts["years_reported"].values()] == [
+        {"country/DEU": [[2016, 2017]], f"to {kenya}": [], f"to {uganda}": []}
+    ]
     served = _build(rig, derived)
     assert (served.status_code, served.json()["id"]) == (200, second)
     assert "years_reported" not in served.json()

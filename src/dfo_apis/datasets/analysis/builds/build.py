@@ -1954,8 +1954,10 @@ class StoredVersions:
 
         to = cast("Mapping[str, Any]", version.facts.get("coverage") or {}).get("to")
 
+        under_codes = with_codes(refs, index)
+
         def in_use(codes: Codes) -> frozenset[int] | None:
-            if (under := with_codes(refs, codes, index)) is None:
+            if (under := under_codes(codes)) is None:
                 return None
             held, key = under
             if key not in found:
