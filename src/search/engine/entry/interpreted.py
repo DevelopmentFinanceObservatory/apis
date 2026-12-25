@@ -21,6 +21,7 @@ from dfo_apis.search.models.doors.request import (
     SourceMention,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.models.terms.vocab import EntryPath
@@ -76,13 +77,18 @@ class ReaderContext:
     name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
     reading claims (`parser_parts.ParserQueryReading.unclaimed`). `every_place` are the positions
     of the parts that named every place as an entity they no longer hold
-    (`ParserQueryReading.every_place`). A client's post, a dataset resubmit and a replay have no
+    (`ParserQueryReading.every_place`), and `unapplied` the words each part does not apply
+    (`ParserQueryReading.unapplied`), empty for none.
+    `unread_sectors` are the sectors' names each part leaves unread
+    (`ParserQueryReading.unread_sectors`). A client's post, a dataset resubmit and a replay have no
     reader, and every rule that reads a reader's parts apart from a client's tests for it."""
 
     query: str
     reader: str
     unclaimed: tuple[str, ...] = ()
     every_place: frozenset[int] = frozenset()
+    unapplied: tuple[tuple[str, ...], ...] = ()
+    unread_sectors: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -129,7 +135,8 @@ class InterpretedPart:
 
     `coded_qualifiers` are its posted qualifiers read as coded qualifiers, and
     `bind_phrases` the phrases its bind reads beside them, its dropped qualifiers less the
-    words of its provider scope (`parsed_fields.read_qualifiers`). `measure_qualifiers`
+    words of its provider scope (`parsed_fields.read_qualifiers`). `unread_sectors` are the
+    sectors' names it leaves unread (`ReaderContext.unread_sectors`). `measure_qualifiers`
     are the words narrowing its measure that no posted qualifier states
     (`dropped_phrases.narrowing_words`). `exclusions` are the stretches of the query it
     discloses, with the requirements judging its answers on them, and
@@ -166,6 +173,7 @@ class InterpretedPart:
     source_scope: SourceScope | SourceRefusal | None
     coded_qualifiers: tuple[CodedQualifier, ...]
     bind_phrases: tuple[str, ...]
+    unread_sectors: tuple[str, ...]
     measure_qualifiers: tuple[str, ...]
     exclusions: PartExclusions
     organisation_exclusions: tuple[OrganisationExclusion, ...]
@@ -319,7 +327,13 @@ def finished_region(
         warning_key(warning): exclusion_fact(stretch)
         for warning, stretch in zip(unmet_warnings, unmet, strict=True)
     }
-    unapplied = _unapplied_phrases(region, part)
+    shown = {coded.phrase: _posted_name(coded) for coded in part.coded_qualifiers if coded.posted}
+    within = _posted_within(part, region)
+    unapplied = [
+        shown.get(phrase, phrase)
+        for phrase in _unapplied_phrases(region, part)
+        if phrase not in within
+    ]
     unapplied_warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
     for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
         if (fact := dropped_phrase_fact(phrase)) is not None:
@@ -328,11 +342,11 @@ def finished_region(
     stated = [
         exclusion for exclusion in part.organisation_exclusions if exclusion.stretch not in unmet
     ]
-    shown = shown_specs(region, max_candidates=max_candidates)
+    specs = shown_specs(region, max_candidates=max_candidates)
     organisation_warnings = [
         warning
         for exclusion in stated
-        for warning in exclusion.warnings(shown, scope=region.source_scope)
+        for warning in exclusion.warnings(specs, scope=region.source_scope)
     ]
     asked = tuple(read for exclusion in stated if (read := exclusion.asked(region.source_scope)))
     return dataclasses.replace(
@@ -345,6 +359,7 @@ def finished_region(
             *region.warnings,
             *part.warnings,
             *unapplied_warnings,
+            *within.values(),
             *unmet_warnings,
             *organisation_warnings,
         ),
@@ -356,6 +371,49 @@ def finished_region(
     )
 
 
+def _posted_name(coded: CodedQualifier) -> str:
+    """A posted code as a warning names it: by its name alone where the question does not
+    write the number, else "110 (education)"."""
+    posted = coded.posted
+    if posted is None or posted.shown:
+        return coded.shown
+    return f"{coded.phrase} ({posted.label})"
+
+
+def _posted_within(part: InterpretedPart, region: RegionResult) -> dict[str, Warning]:
+    """Each posted code of `part` that `region` does not bind though it binds one within it or
+    around it that the part posts too, by its phrase, with the warning that says which of the two
+    the answer shows: 111 beside 110."""
+    index = get_index()
+    bound = {
+        ref.ref
+        for spec in region.specs
+        for slot in spec.resolved.trace.slot_filters
+        for ref in slot.refs
+    }
+    posted = [(coded, match) for coded in part.coded_qualifiers if (match := coded.posted)]
+    warnings: dict[str, Warning] = {}
+    for coded, match in posted:
+        for wider, other in posted:
+            if other.code_dcid == match.code_dcid or (
+                match.code_dcid not in index.descendants(other.code_dcid)
+            ):
+                continue
+            inner, outer = _posted_name(coded), _posted_name(wider)
+            if other.code_dcid in bound:
+                left, shows = coded, f"so the answer shows one figure for {outer}"
+            elif match.code_dcid in bound:
+                left, shows = wider, f"and the answer shows {inner} alone"
+            else:
+                continue
+            warnings[left.phrase] = Warning(
+                code=QUERY_QUALIFIER_DROPPED,
+                severity="warn",
+                message=f"{inner} is part of {outer}, {shows}.",
+            )
+    return warnings
+
+
 def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]:
     """The phrases of `part` its answer, `region`, leaves unapplied: each coded qualifier
     and bind phrase, and on an answer with Specs each of its `measure_qualifiers`, that the
@@ -365,7 +423,8 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
     Concessional. A phrase that asks for givers (`InterpretedPart.giver_phrases`) is unapplied
     on an answer whose data has sides and lists none of them, and one for all of them
     (`role_sets.asks_for_all`) on an answer that binds some alone, since the total over them
-    meets it. An answer whose data has no side notes the word
+    meets it. A sector's name the part leaves unread (`InterpretedPart.unread_sectors`) is
+    unapplied on an answer with a flow or a debt (`_has_sectors`). An answer whose data has no side notes the word
     (`result.with_dropped_open_roles`), so a word for givers alone ("donor",
     `role_sets.names_givers`) is applied wherever the part lists that side."""
     lists_givers = "origin" in part.open_axes | region.listed_axes
@@ -374,6 +433,13 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
         *(qualifier.phrase for qualifier in part.coded_qualifiers),
         *part.bind_phrases,
         *(part.measure_qualifiers if region.specs else ()),
+        *(
+            name
+            for name in part.unread_sectors
+            if any(
+                _has_sectors(spec) and not binds_value_named(name, spec) for spec in region.specs
+            )
+        ),
         *(
             phrase
             for phrase in part.giver_phrases
@@ -394,6 +460,13 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
             and all(binds_value_named(phrase, spec) for spec in region.specs)
         )
     ]
+
+
+def _has_sectors(spec: Spec) -> bool:
+    """Whether `spec` measures money that goes to a purpose, a flow or a debt: "disbursements"
+    for "health", and no GDP."""
+    shape = spec.definition.identity.shape
+    return getattr(shape, "population_type", None) in ("FinancialFlow", "FinancialObligation")
 
 
 def _binds_some_givers(spec: Spec) -> bool:

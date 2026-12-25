@@ -675,3 +675,65 @@ series = [
   "Remittance|amount|measuredValue||",
   "Stock|amount|measuredValue||",
 ]
+
+# Series whose name in the graph states another base year than their amounts are at, with
+# the name in their publisher's own list.
+[[misnamed]]
+series = "worldBank/DC_ODA_TOTL_KD"
+name_in_graph = "Net ODA provided, total (constant 2015 US$)"
+name = "Net ODA provided, total (constant 2023 US$)"
+source = "https://api.worldbank.org/v2/indicator/DC.ODA.TOTL.KD"
+
+[[misnamed]]
+series = "worldBank/DT_ODA_ALLD_KD"
+name_in_graph = "Net official development assistance and official aid received (constant 2020 US$)"
+name = "Net official development assistance and official aid received (constant 2023 US$)"
+source = "https://api.worldbank.org/v2/indicator/DT.ODA.ALLD.KD"
+
+[[misnamed]]
+series = "worldBank/DT_ODA_OATL_KD"
+name_in_graph = "Net official aid received (constant 2020 US$)"
+name = "Net official aid received (constant 2023 US$)"
+source = "https://api.worldbank.org/v2/indicator/DT.ODA.OATL.KD"
+
+[[misnamed]]
+series = "worldBank/DT_ODA_ODAT_KD"
+name_in_graph = "Net official development assistance received (constant 2020 US$)"
+name = "Net official development assistance received (constant 2023 US$)"
+source = "https://api.worldbank.org/v2/indicator/DT.ODA.ODAT.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GDP_MKTP_KD"
+name_in_graph = "GDP (constant 2010 US$)"
+name = "GDP (constant 2015 US$)"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.MKTP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GDP_PCAP_KD"
+name_in_graph = "GDP per capita (constant 2010 US$)"
+name = "GDP per capita (constant 2015 US$)"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.PCAP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GDP_MKTP_PP_KD"
+name_in_graph = "GDP, PPP (constant 2011 international $)"
+name = "GDP, PPP (constant 2021 international $)"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.MKTP.PP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GDP_PCAP_PP_KD"
+name_in_graph = "GDP per capita, PPP (constant 2011 international $)"
+name = "GDP per capita, PPP (constant 2021 international $)"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.PCAP.PP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GNP_MKTP_PP_KD"
+name_in_graph = "GNI, PPP (constant 2017 international $)"
+name = "GNI, PPP (constant 2021 international $)"
+source = "https://api.worldbank.org/v2/indicator/NY.GNP.MKTP.PP.KD"
+
+[[misnamed]]
+series = "worldBank/NY_GNP_PCAP_PP_KD"
+name_in_graph = "GNI per capita, PPP (constant 2017 international $)"
+name = "GNI per capita, PPP (constant 2021 international $)"
+source = "https://api.worldbank.org/v2/indicator/NY.GNP.PCAP.PP.KD"

@@ -48,11 +48,17 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import Frame, parse_time_period
+from dfo_frame_grammar import Frame, parse_time_period, unit_cell_from_json
+from dfo_frame_grammar.grammar import ComposedUnit
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
-from dfo_apis.datasets.render.unit_labels import unit_label
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, native_parts
+from dfo_apis.datasets.serving.builds.native_units import (
+    NativeBasis,
+    native_label,
+    quotient_label,
+    stated_unit,
+)
+from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
     refs_from_resolved_stat_vars,
@@ -173,7 +179,8 @@ def read_entity_fields(
     enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
 ) -> EntityFields:
     """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
-    one batched read bounded by `deadline`.
+    one batched read bounded by `deadline`, with the publisher's name of a series the graph
+    misnames (`with_publisher_names`).
 
     Raises:
         GraphReadError: the read failed, one past its byte cap included, so the build's attempt
@@ -183,7 +190,7 @@ def read_entity_fields(
     if not requested:
         return {}
     try:
-        return enrichment.lookup(requested, deadline=deadline)
+        return with_publisher_names(enrichment.lookup(requested, deadline=deadline))
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
 
@@ -387,7 +394,7 @@ def describe_build(
         figures=result.series_statistics.figures,
         collapsed=None,
         code_index=deps.code_index,
-        enrichment=deps.enrichment,
+        enrichment=cast("EnrichmentLookup", PublisherNames(deps.enrichment)),
         deadline=deps.deadline,
     )
     title = describers.version.title if describers.version is not None else None
@@ -447,14 +454,18 @@ def _unit_text(
     *,
     basis: NativeBasis | None,
 ) -> str | None:
-    """A unit's label: a native unit node's as v1's long download names it (`unit_label`), with
-    what the row's `basis` says of it (`native_parts`), a converted or composed unit's key text
-    (`unit_key_text`)."""
+    """A unit's label: a native unit node's as v1's long download names it (`native_label`), with
+    what the row's `basis` says of it, a quotient in the words of `quotient_label`, and any other converted or composed unit its key text (`unit_key_text`)."""
     if unit is None or isinstance(unit, str):
-        parts = native_parts(unit, basis)
         name = None if unit is None else fields.get(unit, {}).get("label")
-        return (unit_label(parts, name) if parts is not None else None) or name or unit
+        return native_label(unit, basis, name) or name or unit
     if isinstance(unit, Mapping):
+        cell = unit_cell_from_json(unit)
+        if isinstance(cell, ComposedUnit):
+            named = quotient_label(cell, basis, lambda ref: fields.get(ref, {}).get("label"))
+            return named or unit_key_text(cast("Mapping[str, object]", unit))
+        if stated_unit(cell, basis) is not None:
+            return native_label(cell, basis, None)
         return unit_key_text(cast("Mapping[str, object]", unit))
     return None
 

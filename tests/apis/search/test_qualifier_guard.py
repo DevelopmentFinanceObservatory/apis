@@ -313,6 +313,16 @@ _DAC2A_SLOT = SlotKeyDraft(axis="what", property_dcid="dac2aAidType", label="aid
 _DAC1_SLOT = SlotKeyDraft(axis="what", property_dcid="dac1AidType", label="aid type")
 _DAC2B_SLOT = SlotKeyDraft(axis="what", property_dcid="dac2bAidType", label="aid type")
 _GRANT_EQUIVALENT_SHAPE = replace(_shape(_DAC1_SLOT), meas_prop_dcid="grantEquivalent")
+_NAMED_CRS_SHAPE = replace(
+    _shape(*_CRS_SLOTS),
+    sv_arc_facts={
+        "member": {
+            "name": {
+                "nodes": [{"value": "Gross aid, secondary, tertiary and vocational health care"}]
+            }
+        }
+    },
+)
 _GNI_SHARE_SHAPE = replace(
     _shape(_DAC1_SLOT),
     meas_denom_dcid="PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal",
@@ -445,6 +455,11 @@ _ENTITIES = ("Kenya", "France", "Hong Kong SAR, China", "Côte d'Ivoire")
         ("Côte d\u2019Ivoire ODA", _CRS_SLOTS, []),
         ("health ODA in the last 5 years", _CRS_SLOTS, []),
         ("ODA loans net disbursements", (_DAC2A_SLOT,), []),
+        # A member's name does not read a purpose word that narrows the sector after it. It
+        # reads the word after a sector, and a word other code systems name too.
+        ("secondary education ODA", _NAMED_CRS_SHAPE, [("secondary", ["CRSPurposeCode110"])]),
+        ("health care ODA", _NAMED_CRS_SHAPE, []),
+        ("gross education ODA", _NAMED_CRS_SHAPE, []),
     ],
 )
 def test_an_uncovered_word_beside_a_code_is_a_record(search_settings, variable, slots, records):

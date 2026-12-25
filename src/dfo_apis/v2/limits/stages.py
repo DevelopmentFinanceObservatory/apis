@@ -25,7 +25,7 @@ answer's.
 
 Every other call on the answer path reserves its shortfall before it is sent
 (`ANSWER_PATHS`, the `top_up` rows): the parts the question read finds past those the body
-asked, topped up once after the read; a party reading's second attempt; the UN gap-fill
+asked, topped up once after the read; the query read's second sample; a party reading's second attempt; the UN gap-fill
 pass; the default-after-others pass; the readings of an ambiguous entity's candidates; the
 parser service's Gemini fallback; and the Jev binder's Gemini fallback for a part. Each logs
 the top-up at warning, so frequent top-ups show an outage of the parser or of Jev. A top-up
@@ -207,6 +207,13 @@ ANSWER_PATHS: tuple[AnswerPath, ...] = (
         calls="read_with_gemini",
         reserved="admission",
         parser_service_top_up=True,
+        stages=lambda settings: (_query_read(settings),),
+    ),
+    AnswerPath(
+        name="the query read's second sample, where the first does not fit the contract",
+        origin="search.engine.entry.parser_read:_read_again",
+        calls="read_with_gemini",
+        reserved="top_up",
         stages=lambda settings: (_query_read(settings),),
     ),
     AnswerPath(

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
+from dfo_apis.search.reading.matches.qualifier_lookup import COMPARISON_CONNECTIVES
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
@@ -51,10 +52,21 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution, Resolved
+from dfo_data_tools.indexes.entity_resolution.types import (
+    DEFAULT_KINDS,
+    NotFound,
+    Resolution,
+    Resolved,
+)
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis, whole_set
 from search.engine.entry.parsed_fields import qualifier_phrases
+from search.engine.entry.sector_words import (
+    compared_sectors,
+    sectors_named,
+    with_sector_for_place,
+    with_sector_words,
+)
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
@@ -267,24 +279,55 @@ class ParserQueryReading:
     that side as "recipient" (`_with_receiving_side`). `unclaimed` are the stretches of
     the query with a word no part's field claims, less the comparison connectives that
     marked a part (`source_spans.unclaimed_stretches`). `every_place` are the positions in
-    `parts` of those that named every place as an entity, which reading the open sides left out."""
+    `parts` of those that named every place as an entity, which reading the open sides left out.
+    `unapplied` are the words each part that lost a purpose code says it did not apply
+    (`sector_words.with_sector_words`), and `unread_sectors` the sectors' names each part
+    leaves unread on a measure that does not ask for aid."""
 
     parts: list[ParsedPart]
     unclaimed: tuple[str, ...]
     every_place: frozenset[int]
+    unapplied: tuple[tuple[str, ...], ...]
+    unread_sectors: tuple[tuple[str, ...], ...]
 
 
 def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
     """`parts`, which the parser service read from `query`, read against its words
-    (`ParserQueryReading`). A part posted `separate` stays so."""
-    reading = read_sources(query, [part.variable_text for part in parts])
+    (`ParserQueryReading`). A part posted `separate` stays so. A sector the reader left out
+    or wrote as a number is first put in words, in the measure or as a qualifier
+    (`sector_words.with_sector_words`). The parts are placed in the query by the measures
+    posted, and compared by those and by their sectors (`sector_words.compared_sectors`)."""
+    measures, posted = [part.variable_text for part in parts], claimed_words(parts)
+    index = get_index()
+    reading = read_sources(query, measures)
+    sectors = compared_sectors(parts, query=query, index=index)
+    in_comparison = [not sectors.codes.isdisjoint(part.purpose_codes) for part in parts]
+    parts, unapplied, unread_sectors = with_sector_words(
+        parts,
+        query=query,
+        claimed=[claimed_words([part], entities=False) for part in parts],
+        index=index,
+    )
     role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
     read = [
-        part.model_copy(update={"separate": True}) if marked and not part.separate else part
-        for part, marked in zip(parts, reading.separate, strict=True)
+        part.model_copy(
+            update={
+                "separate": True,
+                "qualifiers": [
+                    text
+                    for text in part.qualifiers
+                    if text.casefold() not in COMPARISON_CONNECTIVES
+                ],
+            }
+        )
+        if marked or compared
+        else part
+        for part, marked, compared in zip(parts, reading.separate, in_comparison, strict=True)
     ]
     unclaimed = unclaimed_stretches(
-        query, claimed=_claimed(parts), read_connectives=reading.read_connectives
+        query,
+        claimed=[*posted, *claimed_words(parts)],
+        read_connectives=reading.read_connectives | sectors.connectives,
     )
     opened = [_with_open_sides(part) for part in read]
     read = [part for part, _ in opened]
@@ -292,7 +335,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     if role is not None:
         read = [_with_side_word(part, axis="origin", word=role) for part in read]
     word = role if len(read) == 1 else None
-    places = measure_places(query, [part.variable_text for part in read])
+    places = measure_places(query, measures)
     read = [
         _with_giving_side(part, query=query, place=place, lone_role=word)
         for part, place in zip(read, places, strict=True)
@@ -301,7 +344,13 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
         _with_receiving_side(part, query=query, place=place, lone=len(read) == 1)
         for part, place in zip(read, places, strict=True)
     ]
-    return ParserQueryReading(parts=read, unclaimed=unclaimed, every_place=every_place)
+    return ParserQueryReading(
+        parts=read,
+        unclaimed=unclaimed,
+        every_place=every_place,
+        unapplied=tuple(map(tuple, unapplied)),
+        unread_sectors=tuple(map(tuple, unread_sectors)),
+    )
 
 
 def _shared_giving_role(query: str) -> GivingRole | None:
@@ -368,16 +417,16 @@ def _with_side_word(part: ParsedPart, *, axis: RoleAxis, word: str) -> ParsedPar
     return part.model_copy(update={"open_roles": stated})
 
 
-def _claimed(parts: Sequence[ParsedPart]) -> list[str]:
-    """The query words the parts' fields claim: each measure, entity, source mention,
-    code, qualifier, breakdown, purpose code, operation phrase, time and unit text, and each year a date
+def claimed_words(parts: Sequence[ParsedPart], *, entities: bool = True) -> list[str]:
+    """The query words the parts' fields claim: each measure, entity (with `entities`), source
+    mention, code, qualifier, breakdown, purpose code, operation phrase, time and unit text, and each year a date
     gives, as the raw-text door lists its extraction's."""
     return [
         text
         for part in parts
         for text in (
             part.variable_text,
-            *(entity.text for entity in part.entities or ()),
+            *(entity.text for entity in part.entities or () if entities),
             *(mention.text or "" for mention in part.sources),
             part.source_code or "",
             *part.qualifiers,
@@ -389,6 +438,41 @@ def _claimed(parts: Sequence[ParsedPart]) -> list[str]:
             *(str(year) for date in part.dates or () for year in (date.start, date.end) if year),
         )
     ]
+
+
+async def with_sectors_read_as_places(
+    parts: Sequence[ParsedPart], *, resolver: EntityResolver, deadline: float
+) -> list[ParsedPart]:
+    """`parts` with each entity that is no place or organisation, and whose whole text is a
+    sector's name, read as that sector (`sector_words.with_sector_for_place`): "Communications" of
+    "Aid to Ghana for Communications". Only such texts are resolved here, in one call bounded by
+    `deadline`, and one that names a place, an organisation or a group stays an entity. When that call is
+    lost the parts stay as they are, and their resolution meets the same fault."""
+    index = get_index()
+    named = {
+        entity.text: sectors
+        for part in parts
+        for entity in part.entities or ()
+        if entity.dcid is None
+        and not entity.excluded
+        and (sectors := sectors_named(entity.text, index))
+    }
+    if not named:
+        return list(parts)
+    try:
+        answers = await await_bounded(
+            resolver.resolve(list(named), kinds=DEFAULT_KINDS), deadline=deadline
+        )
+    except LOST_READ_ERRORS as exc:
+        logger.warning("parser parts: sectors read as places not resolved", exc_info=True)
+        note_lost_read("sectors_read_as_places", exc, cut=True)
+        return list(parts)
+    places = {
+        text: sectors
+        for (text, sectors), answer in zip(named.items(), answers, strict=True)
+        if isinstance(answer, NotFound)
+    }
+    return with_sector_for_place(parts, places, index=index)
 
 
 async def parser_name_corrections(

@@ -608,6 +608,54 @@ def test_a_saved_card_maps_with_a_plain_name_beside_the_bare_id_of_a_calculation
     assert _card_check(monkeypatch, stream, version, payload, kind="bar")() == frozenset()
 
 
+_GDP, _GDP_IN_GRAPH, _GDP_NAME = (
+    "worldBank/NY_GDP_MKTP_KD",
+    "GDP (constant 2010 US$)",
+    "GDP (constant 2015 US$)",
+)
+
+
+def test_a_series_the_graph_misnames_has_its_publishers_name_on_a_card(monkeypatch) -> None:
+    stream, version = source((_ETH, "2020", 10), variables=(f"dcid:{_GDP}",))
+    labels = _Named({_GDP: _GDP_IN_GRAPH, _ETH: "Ethiopia"})
+
+    drawn = draw_chart(stream, version=version, kind="line", intent={}, enrichment=labels)
+    stream.seek(0)
+    picker = frame_view(stream, version=version, dimension="stat_var", enrichment=labels)
+
+    payload = json.loads(
+        json.dumps(drawn.at_revision(component_id=_COMPONENT, revision=1).public())
+    )["resolved_payload"]
+    assert payload["component"]["y_axis"]["label"] == _GDP_NAME
+    assert drawn.names[_GDP] == _GDP_NAME
+    assert set(picker["labels"].values()) == {_GDP_NAME}
+    # A card saved by v1 has the graph's name, and is still the same card.
+    payload["component"]["y_axis"]["label"] = _GDP_IN_GRAPH
+    monkeypatch.setattr(_Labels, "lookup", lambda _self, refs, **_: labels.lookup(refs, deadline=0))
+    assert _card_check(monkeypatch, stream, version, payload)() == frozenset()
+
+
+@pytest.mark.parametrize("stored", [{}, {"sentence": _GDP_IN_GRAPH}], ids=["untitled", "titled"])
+@pytest.mark.parametrize(("led", "name"), [(True, _GDP_NAME), (False, _GDP_IN_GRAPH)])
+def test_a_calculation_is_named_by_the_publishers_name_of_its_series(
+    named, monkeypatch, led, name, stored
+) -> None:
+    under = _version(_AID, **stored)
+    base = replace(under, manifest={"trace": {"resolved_stat_vars": [{"ref": f"dcid:{_GDP}"}]}})
+    monkeypatch.setitem(
+        globals(),
+        "_version",
+        lambda dataset, *args, _of=_version, **facts: (
+            base if dataset == _AID else _of(dataset, *args, **facts)
+        ),
+    )
+    monkeypatch.setattr(
+        _Labels, "lookup", lambda _self, refs, **_: {ref: {"label": _GDP_IN_GRAPH} for ref in refs}
+    )
+
+    assert named([_DIVIDED], led=led) == {_REF: f"{name} as a share of gross national income"}
+
+
 def _card_check(monkeypatch, stream, version, payload, *, kind="line"):
     """The check of a saved card of `kind` with `payload` over the version in `stream`."""
     frame = {"spec_id": version.dataset_id, "content_version": version.version_id}

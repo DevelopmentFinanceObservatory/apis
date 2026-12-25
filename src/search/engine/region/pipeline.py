@@ -1944,7 +1944,7 @@ def _admitted_phrases(
     if state.shape_draft is None:
         return _refused_pinned_phrases(state, result) | _currency_phrases(state)
     return (
-        _admitted_qualifier_phrases(state.admitted_qualifiers)
+        _admitted_qualifier_phrases(state.admitted_qualifiers, state.qualifiers)
         | state.satisfied_measure_phrases
         | met_measure_phrases(state.judgement)
         | state.elected_tie_phrases

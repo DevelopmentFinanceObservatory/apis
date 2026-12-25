@@ -298,6 +298,31 @@ def _resolution(
         answer["next"] = [dict(DEFINITION_POST)]
 
 
+def _answer_sentence(wire: Mapping[str, Any]) -> str | None:
+    """The engine's sentence, with what a conversion lacks (`_rate_gap`) in place of the
+    engine's general sentence for each part it refused. A sentence several parts share
+    states each of theirs once."""
+    gaps = {
+        i: (p.get("rendered_sentence"), gap)
+        for i, p in enumerate(wire.get("parts") or [])
+        if (gap := _rate_gap(p.get("no_data") or {}))
+    }
+    plan = wire.get("sentence_plan")
+    if not gaps or not plan:
+        return wire.get("rendered_sentence")
+
+    def stated(token: Mapping[str, Any]) -> str:
+        owner = token.get("part_index")
+        owned = [
+            gap
+            for i, (general, gap) in gaps.items()
+            if owner in (None, i) and token["text"] == general
+        ]
+        return " ".join(dict.fromkeys(owned)) or token["text"]
+
+    return "".join(map(stated, plan))
+
+
 def _ways_back(parts: Sequence[Mapping[str, Any]], bases: Sequence[_PartBase]) -> dict[str, str]:
     """The text of every departure that tells how to list a side's members by a member of the
     `/api` request, with the text that names the edit the part offers for it
@@ -326,31 +351,6 @@ def _restated(stated: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, 
             sentence = sentence.replace(text, restated)
         out["rendered_sentence"] = sentence
     return out
-
-
-def _answer_sentence(wire: Mapping[str, Any]) -> str | None:
-    """The engine's sentence, with what a conversion lacks (`_rate_gap`) in place of the
-    engine's general sentence for each part it refused. A sentence several parts share
-    states each of theirs once."""
-    gaps = {
-        i: (p.get("rendered_sentence"), gap)
-        for i, p in enumerate(wire.get("parts") or [])
-        if (gap := _rate_gap(p.get("no_data") or {}))
-    }
-    plan = wire.get("sentence_plan")
-    if not gaps or not plan:
-        return wire.get("rendered_sentence")
-
-    def stated(token: Mapping[str, Any]) -> str:
-        owner = token.get("part_index")
-        owned = [
-            gap
-            for i, (general, gap) in gaps.items()
-            if owner in (None, i) and token["text"] == general
-        ]
-        return " ".join(dict.fromkeys(owned)) or token["text"]
-
-    return "".join(map(stated, plan))
 
 
 # ---------------------------------------------------------------- part
@@ -1076,16 +1076,19 @@ def _expansions(res: Mapping[str, Any], base_id: str | None, base: dict | None) 
 def _departure(
     d: Mapping[str, Any], base_id: str | None, base: dict | None, *, narrowed: bool
 ) -> dict:
-    """A departure of the part, with the edit that clears it, or that lists the
-    parties of a side read as its total. On a part `narrowed` to the years
+    """A departure of the part, with the edit that clears it. On a part `narrowed` to the years
     its conversion tables hold (`Departure.by_conversion`), `year_unavailable` has none: the
     unit leaves the other years out, and a build of every year refuses one without a rate."""
-    clears = not (narrowed and d.get("code") == "year_unavailable")
-    offer = _listing if d.get("code") == "whole_total_read" else _clear
+    if d.get("code") == "whole_total_read":
+        edit = _listing(base_id, base, d.get("binding_ref"))
+    elif narrowed and d.get("code") == "year_unavailable":
+        edit = None
+    else:
+        edit = _clear(base_id, base, d.get("binding_ref"))
     return _compact(
         {"code": d.get("code"), "about": d.get("binding_ref"), "asked": d.get("asked")}
         | {"served": d.get("shown"), "detail": d.get("text")}
-        | {"edit": offer(base_id, base, d.get("binding_ref")) if clears else None}
+        | {"edit": edit}
     )
 
 
@@ -1730,14 +1733,16 @@ def _alternatives(
     record = res.get("scope_choices") or {}
     for choice in record.get("choices") or []:
         settled = _settled(choice, record.get("entries") or [])
-        for option in choice.get("options") or []:
+        options = choice.get("options") or []
+        bindings = [option["binding"] for option in options]
+        for option in options:
             active = option.get("option_id") == choice.get("active")
             scope.setdefault(choice["axis"], []).append(
                 _compact(
                     {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
                     | {"id": option.get("option_id"), "active": active}
                     | (settled if active else {})
-                    | _scope_option(option, active, base_id, base, base_document)
+                    | _scope_option(option, bindings, active, base_id, base, base_document)
                 )
             )
     sources = p.get("sources") or []
@@ -1997,13 +2002,15 @@ def _settled_by(provenance: str) -> str:
 
 def _scope_option(
     option: Mapping[str, Any],
+    bindings: Sequence[Mapping[str, Any]],
     active: bool,
     base_id: str | None,
     base: dict | None,
     document: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """Whether a scope option serves, why not, and its ready edit when it is not active. The ready edit is the
-    `set` and `clear` of a binding the definition states (`edits.option_edit`). Otherwise, for an
+    `set` and `clear` of a binding the definition states (`edits.option_edit`, among the
+    `bindings` of every option of the axis). Otherwise, for an
     option the answer calls available, it is the edit that switches it on by its id where route 5
     compiles and stores it (`edits.options_edit`). An option route 5 refuses is unavailable
     with the compile's reason, so every available option that is not active has its edit."""
@@ -2016,7 +2023,7 @@ def _scope_option(
     }
     if active or not base_id:
         return out
-    if edit := edits.option_edit(base_id, base, option["binding"]):
+    if edit := edits.option_edit(base_id, base, option["binding"], bindings):
         return out | {"edit": edit}
     if not out["available"] or document is None:
         return out

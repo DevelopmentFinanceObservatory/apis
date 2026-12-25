@@ -5211,6 +5211,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     over = _derived(rig, {"inputs": {"stored": joined}, "steps": [kept]})
     expected = {"Share of gross disbursements", "Gross disbursements per gross disbursements"}
 
+    quotients = []
     for dataset in (joined, over):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
@@ -5222,6 +5223,11 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         [(facts,)] = _sql(
             "SELECT facts FROM datasets.v2_version WHERE id = %s", created.json()["id"]
         )
+        # The contract lists each member that a build stores, also those of a quotient.
+        assert not schema_errors("StoredVersionFacts", facts), schema_errors(
+            "StoredVersionFacts", facts
+        )
+        quotients.append(facts.get("quotient_prices"))
         ids = {name: ref for ref, name in _csv_names(rig, created.json()).items()}
         assert ids.keys() == expected
         bare = json.dumps(facts["series"]).replace(first, ids[first]).replace(second, ids[second])
@@ -5251,11 +5257,13 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
         # The two sides of the quotient are in one unit, whose prices only its data state.
-        assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "In current prices"}
+        assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "Ratio"}
+        assert {each["unit"] for each in created.json()["series"]} == {"Percent", "Ratio"}
         in_file = _csv_names(rig, created.json(), column="unit_label")
-        assert set(in_file.values()) == {"Percent", "In current prices"}
+        assert set(in_file.values()) == {"Percent", "Ratio"}
         assert len(by_unit) == 2
 
+    assert quotients == ["current", "current"]
     reads = []
     read = variable_names._read_lineage
     monkeypatch.setattr(
@@ -5307,7 +5315,9 @@ _INPUT_BECOMES = {
 }
 
 
-@pytest.mark.parametrize("state_of_input", ["read", "expired", "withdrawn", "read-fails"])
+@pytest.mark.parametrize(
+    "state_of_input", ["read", "expired", "withdrawn", "read-fails", "too-many"]
+)
 def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
     rig, monkeypatch, state_of_input
 ):
@@ -5316,7 +5326,9 @@ def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
     kept = {"as": "kept", "op": "filter", "input": "aid"}
     kept |= {"where": {"column": "recipient", "in": ["country/GHA"]}}
     middle = _derived(rig, {"inputs": {"aid": base}, "steps": [kept]})
-    over = _derived(rig, {"inputs": {"aid": middle}, "steps": [kept]})
+    both = {"as": "both", "op": "compare", "input": "kept", "of": "other"}
+    both |= {"operation": "difference"}
+    over = _derived(rig, {"inputs": {"aid": middle, "other": base}, "steps": [kept, both]})
     ids = {}
     for name, dataset in (("base", base), ("middle", middle), ("over", over)):
         built = _build(rig, dataset)
@@ -5331,9 +5343,18 @@ def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
         reads.append(args)
         if state_of_input == "read-fails":
             raise DatasetStoreConnectionError("gone")
-        return read(*args, **named)
+        found = read(*args, **named)
+        for each, described in found.items():
+            whole = v2_versions.get_version(args[0], each)
+            assert whole is not None
+            assert price_basis.native_prices(described, None) == price_basis.native_prices(
+                whole, None
+            )
+        return found
 
     monkeypatch.setattr(price_basis, "described_under", counted)
+    if state_of_input == "too-many":
+        monkeypatch.setattr(price_basis, "MOST_DESCRIBED", 1)
     state = {"select": {"intent": {}}}
     revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
 
@@ -5360,6 +5381,51 @@ def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
         assert labels == {"US dollars"}
     assert drawn("base") == (priced, {"Current US dollars"})
     assert len(reads) == 1
+
+
+_COMPONENTS = [{"provenance": "provenance/One"}, {"provenance": "provenance/Two"}]
+
+
+@pytest.mark.parametrize("held_by", ["roles", "entities", "neither"])
+@pytest.mark.parametrize("components", [[], _COMPONENTS], ids=["one-source", "composite"])
+@pytest.mark.parametrize("unit", ["USDollar", "Person", None])
+def test_the_parts_of_a_manifest_read_for_a_card_give_the_prices_of_the_whole(
+    rig, held_by, components, unit
+):
+    base, _ = _recipients(rig, {"country/GHA": 1000})
+    built = _build(rig, base)
+    assert built.status_code == 201, built.text
+    version_id = built.json()["id"]
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, version_id)
+    assert stored is not None and stored.manifest is not None
+    manifest = json.loads(json.dumps(stored.manifest))
+    identity = manifest["definition"]["identity"]
+    for name in ("roles", "entities"):
+        identity.pop(name, None)
+    if held_by != "neither":
+        identity[held_by] = {"place": ["country/GHA"]}
+    series = [{"ref": f"dcid:worldBank/NY_GDP_MKTP_{end}"} for end in ("PP_CD", "CD")]
+    manifest["trace"] |= {"components": components, "resolved_stat_vars": series}
+    manifest["trace"]["facets"] = [
+        *(each for each in manifest["trace"]["facets"] if each["axis"] != "unit"),
+        {"axis": "unit", "ref": unit},
+    ]
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = %s::jsonb WHERE id = %s",
+        json.dumps(manifest),
+        version_id,
+    )
+
+    with rig.store.transaction() as tx:
+        whole = v2_versions.get_version(tx, version_id)
+        [short] = v2_versions.described_under(tx, [version_id], levels=1, most=1).values()
+
+    assert whole is not None and short.manifest != whole.manifest
+    found = price_basis.native_prices(short, None)
+    assert found == price_basis.native_prices(whole, None)
+    assert found.place == (None if held_by == "neither" or unit == "Person" else "country/GHA")
+    assert bool(found.by_variable) is (unit != "Person")
 
 
 def _built_ago(version_id: str, days: int) -> datetime:

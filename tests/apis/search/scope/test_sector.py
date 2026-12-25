@@ -17,6 +17,7 @@ import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
@@ -49,15 +50,19 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GROUPINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from search.engine.entry.parsed_fields import purpose_qualifier
+from search.engine.fanout import _served_qualifiers
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._interpreted import interpreted_part
 from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.fixtures import FakeGraph
@@ -170,6 +175,21 @@ class _ElectingLLM:
             return NO_RATING
         assert issubclass(schema, _UniversalBindOutput), schema.__name__
         return elected_reply(0), None
+
+
+class _SetLLM:
+    """Elects the first shape with health and education bound together."""
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema is StatedWordsOutput:
+            return NO_RATING
+        both = SlotBindingDraft(
+            axis="how",
+            property_dcid=_PURPOSE,
+            kind="set",
+            value_dcids=["CRSPurposeCode120", "CRSPurposeCode110"],
+        )
+        return elected_reply(0, bindings=[both]), None
 
 
 @pytest.fixture(autouse=True)
@@ -367,10 +387,9 @@ def test_a_sector_phrase_binds_and_states_its_sector_choice(variable: str, searc
         assert _choice(again) == row.choice
 
 
-def _purpose_part(codes: list[str], *, recalled: str) -> DefinitePart:
-    """The answer to "aid to Kenya" posted with the purpose codes `codes`, where recall
-    reads `recalled`: the measure, then each code read, as it reads a coded qualifier's
-    phrase."""
+def _purpose_part(codes: list[str], *, recalled: str, message: str | None = None) -> DefinitePart:
+    """The answer to "aid to Kenya" posted with the purpose codes `codes` and the question
+    `message`, where recall reads `recalled`: the measure, then the label of each code read."""
     response = offline_resolve(
         ResolveRequest(
             input=ParsedInput(
@@ -380,7 +399,8 @@ def _purpose_part(codes: list[str], *, recalled: str) -> DefinitePart:
                         entities=[ParsedEntity(text="Kenya", role_text="to")],
                         purpose_codes=codes,
                     )
-                ]
+                ],
+                raw_query=message,
             )
         ),
         graph=_graph(recalled),
@@ -393,14 +413,102 @@ def _purpose_part(codes: list[str], *, recalled: str) -> DefinitePart:
     return part
 
 
-@pytest.mark.parametrize("code", ["120", "122"], ids=["sector", "purpose"])
-def test_a_posted_purpose_code_binds_its_crs_purpose_without_a_warning(code):
+@pytest.mark.parametrize(
+    ("code", "label"), [("120", "health"), ("122", "basic health")], ids=["sector", "purpose"]
+)
+def test_a_posted_purpose_code_binds_its_crs_purpose_without_a_warning(code, label):
     """A posted purpose code reads as the crsPurpose code with that number, binds as the
     text's code, and leaves no qualifier unapplied."""
-    part = _purpose_part([code], recalled=f"aid {code}")
+    part = _purpose_part([code], recalled=f"aid {label}")
 
     assert _purpose(part.spec) == ([f"CRSPurposeCode{code}"], "text_recognized")
     assert not [w for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+
+
+@pytest.mark.parametrize(
+    ("codes", "recalled", "bound"),
+    [(["15120"], "aid", []), (["120", "15120"], "aid health", ["CRSPurposeCode120"])],
+    ids=["alone", "beside-one-with-rows"],
+)
+def test_a_code_the_house_datasets_have_no_rows_for_changes_nothing(codes, recalled, bound):
+    """The CRS has no rows for purpose 15120, so recall and the election read the part
+    without it, and the warning names it."""
+    part = _purpose_part(codes, recalled=recalled)
+
+    refs = [
+        ref.ref
+        for f in part.spec.resolved.trace.slot_filters
+        if f.key.property is not None and f.key.property.ref == _PURPOSE
+        for ref in f.refs
+    ]
+    assert refs == bound
+    assert [w.message for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED] == [
+        'The requested qualifier "15120 (public sector financial management)" was not applied.'
+    ]
+
+
+@pytest.mark.parametrize(
+    ("allowed", "named", "code", "kept"),
+    [
+        # Without the CRS the imputed multilateral ODA by sector still has energy.
+        ({"provenance/ONEImputedMultilateralSectors", "provenance/OECDDAC1"}, False, "230", True),
+        ({"provenance/OECDDAC1", "provenance/OECDDAC2A"}, False, "230", False),
+        ({"provenance/OECDDAC1"}, True, "230", False),
+        (None, False, "230", True),
+        (None, False, "15120", False),
+    ],
+)
+def test_a_code_is_kept_where_an_allowed_dataset_has_rows(allowed, named, code, kept) -> None:
+    part = interpreted_part("aid", coded_qualifiers=(purpose_qualifier(code, get_index()),))
+    scope = None if allowed is None else SourceScope(allowed=frozenset(allowed), named=named)
+    assert bool(_served_qualifiers(part, scope)) is kept
+
+
+@pytest.mark.parametrize(
+    ("question", "status"),
+    [
+        ("Compare aid to Kenya for 120 and 110", "no_data"),
+        ("Aid to Kenya for 120 and 110", "definite"),
+    ],
+)
+def test_codes_the_question_compares_are_not_one_figure(question, status) -> None:
+    response = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                parts=[
+                    ParsedPart(
+                        variable_text="aid",
+                        entities=[ParsedEntity(text="Kenya", role_text="to")],
+                        purpose_codes=["120", "110"],
+                    )
+                ],
+                raw_query=question,
+            )
+        ),
+        graph=_graph("aid health education"),
+        llm=_SetLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert [part.status for part in response.parts] == [status]
+
+
+def test_an_unapplied_code_the_question_names_is_warned_by_its_name():
+    """The question writes no 15120, so the warning has the purpose's name alone."""
+    message = "aid to Kenya for public sector financial management"
+    part = _purpose_part(["15120"], recalled="aid", message=message)
+
+    (warning,) = [w for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+    assert "public sector financial management" in warning.message
+    assert "15120" not in warning.message
+
+
+def test_a_posted_code_within_another_answers_the_wider_and_says_so():
+    """Basic health (122) is within health (120), so the two answer 120."""
+    part = _purpose_part(["120", "122"], recalled="aid health basic health")
+
+    assert _purpose(part.spec) == (["CRSPurposeCode120"], "text_recognized")
+    (warning,) = [w for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+    assert warning.message.startswith("122 (basic health) is part of 120 (health)")
 
 
 def test_a_purpose_code_crs_does_not_hold_warns():

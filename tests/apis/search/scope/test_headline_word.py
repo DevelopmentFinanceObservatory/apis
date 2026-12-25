@@ -1,0 +1,307 @@
+"""The word "headline" is read where the answer is the OECD's headline, and refuses elsewhere.
+
+The world is `test_basis`'s: the United States' DAC1 lines, and its DAC2a and CRS aid to Kenya.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from collections.abc import Sequence
+from types import SimpleNamespace
+
+import pytest
+
+from dfo_apis.search.models.doors.request import (
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    ResolveRequest,
+)
+from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.scope.axes import headline
+from dfo_apis.search.scope.axes.headline import is_headline
+from dfo_apis.search.scope.edits import ScopeTableError
+from search.engine.region import candidate_admission
+from search.engine.region.candidate_admission import _AlternatesAdmission
+from search.engine.region.headline_word import unread_headline
+from search.engine.region.state import ResolveState
+from tests.apis.search.scope import test_basis as basis
+from tests.apis.search.scope import test_provider as providers
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
+
+pytestmark = pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+
+_NO_GRANT_EQUIVALENTS = tuple(m for m in basis._DAC1_MEMBERS if m.startswith("Amount_"))
+_LINES = (*basis._DAC1_MEMBERS, *basis._DAC1_BILATERAL)
+
+
+@pytest.fixture(autouse=True)
+def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS)
+
+
+class _UnplacingLLM(basis._PickingLLM):
+    """Lists `phrase` among the words its pick leaves unplaced."""
+
+    def __init__(self, phrase: str) -> None:
+        super().__init__()
+        self.phrase = phrase
+
+    async def generate_structured(self, *, prompt, system, schema):
+        reply, usage = await super().generate_structured(
+            prompt=prompt, system=system, schema=schema
+        )
+        if isinstance(reply, type(elected_reply(0))):
+            reply = reply.model_copy(update={"unplaced": [self.phrase]})
+        return reply, usage
+
+
+def _answer(
+    variable: str,
+    time: str | None,
+    *,
+    provider: str | None = "United States",
+    recipient: bool = False,
+    members: tuple[str, ...] = basis._ALL_MEMBERS,
+    llm: basis._PickingLLM | None = None,
+) -> DefinitePart | NoDataPart:
+    entities = [] if provider is None else [ParsedEntity(text=provider, role_text="from")]
+    if recipient:
+        entities.append(ParsedEntity(text="Kenya", role_text="to"))
+    part = ParsedPart(variable_text=variable, entities=entities, time_text=time)
+    response = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(parts=[part], user_message=f"{variable} from {provider} {time}")
+        ),
+        graph=basis._graph(variable, members),
+        llm=basis._PickingLLM() if llm is None else llm,
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert isinstance(response, Resolution), response
+    (answered,) = response.parts
+    assert isinstance(answered, DefinitePart | NoDataPart), answered
+    return answered
+
+
+def _unread(part: DefinitePart | NoDataPart) -> list[str]:
+    assert isinstance(part, NoDataPart), part
+    assert part.no_data.reason == "qualifier_not_bound"
+    return [qualifier.text for qualifier in part.no_data.unbound_qualifiers]
+
+
+@pytest.mark.parametrize("word", ["headline", "Headline"])
+@pytest.mark.parametrize("time", ["2022", "2015", "2015-2020", "latest", None])
+def test_headline_oda_is_the_dataset_oda_is(word: str, time: str) -> None:
+    """Grant equivalents from 2018, net flows before, and each on its years across 2018."""
+    part, plain = _answer(f"{word} ODA", time), _answer("ODA", time)
+    assert isinstance(part, DefinitePart), part
+    assert isinstance(plain, DefinitePart), plain
+    assert part.spec.spec_id == plain.spec.spec_id
+
+
+@pytest.mark.parametrize("noun", ["figure", "number"])
+def test_a_headline_figure_reads_as_the_headline(noun: str) -> None:
+    assert isinstance(_answer(f"ODA headline {noun}", "2022"), DefinitePart)
+
+
+@pytest.mark.parametrize(
+    ("variable", "time"),
+    [("headline net ODA", "2022"), ("headline ODA grant equivalent", "2015")],
+    ids=["net-after-2018", "grant-equivalents-before"],
+)
+def test_the_headline_on_the_other_basis_of_its_year_refuses(variable: str, time: str) -> None:
+    assert _unread(_answer(variable, time)) == ["headline"]
+
+
+@pytest.mark.parametrize("variable", ["headline ODA", "headline aid"])
+def test_a_recipients_receipts_are_no_headline(variable: str) -> None:
+    assert _unread(_answer(variable, "2022", recipient=True)) == ["headline"]
+
+
+def test_one_line_of_the_total_is_no_headline(monkeypatch: pytest.MonkeyPatch) -> None:
+    basis._cover(monkeypatch, _LINES)
+    part = _answer("headline bilateral ODA", "2022", members=_LINES)
+    assert "headline" in " ".join(_unread(part))
+
+
+def test_a_provider_with_no_grant_equivalents_has_no_headline_across_2018(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its net flows answer every year, and from 2018 they are not the headline."""
+    basis._cover(monkeypatch, _NO_GRANT_EQUIVALENTS)
+    assert isinstance(_answer("ODA", "2015-2020"), DefinitePart)
+    assert _unread(_answer("headline ODA", "2015-2020")) == ["headline"]
+
+
+@pytest.mark.parametrize("unstated", [False, True], ids=["unrated", "rated-unstated"])
+def test_an_answer_left_alone_among_readings_is_judged_by_the_rule(
+    monkeypatch: pytest.MonkeyPatch, unstated: bool
+) -> None:
+    """Another reading, read without data, sends the part through the candidates path, whose
+    one survivor is the net series over years on both sides of 2018."""
+    admit = candidate_admission.admit_alternates
+
+    async def admit_beside_one_without_data(state: ResolveState) -> _AlternatesAdmission:
+        return dataclasses.replace(await admit(state), rejected=[1])
+
+    monkeypatch.setattr(candidate_admission, "admit_alternates", admit_beside_one_without_data)
+    llm = basis._PickingLLM(unstated=unstated)
+    assert isinstance(_answer("headline ODA", "2015-2020", llm=llm), DefinitePart)
+    basis._cover(monkeypatch, _NO_GRANT_EQUIVALENTS)
+    assert isinstance(_answer("ODA", "2015-2020", llm=llm), DefinitePart)
+    assert _unread(_answer("headline ODA", "2015-2020", llm=llm)) == ["headline"]
+
+
+def test_with_no_provider_named_the_dac_total_is_the_headline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=(basis._USA, providers._DAC_COUNTRIES))
+    part = _answer("headline ODA", "2022", provider=None)
+    assert isinstance(part, DefinitePart), part
+    assert part.spec.definition.identity.entities["origin"] == [providers._DAC_COUNTRIES]
+
+
+def test_a_measure_that_is_no_aid_keeps_the_binders_rating() -> None:
+    state = SimpleNamespace(variable="headline inflation")
+    shape = SimpleNamespace(pop_type_dcid="ConsumerGoodsAndServices", meas_prop_dcid="value")
+    assert unread_headline(state, shape, None, None) == ()
+
+
+@pytest.mark.parametrize("phrase", ["headline", "headline figure"])
+def test_a_word_the_binder_leaves_unplaced_is_read_by_the_rule(phrase: str) -> None:
+    variable = f"{phrase} ODA"
+    assert isinstance(_answer(variable, "2022", llm=_UnplacingLLM(phrase)), DefinitePart)
+    refused = _answer(variable, "2022", recipient=True, llm=_UnplacingLLM(phrase))
+    assert _unread(refused) == ["headline"]
+
+
+_YEARS_ACROSS = (2015, 2020)
+
+
+@pytest.mark.parametrize(
+    ("origin", "expected"),
+    [
+        pytest.param((providers._USA,), True, id="country"),
+        pytest.param((providers._EU_INSTITUTIONS,), True, id="eu-institutions"),
+        pytest.param((providers._GROUP_OF_SEVEN,), True, id="g7"),
+        pytest.param((providers._DAC_COUNTRIES,), True, id="dac-countries"),
+        pytest.param((providers._USA, providers._DEU), True, id="countries"),
+        pytest.param((providers._DAC_MULTILATERALS,), False, id="multilaterals"),
+        pytest.param(
+            (providers._USA, providers._DAC_MULTILATERALS), False, id="pool-with-multilaterals"
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("window", "per_year"),
+    [((2019, 2019), False), (None, False), (_YEARS_ACROSS, True)],
+    ids=["from-2018", "latest", "across"],
+)
+def test_the_headline_is_a_donors(
+    origin: Sequence[str], expected: bool, window: tuple[int, int] | None, per_year: bool
+) -> None:
+    identity = providers._dac1_identity(
+        providers._DAC1_TOTAL_ODA, origin, window=window, headline=per_year
+    )
+    facts = providers._dac1_facts(providers._DAC1_TOTAL_ODA)
+    assert is_headline(identity, facts=facts, totals_left_out=False) is expected
+
+
+@pytest.mark.parametrize(
+    ("left_out", "expected"),
+    [
+        pytest.param(True, True, id="each-donor"),
+        pytest.param(False, False, id="with-the-multilaterals-total"),
+    ],
+)
+def test_a_list_of_every_provider_is_the_headline_without_the_multilaterals(
+    left_out: bool, expected: bool
+) -> None:
+    identity = providers._dac1_identity(providers._DAC1_TOTAL_ODA, ())
+    facts = providers._dac1_facts(providers._DAC1_TOTAL_ODA)
+    assert is_headline(identity, facts=facts, totals_left_out=left_out) is expected
+
+
+@pytest.mark.parametrize("window", [(2019, 2019), _YEARS_ACROSS], ids=["from-2018", "across"])
+def test_a_pool_with_a_member_off_the_basis_is_no_headline(window: tuple[int, int]) -> None:
+    """France publishes net flows alone in 2019, so the pool's sum leaves its headline out."""
+    france = "country/FRA"
+    (net,) = (
+        m for m in providers._members_on(providers._DAC1_TOTAL_ODA, "Amount_") if "_Net_" in m
+    )
+    identity = providers._dac1_identity(
+        providers._DAC1_TOTAL_ODA,
+        (providers._USA, france),
+        window=window,
+        headline=window == _YEARS_ACROSS,
+    )
+    before = providers._dac1_facts(providers._DAC1_TOTAL_ODA, extra=[(net, france, [2016])])
+    after = providers._dac1_facts(providers._DAC1_TOTAL_ODA, extra=[(net, france, [2016, 2019])])
+    assert is_headline(identity, facts=before, totals_left_out=False)
+    assert not is_headline(identity, facts=after, totals_left_out=False)
+
+
+@pytest.mark.parametrize(
+    ("gap", "expected"),
+    [
+        pytest.param(2019, True, id="gap-before-the-latest-year"),
+        pytest.param(2024, False, id="gap-in-the-latest-year"),
+    ],
+)
+@pytest.mark.parametrize("named", [True, False], ids=["pool", "every-provider"])
+def test_the_latest_headline_is_judged_on_the_year_it_serves(
+    gap: int, expected: bool, named: bool
+) -> None:
+    """France publishes net flows alone in `gap`, and both bases in 2023. The answer serves
+    2024, the latest year of the grant equivalents."""
+    france = "country/FRA"
+    net, grant_equivalent = (
+        next(m for m in providers._members_on(providers._DAC1_TOTAL_ODA, start) if part in m)
+        for start, part in (("Amount_", "_Net_"), ("GrantEquivalent_", ""))
+    )
+    facts = providers._dac1_facts(
+        providers._DAC1_TOTAL_ODA,
+        extra=[(net, france, [gap, 2023]), (grant_equivalent, france, [2023])],
+    )
+    identity = providers._dac1_identity(
+        providers._DAC1_TOTAL_ODA, (providers._USA, france) if named else (), window=None
+    )
+    assert is_headline(identity, facts=facts, totals_left_out=True) is expected
+
+
+@pytest.mark.parametrize("origin", [(providers._USA,), ()], ids=["named", "every-provider"])
+def test_an_answer_whose_bases_cannot_be_read_is_no_headline(
+    monkeypatch: pytest.MonkeyPatch, origin: tuple[str, ...]
+) -> None:
+    def unread(*_args: object) -> None:
+        raise ScopeTableError("no such series")
+
+    monkeypatch.setattr(headline, "apply_binding", unread)
+    identity = providers._dac1_identity(providers._DAC1_TOTAL_ODA, origin)
+    facts = providers._dac1_facts(providers._DAC1_TOTAL_ODA)
+    assert not is_headline(identity, facts=facts, totals_left_out=True)
+
+
+@pytest.mark.parametrize("recipient", [False, True], ids=["read", "unread"])
+def test_in_log_mode_an_unread_headline_is_logged_and_refuses_nothing(
+    search_settings, caplog: pytest.LogCaptureFixture, recipient: bool
+) -> None:
+    search_settings(qualifier_coverage="log")
+    with caplog.at_level("INFO"):
+        part = _answer("headline ODA", "2022", recipient=recipient)
+    assert isinstance(part, DefinitePart), part
+    logged = [
+        json.loads(record.getMessage().split("would_refuse ", 1)[1])["phrase"]
+        for record in caplog.records
+        if "qualifier_coverage would_refuse" in record.getMessage()
+    ]
+    assert logged == (["headline"] if recipient else [])
