@@ -197,11 +197,19 @@ def keys_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         if names:
             what += f" for {names}"
     are = "is" if size == 1 else "are"
-    why = _why(params["kind"], mine=mine, other=other, one=size == 1, period=sides.period)
+    ranked = any(step["as"] == params["step"] and step["op"] == "rank" for step in sides.steps)
+    why = _why(
+        params["kind"],
+        mine=mine,
+        other=other,
+        one=size == 1,
+        period=sides.period,
+        ranked=ranked,
+    )
     return f"{what} {are} left out, because {why}."
 
 
-def _why(kind: str, *, mine: str, other: str, one: bool, period: str) -> str:
+def _why(kind: str, *, mine: str, other: str, one: bool, period: str, ranked: bool) -> str:
     them, they, have = ("it", "it", "has") if one else ("them", "they", "have")
     match kind:
         case "unmatched":
@@ -224,7 +232,8 @@ def _why(kind: str, *, mine: str, other: str, one: bool, period: str) -> str:
                 "change sign"
             )
         case "no_figure_in_period":
-            return f"{they} {have} no figure for the {period}s ranked"
+            read = f"{period}s ranked" if ranked else f"{period} kept"
+            return f"{they} {have} no figure for the {read}"
         case "unit_missing":
             return f"{they} {'states' if one else 'state'} no unit, and other figures do"
         case "level_unknown":

@@ -10,11 +10,15 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.anchor import Newer, ResolvedPeriods
+from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_apis.datasets.analysis.builds import build as builds
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import base_lines, tree_lines
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from tests.apis.datasets.analysis.builds.test_tree import _A, _B, _Stored
+from tests.apis.v2.support import schema_errors
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _VERSIONS = {"a": _A, "b": _B}
@@ -64,14 +68,14 @@ def _definition(name: str, places: Sequence[str] | None) -> dict:
     return {**stated, "roles": {"place": [f"country/{place}" for place in places]}}
 
 
-def _latest(
+def _evaluated(
     frames: Mapping[str, _Years],
     steps: Sequence[dict],
     *,
     listed: Mapping[str, Sequence[str] | None],
     asks: bool,
-) -> ResolvedPeriods:
-    """The latest period of `steps` over the years each place has in each input of `frames`, whose
+) -> tuple[dict, Evaluation]:
+    """The definition and the evaluation of `steps` over the years each place has in each input of `frames`, whose
     definitions list the places `listed`, `None` for a role left open. `asks` is false for a recipe
     that says nothing of how a reader asked."""
     stored = {_VERSIONS[name].version_id: _frame(f"Value_{name}", frames[name]) for name in frames}
@@ -96,7 +100,12 @@ def _latest(
         ).reading(definition, lines=lines)
         source.latest_asked = reading.latest_asked
     request = derived_request(definition, versions=_VERSIONS, lines=lines, counts_pairs=asks)
-    resolved = compute_analysis(request, source=source).evaluation.resolved_periods
+    return definition, compute_analysis(request, source=source).evaluation
+
+
+def _latest(*frames_and_steps, **asked) -> ResolvedPeriods:
+    """The latest period `_evaluated` finds."""
+    resolved = _evaluated(*frames_and_steps, **asked)[1].resolved_periods
     assert resolved is not None
     return resolved
 
@@ -298,3 +307,31 @@ def test_named_places_have_a_latest_year_where_no_year_is_held_by_half():
     assert build.newer == Newer(period="2022", without=(("country/DEU",),))
     with pytest.raises(AnalysisRefused):
         _latest({"a": thin}, [_TOP], listed={"a": None}, asks=True)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        _TOP,
+        {
+            "as": "kept",
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "period", "comparison": "=", "value": "latest"},
+        },
+    ],
+    ids=["rank", "filter"],
+)
+def test_a_step_over_the_latest_year_names_who_it_leaves_out(step):
+    definition, evaluation = _evaluated({"a": _LAPSED}, [step], listed={"a": [*_LAPSED]}, asks=True)
+
+    [warning] = builds.keys_left_out_warnings(
+        builds.keys_left_out(evaluation, definition=definition),
+        sides=Sides(definition["steps"], {}),
+        fields={},
+    )
+
+    assert not schema_errors("Warning", warning)
+    params = warning["params"]
+    assert (params["kind"], params["count"]) == ("no_figure_in_period", 2)
+    assert {each["id"] for each in params["members"]} == {"country/CHL", "country/KOR"}

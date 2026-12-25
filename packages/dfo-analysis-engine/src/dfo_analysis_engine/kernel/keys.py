@@ -150,6 +150,14 @@ def with_members_at_zero(
     return Frame.from_table(columns=frame.columns, table=joined), tuple(sorted(members))
 
 
+def keys_without_row(table: pa.Table, columns: Sequence[str], *, year: str) -> list[KeyPairs]:
+    """The keys of `columns` in `table` with no row in `year`, sorted."""
+    periods = table.column(TIME_PERIOD_COLUMN).cast(pa.string()).combine_chunks()
+    held = table.filter(array_kernel("equal", periods, pa.scalar(year)))
+    there = set(keys_of(held, columns))
+    return [key for key in keys_of(table, columns) if key not in there]
+
+
 def years_held(
     table: pa.Table,
     columns: Collection[str],
