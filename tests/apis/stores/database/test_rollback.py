@@ -353,8 +353,11 @@ def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path,
         "CREATE TABLE datasets.withdrawal (version_id text);"
         "CREATE TABLE datasets.v2_version (id text, dataset_id text);"
         "CREATE TABLE datasets.v2_dataset (dataset_id text, latest_version text);"
-        "CREATE TABLE datasets.version_revocation (subject_id text, content_version text);"
-        "CREATE TABLE datasets.subject_head (subject_id text, content_version text);"
+        "CREATE TABLE datasets.version_revocation (subject_id text, content_version text, "
+        "revoked_at text);"
+        "CREATE TABLE datasets.subject_head (subject_id text, content_version text, "
+        "materialised_at text);"
+        "CREATE TABLE datasets.spec_alias (posted_spec_id text, served_spec_id text);"
         "CREATE TABLE datasets.version_record (subject_id text, content_version text, "
         "base_content_version text, recorded_at text);"
     )

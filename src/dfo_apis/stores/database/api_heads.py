@@ -26,7 +26,7 @@ REVOKED_BEHIND_API = f"""
      WHERE r.content_version = {api_latest("b.dataset_id")}
        AND NOT EXISTS (
            SELECT 1 FROM (
-               SELECT a.served_spec_id FROM datasets.spec_alias a
+               SELECT a.served_spec_id AS id FROM datasets.spec_alias a
                 WHERE a.posted_spec_id = b.dataset_id
                UNION ALL
                SELECT a.posted_spec_id FROM datasets.spec_alias a
@@ -35,7 +35,7 @@ REVOKED_BEHIND_API = f"""
                SELECT other.served_spec_id FROM datasets.spec_alias a
                  JOIN datasets.spec_alias other ON other.posted_spec_id = a.posted_spec_id
                 WHERE a.served_spec_id = b.dataset_id
-           ) AS bound(id)
+           ) AS bound
              JOIN datasets.subject_head h ON h.subject_id = bound.id
             WHERE h.materialised_at > r.revoked_at
               AND NOT EXISTS (
