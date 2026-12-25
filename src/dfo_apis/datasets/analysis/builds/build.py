@@ -118,14 +118,20 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, build_frame_from_arrow, stream_frame_sha256
+from dfo_frame_grammar.columnar import unit_cells, unit_codes
 from dfo_frame_grammar.grammar import (
     REPORTING_ORGANISATION_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
     VALUE_COLUMN,
+    ComposedUnit,
+    StatVarPart,
+    UnitCell,
 )
 
 from dfo_analysis_engine.kernel.columnar import group_rows
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
@@ -162,6 +168,7 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     rows_of_totals,
     summed_codes,
 )
+from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MEASURES_MIXED,
@@ -215,9 +222,11 @@ from dfo_apis.datasets.analysis.builds.tree import (
     subtree_request,
     takes_from_a_difference,
     value_filtered_inputs,
+    verb_of,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
     family_name,
+    frame_codes,
     frame_variables,
     resolved_variables,
     written_labels,
@@ -293,6 +302,11 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
+from dfo_apis.datasets.serving.builds.price_basis import (
+    QUOTIENT_PRICES,
+    NativePrices,
+    native_prices,
+)
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -358,6 +372,7 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
@@ -726,6 +741,8 @@ class StoredVersions:
     summed_variables: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
     # The version each root of a run reads, by the content version of its frame.
     root_versions: dict[str, str] = field(default_factory=dict, init=False)
+    # The prices of the native units under each version (`_native_prices`).
+    native_prices: dict[str, NativePrices] = field(default_factory=dict, init=False)
     # The base each derived version is the rows of (`_rows_of`), `None` where of none.
     bases: dict[str, Version | None] = field(default_factory=dict, init=False)
     # The variables each base version has data for (`_contributors`), by version.
@@ -1756,6 +1773,71 @@ class StoredVersions:
             return None
         return Refusal.stat_var_unresolved(reason=reason, distinct_stat_vars=[*named])
 
+    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
+        """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's
+        (`compared_units`), by the prices the native units of the inputs under it are at."""
+        return compared_unit(unit, native=self._prices_under(tree))
+
+    def quotient_prices(self, frame: Frame, tree: Mapping[str, Any]) -> PriceBasis | None:
+        """The prices of the native units that the quotients in `frame`, which `tree` computed,
+        divide. `None` where it has no quotient of a native unit with another unit, or their prices
+        are several or not known."""
+        column = frame.table.column(UNIT_COLUMN)
+        if not any(
+            isinstance(unit, ComposedUnit)
+            and any(isinstance(side, str) for side in (unit.numerator, unit.denominator))
+            and not isinstance(unit.numerator, StatVarPart)
+            and not isinstance(unit.denominator, StatVarPart)
+            for unit in unit_cells(column, unit_codes(column))
+        ):
+            return None
+        return self._prices_under(tree).one
+
+    def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:
+        """What is known of the native units of every input that `tree` reads (`_native_prices`)."""
+        prices = NativePrices()
+        shared = False
+        pending = [tree]
+        while pending:
+            node = pending.pop()
+            shared |= "root" not in node and node["op_spec"]["verb"] == "share_of"
+            if "root" in node:
+                content = node["frame"]["content_version"]
+                prices |= self._native_prices(self.root_versions.get(content, content))
+            else:
+                pending.extend(node["inputs"].values())
+        # The per cent of a share is no native unit.
+        return replace(prices, in_percent=False) if shared else prices
+
+    def _native_prices(self, version_id: str) -> NativePrices:
+        """What is known of the native units of money under `version_id` (`native_prices`): those
+        of its own statistical variables, or of every base it was computed from. A version's inputs
+        have rows for as long as it has one: a definition is not deleted while a stored derived one
+        names it (`v2_versions.delete_definition`)."""
+        if version_id not in self.native_prices:
+            prices = NativePrices()
+            computed: set[str] = set()
+            read: set[str] = set()
+            pending = [version_id]
+            while pending:
+                if (each := pending.pop()) in read:
+                    continue
+                read.add(each)
+                version = self.version(each)
+                if version.inputs:
+                    computed.add(version.dataset_id)
+                    pending.extend(version.inputs.values())
+                else:
+                    prices |= native_prices(version, self.groupby_index)
+            if prices.in_percent and any(
+                verb_of(step) == "share_of"
+                for dataset in computed
+                for step in self._definition(dataset)["steps"]
+            ):
+                prices = replace(prices, in_percent=False)
+            self.native_prices[version_id] = prices
+        return self.native_prices[version_id]
+
     def _measures_of(self, version_id: str, name: str | None) -> frozenset[Measure]:
         """What the rows of `version_id` under the variable `name`, or all its rows, measure
         (`result_measures.measures`)."""
@@ -2594,12 +2676,17 @@ def build_derived(
         variables = {ref: None for chunk in chunks() for ref in frame_variables(chunk.table)}
         names = written_labels(
             {ref: fields.get(ref, {}).get("label") for ref in variables},
+            codes={ref: fields.get(ref, {}).get("label") for ref in frame_codes(frame.table)},
             version=v2_versions.Naming(version_id, job.dataset, inputs, written_by=of_steps),
             datasets=services.store,
             enrichment=deps.enrichment,
             deadline=deps.deadline,
         )
-        row_fields = {**fields, **{ref: {"label": name} for ref, name in names.items()}}
+        quotient_at = source.quotient_prices(frame, computed.evaluation.tree)
+        row_fields = {
+            **fields,
+            **{ref: {**fields.get(ref, {}), "label": name} for ref, name in names.items()},
+        }
         try:
             files = write_version_files(
                 chunks,
@@ -2608,7 +2695,11 @@ def build_derived(
                 attempt=job.attempt_count,
                 objects=services.objects,
                 grant=grant,
-                enrichment=CsvEnrichment(fields=row_fields, code_index=deps.code_index),
+                enrichment=CsvEnrichment(
+                    fields=row_fields,
+                    code_index=deps.code_index,
+                    quotient_prices=quotient_at,
+                ),
                 progress=progress,
             )
         except ObjectNameTaken:
@@ -2674,6 +2765,8 @@ def build_derived(
             stored = v2_versions.get_version(tx, version_id)
         if of_steps:
             facts[WRITTEN_BY] = of_steps
+        if quotient_at is not None:
+            facts[QUOTIENT_PRICES] = quotient_at
         facts[AMOUNTS_CHECK] = AmountsCheck.after(
             stored,
             settled=not open_again(

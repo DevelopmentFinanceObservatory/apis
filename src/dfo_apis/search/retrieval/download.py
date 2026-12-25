@@ -69,6 +69,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
 from dfo_apis.search.retrieval.plans.read_plan import (
     dated_without_complete_dates,
     series_points,
+    series_years,
 )
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
@@ -498,19 +499,6 @@ def _served_entity_years(
         entity = recipient if coverage_role == "recipient" else donor
         if entity != ABSENT_ENTITY:
             yield entity, frozenset(epoch + i for i in range(bits.bit_length()) if bits >> i & 1)
-
-
-def series_years(series: PlanSeries, years: PlanYears) -> frozenset[int]:
-    """The years a standard observation group serves under `years`: its kept dates' years when its
-    facets include them all (`PlanSeries.point_dates`), else every year of its span."""
-    if years != "latest" and not dated_without_complete_dates(series.group):
-        read = years if isinstance(years, TimeWindow) else None
-        return frozenset(year for d in series.point_dates(read) if (year := year_of(d)) is not None)
-    span = series_dates(series, years)
-    first, last = (year_of(span[0]), year_of(span[1])) if span is not None else (None, None)
-    return (
-        frozenset(range(first, last + 1)) if first is not None and last is not None else frozenset()
-    )
 
 
 def coverage_kept_years(

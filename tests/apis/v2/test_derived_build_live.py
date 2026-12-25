@@ -23,7 +23,7 @@ from typing import cast
 import httpx
 import pyarrow as pa
 import pytest
-from dfo_frame_grammar import build_frame_from_arrow
+from dfo_frame_grammar import build_frame_from_arrow, unit_cell_from_json
 from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -40,7 +40,7 @@ from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.serving.builds import takedown
+from dfo_apis.datasets.serving.builds import price_basis, takedown
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -85,6 +85,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.types import YearPeriod
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
@@ -165,6 +166,13 @@ def rig(store, tmp_path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixtur
     app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=made.runtime)
     made.client = TestClient(app, follow_redirects=False)
     return made
+
+
+@pytest.fixture(autouse=True)
+def _at_current_prices(monkeypatch):
+    """Every figure of the rig is in dollars, and its variables state no prices."""
+    declared, dollars = price_basis.declared_amount, SeriesAmount("USD", "current")
+    monkeypatch.setattr(price_basis, "declared_amount", lambda names: declared(names) or dollars)
 
 
 def _base(rig) -> str:
@@ -426,6 +434,34 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
     assert place["id"] == "country/UGA"
 
 
+def test_the_files_name_the_amounts_recorded_on_a_code_itself_apart_from_its_total(
+    rig, monkeypatch
+):
+    """The code index of the release holds neither purpose, so the test says which has others below
+    it."""
+    _, base = _recipients(rig, {"country/KEN": 1000}, named=("country/KEN",))
+    assert _build(rig, base).status_code == 201
+    filed = [(code, _NORTH, "country/KEN", 2023, 4.0) for code in ("SV_health", "SV_malaria")]
+    _two_purposes(rig, monkeypatch, base, filed, adds_up=True)
+    health = _PURPOSE_HEALTH.dcid
+    monkeypatch.setattr(variable_names, "_parts_on_itself", lambda code, *_, **__: code == health)
+    named = derived_build.read_build_fields
+
+    def with_labels(enrichment, refs, *, deadline):
+        refs = [*refs]
+        return {**named(enrichment, refs, deadline=deadline), health: {"label": "Health"}}
+
+    monkeypatch.setattr(derived_build, "read_build_fields", with_labels)
+
+    built = _build(
+        rig,
+        _derived(rig, {"inputs": {"aid": base}, "steps": [{**_SUM, "by": ["crsPurpose"]}]}),
+    )
+
+    assert built.status_code == 201, built.text
+    assert "Health, no further detail given" in [each["label"] for each in built.json()["series"]]
+
+
 _EVERY = {
     "as": "total",
     "op": "aggregate",
@@ -562,6 +598,63 @@ def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str) -> str:
         base_version,
     )
     return base
+
+
+def test_a_stored_quotient_of_constant_figures_labelled_current_opens_and_its_next_build_refuses(
+    rig, monkeypatch
+):
+    """Its definition states current US dollars, which no conversion made of constant figures."""
+    real, current = "worldBank/NY_GDP_MKTP_KD", "worldBank/NY_GDP_MKTP_CD"
+    _, first = _recipients(rig, {"country/KEN": 1000})
+    assert _build(rig, first).status_code == 201
+    with rig.store.transaction() as tx:
+        stated = json.loads(read_stored_definitions(tx, [first])[1][first].identity_bytes)
+    stated["roles"] = {"provider": stated["roles"]["provider"]}
+    second, canonical = prepare_definition(stated, rules=enabled_rules())
+    _store_definition(rig.store, second, json.loads(canonical))
+    assert _build(rig, second).status_code == 201
+    converted = unit_cell_from_json({"currency": "USD", "prices": "current"})
+    frames = {}
+    for dataset, variable, unit in ((first, real, converted), (second, current, "USDollar")):
+        version = _latest(rig, dataset)
+        frames[version] = frame_of_rows(
+            ("stat_var", "financingRecipient", "time_period", "value", "unit"),
+            [(f"dcid:{variable}", "country/KEN", "2016", 4.0, unit)],
+        )
+        _sql(
+            "UPDATE datasets.v2_version SET manifest = "
+            "jsonb_set(manifest, '{trace,resolved_stat_vars}', %s::jsonb) WHERE id = %s",
+            json.dumps([{"ref": f"dcid:{variable}"}]),
+            version,
+        )
+
+    def read(version, *, reads):
+        found = frames.get(version.version_id)
+        return read_version_frame(version, reads=reads) if found is None else found
+
+    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    ratio = {"as": "ratio", "op": "share", "input": "a", "of": "b", "operation": "quotient"}
+    derived = _derived(
+        rig, {"inputs": {"a": first, "b": second}, "steps": [{**ratio, "by": "recipient"}]}
+    )
+    with monkeypatch.context() as before:
+        dollars = SeriesAmount("USD", "current")
+        before.setattr(price_basis, "declared_amount", lambda _names: dollars)
+        built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    _sql(_STALE_MARK, derived)
+
+    refused = _build(rig, derived)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["cause"]) == (
+        "derive_step_invalid",
+        "cross_frame_unit_mismatch",
+    )
+    assert "a is in US dollars at constant prices" in problem["detail"]
+    opened = rig.client.get(f"/v2/datasets/{derived}/versions/{built.json()['id']}")
+    assert opened.status_code == 200, opened.text
 
 
 @pytest.mark.parametrize("depth", [0, 1, 2], ids=["own-step", "step-of-its-input", "two-deep"])
@@ -4936,13 +5029,13 @@ def test_the_plan_counts_heads_without_a_source_and_those_over_the_anonymous_row
     assert (planned.without_source, planned.over_anonymous_rows) == (1, 2)
 
 
-def _csv_names(rig, facts: dict) -> dict[str, str]:
-    """The name of each variable in the CSV of the version of `facts`, by its id."""
+def _csv_names(rig, facts: dict, *, column: str = "stat_var_label") -> dict[str, str]:
+    """The `column` of each variable in the CSV of the version of `facts`, its name, by its id."""
     with rig.store.transaction() as tx:
         version = v2_versions.get_version(tx, facts["id"])
     with rig.runtime.files.open(*file_location(version, "csv")) as source:
         rows = csv.DictReader(io.StringIO(source.read().decode("utf-8-sig")))
-        return {row["stat_var"]: row["stat_var_label"] for row in rows}
+        return {row["stat_var"]: row[column] for row in rows}
 
 
 def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypatch):
@@ -4968,7 +5061,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     for dataset in (joined, over):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
-        assert "written_by" not in created.json()
+        assert not {"written_by", "quotient_prices"} & created.json().keys()
         # An id is in no label of the facts, also of a version stored with one.
         first, second = sorted(expected)
         labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
@@ -5004,6 +5097,10 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         assert set(view["labels"].values()) == expected
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
+        # The two sides of the quotient are in one unit, whose prices only its data state.
+        assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "In current prices"}
+        in_file = _csv_names(rig, created.json(), column="unit_label")
+        assert set(in_file.values()) == {"Percent", "In current prices"}
         assert len(by_unit) == 2
 
     reads = []

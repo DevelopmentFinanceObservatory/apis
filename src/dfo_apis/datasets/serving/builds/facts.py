@@ -571,7 +571,8 @@ def coverage_facts(
     manifest: Manifest, *, series: int, judged: bool, span: tuple[str, str] | None
 ) -> dict[str, object]:
     """The version's `coverage`. `places` counts the first role on no origin axis, so a
-    flow's recipients and a subject's places. `held_back` names each run of partial or
+    flow's recipients and a subject's places, and is absent where the rows have no such role,
+    as those of providers alone. `held_back` names each run of partial or
     projected years the frame leaves out. `gaps_known` says the catalogue judged the rows."""
     coverage = manifest.coverage
     places = next(
@@ -580,7 +581,7 @@ def coverage_facts(
             for dimension in coverage.dimensions
             if dimension.label != "years" and dimension.axis != "origin"
         ),
-        0,
+        None,
     )
     held_back = [
         f"{run.start_year} ({run.kind})"
@@ -589,8 +590,8 @@ def coverage_facts(
         for run in coverage.held_back or ()
         if not run.served
     ]
-    facts: dict[str, object] = {
-        "places": places,
+    facts: dict[str, object] = {} if places is None else {"places": places}
+    facts |= {
         "from": _year(span[0]) if span else None,
         "to": _year(span[1]) if span else None,
         "series": series,

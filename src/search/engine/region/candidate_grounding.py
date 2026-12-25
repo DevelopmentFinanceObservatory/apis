@@ -144,7 +144,11 @@ from search.engine.region.option_coverage import (
     role_axis_facts_for_materialised,
     role_served_filter,
 )
-from search.engine.region.phase_shared import code_unit_unservable
+from search.engine.region.phase_shared import (
+    candidate_unit,
+    code_unit_unservable,
+    own_base_year,
+)
 from search.engine.region.place_roles import request_named_groups
 from search.engine.region.reading import decide_read_scope, named_entity_data, roles_read
 from search.engine.region.requirements import answer_terms
@@ -257,6 +261,26 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         _unit_election_memo: _CandidateUnitElectionMemo = {}
         # Share the request's coverage snapshot across every candidate election.
         _coverage_index = state.coverage.index
+
+        def _elections_of(cand: _Candidate, bindings: Mapping[str, Sequence[str]]):
+            unit_request = candidate_unit(state, cand)
+            assert unit_request is not None
+            assert state.materialise_graph is not None and state.materialise_sdmx is not None
+            return _candidate_unit_elections(
+                cand.mat.sv_dcids,
+                unit_request=unit_request,
+                role_bindings=bindings,
+                declared_roles=survivor_declared_roles(cand.mat),
+                probes=plan_probes(cand.mat.read_plan),
+                years=cand.mat.preview_years,
+                graph=state.materialise_graph,
+                sdmx=state.materialise_sdmx,
+                coverage=_coverage_index,
+                memo=_unit_election_memo,
+                deadline=state.deadline,
+                datasets=elected_datasets(cand.mat.member_facts),
+            )
+
         _kept: list[_Candidate] = []
         _kept_obs_entities: list[tuple[dict[str, list[str]], Warning | None]] = []
         _cand_elections = []
@@ -264,20 +288,12 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
             zip(candidates, _cand_obs_entities, strict=True)
         ):
             try:
-                _election = _candidate_unit_elections(
-                    cand.mat.sv_dcids,
-                    unit_request=state.unit_request,
-                    role_bindings=observed[0],
-                    declared_roles=survivor_declared_roles(cand.mat),
-                    probes=plan_probes(cand.mat.read_plan),
-                    years=cand.mat.preview_years,
-                    graph=state.materialise_graph,
-                    sdmx=state.materialise_sdmx,
-                    coverage=_coverage_index,
-                    memo=_unit_election_memo,
-                    deadline=state.deadline,
-                    datasets=elected_datasets(cand.mat.member_facts),
-                )
+                _election = _elections_of(cand, observed[0])
+                # A candidate that elects nothing was refused, so every row reads the tables.
+                own = own_base_year(state, cand.mat, _election.elected or None)
+                if own is not None:
+                    cand = replace(cand, unit=own)
+                    _election = _elections_of(cand, observed[0])
             except DatasetDisagreementError:
                 if _is_elected(state, cand_index):
                     raise
@@ -612,7 +628,7 @@ def _ground_one_candidate(
         _cand_filtered.plan,
         state.entity_label_text_by_dcid,
         # A candidate's preview converts by the request against its elections.
-        unit_request=state.unit_request,
+        unit_request=candidate_unit(state, cand),
         member_facts=cand_mat.member_facts,
         open_axes=cand.place.roles.open_axes,
     )
@@ -621,7 +637,7 @@ def _ground_one_candidate(
         cand_labels,
         bound_axes=(state.bound_facet_axes if _twin_unit_filter is None else {"unit": "bound"}),
         request_basis=state.unit_request_basis,
-        unit_request=state.unit_request,
+        unit_request=candidate_unit(state, cand),
         currency_of=functools.partial(unit_currency, state.graph, deadline=state.deadline),
         prices_of=functools.partial(unit_prices, state.graph, deadline=state.deadline),
         qualifier=cand_shape.meas_qual_dcid,
@@ -918,7 +934,11 @@ def _candidate_identity(
     facet_bindings: dict[str, IdentityFacetBinding] | None = (
         # A bound outcome guarantees a unit request. The type checker cannot include that
         # attribute invariant through this access.
-        {"unit": IdentityFacetValueRequest(request=cast(IdentityUnitRequest, state.unit_request))}
+        {
+            "unit": IdentityFacetValueRequest(
+                request=cast(IdentityUnitRequest, candidate_unit(state, cand))
+            )
+        }
         if state.bound_unit_outcome is not None
         else (
             {"unit": state.code_unit}

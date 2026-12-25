@@ -193,6 +193,7 @@ from dfo_client_contract.analysis_summary import (
     fit_summary,
 )
 from dfo_frame_grammar import Frame, shift_period
+from dfo_frame_grammar.grammar import UnitCell
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -212,6 +213,7 @@ from dfo_analysis_engine.kernel.columnar import (
     distinct_sets,
     no_sets,
 )
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import Checked, CountedTwice
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
@@ -1255,6 +1257,16 @@ class RefusesInputs(Protocol):
 
     def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> EngineRefusal | None:
         """The refusal of a step that reads `frame`, which `tree` computed, `None` where it may
+        (`evaluate.Policy`)."""
+        ...
+
+
+@runtime_checkable
+class ComparesInputUnits(Protocol):
+    """A root source that says what the units of its rows are."""
+
+    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
+        """`unit`, a cell of the frame `tree` computed, as a two-sided step compares it
         (`evaluate.Policy`)."""
         ...
 

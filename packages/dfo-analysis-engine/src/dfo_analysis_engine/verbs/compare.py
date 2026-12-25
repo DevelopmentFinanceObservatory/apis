@@ -48,6 +48,7 @@ members paired by `on`.
 from __future__ import annotations
 
 import math
+import operator
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, cast
@@ -91,6 +92,7 @@ from dfo_analysis_engine.kernel.common import (
     record_exclusion,
     validate_entity_columns,
 )
+from dfo_analysis_engine.kernel.compared_units import UnitsDiffer
 
 
 class CompareAmbiguousSliceError(Exception):
@@ -136,7 +138,7 @@ class CompareUnitMismatchError(Exception):
     is internally uniform, and it's the pairing across sides that's unsafe.
     """
 
-    def __init__(self, *, left_unit: UnitCell, right_unit: UnitCell) -> None:
+    def __init__(self, *, left_unit: UnitCell | None, right_unit: UnitCell | None) -> None:
         self.left_unit = left_unit
         self.right_unit = right_unit
         super().__init__(f"left resolved to unit {left_unit!r}, right to {right_unit!r}")
@@ -390,12 +392,14 @@ def slice_pair(
     left_by: Sequence[str] = (),
     right_by: Sequence[str] = (),
     read: SlicesRead | None = None,
+    units_differ: UnitsDiffer = operator.ne,
 ) -> tuple[SideSlice, SideSlice]:
     """Both sides' slices, refused (`CompareUnitUnboundError`,
     `CompareUnitMismatchError`) unless their resolved units agree. `left_by`
     and `right_by` name each side's member columns for a call that pairs
     members by role, each slice with one row per member and period. `read` is
-    told both slices.
+    told both slices. `units_differ` says whether two units are unlike, by their cells where it
+    is not given.
 
     The unit check runs only when both sides have rows. An empty slice
     resolves to `unit=None` with no facet selections
@@ -415,16 +419,13 @@ def slice_pair(
     if not (left.populated and right.populated):
         return left, right
     left_unit, right_unit = left.unit, right.unit
-    if left_unit is None or right_unit is None:
-        if right_unit is not None:
-            raise CompareUnitUnboundError(
-                unbound_side="left", bound_side="right", bound_unit=right_unit
-            )
-        if left_unit is not None:
-            raise CompareUnitUnboundError(
-                unbound_side="right", bound_side="left", bound_unit=left_unit
-            )
-    elif left_unit != right_unit:
+    if left_unit is None and right_unit is not None:
+        raise CompareUnitUnboundError(
+            unbound_side="left", bound_side="right", bound_unit=right_unit
+        )
+    if right_unit is None and left_unit is not None:
+        raise CompareUnitUnboundError(unbound_side="right", bound_side="left", bound_unit=left_unit)
+    if units_differ(left_unit, right_unit):
         raise CompareUnitMismatchError(left_unit=left_unit, right_unit=right_unit)
     return left, right
 
@@ -553,6 +554,7 @@ def run_compare(
     right_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
     read: SlicesRead | None = None,
+    units_differ: UnitsDiffer = operator.ne,
 ) -> CompareResult:
     """Compare `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
     (narrowed by `right_entity`) single-entity observations over their
@@ -562,6 +564,7 @@ def run_compare(
     `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
     reporter cell continues those the left side's row read, the value compared
     (`columnar.agreed_cells`). A difference adds none. `read` is told the rows of each side.
+    `units_differ` is `slice_pair`'s.
     """
     left, right = slice_pair(
         left_frame,
@@ -571,6 +574,7 @@ def run_compare(
         left_pinned_unit=left_pinned_unit,
         right_pinned_unit=right_pinned_unit,
         read=read,
+        units_differ=units_differ,
     )
 
     alignment = align_periods(left, right, left_frame=left_frame, right_frame=right_frame)

@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 from dfo_spec_kit.units import Rate
 
-from dfo_data_tools.indexes.unit_words.unit_class import UnitClass, classify_unit
+from dfo_data_tools.indexes.unit_words.unit_class import (
+    UnitClass,
+    classify_unit,
+    unnamed_currency,
+)
 
 # The shape `graph.currency_units()` returns: CurrencyUnit members, the `Currency` members
 # named by their code (INR), and USDollar.
@@ -228,3 +232,32 @@ def test_classify_unit(
     unit_class = classify_unit(unit=unit, denominator=denominator, currency_units=_CURRENCY_UNITS)
     assert unit_class == expected
     assert unit_class.changes_magnitude is changes_magnitude
+
+
+@pytest.mark.parametrize(
+    ("unit", "currency"),
+    [
+        # Every UN unit with a currency part that the index or a recorded answer has. An amount per
+        # person is money, and a weight per dollar is none.
+        ("CR_LCU", "local"),
+        ("CR_USD_PPP", "international"),
+        ("CR_USD_PPP_2021", "international"),
+        ("RATIO_CR_USD_PER_COUNT_POP", "USD"),
+        ("RATIO_CR_USD_PPP_PER_COUNT_POP", "international"),
+        ("RATIO_ENERGY_MJ_PER_CR_USD_PPP2011", None),
+        ("RATIO_WEIGHT_KG_PER_CR_USD_K", None),
+        ("RATIO_COUNT_PER_1_CR_USD_GNI_PER_COUNT_POP", None),
+        # The unit registry reads these.
+        ("CR_USD", None),
+        ("CR_USD_K", None),
+        ("PT", None),
+        ("COUNT_POP", None),
+    ],
+)
+def test_a_un_unit_is_money_by_the_currency_part_of_its_code(unit, currency):
+    assert unnamed_currency(f"undata/UNIT_MEASURE-{unit}") == currency
+
+
+def test_the_national_currency_is_that_of_each_place():
+    assert unnamed_currency("NationalCurrency") == "local"
+    assert unnamed_currency("Percent") is None

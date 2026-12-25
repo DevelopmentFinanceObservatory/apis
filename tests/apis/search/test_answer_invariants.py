@@ -1844,9 +1844,12 @@ def door_loop() -> Iterator[None]:
 
 
 @pytest.fixture
-def recorded_engine(monkeypatch, search_settings, door_loop) -> Callable[[str], None]:
+def recorded_engine(
+    monkeypatch, search_settings, day_long_reads, door_loop
+) -> Callable[[str], None]:
     """The engine as the grid runs it: its hand-offs carry the recorder's logical clock,
     its unit decisions are logged, and the pair cap sends a bulk route to its bulk read.
+    Under `day_long_reads`, a loaded machine cuts no read of one door that another door makes.
     Returns the function that sets the cap for a route."""
     fixture_world.carry_logical_clock(monkeypatch)
     fixture_world.log_unit_decisions(monkeypatch)

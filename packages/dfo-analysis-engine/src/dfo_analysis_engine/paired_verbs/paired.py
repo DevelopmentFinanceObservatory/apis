@@ -37,6 +37,7 @@ overflows refuses (`CompareNonFiniteResultError`).
 from __future__ import annotations
 
 import math
+import operator
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, cast
@@ -77,6 +78,7 @@ from dfo_analysis_engine.kernel.common import (
     frame_keeping_role_types,
     record_exclusion,
 )
+from dfo_analysis_engine.kernel.compared_units import UnitsDiffer
 from dfo_analysis_engine.paired_verbs.two_sided import (
     CellCodes,
     Key,
@@ -315,6 +317,7 @@ def run_paired_compare(
     right_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
     read: SlicesRead | None = None,
+    units_differ: UnitsDiffer = operator.ne,
 ) -> PairedResult:
     """`right_frame` minus `left_frame` for each member and period present on both sides.
     `on` maps each member column of `right_frame`, the call's `data`, to the
@@ -334,6 +337,7 @@ def run_paired_compare(
         right_pinned_unit=right_pinned_unit,
         overlapping=overlapping_reporters,
         read=read,
+        units_differ=units_differ,
     )
 
 
@@ -349,6 +353,7 @@ def run_paired_sum_of(
     right_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
     read: SlicesRead | None = None,
+    units_differ: UnitsDiffer = operator.ne,
 ) -> PairedResult:
     """`left_frame` plus `right_frame` for each member and period present on both sides.
     `on` maps each member column of `left_frame`, the call's `data`, to the
@@ -367,6 +372,7 @@ def run_paired_sum_of(
         right_pinned_unit=right_pinned_unit,
         overlapping=overlapping_reporters,
         read=read,
+        units_differ=units_differ,
     )
 
 
@@ -398,6 +404,7 @@ def _run_paired(
     right_pinned_unit: UnitCell | None,
     overlapping: frozenset[str],
     read: SlicesRead | None,
+    units_differ: UnitsDiffer,
 ) -> PairedResult:
     data_side = DATA_SIDE[verb]
     data_columns, other_columns = tuple(on), tuple(on.values())
@@ -418,6 +425,7 @@ def _run_paired(
         left_by=left_by,
         right_by=right_by,
         read=read,
+        units_differ=units_differ,
     )
     refuse_untyped_code_groups(left_frame, dict.fromkeys(left_by, "on"), table=left_slice.table)
     refuse_untyped_code_groups(right_frame, dict.fromkeys(right_by, "on"), table=right_slice.table)

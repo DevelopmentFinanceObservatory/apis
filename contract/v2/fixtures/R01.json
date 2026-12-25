@@ -136,6 +136,7 @@
       ],
       "coverage": {
        "kind": "exact",
+       "places": 1,
        "from": 1960,
        "to": 2024,
        "series": 1,
@@ -467,6 +468,7 @@
       ],
       "coverage": {
        "kind": "exact",
+       "places": 1,
        "from": 1960,
        "to": 2024,
        "series": 1,
@@ -694,6 +696,7 @@
       ],
       "coverage": {
        "kind": "breadth",
+       "places": 1,
        "from": 2020,
        "to": 2020,
        "series": 1,
@@ -832,6 +835,7 @@
       ],
       "coverage": {
        "kind": "exact",
+       "places": 1,
        "from": 1960,
        "to": 2023,
        "series": 1,
@@ -984,6 +988,7 @@
       ],
       "coverage": {
        "kind": "exact",
+       "places": 1,
        "from": 1960,
        "to": 2023,
        "series": 1,
@@ -1177,6 +1182,7 @@
       ],
       "coverage": {
        "kind": "exact",
+       "places": 1,
        "from": 1970,
        "to": 2024,
        "series": 1,
@@ -1316,6 +1322,7 @@
       ],
       "coverage": {
        "kind": "exact",
+       "places": 1,
        "from": 1990,
        "to": 2021,
        "series": 1,

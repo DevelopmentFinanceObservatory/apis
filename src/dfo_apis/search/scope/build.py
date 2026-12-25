@@ -157,6 +157,7 @@ def build_part_scope(
             compiling,
             _compile_facts(base, compiling, tables, records, facts, rules, conflicts),
             held=held,
+            stored=stored,
         ),
         Refusal,
     ):

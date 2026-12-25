@@ -122,7 +122,7 @@ def _states_more(read: PreviewRead) -> bool:
       `modelled_values` departure for a projected rate;
     - an answer whose facets are filtered: `observations_no_matching_source`;
     - the latest year of a flow between places: the preview can restate the headline, which
-      `coverage.places` and the missing year in `coverage.held_back` are read from
+      the missing year in `coverage.held_back` is read from
       (`observations.fetch._restated_headline`);
     - an answer that can serve a modelled or estimated point: a `modelled_values` departure.
 

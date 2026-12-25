@@ -609,6 +609,22 @@ def _restore_source_identities(response: ResolveResponse) -> None:
                     source.identity = entry.identity
 
 
+def restore_base_years(response: ResolveResponse) -> None:
+    """Restore the engine's list of base years in each currency of a recorded answer: every
+    year from `base_year_min` to `base_year_max`, a run without gaps
+    (`ConversionCurrency.base_years`)."""
+    from dfo_apis.search.models.doors.response import DefinitePart, Resolution
+
+    if not isinstance(response, Resolution):
+        return
+    for part in response.parts:
+        conversion = part.spec.resolved.unit_conversion if isinstance(part, DefinitePart) else None
+        for currency in conversion.currencies if conversion is not None else ():
+            low, high = currency.base_year_min, currency.base_year_max
+            if low is not None and high is not None and not currency.base_years:
+                currency.base_years = list(range(low, high + 1))
+
+
 def _expand_recorded(response: ResolveResponse, reasks: Sequence[Mapping[str, Any]]) -> Expanded:
     """Run the production expansion against the recorded replies to its parsed requests."""
     from dfo_apis.search.models.doors.request import ParsedInput
@@ -622,6 +638,7 @@ def _expand_recorded(response: ResolveResponse, reasks: Sequence[Mapping[str, An
             raise ValueError("a re-ask was recorded twice")
         reply = RESOLVE_RESPONSE_ADAPTER.validate_python(reask["v1"])
         _restore_source_identities(reply)
+        restore_base_years(reply)
         replies[key] = reply
 
     read: set[str] = set()
@@ -668,6 +685,7 @@ def project_envelope(
         # The fixtures carry each edit as the projection builds it, unchecked by route 5.
         with edit_checks.unchecked():
             _restore_source_identities(response)
+            restore_base_years(response)
             expanded = _expand_recorded(response, reasks) if reasks is not None else response
             answer = project(expanded, context=context)
     except not_askable as exc:
@@ -1521,7 +1539,7 @@ def _conversion_equal(
         if span(currency.get("constant_years")) and low is not None and high is not None:
             constant = {
                 "coverage": span(currency.get("constant_years")),
-                "base_years": {"from": low, "to": high},
+                "base_years": [{"from": low, "to": high}],
                 "base_year": min(max(default, low), high),
             }
         current = span(currency.get("current_years"))

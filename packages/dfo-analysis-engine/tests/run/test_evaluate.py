@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pyarrow as pa
@@ -25,6 +25,7 @@ from dfo_analysis_engine.identity.identity import (
     op_spec_hash_for,
 )
 from dfo_analysis_engine.kernel.columnar import reporter_sets
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.paired_verbs.paired import run_paired_compare
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run import calls, checked_calls
@@ -1686,3 +1687,161 @@ def test_a_policy_that_sums_by_members_states_which_inputs_it_refuses() -> None:
     with pytest.raises(TypeError, match="input_refused"):
         Policy(sums_by_members=True)
     assert Policy().input_refused is None
+
+
+@pytest.mark.parametrize("verb", ["quotient_of", "share_of", "compare", "sum_of"])
+@pytest.mark.parametrize(
+    ("one_unit", "refused"),
+    [
+        # Without the policy's reading the cells are compared as they are, and any pair divides.
+        pytest.param(None, {"share_of", "compare", "sum_of"}, id="cells"),
+        pytest.param(True, set(), id="read-as-one-unit"),
+        pytest.param(
+            False, {"quotient_of", "share_of", "compare", "sum_of"}, id="read-as-two-units"
+        ),
+    ],
+)
+def test_the_policy_reads_the_units_a_two_sided_step_compares(
+    verb: str, one_unit: bool | None, refused: set[str]
+) -> None:
+    roots = {
+        index: RootFrame(
+            ref=ref,
+            frame=Frame.build(
+                role_keys=[],
+                rows=[
+                    {"stat_var": f"dcid:{unit}", "time_period": "2020", "value": 2.0, "unit": unit}
+                ],
+            ),
+        )
+        for index, (ref, unit) in enumerate(((_ROOT, "CurrencyUSD"), (_OTHER_ROOT, "USDollar")))
+    }
+    read: list[tuple[object, int]] = []
+
+    def compared(unit: object, tree: Mapping[str, Any]) -> ComparedUnit:
+        read.append((unit, tree["root"]))
+        return ComparedUnit(key="dollars" if one_unit else unit, money=True)
+
+    other = "denominator_frame_ref" if verb in ("quotient_of", "share_of") else "right_frame_ref"
+    tree = _node(verb, {"frame_ref": _root(0), other: _root(1)})
+    policy = Policy(compared_unit=None if one_unit is None else compared)
+
+    if verb in refused:
+        with pytest.raises(AnalysisRefused) as caught:
+            evaluate(tree, roots, policy=policy)
+        assert caught.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    else:
+        assert evaluate(tree, roots, policy=policy).frame.num_rows == 1
+    # Each side's unit is read with the tree that made its rows.
+    assert set(read) == (set() if one_unit is None else {("CurrencyUSD", 0), ("USDollar", 1)})
+
+
+_KENYA, _GHANA = "country/KEN", "country/GHA"
+
+
+@pytest.mark.parametrize("verb", ["quotient_of", "share_of", "compare", "sum_of"])
+@pytest.mark.parametrize(
+    ("places", "keyed", "entities", "same"),
+    [
+        pytest.param(((_KENYA, _GHANA), (_KENYA, _GHANA)), True, None, True, id="paired"),
+        pytest.param(((_KENYA,), (_KENYA,)), False, None, True, id="one-place"),
+        pytest.param(((_KENYA,), (_GHANA,)), False, None, False, id="two-places"),
+        pytest.param(((_KENYA, _GHANA), (_KENYA, _GHANA)), False, (0, 0), True, id="one-bound"),
+        pytest.param(((_KENYA, _GHANA), (_KENYA, _GHANA)), False, (0, 1), False, id="two-bound"),
+    ],
+)
+def test_amounts_in_the_currency_of_a_place_are_taken_together_at_one_place(
+    verb: str,
+    places: tuple[tuple[str, ...], ...],
+    keyed: bool,
+    entities: tuple[int, int] | None,
+    same: bool,
+) -> None:
+    roots = {
+        index: RootFrame(
+            ref=ref,
+            frame=Frame.build(
+                role_keys=["observationAbout"],
+                rows=[
+                    {
+                        "stat_var": f"dcid:{index}",
+                        "observationAbout": place,
+                        "time_period": "2020",
+                        "value": 2.0,
+                    }
+                    for place in places[index]
+                ],
+            ),
+        )
+        for index, ref in enumerate((_ROOT, _OTHER_ROOT))
+    }
+    ratio = verb in ("quotient_of", "share_of")
+    parameters: dict[str, Any] = {}
+    if keyed and ratio:
+        parameters = {
+            "numerator_by": ["observationAbout"],
+            "denominator_by": {"observationAbout": "observationAbout"},
+        }
+    elif keyed:
+        parameters = {"on": {"observationAbout": "observationAbout"}}
+    if entities is not None:
+        sides = ("numerator", "denominator") if ratio else ("left", "right")
+        parameters |= {
+            f"{side}_entity": {"observationAbout": (_KENYA, _GHANA)[at]}
+            for side, at in zip(sides, entities, strict=True)
+        }
+    other = "denominator_frame_ref" if ratio else "right_frame_ref"
+    tree = _node(verb, {"frame_ref": _root(0), other: _root(1)}, **parameters)
+    policy = Policy(compared_unit=lambda *_: ComparedUnit(key="local", money=True, by_place=True))
+
+    if same:
+        assert evaluate(tree, roots, policy=policy).frame.num_rows
+        return
+    with pytest.raises(AnalysisRefused) as caught:
+        evaluate(tree, roots, policy=policy)
+    assert caught.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert caught.value.refusal.fix["places_apart"] is True
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameters", "places", "refused"),
+    [
+        ("aggregate", {"aggregation": "sum", "group_by": ["time_period"]}, 2, True),
+        ("aggregate", {"aggregation": "sum", "group_by": ["observationAbout"]}, 2, False),
+        ("aggregate", {"aggregation": "sum", "group_by": ["time_period"]}, 1, False),
+        ("rank", {"rank_by": ["observationAbout", "reporter"]}, 2, True),
+        ("rank", {"rank_by": ["reporter"], "partition_by": ["observationAbout"]}, 2, False),
+        ("rank", {"rank_by": ["observationAbout", "reporter"]}, 1, False),
+    ],
+)
+def test_local_currency_of_several_places_is_refused_only_where_a_step_puts_them_together(
+    verb: str, parameters: dict[str, Any], places: int, refused: bool
+) -> None:
+    frame = Frame.build(
+        role_keys=["observationAbout", "reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount",
+                "observationAbout": f"country/{place}",
+                "reporter": reporter,
+                "time_period": "2020",
+                "value": value,
+                "unit": "NationalCurrency",
+            }
+            for place in ("KEN", "GHA")[:places]
+            for reporter, value in (("one", 1.0), ("two", 2.0))
+        ],
+    )
+    policy = Policy(compared_unit=lambda *_: ComparedUnit(key="local", money=True, by_place=True))
+    tree = _node(verb, {"frame_ref": _root(0)}, **parameters)
+
+    def built() -> Any:
+        return evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)}, policy=policy)
+
+    if not refused:
+        assert built().frame.table.num_rows
+        return
+    with pytest.raises(AnalysisRefused) as error:
+        built()
+    assert error.value.code is RefusalCode.UNIT_HETEROGENEOUS
+    assert error.value.refusal.fix["places_apart"] is True

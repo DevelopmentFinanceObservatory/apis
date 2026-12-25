@@ -64,7 +64,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
+from dfo_apis.datasets.serving.builds.price_basis import quotient_prices, version_price_basis
 from dfo_apis.datasets.serving.builds.publication import (
     copy_to_pinned,
     fenced_withdrawal,
@@ -265,6 +265,7 @@ def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
         ),
         code_index=writer.code_index,
         price_basis=version_price_basis(version, writer.code_index),
+        quotient_prices=quotient_prices(version),
     )
     run = f"names-{uuid.uuid4().hex}"
     with writer.store.transaction() as tx:

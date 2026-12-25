@@ -52,7 +52,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, array_kernel
+from dfo_frame_grammar import Frame, array_kernel, widen_frame_table
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
     REPORTING_ORGANISATION_COLUMN,
@@ -557,6 +557,10 @@ def run_join(
                 left_stat_var=left_stat_var, right_stat_var=right_stat_var
             )
 
+    # Only a unit that names its recipe or whose prices deflated it takes the wider layout.
+    if left_table.schema.field(UNIT_COLUMN) != right_table.schema.field(UNIT_COLUMN):
+        left_table = widen_frame_table(left_table, recipe=True)
+        right_table = widen_frame_table(right_table, recipe=True)
     left_values = left_table.column(VALUE_COLUMN).take(left_rows).combine_chunks()
     right_values = right_table.column(VALUE_COLUMN).take(right_rows).combine_chunks()
     key_cells = {

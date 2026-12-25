@@ -69,16 +69,24 @@ from dfo_apis.search.retrieval.units.conversion import (
     conversion_period,
     counted_conversion,
 )
-from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
+from dfo_apis.search.retrieval.units.conversion_catalogue import (
+    ConversionCatalogue,
+    current_conversion_catalogue,
+)
 from dfo_apis.search.retrieval.units.departures import (
     conversion_period_fact,
     deflator_omission_fact,
     deflator_omission_undecided_fact,
 )
 from dfo_apis.search.retrieval.units.rate_years import FacetKey as _FacetKey
-from dfo_apis.search.retrieval.units.rate_years import converted_years, served_keys
+from dfo_apis.search.retrieval.units.rate_years import (
+    converted_years,
+    request_base_years,
+    request_rate_gap,
+    served_keys,
+)
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_unsettled_scope
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphInfraError, RateGap
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
@@ -1210,6 +1218,69 @@ def unit_request_period(
     if converted is None:
         return None
     return conversion_period(served=served, converted=converted)
+
+
+def accepted_base_years(
+    mat: Materialised,
+    unit_request: IdentityUnitRequest | None,
+    elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
+) -> tuple[int, ...] | None:
+    """The base years at which the constant-price `unit_request` converts the fresh answer
+    `mat` reads under its `elected` units, whatever base year it names
+    (`rate_years.request_base_years`). With `elected` None, as for a candidate refused before
+    it elected, every row reads the tables.
+
+    None at current prices, with no plan or catalogue, or where no row the units convert
+    states its tables. Every row then reads as the source publishes it, or the conversion
+    refuses with its own cause."""
+    plan, catalogue = mat.read_plan, current_conversion_catalogue()
+    if catalogue is None or plan is None or unit_request is None:
+        return None
+    if unit_request.prices != "constant":
+        return None
+    return request_base_years(
+        plan,
+        unit_request,
+        _reads_under(elected),
+        whole=False,
+        declared_roles=survivor_declared_roles(mat),
+        catalogue=catalogue,
+    )
+
+
+def rate_gap(
+    mat: Materialised,
+    unit_request: IdentityUnitRequest | None,
+    elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None = None,
+    *,
+    whole: bool = False,
+) -> RateGap | None:
+    """What the conversion tables lack for `unit_request`, refused on the answer `mat` reads,
+    and what converts instead (`rate_years.request_rate_gap`). `whole` is whether the answer
+    reads every year of its window, as a stored definition does
+    (`promote_ground.keeps_every_year`). None where it is unknown, as for
+    `accepted_base_years`."""
+    plan, catalogue = mat.read_plan, current_conversion_catalogue()
+    if catalogue is None or plan is None or unit_request is None:
+        return None
+    return request_rate_gap(
+        plan,
+        unit_request,
+        _reads_under(elected),
+        whole=whole,
+        declared_roles=survivor_declared_roles(mat),
+        catalogue=catalogue,
+    )
+
+
+def _reads_under(
+    elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
+) -> Callable[[str, _FacetKey], bool]:
+    """Whether a row reads the conversion tables under the `elected` units (`_reads_tables`),
+    every row where they are None."""
+    return lambda sv, key: (
+        elected is None or _reads_tables(facet_selections(elected.get(sv, ()), key))
+    )
 
 
 def narrowed_request(date_request: DateRequest | None, period: ConversionPeriod) -> DateRequest:

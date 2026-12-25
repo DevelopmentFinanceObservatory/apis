@@ -12,6 +12,8 @@ HTTP error bodies use the shared RFC 9457 `ProblemDetails` type from
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TypeGuard
 
 import httpx
@@ -32,6 +34,24 @@ from dfo_data_tools.platform.wire.validation import (
     pointer_for_error,
     validation_problem,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class RateGap:
+    """What the conversion tables lack for a refused unit request, and what converts instead.
+
+    `unrated` holds, for each currency the request reads a rate of, the years without one, by
+    ISO code. `asked` is the base year of a constant-price request and `accepted` every other at
+    which the same rows convert, in order, both None at current prices. `window` is the first
+    and last years a narrower window converts, where the refused answer reads a whole window
+    and that is what refuses it, and `window_base_year` the base year to name with it, None
+    where `asked` serves."""
+
+    unrated: Mapping[str, tuple[int, ...]]
+    asked: int | None = None
+    accepted: tuple[int, ...] | None = None
+    window: tuple[int, int] | None = None
+    window_base_year: int | None = None
 
 
 class EngineInputError(Exception):

@@ -165,7 +165,7 @@ _PIN_ONE_UNIT = (
 )
 
 
-def deflated_apart(left: UnitCell, right: UnitCell) -> bool:
+def deflated_apart(left: UnitCell | None, right: UnitCell | None) -> bool:
     """Whether two converted units share a currency, price basis and base year and state
     different deflation bases.
 
@@ -189,9 +189,9 @@ def deflated_apart(left: UnitCell, right: UnitCell) -> bool:
     )
 
 
-def _quoted_unit(unit: UnitCell) -> str:
+def _quoted_unit(unit: UnitCell | None) -> str:
     """`unit` as a message quotes it: the `repr` of its `unit_name`."""
-    return repr(unit_name(unit))
+    return "none" if unit is None else repr(unit_name(unit))
 
 
 def _pin_values(units: Sequence[UnitCell]) -> str:
@@ -595,9 +595,9 @@ class Refusal:
         cls,
         *,
         left_label: str,
-        left_unit: UnitCell,
+        left_unit: UnitCell | None,
         right_label: str,
-        right_unit: UnitCell,
+        right_unit: UnitCell | None,
     ) -> Self:
         """Two independently-resolved sides (`compare`'s left/right,
         `share_of`'s numerator/denominator) include different units. Distinct

@@ -77,6 +77,9 @@ _RECIPIENTS = Lines(
 )
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 
+# The manifest of a base whose amounts are in current prices.
+_NOMINAL = {"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}}
+
 
 def _frame(rows: Sequence[tuple[str, str, float]], *, variable: str = "dcid:SV") -> Frame:
     return frame_of_rows(
@@ -685,6 +688,10 @@ def test_aggregate_sums_over_the_columns_its_by_leaves_out():
     assert _cells(rows, "time_period", "value") == [("2019", 4.0), ("2020", 40.0)]
 
 
+_BELOW = "spec_" + "0" * 32
+"""The dataset that a stored calculation of `_Stored` was made from."""
+
+
 class _Stored(StoredVersions):
     """`StoredVersions` over frames by version id, with no store."""
 
@@ -710,7 +717,11 @@ class _Stored(StoredVersions):
     def version(self, version_id: str):
         # A stored version's facts record its rows, which price its read: the frame's, or
         # those `rows` states. Its manifest, `None` as a derived version's, may bound the
-        # groups a sum of it keeps.
+        # groups a sum of it keeps. A base has one, and the base of a calculation no rows here.
+        if version_id in self.inputs.values():
+            return SimpleNamespace(
+                dataset_id=_BELOW, version_id=version_id, facts={}, inputs={}, manifest=_NOMINAL
+            )
         if version_id not in self.frames:
             raise InputUnreadable(f"version {version_id} has no row")
         rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
@@ -719,7 +730,7 @@ class _Stored(StoredVersions):
             version_id=version_id,
             facts={"coverage": {"rows": rows}},
             inputs=self.inputs,
-            manifest=self.manifest,
+            manifest=self.manifest if self.inputs else {**_NOMINAL, **(self.manifest or {})},
         )
 
     def stored_frame(self, version) -> Frame:
@@ -1323,7 +1334,7 @@ def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stor
                 at: "f" if step[at] == "a" else step[at] for at in ("input", "of") if at in step
             }
             steps = [{"as": "f", "op": "filter", "input": "a", "where": chosen}, {**step, **read}]
-        inputs_of = {"x": _A.version_id} if stored else None
+        inputs_of = {"x": "cv_" + "0" * 32} if stored else None
         rows = _over_bases(
             frames, index, steps, lines=dict.fromkeys(frames, lines), inputs_of=inputs_of
         )
@@ -1900,7 +1911,7 @@ class _Again(StoredVersions):
             version_id=version_id,
             facts={"coverage": {"rows": self.frames[version_id].num_rows}},
             inputs={} if base else {"c": _C.version_id},
-            manifest={"trace": _counts([self.frames[version_id]])} if base else None,
+            manifest={**_NOMINAL, "trace": _counts([self.frames[version_id]])} if base else None,
             resolved_periods=None,
         )
         return row

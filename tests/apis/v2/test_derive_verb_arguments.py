@@ -20,6 +20,7 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _VERSIONS = {
     name: InputVersion(dataset_id=f"spec_{letter * 32}", version_id=f"cv_{letter * 32}")
@@ -520,7 +521,7 @@ def test_a_verb_call_and_its_derive_give_the_same_figures(roles, verb, arguments
         posted=steps,
         pointer="/derive",
         restored=False,
-        rollup_roles=frozenset,
+        code_index=lambda: load_index(INDEX_FIXTURE),
     )
 
     derived = _figures(derived_request(document, versions=versions, lines=lines), frames)

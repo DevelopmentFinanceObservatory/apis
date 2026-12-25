@@ -236,6 +236,22 @@ uv run python scripts/record_origin_catalogue_fixture.py --eval-from /tmp/catalo
 
 By hand, when `tests/data_tools/indexes/origin_catalogue/serving/test_fixture.py` reports that a committed build stopped loading or matching, as after a change to `dfo_data_tools.indexes.origin_catalogue.tables.schema.CATALOGUE_FORMAT_VERSION`. The eval build comes from `python -m dfo_data_tools.indexes.origin_catalogue.build.job --local-dir` (see `tests/fixtures/origin_catalogue_eval/README.md`).
 
+## `series_prices.py`
+
+Writes `packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/tables/data/series_prices.toml`: the currency and the prices of the amounts of money whose variables do not state them in the graph, and the collection whose base year each shares. It reads the titles in one origin catalogue build, the World Bank's own list of its World Development Indicators, and the packaged taxonomy.
+
+```bash
+uv run python scripts/series_prices.py <catalogue build directory> <World Bank list>
+```
+
+At each graph release, run the check. It compares the served values of every series at constant prices with its pair at current prices, and fails where the series of one collection no longer share a base year, as after the World Bank rebases some of them. It needs `SEARCH_GRAPH_BASE` and `SEARCH_GRAPH_TOKEN`, as the script below does.
+
+```bash
+uv run --env-file .env python scripts/series_prices.py --check
+```
+
+Write the file again when `tests/apis/stores/specs/test_series_prices.py` names a series without prices, and read the difference before committing it.
+
 ## `record_per_n_units.py`
 
 Records every unit whose ref or label reads as a value per N of something, from the three unit classes on the dev graph and the UN System Data Commons, to `tests/fixtures/per_n_units.json`. `tests/data_tools/indexes/unit_words/test_per_n_units.py` holds each one to the unit registry, so a new unit needs a registry row or a named exclusion. Needs `SEARCH_GRAPH_BASE`. `SEARCH_GRAPH_TOKEN`, when set, goes as the `x-graph-token` header, and a `*.run.app` base also takes a Cloud Run ID token from Application Default Credentials, so run `gcloud auth application-default login` first. The UN System Data Commons needs neither.

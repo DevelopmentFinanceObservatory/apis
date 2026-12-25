@@ -53,6 +53,7 @@ from search.engine.entry.parsed_fields import parsed_bind_query
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
+from search.engine.region.base_year_default import settles_base_years
 from search.engine.region.bound_options import counts_bound_options
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.result import RegionResult, without_relaunches
@@ -335,6 +336,7 @@ class CacheScope:
                 counts_bound_options=counts_bound_options(),
                 row_identities=self._row_identities,
                 unread_base_warned=warns_unread_bases(),
+                base_years_settled=settles_base_years(),
             )
             if self.active or durable is not None
             else None

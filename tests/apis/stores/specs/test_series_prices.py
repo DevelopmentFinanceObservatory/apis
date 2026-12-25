@@ -1,0 +1,90 @@
+"""Every amount of money the packaged taxonomy serves has its prices stated or declared."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from typing import Any
+
+import pytest
+
+from dfo_apis.stores.specs.runtime import runtime_rules
+from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    SeriesAmount,
+    declared_amount,
+    packaged_series_prices,
+)
+
+# The ends that the World Bank gives the codes of amounts: current and constant, in dollars and in
+# local currency. The UN's copies of its series keep them.
+_AMOUNT = re.compile(r"_(CD|KD|CN|KN|LCU|USD|PPP|XDC)(_AD)?$")
+# Indexes of arms traded, whose titles name no currency.
+_INDEXES = {"worldBank/MS_MIL_MPRT_KD", "worldBank/MS_MIL_XPRT_KD"}
+
+
+def _names(five_tuple: str) -> tuple[str, str, str]:
+    population, measure, *_ = five_tuple.split("|")
+    return measure, population, five_tuple
+
+
+def _listed() -> dict[str, Any]:
+    return tomllib.loads(packaged_series_prices().read_text("utf-8"))
+
+
+def test_every_series_named_as_an_amount_is_declared_or_listed_as_no_money():
+    no_money = _INDEXES.union(_listed()["not_money"])
+    amounts = {
+        name: _names(family.five_tuple)
+        for family in runtime_rules().working.families
+        if family.five_tuple.split("|")[3] not in PRICES_BY_QUALIFIER
+        for name in _names(family.five_tuple)[:2]
+        if _AMOUNT.search(name)
+    }
+
+    assert len(amounts) > 300
+    assert {name for name, each in amounts.items() if declared_amount(each) is None} <= no_money
+    assert not {name for name in no_money if declared_amount([name])}
+
+
+def test_the_listed_series_are_served_and_are_declared_once():
+    listed = _listed()
+    every = [series for each in listed["amounts"] for series in each["series"]]
+    every += listed["not_money"]
+    served = {
+        name for family in runtime_rules().working.families for name in _names(family.five_tuple)
+    }
+
+    assert len(every) == len(set(every))
+    assert served.issuperset(every)
+
+
+_WDI = "World Development Indicators"
+
+
+@pytest.mark.parametrize(
+    ("name", "amount"),
+    [
+        ("worldBank/NY_GDP_MKTP_KD", SeriesAmount("USD", "constant", _WDI)),
+        ("worldBank/NE_EXP_GNFS_KD", SeriesAmount("USD", "constant", _WDI)),
+        # Aid is kept at another base year than output.
+        ("worldBank/DT_ODA_ODAT_KD", SeriesAmount("USD", "constant", "World Bank aid")),
+        ("worldBank/NY_GDP_MKTP_CD", SeriesAmount("USD", "current")),
+        ("worldBank/NY_GDP_MKTP_CN", SeriesAmount("local", "current", _WDI)),
+        ("worldBank/NY_GDP_MKTP_KN", SeriesAmount("local", "constant", _WDI)),
+        ("worldBank/NY_GDP_MKTP_PP_CD", SeriesAmount("international", "current", _WDI)),
+        # A series that the World Bank's list of its indicators does not have.
+        ("worldBank/EA_PRD_AGRI_KD", SeriesAmount("USD", "constant")),
+        ("undata/unido/SERIES-NA_CUD", SeriesAmount("USD", "current")),
+        ("undata/ilo/SERIES-EAR_EMTA_NB_LCU", SeriesAmount("local", "not_known")),
+        # The registry alone declares this one.
+        ("undata/sdg/SERIES-GF_COM_PPPI_KD", SeriesAmount("not_known", "constant")),
+        ("undata/ilo/SERIES-GDP_211P_NB", SeriesAmount("international", "not_known")),
+        ("worldBank/HF_UHC_NOP1_CG", SeriesAmount("international", "not_known")),
+        ("worldBank/HF_UHC_NOP1_ZS", None),
+        ("worldBank/NY_GDP_MKTP_KD_ZG", None),
+        ("worldBank/PA_NUS_FCRF", None),
+    ],
+)
+def test_a_series_is_declared_as_its_publisher_states_it(name, amount):
+    assert declared_amount([name]) == amount
