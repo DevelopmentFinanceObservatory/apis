@@ -915,16 +915,16 @@ def _write_version(
 def _state_unit_caution(
     tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
 ) -> None:
-    """Add to the locked `row`, which keeps its own facts, the warning of a build's `facts` that its
-    figures are not in the unit they are labelled with (`price_basis.other_amounts_caution`)."""
+    """State on the locked `row`, which keeps its own facts, the warning of a build's `facts` that its
+    figures are not in the unit they are labelled with (`price_basis.other_amounts_caution`), in
+    place of the one it has."""
     stated = cast("list[Mapping[str, object]]", row.facts.get("warnings") or [])
-    added = [
-        each
-        for each in cast("list[Mapping[str, object]]", facts.get("warnings") or [])
-        if each["code"] == UNIT_CONVERSION_UNAVAILABLE and each not in stated
-    ]
-    if added and not row.inputs:
-        v2_versions.state_facts(tx, row.version_id, {"warnings": [*stated, *added]})
+    built = cast("list[Mapping[str, object]]", facts.get("warnings") or [])
+    now = [each for each in built if each["code"] == UNIT_CONVERSION_UNAVAILABLE]
+    before = [each for each in stated if each["code"] == UNIT_CONVERSION_UNAVAILABLE]
+    if now and now != before and not row.inputs:
+        others = [each for each in stated if each not in before]
+        v2_versions.state_facts(tx, row.version_id, {"warnings": [*others, *now]})
 
 
 def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:

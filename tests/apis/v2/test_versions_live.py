@@ -772,6 +772,33 @@ def test_a_dataset_that_has_a_version_keeps_its_figures_and_says_what_unit_they_
     assert not schema_errors("VersionFacts", again.json())
 
 
+def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    stored = rig.post().json()["id"]
+    [(before,)] = _sql("SELECT files FROM datasets.v2_version")
+    _asked_in_us_dollars(monkeypatch)
+    says = build.other_amounts_caution
+
+    def refreshed() -> list[str]:
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+        again = rig.post()
+        assert again.is_success and again.json()["id"] == stored, again.text
+        warnings = again.json()["warnings"]
+        return [
+            each["detail"] for each in warnings if each["code"] == "unit_conversion_unavailable"
+        ]
+
+    first = refreshed()
+    assert len(first) == 1
+    assert refreshed() == first
+    monkeypatch.setattr(
+        build, "other_amounts_caution", lambda asked: {**(says(asked) or {}), "detail": "Reworded."}
+    )
+    assert refreshed() == ["Reworded."]
+    assert _sql("SELECT files FROM datasets.v2_version") == [(before,)]
+    assert _sql("SELECT 1 FROM datasets.operation WHERE state = 'failed'") == []
+
+
 def test_a_deployment_without_identity_version_2_promotes_no_version_2_row(
     store, tmp_path, v2_identity, monkeypatch
 ):
