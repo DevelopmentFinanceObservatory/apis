@@ -28,6 +28,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     ComponentRole,
     CompositeDeclaration,
 )
+from dfo_data_tools.materialise.conversion.convert import ConversionRecord, RateOmission
 from dfo_data_tools.materialise.frames.content_version import mint_version_from_chunks
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.frames.statistics import (
@@ -39,6 +40,7 @@ from dfo_data_tools.materialise.output.profile import (
     compute_output_profile,
     compute_output_profile_from_chunks,
 )
+from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run import composite as composite_module
 from dfo_data_tools.materialise.run.composite import (
@@ -323,6 +325,92 @@ def test_a_component_that_reads_gaps_as_unknown_holds_the_years_its_rows_hold_fo
     assert {period for _, _, period, _, _ in _rows(result)} == {"2011", "2012"}
     assert _summary(result, "imputed")["dropped_years"] == [2013]
     assert _summary(result, "bilateral")["dropped_years"] == []
+
+
+def _without_rates(
+    held: ComponentResult, omissions: Sequence[RateOmission], *, member: str
+) -> ComponentResult:
+    """`held` whose conversion of `member` left `omissions` out for a missing rate."""
+    record = ConversionRecord(
+        recipe_id="ConversionRecipeDAC",
+        exchange_rate_table_version="rates-v1",
+        deflator_table_version=None,
+        native_currency="CurrencyUSD",
+        native_unit_ref="CurrencyUSD",
+        table_provenance_id="provenance/rates",
+        table_refresh_date=None,
+        fallback_count=0,
+        fallback_examples=(),
+        projected_count=0,
+        projected_examples=(),
+        rate_omitted=tuple(omissions),
+    )
+    records = {**held.result.member_conversion_records, member: record}
+    return replace(held, result=replace(held.result, member_conversion_records=records))
+
+
+@pytest.mark.parametrize(
+    ("composite", "year", "refuses"),
+    [
+        pytest.param(_STACKED, 2010, False, id="stacked-a-year-the-other-table-lacks"),
+        pytest.param(_STACKED, 2011, True, id="stacked-a-year-one-recipient-still-has"),
+        pytest.param(_STACKED, 2013, True, id="stacked-a-year-no-row-of-the-component-is-left-in"),
+        pytest.param(_SPLICED, 2017, False, id="spliced-a-year-of-the-other-component"),
+        pytest.param(_SPLICED, 2018, True, id="spliced-a-year-of-its-own"),
+    ],
+)
+def test_rows_without_a_rate_refuse_only_in_a_year_the_composite_serves(composite, year, refuses):
+    """The component's Ghana row of `year` had no rate. The composed frame leaves `year` out
+    and the summary counts the row, or the composite refuses: no served year lacks the row."""
+    omission = RateOmission(year=year, rows=1, keys=(f"CurrencySAR@{year}",))
+    if composite is _STACKED:
+        first = component(
+            composite,
+            "bilateral",
+            [(_B, "country/KEN", held, 10.0) for held in (2010, 2011, 2012)],
+            provenance=_CRS,
+            members=[_B],
+            covered=(2010, 2011, 2012, 2013),
+        )
+        other = component(
+            composite,
+            "imputed",
+            [(_I, "country/KEN", held, 1.0) for held in (2011, 2012, 2013)],
+            provenance=_IMPUTED,
+            members=[_I],
+        )
+        served = {"2011", "2012"}
+    else:
+        first = component(
+            composite,
+            "headline_ge",
+            [(_B, "country/KEN", held, 10.0) for held in (2018, 2019)],
+            provenance=_DAC1,
+            members=[_B],
+        )
+        other = component(
+            composite,
+            "headline_net",
+            [(_I, "country/KEN", held, 1.0) for held in (2016, 2017)],
+            provenance=_DAC1,
+            members=[_I],
+        )
+        served = {"2016", "2017", "2018", "2019"}
+    first = _without_rates(first, [omission], member=_B)
+
+    if refuses:
+        with pytest.raises(RateCoverageGapError) as refused:
+            _compose([first, other], composite=composite)
+        assert (refused.value.cause, refused.value.entities) == ("rate_missing", omission.keys)
+        return
+
+    result = _compose([first, other], composite=composite)
+
+    assert {period for _, _, period, _, _ in _rows(result)} == served
+    summary = _summary(result, first.role)
+    assert summary["rate_missing"] == {"rows": 1, "years": [year], "keys": list(omission.keys)}
+    assert year in summary["dropped_years"]
+    assert "rate_missing" not in _summary(result, other.role)
 
 
 def test_an_internal_gap_leaves_the_year_out_of_every_component():
