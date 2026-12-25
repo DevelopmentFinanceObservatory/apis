@@ -994,6 +994,17 @@ def test_an_excluded_party_class_stays_an_entity() -> None:
     assert part == request.parts[0]
 
 
+@pytest.mark.parametrize(
+    ("words", "stays"), [("recipient code 236", True), ("donor 5", True), ("top 10 donors", False)]
+)
+def test_a_party_named_by_a_number_stays_an_entity(words, stays) -> None:
+    """It names one party, so the part refuses it as a place."""
+    entity = {"text": words, "role_text": "destination"}
+    request = _request(f"Aid to {words}", {"variable_text": "aid", "entities": [entity]})
+    (part,) = _read(request, _Resolver({words: NotFound()}))
+    assert bool(part.entities) == stays
+
+
 def test_a_misspelt_place_stays_an_entity() -> None:
     """A name the resolver offers a near match for is a place, and refuses as one."""
     request = _request(

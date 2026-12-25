@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
@@ -243,7 +244,14 @@ def _read_part(
 def _unplaced(entity: ParsedEntity, resolution: Resolution) -> bool:
     """Whether `entity` names a class of parties and no place: the resolver finds nothing
     for its words, lacks the near match a misspelt place would have, and the words name no
-    whole population of a side (`whole_totals.named_whole`, "official donors")."""
+    whole population of a side (`whole_totals.named_whole`, "official donors"). A number after a
+    class or "code" ("recipient code 236") names one party, so the words stay a place."""
+    words = folded_words(entity.identity)
+    if any(
+        number.isdigit() and (word in {"code", "codes"} or class_noun_axis(word) is not None)
+        for word, number in pairwise(words)
+    ):
+        return False
     return (
         isinstance(resolution, NotFound)
         and not resolution.near_matches
