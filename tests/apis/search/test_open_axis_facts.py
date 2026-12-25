@@ -88,10 +88,11 @@ def test_undeclared_count_equals_members_missing_the_key():
     assert None in modality.values
 
 
-def test_a_bound_property_never_reaches_the_output():
+def test_only_a_bound_property_is_marked_bound():
     members = _index_members(_SHARED_PURPOSE_A, _SHARED_PURPOSE_B)
     axes = open_constraint_axes({"crsPurpose": ["CRSPurposeCode11330"]}, members, value_labels={})
-    assert all(a.property != "crsPurpose" for a in axes)
+    assert {a.property for a in axes if a.bound} == {"crsPurpose"}
+    assert len(axes) > 1
 
 
 def test_index_sourced_and_recall_sourced_members_agree():

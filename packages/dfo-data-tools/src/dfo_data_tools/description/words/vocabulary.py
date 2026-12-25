@@ -47,7 +47,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleWording,
 )
 
-COMPOSER_VERSION: Final = "11"
+COMPOSER_VERSION: Final = "12"
 """The version of how the composer phrases sentences from the same words. Raising it moves
 every `voc_` revision. An edit to the packaged word tables moves the revision on its own
 (`vocabulary_revision`)."""

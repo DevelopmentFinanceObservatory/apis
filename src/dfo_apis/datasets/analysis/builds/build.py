@@ -166,9 +166,11 @@ from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MEASURES_MIXED,
     MeasuresMixed,
+    SplicedRead,
+    combined,
     measure_warnings,
     measures_mixed,
-    spliced_composite,
+    spliced_read,
 )
 from dfo_apis.datasets.analysis.builds.passed_on import lacks_codes, passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
@@ -679,8 +681,10 @@ class StoredVersions:
     computed_again: dict[str, _ComputedAgain | None] = field(default_factory=dict)
     # The derived inputs that could not be computed again although no step adds, by version.
     not_read_again: set[str] = field(default_factory=set, init=False)
-    # The spliced composites each version is made from (`spliced`).
-    composites: dict[str, tuple[CompositeDeclaration, ...]] = field(default_factory=dict)
+    # What each version reads of spliced composites (`spliced`).
+    spliced_reads: dict[str, tuple[SplicedRead, ...]] = field(default_factory=dict)
+    # The versions made from a base whose definition is gone, so what it measures is not known.
+    base_gone: set[str] = field(default_factory=set, init=False)
     # Whether a run may add up rows of two roots. A summed root's rows have a label of the
     # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
@@ -849,8 +853,21 @@ class StoredVersions:
             self._read_again(versions, permit=permit, ledger=ledger)
             return
         # No step adds, and what one takes away holds no difference, so nothing is checked. A value
-        # can still rest on two measures of a dataset that its input was made from.
-        spliced = {name: each for name, each in versions.items() if self.spliced(each.version_id)}
+        # can still rest on two measures of a dataset that its input was made from, or may be made
+        # from where a definition is gone.
+        ids = [version.version_id for version in versions.values()]
+        mixing = {composite.provenance for composite in self._may_mix(ids)}
+        spliced = {
+            name: each
+            for name, each in versions.items()
+            if mixing
+            and (
+                each.version_id in self.base_gone
+                or any(
+                    read.composite.provenance in mixing for read in self.spliced(each.version_id)
+                )
+            )
+        }
         if spliced:
             self._read_again(spliced, permit=permit, ledger=ledger)
         for version in versions.values():
@@ -858,35 +875,48 @@ class StoredVersions:
                 self.computed_again[version.version_id] = None
                 self.not_read_again.add(version.version_id)
 
-    def spliced(self, version_id: str) -> tuple[CompositeDeclaration, ...]:
-        """The spliced composites the version `version_id` is made from, its inputs' included
-        (`measure_changes`). A base whose definition is gone names none."""
-        if version_id not in self.composites:
+    def spliced(self, version_id: str) -> tuple[SplicedRead, ...]:
+        """What the version `version_id` reads of each spliced composite, through its inputs too
+        (`measure_changes`). A base whose definition is gone names none, and `base_gone` records
+        each version made from it."""
+        if version_id not in self.spliced_reads:
             version = self.version(version_id)
             if version.inputs:
                 found = [each for below in version.inputs.values() for each in self.spliced(below)]
+                if self.base_gone.intersection(version.inputs.values()):
+                    self.base_gone.add(version_id)
             else:
                 try:
-                    composite = spliced_composite(self._definition(version.dataset_id))
+                    read = spliced_read(self._definition(version.dataset_id))
                 except InputUnreadable:
-                    composite = None
-                found = [] if composite is None else [composite]
-            self.composites[version_id] = tuple({each.provenance: each for each in found}.values())
-        return self.composites[version_id]
+                    read = None
+                    self.base_gone.add(version_id)
+                found = [] if read is None else [read]
+            self.spliced_reads[version_id] = combined(found)
+        return self.spliced_reads[version_id]
+
+    def _may_mix(self, version_ids: Collection[str]) -> list[CompositeDeclaration]:
+        """The spliced composites whose measures a value over `version_ids` can mix: those they
+        read several measures of between them. A base whose definition is gone can read any measure
+        of a composite that another base names, so each of those counts. Where no base names one,
+        there is none to check."""
+        reads = combined(each for one in version_ids for each in self.spliced(one))
+        gone = not self.base_gone.isdisjoint(version_ids)
+        return [read.composite for read in reads if gone or read.mixes]
 
     def measures_mixed(
         self, evaluation: Evaluation, versions: Mapping[str, InputVersion]
     ) -> list[MeasuresMixed]:
         """What the values of `evaluation`, over `versions`, mix of the measures of a spliced
         composite (`measure_changes.measures_mixed`), with the names of the inputs made from it."""
-        composites: dict[str, CompositeDeclaration] = {}
         inputs: dict[str, list[str]] = {}
         for name, version in versions.items():
             for each in self.spliced(version.version_id):
-                composites[each.provenance] = each
-                inputs.setdefault(each.provenance, []).append(name)
+                inputs.setdefault(each.composite.provenance, []).append(name)
         mixed = measures_mixed(
-            evaluation.amounts, frame=evaluation.frame, composites=composites.values()
+            evaluation.amounts,
+            frame=evaluation.frame,
+            composites=self._may_mix([version.version_id for version in versions.values()]),
         )
         return [replace(each, inputs=tuple(inputs[each.composite.provenance])) for each in mixed]
 
@@ -1099,13 +1129,13 @@ class StoredVersions:
 
     def _measures_known(self, version_id: str, *, own: Sequence[Mapping[str, Any]]) -> bool:
         """Whether the measures that a value over the input `version_id` counts are known, so
-        that the `own` cautions of the version name those it mixes."""
-        return (
-            version_id not in self.not_read_again
-            and bool(self.spliced(version_id))
-            and not any(
-                each["code"] == MEASURES_MIXED and "spans" not in each["params"] for each in own
-            )
+        that the `own` cautions of the version name those it mixes. Where its bases read one
+        measure between them, no value of it mixes two, and where a base is gone and no other
+        names a composite, nothing was checked."""
+        if not self._may_mix([version_id]):
+            return version_id not in self.base_gone
+        return version_id not in self.not_read_again and not any(
+            each["code"] == MEASURES_MIXED and "spans" not in each["params"] for each in own
         )
 
     def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:

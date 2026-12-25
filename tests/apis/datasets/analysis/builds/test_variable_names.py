@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -21,9 +22,17 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
 )
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
+from dfo_apis.presentation.components.mapped_card import (
+    LiveCardCheck,
+    MappingDeferred,
+    _Live,
+    _RequiredLabels,
+)
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from tests.apis.presentation.components.test_chart import _COMPONENT, _ETH, source
 
@@ -82,6 +91,7 @@ _HEALTH, _EDUCATION = ({"column": "purpose", "in": [f"code/{c}"]} for c in ("hea
 _YEAR = {"column": "period", "comparison": "=", "value": 2020}
 _DONOR = {"column": "provider", "in": ["country/FRA"]}
 _SUM = _step("total", "aggregate", "aid", operation="sum", by=[])
+_POSITIONS = {"period": "all", "per_period": True, "limit": "all", "output": "position"}
 
 
 @pytest.fixture
@@ -236,6 +246,41 @@ def named(monkeypatch: pytest.MonkeyPatch):
             [_DIVIDED, _step("s", "share", "each", "gni", operation="quotient")],
             "Gross ODA as a share of gross national income per gross national income",
         ),
+        (
+            [_DIVIDED, _step("r", "rank", "each", **_POSITIONS)],
+            "Rank by gross ODA as a share of gross national income",
+        ),
+        (
+            [
+                _DIVIDED,
+                _step("r", "rank", "each", **_POSITIONS),
+                _step("f", "filter", "r", where=_YEAR),
+                _step("g", "growth", "f", operation="difference"),
+            ],
+            "Change in rank by gross ODA as a share of gross national income",
+        ),
+        (
+            [
+                _DIVIDED,
+                _step("r", "rank", "each", **{**_POSITIONS, "limit": 3, "output": "amount"}),
+            ],
+            "Gross ODA as a share of gross national income",
+        ),
+        *(
+            (
+                [
+                    _step("r", "rank", "aid", **_POSITIONS),
+                    {**_FRANCE, "input": "r"},
+                    {**_GERMANY, "input": second},
+                    _step("d", "compare", "FRA", "DEU", operation="difference"),
+                ],
+                name,
+            )
+            for second, name in [
+                ("r", "Rank by gross ODA, France minus Germany"),
+                ("aid", "Rank by gross ODA (France) minus gross ODA (Germany)"),
+            ]
+        ),
         # The title is shortened, and no member. The year of its prices is no filter.
         (
             [
@@ -305,9 +350,10 @@ def test_each_measure_of_a_dataset_summed_apart_has_its_own_name(named) -> None:
     }
 
 
-def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(named, monkeypatch) -> None:
-    named([_DIVIDED])
-    stream, version = source((_ETH, "2020", 10), variables=(f"dcid:{_REF}",))
+def _over(named, monkeypatch, steps, *refs):
+    """The file of a version of `steps` with a row under each of `refs`, and the version."""
+    named(steps)
+    stream, version = source((_ETH, "2020", 10), variables=tuple(f"dcid:{ref}" for ref in refs))
     lineage, definitions = variable_names._read_lineage(None, None, also=())
     calculation = lineage[_cv(_OVER)]
     version = Version(
@@ -324,13 +370,26 @@ def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(named, monkeypatch)
     monkeypatch.setattr(
         "dfo_apis.presentation.components.chart.chart_manifest", lambda *_, **__: {"computed": True}
     )
-    name = "Gross ODA as a share of gross national income"
+    return stream, version
+
+
+@pytest.mark.parametrize(
+    "steps, ref, name",
+    [
+        ([_DIVIDED], _REF, "Gross ODA as a share of gross national income"),
+        ([_step("r", "rank", "aid", **_POSITIONS)], _AID, "Rank by gross ODA"),
+    ],
+)
+def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(
+    named, monkeypatch, steps, ref, name
+) -> None:
+    stream, version = _over(named, monkeypatch, steps, ref)
 
     drawn = draw_chart(
         stream, version=version, kind="line", intent={}, datasets=_STORE, enrichment=_Labels()
     ).at_revision(component_id=_COMPONENT, revision=1)
 
-    assert drawn.names == {_REF: name}
+    assert drawn.names == {ref: name}
     assert drawn.public()["resolved_payload"]["component"]["y_axis"]["label"] == name
     assert "ops_" not in str(drawn.public()["resolved_payload"]["component"]["series"][0]["label"])
     stream.seek(0)
@@ -338,6 +397,108 @@ def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(named, monkeypatch)
         stream, version=version, dimension="stat_var", datasets=_STORE, enrichment=_Labels()
     )
     assert list(view["labels"].values()) == [name]
+
+
+_RANKS = [
+    _step("x", "rank", "aid", **_POSITIONS),
+    _step("y", "rank", "gni", **_POSITIONS),
+    _step("d", "compare", "x", "y", operation="difference"),
+]
+_GROWN = _step("g", "growth", "aid")
+
+
+@pytest.mark.parametrize(
+    "steps, ref, saved, maps",
+    [
+        (_RANKS, _REF, "Gross ODA minus gross national income", True),
+        (_RANKS, _REF, "Rank by gross ODA minus rank by gross national income", True),
+        (_RANKS, _REF, "Gross national income minus gross ODA", False),
+        (_RANKS[:1], _AID, "Gross ODA", True),
+        ([_GROWN], _AID, "Gross ODA", True),
+        ([_GROWN], _AID, "Rank by gross ODA", False),
+        (
+            [
+                _FRANCE,
+                _GERMANY,
+                *(_step(f"r{name}", "rank", name, **_POSITIONS) for name in ("FRA", "DEU")),
+                _step("d", "compare", "rFRA", "rDEU", operation="difference"),
+            ],
+            _REF,
+            "Gross ODA, France minus Germany",
+            True,
+        ),
+        # V1 named the changes under a step of two sides.
+        (
+            [_GROWN, _step("s", "share", "g", "gni", operation="quotient")],
+            _REF,
+            "Gross ODA per gross national income",
+            False,
+        ),
+    ],
+)
+def test_a_saved_card_maps_where_the_same_steps_gave_its_label(
+    named, monkeypatch, steps, ref, saved, maps
+) -> None:
+    stream, version = _over(named, monkeypatch, steps, ref)
+    drawn = draw_chart(
+        stream, version=version, kind="line", intent={}, datasets=_STORE, enrichment=_Labels()
+    ).at_revision(component_id=_COMPONENT, revision=1)
+    payload = json.loads(json.dumps(drawn.public()["resolved_payload"]))
+    payload["component"]["y_axis"]["label"] = saved
+    compared = _card_check(monkeypatch, stream, version, payload)
+    if maps:
+        assert compared() == frozenset()
+        return
+    with pytest.raises(MappingDeferred) as deferred:
+        compared()
+    assert deferred.value.code == "labels_differ"
+
+
+def test_a_saved_card_maps_with_a_plain_name_beside_the_bare_id_of_a_calculation(
+    named, monkeypatch
+) -> None:
+    steps = [
+        _DIVIDED,
+        _step("j", "join", "aid", "each", by="recipient"),
+        _step("r", "rank", "j", **_POSITIONS),
+    ]
+    stream, version = _over(named, monkeypatch, steps, _AID, _REF)
+    drawn = draw_chart(
+        stream, version=version, kind="bar", intent={}, datasets=_STORE, enrichment=_Labels()
+    ).at_revision(component_id=_COMPONENT, revision=1)
+    payload = json.loads(json.dumps(drawn.public()["resolved_payload"]))
+    labels = {
+        "Rank by gross ODA": "Gross ODA",
+        "Rank by gross ODA as a share of gross national income": f"dcid:{_REF}",
+    }
+    series = payload["component"]["series"]
+    assert {each["label"] for each in series} == labels.keys()
+    for each in series:
+        each["label"] = labels[each["label"]]
+    assert _card_check(monkeypatch, stream, version, payload, kind="bar")() == frozenset()
+
+
+def _card_check(monkeypatch, stream, version, payload, *, kind="line"):
+    """The check of a saved card of `kind` with `payload` over the version in `stream`."""
+    frame = {"spec_id": version.dataset_id, "content_version": version.version_id}
+    record = SimpleNamespace(
+        component_id="cmp_card",
+        revision=1,
+        stored_intent={"type": f"{kind}_chart", "frame_ref": frame},
+        resolved_payload=payload,
+    )
+    opened = SimpleNamespace(open_reader=lambda name: nullcontext(stream))
+    frames = SimpleNamespace(keeping=SimpleNamespace(objects=dict.fromkeys(Tier, opened)))
+    labels = _RequiredLabels(SimpleNamespace(lookup=_Labels().lookup))
+    check = LiveCardCheck(_STORE)
+    monkeypatch.setattr(check, "_open", lambda: _Live(frames, labels, None))
+    monkeypatch.setattr(stream, "close", lambda: None, raising=False)
+
+    def compared():
+        stream.seek(0)
+        return check(record, kind=kind, intent={}, frame=FrameRef(**frame), version=version)
+
+    return compared
 
 
 def test_a_build_records_the_step_of_each_id_only_for_its_own_steps() -> None:
@@ -444,6 +605,53 @@ def test_two_variables_that_nothing_tells_apart_are_numbered(named) -> None:
     per = {**_DIVIDED, "as": "per", "operation": "quotient"}
     steps = [_DIVIDED, per, _step("both", "join", "each", "per", by="recipient")]
     assert named(steps, refs) == {_REF: f"{either} (1)", _OTHER: f"{either} (2)"}
+
+
+def test_ranks_by_a_variable_the_graph_names_say_so(named) -> None:
+    refs = {"A": "Official aid (net)", _AID: None}
+    ranks = _step("r", "rank", "aid", **_POSITIONS)
+    grown = _step("g", "growth", "aid")
+    named_ranks = {"A": "Rank by official aid (net)", _AID: "Rank by gross ODA"}
+
+    assert named([ranks, _step("f", "filter", "r", where=_DONOR)], refs) == named_ranks
+    assert named([_step("f", "filter", "made", where=_DONOR)], refs, under=[ranks]) == named_ranks
+    assert named([grown, {**ranks, "input": "g"}], refs) == {
+        "A": "Rank by change in official aid (net)",
+        _AID: "Rank by change in gross ODA",
+    }
+    assert named([ranks, {**grown, "input": "r"}], refs) == {
+        "A": "Change in rank by official aid (net)",
+        _AID: "Change in rank by gross ODA",
+    }
+
+
+def test_a_join_with_a_base_of_unknown_variables_keeps_the_plain_name(named, monkeypatch) -> None:
+    ranks = _step("r", "rank", "aid", **_POSITIONS)
+    joined = [ranks, _step("j", "join", "r", "gni", by="recipient")]
+
+    def without_variables(version):
+        found = naming(version)
+        return replace(found, resolved=()) if version.dataset_id in unknown else found
+
+    naming = variable_names._naming
+    monkeypatch.setattr(variable_names, "_naming", without_variables)
+    unknown = {_GNI}
+    assert named(joined, {"A": "Aid"}) == {}
+    unknown = {_AID}
+    assert named([ranks], {"A": "Aid"}) == {"A": "Rank by aid"}
+
+
+@pytest.mark.parametrize(
+    "refs",
+    [
+        {"A": f"{'Net flows ' * 19}one", "B": f"{'Net flows ' * 19}two"},
+        {"A": "Gross ODA", _AID: None},
+    ],
+)
+def test_two_variables_never_have_one_label_after_the_words_of_a_rank(named, refs) -> None:
+    labels = named([_step("r", "rank", "aid", **_POSITIONS)], refs)
+    assert len(set(labels.values())) == len(labels) == 2
+    assert all(label.startswith("Rank by ") and len(label) <= 200 for label in labels.values())
 
 
 def test_changes_of_a_variable_the_graph_names_say_so(named) -> None:

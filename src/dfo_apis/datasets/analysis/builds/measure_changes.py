@@ -13,7 +13,7 @@ where several years share it, one of theirs.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -26,6 +26,7 @@ from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows
 from dfo_apis.datasets.analysis.builds.reader_words import Sides, measures_text
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
+    clipped_window,
     components_splice,
 )
 from dfo_data_tools.indexes.code_index.model.measure_basis import declared_basis
@@ -58,21 +59,61 @@ class MeasuresMixed:
     inputs: tuple[str, ...] = ()
 
 
-def spliced_composite(definition: Mapping[str, Any]) -> CompositeDeclaration | None:
-    """The spliced composite of several measures that the stored base `definition` reads, in
-    either identity version."""
+@dataclass(frozen=True)
+class SplicedRead:
+    """The `measures` of the spliced `composite` that the window of a base, or the windows of the
+    bases of a calculation, reach."""
+
+    composite: CompositeDeclaration
+    measures: tuple[object, ...]
+
+    @property
+    def mixes(self) -> bool:
+        """Whether two of its measures can meet in one value."""
+        return len(self.measures) > 1
+
+
+def spliced_read(definition: Mapping[str, Any]) -> SplicedRead | None:
+    """What the stored base `definition` reads of a spliced composite, in either identity version,
+    `None` where it reads none. A window that names no years, as "all" and "latest" do, can reach
+    every measure."""
     facet = (definition.get("facets") or {}).get("provenance")
     ref = facet.get("ref") if isinstance(facet, Mapping) else facet
     composite = DECLARED_COMPOSITES.get(ref) if isinstance(ref, str) else None
-    if composite is None or not components_splice(composite) or len(_measures(composite)) < 2:
+    if composite is None or not components_splice(composite):
         return None
-    return composite
+    window = _window(definition)
+    reached = [
+        recipe
+        for recipe in composite.components
+        if clipped_window(window, recipe.periods) is not None
+    ]
+    return SplicedRead(composite, tuple(_measures(reached)))
 
 
-def _measures(composite: CompositeDeclaration) -> list[object]:
-    """What the components of `composite` declare to measure, each once. One that declares
-    nothing measures what its dataset is asked for."""
-    return list(dict.fromkeys(map(_measure, composite.components)))
+def combined(reads: Iterable[SplicedRead]) -> tuple[SplicedRead, ...]:
+    """`reads` with the measures of each composite together. Two bases that each read one measure
+    of a composite read two between them."""
+    found: dict[str, SplicedRead] = {}
+    for read in reads:
+        held = found.get(read.composite.provenance)
+        measures = (*(held.measures if held else ()), *read.measures)
+        found[read.composite.provenance] = replace(read, measures=tuple(dict.fromkeys(measures)))
+    return tuple(found.values())
+
+
+def _window(definition: Mapping[str, Any]) -> dict[str, object]:
+    """The window of the stored base `definition` as `clipped_window` reads it. Identity version 2
+    names its years `from` and `to`."""
+    window = definition.get("requested_window") or definition.get("window") or {"kind": "all"}
+    names = {"from": "start_year", "to": "end_year"}
+    return {names.get(key, key): value for key, value in window.items()}
+
+
+def _measures(recipes: Iterable[ComponentRecipe]) -> list[object]:
+    """What `recipes` declare to measure, each once. One that declares nothing measures what its
+    dataset is asked for."""
+    return list(dict.fromkeys(map(_measure, recipes)))
 
 
 def _measure(recipe: ComponentRecipe) -> object:
@@ -227,7 +268,7 @@ def _served_by(source: pa.Table, composite: CompositeDeclaration) -> tuple[_Pair
 def _serving(composite: CompositeDeclaration, year: int) -> int:
     return next(
         (
-            _measures(composite).index(_measure(recipe))
+            _measures(composite.components).index(_measure(recipe))
             for recipe in composite.components
             if recipe.periods is None or recipe.periods.holds(year)
         ),
@@ -281,7 +322,9 @@ __all__ = [
     "MEASURES_MIXED",
     "MeasuresMixed",
     "Span",
+    "SplicedRead",
+    "combined",
     "measure_warnings",
     "measures_mixed",
-    "spliced_composite",
+    "spliced_read",
 ]

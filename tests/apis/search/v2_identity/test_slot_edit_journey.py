@@ -167,7 +167,10 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
     base_slots = stored.identity["shape"]["slots"]
     assert base_slots[_PURPOSE] == {"set": [_HEALTH, _POPULATION]}
 
-    _described(app, stored.spec_id)
+    # The definition binds the purpose to two codes and the two variables state one each, so
+    # the answer lists the axis as bound.
+    (purpose,) = [a for a in _described(app, stored.spec_id)["open_axes"] if a.get("bound")]
+    assert (purpose["axis"], purpose["distinct"], purpose["summable"]) == (_PURPOSE, 2, True)
     purposes = {item["id"]: item for item in _items(client, stored.spec_id, _PURPOSE)}
     assert [
         (i, item["rows"], item["rows_exact"], item.get("parent")) for i, item in purposes.items()
@@ -202,7 +205,9 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
 
     # Route 4 describes the inexact dataset, and route 7 lists its codes, each with its own
     # edit of that dataset.
-    _described(app, health["id"])
+    described = _described(app, health["id"])
+    # One variable states a purpose under health, so the bound axis does not vary.
+    assert not any(axis.get("bound") for axis in described.get("open_axes", []))
     # Route 7 on the health dataset offers health's child, general health, with its rows
     # and parent, and its edit of the health dataset stores and describes too.
     again = {item["id"]: item for item in _items(client, health["id"], _PURPOSE)}

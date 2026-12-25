@@ -1079,7 +1079,7 @@ def measure_axis_values(partition: MeasurePartition) -> list[MeasureAxisValue]:
 def _open_axis_facts(
     axes: Sequence[OpenAxisFact],
 ) -> list[OpenConstraintAxisFact] | None:
-    """Project open constraint axes. Return None when there are no axes.
+    """Project constraint axes. Return None when there are no axes.
 
     An axis appears even with no declared values. A single declared value is
     published only for constant axes. Every declared value is published with its
@@ -1737,7 +1737,12 @@ def build_spec(
         if measure_partition is not None and measure_label.text is not None
         else []
     )
-    resolved_open_axis_facts = _open_axis_facts(open_axis_facts)
+    resolved_open_axis_facts = _open_axis_facts(
+        [axis for axis in open_axis_facts if not axis.bound]
+    )
+    bound_axis_facts = _open_axis_facts(
+        [axis for axis in open_axis_facts if axis.bound and len(axis.values) > 1]
+    )
     resolved_role_axis_facts = _role_axis_facts(
         role_axis_facts, parties=index.parties, datasets=served_datasets
     )
@@ -1925,6 +1930,7 @@ def build_spec(
             or None,
             published_tables=published_tables,
             open_axis_facts=resolved_open_axis_facts,
+            bound_axis_facts=bound_axis_facts,
             role_axis_facts=resolved_role_axis_facts,
         )
         .stating_unserved(

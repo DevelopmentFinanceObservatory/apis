@@ -424,7 +424,50 @@ def _walk(
 # Words a template reads
 
 _KEEPS_VARIABLE: Final = frozenset({"retrieve", "select", "filter", "rank", "aggregate"})
-"""The operations whose output is the variable of their input, so it carries its name."""
+"""The operations whose output is the variable of their input. It has the name of that variable,
+after the words of `lead_of` where the values are its ranks."""
+
+
+def gives_positions(step: Step) -> bool:
+    """Whether `step` is a `rank` whose values are the ranks, 1 for the first, and no amounts: one
+    of each period without a `limit`."""
+    params = _params(step)
+    return step.op == "rank" and params.get("per_period") is True and params.get("limit") is None
+
+
+def lead_of(step: Step) -> str | None:
+    """The words before the name of what `step` reads, in the name of what it gives. `None` where
+    its values are still of that, or it reads two."""
+    if step.op == "growth":
+        return "change in"
+    return "rank by" if gives_positions(step) else None
+
+
+def led_name(name: str, leads: Sequence[str]) -> str:
+    """`name` after the `leads` (`lead_of`) of the steps over it, the first step's first: "rank by
+    change in gross ODA"."""
+    for lead in leads:
+        name = f"{lead} {mid_sentence(name)}"
+    return name
+
+
+def row_sources(steps: Sequence[Step]) -> list[tuple[Step, tuple[str, ...]]]:
+    """The steps whose variables the rows of the last of `steps` can be under, each with the leads
+    (`lead_of`) of the steps from there to the last: a step that writes a variable of its own, or
+    one that reads a stored version. A step is there twice where two sides of a join read it."""
+    by_id = {step.id: step for step in steps}
+
+    def under(step: Step, leads: tuple[str, ...]) -> Iterator[tuple[Step, tuple[str, ...]]]:
+        above = leads if (lead := lead_of(step)) is None else (lead, *leads)
+        reads = _inputs(step).values() if step.op == "join" else [_held(step.input)]
+        read = [by_id[each] for each in reads if isinstance(each, str) and each in by_id]
+        if step.stat_var is not MISSING or not read:
+            yield step, leads if step.stat_var is not MISSING else above
+            return
+        for each in read:
+            yield from under(each, above)
+
+    return list(under(steps[-1], ())) if steps else []
 
 
 @dataclass(slots=True)
@@ -453,21 +496,23 @@ class _Words:
         label = version_label(step_input, self.vocabulary)
         return mid_sentence(label) if label is not None else None
 
-    def variable(self, role: str) -> str | None:
-        """The variable the step's input in `role` includes: the version it traces back to
-        through the steps that keep a variable, else the step that made it. `None` when the
-        role has no input."""
+    def variable(self, role: str) -> tuple[str, bool] | None:
+        """The variable the step's input in `role` includes, and whether its values are ranks by
+        it (`gives_positions`): the version it traces back to through the steps that keep a
+        variable, else the step that made it. `None` when the role has no input."""
         step_input = _inputs(self.step).get(role)
+        ranks = False
         while isinstance(step_input, str):
             earlier = self.steps.get(step_input)
             if earlier is None or earlier.op not in _KEEPS_VARIABLE:
                 break
             if earlier.input is MISSING or earlier.input is None:
                 break
+            ranks = ranks or gives_positions(earlier)
             step_input = earlier.input
         if isinstance(step_input, VersionRef):
-            return step_input.id
-        return step_input if isinstance(step_input, str) else None
+            return step_input.id, ranks
+        return (step_input, ranks) if isinstance(step_input, str) else None
 
     def same_variable(self, role: str, other: str) -> bool:
         """Whether the step's inputs in two roles include one variable."""
@@ -1241,11 +1286,9 @@ def templated_operations() -> frozenset[str]:
 def _output_name(words: _Words) -> str | None:
     """The name of what a step produces, from its inputs' names and its operation."""
     match words.step.op:
-        case op if op in _KEEPS_VARIABLE:
-            return words.input_name()
-        case "growth":
-            name = words.input_name()
-            return f"change in {name}" if name else None
+        case op if op == "growth" or op in _KEEPS_VARIABLE:
+            name, lead = words.input_name(), lead_of(words.step)
+            return name if name is None or lead is None else led_name(name, (lead,))
         case "quotient" | "share":
             numerator = words.input_name("numerator")
             denominator = words.input_name("denominator")

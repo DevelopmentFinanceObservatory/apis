@@ -15,7 +15,8 @@ The id of a step is not made again from a definition, so a build records which s
 (`written_by.WRITTEN_BY`). Where a `join` keeps the rows of two such steps and the version does not
 record it, each has both names, since either could be the wrong one.
 
-After a `growth` step the values are changes, so the label of any variable then says "Change in".
+After a `growth` step the values are changes, so the label of any variable then says "Change in",
+and after a `rank` that gives positions it says "Rank by".
 """
 
 from __future__ import annotations
@@ -43,7 +44,8 @@ from dfo_data_tools.description.records.steps import Step, VersionRef
 from dfo_data_tools.description.text.steps_text import (
     closed_name,
     cut_name,
-    mid_sentence,
+    lead_of,
+    led_name,
     names_apart,
     split_name,
     step_output_names,
@@ -98,12 +100,12 @@ class _Written:
 class _Output:
     """What a step or a version gives: the step it is named by, the variables that a step wrote
     and its rows can be under, the datasets whose own variables its rows can be under, each with
-    how many times the values are changes of theirs, the base datasets under it, and the one member
-    that each column has in all of them, where a filter leaves one."""
+    the words of the steps over it that say what the values are of it (`lead_of`), the base datasets
+    under it, and the one member that each column has in all of them, where a filter leaves one."""
 
     step: str
     variables: tuple[_Written, ...] = ()
-    own: tuple[tuple[str, int], ...] = ()
+    own: tuple[tuple[str, tuple[str, ...]], ...] = ()
     bases: frozenset[str] = frozenset()
     members: Mapping[str, str] = field(default_factory=dict)
 
@@ -111,10 +113,12 @@ class _Output:
 @dataclass
 class _Calculation:
     """The steps of a version and of every calculation under it, in one list. `versions` and
-    `definitions` are the rows of them all (`_read_lineage`)."""
+    `definitions` are the rows of them all (`_read_lineage`). Without `led` no name says that its
+    values are ranks, and none that they are changes unless a later step of two sides reads them."""
 
     versions: Mapping[str, Naming]
     definitions: Mapping[str, Mapping[str, Any]]
+    led: bool = True
     steps: list[Step] = field(default_factory=list)
     written: list[_Written] = field(default_factory=list)
     outputs: dict[str, _Output] = field(default_factory=dict)
@@ -125,7 +129,7 @@ class _Calculation:
         return self.outputs[version_id]
 
     def _output(self, version: Naming) -> _Output:
-        own = ((version.dataset_id, 0),)
+        own: tuple[tuple[str, tuple[str, ...]], ...] = ((version.dataset_id, ()),)
         if not version.inputs:
             ref = VersionRef(id=version.dataset_id, content_version=version.version_id)
             return _Output(
@@ -144,19 +148,21 @@ class _Calculation:
     ) -> _Output:
         read = outputs[step["input"]]
         params = _params(step)
-        if step["op"] == "growth":
+        if "of" not in step:
+            if not self.led and step.get("output") == "position":
+                params["params"].pop("per_period")
+            made = self._add(op=step["op"], input=read.step, **params)
+            output = replace(read, step=made, members=_members(step, read))
+            if (lead := lead_of(self.steps[-1])) is None or not self.led:
+                return output
             return replace(
-                read,
-                step=self._add(op="growth", input=read.step, **params),
+                output,
                 variables=tuple(
-                    replace(each, step=self._add(op="growth", input=each.step, **params))
+                    replace(each, step=self._add(op=step["op"], input=each.step, **params))
                     for each in read.variables
                 ),
-                own=tuple((dataset, changes + 1) for dataset, changes in read.own),
+                own=tuple((dataset, (*leads, lead)) for dataset, leads in read.own),
             )
-        if "of" not in step:
-            made = self._add(op=step["op"], input=read.step, **params)
-            return replace(read, step=made, members=_members(step, read))
         other = outputs[step["of"]]
         bases = read.bases | other.bases
         if step["op"] == "join":
@@ -203,8 +209,9 @@ _COMPARISONS = {">": "gt", ">=": "ge", "<": "lt", "<=": "le", "=": "eq", "!=": "
 
 
 def _params(step: Mapping[str, Any]) -> dict[str, Any]:
-    """The `params` of the `Step` for `step`: a filter's one predicate as `/api` states it, and
-    everything else that a step states beside its inputs as one text."""
+    """The `params` of the `Step` for `step`: a filter's one predicate and a rank that gives
+    positions as `/api` states them, and everything else that a step states beside its inputs as one
+    text."""
     if step["op"] == "filter":
         where = step["where"]
         predicate = {"column": where["column"]}
@@ -216,7 +223,10 @@ def _params(step: Mapping[str, Any]) -> dict[str, Any]:
             predicate = dict(where)
         return {"params": {"predicates": [predicate]}}
     stated = {key: each for key, each in step.items() if key not in ("as", "op", "input", "of")}
-    return {"params": {"stated": json.dumps(stated, sort_keys=True)}} if stated else {}
+    params: dict[str, Any] = {"stated": json.dumps(stated, sort_keys=True)} if stated else {}
+    if step.get("output") == "position":
+        params["per_period"] = True
+    return {"params": params} if params else {}
 
 
 def _members(step: Mapping[str, Any], read: _Output) -> Mapping[str, str]:
@@ -290,6 +300,7 @@ def variable_labels(
     enrichment: LabelLookup,
     deadline: float | None,
     units: Iterable[str] = (),
+    led: bool = True,
 ) -> dict[str, str]:
     """The labels that `written_labels` gives. A reader has its rows by then, so a failed read of
     the store or of a definition costs only the names: each id is then called `CALCULATED`. A
@@ -304,6 +315,7 @@ def variable_labels(
             enrichment=_ReaderLabels(enrichment),
             deadline=deadline,
             units=units,
+            led=led,
         )
     except (*STORE_FAILURES, SpecRegistryError, IdentityError, KeyError, ValueError) as exc:
         logger.warning(
@@ -343,12 +355,16 @@ def written_labels(
     enrichment: LabelLookup,
     deadline: float | None,
     units: Iterable[str] = (),
+    led: bool = True,
 ) -> dict[str, str]:
     """The label of each of `refs`, the ids of the rows' variables without their `dcid:`, that a
     calculation wrote, and of each such id in the unit texts `units`. An id that no step of
     `version` is known by is called `CALCULATED`, so a reader never has the id. `refs` has the
     graph's label of each other variable, which is in the result only where the values are changes
-    of it: "Change in ...". No two variables of the version have one label.
+    of it, "Change in ...", or ranks by it, "Rank by ...". No two of the labels it gives are one.
+
+    Without `led` the labels are those that a card has whose label was made with no such words
+    (`_Calculation`), from the same steps.
 
     Raises:
         DatasetStoreError: the store did not answer.
@@ -370,7 +386,7 @@ def written_labels(
     names: Mapping[str, str] = {}
     titles: Mapping[str, str] = {}
     output = _Output("")
-    calculation = _Calculation(versions, definitions)
+    calculation = _Calculation(versions, definitions, led=led)
     if version.version_id in versions:
         output = calculation.output(version.version_id)
         if wanted:
@@ -382,10 +398,13 @@ def written_labels(
     for ref in sorted({ref for ref in wanted if ref in refs} | (held if wanted else set())):
         if ref.startswith(_SUM):
             name = _sum_name(ref, calculation=calculation, titles=titles, names=names)
-            name = _changed(name, _changes(ref, output, calculation))
+            name = name and led_name(name, _leads(ref, output, calculation))
         else:
             name = _step_name(ref, output.variables, names, sure=False)
         rows[ref] = CALCULATED if name is None else as_label(name)
+    for ref, label in sorted(plain.items()):
+        if leads := _leads(ref, output, calculation):
+            rows[ref] = labels[ref] = as_label(led_name(label, leads))
     by_ref = {each.ref: each for each in output.variables if each.ref is not None}
     rows = names_apart(
         rows,
@@ -394,7 +413,7 @@ def written_labels(
         vocabulary=_vocabulary(titles),
         limit=LABEL_MAX,
     )
-    for ref in wanted:
+    for ref in list(labels):
         if ref in rows:
             labels[ref] = rows[ref]
         # A unit can name a step whose rows are not the result's.
@@ -403,33 +422,25 @@ def written_labels(
                 labels[ref] = as_label(name)
         elif name := _step_name(ref, calculation.written, names, sure=True):
             labels[ref] = as_label(name)
-    for ref, label in plain.items():
-        if changes := _changes(ref, output, calculation):
-            labels[ref] = as_label(cast(str, _changed(label, changes)))
     return labels
 
 
-def _changed(name: str | None, changes: int) -> str | None:
-    """`name` as the values that are changes of it have it, in the words of a growth step."""
-    return "change in " * changes + mid_sentence(name) if name and changes else name
-
-
-def is_change_of(label: str, of: str) -> bool:
-    """Whether `label` names the changes of what is called `of`."""
-    return label == as_label(cast(str, _changed(of, 1)))
-
-
-def _changes(ref: str, output: _Output, calculation: _Calculation) -> int:
-    """How many times the values under `ref`, a variable that no step of two sides wrote, are
-    changes of it. `0` where the rows can have it both ways."""
+def _leads(ref: str, output: _Output, calculation: _Calculation) -> tuple[str, ...]:
+    """The words that say what the values under `ref`, a variable that no step of two sides wrote,
+    are of it (`lead_of`). None where the rows can have it in two ways. A base whose trace names no
+    variables can have any."""
     own = output.own
     if ref.startswith(_SUM):
         own = [each for each in own if each[0] == ref.partition(".")[0]]
-    elif len({changes for _, changes in own}) > 1:
-        resolved = {row.dataset_id: row.resolved for row in calculation.versions.values()}
-        own = [each for each in own if f"dcid:{ref}" in resolved.get(each[0], ())]
-    found = {changes for _, changes in own}
-    return found.pop() if len(found) == 1 else 0
+    elif len({leads for _, leads in own}) > 1:
+        having = {
+            row.dataset_id
+            for row in calculation.versions.values()
+            if not row.inputs and (not row.resolved or f"dcid:{ref}" in row.resolved)
+        }
+        own = [each for each in own if each[0] in having]
+    found = {leads for _, leads in own}
+    return found.pop() if len(found) == 1 else ()
 
 
 def named_facts(facts: Mapping[str, Any], labels: Mapping[str, str]) -> dict[str, Any]:
@@ -594,7 +605,6 @@ __all__ = [
     "family_name",
     "frame_variables",
     "is_calculated",
-    "is_change_of",
     "joined_within_label_max",
     "named_facts",
     "resolved_variables",

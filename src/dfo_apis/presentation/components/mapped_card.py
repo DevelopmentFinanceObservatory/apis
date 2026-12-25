@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 
 from pyarrow import ArrowInvalid
 
-from dfo_apis.datasets.analysis.builds.variable_names import is_change_of, variable_labels
+from dfo_apis.datasets.analysis.builds.variable_names import variable_labels
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.versions.manifests.description_facts import WARNING_DESTINATIONS
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
@@ -137,6 +137,9 @@ _CODE_BY_KEY: Mapping[str, DeferralCode] = {
 and any other key is a setting."""
 
 
+_NAMED_CODES = frozenset({"labels_differ", "units_differ"})
+
+
 def drawing_difference(
     saved: Mapping[str, object],
     drawn: Mapping[str, object],
@@ -149,11 +152,9 @@ def drawing_difference(
 
     Five differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
     drawing records, since an old card predates it (a new member of a unit, a point or a label is
-    a difference); a label or unit that v1 stored as a bare
-    graph id where `/v2` shows the graph's name of that same id (`name_of`), or as the name of a
-    variable where `/v2` says that the values are changes of it (`is_change_of`); and, unless the card
-    is `titled`, the text of its title, which the drawing makes up when the card's intent holds
-    none; and a key number's saved title that states the drawn one twice, as "X — X" cut to
+    a difference); a label or unit that v1 stored as a bare graph id where `/v2` shows the graph's
+    name of that same id (`name_of`); unless the card is `titled`, the text of its title, which the
+    drawing makes up when the card's intent holds none; and a key number's saved title that states the drawn one twice, as "X — X" cut to
     `LABEL_MAX`, which v1 made up for a series named by its measure."""
 
     def compare(
@@ -187,13 +188,10 @@ def drawing_difference(
                 return "order_differs", place
             return found
         if (
-            code in {"labels_differ", "units_differ"}
+            code in _NAMED_CODES
             and isinstance(old, str)
             and isinstance(new, str)
-            and (
-                (name := name_of(old.removeprefix("dcid:"))) == new
-                or is_change_of(new, name or old)
-            )
+            and name_of(old.removeprefix("dcid:")) == new
         ):
             return None
         return code, place
@@ -373,22 +371,14 @@ class LiveCardCheck:
         try:
             drawn = self._drawn(record, kind=kind, intent=intent, version=version)
             saved = _saved_payload(record, frame, live.frames)
-            difference = drawing_difference(
-                cast("Mapping[str, object]", saved["component"]),
-                cast("Mapping[str, object]", drawn["component"]),
-                name_of=lambda ref: (
-                    live.labels.lookup([ref]).get(ref, {}).get("label")
-                    or variable_labels(
-                        {ref: None},
-                        version=version,
-                        datasets=self._datasets,
-                        enrichment=cast("EnrichmentLookup", live.labels),
-                        deadline=None,
-                    ).get(ref)
-                ),
-                # A key number names its measure in its title alone.
-                titled=kind == "key_number" or isinstance(record.stored_intent.get("title"), str),
-            )
+            difference = self._difference(record, saved, drawn, kind=kind, version=version)
+            if difference is not None and difference[0] in _NAMED_CODES and version.inputs:
+                # V1 did not say that values are changes or ranks. The same steps, named without
+                # those words, give the label it stored.
+                unled = self._drawn(record, kind=kind, intent=intent, version=version, led=False)
+                difference = self._difference(
+                    record, saved, unled, kind=kind, version=version, led=False
+                )
         except _LabelsUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc
         if difference is not None:
@@ -398,6 +388,40 @@ class LiveCardCheck:
             )
         return stated_differences(saved, drawn)
 
+    def _difference(
+        self,
+        record: RevisionRecord,
+        saved: Mapping[str, object],
+        drawn: Mapping[str, object],
+        *,
+        kind: str,
+        version: Version,
+        led: bool = True,
+    ) -> tuple[DeferralCode, str] | None:
+        """The `drawing_difference` of two payloads, the second drawn with `led`. A bare id is
+        named as that drawing names it."""
+        labels = self._open().labels
+
+        def name_of(ref: str) -> str | None:
+            if label := labels.lookup([ref]).get(ref, {}).get("label"):
+                return label
+            return variable_labels(
+                {ref: None},
+                version=version,
+                datasets=self._datasets,
+                enrichment=cast("EnrichmentLookup", labels),
+                deadline=None,
+                led=led,
+            ).get(ref)
+
+        return drawing_difference(
+            cast("Mapping[str, object]", saved["component"]),
+            cast("Mapping[str, object]", drawn["component"]),
+            name_of=name_of,
+            # A key number names its measure in its title alone.
+            titled=kind == "key_number" or isinstance(record.stored_intent.get("title"), str),
+        )
+
     def _drawn(
         self,
         record: RevisionRecord,
@@ -405,8 +429,10 @@ class LiveCardCheck:
         kind: str,
         intent: Mapping[str, object],
         version: Version,
+        led: bool = True,
     ) -> Mapping[str, object]:
-        """The payload of the `/v2` drawing, whose rows a read can serve within its bounds."""
+        """The payload of the `/v2` drawing, whose rows a read can serve within its bounds, its
+        labels as `led` says (`draw_chart`)."""
         from dfo_apis.presentation.components.chart import chart_intent, draw_chart
 
         live = self._open()
@@ -429,6 +455,7 @@ class LiveCardCheck:
                     datasets=self._datasets,
                     enrichment=labels,
                     stored_selection=True,
+                    led=led,
                     saved_on=SavedOn(
                         FrameRef(**cast("Mapping[str, str]", record.stored_intent["frame_ref"])),
                         self._datasets,
