@@ -104,7 +104,7 @@ deleted or written, and the action is refused as `keep_in_flight` until a rerun 
 finished or ended. An unexpired imported version missing an object, a tombstone reading as
 missing, has its files placed again the same way and keeps its `expires_at`, which the names'
 registrations already bound. The action is `placed_again`. Where the dataset has
-a block, one that stands or a lifted one (`dataset_blocks.import_blocks`), nothing is imported,
+a block, one that stands or a lifted one (`dataset_ids.import_blocks`), nothing is imported,
 placed again or kept from `ai`'s copy, and the action is refused as `dataset_blocked`: a corrected
 source does not correct the frame. `--accept-blocked` takes one such pair by name, once its values
 are compared with the withdrawn ones.
@@ -698,7 +698,9 @@ def _import(
     version, mapping = planned.version, planned.mapping
     with store.transaction() as tx:
         # Read before the withdrawal, as `pin_migration.keep_planned` does.
-        refusal = keeping.import_refusal(tx, version.dataset_id)
+        refusal = keeping.import_refusal(
+            tx, version.dataset_id, sources=keeping.sources_read(version)
+        )
         row = v2_versions.get_version(tx, version_id)
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         held = row is not None and bool(v2_versions.live_holds(tx, version_id))

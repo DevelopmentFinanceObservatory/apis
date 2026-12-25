@@ -398,5 +398,6 @@ def test_the_names_of_a_dataset_outlive_its_definition(caplog: pytest.LogCapture
     names = withdrawn_names((kept, lost, broken, made))
 
     assert names == {"spec_a", "content_a", "spec_b", "spec_c", "spec_d"}
-    (record,) = caplog.records
-    assert getattr(record, JSON_FIELDS_ATTR)["datasets"] == ["spec_b", "spec_d"]
+    unread, unknown = (getattr(record, JSON_FIELDS_ATTR) for record in caplog.records)
+    assert (unread["dataset"], unread["reason"]) == ("spec_d", "JSONDecodeError")
+    assert unknown["datasets"] == ["spec_b", "spec_d"]

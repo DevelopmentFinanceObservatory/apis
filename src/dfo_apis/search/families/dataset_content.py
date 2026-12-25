@@ -109,7 +109,7 @@ def stored_names(
 def known_names(dataset: KnownDataset, *, sources: Iterable[str] = ()) -> frozenset[str]:
     """The names of the content of `dataset`: those stored when it was taken down, and those its
     definitions have under the graph release bound, since a release can move a content to another
-    family. `sources` are those a version of it was read from. None where nothing of it can be
+    family. An ERROR line names a dataset with a definition that cannot be read. `sources` are those a version of it was read from. None where nothing of it can be
     read, and for a dataset made from others.
 
     Raises:
@@ -122,9 +122,18 @@ def known_names(dataset: KnownDataset, *, sources: Iterable[str] = ()) -> frozen
 def _known_names(dataset: KnownDataset, sources: frozenset[str], _release: str) -> frozenset[str]:
     names = set(dataset.names)
     for version, definition in dataset.definitions:
-        with suppress(*UNNAMED):
+        try:
             names |= stored_names(definition, version, sources=sources)
+        except UNNAMED as exc:
+            category = exc.category if isinstance(exc, identity_core.IdentityError) else None
+            _log_unread(dataset.id, category or type(exc).__name__)
     return frozenset(names)
+
+
+@lru_cache(maxsize=4096)
+def _log_unread(dataset: str, reason: str) -> None:
+    """Log, once for each process, a dataset compared by its ids and stored names alone."""
+    log_event(logger, logging.ERROR, "dataset_definition_unread", dataset=dataset, reason=reason)
 
 
 def withdrawn_names(datasets: tuple[KnownDataset, ...]) -> frozenset[str]:

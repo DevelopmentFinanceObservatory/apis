@@ -372,6 +372,8 @@ Each line has a status, a dataset, warnings, and a sentence. `observations_withd
 
 The figure is still wrong in the graph, and a question with another period or set of places can publish it again. [Have the source corrected](#have-the-source-corrected), [lift the block](#correct-the-source-and-lift-the-block), and [look for new versions by hand](#what-exit-0-does-not-prove).
 
+Until then an API image from before `HONOURS = "withdrawn_contents"` is no way back. It knows a withdrawn figure by its id alone and would show it again under another id, so the deploy refuses a rollback to one (`withheld_contents_present`), and no override passes that. If the API has a fault meanwhile, roll forward, or first correct the source, lift every block, and build the datasets. The refusal names the datasets and the next step for each.
+
 Keep the incident folder, with the versions you took down, those you accepted and why, and the shares you removed.
 
 ### Answer the person who reported it
@@ -740,7 +742,7 @@ If no deploy can run, take the version down all the same:
 
 ### Alerts to set up
 
-Three events in the log of the API say that Search cannot tell which figures are withdrawn. None has an alert until you set one up. Count each with a log-based metric on this filter, with its name for `EVENT`, and alert on any count above 0 in 5 minutes:
+Four events in the log of the API say that it cannot tell which figures are withdrawn, or which builds hold them. None has an alert until you set one up. Count each with a log-based metric on this filter, with its name for `EVENT`, and alert on any count above 0 in 5 minutes:
 
 ```text
 resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICE_APIS" AND severity=ERROR AND jsonPayload.event="EVENT"
@@ -751,6 +753,7 @@ resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICE_API
 | `withdrawn_datasets_stale` | The list of withdrawn datasets has not been read for 2 minutes. `figures_shown` says whether the last list still serves, which it does for 10 minutes | A takedown made since the last read is not applied yet. After the 10 minutes Search shows no figure |
 | `withdrawn_datasets_unnamed` | The list was read, and what the datasets hold could not be worked out | Search shows no figure |
 | `withdrawn_contents_unknown` | The datasets that `datasets` names have neither a definition that can be read nor names on their block | Their figures can show under another id. Look at Search, and take down each other dataset that shows them |
+| `dataset_definition_unread` | The definition of `dataset` cannot be read, for the `reason` given. The line comes once from each process | A build of its figures under another id is not refused. If the dataset has a block, look at Search as above. If it has none, look for its figures among those taken down |
 
 ### Library pages
 
@@ -785,7 +788,7 @@ gcloud storage rm "gs://BUCKET/OBJECT"
 
 ### Import an old table of a blocked dataset
 
-`admin migrate-pins` and `admin backfill-cited-frames` refuse to import a table of a dataset that has a block, a lifted one too, because a corrected source does not correct an old table. They name it with `dataset_blocked`. Run the command with `--dry-run`, and compare the table with each version in `blocked_by`. If it has none of the withdrawn figures, repeat the command with this option, and give the `subject_id` and `content_version` of its line:
+`admin migrate-pins` and `admin backfill-cited-frames` refuse to import a table of a dataset that has a block, or of another dataset with the same content as one that has, a lifted block too, because a corrected source does not correct an old table. They name it with `dataset_blocked`. Run the command with `--dry-run`, and compare the table with each version in `blocked_by`. If it has none of the withdrawn figures, repeat the command with this option, and give the `subject_id` and `content_version` of its line:
 
 ```text
 --accept-blocked SUBJECT_ID@CONTENT_VERSION=REASON

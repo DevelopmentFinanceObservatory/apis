@@ -17,6 +17,7 @@ from dfo_frame_grammar import mint_content_version
 from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, V2Ids, import_base, v2_ids
+from dfo_apis.datasets.serving.builds.keeping import import_refusal
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionWrite
@@ -568,6 +569,51 @@ def test_a_dataset_that_names_no_source_is_taken_down_as_the_source_it_read(
     assert isinstance(_v2_build(store, jobs, other, _CORRECTED, source=_CENSUS), Published)
 
 
+def test_a_takedown_of_an_older_version_names_the_source_it_read(store, buckets, command):
+    """The latest version read another source, whose dataset holds sound figures."""
+    dataset = _posted(store, _GROWTH)
+    _recorded(store, dataset)
+    LiveVersionRecordWriter(store=store).record_version(
+        replace(_v1_record(dataset, _CUT), frame_sha256=_CUT_ROWS)
+    )
+    for version, source in ((_V1, _WDI), (_CUT, _CENSUS)):
+        _sql(
+            "UPDATE datasets.version_record SET trace = %s::jsonb WHERE content_version = %s",
+            json.dumps(_read_from(source)["trace"]),
+            version,
+        )
+    _sql(
+        "INSERT INTO datasets.subject_head (subject_id, content_version, confirmed_at, "
+        "materialised_at) VALUES (%s, %s, now(), now())",
+        dataset,
+        _CUT,
+    )
+    (_, taken), (_, sound) = (_on_v2(_GROWTH, each) for each in (_WDI, _CENSUS))
+
+    command(buckets, f"{dataset}@{_V1}")
+
+    with store.transaction() as tx:
+        withdrawn = withdrawn_names(read_withdrawn_datasets(tx))
+    assert not withdrawn.isdisjoint(lookup_names(taken))
+    assert withdrawn.isdisjoint(lookup_names(sound))
+
+
+def test_a_repeated_takedown_in_v2_names_the_content_of_a_block_without_names(
+    store, jobs, buckets, command
+):
+    dataset, _ = _on_v2(_GROWTH, _WDI)
+    _publish(store, jobs, buckets, dataset, _cv(dataset), manifest=_read_from(_WDI))
+    command(buckets, _cv(dataset))
+    stored = "SELECT content_names FROM datasets.dataset_block"
+    names = _sql(stored)
+    _sql("UPDATE datasets.dataset_block SET content_names = NULL")
+
+    _, lines = command(buckets, _cv(dataset))
+
+    assert _line(lines, "datasets_version_taken_down")["names_added"] == [dataset]
+    assert _sql(stored) == names != [([],)]
+
+
 def test_a_build_that_names_no_source_is_refused_by_the_block_of_the_source_it_read(
     store, jobs, buckets, command
 ):
@@ -577,6 +623,10 @@ def test_a_build_that_names_no_source_is_refused_by_the_block_of_the_source_it_r
 
     command(buckets, _cv(named))
 
+    with store.transaction() as tx:
+        refusal = import_refusal(tx, plain, sources=[_WDI])
+        assert refusal is not None and refusal.pairs == {(named, _cv(named))}
+        assert import_refusal(tx, plain, sources=[_CENSUS]) is None
     assert isinstance(_v2_build(store, jobs, plain, _CORRECTED, source=_WDI), Refused)
     assert isinstance(_v2_build(store, jobs, plain, _CORRECTED, source=_CENSUS), Published)
 

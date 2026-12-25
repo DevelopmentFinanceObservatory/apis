@@ -69,7 +69,7 @@ another target, an object under a kept file's name with other bytes, a version a
 copying (`keep_in_flight`), and a keep that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
 no `hold` row and no keep, and a run that is not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
 pin whose kept `cv_` would be a new version of a dataset with a block, one that stands or a lifted
-one (`dataset_blocks.import_blocks`), is left as `dataset_blocked` with nothing written, since a
+one (`dataset_ids.import_blocks`), is left as `dataset_blocked` with nothing written, since a
 corrected source does not correct the pinned frame. `--accept-blocked` takes one such pin by name,
 once its values are compared with the withdrawn ones. A
 holder that is gone beside a live one does not get a
@@ -891,7 +891,9 @@ def keep_planned(
     with store.transaction() as tx:
         # Read before the withdrawal: a takedown writes both at once, so a run that sees the
         # block sees the withdrawal, and maps and revokes a pair whose own version went.
-        refusal = keeping.import_refusal(tx, version.dataset_id)
+        refusal = keeping.import_refusal(
+            tx, version.dataset_id, sources=keeping.sources_read(version)
+        )
         row = v2_versions.get_version(tx, version.version_id)
         withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
         held = {

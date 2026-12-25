@@ -19,7 +19,8 @@ the ids that `datasets.id_map` and `datasets.spec_alias` bind to one another, in
 as one dataset. `import_blocks` is the rule for an import of an old frame, which a lifted block
 refuses too. `blocked_datasets` reads the block of many datasets at once and follows no
 input: a takedown blocks the datasets of the derived versions it withdraws in rows of their own.
-The doors that build ask by content too (`datasets.identities.dataset_ids.build_block`).
+The doors that build and import ask by content too (`build_block` and `import_blocks` of
+`datasets.identities.dataset_ids`).
 
 Every function runs inside a caller's `Transaction`.
 """
@@ -309,15 +310,15 @@ def refusing_block(
     return None if row is None else _block(row)
 
 
-def blocked_since(tx: Transaction, read_at: datetime | None) -> list[str]:
-    """Every dataset with a block that refuses a build that began reading at `read_at`
-    (`refusing_block`)."""
+def blocked_since(tx: Transaction, read_at: datetime | None) -> list[tuple[str, str]]:
+    """The (dataset, version) pair of every block that refuses a build that began reading at
+    `read_at` (`refusing_block`)."""
     rows = tx.fetch_all(
-        "SELECT DISTINCT dataset_id FROM datasets.dataset_block "
-        "WHERE lifted_at IS NULL OR lifted_at >= %s::timestamptz ORDER BY dataset_id",
+        "SELECT dataset_id, version_id FROM datasets.dataset_block "
+        "WHERE lifted_at IS NULL OR lifted_at >= %s::timestamptz ORDER BY dataset_id, version_id",
         (read_at,),
     )
-    return [cast(str, row["dataset_id"]) for row in rows]
+    return [(cast(str, row["dataset_id"]), cast(str, row["version_id"])) for row in rows]
 
 
 def built_from(tx: Transaction, dataset_id: str) -> set[str]:
@@ -348,14 +349,16 @@ def takedown_reason(tx: Transaction, block: DatasetBlock) -> str | None:
     return None if row is None else cast("str | None", row["reason"])
 
 
-def import_blocks(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
+def import_blocks(
+    tx: Transaction, dataset_id: str, *, also: Collection[str] = ()
+) -> list[DatasetBlock]:
     """Every block that refuses an import of an old frame into `dataset_id`: each one of the
     dataset and of those it is derived from, those that stand first, then the lifted ones, the
-    newest first. An import reads no source, so a corrected source says nothing of the frame's
+    newest first. `also` is as in `refusing_block`. An import reads no source, so a corrected source says nothing of the frame's
     values and a lift does not admit them."""
     rows = tx.fetch_all(
         f"{_TREE_BLOCKS} ORDER BY b.lifted_at IS NOT NULL, b.set_at DESC, b.dataset_id, b.version_id",
-        ([dataset_id],),
+        (sorted({dataset_id, *also}),),
     )
     return [_block(row) for row in rows]
 

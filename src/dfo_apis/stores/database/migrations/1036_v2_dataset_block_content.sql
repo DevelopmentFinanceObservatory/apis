@@ -11,9 +11,15 @@
 -- told. Such a dataset is compared by its definition, and by its ids where that is gone.
 --
 -- A takedown of an id issued again writes the row anew, so the runtime role may set the column.
+--
+-- Rows are never deleted, and every build and every deploy asks which blocks stand. The index holds
+-- those alone. Building it blocks takedowns, not reads, for `statement_timeout` at most.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '10s';
 
 ALTER TABLE datasets.dataset_block ADD COLUMN IF NOT EXISTS content_names text[];
+
+CREATE INDEX IF NOT EXISTS dataset_block_standing ON datasets.dataset_block (dataset_id)
+    WHERE lifted_at IS NULL;
 
 GRANT UPDATE (content_names) ON datasets.dataset_block TO "{{RUNTIME_DB_USER}}";

@@ -594,6 +594,16 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         for code, protection in codes.items()
     }
     assert ran == _refusal_exit(codes)
+    named = {line["refused"]: line.pop("datasets") for line in lines if "datasets" in line}
+    held = "block" if seed is _block else "withdrawn_latest_version"
+    assert {
+        code: [(each["dataset"], each["withheld_by"]) for each in datasets]
+        for code, datasets in named.items()
+    } == (
+        {"withheld_contents_present": [("spec_x" if seed is _block else _DATASET, held)]}
+        if "withheld_contents_present" in codes
+        else {}
+    )
     assert {line.pop("refused"): line for line in lines} == rows
     assert run(silent | {"honours": [*protections]})[0] == 0
     for stated in protections:
@@ -602,6 +612,8 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         assert ran == (_refusal_exit(left) if left else 0)
         assert {line["refused"] for line in lines if "refused" in line} == left
     ran, lines = run(silent, "forward")
+    for line in lines:
+        line.pop("datasets", None)
     assert (ran, {line.pop("warning"): line for line in lines if "warning" in line}) == (0, rows)
 
 
@@ -658,6 +670,57 @@ def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
         ]
     )
     assert [(r.code, r.subject, r.count) for r in refusals] == expected
+
+
+def test_a_refusal_names_the_first_withheld_datasets_and_what_ends_each(store):
+    """A dataset with both a block and a withdrawn latest version counts once, as blocked."""
+    with store.transaction() as tx:
+        _withdrawn_head(tx)
+        for number in range(25):
+            tx.execute(
+                "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+                "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+                (f"a_{number:02}" if number else _DATASET, f"cv_{number:032x}"),
+            )
+
+    (refusal,) = [
+        each
+        for each in verify_compatible(connect=connect_live, other=migrate.migration_manifest())
+        if each.code == "withheld_contents_present"
+    ]
+
+    assert refusal.count == 25
+    assert [each["dataset"] for each in refusal.datasets] == [f"a_{n:02}" for n in range(1, 21)]
+    assert {each["withheld_by"] for each in refusal.datasets} == {"block"}
+    assert all("admin lift-block" in each["next"] for each in refusal.datasets)
+
+
+def test_a_count_that_cannot_be_read_stops_the_deploy(store, tmp_path, capsys):
+    """The migrator cannot read the blocks, so the check approves nothing and names the read."""
+    with store.transaction() as tx:
+        tx.execute("ALTER TABLE datasets.dataset_block RENAME COLUMN lifted_at TO lifted")
+    path = tmp_path / "other.json"
+    path.write_text(
+        json.dumps(
+            {
+                "bookkeeping_table": _BOOKKEEPING_TABLE,
+                "migrations": migrate.migration_manifest(),
+                "honours": [_API],
+            }
+        )
+    )
+
+    ran = run_compatibility_check(
+        other_manifest=path,
+        connect=connect_live,
+        migrations_dir=migrate.MIGRATIONS_DIR,
+        bookkeeping_table=_BOOKKEEPING_TABLE,
+    )
+
+    (line,) = _lines(capsys)
+    assert ran == migrate.UNCHECKED_EXIT
+    assert line["unchecked"] == "store_unreadable"
+    assert "withheld_contents_present" in line["error"]
 
 
 def _unreleased_version(store: LiveDatasetStore) -> None:
@@ -717,7 +780,7 @@ def test_the_check_reads_in_a_read_only_session(store, monkeypatch, capsys):
     line = json.loads(capsys.readouterr().out)
     assert ran == migrate.UNCHECKED_EXIT
     assert line["unchecked"] == "store_unreadable"
-    assert line["error"] == "ProgrammingError sqlstate=25006"
+    assert line["error"] == "ProgrammingError step='check writes' sqlstate=25006"
 
 
 @pytest.mark.parametrize(

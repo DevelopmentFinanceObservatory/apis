@@ -342,11 +342,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1034_v2_version_data_built_at.sql"): RollbackApproval(
         "4364d6df4bff5bdb192b1080521739fd66d15ec0ffe9a7c72f719f58d14c2f64"
     ),
-    # One nullable column the prior image never names. A block it sets has no names there, and is
+    # One nullable column the prior image never names, and an index. A block it sets has no names, and is
     # compared by the definition of its dataset. The prior image compares ids alone, so it shows and
     # builds a withheld content under another id, which `withheld_contents_present` refuses.
     (_BOOKKEEPING_TABLE, "1036_v2_dataset_block_content.sql"): RollbackApproval(
-        "3a732ec3c6565e8748adc070785dd6bbf80dd6c525d45f64ad688b58d5aabd53"
+        "befc3acecb489c05b44bba47f3783b1dec5af8048ec0077833d05ee405ff45e2"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
@@ -500,16 +500,27 @@ class StateCheck:
     """A kind of state an image whose manifest lacks `trigger` cannot run beside. `sql`
     counts the rows found, and runs only once `created_by`, the migration that creates the
     table it reads, has applied. `trigger` is a migration, `created_by` unless the table
-    predates v2, or a protection the image must state."""
+    predates v2, or a protection the image must state. `named` gives the first `NAMED_LIMIT` of
+    the datasets counted in place of `sql`, as (dataset, whether a block on it stands, the count of
+    all), and has `NAMED_TIMEOUT` to answer."""
 
     code: str
     trigger: str
-    sql: str
+    sql: str = ""
     created_by: str = ""
+    named: str = ""
 
     def __post_init__(self) -> None:
         if not self.created_by:
             object.__setattr__(self, "created_by", self.trigger)
+
+
+NAMED_LIMIT = 20
+"""How many datasets a refusal names."""
+
+NAMED_TIMEOUT = "10s"
+"""How long the read of those datasets may take. A read that fails or takes longer leaves the store
+unchecked, which stops the deploy."""
 
 
 # A trigger file stands for the code that reads its state. Every image built from a deploying
@@ -583,10 +594,12 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         StateCheck(
             "withheld_contents_present",
             "withdrawn_contents",
-            "SELECT count(*) FROM (SELECT dataset_id FROM datasets.dataset_block "
-            "WHERE lifted_at IS NULL UNION SELECT d.dataset_id FROM datasets.withdrawal w "
-            "JOIN datasets.v2_version v ON v.id = w.version_id JOIN datasets.v2_dataset d "
-            "ON d.dataset_id = v.dataset_id AND d.latest_version = v.id) AS withheld",
+            named="SELECT dataset_id, bool_or(blocked), count(*) OVER () FROM ("
+            "SELECT dataset_id, true AS blocked FROM datasets.dataset_block "
+            "WHERE lifted_at IS NULL UNION ALL SELECT d.dataset_id, false "
+            "FROM datasets.withdrawal w JOIN datasets.v2_version v ON v.id = w.version_id "
+            "JOIN datasets.v2_dataset d ON d.dataset_id = v.dataset_id AND d.latest_version = v.id"
+            ") AS withheld GROUP BY dataset_id ORDER BY dataset_id",
             created_by="1029_v2_dataset_block.sql",
         ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
@@ -760,13 +773,15 @@ OVERRIDABLE: dict[str, int] = {"slot_withdrawals_present": 10, "migration_digest
 class Refusal:
     """One reason the other image cannot run beside the store. `subject` names the migration
     file, for a state check its trigger, a file or a protection. `count` is the rows found,
-    when the reason reads rows. A `warning` reports the reason without refusing: the other
+    when the reason reads rows, and `datasets` the first of them, each with what withholds it and
+    what to do (`_withheld`). A `warning` reports the reason without refusing: the other
     image already runs beside it."""
 
     code: str
     subject: str
     count: int | None = None
     warning: bool = False
+    datasets: tuple[Mapping[str, str], ...] = ()
 
 
 Direction = Literal["forward", "rollback"]
@@ -782,6 +797,33 @@ def _scalar(conn: DBAPIConnection, sql: str) -> int:
         return int(cast(int, row[0])) if row is not None else 0
     finally:
         cursor.close()
+
+
+_NEXT = {
+    True: (
+        "block",
+        "correct the source, lift the block (`admin lift-block`), and build the dataset",
+    ),
+    False: ("withdrawn_latest_version", "build the dataset, so that a clean version is its latest"),
+}
+"""What withholds a dataset, by whether a block on it stands, and what ends that."""
+
+
+def _withheld(conn: DBAPIConnection, sql: str) -> tuple[int, tuple[Mapping[str, str], ...]]:
+    """The count and the first datasets of a `StateCheck.named`."""
+    cursor = conn.cursor()
+    try:
+        cursor.execute(f"SET LOCAL statement_timeout = '{NAMED_TIMEOUT}'")
+        cursor.execute(f"{sql} LIMIT {NAMED_LIMIT}")
+        rows = cursor.fetchall()
+        cursor.execute("SET LOCAL statement_timeout TO DEFAULT")
+    finally:
+        cursor.close()
+    named = []
+    for dataset, blocked, _ in rows:
+        by, step = _NEXT[bool(blocked)]
+        named.append({"dataset": str(dataset), "withheld_by": by, "next": step})
+    return int(cast(int, rows[0][2])) if rows else 0, tuple(named)
 
 
 def verify_compatible(
@@ -859,9 +901,16 @@ def verify_compatible(
         for check in V2_STATE[bookkeeping_table]:
             held = check.trigger in other or check.trigger in honours
             if not held and check.created_by in recorded:
-                count = _scalar(conn, check.sql)
+                named: tuple[Mapping[str, str], ...] = ()
+                with job_step(f"check {check.code}"):
+                    if check.named:
+                        count, named = _withheld(conn, check.named)
+                    else:
+                        count = _scalar(conn, check.sql)
                 if count:
-                    refusals.append(Refusal(check.code, check.trigger, count, warning=forward))
+                    refusals.append(
+                        Refusal(check.code, check.trigger, count, warning=forward, datasets=named)
+                    )
         conn.rollback()
     finally:
         conn.close()
@@ -936,7 +985,8 @@ def run_compatibility_check(
     A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason. It
     returns the lowest status in `NEVER_OVERRIDE` of the codes that refuse, and the lowest in
     `OVERRIDABLE` when none of them is there. When `subject` is a protection the line also has a `reason`, which
-    says that the other image does not state it: the check cannot tell whether that image has
+    says that the other image does not state it. A refusal that names datasets has them in `datasets`,
+    the first `NAMED_LIMIT` of `count`, each with `withheld_by` and `next`. The check cannot tell whether that image has
     the code and predates the statement. A warning prints a `{"warning": code, ...}` line of the same shape
     and refuses nothing. An unreadable manifest or store prints one
     `{"unchecked": code, "store", "error"}` line and returns `UNCHECKED_EXIT`, with
@@ -986,6 +1036,8 @@ def run_compatibility_check(
         }
         if _PROTECTION.fullmatch(refusal.subject):
             line["reason"] = f"the other image does not state that it honours {refusal.subject}"
+        if refusal.datasets:
+            line["datasets"] = list(refusal.datasets)
         print(json.dumps(line))
     refused = {refusal.code for refusal in refusals if not refusal.warning}
     if refused:

@@ -104,7 +104,7 @@ from typing import Literal
 
 from google.api_core.exceptions import GoogleAPICallError
 
-from dfo_apis.datasets.identities.dataset_ids import blocked_alike, dataset_ids
+from dfo_apis.datasets.identities.dataset_ids import blocked_alike, dataset_ids, linked_ids
 from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
@@ -935,7 +935,11 @@ def lift_block(
                     figures=figures,
                 )
             try:
-                alike = blocked_alike(tx, also | dataset_blocks.built_from(tx, dataset_id))
+                alike = blocked_alike(
+                    tx,
+                    also | dataset_blocks.built_from(tx, dataset_id),
+                    dataset_blocks.blocked_since(tx, None),
+                )
             except ReleaseNotBound:
                 # The line of the command says that the release was not read.
                 alike = set[str]()
@@ -1008,10 +1012,10 @@ def _names_of(tx: Transaction, pairs: Iterable[tuple[str, str]]) -> dict[str, fr
     except ReleaseNotBound:
         return {}
     undefined = {each.id for each in known if not each.definitions}
-    its = dataset_ids(tx, datasets - undefined) if undefined else {}
+    its = linked_ids(tx, datasets - undefined) if undefined else {}
     for each in undefined:
         names[each] = names[each].union(
-            *(ids.names | names[dataset] for dataset, ids in its.items() if each in ids.own)
+            *(names[dataset] for dataset, ids in its.items() if each in ids.own)
         )
     return names
 
