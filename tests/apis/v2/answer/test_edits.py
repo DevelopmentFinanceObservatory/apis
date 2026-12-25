@@ -48,7 +48,8 @@ _REPO = Path(__file__).resolve().parents[4]
 def dac1(monkeypatch: pytest.MonkeyPatch) -> dict:
     """US total ODA in 2019 on DAC1, as its engine identity document, over a coverage service
     serving the fixture's snapshot."""
-    total, _ = option_fixture._total_base(monkeypatch)
+    with issuing(2):
+        total, _ = option_fixture._total_base(monkeypatch)
     coverage = option_fixture._facts().coverage
     monkeypatch.setattr(
         edits, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: coverage)

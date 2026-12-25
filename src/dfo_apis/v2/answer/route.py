@@ -45,6 +45,10 @@ has gone included, and until every worker thread the run started has ended, one 
 deadline included (`executor.holding_threads`). Delivering the answer is outside the permit. The other is the open answer streams (`OpenStreams`),
 a stream taking a slot until its socket closes.
 
+An answer to a question or parts stores the definitions it names, so while `DFO_V2_IDENTITY`
+is off (`stores.specs.runtime.mint_version`) the route answers those bodies `503
+service_unavailable` and answers a `base` alone.
+
 Before any work the route screens the caller (`admission.Admission.screen`): `401
 unauthenticated` for a caller principal that fails its check, and `429 rate_limited` for an
 empty per-minute bucket, neither taking a token. It then takes its place in the instance, a
@@ -101,6 +105,7 @@ from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.answer.base import base_answer, project_checked, withhold_quarantined
 from dfo_apis.v2.answer.expand import expand_candidates, withheld
@@ -149,6 +154,7 @@ from search.engine.events import InterpretationEvent, RouteEvent
 from search.engine.region.observations.party_totals import leaving_party_totals_out
 from search.engine.region.unread_base import warning_unread_bases
 from search.engine.region.unshown_reads import leaving_unshown_out
+from search.engine.withheld_figures import off_the_loop
 
 logger = logging.getLogger(__name__)
 
@@ -481,7 +487,10 @@ async def _engine_answer(
             if spend.refusal is not None:
                 raise spend.refusal
             if deps.withdrawn_datasets is not None:
-                expanded = withheld(expanded, await deps.withdrawn_datasets.current())
+                withdrawn = await deps.withdrawn_datasets.current()
+                expanded = await off_the_loop(
+                    functools.partial(withheld, expanded, withdrawn), withdrawn
+                )
     record.mark("engine")
     # The edit checks read the graph, so their reads keep the request deadline.
     with request_deadline(budget.hard):
@@ -1127,7 +1136,8 @@ def answer_router(
         # function's local `checked_body` inside `Annotated`.
         body: object = Depends(checked_body),
     ) -> Response:
-        metered = READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS
+        reads = isinstance(body, Mapping) and "base" in body
+        metered = READ_HEAVY_CLASS if reads else ANSWER_CLASS
         streamed = _accepts_sse(request)
         # A caller that fails its check, or whose bucket is empty, is refused first, and
         # capacity next, before the token is taken, so a refusal at capacity charges nothing.
@@ -1135,6 +1145,14 @@ def answer_router(
             caller = services.admission.screen(request, metered)
         except ProblemError as refused:
             return _problem(refused, _headers({}))
+        if not reads and identity_runtime.mint_version() != 2:
+            return _problem(
+                ProblemError(
+                    "service_unavailable",
+                    detail="New questions are not answered now. A stored dataset is, by its `base`.",
+                ),
+                _headers({}),
+            )
         classes = current_classes()
         slot: _Slot | None = None
         if streamed:

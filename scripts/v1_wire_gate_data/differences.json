@@ -1377,6 +1377,18 @@
    "why": "An answer leaves out the figures of withdrawn data. A cache would keep figures past a takedown, or their absence past a failed check, so every answer that is checked says `no-store`."
   },
   {
+   "pointer": "/replay/search/resubmit-version-2/0/body/capability_version",
+   "base": "cap_a6ad8cf67663bd15",
+   "head": "cap_374d1998a403b7bc",
+   "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
+  },
+  {
+   "pointer": "/replay/search/resubmit-version-2/1/body/capability_version",
+   "base": "cap_a6ad8cf67663bd15",
+   "head": "cap_374d1998a403b7bc",
+   "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
+  },
+  {
    "pointer": "/replay/search/resubmit-walked-female-population/0/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
    "head": "cap_374d1998a403b7bc",
@@ -1842,6 +1854,42 @@
   },
   {
    "pointer": "/replay/datasets/recipe-write-miss/2/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/definition-members-version-2/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/definition-options-version-2/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/definition-options-version-2-unregistered/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-version-2/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/mint-version-2-unregistered/0/body/capability_version",
+   "base": "dset_a3131a8b05d77abb",
+   "head": "dset_3c15adba8d4f8798",
+   "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
+  },
+  {
+   "pointer": "/replay/datasets/register-version-2/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
    "head": "dset_3c15adba8d4f8798",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."

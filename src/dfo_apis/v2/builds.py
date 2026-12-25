@@ -812,7 +812,7 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
     """Register the canonical identity version 2 definition `canonical` under `dataset_id` and
     write its dataset row, in one transaction (`registry.store_v2_definition`), the store that
     route 8's promotion and route 5 share. A collision is quarantined
-    (`LiveSpecRegistry.register_definition`) and answered.
+    (`LiveSpecRegistry.register_canonical`) and answered.
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry stores

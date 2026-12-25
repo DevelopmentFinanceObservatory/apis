@@ -10,17 +10,21 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.spec.spec_id import identity_spec_id, minted_form
+from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.edits import edited_definition
+from search.engine.dataset_forms import dataset_forms
 from tests.apis.search.test_v2_dataset_options import OPEN_DONOR_TO_GUATEMALA, Rig, _options, rig
 from tests.apis.search.test_withheld_figures import _Reader
 from tests.apis.search.test_withheld_option_lists import (
+    _KENYA,
     _PURPOSE,
+    _UGANDA,
     Doors,
     Listed,
+    _place,
     converting,
     doors,
     listed_page,
@@ -69,12 +73,26 @@ def test_the_dataset_looked_up_for_an_item_is_the_one_its_edit_stores(
     assert _each_edit_withdrawn(page, doors.reader, _public(doors.spec), doors.spec.spec_id)
 
 
+def test_api_places_are_withdrawn_under_the_version_2_ids_too(doors: Doors) -> None:
+    """`/api` lists the places beside Kenya, and Uganda's figures go with the dataset a pick of it
+    reads."""
+    before = doors.api()
+    for place, left in ((_UGANDA, before.figures | {_UGANDA: {}}), (_KENYA, None)):
+        _, identity = _place(place)
+        version_2 = [i for i, f in dataset_forms(identity).items() if f.identity_version == 2]
+        assert version_2
+        for spec_id in version_2:
+            doors.reader.ids = frozenset({spec_id})
+            figures = doors.api().figures
+            assert figures == left if left else not any(figures.values())
+
+
 @pytest.mark.parametrize("axis", ["provider", "recipient", _PURPOSE, "crsCooperationModality"])
-def test_a_stored_version_1_dataset_with_an_open_side_is_read_as_its_edits_read_it(
+def test_a_stored_version_1_dataset_with_an_open_side_is_withdrawn_under_each_id_it_has(
     rig: Rig, axis: str
 ) -> None:
-    """An edit applies to the import of the dataset, which keeps the totals on the open side. The
-    dataset a fresh question gives leaves them out, and its withdrawal changes nothing here."""
+    """Its import keeps the totals on the open side, and a fresh question leaves them out. A
+    withdrawal under either id, or of either's edit, holds here."""
     stored = OPEN_DONOR_TO_GUATEMALA
     reader = _Reader(())
     rig.cell.set(replace(rig.cell.get(), withdrawn_datasets=reader), request_scope=nullcontext)
@@ -83,13 +101,14 @@ def test_a_stored_version_1_dataset_with_an_open_side_is_read_as_its_edits_read_
     def page() -> Listed:
         return listed_page(_options(client, stored, axis))
 
-    base = edits.public_of(stored.identity)
-    assert base is not None and base["party_totals"] == "kept"
+    kept = edits.public_of(stored.identity)
+    assert kept is not None and kept["party_totals"] == "kept"
+    left_out = kept | {"party_totals": "left_out"}
     before = page()
-    assert _each_edit_withdrawn(page, reader, base, stored.spec_id)
-
-    fresh = minted_form(BaseIdentity.model_validate(stored.identity))
-    assert fresh.party_totals == "left_out"
-    reader.ids = frozenset({identity_spec_id(fresh)})
-    after = page()
-    assert (after.figures, after.warnings) == (before.figures, before.warnings)
+    assert any(before.figures.values())
+    for base in (kept, left_out):
+        reader.ids = frozenset()
+        assert _each_edit_withdrawn(page, reader, base, stored.spec_id)
+        own = BaseIdentity.model_validate(runtime.registry_projection(dict(base), "2"))
+        reader.ids = frozenset({unrecorded_spec_id(own)})
+        assert not any(page().figures.values())

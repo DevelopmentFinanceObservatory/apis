@@ -46,12 +46,11 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.identity import (
     RecomputedIdentity,
-    recompute_identity,
+    posted_identity,
     stored_identity,
 )
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -358,17 +357,9 @@ class LiveSpecRegistry:
         trace_id: str | None = None,
     ) -> RegisteredDefinition:
         """As `SpecRegistry.register_definition`. Every `/api` door that stores a posted
-        definition calls it, so it refuses an identity version 2 one, with `IdentityError`,
-        while `runtime.mint_version` is not 2."""
-        if (
-            isinstance(identity_definition, dict)
-            and identity_definition.get("identity_version") == 2
-            and mint_version() != 2
-        ):
-            raise identity.IdentityError(
-                "unsupported_identity_version", "Identity version 2 is disabled"
-            )
-        recomputed = recompute_identity(identity_definition)
+        definition calls it, so it refuses an identity version 2 one
+        (`identity.posted_identity`). `store_v2_definition` stores those."""
+        recomputed = posted_identity(identity_definition)
         if supplied_spec_id != recomputed.spec_id:
             raise SpecIdMismatch(supplied=supplied_spec_id, computed=recomputed.spec_id)
         return self._register(recomputed, schema_version=schema_version, trace_id=trace_id)

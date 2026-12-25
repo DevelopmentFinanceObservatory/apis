@@ -61,11 +61,11 @@ class IdentitySettings(BaseSettings):
 @cache
 def mint_version() -> Literal["spec1", 2]:
     """2 while `DFO_V2_IDENTITY` is on, which is fixed for the lifetime of the process. It opens
-    the doors that store new version 2 definitions: `/v2` routes 4, 5 and 7
-    (`dfo_apis.v2.mount.build_v2_app`) and a definition posted to `/api`
-    (`registry.LiveSpecRegistry.register_definition`). A stored one is read, built and refreshed
-    whatever it says. The version an answer issues is its surface's
-    (`stores.specs.issued.issued_version`)."""
+    the two doors that store new version 2 definitions: route 5
+    (`dfo_apis.v2.mount.build_v2_app`), and route 4 for a question or parts
+    (`dfo_apis.v2.answer.route`). A stored one is read, built and refreshed whatever it says, and
+    `/api` takes version 1 alone (`identity.posted_identity`). The version an answer issues is
+    its surface's (`stores.specs.issued.issued_version`)."""
     return 2 if IdentitySettings().v2_identity else identity.IDENTITY_VERSION
 
 

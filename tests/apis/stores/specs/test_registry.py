@@ -672,7 +672,7 @@ def test_registry_round_trips_identity_version_independently_of_schema(monkeypat
     assert reader.read_served_spec_ids(old_id) == (served.spec_id,)
     assert reader.read_served_spec_ids(served.spec_id) == ()
     assert recompute_identity(dict(inserted.identity)) == served
-    with pytest.raises(identity.IdentityError, match="disabled"):
+    with pytest.raises(identity.IdentityError):
         registry.register_definition(
             identity_definition=dict(inserted.identity),
             supplied_spec_id=served.spec_id,

@@ -86,7 +86,6 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, Response
@@ -96,9 +95,7 @@ from dfo_apis.search.models.doors.response import DefinitePart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.spec.spec import ResolvedSpec
-from dfo_apis.search.models.spec.spec_id import minted_form
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     ENGINE_INFRA_ERROR_EVENT,
@@ -132,7 +129,7 @@ from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
-from search.engine.withheld_figures import OptionAxis, WithheldOptions, withhold_options
+from search.engine.withheld_figures import Content, OptionAxis, WithheldOptions, withhold_options
 
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
@@ -289,27 +286,17 @@ class RoleListing:
     their `OptionItem`s, with the edits it offers, and `clear` gives the page's `clear`
     member. Both offer edits, so they run inside `edit_checks.checking` (`_decorated`).
 
-    `axis` is what a pick of one of `options` binds on the identity `edited` gives
-    (`_edited_identity`), and None where the options are not picks that state figures. `own_years` says whether the options are
-    read from the years the dataset itself serves, as the currencies it converts to are."""
+    `axis` is what a pick of one of `options` binds on the dataset `content`, and None where the
+    options are not picks that state figures. `own_years` says whether the options are read from
+    the years the dataset itself serves, as the currencies it converts to are."""
 
     options: Sequence[Any]
     cut: bool
     decorate: Callable[[Sequence[Any]], list[dict[str, Any]]]
     clear: Callable[[], dict[str, Any]] = _no_clear
     axis: OptionAxis | None = None
-    edited: Callable[[], BaseIdentity] | None = None
+    content: Content | None = None
     own_years: bool = False
-
-
-def _edited_identity(base: Mapping[str, Any] | None, identity: BaseIdentity) -> BaseIdentity:
-    """The identity an edit of the dataset whose own is `identity` applies to: its public
-    definition `base`, in the engine's form, as route 5 edits it. The import
-    of a version 1 definition keeps the totals on an open side, which a question read afresh
-    leaves out. With no `base` it is the identity an answer to `identity` states."""
-    if base is None:
-        return minted_form(identity)
-    return BaseIdentity.model_validate(runtime.registry_projection(dict(base), "2"))
 
 
 def _withheld(
@@ -318,12 +305,12 @@ def _withheld(
     """`listing` and the options of its `page`, without the figures of a dataset of `withdrawn`,
     or of any when it is None (`withhold_options`)."""
     shown = listing.options[page]
-    if not shown or listing.edited is None or not (listing.axis or listing.own_years):
+    if not shown or listing.content is None or not (listing.axis or listing.own_years):
         return listing, WithheldOptions(list(shown))
     held = withhold_options(
         shown if listing.axis else (),
         listing.axis,
-        edited=listing.edited,
+        content=listing.content,
         withdrawn=withdrawn,
         dataset_id=dataset_id,
     )
@@ -527,7 +514,7 @@ async def entity_listing(
         decorate=decorate,
         clear=clear,
         axis=("side", ENGINE_ROLES[role]),
-        edited=partial(_edited_identity, base, described.identity),
+        content=Content(described.identity),
     )
 
 
@@ -607,11 +594,7 @@ def role_listing(
             part does not convert to `currency`.
     """
     resolved = part.spec.resolved if isinstance(part, DefinitePart) else None
-    edited = (
-        partial(_edited_identity, base, part.spec.definition.identity)
-        if isinstance(part, DefinitePart)
-        else None
-    )
+    content = Content.of(part.spec) if isinstance(part, DefinitePart) else None
     if role in CONVERSION_ROLES:
         conversion = None if resolved is None else resolved.unit_conversion
         in_force = _unit_in_force(resolved, base)
@@ -622,7 +605,7 @@ def role_listing(
                 decorate=lambda shown: currency_items(
                     conversion, base_id=base_id, base=base, in_force=in_force, shown=shown
                 ),
-                edited=edited,
+                content=content,
                 own_years=True,
             )
         assert currency is not None  # the route refuses base_year without one
@@ -633,7 +616,7 @@ def role_listing(
             decorate=lambda shown: base_year_items(
                 conversion, currency, base_id=base_id, base=base, in_force=in_force, years=shown
             ),
-            edited=edited,
+            content=content,
             own_years=True,
         )
     if role in FACET_ROLES:
@@ -673,7 +656,7 @@ def role_listing(
             for o in shown
         ],
         axis=("slot", role),
-        edited=edited,
+        content=content,
     )
 
 

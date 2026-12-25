@@ -50,7 +50,7 @@ from dfo_apis.datasets.wire.models.mint import (
 )
 from dfo_apis.datasets.wire.models.register import CanonicalDefinition
 from dfo_apis.stores.specs.errors import SpecIdMismatch
-from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.identity import posted_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
@@ -1274,7 +1274,7 @@ def verify_sidecar_definition(
     The canonical document is the one a registration stores. Raise `SpecIdMismatch` on
     disagreement. Malformed identities raise `IdentityError`.
     """
-    recomputed = recompute_identity(definition.identity)
+    recomputed = posted_identity(definition.identity)
     if recomputed.spec_id != spec_id:
         raise SpecIdMismatch(supplied=spec_id, computed=recomputed.spec_id)
     return recomputed.identity

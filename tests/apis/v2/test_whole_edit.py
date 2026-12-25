@@ -24,6 +24,7 @@ from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLa
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.stored_scope import read_stored_scope
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2 import definitions, scope_edit, whole_edit
 from dfo_apis.v2.known import KnownDataset, KnownDefinition
@@ -296,7 +297,8 @@ def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
     """The stored part's whole is the whole version 1 resolves from the part's base and
     entries: the same identity, so the same id once each is imported, the same kind and
     options, or the same refusal."""
-    case = _WHOLE_CASES[name](monkeypatch)
+    with issuing(2):
+        case = _WHOLE_CASES[name](monkeypatch)
     part, expected = _version_1(case)
 
     found = stored_whole(part.compiled.identity, _request(case), coverage=case.coverage)

@@ -14,8 +14,12 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from dfo_apis.stores.database.definition_rows import DefinitionRow
+from dfo_apis.stores.specs import runtime
+from dfo_apis.v2.answer import base as base_module
+from dfo_apis.v2.answer.projection import Projected
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import write_named
@@ -106,6 +110,48 @@ def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig:
     codes = [{w["code"] for w in body["parts"][0].get("warnings", [])} for body in (before, after)]
     assert ["observations_withdrawn" in found for found in codes] == [False, True]
     assert after["parts"][0]["dataset"] == before["parts"][0]["dataset"]
+
+
+def test_with_identity_version_2_off_route_4_answers_a_base_alone(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The base and route 7 only read what is stored. A question would store the definitions it
+    names, so it is refused before it is charged, and so is an alternative of the base's answer
+    that names another dataset."""
+    other = "spec_" + "b" * 32
+    checked = base_module.project_checked
+
+    async def with_alternatives(*args: Any, **kwargs: Any) -> Projected:
+        projected = await checked(*args, **kwargs)
+        for part in projected.answer["parts"]:
+            part["alternatives"] = [
+                {"relation": "source", "label": "A", "dataset": {"id": other}},
+                {"relation": "ask", "label": "B", "ask": {"question": "ODA to Kenya"}},
+            ]
+        return projected
+
+    monkeypatch.setattr(base_module, "project_checked", with_alternatives)
+    monkeypatch.setattr(runtime, "mint_version", lambda: "spec1")
+    dataset_id = GERMANY_TO_GUATEMALA.spec_id
+    definitions, ledger = Definitions(), Ledger()
+    app = _app(rig, definitions, ledger)
+
+    base = asyncio.run(call(app, _base(dataset_id)))
+    asked = [
+        asyncio.run(call(app, body, sse=sse))
+        for body in ({"question": "ODA to Kenya"}, {"parts": [{"variable_text": "ODA"}]})
+        for sse in (False, True)
+    ]
+    options = _options(TestClient(app), GERMANY_TO_GUATEMALA, "recipient")
+
+    assert base.status == 200, base.body
+    (part,) = base.json()["parts"]
+    assert part["dataset"]["id"] == dataset_id
+    assert [a["label"] for a in part["alternatives"]] == ["B"]
+    assert definitions.written == {dataset_id}
+    assert [(r.status, r.json()["code"]) for r in asked] == [(503, "service_unavailable")] * 4
+    assert (rig.llm.calls, ledger.counted) == ([], [])
+    assert _page(options)
 
 
 def test_a_base_with_skip_cache_describes_again_past_a_kept_part(rig: Rig):

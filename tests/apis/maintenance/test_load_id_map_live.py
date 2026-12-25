@@ -448,6 +448,30 @@ def test_a_mapping_whose_source_imports_elsewhere_is_refused_and_stores_nothing(
 
 
 @_live
+def test_a_target_the_registry_has_other_bytes_under_is_quarantined(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    source_id, dataset_id, _ = _imported(rig)
+    _sql(
+        "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+        "identity_digest) VALUES (%s, '2', %s, %s)",
+        dataset_id,
+        b"other bytes",
+        hashlib.sha256(b"other bytes").hexdigest(),
+    )
+
+    outcome = upkeep.load_id_map(
+        store, _read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    )
+
+    assert (outcome.conflicting, outcome.loaded) == (1, 0)
+    assert _mappings() == []
+    assert _sql("SELECT subject_id FROM datasets.identity_quarantine") == [(dataset_id,)]
+
+
+@_live
 def test_a_mapping_the_map_has_elsewhere_rolls_back_its_target(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):

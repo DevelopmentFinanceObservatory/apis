@@ -205,15 +205,17 @@ def test_an_answer_naming_a_deleted_definition_makes_it_known_again(
     assert response.json()["definition"] == canonical
 
 
-@pytest.mark.parametrize("door", ["register_definition", "register_served_definition"])
-def test_an_identity_version_2_definition_a_version_1_door_registers_is_known_on_v2(
+@pytest.mark.parametrize("door", ["register_canonical", "register_served_definition"])
+def test_an_identity_version_2_definition_the_registry_alone_stores_is_known_on_v2(
     client: TestClient, store: LiveDatasetStore, door: str
 ):
     dataset_id, canonical = _canonical(_V2_DEFINITION)
     registry = LiveSpecRegistry(store=store)
-    if door == "register_definition":
-        registry.register_definition(
-            identity_definition=canonical, schema_version=1, supplied_spec_id=dataset_id
+    if door == "register_canonical":
+        registry.register_canonical(
+            canonical=recompute_identity(canonical).identity_bytes,
+            schema_version=1,
+            supplied_spec_id=dataset_id,
         )
     else:
         registry.register_served_definition(
@@ -1020,8 +1022,10 @@ def test_the_backfill_gives_a_registry_only_identity_version_2_id_its_dataset_ro
     client: TestClient, store: LiveDatasetStore
 ):
     dataset_id, canonical = _canonical(_V2_DEFINITION)
-    LiveSpecRegistry(store=store).register_definition(
-        identity_definition=canonical, schema_version=1, supplied_spec_id=dataset_id
+    LiveSpecRegistry(store=store).register_canonical(
+        canonical=recompute_identity(canonical).identity_bytes,
+        schema_version=1,
+        supplied_spec_id=dataset_id,
     )
     # The v1 sidecar path registered identity version 2 definitions without a dataset row.
     _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)

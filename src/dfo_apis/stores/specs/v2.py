@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable, Mapping, Set
+from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from dataclasses import dataclass
+from functools import cached_property
 from types import MappingProxyType
 from typing import Annotated, Any, Self, cast
 from unicodedata import category, normalize
@@ -247,7 +248,23 @@ class Taxonomy(BaseModel, frozen=True):
                 raise _invalid("Ambiguous five-tuple member")
             values.append(value or "")
         key = "|".join(values)
-        return tuple(family for family in self.families if family.five_tuple == key)
+        grouped, by_five_tuple = self._by_five_tuple
+        if grouped is not self.families:
+            # `model_copy` keeps the cached value of the taxonomy it copies.
+            by_five_tuple = _by_five_tuple(self.families)
+        return by_five_tuple.get(key, ())
+
+    @cached_property
+    def _by_five_tuple(self) -> tuple[tuple[Family, ...], Mapping[str, tuple[Family, ...]]]:
+        """The families, and the same by their five-tuple."""
+        return self.families, _by_five_tuple(self.families)
+
+
+def _by_five_tuple(families: tuple[Family, ...]) -> Mapping[str, tuple[Family, ...]]:
+    found: dict[str, tuple[Family, ...]] = {}
+    for family in families:
+        found[family.five_tuple] = (*found.get(family.five_tuple, ()), family)
+    return found
 
 
 def _publishes(family: Family, ref: str) -> bool:
@@ -400,18 +417,10 @@ def provenance_refs(definition: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(binding.get("refs", ()))
 
 
-def admitted_variables(
-    doc: Mapping[str, Any],
-    variables: Iterable[Mapping[str, str]],
-    expansions: Mapping[str, Collection[str]],
-) -> tuple[Mapping[str, str], ...]:
-    """The constraint maps of `variables` the legacy query `doc` admits.
-
-    A legacy query admits a variable whose constraint properties are all among its slots,
-    bound or unbound, and whose value on every bound slot is one the slot reads. That is the code
-    itself for an `exact` binding, and the code and the codes beneath it (`expansions`, as
-    `Family.expansions` records them) for a `value` or `set` binding. A property the query
-    omits excludes every variable that has it."""
+def _admits(
+    doc: Mapping[str, Any], expansions: Mapping[str, Collection[str]]
+) -> Callable[[Mapping[str, str]], bool]:
+    """Whether the legacy query `doc` admits a variable, asked by its constraint map."""
     keys = {slot["property"] for slot in doc["slots"]}
     allowed: dict[str, set[str]] = {}
     for slot in doc["slots"]:
@@ -424,21 +433,35 @@ def admitted_variables(
                 allowed[slot["property"]] = {
                     code for ref in refs for code in (ref, *expansions.get(ref, ()))
                 }
-    return tuple(
-        values
-        for values in variables
-        if values.keys() <= keys
-        and all(values.get(prop) in codes for prop, codes in allowed.items())
-    )
+
+    def admits(values: Mapping[str, str]) -> bool:
+        return values.keys() <= keys and all(
+            values.get(prop) in codes for prop, codes in allowed.items()
+        )
+
+    return admits
+
+
+def admitted_variables(
+    doc: Mapping[str, Any],
+    variables: Iterable[Mapping[str, str]],
+    expansions: Mapping[str, Collection[str]],
+) -> tuple[Mapping[str, str], ...]:
+    """The constraint maps of `variables` the legacy query `doc` admits.
+
+    A legacy query admits a variable whose constraint properties are all among its slots,
+    bound or unbound, and whose value on every bound slot is one the slot reads. That is the code
+    itself for an `exact` binding, and the code and the codes beneath it (`expansions`, as
+    `Family.expansions` records them) for a `value` or `set` binding. A property the query
+    omits excludes every variable that has it."""
+    return tuple(filter(_admits(doc, expansions), variables))
 
 
 def admitting_families(doc: Mapping[str, Any], families: tuple[Family, ...]) -> tuple[Family, ...]:
     """The families of `families` publishing a variable the legacy query `doc` admits
     (`admitted_variables`)."""
     return tuple(
-        family
-        for family in families
-        if admitted_variables(doc, family.variables, family.expansions)
+        family for family in families if any(map(_admits(doc, family.expansions), family.variables))
     )
 
 

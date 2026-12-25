@@ -3967,7 +3967,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     another taxonomy, which route 5's import form answers. An old id is either mapped or set
     aside: a mapping deletes its set-aside record. A second load under the same taxonomy writes
     nothing. A target the registry has other bytes under is quarantined
-    (`LiveSpecRegistry.register_definition`).
+    (`LiveSpecRegistry.register_canonical`).
 
     Raises:
         ValueError: the rehearsal imported under another cutover taxonomy or other aliases
@@ -3996,8 +3996,8 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             counts[refused.outcome] += 1
             if refused.collided is not None:
                 with contextlib.suppress(IdentityCollision, IdentityQuarantined):
-                    registry.register_definition(
-                        identity_definition=json.loads(refused.collided),
+                    registry.register_canonical(
+                        canonical=refused.collided,
                         schema_version=SCHEMA_VERSION,
                         supplied_spec_id=target.new_id,
                     )

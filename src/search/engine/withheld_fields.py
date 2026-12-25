@@ -35,14 +35,15 @@ from dfo_apis.search.models.spec import (
     spec,
     trace,
 )
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms import definition, entity, grammar, identity, statvar
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.reading import frame
 from dfo_apis.search.reading.words import extracted_date
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire import problem
 from search.engine import events
+from search.engine.dataset_forms import FormUnknown, dataset_forms
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +241,30 @@ def _row(
     return Row(frozenset(stays.split()), emptied or {}, rebuilt or {}, figures, datasets)
 
 
+def _every_id(identity: BaseIdentity) -> Sequence[str]:
+    """Every id of the dataset of `identity`, and none when they cannot be told."""
+    try:
+        return list(dataset_forms(identity))
+    except FormUnknown:
+        return []
+    except Exception as exc:
+        log_failure(exc, "named_dataset_without_figures")
+        return []
+
+
+def _source_ids(source: response.PartSource) -> Sequence[str]:
+    """Every id of the dataset the row `source` answers with: those of the identity its request
+    posts for it. The row of the answer itself posts none, and has its own id."""
+    if source.spec_id is None:
+        return []
+    for entry in source.request.entries if source.request is not None else ():
+        if isinstance(entry, request.ResubmitIdentityEntry):
+            ids = _every_id(entry.identity)
+            if source.spec_id in ids:
+                return ids
+    return [source.spec_id]
+
+
 def states_data(code: str) -> bool:
     """Whether a warning of `code` states a count, a year or the outcome of a read of the data."""
     return not WARNINGS.get(code, False)
@@ -368,7 +393,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         " identity spec_id",
         emptied={"years": None, "series": None},
         other="years series",
-        datasets=lambda source: [source.spec_id] if source.spec_id else [],
+        datasets=_source_ids,
     ),
     outcomes.CandidateSet: _row(
         "ordering max_candidates truncated", rebuilt={"specs": GIVEN}, none="max_candidates"
@@ -580,7 +605,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "definition label axis measure_axis_values",
         emptied={"served_rows": None, "served_rows_exact": None},
         other="served_rows served_rows_exact",
-        datasets=lambda measure: [measure.definition.spec_id],
+        datasets=lambda measure: _every_id(measure.definition.identity),
     ),
     resolved_facts.MeasureAxisValue: _row("axis value"),
     resolved_facts.RelatedMeasure: _row("stat_var definition"),
@@ -657,7 +682,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "role provenance identity",
         emptied={"periods": None, "content_version": None, "stat_vars": None},
         other="periods content_version stat_vars",
-        datasets=lambda component: [unrecorded_spec_id(component.identity)],
+        datasets=lambda component: _every_id(component.identity),
     ),
     scope.LedgerStep: _row("axis prior applied revision", none="revision"),
     scope.DerivedWhole: _row(
@@ -882,7 +907,7 @@ def without_others[T](value: T, withdrawn: frozenset[str] | None, picks: Offers 
             if whose is Whose.OTHER and getattr(value, name) != row.emptied[name]
         }
         if stated:
-            named = row.datasets(value)
+            named = () if withdrawn is None else row.datasets(value)
             if withdrawn is None or not named or not withdrawn.isdisjoint(named):
                 update |= stated
     for name in _ways_to_others(type(value)):

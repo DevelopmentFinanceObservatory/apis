@@ -25,14 +25,14 @@ collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers 
 Every 401 it answers carries a `WWW-Authenticate` challenge,
 `access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.
 
-Every `/v2` request issues identity version 2 (`stores.specs.issued`). So the datasets group
-declares route 5 (`definitions.definitions_router`), and the search group routes 4 and 7, only
-while identity version 2 is on (`DFO_V2_IDENTITY`), a setting fixed per process. With it off,
-the datasets group serves routes 6 and 8 to 11, and `POST /v2/datasets`,
-`POST /v2/search/resolve` and `GET /v2/datasets/{id}/options` are not routes. Stored version 2
-datasets are read and built either way, so the app's startup fails when the packaged identity
-taxonomy (`stores.specs.runtime.runtime_rules`) does not load, naming the missing file, and a
-revision without it never serves.
+Every `/v2` request issues identity version 2 (`stores.specs.issued`). New version 2 definitions
+are stored only while `DFO_V2_IDENTITY` is on, a setting fixed per process. With it off, the
+datasets group does not declare route 5, `POST /v2/datasets` (`definitions.definitions_router`),
+and route 4, `POST /v2/search/resolve`, answers a stored `base` alone (`answer.route`). Every
+other route, route 7 among them, only reads stored definitions and is served either way. Stored
+version 2 datasets are read and built either way too, so the app's startup fails when the
+packaged identity taxonomy (`stores.specs.runtime.runtime_rules`) does not load, naming the
+missing file, and a revision without it never serves.
 """
 
 from __future__ import annotations
@@ -396,7 +396,7 @@ def build_v2_app(
             include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
-    if search_deps is not None and searches and identity_runtime.mint_version() == 2:
+    if search_deps is not None and searches:
 
         def store() -> DatasetStore:
             return _dataset_store(cell)

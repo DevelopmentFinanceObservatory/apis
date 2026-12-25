@@ -181,21 +181,23 @@ def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
     )
     parts = described.DescribedParts()
 
-    part = asyncio.run(
-        described.described_part(
-            stored.spec_id, coverage=False, deps=deps, store=cast(Any, None), parts=parts
+    with issuing(2):
+        part = asyncio.run(
+            described.described_part(
+                stored.spec_id, coverage=False, deps=deps, store=cast(Any, None), parts=parts
+            )
         )
-    )
 
     assert isinstance(part.part, DefinitePart)
     members = [sv.ref.ref for sv in part.part.spec.resolved.members]
     assert members == ([_U_FEMALE] if fell_back else [_U_FEMALE, _U_OVER65])
     assert (not parts._entries) is fell_back
-    asked = offline_resolve(
-        ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)])),
-        llm=FixedBindLLM(),
-        **_two_members(city, fell_back=fell_back),
-    )
+    with issuing(2):
+        asked = offline_resolve(
+            ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)])),
+            llm=FixedBindLLM(),
+            **_two_members(city, fell_back=fell_back),
+        )
     for resolution in (part.resolution, asked):
         (projected,) = project(resolution, context=CONTEXT)["parts"]
         assert projected.get("partial", False) is fell_back
