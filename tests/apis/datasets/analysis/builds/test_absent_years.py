@@ -10,13 +10,14 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.absent_years import runs, years_in
+from dfo_apis.datasets.analysis.builds.absent_years import runs, with_codes, years_in
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
@@ -24,6 +25,8 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
 )
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.apis.v2.support import schema_errors
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _NET = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
@@ -35,6 +38,8 @@ _FIVE = {"kind": "range", "from": 2018, "to": 2022}
 _MEAN = {"as": "m", "op": "aggregate", "by": "recipient", "period": "all", "operation": "mean"}
 _RANK = {"as": "m", "op": "rank", "by": "value", "period": _FIVE, "operation": "mean"}
 _RANK["period"] = {"from": 2018, "to": 2022}
+
+_PURPOSES = ("11330", "15110")
 
 type _Row = tuple[str, str, int, float]
 
@@ -190,11 +195,30 @@ def test_a_year_with_no_recorded_aid_counts_as_zero_in_an_average(step):
     assert (params["years"], params["years_present"]) == (5, 5)
 
 
-@pytest.mark.parametrize("operation", ["sum", "max", "min"])
+@pytest.mark.parametrize("step", [_MEAN, _RANK], ids=["by-recipient", "ranking"])
+def test_the_lowest_year_is_one_without_recorded_aid(step):
+    figures, [warning], _ = _run(_source(_ROWS, _REPORTED), {**step, "operation": "min"})
+
+    assert figures == {_KEN: 10.0, _AGO: 0.0}
+    assert warning["params"]["counted_as_zero"] is True
+
+
+def test_a_ranking_counts_no_year_its_input_did_not_ask_for():
+    longer = {**_RANK, "period": {"from": 2010, "to": 2022}}
+
+    figures, [zeros, short], _ = _run(_source(_ROWS, _REPORTED), longer)
+
+    assert figures == {_KEN: 10.0, _AGO: 12 / 5}
+    assert zeros["params"]["counted_as_zero"] is True
+    for warning in (zeros, short):
+        assert (warning["params"]["years"], warning["params"]["years_present"]) == (13, 5)
+
+
+@pytest.mark.parametrize("operation", ["sum", "max"])
 def test_no_other_operation_counts_a_year_without_a_row(operation):
     figures, warnings, _ = _run(_source(_ROWS, _REPORTED), {**_MEAN, "operation": operation})
 
-    assert figures[_AGO] == {"sum": 12.0, "max": 10.0, "min": 2.0}[operation]
+    assert figures[_AGO] == {"sum": 12.0, "max": 10.0}[operation]
     assert not any("counted_as_zero" in warning["params"] for warning in warnings)
 
 
@@ -204,11 +228,27 @@ def test_no_other_operation_counts_a_year_without_a_row(operation):
         ({(_FRA, _NET): range(2019, 2023)}, 4),
         ({(_FRA, _NET): range(2010, 2022)}, 4),
         # Other loans say that the donor reported, and gross amounts say nothing of net ones.
-        ({(_FRA, _NET): [2019, 2021], (_FRA, _LOANS): [2018, 2020]}, 4),
+        (
+            {
+                (_FRA, _NET): [2019, 2021],
+                (_FRA, _LOANS): [2018, 2020],
+                (_DEU, _NET): range(2010, 2023),
+            },
+            4,
+        ),
+        # No donor has an amount under the code in the other two years.
+        ({(_FRA, _NET): [2019, 2021], (_FRA, _LOANS): range(2010, 2023)}, 2),
         ({(_FRA, _NET): [2019, 2021], (_FRA, _GROSS): [2018, 2020]}, 2),
         ({(_DEU, _NET): range(2010, 2023), (_FRA, _NET): [2019, 2021]}, 2),
     ],
-    ids=["began-late", "not-reported-yet", "other-aid", "other-measure", "another-donor"],
+    ids=[
+        "began-late",
+        "not-reported-yet",
+        "other-aid",
+        "code-not-in-use",
+        "other-measure",
+        "another-donor",
+    ],
 )
 def test_only_a_year_the_donor_reported_counts(reported, divisor):
     rows = [row for row in _ROWS if row[1] == _AGO]
@@ -216,6 +256,33 @@ def test_only_a_year_the_donor_reported_counts(reported, divisor):
     figures, _, _ = _run(_source(rows, reported), _MEAN)
 
     assert figures == {_AGO: 12 / divisor}
+
+
+def test_a_year_the_source_has_only_part_of_does_not_count(bind_catalogue):
+    bind_catalogue(documenting({DAC2A: {"partialObservationDate": ("2022",)}}))
+
+    figures, _, _ = _run(_source(_ROWS, _REPORTED), _MEAN)
+
+    assert figures == {_KEN: 10.0, _AGO: 12 / 4}
+
+
+def test_the_codes_of_a_line_say_which_variables_it_adds():
+    """France's health aid by purpose: each purpose came into use in its own year."""
+    index = load_index(INDEX_FIXTURE)
+    prefix = "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
+    refs = [f"dcid:{prefix}CRSCooperationModalityA01_CRSPurposeCode{n}_Nominal" for n in _PURPOSES]
+    schools, budgets = (ref.removeprefix("dcid:") for ref in refs)
+
+    def under(column: str, *values: str):
+        return with_codes(refs, frozenset({(column, frozenset(values))}), index)
+
+    first = f"CRSPurposeCode{_PURPOSES[0]}"
+    assert under("stat_var_crsPurpose", first) == ({schools}, first)
+    assert under("stat_var", budgets) == ({budgets}, budgets)
+    assert under("stat_var_crsPurpose", "CRSPurposeCode99999") == (set(), "CRSPurposeCode99999")
+    # Neither the name of a sum nor a code that every variable has leaves one out.
+    assert under("stat_var", "ops_" + "a" * 32) is None
+    assert under("stat_var_crsTypeOfFlow", "CRSTypeOfFlow10") is None
 
 
 def test_a_total_of_donors_counts_a_year_any_of_them_reported():

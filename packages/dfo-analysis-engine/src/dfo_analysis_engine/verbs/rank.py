@@ -122,6 +122,7 @@ from dfo_analysis_engine.kernel.keys import YearsHeld, ZeroYears, keys_of, years
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.verbs.aggregate import (
     AGGREGATIONS,
+    ZERO_YEAR_AGGREGATIONS,
     NonFiniteAggregateResultError,
     UnsupportedAggregationError,
     reduce,
@@ -1211,7 +1212,7 @@ def reduce_rank(
 ) -> RankResult:
     """The ranking of `window`, the window `rank_window` read from `checked`: each
     entity's rows reduced with `aggregation`, ranked, and cut to `limit`, counting
-    `overlapping_reporters` as `run_rank` does. A `mean` over years counts the years of `zeros`
+    `overlapping_reporters` as `run_rank` does. A `mean` or `min` over years counts the years of `zeros`
     that a line of an entity has no row in. `measure_additive` is whether the
     reduced values add across entities, which `RankResult.entities_summable` states
     with the ranked columns (`entities_summable`). Raises
@@ -1233,7 +1234,7 @@ def reduce_rank(
     of_lines, asked = zero_years(
         table,
         dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *entity_columns)),
-        zeros if aggregation == "mean" and not per_period else None,
+        zeros if aggregation in ZERO_YEAR_AGGREGATIONS and not per_period else None,
         window=asked,
     )
     zeros_of = zeros_by_key(of_lines, key_names)
@@ -1261,7 +1262,7 @@ def reduce_rank(
                 rank_by=rank_by,
                 available=available,
                 aggregation=aggregation,
-                zeros=zeros_of.get(tuple(zip(key_names, key, strict=True)), 0),
+                zeros=len(zeros_of.get(tuple(zip(key_names, key, strict=True)), ())),
             )
             for key in entity_keys
         ]

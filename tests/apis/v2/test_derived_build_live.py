@@ -1710,6 +1710,26 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
         assert _values_of(rig, version) == figures
 
 
+def test_a_rebuild_keeps_the_member_of_a_version_that_counted_no_year(rig):
+    """The member says that the years were looked at, so the dataset is not due a build for it."""
+    _, base = _recipients(rig, {"country/KEN": 10.0})
+    mean = {**_SUM, "by": "recipient", "period": "all", "operation": "mean"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [mean]})
+    version = _build(rig, derived).json()["id"]
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb, "
+        "expires_at = now() - interval '1 day', built_at = now() - interval '31 days' "
+        "WHERE id = %s",
+        json.dumps({"years_reported": {}}),
+        version,
+    )
+
+    rebuilt = _build(rig, derived, rebuild=version)
+
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
+    assert _facts_of(version)["years_reported"] == {}
+
+
 def _builds_of(dataset_id: str) -> int:
     [(count,)] = _sql(
         "SELECT count(*) FROM datasets.operation WHERE kind = 'build' AND dataset = %s", dataset_id

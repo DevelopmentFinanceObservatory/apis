@@ -47,7 +47,6 @@ them to a `Refusal` once, at the top.
 from __future__ import annotations
 
 import math
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import cast
@@ -121,6 +120,10 @@ from dfo_analysis_engine.vocabulary.time_grain import span_label
 # tuple reaches `UnsupportedAggregationError`, the tool's
 # `operation_uncovered` refusal, rather than a generic schema error.
 AGGREGATIONS: tuple[str, ...] = ("sum", "mean", "max", "min")
+
+ZERO_YEAR_AGGREGATIONS = frozenset({"mean", "min"})
+"""The aggregations over years that a year without a row, where it counts as zero, changes. A sum
+is the same with it, and so is the highest of several amounts given."""
 
 # Never a valid `group_by` dimension. `value` is what's being reduced.
 # `status` is reserved and always `None` at this grammar version (grouping
@@ -377,7 +380,8 @@ def reduce[Period: (str, int)](
     (`sums.summed_total`), `mean` (that same sum divided by the member count and the `zeros`, how
     many members without a row count as zero), or the
     `max`/`min` member's value, each value paired by position with
-    `periods`. Returns the reduced value paired with a period. For
+    `periods`. A `min` of members above zero is `0.0` with `zeros`, and
+    its period is `None`, since no row supplied it. Returns the reduced value paired with a period. For
     `max`/`min` that period is the member that supplied the value, the
     earliest period among any tie, so the result is unchanged under any row order.
     For `sum` and `mean` the period is `None`, since no single member
@@ -402,6 +406,8 @@ def reduce[Period: (str, int)](
         return math.nan, None
     picker = max if aggregation == "max" else min
     winning_value = picker(values)
+    if aggregation == "min" and zeros and winning_value > 0:
+        return 0.0, None
     winning_period = min(
         period for value, period in zip(values, periods, strict=True) if value == winning_value
     )
@@ -700,13 +706,14 @@ def _key_order(
     return sorted(range(len(group_keys)), key=group_keys.__getitem__)
 
 
-def zeros_by_key(of_lines: YearsOfLines, columns: Sequence[str]) -> Counter[KeyPairs]:
-    """How many years count as zero in the lines of each key of `columns`."""
-    counts: Counter[KeyPairs] = Counter()
+def zeros_by_key(of_lines: YearsOfLines, columns: Sequence[str]) -> dict[KeyPairs, list[str]]:
+    """The years that count as zero in the lines of each key of `columns`, one for each line."""
+    found: dict[KeyPairs, list[str]] = {}
     for line, years in of_lines.items():
         cells = dict(line)
-        counts[tuple((column, cells[column]) for column in columns)] += len(years)
-    return counts
+        key = tuple((column, cells[column]) for column in columns)
+        found.setdefault(key, []).extend(map(str, sorted(years)))
+    return found
 
 
 def reduce_aggregate(
@@ -719,8 +726,8 @@ def reduce_aggregate(
     zeros: ZeroYears | None = None,
 ) -> AggregateResult:
     """Each group of `grid`, the groups `aggregate_grid` found in `checked`, reduced with
-    `aggregation`, counting `overlapping_reporters` as `run_aggregate` does. A `mean` over years
-    counts the years of `zeros` that a line of a group has no row in. Raises
+    `aggregation`, counting `overlapping_reporters` as `run_aggregate` does. A `mean` or `min` over
+    years counts the years of `zeros` that a line of a group has no row in. Raises
     `NonFiniteAggregateResultError` as `run_aggregate` documents."""
     group_by = tuple(group_by)
     frame, pooled, table = checked.frame, checked.pooled, checked.table
@@ -738,7 +745,9 @@ def reduce_aggregate(
     of_lines, window = zero_years(
         table,
         dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *key_columns)),
-        zeros if aggregation == "mean" and TIME_PERIOD_COLUMN not in key_columns else None,
+        zeros
+        if aggregation in ZERO_YEAR_AGGREGATIONS and TIME_PERIOD_COLUMN not in key_columns
+        else None,
         window=None,
     )
     zeros_of = zeros_by_key(of_lines, key_columns)
@@ -761,7 +770,7 @@ def reduce_aggregate(
     offsets = groups.offsets
     for group in range(groups.count):
         start, end = offsets[group], offsets[group + 1]
-        added = zeros_of.get(group_keys[group], 0)
+        added = zeros_of.get(group_keys[group], [])
         if end - start == 1 and not added and math.isfinite(values[start]):
             # One finite member reduces to itself, as `reduce` reduces it. Its sum is
             # `summed_total([value])`, Python's `sum` from `0`, which is `0.0 + value`: the
@@ -773,7 +782,7 @@ def reduce_aggregate(
         else:
             group_values, period_codes = values[start:end], codes[start:end]
             result_value, value_code = reduce(
-                group_values, period_codes, aggregation=aggregation, zeros=added
+                group_values, period_codes, aggregation=aggregation, zeros=len(added)
             )
             first_code, last_code = min(period_codes), max(period_codes)
         if not math.isfinite(result_value):
@@ -783,6 +792,8 @@ def reduce_aggregate(
 
         time_period_max = periods[last_code]
         value_period = None if value_code is None else periods[value_code]
+        if picks and value_code is None:
+            value_period = min(added)
         output_periods.append(value_period or period_label or time_period_max)
         output_values.append(result_value)
         summaries.append(

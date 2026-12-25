@@ -238,7 +238,11 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     asked, present, side = params["years"], params["years_present"], sides.called(params["input"])
     of = "" if side == DATA else f" of {side}"
     if params.get("counted_as_zero"):
-        text = f"The average{of} counts a year with no recorded aid as zero."
+        lowest = any(
+            each["as"] == params["step"] and each.get("operation") == "min" for each in sides.steps
+        )
+        made = "lowest value" if lowest else "average"
+        text = f"The {made}{of} counts a year with no recorded aid as zero."
         if params.get("count"):
             have = "has" if params["count"] == 1 else "have"
             text += f" {_members(params)} {have} no recorded aid in some of the years."

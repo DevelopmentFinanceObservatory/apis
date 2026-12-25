@@ -117,7 +117,7 @@ from dfo_analysis_engine.spec.op_spec import (
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
-from dfo_analysis_engine.verbs.aggregate import AggregateResult
+from dfo_analysis_engine.verbs.aggregate import ZERO_YEAR_AGGREGATIONS, AggregateResult
 from dfo_analysis_engine.verbs.compare import CompareResult
 from dfo_analysis_engine.verbs.filter import FilterResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
@@ -212,8 +212,8 @@ class Policy:
     state. `compared_unit` reads each unit as every two-sided step compares it, and has a quotient
     of two unlike units of money refused, and a step that puts the local currencies of several places
     into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
-    pair. `zero_years` gives, for the computed tree of the input of a mean over years, the years
-    without a row that the mean counts as zero (`kernel.keys.ZeroYears`), and `None` for an input
+    pair. `zero_years` gives, for the computed tree of the input of a mean or lowest value over
+    years, the years without a row that it counts as zero (`kernel.keys.ZeroYears`), and `None` for an input
     whose missing rows say nothing. `None` counts none."""
 
     latest: bool = False
@@ -978,8 +978,11 @@ def _holds_relative_year(op_spec: OpSpecRequestVariant, *, besides: frozenset[st
     return any(isinstance(value, RelativeYear) for value in (*bounds, *values))
 
 
-def _averages(op_spec: OpSpecVariant) -> bool:
-    return isinstance(op_spec, AggregateOpSpec | RankOpSpec) and op_spec.aggregation == "mean"
+def _counts_zero_years(op_spec: OpSpecVariant) -> bool:
+    return (
+        isinstance(op_spec, AggregateOpSpec | RankOpSpec)
+        and op_spec.aggregation in ZERO_YEAR_AGGREGATIONS
+    )
 
 
 @dataclass(kw_only=True)
@@ -1064,7 +1067,7 @@ class _Walk:
                 with_amounts=memberships is not None and memberships.check,
                 most_amounts=None if memberships is None else memberships.most_rows,
                 zeros=self.policy.zero_years(trees["frame_ref"])
-                if self.policy.zero_years is not None and _averages(built)
+                if self.policy.zero_years is not None and _counts_zero_years(built)
                 else None,
             )
         except AnalysisRefused as refused:
