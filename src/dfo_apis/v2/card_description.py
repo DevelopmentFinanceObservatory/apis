@@ -20,6 +20,8 @@ from dfo_data_tools.description.text.steps_text import singular_label
 _UNIT = "about.unit"
 _SIDES = ("numerator", "denominator")
 _SELECT = "select"
+_JOIN = "join"
+_QUOTIENT = "quotient"
 _RETRIEVE = "retrieve"
 # The operations whose step states no `kept`, since they count nothing.
 _COUNTS_NOTHING = frozenset({_RETRIEVE, SUM_VARIABLES_OP})
@@ -33,8 +35,8 @@ def beside_rows(
 ) -> dict[str, Any]:
     """`description` in the words of the `rows` the card draws, with what it lacks in `gaps`.
 
-    Its unit is the one that the rows state (`_unit_of_rows`), and each step of a `calculation` in
-    that unit, or in that of one of its sides, names it alike (`_step_units`). Rows in several units
+    Its unit is the one that the rows state (`_unit_of_rows`), and the steps of a
+    `calculation` that its figures came through name it alike (`_step_units`). Rows in several units
     leave the card's unknown. A step that nobody counted has gaps for its counts, and the dataset
     such a step reads has one for how many variables were summed."""
     about, gaps = dict(description["about"]), list(description["gaps"])
@@ -101,24 +103,44 @@ def _sides_of(label: str, unit: Mapping[str, Any]) -> tuple[str, str] | None:
 def _step_units(
     steps: Sequence[Mapping[str, Any]], unit: Mapping[str, Any], stated: Mapping[str, Any]
 ) -> dict[str, Mapping[str, Any]]:
-    """The unit of each of `steps` that is in `unit`, or in one of its sides, in the words of
-    `stated`, which is `unit` as the card names it, by the step's id. A step in what both sides
-    are, under two names, such as current and constant dollars, is left out."""
-    pairs = [(unit, stated)]
-    if "numerator" in unit:
-        pairs += [
-            (unit[side], stated[side])
-            for side in _SIDES
-            if _wordless(unit[side]) == _wordless(stated[side])
-        ]
-    units = {}
-    for step in steps:
-        if step["op"] == _SELECT or (own := step.get("unit")) is None:
-            continue
-        alike = [named for each, named in pairs if _wordless(each) == _wordless(own)]
-        if alike and all(named.get("label") == alike[0].get("label") for named in alike):
-            units[step["id"]] = alike[0]
-    return units
+    """The unit, by the step's id, of each of `steps` that the card's figures in `unit` came
+    through, in the words of `stated`, which is `unit` as the card names it.
+
+    Two measures can be in one unit by its ref and in two by their names, such as aid in US dollars
+    and an income in purchasing-power ones. So the words go back from the last step through steps
+    of one input, and to each side of a quotient in the words of that side. They stop at a
+    conversion and at any other step of several inputs. A join, and what reads it, can have both
+    measures, so those keep their own words, and so does a step that two names reach."""
+    by_id = {step["id"]: step for step in steps if step["op"] != _SELECT}
+    if not by_id:
+        return {}
+    units: dict[str, Mapping[str, Any]] = {}
+    apart: set[str] = set()
+    ends: list[tuple[Any, Mapping[str, Any], Mapping[str, Any]]] = [
+        (next(reversed(by_id)), unit, stated)
+    ]
+    while ends:
+        at, own, said = ends.pop()
+        chain: list[str] = []
+        while (step := by_id.get(at)) and _wordless(step.get("unit")) == _wordless(own):
+            if step["op"] == _JOIN:
+                chain = []
+                break
+            chain.append(at)
+            if step["op"] == _QUOTIENT and "numerator" in own:
+                ends += [
+                    (step["inputs"].get(side), own[side], said[side])
+                    for side in _SIDES
+                    if _wordless(own[side]) == _wordless(said[side])
+                ]
+                break
+            at = None if step["op"] == CONVERT_OP else step.get("input")
+            if not isinstance(at, str):
+                break
+        for each in chain:
+            if units.setdefault(each, said) != said:
+                apart.add(each)
+    return {step_id: named for step_id, named in units.items() if step_id not in apart}
 
 
 def _wordless(unit: Any) -> Any:

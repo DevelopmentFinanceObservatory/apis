@@ -51,7 +51,7 @@ import dataclasses
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import cast
+from typing import Any, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
@@ -98,7 +98,7 @@ class DescribedRevision:
     there. `names` are the words the version's build gave the datasets its steps name, by id, which
     a calculation's steps read in place of any other: two datasets of one title are told apart in
     them. `stored_names` are those it read for anything else, by dcid, which name what has no name
-    today."""
+    today, marked `at_mint`."""
 
     vocabulary_source: VocabularySource
     component_id: str
@@ -161,8 +161,19 @@ def with_card_description(
         vocabulary=described.vocabulary_source.current(),
         resolved_frame=resolved_frame,
         names=described.names,
-        stored_names=described.stored_names,
     )
+    stored = {
+        ref: name
+        for ref, name in described.stored_names.items()
+        # A label that repeats its dcid is no name.
+        if vocabulary.label(ref) in (None, ref) and vocabulary.unit_noun(ref) is None
+    }
+    if stored:
+        vocabulary = _card_vocabulary(
+            vocabulary=vocabulary,
+            resolved_frame=resolved_frame,
+            names={**described.names, **stored},
+        )
     frame_ref = resolved_frame.frame_ref
     frame = (
         VersionRef(id=frame_ref.spec_id, content_version=frame_ref.content_version)
@@ -220,8 +231,21 @@ def with_card_description(
         minted,
         component=component,
         provenance=lineage_only(minted.provenance),
-        description=description,
+        description=_marked_at_mint(description, stored) if stored else description,
     )
+
+
+def _marked_at_mint(served: Any, stored: Mapping[str, str]) -> Any:
+    """`served` with `at_mint` on each reference that has its name from `stored`."""
+    if isinstance(served, list):
+        return [_marked_at_mint(each, stored) for each in served]
+    if not isinstance(served, dict):
+        return served
+    marked = {name: _marked_at_mint(each, stored) for name, each in served.items()}
+    ref = served.get("ref", served.get("stat_var"))
+    if isinstance(ref, str) and ref in stored and served.get("label") == stored[ref]:
+        marked["at_mint"] = True
+    return marked
 
 
 def lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozenset[str]]:
@@ -302,7 +326,6 @@ def _card_vocabulary(
     vocabulary: Vocabulary,
     resolved_frame: ResolvedFrame,
     names: Mapping[str, str] = MappingProxyType({}),
-    stored_names: Mapping[str, str] = MappingProxyType({}),
 ) -> Vocabulary:
     """`vocabulary` with the frame's labels, its variables' descriptions
     (`ResolvedFrame.descriptions`) and its cited sources' document facts added where it names
@@ -313,8 +336,7 @@ def _card_vocabulary(
     frame has (`ResolvedFrame.input_records`) is labelled by its title in those words
     (`version_title`), as the Datasets description door labels it. Where the frame labels a
     variable under its `dcid:` ref and its bare dcid, the bare one is the variable's own name, and
-    the other says what the rows have of it, such as ranks. `names` go before every other label, and
-    `stored_names` after."""
+    the other says what the rows have of it, such as ranks. `names` go before every other label."""
     given = resolved_frame.labels
     labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in given.items()} | {
         ref: label for ref, label in given.items() if not ref.startswith(STAT_VAR_REF_PREFIX)
@@ -334,8 +356,6 @@ def _card_vocabulary(
             next_release=facts.next_release,
         )
     labels |= vocabulary.labels
-    # A label that repeats its dcid is no name.
-    labels |= {ref: name for ref, name in stored_names.items() if labels.get(ref, ref) == ref}
     sources |= vocabulary.sources
 
     def built(labels: Mapping[str, str]) -> Vocabulary:

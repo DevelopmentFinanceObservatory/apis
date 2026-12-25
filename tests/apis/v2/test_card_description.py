@@ -109,28 +109,104 @@ def test_a_quotient_has_the_unit_of_its_rows_on_the_card_and_on_its_last_step(
     assert (shown["numerator"] == shown["denominator"]) == (label == "Ratio")
     named = label == "Ratio" or shown != unit
     assert [step["unit"] for step in made["steps"]] == (
-        [shown, shown, None] if named else [unit, bare, None]
+        [unit, shown, None] if named else [unit, bare, None]
     )
     assert made["gaps"] == left
 
 
-def test_each_step_names_a_unit_as_the_card_does():
-    """A step in what both sides are, under two names, keeps its own words, since either may be
-    its."""
-    dollars = {"ref": "USDollar", "label": "US dollars"}
-    unit = {"numerator": dollars, "denominator": _PEOPLE}
-    steps = [{"id": "s1", "op": "aggregate", "input": "s0", "kept": {}, "unit": dollars}]
+_DOLLARS = {"ref": "USDollar", "label": "US dollars"}
+_PPP = "Current PPP international dollars"
 
-    def step_unit(unit, label):
-        stated = _described(about={"unit": unit}, steps=steps)
-        [step] = beside_rows(stated, [{"unit_label": label}], calculation=True)["steps"]
-        return step["unit"]["label"]
 
-    assert step_unit(dollars, "Current US dollars") == "Current US dollars"
-    assert step_unit(unit, "Current US dollars per Total population") == "Current US dollars"
-    both = unit | {"denominator": dollars}
-    said = "Current US dollars per Constant 2015 US dollars"
-    assert step_unit(both, said) == "US dollars"
+def _made(step_id, op, unit=None, **read):
+    return {"id": step_id, "op": op, "unit": unit, "kept": {}, **read}
+
+
+_AID_AND_GDP = [
+    _made("aid", "filter", _DOLLARS, input="s0"),
+    _made("gdp", "filter", _DOLLARS, input="s1"),
+]
+
+
+@pytest.mark.parametrize(
+    ("steps", "sides", "label", "said"),
+    [
+        (
+            [
+                *_AID_AND_GDP,
+                _made("both", "join", _DOLLARS, inputs={"left": "aid", "right": "gdp"}),
+            ],
+            None,
+            _PPP,
+            {},
+        ),
+        (
+            [
+                *_AID_AND_GDP,
+                _made("both", "join", _DOLLARS, inputs={"left": "aid", "right": "gdp"}),
+                _made("top", "rank", _DOLLARS, input="both"),
+            ],
+            None,
+            _PPP,
+            {},
+        ),
+        (
+            [*_AID_AND_GDP, _made("top", "rank", _DOLLARS, input="gdp")],
+            None,
+            _PPP,
+            {"gdp": _PPP, "top": _PPP},
+        ),
+        (
+            [
+                *_AID_AND_GDP,
+                _made("sum", "sum", _DOLLARS, inputs={"left": "aid", "right": "gdp"}),
+            ],
+            None,
+            "Current US dollars",
+            {"sum": "Current US dollars"},
+        ),
+        (
+            [
+                *_AID_AND_GDP,
+                _made("over", "quotient", inputs={"numerator": "aid", "denominator": "gdp"}),
+            ],
+            (_DOLLARS, _DOLLARS),
+            f"Current US dollars per {_PPP}",
+            {"aid": "Current US dollars", "gdp": _PPP},
+        ),
+        (
+            [
+                _AID_AND_GDP[0],
+                _made("over", "quotient", inputs={"numerator": "aid", "denominator": "aid"}),
+            ],
+            (_DOLLARS, _DOLLARS),
+            f"Current US dollars per {_PPP}",
+            {},
+        ),
+        (
+            [_AID_AND_GDP[0], _made("into", "convert", _DOLLARS, input="aid")],
+            None,
+            "Current US dollars",
+            {"into": "Current US dollars"},
+        ),
+    ],
+    ids=["join", "over-a-join", "one-input", "sum", "quotient", "one-step-two-names", "convert"],
+)
+def test_the_steps_that_the_figures_came_through_name_the_unit_of_the_card(
+    steps, sides, label, said
+):
+    """Aid in US dollars and GDP in purchasing-power ones have one ref. A step of the one never has
+    the words of the other."""
+    unit = (
+        _DOLLARS if sides is None else dict(zip(("numerator", "denominator"), sides, strict=True))
+    )
+    steps = [each | {"unit": unit} if each["op"] == "quotient" else each for each in steps]
+    stated = _described(about={"unit": unit}, steps=steps)
+
+    made = beside_rows(stated, [{"unit_label": label}], calculation=True)["steps"]
+
+    found = {step["id"]: step["unit"]["label"] for step in made if step["op"] != "quotient"}
+    assert found == dict.fromkeys(found, "US dollars") | said
 
 
 def test_a_card_of_two_units_states_neither():
