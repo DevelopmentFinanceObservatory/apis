@@ -38,12 +38,24 @@ def test_a_part_asks_by_a_name_only_where_it_says_no_more(text, qualifiers, name
     assert [name.text for name in named_choices(text, qualifiers)] == names
 
 
-def test_each_reading_posts_its_codes_in_place_of_the_names():
-    part = ParsedPart(variable_text="net democracy and justice ODA")
+@pytest.mark.parametrize(
+    ("names", "codes"),
+    [
+        (
+            "democracy and hospital",
+            [[first, second] for first in ("15150", "151", "150") for second in ("12230", "12191")],
+        ),
+        # 15150 lies in 151, and 151 in 150.
+        ("democracy and governance", [["151"], ["150"]]),
+        ("justice and security", [["15130", "152"], ["15130", "15210"], ["152"]]),
+        ("refugee and emergency", [["930", "720"], ["930", "700"], ["720"], ["700"]]),
+    ],
+)
+def test_each_reading_posts_its_codes_in_place_of_the_names(names, codes):
+    part = ParsedPart(variable_text=f"net {names} ODA")
     _, readings = sector_readings(part)
-    assert [reading.purpose_codes for _, reading in readings] == [
-        [first, second] for first in ("15150", "151", "150") for second in ("15130", "152")
-    ]
+    assert [reading.purpose_codes for _, reading in readings] == codes
+    assert [label.count('"') for label, _ in readings] == [2 * len(posted) for posted in codes]
     assert {reading.variable_text for _, reading in readings} == {"net ODA"}
     assert sector_readings(readings[0][1]) == ((), [])
     assert sector_readings(ParsedPart(variable_text="civil society aid")) == ((), [])

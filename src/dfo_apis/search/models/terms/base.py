@@ -21,7 +21,7 @@ ROW_IDENTITY = "row_identity"
 `/v2` read: a `PartSource`'s `identity` and `spec_id`, a `ResolvedStatVars`'s
 `per_series_members`, a `NoData`'s `search_unfinished` and `source_unsearched`, an answered
 part's `search_unfinished`, a `ResolvedScope`'s `unsettled`, a `ResolvedFacet`'s
-`chosen_by_engine`, a `ResolvedSpec`'s `bound_axis_facts`, an `UndatedText`'s `undated` and a
+`chosen_by_engine` and `asked_as_declared`, a `ResolvedSpec`'s `bound_axis_facts`, an `UndatedText`'s `undated` and a
 `Departure`'s `total`."""
 
 ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True}

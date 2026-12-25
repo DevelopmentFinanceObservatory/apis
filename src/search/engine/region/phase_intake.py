@@ -563,7 +563,8 @@ async def _phase_check_entities(state: ResolveState) -> RegionResult | None:
     naming those texts as unresolved, before any shape is derived or pruned: the conflict
     is the request itself and applies to every shape, so no listing or variable refusal
     stands in front of it. A part that asks for aid by a name of several sectors
-    (`sector_choices.named_choices`) refuses ``qualifier_not_bound``, naming the sectors.
+    (`sector_choices.named_choices`) refuses ``qualifier_not_bound``, naming the sectors,
+    unless it posts a purpose code, which says the sector.
     """
     rcl = cast(Recall, state.rcl)
     # One reason per name, in query order.
@@ -580,7 +581,9 @@ async def _phase_check_entities(state: ResolveState) -> RegionResult | None:
                 "role_incompatible", unresolved_entity_names=state.whole_misdirected
             )
             return replace(refused, no_data_role_axis=_misdirected_side(state))
-        if choices := named_choices(state.variable, state.dropped_qualifier_phrases):
+        coded = any(qualifier.posted for qualifier in state.qualifiers or ())
+        choices = named_choices(state.variable, state.dropped_qualifier_phrases)
+        if choices and not coded:
             return state.no_data("qualifier_not_bound", unbound_qualifiers=choice_terms(choices))
         return None
     ambiguous = [name for name, name_reason in reasons.items() if name_reason == "entity_ambiguous"]

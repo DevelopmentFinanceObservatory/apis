@@ -8,6 +8,7 @@ import asyncio
 import dataclasses
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -48,6 +49,7 @@ from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
 from dfo_apis.search.models.terms.grammar import (
+    RequestedWindow,
     Slot,
     TimeWindow,
 )
@@ -466,8 +468,14 @@ def gender_fold_graph() -> FakeGraph:
     return FakeGraph(nodes=nodes, obs=obs)
 
 
-def gender_entry(gender: str, sv_dcid: str, *, window: TimeWindow | None) -> ResubmitIdentityEntry:
-    entities = [subject_entity(_GENDER_ENTITY)]
+def gender_entry(
+    gender: str,
+    sv_dcid: str,
+    *,
+    window: RequestedWindow | None,
+    places: Sequence[str] = (_GENDER_ENTITY,),
+) -> ResubmitIdentityEntry:
+    entities = [subject_entity(place) for place in places]
     gender_slot = _value_slot("how", "gender", "gender", gender, gender)
     _, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,

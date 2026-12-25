@@ -346,6 +346,15 @@ def _declared_bases(
     }
 
 
+def asked_as_declared(facets: Mapping[str, ResolvedFacet]) -> dict[str, ResolvedFacet]:
+    """`facets` of an answer whose series is declared in the unit it was asked for
+    (`ResolvedFacet.asked_as_declared`)."""
+    return {
+        axis: facet.model_copy(update={"asked_as_declared": True}) if axis == "unit" else facet
+        for axis, facet in facets.items()
+    }
+
+
 def answer_facets(
     plan: ReadPlan | None,
     labels: Mapping[str, str],

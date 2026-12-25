@@ -11,7 +11,8 @@ reading stays `no_data`, and its re-asks stay its alternatives.
 A part refused on a name that can mean several sectors (`sector_choices.sector_readings`) is read
 the same way, one question per combination of meanings, and its sentence says what the name can
 mean. Where one meaning answered and no other has figures, the part is that answer, and a
-departure names the others. Where none answered, the part is the refusal of the first.
+departure names the others. Where every one was refused, the part is the refusal of the first.
+Where none answered and one did not finish, the part offers the meanings as re-asks.
 
 Two ambiguous names in one part multiply. An option settles one name and asks the other
 again with the first pick kept, so a first-name reading runs, and the re-asks it returns run
@@ -192,6 +193,9 @@ class _Sectors:
                 d for d in part.departures if not any(n.text in (d.asked or "") for n in self.named)
             ]
             part = part.model_copy(update={"no_data": bound, "departures": stated})
+        else:
+            offered = part.no_data.model_copy(update={"options": self.options})
+            part = part.model_copy(update={"no_data": offered})
         return self._stating(f"{join_labels(meanings)}.", part), readings
 
     def _stating(self, text: str, part: NoDataPart) -> NoDataPart:

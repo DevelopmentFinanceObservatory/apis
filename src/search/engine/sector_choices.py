@@ -130,6 +130,12 @@ def named_choices(text: str, qualifiers: Iterable[str] = ()) -> tuple[NamedChoic
     return tuple(found.values())
 
 
+def name_words(text: str) -> frozenset[str]:
+    """The folded words of the table's names in `text`."""
+    words = _folded(text)
+    return frozenset(word for start, end, _ in _named(words) for word in words[start:end])
+
+
 def _asked(part: ParsedPart) -> tuple[NamedChoice, ...]:
     return () if part.purpose_codes else named_choices(part.variable_text, part.qualifiers)
 
@@ -184,17 +190,33 @@ def choice_sectors(words: Collection[str]) -> list[GraphRef]:
     return _sectors(choice for *_, choice in names)
 
 
+def _widest(picked: Sequence[Sequence[str]]) -> list[list[str]]:
+    """The codes `picked` for each name, once each and without those that lie inside another."""
+    index = get_index()
+    dcids = {
+        code: row.dcid
+        for code in itertools.chain.from_iterable(picked)
+        if (row := index.code_by_code(_PURPOSE_SYSTEM, code)) is not None
+    }
+    left = [c for c in dcids if not any(index.code_within(dcids[c], o) for o in dcids.values())]
+    return [[left.pop(left.index(code)) for code in codes if code in left] for codes in picked]
+
+
 def sector_readings(
     part: ParsedPart,
 ) -> tuple[tuple[NamedChoice, ...], list[tuple[str, ParsedPart]]]:
     """The names `part` asks by, and each combination of their meanings: its sectors, in quotes,
-    and the part that asks for them. Empty where a name also means what is no sector."""
+    and the part that asks for them. A sector inside another of its combination is left out of it
+    (`_widest`), and combinations left with the same sectors are one. Empty where a name also
+    means what is no sector."""
     named = _asked(part)
     if any(name.choice.beyond for name in named):
         return (), []
-    readings = []
+    readings: dict[frozenset[str], tuple[str, ParsedPart]] = {}
     for picked in itertools.product(*(name.choice.readings for name in named)) if named else ():
-        sectors = [" plus ".join(ref.label or "" for ref in _refs(codes)) for codes in picked]
+        kept = [codes for codes in _widest(picked) if codes]
+        sectors = [" plus ".join(ref.label or "" for ref in _refs(codes)) for codes in kept]
         label = " and ".join(f'"{sector}"' for sector in sectors)
-        readings.append((label, _with_codes(part, itertools.chain.from_iterable(picked))))
-    return named, readings
+        codes = [*itertools.chain.from_iterable(kept)]
+        readings.setdefault(frozenset(codes), (label, _with_codes(part, codes)))
+    return named, [*readings.values()]

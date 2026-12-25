@@ -754,8 +754,10 @@ def _left_open(res: Mapping[str, Any]) -> set[str]:
 
 def _requested(facet: Mapping[str, Any]) -> bool:
     """Whether the request limits the axis of `facet`, which one the engine bound itself
-    (`ResolvedFacet.chosen_by_engine`) does not count as."""
-    return facet.get("basis") == "bound" and not facet.get("chosen_by_engine")
+    (`ResolvedFacet.chosen_by_engine`) does not count as, and a unit asked for that the series is
+    declared in (`ResolvedFacet.asked_as_declared`) does."""
+    bound = facet.get("basis") == "bound" and not facet.get("chosen_by_engine")
+    return bound or bool(facet.get("asked_as_declared"))
 
 
 def _unnamed_wholes(p: Mapping[str, Any]) -> frozenset[str]:

@@ -52,6 +52,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_apis.search.retrieval.units.conversion import served_prices
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.stores.specs.issued import issued_version
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -770,6 +771,13 @@ async def _assemble_definite(
         _survivor_spec = _attach_observations(
             _survivor_spec, await asyncio.to_thread(_reader.observations), state.warnings
         )
+    # A `/v2` merge elects one latest year over the places of its parts, so it rebuilds their plan
+    # (`same_shape._merged_counts`). Any other merge states what its parts state.
+    _shares_year = (
+        issued_version() == 2
+        and _survivor.date_request is not None
+        and _survivor.date_request.latest
+    )
     return RegionResult(
         variable_text=state.variable,
         status="definite",
@@ -810,6 +818,8 @@ async def _assemble_definite(
         # conversions over (`RegionResult.served_members`).
         served_members=_entry.served_members,
         served_plans=_entry.served_plans,
+        coverage_form=_survivor.mat.coverage_form if _shares_year else None,
+        units_elected=candidate_unit(state, _survivor) is not None,
         scope_decision=_decision,
     )
 

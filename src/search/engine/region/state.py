@@ -1208,6 +1208,9 @@ class ResolveState:
     cluster_currency: str | None = None
     bound_facet_axes: dict[str, FacetBasis] = field(default_factory=dict)
     unit_request_basis: dict[str, RequestBasis] | None = None
+    # Whether the leg asked for the unit the elected series is declared in, which its request then
+    # leaves out (`phase_shared.asks_for_declared_unit`).
+    unit_as_declared: bool = False
     # Per-`StatVar` unit election from `phase_answer._ground_elected_answer`. Later scope and
     # observation reads reuse it to avoid repeating the graph/SDMX lookup.
     unit_elected_selections: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None = None

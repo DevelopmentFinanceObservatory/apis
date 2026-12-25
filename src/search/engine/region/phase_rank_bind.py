@@ -357,7 +357,7 @@ from search.engine.region.value_labels import (
     named_values,
     value_names,
 )
-from search.engine.sector_choices import CHOICE_WORDS, choice_sectors
+from search.engine.sector_choices import CHOICE_WORDS, choice_sectors, name_words
 
 logger = logging.getLogger(__name__)
 
@@ -1259,6 +1259,7 @@ _COPIED_FIELDS = frozenset(
         "cluster_currency",
         "bound_facet_axes",
         "unit_request_basis",
+        "unit_as_declared",
         "unit_elected_selections",
         "currency_reading",
         "recall_only_place_dcids",
@@ -4327,8 +4328,8 @@ _CLOSEST_SECTORS = 3
 
 def _closest_sectors(words: Iterable[str], index: CodeIndex) -> list[GraphRef]:
     """The purpose codes whose names have the most of `words`, sectors before the purposes
-    within them, at most `_CLOSEST_SECTORS`. Words that are names of `SECTOR_CHOICES` have the
-    sectors of the table."""
+    within them, at most `_CLOSEST_SECTORS`. Words that are names of `SECTOR_CHOICES` have every
+    sector the table gives them, however many."""
     asked = [*words]
     if chosen := choice_sectors(asked):
         return chosen
@@ -4859,7 +4860,8 @@ def _coverage_reading(
     (`ResolveState.stated_word_ratings`), ``"unrated"`` when it gives the word no rating,
     which counts as stated, and ``"unread"`` when it rates it below, else ``"unread"``. A
     word that names a sector (`_sector_words`) is read by a code, or by the names of the
-    members the read served, alone: the binder can rate "environment" as stated by all aid."""
+    members the read served, alone: the binder can rate "environment" as stated by all aid.
+    On a part that posts a purpose code, the code reads the names of `SECTOR_CHOICES`."""
     index = get_index()
     variable = state.variable
     shape = state.shape_draft
@@ -4876,6 +4878,8 @@ def _coverage_reading(
     measure_words = _member_measure_words(state)
     served = served_member_names(state).values()
     sectors = _sector_words(state, shape, index)
+    coded = any(qualifier.posted for qualifier in state.qualifiers or ())
+    sector_names = name_words(variable) if coded else frozenset()
     if served and None not in served:
         sectors -= measure_words or frozenset()
     headline = headline_positions(tokens) if waits_for_the_scope(shape) else ()
@@ -4929,6 +4933,7 @@ def _coverage_reading(
         ranges,
         [
             ("bound_code", applied),
+            ("posted_code", lambda word: fold_word(word) in sector_names),
             free.conversational,
             ("measure", _measure_reader(measure_words or frozenset())),
             free.count,

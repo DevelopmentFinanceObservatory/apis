@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import cache
 from typing import Any
 
@@ -386,15 +386,18 @@ def test_an_answer_with_no_ambiguous_part_projects_as_before() -> None:
 # ---------------------------------------------------------------- names of several sectors
 
 
-def _sectors(codes: dict[str, ResolveResponse]) -> dict[str, Any]:
-    """The part of "democracy aid" whose readings answer as `codes` says, refused by the engine."""
+def _sectors(codes: Mapping[str, ResolveResponse | None]) -> dict[str, Any]:
+    """The part of "democracy aid" whose readings answer as `codes` says, refused by the engine.
+    The reading of a code with None fails."""
     query = ParsedInput(parts=[ParsedPart(variable_text="democracy aid")])
     response = _resolved(ResolveRequest(input=query))
     assert isinstance(response, Resolution)
     assert response.parts[0].status == "no_data"
 
     async def run(asked: ParsedInput) -> ResolveResponse:
-        return codes[asked.parts[0].purpose_codes[0]]
+        if (response := codes[asked.parts[0].purpose_codes[0]]) is None:
+            raise RuntimeError("upstream down")
+        return response
 
     (part,) = _expand(response, run)["parts"]
     return part
@@ -406,6 +409,23 @@ def test_a_name_of_several_sectors_offers_the_readings_that_answer() -> None:
     assert (part["status"], part["candidates_total"]) == ("candidates", 3)
     assert _ids(part) == [_spec_id(first), _spec_id(second)]
     assert "departures" not in part
+
+
+@pytest.mark.parametrize(("codes", "refused"), [([], True), (["15150"], False)])
+def test_a_posted_code_says_which_sector_a_name_means(codes: list[str], refused: bool) -> None:
+    query = ParsedInput(parts=[ParsedPart(variable_text="democracy aid", purpose_codes=codes)])
+    response = _resolved(ResolveRequest(input=query))
+    assert isinstance(response, Resolution)
+    (part,) = response.parts
+    reason = part.no_data.reason if isinstance(part, NoDataPart) else None
+    assert (reason == "qualifier_not_bound") is refused
+
+
+def test_a_name_whose_readings_did_not_finish_still_offers_its_sectors() -> None:
+    part = _sectors({"15150": None, "151": _congo(), "150": None})
+    assert (part["status"], part["partial"]) == ("no_data", True)
+    asks = [a["ask"]["parts"][0] for a in part["refusal"]["alternatives"] if "ask" in a]
+    assert [ask["purpose_codes"] for ask in asks] == [["15150"], ["151"], ["150"]]
 
 
 def _refused(reason: str) -> Resolution:

@@ -169,6 +169,15 @@ class ResolvedFacet(StrictModel):
             "the `ROW_IDENTITY_CONTEXT` serialisation context"
         ),
     )
+    asked_as_declared: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether the request asks for the unit the series is declared in, which binds "
+            "nothing: basis is that of an unasked unit. Only the engine sets it, and a dump "
+            "carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
 
     @model_validator(mode="after")
     def _ref_label_selection_shape(self) -> ResolvedFacet:
@@ -199,8 +208,10 @@ class ResolvedFacet(StrictModel):
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
         # Left unannotated for the reason `PartSource._serialize` gives.
         data = handler(self)
-        if self.chosen_by_engine and info.context and info.context.get(ROW_IDENTITY):
-            data["chosen_by_engine"] = True
+        if info.context and info.context.get(ROW_IDENTITY):
+            for name in ("chosen_by_engine", "asked_as_declared"):
+                if getattr(self, name):
+                    data[name] = True
         return data
 
 

@@ -828,13 +828,22 @@ def test_a_period_and_a_unit_the_question_leaves_open_are_assumed(
         assert origins == stated
 
 
-@pytest.mark.parametrize(("chosen", "origin"), [(True, "assumed"), (False, "asked")])
-def test_a_unit_the_engine_bound_itself_is_assumed(chosen: bool, origin: str) -> None:
+@pytest.mark.parametrize(
+    ("facet", "origin"),
+    [
+        ({"chosen_by_engine": True}, "assumed"),
+        ({"chosen_by_engine": False}, "asked"),
+        ({"basis": "fallback"}, "assumed"),
+        ({"basis": "fallback", "asked_as_declared": True}, "asked"),
+    ],
+)
+def test_a_unit_the_question_did_not_ask_for_is_assumed(facet: dict, origin: str) -> None:
     """ "global GDP" names no unit, and the engine binds the currency its series share. With no
-    sentence to state it, the unit's name alone has the origin."""
+    sentence to state it, the unit's name alone has the origin. A series read in the unit it is
+    declared in binds none, asked for or not."""
     (response,) = [r for name, r in PANEL if name == "weo-022"]
     wire = response.model_dump(mode="json", exclude_none=True)
-    wire["parts"][0]["spec"]["resolved"]["facets"]["unit"]["chosen_by_engine"] = chosen
+    wire["parts"][0]["spec"]["resolved"]["facets"]["unit"] |= facet
     (stated,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
     for rows in (stated["tokens"], stated["names"]):
         assert {r["origin"] for r in rows if r["kind"] == "unit"} == {origin}
