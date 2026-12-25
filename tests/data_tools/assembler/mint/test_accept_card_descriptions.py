@@ -52,7 +52,11 @@ from dfo_data_tools.assembler.core.write_token import (
 from dfo_data_tools.assembler.intents.bind import bind_all
 from dfo_data_tools.assembler.intents.reply import WriteReply
 from dfo_data_tools.assembler.intents.resolve import resolve_selectors
-from dfo_data_tools.assembler.mint.card_description import DescribedRevision, with_card_description
+from dfo_data_tools.assembler.mint.card_description import (
+    DescribedRevision,
+    _card_vocabulary,
+    with_card_description,
+)
 from dfo_data_tools.assembler.mint.dispatch import mint_component
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
@@ -1438,6 +1442,21 @@ def test_a_computed_card_leads_only_with_stored_values(
 
     assert description["lead"] == lead
     assert ("lead" in description["gaps"]) is (lead is None)
+
+
+def test_a_card_over_ranks_names_the_input_by_the_variables_own_name():
+    """The frame labels the variable of its rows as ranks by it."""
+    variable = "MalariaGrantDisbursements"
+    frame = build_resolved_frame(
+        frame_ref=_TOP_DONOR_FRAME,
+        role_keys=(),
+        rows=[],
+        labels={variable: "Malaria grants", f"dcid:{variable}": "Rank by malaria grants"},
+    )
+    words = _card_vocabulary(
+        vocabulary=dataclasses.replace(todays_vocabulary(), labels={}), resolved_frame=frame
+    )
+    assert words.label(variable) == "Malaria grants"
 
 
 def test_a_table_over_a_per_period_top_one_describes_only_the_donors_it_lists(

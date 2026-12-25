@@ -53,7 +53,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -93,8 +93,14 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
+from dfo_data_tools.description.records.steps import Step, VersionRef
 from dfo_data_tools.description.text.compose import version_title
-from dfo_data_tools.description.text.steps_text import composed_names, names_apart
+from dfo_data_tools.description.text.steps_text import (
+    composed_names,
+    led_name,
+    names_apart,
+    row_sources,
+)
 from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
 from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -270,7 +276,14 @@ def resolve_labels(
     )
     labels = {
         **ref_labels,
-        **computed_labels(deps, record, composed=composed, inputs=inputs, labels=ref_labels),
+        **computed_labels(
+            deps,
+            record,
+            composed=composed,
+            inputs=inputs,
+            labels=ref_labels,
+            variables=row_variables(doc),
+        ),
     }
     descriptions, described = world_bank_descriptions(deps, record, deadline=deadline)
     return _Words(
@@ -370,6 +383,16 @@ def resolve_ref_labels(
     return {**labels, **coded}, resolved, unread
 
 
+def row_variables(doc: Mapping[str, object]) -> frozenset[str]:
+    """The `dcid:` ref of each variable that the rows of `doc` are under."""
+    columns = tuple(cast("Sequence[str]", doc["columns"]))
+    if STAT_VAR_COLUMN not in columns:
+        return frozenset()
+    at = columns.index(STAT_VAR_COLUMN)
+    cells = (row[at] for row in cast("Sequence[Sequence[object]]", doc["rows"]))
+    return frozenset(cell for cell in cells if isinstance(cell, str))
+
+
 def computed_labels(
     deps,
     record: DescriptionRecord | None,
@@ -377,6 +400,7 @@ def computed_labels(
     composed: Sequence[ComposedVariable],
     inputs: Sequence[DescriptionRecord],
     labels: Mapping[str, str],
+    variables: Collection[str],
 ) -> dict[str, str]:
     """The label of each variable a computed version names, by `dcid:` ref: the name of
     the output of the step of its record whose `stat_var` it is, else the name its
@@ -385,7 +409,12 @@ def computed_labels(
     `inputs` is named by its title (`dfo_data_tools.description.text.compose.version_title`), as a card's
     description names it. A name of two sides fits them within `LABEL_MAX` characters
     (`joined_within_label_max`), and each name is capitalised and cut to `LABEL_MAX`
-    characters. Names that are alike are told apart (`names_apart`). A dataset version names nothing."""
+    characters. Names that are alike are told apart (`names_apart`). A dataset version names nothing.
+
+    Where a growth or a rank changes what the values are, the label says so: "Change in ...", "Rank
+    by ...". Such a label of one of `variables`, those of the rows, that the version did not write
+    is under its `dcid:` ref alone, and its bare dcid keeps the variable's own label, for the
+    sentences that name what the version reads."""
     steps = record.steps if record is not None and record.computed is not None else None
     if not composed and not steps:
         return {}
@@ -401,8 +430,12 @@ def computed_labels(
         if titles:
             vocabulary = indexed_vocabulary(deps, labels=bare_labels | titles)
         by_step = step_names(steps, vocabulary)
+        sources = row_sources(steps)
+        leads: dict[str, set[tuple[str, ...]]] = {}
+        for step, over in sources:
+            leads.setdefault(step.id, set()).add(over)
         names.update(
-            (step.stat_var, by_step[step.id])
+            (step.stat_var, led_name(by_step[step.id], _one(leads.get(step.id, ()))))
             for step in steps
             if step.stat_var is not MISSING and step.id in by_step
         )
@@ -413,7 +446,38 @@ def computed_labels(
         labelled |= names_apart(
             by_a_step, steps=steps, written=written, vocabulary=vocabulary, limit=LABEL_MAX
         )
-    return {f"{STAT_VAR_REF_PREFIX}{variable}": label for variable, label in labelled.items()}
+    found = {f"{STAT_VAR_REF_PREFIX}{variable}": label for variable, label in labelled.items()}
+    if steps:
+        for ref in sorted(set(variables) & labels.keys() - found.keys()):
+            bare = ref.removeprefix(STAT_VAR_REF_PREFIX)
+            if over := _leads_of(bare, sources, inputs=inputs):
+                found |= {ref: as_label(led_name(labels[ref], over)), bare: labels[ref]}
+    return found
+
+
+def _leads_of(
+    variable: str,
+    sources: Sequence[tuple[Step, tuple[str, ...]]],
+    *,
+    inputs: Sequence[DescriptionRecord],
+) -> tuple[str, ...]:
+    """The words that say what the values under `variable`, which a stored version has, are of it,
+    from the `sources` of the rows (`row_sources`). Where they differ, those of the versions of that
+    variable count, and none where these differ too."""
+    read = [(step.input.id, leads) for step, leads in sources if isinstance(step.input, VersionRef)]
+    if len({leads for _, leads in read}) > 1:
+        of = {
+            held.id
+            for held in inputs
+            if held.variables is not None and held.variables.variable == variable
+        } | {variable.partition(".")[0]}
+        read = [each for each in read if each[0] in of]
+    return _one({leads for _, leads in read})
+
+
+def _one(leads: Collection[tuple[str, ...]]) -> tuple[str, ...]:
+    """The one member of `leads`, and no words where there are several."""
+    return next(iter(leads)) if len(leads) == 1 else ()
 
 
 def indexed_vocabulary(deps, *, labels: Mapping[str, str]) -> Vocabulary:

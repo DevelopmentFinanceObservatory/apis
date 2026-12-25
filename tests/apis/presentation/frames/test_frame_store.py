@@ -3239,6 +3239,95 @@ def test_load_names_a_comparison_of_one_variable_by_the_entities_its_sides_hold(
     )
 
 
+_RANKS = {"op": "rank", "params": {"per_period": True, "order": "descending"}}
+
+
+@pytest.mark.parametrize(
+    ("steps", "lead"),
+    [
+        pytest.param([{**_RANKS, "id": "s2", "input": "s1"}], "Rank by", id="ranks"),
+        pytest.param(
+            [
+                {**_RANKS, "id": "s2", "input": "s1"},
+                {"id": "s3", "op": "growth", "input": "s2", "params": {"change": "absolute"}},
+            ],
+            "Change in rank by",
+            id="places-moved",
+        ),
+        pytest.param(
+            [{**_RANKS, "id": "s2", "input": "s1", "params": {"per_period": True, "limit": 3}}],
+            None,
+            id="amounts-of-the-first",
+        ),
+        pytest.param(
+            [
+                {**_RANKS, "id": "s2", "input": "s1"},
+                {"id": "s3", "op": "join", "inputs": {"left": "s2", "right": "s1"}},
+            ],
+            None,
+            id="ranks-beside-the-amounts",
+        ),
+    ],
+)
+def test_load_says_that_the_rows_of_a_variable_are_ranks_by_it(steps, lead):
+    """The bare dcid keeps the variable's own name, which the sentences about the input use."""
+    rows: list[list[object]] = [["dcid:Count_Person", "country/ETH", "2015", 1.0, None, None]]
+    store, frame_ref, _, _ = computed_frame_store(rows=rows, steps=[_RETRIEVE_AID, *steps])
+
+    labels = store.load(frame_ref=frame_ref).labels
+
+    if lead is None:
+        assert labels["dcid:Count_Person"] == "Total population"
+        return
+    assert labels["dcid:Count_Person"] == f"{lead} total population"
+    assert labels["Count_Person"] == "Total population"
+
+
+@pytest.mark.parametrize(
+    ("right", "label"),
+    [
+        pytest.param("s2", "Rank by total population", id="beside-another-dataset"),
+        pytest.param("s1", "Total population", id="beside-its-own-amounts"),
+    ],
+)
+def test_load_words_a_joined_variable_as_the_side_that_has_it(right, label):
+    rows: list[list[object]] = [["dcid:Count_Person", "country/ETH", "2015", 1.0, None, None]]
+    steps = [
+        _RETRIEVE_AID,
+        _RETRIEVE_INCOME,
+        {**_RANKS, "id": "s3", "input": "s1"},
+        {"id": "s4", "op": "join", "inputs": {"left": "s3", "right": right}},
+    ]
+    store, frame_ref, _, reader = computed_frame_store(rows=rows, steps=steps)
+    assert reader.record is not None and reader.record.computed is not None
+    held = [_AID_VERSION, _INCOME_VERSION]
+    read = [InputVersion(id=id, content_version=version) for id, version in held]
+    computed = reader.record.computed.model_copy(update={"inputs": read})
+    reader.record = reader.record.model_copy(update={"computed": computed})
+    reader.inputs = {
+        version: _input_record(version, variable=variable, recipient="country/ETH")
+        for version, variable in zip(held, ("Count_Person", "GNI"), strict=True)
+    }
+
+    assert store.load(frame_ref=frame_ref).labels["dcid:Count_Person"] == label
+
+
+def test_load_names_the_ranks_of_a_share_after_the_share():
+    rows: list[list[object]] = [["dcid:ops_share", "country/ETH", "2015", 1.0, None, None]]
+    share: dict[str, object] = {
+        "id": "s3",
+        "op": "share",
+        "inputs": {"numerator": "s1", "denominator": "s2"},
+        "stat_var": "ops_share",
+    }
+    steps = [_RETRIEVE_AID, _RETRIEVE_INCOME, share, {**_RANKS, "id": "s4", "input": "s3"}]
+    store, frame_ref, _, _ = computed_frame_store(rows=rows, steps=steps)
+
+    assert store.load(frame_ref=frame_ref).labels["dcid:ops_share"] == (
+        "Rank by gross ODA disbursements as a share of gross national income"
+    )
+
+
 _SUMMED_AID = tuple(f"dc/summed/aid{n:02d}" for n in range(64))
 _SUMMED_GRANTS = tuple(f"dc/summed/grants{n:02d}" for n in range(64))
 

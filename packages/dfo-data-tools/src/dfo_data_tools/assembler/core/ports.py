@@ -155,7 +155,9 @@ class ResolvedFrame:
     them, read with `description_record`; an input without an id or a record has none, and the
     tuple is empty for a dataset version or where the read failed. `labels` then maps each bare
     dcid, the labels of the refs each input's title names, so a card identifies each input by its
-    title (`dfo_data_tools.description.text.compose.version_title`). `continuation` is the continuation
+    title (`dfo_data_tools.description.text.compose.version_title`). Where a growth or a rank makes
+    the rows of a variable changes of it or ranks by it, its `dcid:` ref has a label that says so,
+    and its bare dcid the variable's own. `continuation` is the continuation
     `dfo_data_tools.assembler.core.frame_view.frame_continuation` reads from `manifest`, the
     one `structural_view` counts observation group under and selectors resolve under, and `None` when
     nothing continues the frame's observation group. `descriptions` has the graph `description` of the

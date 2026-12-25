@@ -292,9 +292,12 @@ def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -
     (`ResolvedFrame.source_documents`), with the publisher its citation names and the last
     update its cited documentation records filling what those lack. Each input record the
     frame has (`ResolvedFrame.input_records`) is labelled by its title in those words
-    (`version_title`), as the Datasets description door labels it."""
-    labels = {
-        ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in resolved_frame.labels.items()
+    (`version_title`), as the Datasets description door labels it. Where the frame labels a
+    variable under its `dcid:` ref and its bare dcid, the bare one is the variable's own name, and
+    the other says what the rows have of it, such as ranks."""
+    given = resolved_frame.labels
+    labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in given.items()} | {
+        ref: label for ref, label in given.items() if not ref.startswith(STAT_VAR_REF_PREFIX)
     }
     sources: dict[str, SourceDocumentFacts] = {}
     for ref, cited in citation_sources_by_ref(resolved_frame.manifest).items():
