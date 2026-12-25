@@ -91,6 +91,7 @@ _BY_UNIT: Mapping[tuple[SeriesCurrency, SeriesPrices], tuple[str, ...]] = {
     ("USD", "constant"): (
         "undata/sdg/SERIES-DC_TOF_URBINFRA",
         "undata/sdg/SERIES-EG_IFF_RANDN",
+        "undata/sdg/SERIES-GF_COM_PPPI_KD",
     ),
     ("USD", "not_known"): (
         "undata/sdg/SERIES-AG_PRD_XSUBDY",
@@ -115,9 +116,29 @@ _BY_UNIT: Mapping[tuple[SeriesCurrency, SeriesPrices], tuple[str, ...]] = {
         "undata/who/SERIES-GHED_PER_CAP",
     ),
     ("international", "not_known"): ("undata/undphdro/SERIES-HDI_gnipc",),
+    ("local", "not_known"): ("undata/who/SERIES-DEM_RES_EXP_SR",),
 }
+# The World Health Organization's variables served with no unit, by the currency their titles state.
+_WHO: Mapping[SeriesCurrency, tuple[str, ...]] = {
+    "USD": (
+        "who/GHED_CHE_pc_US_SHA2011",
+        "who/GHED_EXT_pc_US_SHA2011",
+        "who/GHED_GGHE-D_pc_US_SHA2011",
+        "who/GHED_OOP_pc_US_SHA2011",
+        "who/GHED_PVT-D_pc_US_SHA2011",
+    ),
+    "local": (
+        "who/GDO_q18x2x1_1",
+        "who/GDO_q18x2x3_1",
+        "who/GDO_q18x2x3_2",
+        "who/GDO_q18x2x3_3",
+    ),
+}
+# Growth rates in per cent, for which the registry declares the prices of the output they are of.
+_GROWTH_RATES = frozenset(["undata/sdg/SERIES-NY_GDP_PCAP", "undata/sdg/SERIES-SL_EMP_PCAP"])
 # The series at constant prices whose base year no served values prove: they have no pair at current
-# prices, no values at the places the check reads, or a pair that equals them in no year. They are in a collection by their publisher's list.
+# prices, no values at the places the check reads, or a pair that equals them in no year. They are in
+# a collection by their publisher's list.
 _NO_PAIR = frozenset(["undata/unido/SERIES-SDG9_NV_IND_MANFPC"]) | frozenset(
     _WORLD_BANK + code
     for code in (
@@ -148,6 +169,7 @@ _UN_PAIRS: Mapping[str, tuple[str, str]] = {
 }
 # Exchange rates, of local currency for one unit of the currency they convert into.
 _RATES: Mapping[str, SeriesCurrency] = {
+    "undata/sdg/SERIES-PA_NUS_ATLS": "USD",
     "worldBank/PA_NUS_ATLS": "USD",
     "worldBank/PA_NUS_FCRF": "USD",
     "worldBank/PA_NUS_PPP": "international",
@@ -324,7 +346,11 @@ def main(build: Path, world_bank: Path) -> None:
     }
     found: dict[SeriesAmount, set[str]] = defaultdict(set)
     found[SeriesAmount("not_known", "not_known")] = served.intersection(_NOT_KNOWN)
-    no_amount: set[str] = set()
+    for in_currency, variables in _WHO.items():
+        found[SeriesAmount(in_currency, "not_known")] |= {
+            each for each in variables if each.replace("who/", "WHO_") in served
+        }
+    no_amount = set(served & _GROWTH_RATES)
     base_years: dict[SeriesAmount, set[str]] = defaultdict(set)
     by_unit = {
         series: SeriesAmount(*stated) for stated, every in _BY_UNIT.items() for series in every
@@ -346,7 +372,11 @@ def main(build: Path, world_bank: Path) -> None:
             base_years[amount].add(year[1])
     if mixed := {amount: years for amount, years in base_years.items() if len(years) > 1}:
         raise SystemExit(f"a collection has two base years: {mixed}")
-    lines = [_HEADER, "# Series of no amount, whose titles name a currency.", "not_money = ["]
+    lines = [
+        _HEADER,
+        "# Series of no amount, whose titles name a currency or which the registry gives prices.",
+        "not_money = [",
+    ]
     lines += [*(f'  "{each}",' for each in sorted(no_amount)), "]", ""]
     lines += [
         "# In a collection by their publisher's own list, since no served values prove their",

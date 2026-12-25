@@ -190,6 +190,7 @@ from dfo_apis.datasets.serving.builds.later_files import (
     write_later_file,
     xlsx_rows,
 )
+from dfo_apis.datasets.serving.builds.price_basis import refuse_other_amounts
 from dfo_apis.datasets.serving.builds.publication import (
     Publication,
     Published,
@@ -508,6 +509,7 @@ def resolve_build_requests(
     Raises:
         SpecNotFound: `dataset_id` is not registered.
         DefinitionNotBuildable: as `legacy_build_definition` and `scope_to_family`.
+        RecipeNotDeclaredError: as `refuse_other_amounts`.
     """
     with phase("resolve"):
         stored = deps.spec_reader.read_definition(dataset_id)
@@ -517,8 +519,11 @@ def resolve_build_requests(
             served = resolve_served_definition(
                 stored, code_index=deps.code_index, registry=deps.registry
             )
-            return served, rehydrate_stored(served, deps=deps)
+            requests = rehydrate_stored(served, deps=deps)
+            refuse_other_amounts(requests)
+            return served, requests
         requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
+    refuse_other_amounts(requests)
     return stored, scope_to_family(stored, requests)
 
 

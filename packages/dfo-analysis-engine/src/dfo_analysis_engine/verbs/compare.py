@@ -26,7 +26,8 @@ Each side resolves its unit independently. Subtraction across two
 different units is silently wrong, so `run_compare` refuses
 (`CompareUnitMismatchError`) if the two sides' resolved units differ. One
 side's rows leaving `unit` unbound fully is a separate case
-(`CompareUnitUnboundError`): there is no second unit to compare. Facets are
+(`CompareUnitUnboundError`), unless the caller's `units_differ` knows what they
+are in and finds it to be the other side's unit. Facets are
 checked across the sides too, cell by cell once the periods are aligned:
 when a cell has one `StatVar` on both sides, a left slice scoped to
 `provenance=dcid:P1` paired against a right slice scoped to `dcid:P2` refuses
@@ -50,7 +51,7 @@ from __future__ import annotations
 import math
 import operator
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, cast
 
 import pyarrow as pa
@@ -419,15 +420,28 @@ def slice_pair(
     if not (left.populated and right.populated):
         return left, right
     left_unit, right_unit = left.unit, right.unit
-    if left_unit is None and right_unit is not None:
-        raise CompareUnitUnboundError(
-            unbound_side="left", bound_side="right", bound_unit=right_unit
-        )
-    if right_unit is None and left_unit is not None:
-        raise CompareUnitUnboundError(unbound_side="right", bound_side="left", bound_unit=left_unit)
     if units_differ(left_unit, right_unit):
+        if left_unit is None and right_unit is not None:
+            raise CompareUnitUnboundError(
+                unbound_side="left", bound_side="right", bound_unit=right_unit
+            )
+        if right_unit is None and left_unit is not None:
+            raise CompareUnitUnboundError(
+                unbound_side="right", bound_side="left", bound_unit=left_unit
+            )
         raise CompareUnitMismatchError(left_unit=left_unit, right_unit=right_unit)
-    return left, right
+    return _in_unit_of(left, right), _in_unit_of(right, left)
+
+
+def _in_unit_of(side: SideSlice, other: SideSlice) -> SideSlice:
+    """`side` in the unit of `other` where its rows state none, which `units_differ` found to be
+    one."""
+    if side.unit is not None or other.unit is None:
+        return side
+    first = pa.array([0] * side.table.num_rows, type=pa.int64())
+    column = side.table.schema.get_field_index(UNIT_COLUMN)
+    unit = other.table.column(UNIT_COLUMN).take(first)
+    return replace(side, unit=other.unit, table=side.table.set_column(column, UNIT_COLUMN, unit))
 
 
 @dataclass(frozen=True, kw_only=True)

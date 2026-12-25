@@ -18,8 +18,20 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
-from dfo_apis.datasets.serving.builds.price_basis import NativePrices, native_prices
-from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_amount
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    native_prices,
+    refuse_other_amounts,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    declared_amount,
+    in_current_dollars,
+)
+from dfo_data_tools.materialise.facets.candidates import FacetBinding
+from dfo_data_tools.materialise.facets.candidates import UnitRequest as AskedUnit
+from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.datasets._frame_chunks import frame_of_rows
 
 _CURRENT = UnitRequest(currency="USD", prices="current")
@@ -479,6 +491,13 @@ _OUTPUT = "worldBank/NY_GDP_MKTP_"
             True,
             id="one-ppp-collection",
         ),
+        # The World Bank serves one of the two with no unit.
+        pytest.param(
+            (None, "USDollar"),
+            ("worldBank/NE_CON_PCAP_PP_CD", _OUTPUT + "PP_CD"),
+            True,
+            id="one-ppp-collection-one-unit",
+        ),
     ],
 )
 def test_two_series_are_one_unit_by_the_currency_prices_and_collection_declared(
@@ -610,11 +629,38 @@ def test_local_currency_of_several_places_makes_no_one_figure(
     assert len(built({"as": "l", "op": "filter", "input": "a", "where": kept})) == 4
 
 
-def test_a_currency_that_nothing_states_is_not_called_local(monkeypatch):
-    series = "undata/sdg/SERIES-GF_COM_PPPI_KD"
-    of_two = {"measures": (series, series), "places": _TWO_PLACES, "qualifiers": ("", "")}
+@pytest.mark.parametrize(
+    ("series", "unit", "of_each_place"),
+    [
+        ("who/GDO_q18x2x1_1", None, True),
+        ("undata/who/SERIES-DEM_RES_EXP_SR", "undata/UNIT_MEASURE-CR_LCU", True),
+        ("who/GHED_CHE_pc_US_SHA2011", None, False),
+        ("undata/sdg/SERIES-GF_COM_PPPI_KD", "undata/UNIT_MEASURE-CR_USD_K", False),
+    ],
+)
+def test_two_places_of_a_series_match_by_the_currency_its_source_states(
+    monkeypatch, series, unit, of_each_place
+):
+    def built(places):
+        of_two = {"measures": (series, series), "places": places, "qualifiers": ("", "")}
+        return _built(monkeypatch, (unit, unit), _two(_QUOTIENT), **of_two)
 
-    assert len(_built(monkeypatch, (None, None), _two(_DIFFERENCE), **of_two)) == 2
+    assert built(("country/KEN", "country/KEN"))
+    if not of_each_place:
+        assert built(_TWO_PLACES)
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        built(_TWO_PLACES)
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert "local currency" in str(refused.value)
+
+
+@pytest.mark.parametrize("rate", ["NY_GDP_PCAP", "SL_EMP_PCAP"])
+def test_a_growth_rate_of_real_output_is_no_amount(monkeypatch, rate):
+    measures = (f"undata/sdg/SERIES-{rate}", "worldBank/NY_GDP_MKTP_KD_ZG")
+    of_two = {"measures": measures, "qualifiers": ("", "")}
+
+    assert len(_built(monkeypatch, ("Percent", "Percent"), _two(_DIFFERENCE), **of_two)) == 2
 
 
 _TAX = "worldBank/GC_TAX_TOTL_CN"
@@ -752,6 +798,143 @@ def test_constant_local_currency_over_an_exchange_rate_is_in_no_known_dollars(ra
     assert converted.money
     assert converted.key != compared_unit(None, native=real).key
     assert converted.key == compared_unit(cell, native=native).key
+
+
+_RATE = "worldBank/PA_NUS_FCRF"
+_UN_RATE = "undata/sdg/PA_NUS_ATLS"
+_RATIO = "undata/UNIT_MEASURE-RATIO"
+
+
+def test_constant_local_currency_over_a_rate_is_of_the_base_year_of_each_place(monkeypatch):
+    converted = {**_PER_PLACE, "as": "c", "input": "a", "of": "b"}
+    rank = {"as": "r", "op": "rank", "input": "c", "by": "value", "period": 2021}
+    rank |= {"order": "desc", "limit": 10}
+
+    def built(*steps, series=_OUTPUT + "KN"):
+        return _built(
+            monkeypatch,
+            (None, None),
+            converted,
+            *steps,
+            qualifiers=("", ""),
+            measures=(series, _RATE),
+            places=(_TWO_PLACES, _TWO_PLACES),
+        )
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built(rank)
+    assert "base year is each place's own" in str(refused.value)
+    assert f"read {_GDP} for c" in str(refused.value)
+    of_one = {"column": "place", "in": ["country/KEN"]}
+    kept = {"as": "one", "op": "filter", "input": "c", "where": of_one}
+    assert len(built(kept, {**rank, "input": "one"})) == 1
+    # Wages at prices that nobody states are ranked in dollars all the same.
+    assert len(built(rank, series="undata/ilo/SERIES-EAR_EMTA_NB_LCU")) == 2
+
+
+@pytest.mark.parametrize(("rate", "unit"), [(_RATE, None), (_UN_RATE, _RATIO)])
+def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, rate, unit):
+    def built(step, *places, series=_TAX, cell=None):
+        return _built(
+            monkeypatch,
+            (cell, unit),
+            {**step, "as": "c", "input": "a", "of": "b"},
+            qualifiers=("", ""),
+            measures=(series, rate),
+            populations=("", "undata/sdg/SERIES-PA_NUS_ATLS" if unit else ""),
+            places=places,
+        )
+
+    for places in [
+        ("country/KEN", "country/GHA"),
+        (_TWO_PLACES, "country/GHA"),
+        ("country/KEN", _TWO_PLACES),
+    ]:
+        with pytest.raises(AnalysisRefused) as refused:
+            built(_QUOTIENT, *places)
+        assert refused.value.code is not RefusalCode.OP_SPEC_INVALID
+        assert "one place" in str(refused.value) or "several places" in str(refused.value)
+    assert built(_QUOTIENT, "country/KEN", "country/KEN")
+    assert len(built(_PER_PLACE, _TWO_PLACES, _TWO_PLACES)) == 4
+    # An amount in dollars and a number of people are in no currency of a place.
+    assert built(_QUOTIENT, "country/KEN", "country/GHA", series=_GDP, cell="USDollar")
+    assert built(_QUOTIENT, "country/KEN", "country/GHA", series="Count_Person")
+
+
+def test_the_refusal_of_a_rate_of_another_place_names_the_rate_and_an_edit(monkeypatch):
+    of = {"qualifiers": ("", ""), "measures": (_TAX, _RATE)}
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(
+            monkeypatch,
+            (None, None),
+            _two(_QUOTIENT),
+            places=("country/KEN", "country/GHA"),
+            **of,
+        )
+
+    assert "b converts the currency of its own place alone" in str(refused.value)
+    assert "Use figures of one place on both sides." in str(refused.value)
+
+
+def test_local_currency_over_the_rate_of_the_un_is_in_dollars(monkeypatch):
+    converted = {**_PER_PLACE, "as": "c", "input": "a", "of": "b"}
+    rank = {"as": "r", "op": "rank", "input": "c", "by": "value", "period": 2021}
+    rows = _built(
+        monkeypatch,
+        (None, _RATIO),
+        converted,
+        {**rank, "order": "desc", "limit": 10},
+        qualifiers=("", ""),
+        measures=(_TAX, _UN_RATE),
+        populations=("", "undata/sdg/SERIES-PA_NUS_ATLS"),
+        places=(_TWO_PLACES, _TWO_PLACES),
+    )
+
+    assert len(rows) == 2
+
+
+@pytest.mark.parametrize("step", [_DIFFERENCE, _SUM])
+@pytest.mark.parametrize("units", [(None, "USDollar"), ("USDollar", None)])
+def test_a_figure_of_two_amounts_has_the_unit_that_one_of_them_states(monkeypatch, step, units):
+    measures = ("worldBank/NE_CON_PCAP_PP_CD", _OUTPUT + "PP_CD")
+    rows = _built(monkeypatch, units, _two(step), qualifiers=("", ""), measures=measures)
+
+    beside = _built(
+        monkeypatch, ("USDollar",) * 2, _two(step), qualifiers=("", ""), measures=measures
+    )
+
+    assert len(rows) == 2
+    assert [row["unit"] for row in rows] == [row["unit"] for row in beside]
+
+
+@pytest.mark.parametrize(
+    ("measures", "places", "same"),
+    [
+        ((_EXPORTS + "KD", _REAL_GDP), ("KEN", "GHA"), True),
+        ((_EXPORTS + "KN", _OUTPUT + "KN"), ("KEN", "KEN"), True),
+        ((_EXPORTS + "KN", _OUTPUT + "KN"), ("KEN", "GHA"), False),
+        ((_EXPORTS + "KD", "worldBank/DT_ODA_ODAT_KD"), ("KEN", "KEN"), False),
+        ((_EXPORTS + "KD", _OUTPUT + "PP_KD"), ("KEN", "KEN"), False),
+    ],
+)
+def test_amounts_per_head_of_one_collection_are_one_unit(measures, places, same):
+    def per_head(series, place):
+        declared = declared_amount([series])
+        assert declared is not None
+        return compared_unit(
+            ComposedUnit(StatVarPart(f"dcid:{series}"), StatVarPart("dcid:Count_Person")),
+            native=NativePrices(
+                prices=frozenset({declared.prices}),  # ty: ignore[invalid-argument-type]
+                series=frozenset({series}),
+                amounts=frozenset({declared}),
+                places=frozenset({place}),
+                unnamed=True,
+            ),
+        )
+
+    one, other = map(per_head, measures, places)
+    at_one_place = not one.by_place or places[0] == places[1]
+    assert (one.key == other.key and at_one_place) is same
 
 
 _AID_PER_HEAD = "worldBank/DT_ODA_ODAT_PC_ZS"
@@ -1131,3 +1314,39 @@ def test_a_quotient_records_the_prices_of_the_native_units_it_divides(unit, qual
 
     tree = {"frame": {"content_version": "cv_base"}, "root": 0}
     assert source.quotient_prices(frame, tree) == prices
+
+
+@pytest.mark.parametrize(
+    ("series", "refused"),
+    [
+        (_OUTPUT + "PP_CD", True),
+        ("worldBank/NY_GNP_PCAP_PP_CD", True),
+        (_REAL_GDP, True),
+        (_GDP, False),
+        # Nobody states its prices, so a definition can.
+        ("undata/who/CIG_PRICE_USD", False),
+        ("Amount_EconomicActivity_GrossDomesticProduction_Nominal", False),
+    ],
+)
+def test_a_unit_that_would_only_rename_the_figures_is_refused(series, refused):
+    def requests(unit):
+        return [
+            MaterialisationRequest(
+                stat_var=f"dcid:{series}",
+                role_bindings={},
+                declared_roles=(_PLACE,),
+                facet_bindings={"unit": unit},
+                window=RequestedWindow(kind="all"),
+            )
+        ]
+
+    refuse_other_amounts(requests(FacetBinding(state="unbound")))
+    asked = requests(FacetBinding(state="request", request=AskedUnit("USD", "current")))
+    if not refused:
+        refuse_other_amounts(asked)
+        return
+    with pytest.raises(RecipeNotDeclaredError) as error:
+        refuse_other_amounts(asked)
+    assert error.value.cause == "nominal_undeclared"
+    dollars = in_current_dollars(series)
+    assert (f"read {dollars}" in str(error.value)) is (dollars is not None)
