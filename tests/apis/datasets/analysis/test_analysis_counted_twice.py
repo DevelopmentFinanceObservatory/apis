@@ -64,6 +64,7 @@ _KENYA, _UGANDA, _WORLD = "country/KEN", "country/UGA", "Earth"
 _GERMANY, _DAC, _G7 = "country/DEU", "DACCountriesTotal", "GroupOfSeven"
 _CANADA = "country/CAN"
 _LOW_INCOME, _NIGERIA = "WorldBankLowIncome", "country/NGA"
+_HIGH_INCOME = "WorldBankHighIncome"
 _NAMES = {_KENYA: "Kenya", _UGANDA: "Uganda", _WORLD: "World", _NIGERIA: "Nigeria"}
 # A region no list declares.
 _NO_LIST = "undata-geo/G00152000"
@@ -1361,6 +1362,77 @@ def test_a_party_is_in_a_total_from_the_year_it_joined(member, year, sure):
     assert found.in_some_years == (None if sure else _G7)
     assert (parties.left_over(member, _G7, (_KENYA,), year) == member) is sure
     assert parties.left_over(member, _G7, (_KENYA,), None) == member
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+@pytest.mark.parametrize(
+    ("one", "other", "shared"),
+    [
+        ("DACAsia", "DACMiddleEast", "DACMiddleEast"),
+        # The policy does not state every territory of Africa, of the Caribbean, or of America.
+        ("DACAfrica", "DACSouthOfSahara", "DACSouthOfSahara"),
+        ("DACAmerica", "DACCaribbean", "country/ABW"),
+        # A country that left Eastern Africa may be on no list.
+        ("DACEasternAfrica", "DACSouthOfSahara", "country/BDI"),
+        ("DACCaribbean", "DACCaribbeanAndCentralAmerica", "country/ABW"),
+        # Russia has been in the G7's list and in no list of donors.
+        (_DAC, _G7, _CANADA),
+    ],
+    ids=[
+        "inside",
+        "gap-in-the-outer",
+        "gap-in-the-inner",
+        "past-not-known",
+        "crossing",
+        "past-outside",
+    ],
+)
+def test_two_totals_share_the_one_inside_the_other_or_else_a_country(one, other, shared, swapped):
+    parties = counted_twice._Parties(codes=get_index())
+    members, beside = (counted_twice.total_members(get_index(), ref) for ref in (one, other))
+    first = min((members or frozenset()) & (beside or frozenset()))
+    pair = (other, one) if swapped else (one, other)
+
+    found = parties.shared_in(*pair, first, "2022")
+
+    assert found is not None
+    assert (found.shared, found.in_some_years) == (shared, None)
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "year", "shared", "in_some_years"),
+    [
+        ("africa", "WesternAfrica", "2022", "WesternAfrica", None),
+        (_G7, "groups/G20", "2022", _G7, None),
+        (_G7, "groups/G20", "1996", _CANADA, "groups/G20"),
+        ("groups/EEA", "groups/EU27_2020", "2005", "country/AUT", None),
+        ("groups/OECD.DAC", _HIGH_INCOME, "2022", "country/AUS", None),
+    ],
+    ids=["region", "since-all-joined", "before-any", "before-the-last-joined", "changed-undated"],
+)
+def test_two_regions_share_the_one_inside_the_other_in_the_period(
+    one, other, year, shared, in_some_years
+):
+    overlaps = place_overlaps.PlaceOverlaps(reads=_reads())
+    first = min(place_overlaps._listed(one) & place_overlaps._listed(other))
+
+    found = overlaps.shared_in(one, other, first, year)
+
+    assert found is not None
+    assert (found.shared, found.in_some_years) == (shared, in_some_years)
+
+
+def test_the_message_names_the_total_that_includes_the_other():
+    asia, middle_east = (
+        _flows((_GERMANY, ref, value))
+        for ref, value in (("DACAsia", 47.0), ("DACMiddleEast", 19.0))
+    )
+    _, result = _run(_both(_root(), _root(_OTHER)), asia, middle_east)
+
+    [warning] = _warnings(result)
+    assert "(DACAsia) includes " in warning["message"]
+    assert "both include" not in warning["message"]
+    assert result.evaluation.counted_twice.found.member == "DACMiddleEast"
 
 
 _KOREA, _POLAND, _TURKEY = "country/KOR", "country/POL", "country/TUR"
