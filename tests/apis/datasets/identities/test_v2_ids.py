@@ -19,7 +19,7 @@ PANEL = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
 @pytest.fixture(autouse=True)
 def _version_2(monkeypatch: pytest.MonkeyPatch) -> None:
     """A search and a definition post read a version 2 definition while it is enabled."""
-    monkeypatch.setattr(runtime, "mint_version", lambda: 2)
+    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: True)
 
 
 def _definitions(value: object) -> Iterator[dict]:

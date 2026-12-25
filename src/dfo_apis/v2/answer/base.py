@@ -131,7 +131,7 @@ async def base_answer(
         {"index": part["index"], "status": part["status"], "question": request.base, **part}
         for part in projected.answer["parts"]
     ]
-    if identity_runtime.mint_version() != 2:
+    if not identity_runtime.opens_new_definitions():
         for part in projected.answer["parts"]:
             _naming_the_base_alone(part, request.base)
     return projected

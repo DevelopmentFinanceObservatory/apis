@@ -453,7 +453,7 @@ def _edit(
 def _route_5_closed() -> bool:
     """Whether a served answer offers its edits while `DFO_V2_IDENTITY` is off, when no route takes
     them. Inside `edit_checks.unchecked` no request is served."""
-    return edit_checks.current() is not None and runtime.mint_version() != 2
+    return edit_checks.current() is not None and not runtime.opens_new_definitions()
 
 
 def _checked_edit(

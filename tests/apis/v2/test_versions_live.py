@@ -339,8 +339,8 @@ def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
     rules = identity_runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
     monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.mint_version.cache_clear()
-    request.addfinalizer(identity_runtime.mint_version.cache_clear)
+    identity_runtime.opens_new_definitions.cache_clear()
+    request.addfinalizer(identity_runtime.opens_new_definitions.cache_clear)
 
 
 def _promotable() -> tuple[str, dict]:
@@ -749,7 +749,7 @@ def test_a_stored_version_2_row_is_built_with_identity_version_2_off(
     dataset_id, definition = _promotable()
     _store_definition(store, dataset_id, definition)
     monkeypatch.delenv("DFO_V2_IDENTITY")
-    identity_runtime.mint_version.cache_clear()
+    identity_runtime.opens_new_definitions.cache_clear()
 
     response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
 

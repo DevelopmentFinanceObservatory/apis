@@ -168,7 +168,7 @@ def test_the_repair_deletes_nothing_that_defines_a_dataset_with_identity_version
             },
         )
     monkeypatch.delenv("DFO_V2_IDENTITY")
-    identity_runtime.mint_version.cache_clear()
+    identity_runtime.opens_new_definitions.cache_clear()
 
     repaired = definition_repair.repair_definition_rows(store)
 

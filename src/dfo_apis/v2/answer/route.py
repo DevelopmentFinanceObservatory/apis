@@ -46,7 +46,7 @@ deadline included (`executor.holding_threads`). Delivering the answer is outside
 a stream taking a slot until its socket closes.
 
 An answer to a question or parts stores the definitions it names, so while `DFO_V2_IDENTITY`
-is off (`stores.specs.runtime.mint_version`) the route answers those bodies `503
+is off (`stores.specs.runtime.opens_new_definitions`) the route answers those bodies `503
 service_unavailable` and answers a `base` alone.
 
 Before any work the route screens the caller (`admission.Admission.screen`): `401
@@ -1152,7 +1152,7 @@ def answer_router(
             caller = services.admission.screen(request, metered)
         except ProblemError as refused:
             return _problem(refused, _headers({}))
-        if not reads and identity_runtime.mint_version() != 2:
+        if not reads and not identity_runtime.opens_new_definitions():
             return _problem(
                 ProblemError(
                     "service_unavailable",

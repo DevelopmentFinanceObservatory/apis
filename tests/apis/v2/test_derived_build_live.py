@@ -971,7 +971,7 @@ def test_a_worker_with_identity_version_2_off_builds_and_bundles_version_2_datas
         derived,
     )
     monkeypatch.delenv("DFO_V2_IDENTITY")
-    identity_runtime.mint_version.cache_clear()
+    identity_runtime.opens_new_definitions.cache_clear()
 
     run_file_job(
         job=rig.runtime.job_store.claim(bundle, submission_count=submitted),

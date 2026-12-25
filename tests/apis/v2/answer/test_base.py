@@ -137,7 +137,7 @@ def test_with_identity_version_2_off_route_4_answers_a_base_alone(
     listed = _page(_options(TestClient(on), GERMANY_TO_GUATEMALA, "recipient"))
     assert any("edit" in each for each in offered) and any("edit" in each for each in listed)
     monkeypatch.setattr(base_module, "project_checked", with_alternatives)
-    monkeypatch.setattr(runtime, "mint_version", lambda: "spec1")
+    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: False)
     definitions, ledger = Definitions(), Ledger()
     app = _app(rig, definitions, ledger)
 

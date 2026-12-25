@@ -392,7 +392,7 @@ def build_v2_app(
         include_routes(app, service_router(release_id=release_id))
     if RouteGroup.DATASETS in groups:
         include_routes(app, datasets_router(cell, allowed_origins=origins))
-        if identity_runtime.mint_version() == 2:
+        if identity_runtime.opens_new_definitions():
             include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))

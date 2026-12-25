@@ -286,15 +286,15 @@ def test_the_search_group_fails_startup_before_the_search_lifespan_set_its_cell(
         pass
 
 
-@pytest.mark.parametrize("version", ["spec1", 2])
+@pytest.mark.parametrize("opens", [False, True])
 def test_startup_loads_the_identity_rules_before_the_first_request(
-    monkeypatch: pytest.MonkeyPatch, version: str | int
+    monkeypatch: pytest.MonkeyPatch, opens: bool
 ) -> None:
     """The first reader of a new instance would otherwise wait for the load, whether or not the
     process stores new version 2 definitions. The test session loads the rules too, so only the
     call shows it."""
     loads: list[int] = []
-    monkeypatch.setattr(v2_mount.identity_runtime, "mint_version", lambda: version)
+    monkeypatch.setattr(v2_mount.identity_runtime, "opens_new_definitions", lambda: opens)
     monkeypatch.setattr(v2_mount.identity_runtime, "runtime_rules", lambda: loads.append(1))
     with TestClient(build_v2_app([RouteGroup.SERVICE])):
         assert loads == [1]
@@ -525,7 +525,7 @@ def _every_group(monkeypatch: pytest.MonkeyPatch, *, writes: bool = True, off=()
     from dfo_apis.graph.reads.deps import GraphDepsCell
     from dfo_apis.stores.specs import runtime as identity_runtime
 
-    monkeypatch.setattr(identity_runtime, "mint_version", lambda: 2)
+    monkeypatch.setattr(identity_runtime, "opens_new_definitions", lambda: True)
     groups = [group for group in RouteGroup if group not in off]
     return build_v2_app(
         groups,

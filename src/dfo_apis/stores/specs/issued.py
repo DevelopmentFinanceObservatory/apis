@@ -7,7 +7,7 @@ byte, and the tasks and worker threads that copy the request's context read it. 
 a route states it with `issuing`.
 
 The value has no default, so work that states none fails (`IssuedVersionUnstated`). It does
-not follow `DFO_V2_IDENTITY` (`runtime.mint_version`).
+not follow `DFO_V2_IDENTITY` (`runtime.opens_new_definitions`).
 """
 
 from __future__ import annotations

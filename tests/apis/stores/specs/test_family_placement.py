@@ -49,7 +49,7 @@ def _packaged_rules():
     runtime._log_unpublished_source.cache_clear()
     with (
         patch.object(runtime, "runtime_rules", return_value=_RULES),
-        patch.object(runtime, "mint_version", return_value=2),
+        patch.object(runtime, "opens_new_definitions", return_value=True),
     ):
         yield
     runtime._log_unpublished_source.cache_clear()

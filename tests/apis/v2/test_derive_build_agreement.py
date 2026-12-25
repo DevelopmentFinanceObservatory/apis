@@ -106,9 +106,9 @@ _FRAMES = {
 @pytest.fixture(autouse=True)
 def _v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.mint_version.cache_clear()
+    identity_runtime.opens_new_definitions.cache_clear()
     yield
-    identity_runtime.mint_version.cache_clear()
+    identity_runtime.opens_new_definitions.cache_clear()
 
 
 def _rank(period: object) -> dict:

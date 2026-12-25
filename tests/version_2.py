@@ -17,9 +17,9 @@ def version_2_on() -> Generator[None]:
     """Turn `DFO_V2_IDENTITY` on in the block, and state no version to issue."""
     with pytest.MonkeyPatch.context() as patched:
         patched.setenv("DFO_V2_IDENTITY", "true")
-        runtime.mint_version.cache_clear()
+        runtime.opens_new_definitions.cache_clear()
         yield
-    runtime.mint_version.cache_clear()
+    runtime.opens_new_definitions.cache_clear()
 
 
 @contextmanager
