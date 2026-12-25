@@ -480,7 +480,8 @@ def keep_head(tx: Transaction, *, dataset_id: str) -> None:
 def refuse_head(tx: Transaction, *, dataset_id: str, refusal: Mapping[str, object]) -> None:
     """Record why the build of the next version was refused (`Dataset.head_refused`) beside the head
     of the dataset, which stays in place. A dataset with no latest version records nothing. A move
-    of the head and a new stale mark clear it."""
+    of the head and a stale mark clear it, and one written after a mark set during its build does not
+    stand (`refusals.Refusal.stands`). The caller fails the refused job in the same transaction."""
     tx.execute(
         "UPDATE datasets.v2_dataset SET head_refused = %s "
         "WHERE dataset_id = %s AND latest_version IS NOT NULL",
@@ -507,12 +508,20 @@ def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
     return row is not None
 
 
+_MARKED = "stale_at = clock_timestamp(), head_kept_at = NULL, head_refused = NULL"
+"""What every stale mark sets. It moves the time of an earlier mark, so that neither a build that
+began reading before it (`clear_stale`) nor the refusal of one (`refusals.Refusal.stands`) outlasts it,
+and ends a hold of the head (`Dataset.head_kept_at`) and its refusal (`Dataset.head_refused`). The
+clock is read once the caller holds the dataset row. A build of the latest version takes that lock
+before it reads anything, so one that began after the mark's time reads what the mark's transaction
+committed."""
+
+
 def mark_stale(tx: Transaction, dataset_id: str) -> bool:
-    """Mark the dataset stale now, keeping an earlier mark, and end a hold of its head
-    (`Dataset.head_kept_at`) and its refusal (`Dataset.head_refused`). Return whether the dataset exists."""
+    """Mark the dataset stale now (`_MARKED`). Return whether the dataset exists."""
+    lock_dataset(tx, dataset_id)
     row = tx.fetch_one(
-        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), "
-        "head_kept_at = NULL, head_refused = NULL WHERE dataset_id = %s RETURNING dataset_id",
+        f"UPDATE datasets.v2_dataset SET {_MARKED} WHERE dataset_id = %s RETURNING dataset_id",
         (dataset_id,),
     )
     return row is not None
@@ -612,7 +621,7 @@ def mark_heads_stale(tx: Transaction, dataset_ids: Sequence[str], *, before: dat
         (sorted(dataset_ids), before, before, held),
     )
     marked = tx.fetch_all(
-        f"UPDATE datasets.v2_dataset SET stale_at = now() WHERE {due} RETURNING dataset_id",
+        f"UPDATE datasets.v2_dataset SET {_MARKED} WHERE {due} RETURNING dataset_id",
         (held, before, before),
     )
     return Marks(marked=len(marked), locked=len(left))
@@ -1042,9 +1051,9 @@ def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
 
 
 def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
-    """Mark stale now, keeping an earlier mark and ending a hold of its head, every dataset whose `latest_version` is one of
-    `version_ids`, its row locked in `dataset_id` order first, the order route 5's input locks
-    and the daily delete take dataset rows, and return their ids, sorted."""
+    """Mark stale now (`_MARKED`) every dataset whose `latest_version` is one of `version_ids`, and
+    return their ids, sorted. Their rows are locked first, in the `dataset_id` order in which route
+    5's input locks and the daily delete take dataset rows."""
     if not version_ids:
         return []
     rows = tx.fetch_all(
@@ -1055,8 +1064,7 @@ def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list
     dataset_ids = [cast(str, row["dataset_id"]) for row in rows]
     if dataset_ids:
         tx.execute(
-            "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), "
-            "head_kept_at = NULL, head_refused = NULL WHERE dataset_id = ANY(%s)",
+            f"UPDATE datasets.v2_dataset SET {_MARKED} WHERE dataset_id = ANY(%s)",
             (dataset_ids,),
         )
     return dataset_ids

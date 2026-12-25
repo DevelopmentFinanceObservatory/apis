@@ -797,7 +797,7 @@ def stale_live_datasets(
     (`staleness.StaleReason.REFUSED`), unless a build has recorded a later release since
     (`v2_versions.newest_activation`). Of that one the check of the version it keeps is due
     (`staleness.check_due`). A `datasets_live_versions_refused` line counts and names every
-    dataset whose charts keep an earlier version since the next was refused."""
+    dataset whose charts keep an earlier version while the refusal of the next one stands."""
     stale: list[tuple[v2_versions.Dataset, str]] = []
     refused: list[str] = []
     with store.transaction() as tx:
@@ -810,15 +810,14 @@ def stale_live_datasets(
             if reason is None or dataset_blocks.refusing_block(tx, dataset_id) is not None:
                 continue
             refusal = Refusal.of(head.dataset)
-            if refusal is not None:
-                refused.append(dataset_id)
             if (
                 reason is not StaleReason.REFUSED
                 or refusal is None
-                or not refusal.stands(v2_versions.newest_activation(tx))
+                or not refusal.stands(head.dataset, activation=v2_versions.newest_activation(tx))
             ):
                 stale.append((head.dataset, due_mode(reason, head.dataset)))
                 continue
+            refused.append(dataset_id)
             latest = v2_versions.get_version(tx, head.dataset.latest_version)
             if latest is not None and check_due(head.dataset, latest, now=now):
                 stale.append((head.dataset, rebuild_mode(latest.version_id)))

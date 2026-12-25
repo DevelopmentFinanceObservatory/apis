@@ -128,6 +128,7 @@ from dfo_apis.datasets.serving.operations.store import (
     _CLAIM_INSTANT,
     _CLOCK,
     _NOW,
+    REBUILD_MODE_PREFIX,
     UNTRACKED_LEASE,
     OperationBacklogFull,
     OperationState,
@@ -354,9 +355,6 @@ def new_job_id() -> str:
     return JOB_ID_PREFIX + "".join(chars)
 
 
-REBUILD_MODE_PREFIX = "rebuild:"
-
-
 def rebuild_mode(version_id: str) -> str:
     """The mode of a `rebuild=cv_...` request."""
     return f"{REBUILD_MODE_PREFIX}{version_id}"
@@ -574,13 +572,14 @@ def complete_job(
 def _check_ended(tx: Transaction, job: Job | None) -> Job | None:
     """Record how `job` ended on the stored version it was to give again
     (`amounts_check.record_unmade_check`), and return it. Every statement that ends a build passes
-    its job here, in its own transaction. One that gave the version again published its record."""
+    its job here, in its own transaction, and the sweep past the operation deadline writes the same record
+    (`store.fail_abandoned_operations`). One that gave the version again published its record."""
     if job is None or job.kind != "build" or not job.mode.startswith(REBUILD_MODE_PREFIX):
         return job
     version_id = job.mode.removeprefix(REBUILD_MODE_PREFIX)
     if job.status == "failed" or (job.status == "succeeded" and job.result_version != version_id):
         retryable = job.status == "failed" and (job.problem or {}).get("action") == "retry"
-        record_unmade_check(tx, version_id, retryable=retryable)
+        record_unmade_check(tx, version_id, retryable=retryable, began=job.created_at)
     return job
 
 

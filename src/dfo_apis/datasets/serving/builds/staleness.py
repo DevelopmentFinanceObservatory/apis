@@ -338,7 +338,8 @@ def _walk(
         if reason in (None, StaleReason.EXCLUDED_SERIES, *ANSWERING_REASONS):
             return reason
         refusal = Refusal.of(current.dataset)
-        if refusal is None or not refusal.stands(None if serving is None else serving.activation):
+        activation = None if serving is None else serving.activation
+        if refusal is None or not refusal.stands(current.dataset, activation=activation):
             return reason
         followed = versions.followed(current.dataset.dataset_id)
         alike = all(

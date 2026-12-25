@@ -181,6 +181,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     ANSWERING_REASONS,
     ServingRelease,
     StaleReason,
+    check_due,
     dataset_build_reason,
     due_mode,
     withdrawn_head_due,
@@ -903,14 +904,17 @@ def _stored_state(
         now = v2_versions.database_now(tx)
         due = dataset_build_reason(tx, head, serving=serving, now=now)
         refusal = Refusal.of(head.dataset) if due is StaleReason.REFUSED else None
-        if refusal is not None and dataset_blocks.refusing_block(tx, dataset_id) is None:
-            raise stored_problem(refusal.problem)
-        if due is not None and due not in ANSWERING_REASONS:
+        if refusal is not None and dataset_blocks.refusing_block(tx, dataset_id) is not None:
+            refusal = None
+        if refusal is None and due is not None and due not in ANSWERING_REASONS:
             return None
         problem = version_problem(
             tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
         )
-        if problem is not None:
+        if refusal is not None:
+            # A withdrawn or expired version has no check to make.
+            unchecked = problem is None and check_due(head.dataset, latest, now=now)
+        elif problem is not None:
             if (
                 problem.code == "version_expired"
                 or withdrawn_head_due(head.dataset, now=now)
@@ -921,19 +925,29 @@ def _stored_state(
             raise problem
         if due is not None and dataset_blocks.refusing_block(tx, dataset_id) is not None:
             due = None
+    if refusal is not None:
+        if unchecked:
+            _queue_repair(
+                runtime, dataset_id, mode=rebuild_mode(latest.version_id), keeps_head=False
+            )
+        raise stored_problem(refusal.problem)
     if due is not None:
         _queue_repair(runtime, dataset_id, mode=due_mode(due, head.dataset))
     return Served(latest)
 
 
-def _queue_repair(runtime: DatasetsRuntime, dataset_id: str, *, mode: str) -> None:
+def _queue_repair(
+    runtime: DatasetsRuntime, dataset_id: str, *, mode: str, keeps_head: bool = True
+) -> None:
     """Join or queue the background build in `mode` that repairs the place scope of the served latest
     version or checks its amounts again, and dispatch it to the worker. The job names no caller and no estimate, which the
     worker reads itself, so nothing of the request is checked or charged for it. Queueing one
     records the head as kept (`v2_versions.keep_head`), so none is due again for
     `staleness.SCOPE_RETRY` however this one ends, a refusal no retry clears and a worker that
-    ran out of memory included. Any refusal or failure is logged, since the request already
-    has its answer."""
+    ran out of memory included. One that queues the check of a version whose next one was refused
+    leaves that record out (`keeps_head`), since a head recorded as kept is served for that time in
+    place of the refusal, and the check records its own end. Any refusal or failure is logged, since
+    the request already has its answer."""
     try:
         job, inserted = runtime.job_store.create_or_join(
             kind="build",
@@ -944,7 +958,7 @@ def _queue_repair(runtime: DatasetsRuntime, dataset_id: str, *, mode: str) -> No
             inline=False,
             priority="background",
         )
-        if inserted:
+        if inserted and keeps_head:
             # Before the dispatch, since a build that moves the head ends this wait.
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 v2_versions.keep_head(tx, dataset_id=dataset_id)

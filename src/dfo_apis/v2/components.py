@@ -45,7 +45,7 @@ from dfo_apis.datasets.admission.principals import (
     granted_route_class,
 )
 from dfo_apis.datasets.serving.builds.refusals import Refusal
-from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reasons
+from dfo_apis.datasets.serving.builds.staleness import StaleReason, dataset_stale_reasons
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
@@ -426,8 +426,8 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
     (`staleness.dataset_stale_reasons`). A drawn version that the pinned map names as the latest
     one (`pinned_map.pinned_version_under`) is that version. One transaction answers every card,
     and reads each dataset once. A card whose dataset has no latest version, or a withdrawn
-    one, states nothing, as route 6 then has no `latest_version`. Where the dataset is stale and its
-    next version was refused, `drawn_on.stale_reason` states the cause (`refusals.Refusal`).
+    one, states nothing, as route 6 then has no `latest_version`. While the refusal of the dataset's
+    next version stands (`StaleReason.REFUSED`), `drawn_on.stale_reason` states its cause.
 
     The member is a note about a drawing that is already made, so the reads for it have
     `_FRESHNESS_SECONDS`, and when the store cannot answer them in that time no card states
@@ -463,7 +463,7 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
             refused = {
                 head.dataset.dataset_id: refusal.cause
                 for head in heads
-                if reasons[head.dataset.dataset_id] is not None
+                if reasons[head.dataset.dataset_id] is StaleReason.REFUSED
                 and (refusal := Refusal.of(head.dataset)) is not None
             }
             # The dataset and drawn version of each card that draws the latest version's data.

@@ -78,7 +78,7 @@ passing cause, or its next try waits, the version still has its earlier rules, w
 states, leaving its own check open so that a later build settles it (`InputVersion.unchecked`).
 
 A build of the next version that is refused because a step, or one of an input, surely counts amounts
-twice records that beside the head (`_record_refusal`), and one that finds the refusal standing for
+twice records that beside the head (`_fail_refused`), and one that finds the refusal standing for
 the input versions it took fails with it and computes nothing (`refusals.Refusal`). A refusal over a
 version whose amounts are to be checked queues the rebuild that checks it, so that version says why as
 well.
@@ -194,6 +194,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     Published,
     Refused,
     Superseded,
+    began_reading_at,
     blocked_build_problem,
     job_withdrawal_problem,
     keep_after_failure,
@@ -216,6 +217,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     Job,
     JobKind,
     JobStore,
+    fail_job,
     problem_for,
     rebuild_mode,
 )
@@ -530,29 +532,42 @@ def run_build_job(
         _dispatch_waiters(job.id, job_store=job_store, services=services)
 
 
-def _record_refusal(
+def _fail_refused(
     job: Job,
     problem: Mapping[str, object],
     *,
     inputs: Mapping[str, str | None],
+    input_read_at: datetime | None = None,
     job_store: JobStore,
     services: BuildServices,
 ) -> None:
-    """Record beside the head that the `latest` build of `job` over the `inputs` was refused with
-    `problem`, where that is a certain fault, and queue the check of the head's amounts where one is
-    due (`staleness.check_due`). A failure to do so is logged: the job fails with `problem` all the same, and the next build records it."""
+    """Fail `job` with the `problem` that a build over the `inputs` was refused with. Where that is a
+    certain fault and `job` builds the `latest` version, the same transaction records the refusal
+    beside the head, as of when `job` began to read, or the build of the input that it fails for,
+    `input_read_at`, where that was earlier. An attempt that has lost the job records nothing. The
+    check of the head's amounts is queued where one is due (`staleness.check_due`), and a failure to
+    queue it is logged, since the next request or daily run queues it."""
     if not is_certain_fault(problem) or job.mode != "latest":
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return
-    refusal = Refusal(problem=problem, inputs=inputs, activation=current_release().activation)
-    try:
-        with services.store.transaction() as tx:
-            before = v2_versions.get_dataset(tx, job.dataset)
-            latest = None if before is None else before.latest_version
-            version = None if latest is None else v2_versions.get_version(tx, latest)
-            v2_versions.refuse_head(tx, dataset_id=job.dataset, refusal=refusal.document)
-            now = v2_versions.database_now(tx)
-        if version is None or before is None or not check_due(before, version, now=now):
+    began = began_reading_at(services.store, job)
+    refusal = Refusal(
+        problem=problem,
+        inputs=inputs,
+        activation=current_release().activation,
+        read_at=began if input_read_at is None else min(began, input_read_at),
+    )
+    with services.store.transaction() as tx:
+        if fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem) is None:
             return
+        v2_versions.refuse_head(tx, dataset_id=job.dataset, refusal=refusal.document)
+        dataset = v2_versions.get_dataset(tx, job.dataset)
+        latest = None if dataset is None else dataset.latest_version
+        version = None if latest is None else v2_versions.get_version(tx, latest)
+        now = v2_versions.database_now(tx)
+    if dataset is None or version is None or not check_due(dataset, version, now=now):
+        return
+    try:
         check, inserted = job_store.create_or_join(
             kind="build",
             dataset=job.dataset,
@@ -565,7 +580,7 @@ def _record_refusal(
         if inserted:
             _dispatch(check, services=services)
     except Exception:
-        logger.exception("Datasets job %r: recording the refusal of %s raised", job.id, job.dataset)
+        logger.exception("Datasets job %r: queueing the check of %s raised", job.id, latest)
 
 
 def _refused_before(
@@ -576,7 +591,11 @@ def _refused_before(
     with services.store.transaction() as tx:
         dataset = v2_versions.get_dataset(tx, job.dataset)
     refusal = None if dataset is None else Refusal.of(dataset)
-    if refusal is None or not refusal.stands(current_release().activation):
+    if (
+        dataset is None
+        or refusal is None
+        or not refusal.stands(dataset, activation=current_release().activation)
+    ):
         return None
     return refusal.problem if refusal.inputs == inputs else None
 
@@ -591,6 +610,9 @@ def _run_build(
     stop: InlineStop | None,
 ) -> None:
     with services.store.transaction() as tx:
+        if job.mode == "latest":
+            # Waits for a mark that is not committed yet, whose time can be before this claim.
+            v2_versions.lock_dataset(tx, job.dataset)
         blocked = blocked_build_problem(tx, job.dataset, read_at=job.claimed_at)
     if blocked is not None:
         job_store.fail(job.id, attempt=job.attempt_count, problem=blocked)
@@ -770,7 +792,7 @@ def _base_outcome(
 class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
     problem the derived job fails with. `dataset_id` is the dataset whose job failed with it, and
-    `None` where no job of the input did."""
+    `read_at` when that job began to read, both `None` where no job of the input did."""
 
     def __init__(
         self,
@@ -778,11 +800,13 @@ class InputBuildFailed(Exception):
         *,
         input_name: str | None = None,
         dataset_id: str | None = None,
+        read_at: datetime | None = None,
     ) -> None:
         super().__init__(problem.get("detail"))
         self.problem = problem
         self.input_name = input_name
         self.dataset_id = dataset_id
+        self.read_at = read_at
 
 
 class InputBuilding(Exception):
@@ -862,15 +886,17 @@ def _derived_outcome(
                 deps=deps,
                 services=services,
             )
-        if failed.input_name is not None:
-            _record_refusal(
-                job,
-                problem,
-                inputs={failed.input_name: None},
-                job_store=job_store,
-                services=services,
-            )
-        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+        if failed.input_name is None:
+            job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+            return None
+        _fail_refused(
+            job,
+            problem,
+            inputs={failed.input_name: None},
+            input_read_at=failed.read_at,
+            job_store=job_store,
+            services=services,
+        )
         return None
     except InputBuilding as building:
         if stop is None:
@@ -899,14 +925,13 @@ def _derived_outcome(
         logger.warning(
             "Datasets job %r of %s: a step counts amounts twice: %s", job.id, job.dataset, refused
         )
-        _record_refusal(
+        _fail_refused(
             job,
             refused.problem,
             inputs=inputs_recorded,
             job_store=job_store,
             services=services,
         )
-        job_store.fail(job.id, attempt=job.attempt_count, problem=refused.problem)
         return None
     except AnalysisRefused as refused:
         backwards = ends_before_it_starts(definition, refused)
@@ -1043,11 +1068,17 @@ def _waited_job_settled(
         problem = _of_the_input(
             problem, input_name=name, dataset_id=waited.dataset, deps=deps, services=services
         )
-        if name is not None:
-            _record_refusal(
-                job, problem, inputs={name: None}, job_store=job_store, services=services
-            )
-        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+        if name is None:
+            job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+            return False
+        _fail_refused(
+            job,
+            problem,
+            inputs={name: None},
+            input_read_at=waited.claimed_at,
+            job_store=job_store,
+            services=services,
+        )
         return False
     _defer(job, waited.id, job_store=job_store, services=services, stop=stop)
     return False
@@ -1415,7 +1446,9 @@ def _input_build(
         return current.result_version
     if current.status == "failed":
         raise InputBuildFailed(
-            problem_for(current, job.caller) or INTERNAL_ERROR, dataset_id=current.dataset
+            problem_for(current, job.caller) or INTERNAL_ERROR,
+            dataset_id=current.dataset,
+            read_at=current.claimed_at,
         )
     if inserted and input_job.state == "pending" and services.dispatch is not None:
         # A foreground join that raised a queued background build dispatches it.

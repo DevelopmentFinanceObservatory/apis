@@ -103,6 +103,63 @@ def _await_lock_wait(thread: threading.Thread) -> None:
         time.sleep(0.01)
 
 
+def test_two_rebuilds_that_each_give_the_version_of_the_other_both_end(
+    store, jobs, buckets, monkeypatch
+):
+    """Each publishes one of the two versions and ends the check of the other, so each locks both."""
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    _publish_next(store, jobs, dataset)
+    lock_versions = v2_versions.lock_versions
+    holds_lock, go_on = threading.Event(), threading.Event()
+    outcomes: dict[str, object] = {}
+
+    def pausing(*args, **kwargs):
+        done = lock_versions(*args, **kwargs)
+        if threading.current_thread() is threads[0]:
+            holds_lock.set()
+            assert go_on.wait(30)
+        return done
+
+    def rebuilding(job, gives: str) -> None:
+        outcomes[gives] = publish_registered(
+            store,
+            job=job,
+            built=_built(dataset, version_id=gives, read_at=datetime.now(UTC)),
+            serving=None,
+        )
+
+    threads = [
+        threading.Thread(
+            target=rebuilding,
+            args=(_claimed(jobs, dataset, mode=f"rebuild:{named}"), gives),
+            daemon=True,
+        )
+        for named, gives in ((_BASE, _NEXT), (_NEXT, _BASE))
+    ]
+    monkeypatch.setattr(v2_versions, "lock_versions", pausing)
+    threads[0].start()
+    assert holds_lock.wait(30)
+    threads[1].start()
+    try:
+        deadline = time.monotonic() + 20
+        while not _sql(
+            "SELECT 1 FROM pg_stat_activity "
+            "WHERE wait_event_type = 'Lock' AND datname = current_database()"
+        ):
+            assert threads[1].is_alive() and time.monotonic() < deadline
+            time.sleep(0.01)
+    finally:
+        go_on.set()
+    for thread in threads:
+        thread.join(30)
+
+    assert {gives: type(outcome) for gives, outcome in outcomes.items()} == {
+        _NEXT: Published,
+        _BASE: Published,
+    }
+
+
 @pytest.mark.parametrize("first", ["takedown", "publication"])
 def test_a_build_that_began_before_the_takedown_publishes_before_it_or_not_at_all(
     store, jobs, buckets, monkeypatch, first

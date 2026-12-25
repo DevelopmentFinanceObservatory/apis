@@ -101,10 +101,16 @@ def checked_before(version: Version) -> bool:
     return bool(version.inputs) and AmountsCheck.of(version.facts).rules < SHARED_AMOUNTS_RULES
 
 
-def record_unmade_check(tx: Transaction, version_id: str, *, retryable: bool) -> None:
-    """Record on the stored `version_id` that the rebuild to check its amounts did not give it again,
-    for a cause a retry can clear (`retryable`) or not, as the module docstring describes. A version
-    whose check was settled, one that is not a calculation, and a withdrawn one stay as they are."""
+def record_unmade_check(
+    tx: Transaction, version_id: str, *, retryable: bool, began: datetime
+) -> None:
+    """Record on the stored `version_id` that the rebuild to check its amounts, whose job `began` then,
+    did not give it again, for a cause a retry can clear (`retryable`) or not, as the module docstring
+    describes. Tries that ran at the same time count as one. A version whose check was settled, one
+    that is not a calculation, and a withdrawn one stay as they are.
+
+    The caller has locked the job's row, and this locks the version's: a transaction locks job rows
+    first, then version rows in id order."""
     row, withdrawal = v2_versions.lock_version(tx, version_id)
     if row is None or withdrawal is not None:
         return
@@ -112,6 +118,8 @@ def record_unmade_check(tx: Transaction, version_id: str, *, retryable: bool) ->
     if not checked_before(row) and not check.tries:
         return
     if retryable:
+        if check.tried_at is not None and check.tried_at >= began:
+            return
         check = check.failed(v2_versions.database_now(tx))
         v2_versions.state_facts(tx, version_id, {AMOUNTS_CHECK: check.document})
         return

@@ -15,6 +15,7 @@ import pytest
 from dfo_spec_kit.identity import IdentityError
 from fastapi import FastAPI
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.serving.builds import expiry
@@ -231,7 +232,9 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
         "problem": {"cause": "stock_added_over_years", "detail": "Adds years."},
         "inputs": {},
         "activation": None,
-        "rules": 1,
+        "read_at": _sql("SELECT clock_timestamp()")[0][0].isoformat(),
+        "rules": SHARED_AMOUNTS_RULES,
+        "of_a_later_image": True,
     }
     _sql(
         "UPDATE datasets.v2_dataset SET head_refused = %s::jsonb WHERE dataset_id = %s",
@@ -241,7 +244,11 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
     held = client.get(live).json()
     assert held["drawn_on"]["stale_reason"] == "stock_added_over_years"
     assert schema_errors("Component", held) == []
+    # A build is due again, and nothing is known of how it ends.
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
     behind = client.get(live)
+    assert behind.json()["drawn_on"]["stale"] is True
+    assert "stale_reason" not in behind.json()["drawn_on"]
 
     # A walk that outlasts its limit costs the reader the member alone.
     walk = components.dataset_stale_reasons
