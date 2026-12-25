@@ -59,7 +59,8 @@
 #               (v2 coverage rows are v1's download rows, else its observation count),
 #               served_provenance (v2 source nodes at the row's v2 path, excluded sources
 #               left out, name v1's served facet's provenance), no_home (v2 holds nothing at the row's v2 paths),
-#               role_count_places (v2 coverage places is the largest v1 headline role count),
+#               role_count_places (v2 coverage places is the v1 headline count of recipients or
+#               places where the v1 part names one, else absent),
 #               active_scope (each v1 active scope option's
 #               label is the one active v2 scope alternative on its axis), in_v1_order (v2
 #               candidates are v1's candidate Specs in v1's order, up to the cap),
@@ -111,7 +112,7 @@ status_of_readings,row,Resolution.status,answer,*,*,,,answer_status,"An answer's
 elected_count_in_detail,row,NoData.message,part,no_data,no_data,,,contained,"The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves."
 entity_terms_in_detail,row,NoData.entity_terms,part,no_data,no_data,,,in_detail,"The unresolved terms are named in the refusal detail, the register's home for them."
 tokens_per_part,row,SentenceToken.text,answer,*,*,,,tokens,"Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
-places_is_the_largest_role_count,row,BreadthDim.count BreadthDim.label Coverage.dimensions,part,definite,definite,,,role_count_places,"coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's."
+places_counts_recipients_or_places,row,BreadthDim.count BreadthDim.label Coverage.dimensions,part,definite,definite,,,role_count_places,"coverage.places counts the recipients or places of the rows where the question names one, and is absent elsewhere; the breadth dimensions, counted per role, are route 7's."
 ordering_is_rank_order,row,CandidateSet.ordering,part,candidates,candidates,,,in_v1_order,Candidates come in rank order with no ordering member.
 catalogue_place_in_next,row,GraphRef.ref GraphRef.label,answer,-,-,,,catalogue_place,A declined catalogue answer drops scope.place and names the place's read in next.
 declined_place_dropped,row,GraphRef.ref GraphRef.label,answer,-,-,,,declined_place,A declined answer drops scope.place: the question names no data to show.

@@ -45,7 +45,8 @@ _LONG = "spec_" + "7" * 32
 _LONG_TITLE = "Net flows " * 14 + "in constant 2020 prices"
 _MADE, _OVER = ("spec_" + digit * 32 for digit in "45")
 _REF, _OTHER = "ops_" + "a" * 32, "ops_" + "b" * 32
-_STORE = SimpleNamespace(transaction=lambda deadline: nullcontext())
+_TX = SimpleNamespace(fetch_all=lambda *_: [])
+_STORE = SimpleNamespace(transaction=lambda deadline: nullcontext(_TX))
 
 
 def _cv(dataset: str) -> str:

@@ -80,10 +80,10 @@ _WDI = "World Development Indicators"
 @pytest.mark.parametrize(
     ("name", "amount"),
     [
-        ("worldBank/NY_GDP_MKTP_KD", SeriesAmount("USD", "constant", _WDI)),
-        ("worldBank/NE_EXP_GNFS_KD", SeriesAmount("USD", "constant", _WDI)),
+        ("worldBank/NY_GDP_MKTP_KD", SeriesAmount("USD", "constant", _WDI, 2015)),
+        ("worldBank/NE_EXP_GNFS_KD", SeriesAmount("USD", "constant", _WDI, 2015)),
         # Aid is kept at another base year than output.
-        ("worldBank/DT_ODA_ODAT_KD", SeriesAmount("USD", "constant", "World Bank aid")),
+        ("worldBank/DT_ODA_ODAT_KD", SeriesAmount("USD", "constant", "World Bank aid", 2023)),
         ("worldBank/NY_GDP_MKTP_CD", SeriesAmount("USD", "current")),
         ("worldBank/NY_GDP_MKTP_CN", SeriesAmount("local", "current", _WDI)),
         ("worldBank/NY_GDP_MKTP_KN", SeriesAmount("local", "constant", _WDI)),

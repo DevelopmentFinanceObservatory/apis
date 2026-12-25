@@ -34,7 +34,8 @@ It reads its arguments and the bound code index, and does no I/O. The rules it f
   is available, and takes its canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), as the
   identity a resubmit of it serves does (`walked_members.canonicalise_identity`). A selection
   the base already selects, a switch to the active option among them, compiles to the base's
-  canonical form, the base itself and its spec_id when the base is canonical.
+  canonical form, the base itself and its spec_id when the base is canonical. A stored
+  base with no edit compiles to itself, canonical or not, since it is read under its own id.
 """
 
 from __future__ import annotations
@@ -156,10 +157,12 @@ def compile(
     facts: CompileFacts,
     *,
     held: Sequence[HeldEntry] = (),
+    stored: bool = False,
 ) -> Compiled | Refusal:
     """The selection `entries` make over `base`, under `facts`, or the refusal of it.
     `held` are the options a stored `base` has, which settle every axis no entry settles
-    and no entry conflicts with."""
+    and no entry conflicts with. `stored` says `base` is a stored dataset, which keeps its
+    own spelling where nothing edits it (`_compiled_identity`)."""
     tables = {table.axis: table for table in facts.axes}
     order = [table.axis for table in facts.axes]
     conflicts = _conflicts(facts.conflicts)
@@ -216,7 +219,7 @@ def compile(
         active[axis] = settled
 
     base_spec_id = identity_spec_id(base)
-    identity, spec_id = _compiled_identity(base, base_spec_id, tables, order, active)
+    identity, spec_id = _compiled_identity(base, base_spec_id, tables, order, active, stored=stored)
     choices = tuple(
         ScopeChoice(
             id=f"{base_spec_id}:{axis}",
@@ -346,10 +349,12 @@ def _compiled_identity(
     tables: Mapping[ScopeAxis, AxisTable],
     order: Sequence[ScopeAxis],
     active: Mapping[ScopeAxis, _Settled],
+    *,
+    stored: bool,
 ) -> tuple[BaseIdentity, str]:
     """`base` edited on every axis whose active option differs from its current value, in its
     canonical form (`canonical_identity`) and minted. `base` itself when there is no edit
-    and `base` is canonical."""
+    and `base` is canonical or `stored`."""
     identity = base
     edited = False
     for axis in order:
@@ -360,7 +365,9 @@ def _compiled_identity(
         assert option is not None
         identity = apply_binding(identity, option.binding, [o.binding for o in table.options])
         edited = True
-    # Every base is read, edited or not: a dataset_resubmit's posted base may lack its
+    if stored and not edited:
+        return base, base_spec_id
+    # Every other base is read, edited or not: a dataset_resubmit's posted base may lack its
     # table's invariants, and compile cannot tell it from a fresh answer's canonical one.
     # The family query `canonical_identity` reads is memoised per index.
     document = identity.model_dump(mode="json", exclude_none=True)

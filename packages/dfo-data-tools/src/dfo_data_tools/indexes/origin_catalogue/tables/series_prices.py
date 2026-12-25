@@ -31,12 +31,14 @@ _BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValu
 @dataclass(frozen=True, slots=True)
 class SeriesAmount:
     """The `currency` and `prices` of a series. Series of one `collection` in one currency at
-    constant prices have one base year, which is not stated here, and those in local currency are
-    in one currency at each place. `None` for a series that no other is known to share it with."""
+    constant prices have one `base_year`, which each place has of its own in local currency, and
+    those in local currency are in one currency at each place. A series that no other is known to
+    share them with has no collection and no base year."""
 
     currency: SeriesCurrency
     prices: SeriesPrices
     collection: str | None = None
+    base_year: int | None = None
 
     @property
     def varies_by_place(self) -> bool:
@@ -58,7 +60,9 @@ def _listed() -> dict[str, Any]:
 def _series_amounts() -> dict[str, SeriesAmount]:
     listed = _listed()
     found = {
-        series: SeriesAmount(each["currency"], each["prices"], each.get("collection"))
+        series: SeriesAmount(
+            each["currency"], each["prices"], each.get("collection"), each.get("base_year")
+        )
         for each in listed["amounts"]
         for series in each["series"]
     }

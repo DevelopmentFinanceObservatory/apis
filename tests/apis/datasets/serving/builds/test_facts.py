@@ -16,12 +16,12 @@ import pytest
 from dfo_frame_grammar import derive_columns, stream_frame_sha256
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
-from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_select_pivot_enrich
 from dfo_apis.datasets.serving.builds import files as files_module
 from dfo_apis.datasets.serving.builds.facts import (
     change_facts,
+    coverage_facts,
     frame_refs,
     read_build_fields,
     series_entries,
@@ -37,7 +37,13 @@ from dfo_apis.datasets.serving.builds.files import (
     read_codebook,
     write_version_files,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest, WarningModel
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+from dfo_apis.datasets.wire.models.manifest import (
+    CoverageDimension,
+    CoverageModel,
+    Manifest,
+    WarningModel,
+)
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.database.version_id import base_version_id
@@ -72,7 +78,12 @@ _LABELS = {
     "dfo/G7": {"label": "G7"},
     "SV_A": {"label": "Aid"},
 }
-_CURRENT = native_price_basis(None, resolved_stat_var_refs=[], shape_qualifier="Nominal")
+
+
+def _CURRENT(_stat_var: object) -> NativeBasis:
+    return NativeBasis("current")
+
+
 _DATASET = "spec_" + "d" * 32
 
 
@@ -730,3 +741,23 @@ def test_a_coverage_caution_states_its_reasons(countries_fallback):
         "places": [{"id": "country/SOM", "label": "Somalia"}],
         "count": 1,
     }
+
+
+@pytest.mark.parametrize(
+    ("roles", "places"),
+    [
+        ({"provider": 3}, {}),
+        ({"provider": 3, "recipient": 2}, {"places": 2}),
+        ({"observationAbout": 0}, {"places": 0}),
+    ],
+    ids=["providers-alone", "a-flow", "no-place-with-rows"],
+)
+def test_a_version_counts_places_only_where_its_rows_name_them(roles, places):
+    dimensions = [
+        CoverageDimension(label=role, count=n) for role, n in (roles | {"years": 4}).items()
+    ]
+    manifest = cast(
+        Manifest, SimpleNamespace(coverage=CoverageModel(rows=8, dimensions=dimensions))
+    )
+    facts = coverage_facts(manifest, series=1, judged=True, span=("2020", "2023"))
+    assert {k: v for k, v in facts.items() if k == "places"} == places

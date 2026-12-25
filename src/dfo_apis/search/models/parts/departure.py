@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 from pydantic.json_schema import SkipJsonSchema
 
@@ -176,6 +178,15 @@ class Departure(UndatedText):
             "the total whose year `text` states and `undated` leaves out, where an identity "
             "that reads it differs from the part's in its side and its years alone. Only the "
             "engine sets it, and a dump carries it as it carries `undated`"
+        ),
+    )
+    by_conversion: SkipJsonSchema[Literal[True] | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "whether the conversion tables leave the other years out of a part narrowed to "
+            "those they hold (`DepartureFact.converted_years`). Only the engine sets it, and "
+            "a dump carries it as it carries `undated`"
         ),
     )
 

@@ -59,7 +59,8 @@ from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, ComposedUnit, UnitCel
 
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
-from dfo_apis.datasets.render.unit_labels import composed_prices_label, unit_currency, unit_label
+from dfo_apis.datasets.render.unit_labels import composed_prices_label, unit_label
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis, native_parts
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -77,7 +78,7 @@ from dfo_data_tools.materialise.output.formats import (
     write_parquet,
 )
 from dfo_data_tools.materialise.output.pivot import parse_column_tokens
-from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
+from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.reshape import (
     MEASUREMENT_METHOD_COLUMN,
     SUPPORTED_ENRICHMENTS,
@@ -124,15 +125,15 @@ types, aid types, donor and recipient codes), so its codes are `oecd-dac`."""
 class CsvEnrichment:
     """What the enrichment columns read: the graph fields of each node the frame names
     (`facts.read_entity_fields`), the code index, whose code rows give a code's
-    publisher code and whose party rows give a party's kind, and the price basis of a `StatVar`
-    whose native currency unit states none (`bundle.native_price_basis`), which completes that
+    publisher code and whose party rows give a party's kind, and what is known of the native units
+    of a `StatVar` beyond the cell (`price_basis.version_price_basis`), which completes a
     unit's label as the facts' `series` state it, and those of the native sides of a quotient of
     money (`price_basis.quotient_prices`). With no code index a code is a
     node's ISO3 code alone and no party has a kind."""
 
     fields: Mapping[str, Mapping[str, str]]
     code_index: CodeIndex | None
-    price_basis: Callable[[object], PriceBasis | None] = lambda _stat_var: None
+    price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None
     quotient_prices: PriceBasis | None = None
 
 
@@ -286,7 +287,7 @@ class _FacetLabels:
         self._quotient_prices = enrichment.quotient_prices
         self._price_basis = functools.cache(enrichment.price_basis)
         # Keyed by the cell's served text, since a converted or composed cell is a mapping.
-        self._unit_labels: dict[tuple[str | None, PriceBasis | None], str | None] = {}
+        self._unit_labels: dict[tuple[str | None, NativeBasis | None], str | None] = {}
 
     def served(self, table: Table) -> Table:
         """`table`, a slice with its role columns filled, with the label column of each facet it
@@ -321,14 +322,14 @@ class _FacetLabels:
         name = self._fields.get(ref, {}).get(LABEL_FIELD) if isinstance(ref, str) else None
         return None if name == ref else name
 
-    def _unit_label(self, unit: UnitCell | None, price_basis: PriceBasis | None) -> str | None:
+    def _unit_label(self, unit: UnitCell | None, basis: NativeBasis | None) -> str | None:
         """The label of a `unit` cell, as v1's long download names it (`unit_label`): a currency
-        by its price basis and noun, any other native unit by its graph name. A quotient of money
+        by its price basis and noun, with the base year its series is declared at, any other native unit by its graph name. A quotient of money
         has the prices of its sides. Any other composed unit has none, since its cell already states
         both sides."""
         if isinstance(unit, ComposedUnit):
             return composed_prices_label(unit, native_prices=self._quotient_prices)
-        parts = split_unit(unit, currency_of=unit_currency, native_price_basis=price_basis)
+        parts = native_parts(unit, basis)
         return None if parts is None else unit_label(parts, self._name(unit)) or None
 
 

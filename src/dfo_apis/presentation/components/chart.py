@@ -6,7 +6,7 @@ import functools
 import hashlib
 import logging
 import re
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -184,11 +184,13 @@ def draw_chart(
     stored_selection: bool = False,
     saved_on: SavedOn | None = None,
     led: bool = True,
+    priced_unit: Callable[[str | None], Mapping[str, object] | None] | None = None,
 ) -> ChartDrawing:
     """Resolve and validate a drawing without changing either store. With `saved_on`, a mapped
     card's, the selection binds by v1's rules, which read the version the card was made on only
     when `version` lacks a listed value. Without `led` no label says that its values are changes or
-    ranks (`variable_names.written_labels`)."""
+    ranks (`variable_names.written_labels`). `priced_unit` gives the currency and prices the drawing
+    states for a native unit (`ResolvedFrame.priced_unit`)."""
     member = _MEMBER.get(kind) if isinstance(kind, str) else None
     if member is None or not isinstance(intent, Mapping):
         raise SelectionRejected(
@@ -207,6 +209,7 @@ def draw_chart(
     with _selection_errors(pointer=_INTENT_POINTER):
         read = _draw_frame if led else functools.partial(_read_frame, led=False)
         frame = read(stream, version=version, datasets=datasets, enrichment=enrichment)
+        frame = replace(frame, priced_unit=priced_unit)
         load_original = None
         if saved_on is not None:
             frame = replace(frame, codes_by_label=saved_on.codes_by_label(frame))

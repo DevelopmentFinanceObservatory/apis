@@ -25,6 +25,7 @@
    "coverage": {
     "from": 2013,
     "kind": "exact",
+    "places": 1,
     "rows": 10,
     "rows_exact": true,
     "series": 1,
@@ -367,7 +368,7 @@
      }
     ],
     "kind": "exact",
-    "places": 74,
+    "places": 1,
     "rows": 15015,
     "rows_exact": true,
     "series": 3992,

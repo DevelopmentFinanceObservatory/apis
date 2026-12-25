@@ -10,7 +10,8 @@ translation here:
   `set` and `clear`. `edit_to` gives that edit or the code and cause route 5 refuses it
   with (`EditRefused`).
 - A unit, as a price basis or a currency the answer converts to: `unit_edit` sets it, or
-  gives the code and cause route 5 refuses it with.
+  gives the code and cause route 5 refuses it with. `conversion_edit` also states the years
+  that convert, where the exchange-rate table lacks a rate in some year of the dataset.
 - A binding ref (`origin:`, `where:`, `source:`, `method:`, `when:`), as an assumption or a
   departure names it: `clearing_edit` returns the bound value to unstated.
 - A scope option's binding: `option_edit` sets the roles it names.
@@ -36,7 +37,7 @@ base compile from its stored scope read once (`stored_scope.read_stored_scope`).
 from __future__ import annotations
 
 import logging
-from collections.abc import Generator, Iterable, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -179,6 +180,47 @@ def unit_edit(
     if isinstance(base, EditRefused):
         return base
     return _edit_to_target(base_id, base, dict(base) | {"unit": dict(unit)})
+
+
+def conversion_edit(
+    base_id: str,
+    base: Mapping[str, Any] | EditRefused,
+    unit: Mapping[str, Any],
+    *,
+    years: tuple[int, int],
+    unrated: Collection[int],
+) -> dict[str, Any] | EditRefused:
+    """The edit of `base_id` that states `unit` (`unit_edit`), as one a build accepts.
+
+    A build refuses a year it reads and lacks a rate in. Where the dataset has any, `unrated`,
+    the edit also sets the window to `years`, the years that convert, keeping the base's
+    `include`. A `latest` window reads each series' own last year and no range states that,
+    so there the edit is refused as the build refuses it: `rate_coverage_gap`, cause
+    `rate_missing`. A base that states `unit` already is refused as `unit_edit` refuses it."""
+    if isinstance(base, EditRefused) or not unrated or base.get("unit") == unit:
+        return unit_edit(base_id, base, unit)
+    window = base.get("window") or _ALL_YEARS
+    if window["kind"] == "latest":
+        return EditRefused("rate_coverage_gap", "rate_missing")
+    kept = {"include": window["include"]} if "include" in window else {}
+    converted = {"kind": "range", "from": years[0], "to": years[1]} | kept
+    return _edit_to_target(base_id, base, dict(base) | {"unit": dict(unit), "window": converted})
+
+
+def year_runs(years: Iterable[int]) -> list[tuple[int, int]]:
+    """`years` as runs of consecutive years, each its first and last, in order."""
+    runs: list[tuple[int, int]] = []
+    for year in sorted(set(years)):
+        if runs and year == runs[-1][1] + 1:
+            runs[-1] = (runs[-1][0], year)
+        else:
+            runs.append((year, year))
+    return runs
+
+
+def year_spans(years: Iterable[int]) -> list[dict[str, int]]:
+    """`years` as the `{from, to}` spans a member of years states, one per run (`year_runs`)."""
+    return [{"from": first, "to": last} for first, last in year_runs(years)]
 
 
 def slot_edit(base_id: str, base: Mapping[str, Any], prop: str, code: str) -> dict[str, Any] | None:

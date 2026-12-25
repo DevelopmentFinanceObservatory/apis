@@ -15,7 +15,6 @@
       },
       "sentence": "Aid activities to sub-Saharan Africa, one row per activity, 1990 to 2023, in current US dollars, from OECD CRS.",
       "coverage": {
-       "places": 48,
        "from": 1990,
        "to": 2023,
        "series": 48,

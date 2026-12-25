@@ -26,6 +26,7 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.runtime.errors import RateGap
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.region.result import RegionResult
 
@@ -41,6 +42,7 @@ def _no_data_region(
     elected_stat_vars: list[GraphRef] | None = None,
     window_gap_fact: DepartureFact | None = None,
     cause: Cause | None = None,
+    rate_gap: RateGap | None = None,
     unbound_qualifiers: tuple[ResolvedQualifier, ...] = (),
 ) -> RegionResult:
     """Build a `no_data` result for an unresolved identity or slice.
@@ -67,6 +69,7 @@ def _no_data_region(
         elected_stat_vars=elected_stat_vars,
         window_gap_fact=window_gap_fact,
         cause=cause,
+        rate_gap=rate_gap,
         unbound_qualifiers=unbound_qualifiers,
     )
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sys
+from contextlib import nullcontext
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,11 +20,19 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.render.unit_labels import unit_label
+from dfo_apis.datasets.serving.builds import price_basis
+from dfo_apis.datasets.serving.builds.native_units import native_parts
 from dfo_apis.datasets.serving.builds.price_basis import (
+    KEEPS_AMOUNTS,
     NativePrices,
     native_prices,
+    priced_unit,
     refuse_other_amounts,
+    version_price_basis,
+    version_prices,
 )
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     declared_amount,
     in_current_dollars,
@@ -1332,6 +1342,199 @@ def test_a_quotient_records_the_prices_of_the_native_units_it_divides(unit, qual
 
     tree = {"frame": {"content_version": "cv_base"}, "root": 0}
     assert source.quotient_prices(frame, tree) == prices
+
+
+_DOLLARS_NOW = {"currency": "USD", "prices": "current"}
+
+
+@pytest.mark.parametrize(
+    ("step", "unit", "qualifier", "measure", "stated"),
+    [
+        pytest.param(_DIFFERENCE, "USDollar", "Nominal", "", _DOLLARS_NOW, id="difference"),
+        pytest.param(_SUM, "CurrencyUSD", "Nominal", "", _DOLLARS_NOW, id="sum"),
+        pytest.param(_DIFFERENCE, "USDollar", "", _GDP, _DOLLARS_NOW, id="declared"),
+        pytest.param(
+            _SUM,
+            "ConstantPriceUSDollar2015",
+            "RealValue",
+            "",
+            {"currency": "USD", "prices": "constant", "base_year": 2015},
+            id="base-year",
+        ),
+        pytest.param(
+            _SUM,
+            "USDollar",
+            "",
+            _REAL_GDP,
+            {"currency": "USD", "prices": "constant", "base_year": 2015},
+            id="declared-base-year",
+        ),
+        pytest.param(
+            _DIFFERENCE,
+            "USDollar",
+            "",
+            "worldBank/EA_PRD_AGRI_KD",
+            {"currency": "USD", "prices": "constant"},
+            id="no-base-year",
+        ),
+        pytest.param(
+            _DIFFERENCE,
+            "CurrencyKES",
+            "",
+            _OUTPUT + "KN",
+            {"currency": "KES", "prices": "constant"},
+            id="base-year-of-each-place",
+        ),
+        pytest.param(
+            _DIFFERENCE,
+            "CurrencyKES",
+            "Nominal",
+            "",
+            {"currency": "KES", "prices": "current"},
+            id="local-currency",
+        ),
+        pytest.param(_DIFFERENCE, "USDollar", "", "SV", None, id="not-known"),
+        pytest.param(_DIFFERENCE, "USDollar", "", _OUTPUT + "PP_CD", None, id="purchasing-power"),
+        pytest.param(_DIFFERENCE, "ChainedUSDollarBaseYr2017", "", "SV", None, id="chained"),
+        pytest.param(_QUOTIENT, "USDollar", "Nominal", "", None, id="quotient"),
+        pytest.param(_SHARE, "USDollar", "Nominal", "", None, id="share"),
+        pytest.param(_SUM, "Person", "", "", None, id="count"),
+    ],
+)
+def test_a_calculation_in_a_currency_states_the_prices_of_its_inputs(
+    monkeypatch, step, unit, qualifier, measure, stated
+):
+    """The build and every later read of the version give its units the same prices."""
+    data = {"qualifiers": (qualifier,) * 2, "measures": (measure,) * 2}
+    rows = _built(monkeypatch, (unit, unit), _two(step), **data)
+    held = {
+        each.version_id: _version(each.version_id, unit=unit, qualifier=qualifier, measure=measure)
+        for each in _AT.values()
+    }
+    top = _version("cv_top", inputs={name: each.version_id for name, each in _AT.items()})
+    source = StoredVersions(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=None,
+    )
+    source.versions |= held
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, *, levels: held)
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+
+    prices = version_prices(top, None, datasets=datasets)
+    [ref] = {None if (cell := row["unit"]) is None else cell["ref"] for row in rows}
+
+    assert (None if ref is None else priced_unit(ref, prices)) == stated
+    assert source.amounts_basis(held, keeps_amounts=False) == prices.basis
+    assert version_price_basis(top, None, datasets=datasets)("dcid:any") == prices.basis
+
+
+_REAL_DOLLARS = {"currency": "USD", "prices": "constant", "base_year": 2015}
+
+
+@pytest.mark.parametrize(
+    ("unit", "qualifier", "measure", "stated"),
+    [
+        pytest.param(None, "", _REAL_GDP, _REAL_DOLLARS, id="declared"),
+        pytest.param("USDollar", "", _REAL_GDP, _REAL_DOLLARS, id="declared-with-a-unit"),
+        pytest.param(None, "", _LOCAL_GDP, None, id="local-currency"),
+        pytest.param(None, "", _OUTPUT + "PP_KD", None, id="purchasing-power"),
+        pytest.param(None, "Nominal", "SV", None, id="not-declared"),
+        pytest.param(None, "", "SV", None, id="not-known"),
+    ],
+)
+def test_a_base_version_with_no_unit_is_in_the_dollars_its_series_is_declared_in(
+    unit, qualifier, measure, stated
+):
+    version = _version("cv_base", unit=unit, qualifier=qualifier, measure=measure)
+
+    prices = version_prices(version, None, datasets=None)
+
+    assert priced_unit(unit, prices) == stated
+    parts = native_parts(unit, version_price_basis(version, None)(f"dcid:{measure}"))
+    label = None if parts is None else unit_label(parts, None)
+    assert label == (None if stated is None else "Constant 2015 US dollars")
+
+
+_AMOUNTS = {"as": "s", "input": "a"}
+_BUILT = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("step", "keeps"),
+    [
+        (_two(_SUM), True),
+        (_two(_DIFFERENCE), True),
+        ({**_AMOUNTS, "op": "filter"}, True),
+        ({**_AMOUNTS, "op": "aggregate", "operation": "mean"}, True),
+        ({**_AMOUNTS, "op": "growth", "operation": "difference"}, True),
+        ({**_AMOUNTS, "op": "rank"}, True),
+        (_two(_QUOTIENT), False),
+        (_two(_SHARE), False),
+        ({**_AMOUNTS, "op": "growth", "operation": "relative"}, False),
+        ({**_AMOUNTS, "op": "rank", "output": "position"}, False),
+        ({**_AMOUNTS, "op": "unheard-of"}, False),
+    ],
+)
+def test_a_value_with_no_unit_is_an_amount_only_where_every_step_keeps_amounts(
+    monkeypatch, step, keeps
+):
+    held = {"cv_real": _version("cv_real", unit=None, measure=_REAL_GDP)}
+    source = StoredVersions(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=None,
+        definitions={"spec_mid": {"steps": [step]}},
+    )
+    source.versions["cv_mid"] = _version("cv_mid", dataset_id="spec_mid", inputs={"a": "cv_real"})
+    source.versions |= held
+    over = {"steps": [{**_AMOUNTS, "op": "filter"}]}
+    at = {"a": InputVersion("spec_mid", "cv_mid")}
+    monkeypatch.setattr(
+        price_basis, "described_under", lambda _tx, _ids, *, levels: source.versions
+    )
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+
+    found = not source.has_step(over, at, such=build._gives_no_amounts)
+    top = Version(
+        version_id="cv_top",
+        dataset_id="spec_top",
+        built_at=_BUILT,
+        read_at=_BUILT,
+        release=None,
+        release_read_at=_BUILT,
+        facts={KEEPS_AMOUNTS: True} if found else {},
+        files={},
+        inputs={"a": "cv_mid"},
+    )
+    prices = version_prices(top, None, datasets=datasets)
+
+    assert found is keeps
+    assert priced_unit(None, prices) == (_REAL_DOLLARS if keeps else None)
+    assert source.amounts_basis(["cv_mid"], keeps_amounts=found) == prices.basis
+
+
+def test_the_prices_of_inputs_that_differ_or_have_no_row_are_not_known(monkeypatch):
+    held = {
+        "cv_now": _version("cv_now", qualifier="Nominal"),
+        "cv_real": _version("cv_real", qualifier="RealValue"),
+        "cv_mid": _version("cv_mid", inputs={"x": "cv_now"}),
+    }
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, *, levels: held)
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+
+    found = [
+        version_prices(_version("cv_top", inputs=inputs), None, datasets=datasets).of_currency
+        for inputs in (
+            {"a": "cv_mid", "b": "cv_now"},
+            {"a": "cv_mid", "b": "cv_real"},
+            {"a": "cv_mid", "b": "cv_gone"},
+        )
+    ]
+
+    assert found == ["current", None, None]
 
 
 @pytest.mark.parametrize(
