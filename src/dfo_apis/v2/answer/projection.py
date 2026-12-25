@@ -272,10 +272,12 @@ def _resolution(
     _prime_switches(
         (part.base, p.get("sources") or []) for part, p in zip(bases, parts_v1, strict=True)
     )
+    ways_back = _ways_back(parts_v1, bases)
+    wire = _restated(wire, ways_back)
     parts = [
         _part(
             i,
-            p,
+            _restated(p, ways_back),
             bases[i],
             wire.get("sentence_plan"),
             alone=alone,
@@ -291,6 +293,36 @@ def _resolution(
     _put(answer, "guides", sorted(wire.get("skills") or {}))
     if any(p.get("steps") and p.get("dataset") for p in parts):
         answer["next"] = [dict(DEFINITION_POST)]
+
+
+def _ways_back(parts: Sequence[Mapping[str, Any]], bases: Sequence[_PartBase]) -> dict[str, str]:
+    """The text of every departure that tells how to list a side's members by a member of the
+    `/api` request, with the text that names the edit the part offers for it
+    (`with_edit_way_back`)."""
+    return {
+        text: with_edit_way_back(
+            text, offered=_listing(part.dataset_id, part.base, d.get("binding_ref")) is not None
+        )
+        for p, part in zip(parts, bases, strict=True)
+        for d in p.get("departures") or []
+        if d.get("code") == "whole_total_read" and (text := d.get("text"))
+    }
+
+
+def _restated(stated: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, Any]:
+    """A part, or the answer over its parts, with each departure text in `texts` replaced
+    wherever it is stated: in its departures, its sentence and the sentence's plan."""
+    out = dict(stated)
+    for member in ("departures", "sentence_plan"):
+        if out.get(member):
+            out[member] = [
+                {**entry, "text": texts.get(entry["text"], entry["text"])} for entry in out[member]
+            ]
+    if sentence := out.get("rendered_sentence"):
+        for text, restated in texts.items():
+            sentence = sentence.replace(text, restated)
+        out["rendered_sentence"] = sentence
+    return out
 
 
 # ---------------------------------------------------------------- part
@@ -1008,13 +1040,11 @@ def _expansions(res: Mapping[str, Any], base_id: str | None, base: dict | None) 
 
 
 def _departure(d: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
-    edit, detail = _clear(base_id, base, d.get("binding_ref")), d.get("text")
-    if d.get("code") == "whole_total_read":
-        edit = edits.listing_edit(base_id, base, d.get("binding_ref")) if base_id else None
-        detail = with_edit_way_back(detail or "", offered=edit is not None)
+    offer = _listing if d.get("code") == "whole_total_read" else _clear
     return _compact(
         {"code": d.get("code"), "about": d.get("binding_ref"), "asked": d.get("asked")}
-        | {"served": d.get("shown"), "detail": detail, "edit": edit}
+        | {"served": d.get("shown"), "detail": d.get("text")}
+        | {"edit": offer(base_id, base, d.get("binding_ref"))}
     )
 
 
@@ -1109,6 +1139,10 @@ def _span(start: int | None, end: int | None) -> str:
 
 def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | None:
     return edits.clearing_edit(base_id, base, ref) if base_id else None
+
+
+def _listing(base_id: str | None, base: dict | None, ref: str | None) -> dict | None:
+    return edits.listing_edit(base_id, base, ref) if base_id else None
 
 
 def _members(res: Mapping[str, Any]) -> dict | None:

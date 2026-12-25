@@ -130,7 +130,8 @@ def test_a_total_of_every_donor_says_how_the_answers_own_edit_lists_each(
         "clear": ["roles.provider"],
     }
     assert departure["detail"].endswith("To list each donor, use the edit offered with this note.")
-    assert "open_roles" not in departure["detail"]
+    assert departure["detail"] in part["sentence"]
+    assert "open_roles" not in reply.json()["sentence"] + part["sentence"] + departure["detail"]
 
     by_donor = identity.model_dump(mode="json", exclude_none=True)
     del by_donor["entities"]["origin"]

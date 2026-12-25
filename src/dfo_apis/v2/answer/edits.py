@@ -273,8 +273,9 @@ def listing_edit(
 ) -> dict[str, Any] | None:
     """The edit of `base_id` that lists the parties of the flow side `binding_ref` names one by
     one: it opens the side, and clears the party or total the public definition `base` binds
-    there. A side cleared alone is their total. `None` for another binding, for a side already
-    open, or where route 5 refuses the edit."""
+    there. A side cleared alone reads as their total, and its version holds the group totals
+    beside the parties. `None` for another binding, for a side already open, or where route 5
+    refuses the edit."""
     if base is None or binding_ref is None:
         return None
     role, opened = _ref_role(base, binding_ref), base.get("open_roles", [])
