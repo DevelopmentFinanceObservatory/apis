@@ -70,6 +70,8 @@ def test_every_member_a_consumer_reads_has_a_row() -> None:
 NOT_READ = {
     "ResolvedSpec.available_at_place": "no consumer reads it; the website, ai and the SDKs "
     "name it only in fixtures and generated wire models",
+    "ResolvedSpec.bound_axis_facts": "an answer of /api leaves it out; /v2 lists its entries in "
+    "`open_axes` with `bound`",
     "ResolvedSpec.coverage_stamp": "no consumer reads it; ai names it only in a comment on the "
     "operation id apis hashes",
     "ResolvedSpec.equivalent_readings": "no consumer reads it; the website names it only in a "
