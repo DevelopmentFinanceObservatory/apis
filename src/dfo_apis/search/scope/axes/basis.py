@@ -148,10 +148,11 @@ def part_shape(
     when a place does not keep any direction (`Frame.directions` gives a place named without one the
     axis a rule settles before the menu seats), else a recipient part when a place is a
     recipient, else a provider part when it names places. A part that names none and asks for no
-    list of them is a provider part where it asks for the plain total ("ODA in 2015"): every code
-    of `admitted_codes`, those its qualifiers name, is the headline's line (`OECD_HEADLINE`). It is
-    None for one that asks for a line of the total ("bilateral ODA in 2015"). A part whose place
-    does not keep any direction takes its shape after election, from `identity_part_shape`."""
+    list of them is a provider part where it asks for the plain total or a part of it ("ODA in
+    2015", "bilateral ODA in 2015"): every code of `admitted_codes`, those its qualifiers name, is
+    the headline's line or one that adds up to it (`OECD_HEADLINE`). It is None for one that asks
+    for another line ("debt relief in 2015"). A part whose place does not keep any direction takes
+    its shape after election, from `identity_part_shape`."""
     restricting = frozenset(sector_systems) | frozenset(BASIS_RESTRICTIONS)
     if restricting.intersection(admitted_systems):
         return "sector_or_restriction"
@@ -161,7 +162,7 @@ def part_shape(
     if any(direction in _RECIPIENT_DIRECTIONS for direction in directions):
         return "recipient_all_sectors"
     _, total = OECD_HEADLINE.line
-    plain = all(code == total for code in admitted_codes)
+    plain = {total, *OECD_HEADLINE.parts}.issuperset(admitted_codes)
     return "donor_only" if directions or plain else None
 
 

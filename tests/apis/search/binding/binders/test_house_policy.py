@@ -775,8 +775,10 @@ _DAC1 = "provenance/OECDDAC1"
     ("datasets", "directions", "code", "basis"),
     [
         pytest.param((_DAC1,), (), OECD_HEADLINE.line[1], "net", id="the-plain-total"),
+        pytest.param((_DAC1,), (), "DAC1AidType1015", "net", id="bilateral-oda"),
+        pytest.param((_DAC1,), (), "DAC1AidType2000", "net", id="multilateral-oda"),
         pytest.param((_DAC1,), (), None, "net", id="no-code"),
-        pytest.param((_DAC1,), (), "dac1AidType_another_line", None, id="a-line-of-the-total"),
+        pytest.param((_DAC1,), (), "dac1AidType_another_line", None, id="another-line"),
         pytest.param(
             (_DAC1,), ("origin",), "dac1AidType_another_line", "net", id="a-named-providers-line"
         ),
