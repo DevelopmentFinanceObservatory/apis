@@ -62,6 +62,7 @@ from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.version_id import derived_version_id
@@ -5031,7 +5032,7 @@ def _two_deep(rig) -> tuple[dict, dict, dict]:
 
 
 @pytest.mark.parametrize("stated", [True, False], ids=["stated", "stored-before"])
-def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, stated):
+def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, monkeypatch, stated):
     """The version, the lists, the drawing, the bundle and the landing page say so, also of a
     version whose facts do not state it."""
     base, first, second = _two_deep(rig)
@@ -5060,6 +5061,9 @@ def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, stated):
         "SELECT id, submission_count FROM datasets.operation WHERE kind = 'bundle' AND dataset = %s",
         second["dataset"]["id"],
     )
+    if stated:
+        # No connection is borrowed for a date that the facts state.
+        monkeypatch.delattr(v2_versions, "data_built_at")
     run_file_job(
         job=rig.runtime.job_store.claim(job, submission_count=submitted),
         job_store=rig.runtime.job_store,
@@ -5100,3 +5104,70 @@ def test_a_calculation_gives_no_date_where_that_of_its_data_is_lost(rig, lost):
     provenance = _drawn(rig, second["id"])
     assert all("retrieved" not in source for source in provenance["sources"])
     assert "(20" not in provenance["citation"]
+
+
+def test_no_date_is_stated_where_an_input_was_built_again_during_the_build(rig, monkeypatch):
+    base = _base(rig)
+    created = _build(rig, base).json()
+    _built_ago(created["id"], 21)
+    read = derived_build.read_version_frame
+
+    def built_again(version, *, reads):
+        frame = read(version, reads=reads)
+        _built_ago(version.version_id, 1)
+        return frame
+
+    monkeypatch.setattr(derived_build, "read_version_frame", built_again)
+    ranked = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]}))
+
+    assert ranked.status_code == 201, ranked.text
+    assert "data_built_at" not in _facts_of(ranked.json()["id"])
+
+
+def test_the_migration_dates_the_calculations_whose_data_have_a_known_date(rig):
+    base, first, second = _two_deep(rig)
+    dataset = base["dataset"]["id"]
+    gone, stated = (
+        _build(
+            rig, _derived(rig, {"inputs": {"aid": dataset}, "steps": [_rank("aid", name)]})
+        ).json()["id"]
+        for name in ("gone", "stated")
+    )
+    [(at,)] = _sql("SELECT built_at FROM datasets.v2_version WHERE id = %s", base["id"])
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'data_built_at'")
+    _sql(
+        "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+        json.dumps({"aid": "cv_" + "0" * 32}),
+        gone,
+    )
+    own = "2020-01-02T00:00:00+00:00"
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        json.dumps({"data_built_at": own}),
+        stated,
+    )
+    rows = "SELECT id, files, inputs, built_at, facts - 'data_built_at' FROM datasets.v2_version"
+    before = sorted(_sql(rows), key=lambda row: row[0])
+
+    for _ in range(2):
+        _migrate("1034_v2_version_data_built_at.sql")
+
+        dates = dict(_sql("SELECT id, facts ->> 'data_built_at' FROM datasets.v2_version"))
+        assert dates == {
+            base["id"]: None,
+            first["id"]: at.isoformat(),
+            second["id"]: at.isoformat(),
+            gone: None,
+            stated: own,
+        }
+        assert sorted(_sql(rows), key=lambda row: row[0]) == before
+
+
+def _migrate(name: str) -> None:
+    """Run the migration file `name` in one transaction, as a deploy does."""
+    connection = connect_live()
+    try:
+        connection.cursor().execute((MIGRATIONS_DIR / name).read_text())
+        connection.commit()
+    finally:
+        connection.close()

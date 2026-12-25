@@ -2668,6 +2668,7 @@ def build_derived(
             window_end=None,
             resolved_periods=resolved,
             inputs=inputs,
+            inputs_built_at={each: source.version(each).built_at for each in input_ids},
             manifest=None,
         )
 

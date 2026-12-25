@@ -463,12 +463,11 @@ def _labels(
 def _data_built_at(version: Version, *, datasets: DatasetStore | None) -> datetime | None:
     """When the data of `version` were built (`v2_versions.data_built_at`), `None` for a derived
     version with no store to read."""
-    if not version.inputs:
-        return version.built_at
-    if datasets is None:
-        return None
     from dfo_apis.stores.database import v2_versions
 
+    stated = v2_versions.stated_data_built_at(version)
+    if stated is not None or datasets is None:
+        return stated
     with datasets.transaction(deadline=bounded_deadline(None)) as tx:
         return v2_versions.data_built_at(tx, version)
 
