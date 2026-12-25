@@ -1368,32 +1368,42 @@ def fail_abandoned_operations(
     (`jobs.JOB_KINDS`), so a job of a kind a later release added stays as it is. A build that was to
     give a stored version again leaves its record on that version, as any other end of it does
     (`amounts_check.record_unmade_check`). Returns the number of rows failed.
+
+    Those builds are failed in a transaction of their own, after the other rows: it locks version rows
+    while it holds job rows, and a takedown that holds the version rows waits for their file jobs.
     """
     abandoned = _abandoned_at(
         _NOW,
         now_minus(UNTRACKED_LEASE.total_seconds()),
         now_minus(deadline.total_seconds()),
     )
-    sql = (
-        "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
-        f"retryable = TRUE, updated_at = {_NOW} FROM {_CLOCK} WHERE {abandoned} "
-        "AND (kind IS NULL OR kind = ANY(%s)) "
-        "RETURNING kind, request_identity ->> 'mode' AS mode, created_at"
-    )
+
+    def sql(rebuilds: str) -> str:
+        return (
+            "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
+            f"retryable = TRUE, updated_at = {_NOW} FROM {_CLOCK} WHERE {abandoned} "
+            "AND (kind IS NULL OR kind = ANY(%s)) "
+            f"AND (kind = 'build' AND starts_with(request_identity ->> 'mode', %s)) {rebuilds} "
+            "RETURNING request_identity ->> 'mode' AS mode, created_at"
+        )
 
     def _run() -> int:
+        params = (now() if now is not None else None, list(kinds), REBUILD_MODE_PREFIX)
         with store.transaction() as tx:
-            failed = tx.fetch_all(sql, (now() if now is not None else None, list(kinds)))
+            others = tx.fetch_all(sql("IS NOT TRUE"), params)
+        with store.transaction() as tx:
+            rebuilds = tx.fetch_all(sql("IS TRUE"), params)
             rebuilt = [
-                (mode.removeprefix(REBUILD_MODE_PREFIX), cast(datetime, row["created_at"]))
-                for row in failed
-                if row["kind"] == "build"
-                and (mode := cast(str, row["mode"])).startswith(REBUILD_MODE_PREFIX)
+                (
+                    cast(str, row["mode"]).removeprefix(REBUILD_MODE_PREFIX),
+                    cast(datetime, row["created_at"]),
+                )
+                for row in rebuilds
             ]
             # In id order, as every transaction locks version rows.
             for version_id, began in sorted(rebuilt):
                 record_unmade_check(tx, version_id, retryable=True, began=began)
-            return len(failed)
+        return len(others) + len(rebuilds)
 
     return _guarded("failing abandoned operations", _run)
 

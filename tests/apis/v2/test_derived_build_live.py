@@ -50,6 +50,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_TOTAL_MAX,
     JOB_KINDS,
     JOB_MAX_ATTEMPTS,
+    insert_file_job,
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.store import fail_abandoned_operations
@@ -1930,6 +1931,33 @@ def test_a_takedown_while_a_check_runs_leaves_the_version_withdrawn(
     asked = _build(rig, over)
     assert (asked.status_code, asked.json()["code"]) == (410, "version_withdrawn")
     assert _pending(over) == []
+
+
+def test_a_takedown_and_the_sweep_of_an_abandoned_check_and_file_both_end(rig, monkeypatch):
+    over, stored = _due_check(rig)
+    check = _queued(rig, over, "ops", mode=f"rebuild:{stored}")
+    with rig.store.transaction() as tx:
+        file = insert_file_job(tx, dataset=over, version_id=stored, kind="bundle")
+    _sql(
+        "UPDATE datasets.operation SET dispatched_at = now() - interval '2 days', "
+        "submitted_at = now() - interval '2 days' WHERE id = ANY(%s)",
+        [check.id, file.id],
+    )
+
+    # The takedown holds the version when the sweep comes to it, and then ends the file job.
+    _in_order(
+        monkeypatch,
+        lambda: _take_down(rig, stored),
+        lambda: fail_abandoned_operations(
+            store=rig.store, deadline=timedelta(days=1), kinds=JOB_KINDS
+        ),
+        at=(v2_versions, "lock_versions"),
+    )
+
+    ended = [rig.runtime.job_store.get(each.id).status for each in (check, file)]
+    assert ended == ["failed", "failed"]
+    shown = rig.client.get(f"/v2/datasets/{over}/versions/{stored}")
+    assert (shown.status_code, shown.json()["code"]) == (410, "version_withdrawn")
 
 
 _NO_COLUMN = v2_jobs.DefinitionNotBuildable("No such column.")
