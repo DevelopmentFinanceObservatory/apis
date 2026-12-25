@@ -465,7 +465,7 @@ def _shared_unit(
     *, entries: Sequence[tuple[object, object]], frame_unit_keys: Mapping[str, object]
 ) -> object | None:
     """Returns the one unit of a chart's series or a table's rows, `entries` of
-    `(series_id, unit)`, compared by `unit_identity`. Mixed or empty entries return `None`, leaving
+    `(series_id, unit)`, compared by `units_by_identity`. Mixed or empty entries return `None`, leaving
     the unit of each series or row as the reference."""
     distinct_units = units_by_identity(entries=entries, frame_unit_keys=frame_unit_keys)
     return next(iter(distinct_units.values())) if len(distinct_units) == 1 else None
