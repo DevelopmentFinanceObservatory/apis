@@ -8,7 +8,6 @@ import asyncio
 import json
 import logging
 import time
-from contextlib import nullcontext
 from pathlib import Path
 
 import httpx
@@ -30,7 +29,6 @@ from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parser_read import read_query
 from search.engine.events import serialize_sse
-from search.engine.region.base_year_default import settling_base_years
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -836,39 +834,34 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
 
 
 @pytest.mark.parametrize(
-    ("query", "units", "route_4", "read"),
+    ("query", "units", "read"),
     [
-        ("GDP of Kenya in current local currency", [None], True, ["local currency current prices"]),
+        ("GDP of Kenya in current local currency", [None], ["local currency current prices"]),
         (
             "GDP of Kenya in current local currency",
             [{"prices": "current"}],
-            True,
             ["local currency current prices"],
         ),
         (
             "GDP of Kenya in constant national currency",
             [None],
-            True,
             ["local currency constant prices"],
         ),
-        ("Kenya GDP (current LCU)", [None], True, ["local currency current prices"]),
-        ("GDP and debt of Kenya in local currency", [None, None], True, ["local currency"] * 2),
+        ("Kenya GDP (current LCU)", [None], ["local currency current prices"]),
+        ("GDP and debt of Kenya in local currency", [None, None], ["local currency"] * 2),
         # Of two currencies, the one the reading leaves out is that of the part at its place.
         (
             "GDP in US dollars and debt in local currency, Kenya",
             [{"currency": "USD"}, None],
-            True,
             ["USD", "local currency"],
         ),
         (
             "GDP in local currency and debt in US dollars, Kenya",
             [None, {"currency": "USD"}],
-            True,
             ["local currency", "USD"],
         ),
-        ("GDP of Kenya in current prices", [{"prices": "current"}], True, ["current prices"]),
-        ("GDP of Kenya in current local currency", [None], False, [None]),
-        ("GDP of Kenya in Saudi riyals", [{"currency": "SRD"}], False, ["SRD"]),
+        ("GDP of Kenya in current prices", [{"prices": "current"}], ["current prices"]),
+        ("GDP of Kenya in Saudi riyals", [{"currency": "SRD"}], ["SAR"]),
     ],
     ids=[
         "left-out",
@@ -879,12 +872,11 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
         "one-named",
         "one-named-last",
         "none",
-        "off-route-4",
-        "off-route-4-wrong-code",
+        "wrong-code",
     ],
 )
 def test_a_local_currency_that_the_reading_leaves_out_is_read_from_the_question(
-    monkeypatch, query, units, route_4, read
+    monkeypatch, query, units, read
 ) -> None:
     """A part with no currency answers in US dollars, so words that no reader took would give
     dollars in silence."""
@@ -905,7 +897,7 @@ def test_a_local_currency_that_the_reading_leaves_out_is_read_from_the_question(
     monkeypatch.setattr(parsed_entry, "run_parts", read_alone)
     _serve(monkeypatch, _ok(reply))
     asked = ResolveRequest(input=RawTextInput(query=query))
-    with settling_base_years() if route_4 else nullcontext(), pytest.raises(_ReadAlone):
+    with pytest.raises(_ReadAlone):
         asyncio.run(
             resolve_async(asked, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
         )

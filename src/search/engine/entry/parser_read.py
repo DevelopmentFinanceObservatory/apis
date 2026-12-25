@@ -71,7 +71,6 @@ from search.engine.entry.parser_parts import claimed_words
 from search.engine.entry.part_caps import PART_CAPS, dropped_warnings
 from search.engine.entry.sector_words import with_compared_apart, with_written_codes
 from search.engine.entry.studio_routing import RouteRecord
-from search.engine.region.base_year_default import settles_base_years
 from search.engine.region.state import qualifier_dropped_warning
 
 logger = logging.getLogger(__name__)
@@ -187,8 +186,7 @@ def _request(
     clamped (`clamped`), with the clamp's warnings, without the years `query` does not give
     (`invented_years.without_invented_years`), with the purpose codes that `query` writes and
     `target` leaves out (`sector_words.with_written_codes`), a part for each of the sectors that
-    `query` compares (`sector_words.with_compared_apart`), and, on route 4 of `/v2` alone
-    (`base_year_default.settles_base_years`), the currencies that `query` names
+    `query` compares (`sector_words.with_compared_apart`), and the currencies that `query` names
     (`currency_words.with_written_currencies`), with a warning for each no part takes. Without
     `routing` the request's `analysis` is dropped, so the answer has no route. With it,
     `route_record` notes the route the analysis reads as.
@@ -208,9 +206,8 @@ def _request(
         index=get_index(),
     )
     parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())
-    if settles_base_years():
-        parts, unread_currencies = with_written_currencies(parts, query=query)
-        warnings = (*warnings, *map(qualifier_dropped_warning, unread_currencies))
+    parts, unread_currencies = with_written_currencies(parts, query=query)
+    warnings = (*warnings, *map(qualifier_dropped_warning, unread_currencies))
     request = request.model_copy(update={"parts": parts})
     refuse_unanswerable(request)
     if not routing:

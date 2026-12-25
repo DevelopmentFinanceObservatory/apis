@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from types import MappingProxyType
 
 import pytest
@@ -24,15 +23,6 @@ from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.normal_form import normalise_read
 from search.engine.entry.parser_parts import read_parser_query
 from search.engine.entry.parser_read import _request
-from search.engine.region.base_year_default import settling_base_years
-
-
-@pytest.fixture(autouse=True)
-def _on_route_4() -> Iterator[None]:
-    """The question's words give the currency on route 4 of `/v2` alone."""
-    with settling_base_years():
-        yield
-
 
 # A code no question here names, as a reader's wrong one.
 _WRONG = "SRD"
