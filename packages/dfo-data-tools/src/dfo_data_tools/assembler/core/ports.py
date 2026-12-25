@@ -183,6 +183,8 @@ class ResolvedFrame:
     `{currency, prices, base_year}`, as words, or as a composed unit of these. It gives `None`
     for one that is stated as it is. A drawing on a frame without it
     states every native unit by its label.
+    `ordinal` says that the values are ranks, 1 being first. A bar chart whose intent has no `order`
+    then draws rank 1 first.
     """
 
     frame_ref: FrameRef
@@ -204,6 +206,7 @@ class ResolvedFrame:
     codes_by_label: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     overlapping_reporters: frozenset[str] = frozenset()
     priced_unit: Callable[[object, object], Mapping[str, object] | str | None] | None = None
+    ordinal: bool = False
 
 
 # Why a frame does not load. Publishing an `ops_`/`ocv_` pair can make `ops_unsupported` succeed

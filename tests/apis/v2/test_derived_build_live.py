@@ -36,7 +36,7 @@ from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds import measure_changes, variable_names
+from dfo_apis.datasets.analysis.builds import measure_changes, ranks, variable_names
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -73,7 +73,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs.definition import public_definition
-from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
+from dfo_apis.stores.specs.errors import SpecRegistryError, SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import read_stored_definitions
@@ -124,7 +124,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import contract, schema_errors
 from tests.apis.v2.test_versions_live import (
     _JSON,
     _NO_WAIT,
@@ -5286,6 +5286,46 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
     assert len(reads) == 1
     assert "names" not in drawn
+
+
+def test_a_card_of_ranks_says_so_until_its_steps_cannot_be_read(rig, monkeypatch):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    every = {"period": "all", "per_period": True, "limit": "all", "output": "position"}
+    placed = _derived(rig, {"inputs": {"aid": base}, "steps": [{**_rank("aid"), **every}]})
+    where = {"column": "recipient", "in": ["country/GHA", "country/KEN"]}
+    kept = {"as": "kept", "op": "filter", "input": "places", "where": where}
+    over = _derived(rig, {"inputs": {"places": placed}, "steps": [kept]})
+    created = _build(rig, over)
+    assert created.status_code == 201, created.text
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, created.json()["id"])
+    assert version is not None
+    state = {"select": {"intent": {}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+
+    def drawn():
+        with rig.runtime.request_scope():
+            return version_payload(rig.runtime, version, kind="bar", state=state, revision=revision)
+
+    def values(payload):
+        series = payload["chart"]["resolved_payload"]["component"]["series"]
+        return [each["points"][0]["value"] for each in series]
+
+    payload = drawn()
+    assert payload["ordinal"] is payload["chart"]["resolved_payload"]["ordinal"] is True
+    assert values(payload) == [1, 2]
+    components = contract()["components"]["schemas"]
+    drawing = components["ChartDrawing"]["properties"]["resolved_payload"]
+    for each in (components["Component"]["properties"]["payload"], drawing):
+        assert each["properties"]["ordinal"]["const"] is True
+
+    def unread(*args, **kwargs):
+        raise SpecRegistryError("unread")
+
+    monkeypatch.setattr(ranks, "read_stored_definitions", unread)
+    payload = drawn()
+    assert "ordinal" not in payload and "ordinal" not in payload["chart"]["resolved_payload"]
+    assert values(payload) == [2, 1]
 
 
 def test_a_card_on_a_calculation_and_its_files_state_the_prices_of_the_data_under_it(rig):

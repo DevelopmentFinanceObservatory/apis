@@ -38,7 +38,7 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
 from dfo_apis.v2.card_description import beside_rows, beside_warnings
 from dfo_apis.v2.contract import warning_severity
-from dfo_apis.v2.frame_rows import native_prices_of, served_rows
+from dfo_apis.v2.frame_rows import native_prices_of, ordinal_of, served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -130,6 +130,7 @@ def version_payload(
     on the projected rows without their variable names), read once the frame
     reader is free."""
     prices = native_prices_of(runtime, version)
+    ordinal = ordinal_of(runtime, version)
     payload = stored_payload(
         runtime,
         version,
@@ -138,6 +139,7 @@ def version_payload(
         revision=revision,
         prices=prices,
         describe_by=describe_by,
+        ordinal=ordinal,
     )
     component = revision.id if revision is not None else None
     names = payload.pop("names", None)
@@ -151,7 +153,21 @@ def version_payload(
     )
     if (description := payload.get("description")) is not None:
         payload["description"] = beside_rows(description, rows, calculation=bool(version.inputs))
-    return {**payload, "rows": rows}
+    said = _ordinal(ordinal)
+    if (chart := payload.get("chart")) is not None:
+        payload["chart"] = stating_ranks(chart, ordinal)
+    return {**payload, "rows": rows} | said
+
+
+def stating_ranks(chart: Mapping[str, Any], ordinal: bool) -> dict[str, Any]:
+    """`chart` with `ordinal` stated in its `resolved_payload`, the document it is drawn from, which
+    a client can hold without the rows."""
+    return {**chart, "resolved_payload": {**chart["resolved_payload"], **_ordinal(ordinal)}}
+
+
+def _ordinal(ordinal: bool) -> dict[str, Any]:
+    """The member that says that the values are ranks, left out where they are not."""
+    return {"ordinal": True} if ordinal else {}
 
 
 def stored_payload(
@@ -163,13 +179,14 @@ def stored_payload(
     revision: ComponentRevision | None = None,
     prices: NativePrices | None = None,
     describe_by: float | None = None,
+    ordinal: bool = False,
 ) -> dict[str, Any]:
     """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
     included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to
     check that the selection draws a value, and the `names` the drawing gave their variables. A
     chart states the `prices` of its native units where they are given. With `describe_by`
     (`description_deadline`), the drawing of a `revision` also has the card's `description`,
-    where its version has one."""
+    where its version has one. `ordinal` says that the values are ranks (`frame_rows.ordinal_of`)."""
     select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
@@ -200,6 +217,7 @@ def stored_payload(
                 describer=_describer(runtime, revision, stream, deadline=describe_by)
                 if describe_by is not None and revision is not None
                 else None,
+                ordinal=ordinal,
             )
             result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
             if revision is not None:
@@ -497,7 +515,7 @@ def attach_drawing(
                 rows = legacy.rows(component, frame)
             body["payload"] = {
                 "rows": served_rows(runtime, rows, version=version, component=component.id)
-            }
+            } | _ordinal(ordinal_of(runtime, version))
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(

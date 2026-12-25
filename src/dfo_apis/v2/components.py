@@ -93,8 +93,10 @@ from dfo_apis.v2.component_render import (
     encoded,
     limited,
     mark_withdrawn_history,
+    stating_ranks,
 )
 from dfo_apis.v2.contract import header_const
+from dfo_apis.v2.frame_rows import ordinal_of
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError
@@ -872,6 +874,10 @@ def _legacy(
     projection = legacy_card_projection(runtime.store, selected, record)
     if projection is None:
         raise _missing()
+    if selected.drawn_version is not None:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            version = v2_versions.get_version(tx, selected.drawn_version)
+        projection = stating_ranks(projection, ordinal_of(runtime, version))
     raw = encoded(projection)
     if len(raw) > ROW_ENVELOPE_BYTES:
         raise limited("The legacy projection must fit in 2 MiB.")

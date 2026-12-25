@@ -325,3 +325,54 @@ def test_a_table_shows_names_values_and_units_and_leaves_out_what_describes_a_co
         *("time_period", "2024", "value", "1.5", "unit", "Years"),
         "Showing 1 of 1 rows and 6 of 8 columns.",
     ]
+
+
+def test_a_line_of_ranks_has_rank_1_at_the_top(monkeypatch):
+    rows = [
+        {"recipient": "Kenya", "time_period": year, "value": value}
+        for year, value in (("2020", 5.0), ("2021", 1.0))
+    ]
+    printed, lines = {}, []
+    draw_text, draw_line = ImageDraw.ImageDraw.text, ImageDraw.ImageDraw.line
+
+    def text(self, xy, value, *args, **kwargs):
+        printed[value] = xy[1]
+        return draw_text(self, xy, value, *args, **kwargs)
+
+    def line(self, xy, *args, **kwargs):
+        if kwargs.get("width") == 3 and isinstance(xy, list):
+            lines.append([y for _, y in xy])
+        return draw_line(self, xy, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
+    monkeypatch.setattr(ImageDraw.ImageDraw, "line", line)
+
+    component_png({"kind": "line", "payload": {"rows": rows, "ordinal": True}})
+
+    assert [printed[each] for each in "12345"] == sorted(printed[each] for each in "12345")
+    assert "0" not in printed
+    assert lines == [[printed["5"], printed["1"]]]
+
+    component_png({"kind": "line", "payload": {"rows": rows}})
+
+    assert lines[1][0] < lines[1][1]
+
+
+def test_bars_of_ranks_drawn_from_rows_have_rank_1_first(monkeypatch):
+    rows = [
+        {"recipient": name, "time_period": "2023", "value": value}
+        for name, value in (("Ghana", 3.0), ("Kenya", 1.0), ("Uganda", 2.0))
+    ]
+    placed = {}
+    draw_text = ImageDraw.ImageDraw.text
+
+    def text(self, xy, value, *args, **kwargs):
+        placed[value] = xy[0]
+        return draw_text(self, xy, value, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
+    selected = {"kind": "bar", "select": {"series": "recipient"}}
+
+    component_png({**selected, "payload": {"rows": rows, "ordinal": True}})
+
+    assert placed["Kenya"] < placed["Uganda"] < placed["Ghana"]

@@ -8,6 +8,9 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from dfo_spec_kit.identity.core import IdentityError
+
+from dfo_apis.datasets.analysis.builds.ranks import holds_ranks
 from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, version_prices
 from dfo_apis.datasets.wire.refusals.store_errors import (
@@ -22,6 +25,7 @@ from dfo_apis.presentation.components.selection import (
     envelope_bytes,
 )
 from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -57,6 +61,19 @@ def native_prices_of(runtime: DatasetsRuntime, version: Version | None) -> Nativ
     except DatasetsStoreUnavailable as exc:
         logger.warning("component_prices_unread sqlstate=%s", exc.sqlstate)
         return NativePrices()
+
+
+def ordinal_of(runtime: DatasetsRuntime, version: Version | None) -> bool:
+    """Whether the values of `version` are ranks (`holds_ranks`). Steps that cannot be read say
+    nothing, so its rows are drawn as any other values are."""
+    if version is None:
+        return False
+    try:
+        with store_answering("the read of the steps of a component's version"):
+            return holds_ranks(version, datasets=runtime.store, deadline=bounded_deadline(None))
+    except (DatasetsStoreUnavailable, SpecRegistryError, IdentityError) as exc:
+        logger.warning("component_steps_unread cause=%s", type(exc).__name__)
+        return False
 
 
 def served_rows(

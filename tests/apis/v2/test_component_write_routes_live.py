@@ -3504,6 +3504,14 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
 
     assert reads[-1] == second_ref
 
+    assert "ordinal" not in saved["resolved_payload"]
+    with monkeypatch.context() as patch:
+        patch.setattr("dfo_apis.v2.frame_rows.holds_ranks", lambda *_, **__: True)
+        ranked = client.get(path, headers=_FIRST_PARTY).json()
+        shown = client.get(f"{_PATH}/{old_page}?expand=items").json()["items"][0]
+    assert ranked["resolved_payload"] == {**saved["resolved_payload"], "ordinal": True}
+    assert shown["payload"] == {"rows": first_rows, "ordinal": True}
+
     live_share = "LivePage"
     with presentation.transaction() as tx:
         tx.execute(

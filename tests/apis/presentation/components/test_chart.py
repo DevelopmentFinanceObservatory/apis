@@ -38,6 +38,7 @@ _COMPONENT = "comp_" + "3" * 26
 _TIME = datetime(2026, 12, 12, tzinfo=UTC)
 _VAR = "dcid:Count_Person"
 _ETH = "country/ETH"
+_GHA = "country/GHA"
 _KEN = "country/KEN"
 
 
@@ -407,6 +408,30 @@ def test_png_bars_follow_the_resolved_value_order() -> None:
     with Image.open(BytesIO(png)) as image:
         assert image.getpixel((103, 140)) == (21, 104, 102)
         assert image.getpixel((744, 140)) != (21, 104, 102)
+
+
+@pytest.mark.parametrize(
+    ("intent", "ordinal", "drawn"),
+    [
+        ({}, True, [1, 2, 3]),
+        ({"select": {"recipient": [_ETH, _GHA, _KEN]}}, True, [1, 2, 3]),
+        ({"order": {"by": "value", "direction": "descending"}}, True, [3, 2, 1]),
+        ({}, False, [3, 2, 1]),
+        ({"select": {"recipient": [_ETH, _GHA, _KEN]}}, False, [2, 3, 1]),
+    ],
+)
+def test_a_bar_chart_of_ranks_has_rank_1_first_unless_it_states_an_order(intent, ordinal, drawn):
+    stream, version = source((_ETH, "2023", 2), (_GHA, "2023", 3), (_KEN, "2023", 1))
+
+    drawing = draw_chart(stream, version=version, kind="bar", intent=intent, ordinal=ordinal)
+
+    public = drawing.at_revision(component_id=_COMPONENT, revision=1).public()
+    series = public["resolved_payload"]["component"]["series"]
+    assert [each["points"][0]["value"] for each in series] == drawn
+    if not intent:
+        [default] = public["fact_summary"]["defaults"]
+        assert ("rank 1 first" in default["detail"]) == ordinal
+        assert ("largest first" in default["detail"]) != ordinal
 
 
 def test_a_line_can_list_recipients_in_a_frame_with_two_variables() -> None:
