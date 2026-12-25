@@ -206,9 +206,11 @@ def composite_as_read(
     """The composite a part read under `reading` answers as over the years of `date_request`,
     converted by `unit_request`, before its Spec is minted (`decide_read_scope`): what a
     conversion checks its rows and years over, as a posted composite does
-    (`promote_ground._over_conversion_period`). None without a unit request, for a part that
-    reads no composite, or where the composite cannot serve those years, which the scope
-    decision then refuses."""
+    (`promote_ground._over_conversion_period`). A `latest` request reads the one year the
+    election gave the composite (`provider.elect_latest_window`), the year its Spec is minted
+    over. None without a unit request, for a part that reads no composite, or where the
+    composite elects no year or cannot serve those asked, which the scope decision then
+    refuses."""
     # Deferred: resubmit imports the answer phase, which imports this module.
     from search.engine.region.resubmit import composite_mint
 
@@ -220,9 +222,12 @@ def composite_as_read(
         **(document.get("facets") or {}),
         "unit": unit.model_dump(mode="json", exclude_none=True),
     }
-    document["requested_window"] = requested_window_member(
-        requested_window_from_date_request(date_request)
-    )
+    if date_request is None or not date_request.latest:
+        document["requested_window"] = requested_window_member(
+            requested_window_from_date_request(date_request)
+        )
+    elif reading.composite.requested_window.kind == "latest":
+        return None
     composite = BaseIdentity.model_validate(document)
     try:
         return composite_mint(composite, coverage=coverage, facts=reading.composite_facts)

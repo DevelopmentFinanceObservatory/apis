@@ -47,7 +47,7 @@ Otherwise, as on a resubmit, it names the active option's scope rule (`AxisTable
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import cast, get_args
@@ -614,6 +614,13 @@ def counts_as_donor(party: str, index: CodeIndex) -> bool:
         return True
     members = _members(party, index)
     return bool(members) and all(member.startswith(COUNTRY_PREFIX) for member in members)
+
+
+def total_counts_each(total: str, parties: Iterable[str], index: CodeIndex) -> bool:
+    """Whether the published total `total` sums every one of `parties`, each a country or a
+    group of countries. False with any other party among them, whose members are unknown."""
+    summed = _members(total, index)
+    return all((members := _members(party, index)) and members <= summed for party in parties)
 
 
 def _members(party: str, index: CodeIndex) -> frozenset[str]:

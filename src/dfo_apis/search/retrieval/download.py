@@ -496,13 +496,12 @@ def converted_headline(
 ) -> Headline | None:
     """`stated`, the headline of `plan` over the answer's `window`, counted over the rows
     `conversion` keeps, as the download counts them (`download_facts`), so it names no year a
-    missing deflator leaves without a row. `stated` itself where the conversion leaves out no
-    row the count can read, and for a `latest` answer, whose headline states the year its read
-    elected. None where no row is left."""
+    missing deflator leaves without a row. A `latest` answer keeps the year its read elected.
+    `stated` itself where the conversion leaves out no row the count can read. None where no
+    row is left."""
     if (
         stated is None
         or plan.roles is None
-        or window == "latest"
         or not isinstance(conversion, CountedConversion)
         or (conversion.deflator_role is None and conversion.target_role is None)
     ):
@@ -511,7 +510,7 @@ def converted_headline(
         plan,
         coverage_index,
         date_request=DateRequest(
-            window=window if isinstance(window, TimeWindow) else None, latest=False
+            window=window if isinstance(window, TimeWindow) else None, latest=window == "latest"
         ),
         kept_years=coverage_kept_years(conversion, plan.roles.role_names),
     )

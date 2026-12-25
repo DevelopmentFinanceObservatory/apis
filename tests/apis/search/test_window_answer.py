@@ -876,6 +876,7 @@ def test_a_conversion_narrowing_a_named_window_settles_its_opt_in_again(
     period = ConversionPeriod(served=(2010, 2025), years=deflators, limited_by="deflators")
     state = SimpleNamespace(
         unit_request=object(),
+        reading=None,
         unit_elected_selections={},
         date_request=request,
         mat_result=mat,
@@ -1099,6 +1100,7 @@ def test_a_trailing_answer_states_the_years_its_words_cover_once(
     departed: list[DepartureFact] = []
     state = SimpleNamespace(
         unit_request=object(),
+        reading=None,
         unit_elected_selections={},
         date_request=settled.date_request,
         mat_result=settled.mat,
@@ -1136,6 +1138,7 @@ def test_a_narrowed_answer_starts_one_related_read_over_its_final_years(monkeypa
     monkeypatch.setattr(related_read_module, "start_related_read", start)
     state = SimpleNamespace(
         unit_request=object(),
+        reading=None,
         unit_elected_selections={},
         date_request=_trailing("the last five years"),
         mat_result=mat,

@@ -13,6 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.search.models.doors.request import (
+    Operation,
+    OperationVerb,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -20,7 +22,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.scope.axes import headline
-from dfo_apis.search.scope.axes.headline import headline_total, is_headline
+from dfo_apis.search.scope.axes.headline import headline_providers, is_headline
 from dfo_apis.search.scope.edits import ScopeTableError
 from search.engine.region import candidate_admission
 from search.engine.region.candidate_admission import _AlternatesAdmission
@@ -170,6 +172,9 @@ def test_with_no_provider_named_the_dac_total_is_the_headline(
     assert part.spec.definition.identity.entities["origin"] == [providers._DAC_COUNTRIES]
 
 
+_POOL = (("United States", basis._USA), ("multilaterals", providers._DAC_MULTILATERALS))
+
+
 def _ask(part: ParsedPart) -> DefinitePart | NoDataPart:
     graph = basis._graph(part.variable_text, basis._DAC1_MEMBERS)
     for dcid, name in (
@@ -190,38 +195,57 @@ def _ask(part: ParsedPart) -> DefinitePart | NoDataPart:
 
 
 @pytest.mark.parametrize(
-    ("variable", "parties", "offered"),
+    ("variable", "parties", "verb", "offered", "label"),
     [
+        pytest.param("headline ODA", _POOL, None, [basis._USA], "United States", id="donor"),
+        pytest.param("headline ODA", _POOL, "growth", [basis._USA], "United States", id="growth"),
+        pytest.param("headline ODA", _POOL, "rank", None, None, id="one-donor-ranked"),
         pytest.param(
-            "headline ODA", (basis._USA, providers._DAC_MULTILATERALS), True, id="beside-a-donor"
+            "headline ODA",
+            _POOL[1:],
+            None,
+            [providers._DAC_COUNTRIES],
+            "DAC countries, a different figure",
+            id="alone",
         ),
-        pytest.param("headline ODA", (providers._DAC_MULTILATERALS,), False, id="alone"),
-        pytest.param(
-            "headline net ODA",
-            (basis._USA, providers._DAC_MULTILATERALS),
-            False,
-            id="another-basis",
-        ),
+        pytest.param("headline ODA", _POOL[1:], "rank", None, None, id="alone-ranked"),
+        pytest.param("headline net ODA", _POOL, None, None, None, id="another-basis"),
     ],
 )
-def test_donors_beside_a_multilateral_are_offered_the_dac_countries(
-    monkeypatch: pytest.MonkeyPatch, variable: str, parties: tuple[str, ...], offered: bool
+@pytest.mark.parametrize("pinned", [False, True], ids=["by-name", "by-dcid"])
+def test_a_multilateral_is_offered_the_providers_with_a_headline(
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    parties: tuple[tuple[str, str], ...],
+    verb: OperationVerb | None,
+    offered: list[str] | None,
+    label: str | None,
+    pinned: bool,
 ) -> None:
-    """The offer is a request that answers with the headline of the DAC countries' total."""
+    """The offer is a request that answers with the headline of the donors named beside the
+    multilaterals, or of the DAC countries' total where none is, and keeps the operation."""
     donors = (basis._USA, providers._DAC_MULTILATERALS, providers._DAC_COUNTRIES)
     basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=donors)
-    entities = [ParsedEntity(text=dcid, dcid=dcid, role_text="from") for dcid in parties]
-    refused = _ask(ParsedPart(variable_text=variable, entities=entities, time_text="2022"))
+    entities = [
+        ParsedEntity(text=name, dcid=dcid if pinned else None, role_text="from")
+        for name, dcid in parties
+    ]
+    operations = [] if verb is None else [Operation(verb=verb, phrase=variable)]
+    refused = _ask(
+        ParsedPart(
+            variable_text=variable, entities=entities, time_text="2022", operations=operations
+        )
+    )
     assert _unread(refused) == ["headline"]
     assert isinstance(refused, NoDataPart)
     options = refused.no_data.options or []
-    assert len(options) == offered
+    assert [option.label for option in options] == ([] if label is None else [label])
     for option in options:
         (part,) = option.data_query.parts
+        assert [operation.verb for operation in part.operations] == ([] if verb is None else [verb])
         answered = _ask(part)
         assert isinstance(answered, DefinitePart), answered
-        providers_read = answered.spec.definition.identity.entities["origin"]
-        assert providers_read == [providers._DAC_COUNTRIES]
+        assert answered.spec.definition.identity.entities["origin"] == offered
 
 
 def test_a_measure_that_is_no_aid_keeps_the_binders_rating() -> None:
@@ -239,6 +263,7 @@ def test_a_word_the_binder_leaves_unplaced_is_read_by_the_rule(phrase: str) -> N
 
 
 _YEARS_ACROSS = (2015, 2020)
+_NET_ALONE, _OUTSIDE = "country/FRA", "country/TUR"
 
 
 @pytest.mark.parametrize(
@@ -274,19 +299,38 @@ def test_the_headline_is_a_donors(
     ("origin", "expected"),
     [
         pytest.param(
-            (providers._USA, providers._DAC_MULTILATERALS), providers._DAC_COUNTRIES, id="pool"
+            (providers._USA, providers._DEU, providers._DAC_MULTILATERALS),
+            (providers._USA, providers._DEU),
+            id="donors-named",
         ),
-        pytest.param((providers._DAC_MULTILATERALS,), None, id="no-donor"),
-        pytest.param((providers._USA, providers._DEU), None, id="donors-alone"),
-        pytest.param((), None, id="none-named"),
+        pytest.param(
+            (_NET_ALONE, providers._USA, providers._DAC_MULTILATERALS),
+            (providers._USA,),
+            id="one-donor-has-none",
+        ),
+        pytest.param(
+            (_NET_ALONE, providers._DAC_MULTILATERALS), (providers._DAC_COUNTRIES,), id="none-has"
+        ),
+        pytest.param(
+            (_OUTSIDE, providers._DAC_MULTILATERALS), (), id="none-has-and-outside-the-total"
+        ),
+        pytest.param((providers._DAC_MULTILATERALS,), (providers._DAC_COUNTRIES,), id="no-donor"),
+        pytest.param((providers._USA, providers._DEU), (), id="donors-alone"),
+        pytest.param((), (), id="none-named"),
     ],
 )
-def test_the_dac_total_stands_in_for_donors_beside_a_multilateral(
-    origin: Sequence[str], expected: str | None
+def test_the_providers_with_a_headline_stand_in_for_a_multilateral(
+    origin: Sequence[str], expected: tuple[str, ...]
 ) -> None:
-    facts = providers._dac1_facts(providers._DAC1_TOTAL_ODA)
+    """France, a DAC member, and Turkey, which is none, publish net flows alone in 2019."""
+    (net,) = (
+        m for m in providers._members_on(providers._DAC1_TOTAL_ODA, "Amount_") if "_Net_" in m
+    )
+    facts = providers._dac1_facts(
+        providers._DAC1_TOTAL_ODA, extra=[(net, _NET_ALONE, [2019]), (net, _OUTSIDE, [2019])]
+    )
     identity = providers._dac1_identity(providers._DAC1_TOTAL_ODA, origin, window=(2019, 2019))
-    assert headline_total(identity, facts=facts, totals_left_out=False) == expected
+    assert headline_providers(identity, facts=facts, totals_left_out=False) == expected
 
 
 @pytest.mark.parametrize(

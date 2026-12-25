@@ -698,6 +698,31 @@ def test_a_converted_headline_counts_the_rows_the_download_does(search_settings,
     assert (converted.named_window, converted.year_named) == (window, True)
 
 
+@pytest.mark.parametrize("kind", ["per_pair", "bulk"])
+def test_a_converted_latest_headline_counts_the_rows_the_download_does(
+    monkeypatch: pytest.MonkeyPatch, search_settings, kind: str
+) -> None:
+    """France and Germany both have flows in 2006, the year a `latest` answer elects, and
+    Germany has no deflator in it. The headline keeps the year and counts France's row alone."""
+    flows = [("f1", donor, [2005, 2006]) for donor in (_FRA, _DEU)]
+    monkeypatch.setitem(globals(), "_FLOWS", flows)
+    plan, index = _invariant_plan(kind, "latest", search_settings)
+    conversion = counted_conversion(
+        plan, _UNITS["constant-dollars"], catalogue=_CONVERSION_CATALOGUE
+    )
+    stated = answer_headline(plan, index, date_request=DateRequest(window=None, latest=True))
+    assert stated is not None
+    assert (stated.year, stated.observations) == (2006, 2)
+
+    converted = converted_headline(stated, plan, index, window="latest", conversion=conversion)
+
+    download = download_facts(
+        plan, index, requested_window="latest", conversion=conversion, provenance=None
+    )
+    assert converted is not None
+    assert (converted.year, converted.observations, download.rows) == (2006, 1, 1)
+
+
 _INVARIANT_YEARS = range(1988, 2024)
 
 

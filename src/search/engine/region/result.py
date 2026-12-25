@@ -378,10 +378,11 @@ class RegionResult:
     # other party's total, or whose filter no such ratio carries
     # (`phase_rank_bind._held_instead_refusal`). `None` on every other outcome.
     held_instead: OtherPartyRatio | UnfilteredRatio | None = None
-    # The provider total whose OECD headline the data holds, on a `qualifier_not_bound`
-    # refusal of "headline" for donors named beside a multilateral organisation
-    # (`headline_word.total_with_the_headline`). `None` on every other outcome.
-    headline_total: str | None = None
+    # The providers whose OECD headline the data holds, on a `qualifier_not_bound` refusal of
+    # "headline" that names a multilateral organisation
+    # (`headline_word.providers_with_the_headline`): donors named beside it, or the DAC
+    # countries' total. Empty on every other outcome.
+    headline_providers: tuple[str, ...] = ()
     # The `year_unavailable` fact for data available at the place outside the requested
     # years (`departures.window_gap_fact`). It records the requested and available spans.
     # It sits outside `departure_facts` because it has no associated warning.

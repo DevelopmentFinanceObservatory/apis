@@ -205,8 +205,8 @@ _EUR_2024 = IdentityUnitRequest(currency="EUR", prices="constant", base_year=202
             _EUR_2024,
             _catalogue(_tables(undeflated=frozenset({2020}))),
             _CRS,
-            ConversionPeriod(served=(2010, 2024), years=(2021, 2024), limited_by="deflators"),
-            id="a-row-in-the-year-the-deflators-lack",
+            None,
+            id="rows-on-both-sides-of-the-year-the-deflators-lack",
         ),
         # A composite's other component can have a row where the plan has none.
         pytest.param(
