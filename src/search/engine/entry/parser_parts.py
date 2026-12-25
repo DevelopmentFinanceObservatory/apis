@@ -287,7 +287,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     or wrote as a number is first put in words, in the measure or as a qualifier
     (`sector_words.with_sector_words`). The parts are placed in the query by the measures
     posted, and compared by those and by their sectors (`sector_words.compared_sectors`)."""
-    measures, posted = [part.variable_text for part in parts], _claimed(parts)
+    measures, posted = [part.variable_text for part in parts], claimed_words(parts)
     index = get_index()
     reading = read_sources(query, measures)
     sectors = compared_sectors(parts, query=query, index=index)
@@ -295,7 +295,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     parts, unapplied, unread_sectors = with_sector_words(
         parts,
         query=query,
-        claimed=[_claimed([part], entities=False) for part in parts],
+        claimed=[claimed_words([part], entities=False) for part in parts],
         index=index,
     )
     role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
@@ -316,7 +316,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     ]
     unclaimed = unclaimed_stretches(
         query,
-        claimed=[*posted, *_claimed(parts)],
+        claimed=[*posted, *claimed_words(parts)],
         read_connectives=reading.read_connectives | sectors.connectives,
     )
     opened = [_with_open_sides(part) for part in read]
@@ -407,7 +407,7 @@ def _with_side_word(part: ParsedPart, *, axis: RoleAxis, word: str) -> ParsedPar
     return part.model_copy(update={"open_roles": stated})
 
 
-def _claimed(parts: Sequence[ParsedPart], *, entities: bool = True) -> list[str]:
+def claimed_words(parts: Sequence[ParsedPart], *, entities: bool = True) -> list[str]:
     """The query words the parts' fields claim: each measure, entity (with `entities`), source
     mention, code, qualifier, breakdown, purpose code, operation phrase, time and unit text, and each year a date
     gives, as the raw-text door lists its extraction's."""
