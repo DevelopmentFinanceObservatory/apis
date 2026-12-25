@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from pathlib import Path
 
 import httpx
@@ -18,12 +19,15 @@ from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm_clients import parse
 from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
+from dfo_apis.search.runtime.errors import LLMInfraError, QuestionUnread, classify_refusal
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.v2.answer.route import problem_of
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
+from search.engine.entry.parser_read import read_query
 from search.engine.events import serialize_sse
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._binders import elected_reply
@@ -304,48 +308,21 @@ def test_the_fallback_reads_what_the_service_does_not(
     assert not any("European Union" in m or "Canada" in m for m in logged)
 
 
-@pytest.mark.parametrize(
-    ("reading", "refused_by"),
-    [
-        (
-            {
-                "kind": "resolution",
-                "parts": [{"measure": "ODA"}],
-                "entities": [
-                    # Past the door's 128-character cap on an entity's text.
-                    {"text": "European Union " * 10, "role": "origin"},
-                ],
-            },
-            "the parsed door",
-        ),
-        (
-            {
-                "kind": "resolution",
-                "parts": [{"measure": "ODA"}],
-                "entities": [{"text": "European Union"}],
-                # A range that ends before it starts.
-                "dates": [{"kind": "range", "start": "2019", "end": "2009"}],
-            },
-            "the contract",
-        ),
-    ],
-    ids=["door", "contract"],
-)
 def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(
-    monkeypatch, caplog, reading, refused_by
+    monkeypatch, caplog
 ) -> None:
-    """A fallback reading the parsed door refuses, or one the contract's own rules refuse
-    (`parser_contract.Target`), answers as a query naming no measure. The log names the
-    reader and where the reading failed, never the user's words in it, and the refused
-    call's tokens reach the answer's usage."""
+    """The log names the reader and where the reading failed, never the user's words in it, and
+    the refused call's tokens reach the answer's usage."""
     sent = _serve(monkeypatch, url="")
-    llm = _ReadingLLM(reading)
+    # Past the door's 128-character cap on an entity's text.
+    long_place = {"text": "European Union " * 10, "role": "origin"}
+    llm = _ReadingLLM(_target(parts=[{"measure": "ODA"}], entities=[long_place]))
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         response = _resolve(llm=llm)
     assert sent == []
     logged = [r.getMessage() for r in caplog.records]
     assert any(
-        f"fallback reading refused by {refused_by}" in m and _FALLBACK_READER in m for m in logged
+        "fallback reading refused by the parsed door" in m and _FALLBACK_READER in m for m in logged
     )
     assert not any("European Union" in m for m in logged)
     assert (response.diagnostics.llm_usage or {}).get("input_tokens", 0) >= 7
@@ -355,6 +332,82 @@ def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(
     timing = response.diagnostics.timing_ms
     assert timing is not None and timing.by_step is not None
     assert "fallback_read" in timing.by_step
+
+
+class _SamplingLLM(_ReadingLLM):
+    """Answers the contract prompt with each of `samples` in turn, raising one that is an
+    exception."""
+
+    def __init__(self, *samples: dict | Exception) -> None:
+        super().__init__()
+        self.samples = list(samples)
+
+    async def generate_structured(self, *, prompt: str, system: str, schema):
+        if schema is Target:
+            sample = self.samples.pop(0)
+            if isinstance(sample, Exception):
+                self.reads.append(prompt)
+                raise sample
+            self.target = sample
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+# A resolution with no part breaks a rule on the whole reading.
+_BROKEN = {"kind": "resolution", "entities": [{"text": "Kenya"}]}
+
+
+def test_a_reading_broken_as_a_whole_is_asked_for_once_more(monkeypatch) -> None:
+    _serve(monkeypatch, url="")
+    llm = _SamplingLLM(_BROKEN, _target())
+    response = _resolve(llm=llm)
+    assert len(llm.reads) == 2
+    assert response.parts[0].status == "definite"
+    assert (response.diagnostics.llm_usage or {}).get("input_tokens", 0) >= 14
+
+
+@pytest.mark.parametrize(
+    ("samples", "raised", "reads"),
+    [
+        ([_BROKEN, _BROKEN], QuestionUnread, 2),
+        ([_BROKEN, TimeoutError()], QuestionUnread, 2),
+        # A call that failed or ran out of time is not made again.
+        ([LLMInfraError("Gemini API error")], LLMInfraError, 1),
+        ([TimeoutError()], TimeoutError, 1),
+    ],
+)
+def test_a_question_no_sample_reads_is_refused(monkeypatch, samples, raised, reads) -> None:
+    _serve(monkeypatch, url="")
+    llm = _SamplingLLM(*samples)
+    with pytest.raises(raised) as caught:
+        _resolve(llm=llm)
+    assert type(caught.value) is raised
+    assert len(llm.reads) == reads
+
+
+def test_an_unread_question_says_so_and_when_to_ask_again() -> None:
+    spec = classify_refusal(QuestionUnread())
+    assert spec is not None
+    assert (spec.status, spec.code, spec.retryable) == (503, "service_unavailable", True)
+    assert spec.detail == QuestionUnread.detail
+    assert spec.headers == {"Retry-After": "1"}
+    problem = problem_of(QuestionUnread())
+    assert (problem.code, problem.detail) == ("service_unavailable", QuestionUnread.detail)
+
+
+_BAD_YEAR = {"kind": "point", "start": "120", "end": "120"}
+
+
+@pytest.mark.parametrize("service", [True, False])
+def test_a_malformed_field_does_not_lose_the_reading(monkeypatch, service) -> None:
+    """The service's reading and the fallback's go through the same rule."""
+    reading = _target(dates=[_BAD_YEAR])
+    _serve(monkeypatch, *([_ok(reading)] if service else []), url="http://p.test" * service)
+    llm = _ReadingLLM(reading)
+    read = asyncio.run(read_query(_QUERY, llm=llm, deadline=time.monotonic() + 5, routing=False))
+    assert len(llm.reads) == (0 if service else 1)
+    assert read.request is not None
+    (part,) = read.request.parts
+    assert (part.variable_text, part.dates, part.qualifiers) == ("fertility rate", None, ["120"])
 
 
 def test_each_reader_keeps_its_own_cache_entries(monkeypatch) -> None:

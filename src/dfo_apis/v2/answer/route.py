@@ -99,7 +99,7 @@ from dfo_apis.datasets.admission.ledger import admitting_as
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
-from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
+from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, QuestionUnread
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.answer.base import base_answer, project_checked, withhold_quarantined
@@ -524,6 +524,8 @@ def problem_of(exc: BaseException) -> ProblemError:
         return ProblemError("request_invalid", pointer=exc.pointer)
     if isinstance(exc, FamilyUnplaced):
         return ProblemError("facet_not_available", detail=exc.detail)
+    if isinstance(exc, QuestionUnread):
+        return ProblemError("service_unavailable", detail=exc.detail)
     if isinstance(exc, EngineInfraError | TimeoutError) or _store_is_unavailable(exc):
         return ProblemError("service_unavailable", detail="The answer could not be completed.")
     return ProblemError("internal_error")

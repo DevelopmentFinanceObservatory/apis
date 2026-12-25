@@ -116,7 +116,7 @@ release changes with changes in content and the hit rate.
 
 Use pinned model names for the engine, decision model, binder, parser service and parser fallback.
 Search keys answers by the configured names and the reader that read the query.
-An answer on a fallback reading that the contract or the parsed door refuses is
+An answer on a fallback reading that the parsed door refuses is
 served and kept in the instance's own cache, and the memo does not store it.
 An injected client must expose its pin as `model_name` to participate. A new
 pin starts cold. A rollback can reuse unexpired entries for the old pin if

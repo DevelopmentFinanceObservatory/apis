@@ -52,11 +52,21 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution, Resolved
+from dfo_data_tools.indexes.entity_resolution.types import (
+    DEFAULT_KINDS,
+    NotFound,
+    Resolution,
+    Resolved,
+)
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis, whole_set
 from search.engine.entry.parsed_fields import qualifier_phrases
-from search.engine.entry.sector_words import compared_sectors, with_sector_words
+from search.engine.entry.sector_words import (
+    compared_sectors,
+    sectors_named,
+    with_sector_for_place,
+    with_sector_words,
+)
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
@@ -428,6 +438,41 @@ def claimed_words(parts: Sequence[ParsedPart], *, entities: bool = True) -> list
             *(str(year) for date in part.dates or () for year in (date.start, date.end) if year),
         )
     ]
+
+
+async def with_sectors_read_as_places(
+    parts: Sequence[ParsedPart], *, resolver: EntityResolver, deadline: float
+) -> list[ParsedPart]:
+    """`parts` with each entity that is no place or organisation, and whose whole text is a
+    sector's name, read as that sector (`sector_words.with_sector_for_place`): "Communications" of
+    "Aid to Ghana for Communications". Only such texts are resolved here, in one call bounded by
+    `deadline`, and one that names a place, an organisation or a group stays an entity. When that call is
+    lost the parts stay as they are, and their resolution meets the same fault."""
+    index = get_index()
+    named = {
+        entity.text: sectors
+        for part in parts
+        for entity in part.entities or ()
+        if entity.dcid is None
+        and not entity.excluded
+        and (sectors := sectors_named(entity.text, index))
+    }
+    if not named:
+        return list(parts)
+    try:
+        answers = await await_bounded(
+            resolver.resolve(list(named), kinds=DEFAULT_KINDS), deadline=deadline
+        )
+    except LOST_READ_ERRORS as exc:
+        logger.warning("parser parts: sectors read as places not resolved", exc_info=True)
+        note_lost_read("sectors_read_as_places", exc, cut=True)
+        return list(parts)
+    places = {
+        text: sectors
+        for (text, sectors), answer in zip(named.items(), answers, strict=True)
+        if isinstance(answer, NotFound)
+    }
+    return with_sector_for_place(parts, places, index=index)
 
 
 async def parser_name_corrections(

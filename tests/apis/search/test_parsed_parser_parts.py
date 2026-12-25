@@ -31,6 +31,7 @@ from search.engine.entry.parser_parts import (
     parser_name_corrections,
     read_parser_parts,
     read_parser_query,
+    with_sectors_read_as_places,
 )
 from search.engine.region import result
 from search.engine.region.result import RegionResult, with_dropped_open_roles
@@ -1312,3 +1313,107 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
 def test_a_lone_part_states_its_open_sides_by_the_words_asked(query, open_roles, stated) -> None:
     parts = [ParsedPart(variable_text="GDP", open_roles=roles) for roles in open_roles]
     assert [part.open_roles for part in read_parser_query(parts, query=query).parts] == stated
+
+
+def _sector_part(measure: str, *places: str, **fields) -> ParsedPart:
+    return ParsedPart.model_validate(
+        {"variable_text": measure, "entities": [{"text": place} for place in places], **fields}
+    )
+
+
+@pytest.mark.parametrize(
+    ("query", "parts", "expected"),
+    [
+        (
+            "Aid to Kenya for Communications",
+            [_sector_part("aid", "Kenya", "Communications")],
+            [("aid", ["220"], [], ["Kenya"])],
+        ),
+        (
+            "Aid to Kenya for Communications and Tourism",
+            [_sector_part("aid", "Kenya", "Communications and Tourism")],
+            [("aid", ["220", "332"], [], ["Kenya"])],
+        ),
+        # "health" stands for a group of codes.
+        (
+            "Aid to Kenya for health",
+            [_sector_part("aid", "Kenya", "health")],
+            [("aid for health", [], [], ["Kenya"])],
+        ),
+        # The part that asks for aid has the sector, and the other loses the entity.
+        (
+            "Aid to Kenya for Communications and GDP of Kenya",
+            [
+                _sector_part("aid", "Kenya", "Communications"),
+                _sector_part("GDP", "Kenya", "Communications"),
+            ],
+            [("aid", ["220"], [], ["Kenya"]), ("GDP", [], [], ["Kenya"])],
+        ),
+        # Beside another measure it is a qualifier, which the answer applies or warns of.
+        (
+            "Disbursements to Kenya for Communications",
+            [_sector_part("disbursements", "Kenya", "Communications")],
+            [("disbursements", [], ["Communications"], ["Kenya"])],
+        ),
+        # The measure has the sector.
+        (
+            "Aid to Kenya for Communications",
+            [_sector_part("aid for Communications", "Kenya", "Communications")],
+            [("aid for Communications", [], [], ["Kenya"])],
+        ),
+        # A name of something the graph has stays an entity, as does one that is no sector's.
+        (
+            "Aid to Kenya for Energy",
+            [_sector_part("aid", "Kenya", "Energy")],
+            [("aid", [], [], ["Kenya", "Energy"])],
+        ),
+        (
+            "Aid to Kenya and Communications Islands",
+            [_sector_part("aid", "Kenya", "Communications Islands")],
+            [("aid", [], [], ["Kenya", "Communications Islands"])],
+        ),
+    ],
+)
+def test_a_sector_read_as_a_place_is_the_sector(query, parts, expected) -> None:
+    missing = ("Communications", "Communications and Tourism", "health")
+    resolver = _Resolver({"Energy": Resolved(entity=_IDA), **dict.fromkeys(missing, NotFound())})
+    read = asyncio.run(
+        with_sectors_read_as_places(parts, resolver=resolver, deadline=time.monotonic() + 5)
+    )
+    read = read_parser_query(read, query=query).parts
+    assert [
+        (p.variable_text, p.purpose_codes, p.qualifiers, [e.text for e in p.entities or ()])
+        for p in read
+    ] == expected
+    # A place is left to the parts' own resolution.
+    assert all("Kenya" not in texts for texts in resolver.calls)
+
+
+def test_a_sector_that_names_only_another_kind_of_node_is_the_sector() -> None:
+    other = Resolved(
+        entity=Entity(dcid="dc/topic/Tourism", name="Tourism", kind="other", graph_types=("Topic",))
+    )
+
+    class _ByKind(_Resolver):
+        async def resolve(self, texts, *, kinds=None, **_: object):
+            return [other if kinds is None or other.entity.kind in kinds else NotFound()]
+
+    parts = [_sector_part("aid", "Kenya", "Tourism")]
+    read = asyncio.run(
+        with_sectors_read_as_places(parts, resolver=_ByKind({}), deadline=time.monotonic() + 5)
+    )
+    assert read[0].purpose_codes == ["332"]
+
+
+def test_a_sector_stays_a_place_where_its_resolution_is_lost() -> None:
+    class _Lost(_Resolver):
+        async def resolve(self, texts, **_: object):
+            raise TimeoutError
+
+    parts = [_sector_part("aid", "Kenya", "Communications")]
+    with recording_degraded_reads() as reads:
+        read = asyncio.run(
+            with_sectors_read_as_places(parts, resolver=_Lost({}), deadline=time.monotonic() + 5)
+        )
+    assert read == parts
+    assert reads.cut or reads.degraded
