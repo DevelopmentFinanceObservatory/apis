@@ -1,8 +1,8 @@
 """A composite in a currency without a rate in some year of its window. The id of a stored one
 names every one of those years and its build refuses, so its description refuses too, with the
 code and cause of the build, at either identity version and whichever end of the window the
-rates leave out. A posted one of version 2 is refused alike. A posted `spec1` one is answered
-over the years that convert, and refused where they end before its last year."""
+rates leave out. A posted one is refused alike. A year the composite drops needs no rate: it is
+in no row of the build, and the composite is answered and described without it."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ResolveRequest,
@@ -26,16 +27,20 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
+from dfo_data_tools.indexes.code_index.model.composites import component_identities
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import app as search_app
 from search.engine import core as search_core
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from tests.apis.search import test_composite_mint
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import MATERIALISE_BASE_URL, offline_resolve, walk_arcs
 from tests.apis.search.test_promote_shape_sample import (
+    _CRS_INCLUSIVE,
+    _KEN,
     HEADLINE,
     USA,
     SampleReader,
@@ -59,8 +64,21 @@ pytestmark = pytest.mark.usefixtures(
 
 _DAC1 = "provenance/OECDDAC1"
 _RECIPE = "ConversionRecipeDAC"
-_FAMILY = f"{_DAC1}@FinancialFlow|amount|measuredValue|Nominal|"
 _WINDOW = range(2015, 2021)
+_CRS_WINDOW = range(2019, 2022)
+_ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient")
+
+
+def _family(document: dict[str, Any]) -> str:
+    """The version 2 family of `document`'s table."""
+    shape = document["shape"]
+    source = next(
+        c.recipe.dataset
+        for c in component_identities(get_index(), document) or ()
+        if c.role != "imputed"
+    )
+    axes = ("population_type", "measured_property", "stat_type", "measurement_qualifier")
+    return f"{source}@{'|'.join(shape.get(axis) or '' for axis in axes)}|"
 
 
 def _coverage(document: dict[str, Any]) -> Any:
@@ -75,6 +93,26 @@ def _coverage(document: dict[str, Any]) -> Any:
         return test_composite_mint.headline_coverage(document)
 
 
+def _crs_coverage(document: dict[str, Any]) -> FakeCoverageService:
+    """The CRS table's series from the United States to Kenya in 2019 to 2021, and the imputed
+    table's in 2020 and 2021 alone, in current dollars."""
+    rows = []
+    facets = {}
+    for component in component_identities(get_index(), document) or ():
+        source = component.recipe.dataset
+        years = list(_CRS_WINDOW if component.role == "bilateral" else _CRS_WINDOW[1:])
+        facets[source] = FacetMetadata(
+            provenance_id=source, observation_period="P1Y", unit="CurrencyUSD"
+        )
+        members = served_members(BaseIdentity.model_validate(component.identity)) or ()
+        rows += [(dcid, source, USA, _KEN, years) for dcid in members]
+    return FakeCoverageService(
+        build_coverage_index(
+            rows, facet_metadata=facets, role_names={dcid: _ROLES for dcid, *_ in rows}
+        )
+    )
+
+
 def _resolved(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -82,41 +120,70 @@ def _resolved(
     described: bool,
     currency: str,
     unrated: tuple[int, ...],
+    composite: str = HEADLINE,
 ) -> Any:
-    """The part of the OECD headline of `version` in current `currency`, whose rates lack the
-    years `unrated`, `described` as a stored dataset or posted as an edited identity."""
-    window = {"kind": "range", "start_year": _WINDOW[0], "end_year": _WINDOW[-1]}
-    spec1 = composites()[HEADLINE] | {"entities": {"origin": [USA]}, "requested_window": window}
+    """The part of `composite` of `version` in current `currency`, whose rates lack the years
+    `unrated`, `described` as a stored dataset or posted as an edited identity."""
+    headline = composite == HEADLINE
+    years = _WINDOW if headline else _CRS_WINDOW
+    window = {"kind": "range", "start_year": years[0], "end_year": years[-1]}
+    entities = {"origin": [USA]} | ({} if headline else {"destination": [_KEN]})
+    spec1 = composites()[composite] | {"entities": entities, "requested_window": window}
     unit = {"state": "value", "request": {"currency": currency, "prices": "current"}}
     document = spec1 | {"facets": spec1["facets"] | {"unit": unit}}
     if version == 2:
-        document |= {"identity_version": 2, "family": _FAMILY}
+        document |= {"identity_version": 2, "family": _family(spec1)}
     identity = BaseIdentity.model_validate(document)
-    service = _coverage(spec1)
+    service = _coverage(spec1) if headline else _crs_coverage(spec1)
+    rated = {"USD": frozenset(years), currency: frozenset(years) - set(unrated)}
+    return answered(monkeypatch, identity, service=service, rated=rated, described=described)
+
+
+def answered(
+    monkeypatch: pytest.MonkeyPatch,
+    identity: BaseIdentity,
+    *,
+    service: FakeCoverageService,
+    rated: dict[str, frozenset[int]],
+    described: bool,
+) -> Any:
+    """The part `identity` answers over the series of `service`, with exchange rates in the
+    years of `rated` alone, by currency."""
+    years = sorted(frozenset().union(*rated.values()))
     monkeypatch.setattr(search_app, "get_coverage_service", lambda: service)
     monkeypatch.setattr(search_core, "get_coverage_service", lambda: service)
     graph = FakeGraph(
         nodes={
             USA: {"label": "United States", "type": "Country"},
+            _KEN: {"label": "Kenya", "type": "Country"},
+            "country/FRA": {"label": "France", "type": "Country"},
             **{row.dcid: member_node(row) for row in get_index().statvars},
         }
     )
-    rated = {"USD": frozenset(_WINDOW), currency: frozenset(_WINDOW) - set(unrated)}
     tables = RecipeTables(
-        rate_years=rated, deflator_years={}, base_year_min=2015, base_year_max=2020
+        rate_years=rated, deflator_years={}, base_year_min=years[0], base_year_max=years[-1]
     )
+    sources = {
+        c.recipe.dataset
+        for c in component_identities(
+            get_index(), identity.model_dump(mode="json", exclude_none=True)
+        )
+        or ()
+    }
     catalogue = ConversionCatalogue(
-        recipes=MappingProxyType({_DAC1: _RECIPE}),
+        recipes=MappingProxyType(dict.fromkeys(sources, _RECIPE)),
         tables=MappingProxyType({_RECIPE: tables}),
         national_currencies=MappingProxyType({}),
         default_base_year=2020,
     )
-    rates = {f"Currency{code}": dict.fromkeys(sorted(years), 1.0) for code, years in rated.items()}
+    rates = {f"Currency{code}": dict.fromkeys(sorted(held), 1.0) for code, held in rated.items()}
     server = RateTableServer(
         recipe_table_bodies(_RECIPE, rates=rates, deflators=None),
         fallback=lambda _request: httpx.Response(404),
     )
-    arcs = conversion_arcs(recipe_id=_RECIPE, provenance_id=_DAC1, currencies=list(rates))
+    arcs: dict[str, Any] = {}
+    for source in sources:
+        arcs |= conversion_arcs(recipe_id=_RECIPE, provenance_id=source, currencies=list(rates))
     request: Any
     if described:
         stored = DescribeEntry(dataset_id=identity_spec_id(identity), identity=identity)
@@ -159,8 +226,6 @@ _GAPS = {
             ("stored-version-2", 2, True),
             ("posted-version-2", 2, False),
         )
-        # Answered over the years that convert, which end with its last year.
-        if (name, door) != ("the-first-years", "posted-spec1")
     ],
 )
 def test_a_composite_whose_id_names_a_year_without_a_rate_is_refused(
@@ -170,10 +235,8 @@ def test_a_composite_whose_id_names_a_year_without_a_rate_is_refused(
     currency: str,
     unrated: tuple[int, ...],
 ) -> None:
-    """The OECD headline reads net flows to 2017 and grant equivalents from 2018. Without a
-    rate from 2018 the years that convert hold no year of the second, and without one before
-    2017 they hold years of both. A posted `spec1` one is refused only where the years that
-    convert end before its last."""
+    """The OECD headline reads net flows to 2017 and grant equivalents from 2018, so it serves
+    every year of its window and needs a rate in each."""
     part = _resolved(
         monkeypatch, version=version, described=described, currency=currency, unrated=unrated
     )
@@ -189,12 +252,39 @@ def test_a_composite_whose_id_names_a_year_without_a_rate_is_refused(
     assert refused.rate_gap["unrated"] == {currency: unrated}
 
 
-def test_a_posted_spec1_composite_is_answered_over_the_years_that_convert(
+@pytest.mark.parametrize(
+    ("unrated", "served"),
+    [((2019,), True), ((2020,), False), ((2021,), False)],
+    ids=["dropped-year", "first-served-year", "last-year"],
+)
+@pytest.mark.parametrize(
+    ("version", "described"),
+    [("spec1", True), ("spec1", False), (2, True), (2, False)],
+    ids=["stored-spec1", "posted-spec1", "stored-version-2", "posted-version-2"],
+)
+def test_a_composite_needs_a_rate_only_in_the_years_it_serves(
     monkeypatch: pytest.MonkeyPatch,
+    version: Literal["spec1", 2],
+    described: bool,
+    unrated: tuple[int, ...],
+    served: bool,
 ) -> None:
+    """The CRS table has 2019 and the imputed one does not, so the composite serves 2020 and
+    2021. `test_mint_composite` pins the build's verdict on the same rows and rates."""
     part = _resolved(
-        monkeypatch, version="spec1", described=False, currency="KES", unrated=(2015, 2016)
+        monkeypatch,
+        version=version,
+        described=described,
+        currency="SAR",
+        unrated=unrated,
+        composite=_CRS_INCLUSIVE,
     )
-    assert isinstance(part, DefinitePart), part
-    shown = [d.shown for d in part.departures if d.code == "year_unavailable"]
-    assert shown == ["2017 to 2020"]
+    if served:
+        assert isinstance(part, DefinitePart), part
+        headline = part.spec.resolved.headline
+        assert headline is not None
+        assert [year.year for year in headline.recent_years or []] == [2021, 2020]
+        return
+    assert isinstance(part, NoDataPart), part
+    assert part.no_data.rate_gap is not None
+    assert part.no_data.rate_gap["unrated"] == {"SAR": unrated}

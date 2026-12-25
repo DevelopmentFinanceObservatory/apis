@@ -665,6 +665,15 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [[], ["311"]],
             [(), ()],
         ),
+        (
+            "Aid and exports for agriculture in Kenya",
+            [
+                _part("aid", qualifiers=["agriculture"]),
+                _part("exports", qualifiers=["agriculture"]),
+            ],
+            [["311"], []],
+            [(), ()],
+        ),
         # So is a sector's name in one.
         (
             "Aid to Uganda for tourism and total aid to Kenya",
@@ -711,9 +720,31 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 ("Aid to Kenya, 12220", "Kenya", "12220"),
                 ("Aid to Kenya in 120", "Kenya", "120"),
                 ("120 aid to Kenya", "Kenya", "120"),
+                ("Aid for 120 Kenya 2020", "Kenya", "120"),
                 ("Aid to Algeria (130) in 2020", "Algeria", "130"),
-                ("Aid to recipient code 236 in 2020", "Kenya", "236"),
-                ("Aid from donor code 110 to Kenya", "Kenya", "110"),
+            )
+        ),
+        # So is another system's number, which the reader's own code does not make a sector.
+        *(
+            (query, [_part("aid", *codes, places=("Algeria",))], [kept], [said])
+            for query, codes, kept, said in (
+                ("Aid to Algeria (130) in 2020", ["130"], [], ("purpose code 130",)),
+                ("Aid to recipient code 236", ["236"], [], ("recipient code 236",)),
+                ("Aid to recipient code 236", [], [], ("recipient code 236",)),
+                (
+                    "Aid to the recipient with code 236",
+                    [],
+                    [],
+                    ("recipient with code 236",),
+                ),
+                ("Aid by donor 110 to Algeria", ["110"], [], ("donor 110",)),
+                ("Aid through channel code 41000 for 110", ["110"], ["110"], ()),
+                # The query writes the number, or its name, for a sector too.
+                ("Aid to Algeria (130) for 130", ["130"], ["130"], ()),
+                ("Education aid to Algeria (110)", ["110"], ["110"], ()),
+                ("Aid to Algeria for health code 120", ["120"], ["120"], ()),
+                ("Aid to Algeria, OECD code 120", ["120"], ["120"], ()),
+                ("Aid to 151 in Algeria", ["151"], ["151"], ()),
             )
         ),
         # A number that counts is no code.
@@ -742,6 +773,8 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 "Aid to Kenya for 120 million people",
                 "Aid to Kenya for $120",
                 "Aid to Kenya for 120 $",
+                "Aid of USD 120 to Kenya",
+                "Aid to Kenya for USD 120",
                 "Aid to Kenya for 999",
                 "Aid of 120 to Kenya",
                 "The 120 aid projects of Kenya",
@@ -759,8 +792,55 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
     assert [part.purpose_codes for part in reading.parts] == codes
     assert list(reading.unapplied) == unapplied
     # A sector posted for one part leaves another's own words to it.
-    if parts[0].variable_text in {"employment", "exports"}:
-        assert reading.parts[0].qualifiers == parts[0].qualifiers
+    for part, own in zip(reading.parts, parts, strict=True):
+        if own.variable_text in {"employment", "exports"}:
+            assert part.qualifiers == own.qualifiers
+
+
+@pytest.mark.parametrize(
+    ("query", "parts", "entities"),
+    [
+        ("Aid from donor code 5", [("aid", ())], [[("donor code 5", "origin")]]),
+        (
+            "Aid by provider code: 918 in 2020",
+            [("aid", ())],
+            [[("provider code: 918", "origin")]],
+        ),
+        ("GDP of country code 404", [("GDP", ())], [[("country code 404", None)]]),
+        ("Aid to partner code 248", [("aid", ())], [[("partner code 248", None)]]),
+        # It is one of the part that it stands with.
+        (
+            "World population and aid to recipient code 236",
+            [("population", ()), ("aid", ())],
+            [[], [("recipient code 236", "destination")]],
+        ),
+        # A place that the reader states stands.
+        ("Aid to Kenya, recipient code 248", [("aid", ("Kenya",))], [[("Kenya", None)]]),
+        # Neither the code of something else, nor a number without the word "code".
+        *(
+            (query, [("aid", ())], [[]])
+            for query in (
+                "Aid for purpose code 230",
+                "Aid for sector code 230",
+                "Aid through channel code 41000",
+                "Aid for project code 12220",
+                "Aid, OECD code 120",
+                "Aid by donor 110",
+                "Aid by recipient code 2020",
+                "Aid by donor code in 2020",
+                "Aid by donor code, 120",
+                "Aid with a country code 120 million",
+            )
+        ),
+    ],
+)
+def test_the_code_of_a_party_the_reader_leaves_out_is_a_place(query, parts, entities) -> None:
+    parts = [_part(measure, places=places) for measure, places in parts]
+    claimed = [claimed_words([part], entities=False) for part in parts]
+    read = with_written_codes(parts, query=query, claimed=claimed, index=get_index())
+    assert [
+        [(entity.text, entity.role_text) for entity in part.entities or ()] for part in read
+    ] == entities
 
 
 def test_the_door_posts_the_code_a_reader_leaves_out() -> None:

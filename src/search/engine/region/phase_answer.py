@@ -35,6 +35,7 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import (
+    DEFLATOR_MISSING_OMITTED,
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
 )
@@ -101,6 +102,7 @@ from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_se
 from search.engine.region.candidates import resolve_candidates
 from search.engine.region.composite_answer import ComponentReads, CompositeRelaunch
 from search.engine.region.convertibility import (
+    composite_omission_departure,
     conversion_period_departure,
     convertible_answer,
     decide_spec_unit,
@@ -132,7 +134,7 @@ from search.engine.region.grounding import (
     requested_window_from_date_request,
     restate_role_scope_warnings,
 )
-from search.engine.region.headline_word import unread_headline
+from search.engine.region.headline_word import total_with_the_headline, unread_headline
 from search.engine.region.index_reads import read_index
 from search.engine.region.materialise_step import (
     family_total_absent_departure,
@@ -245,6 +247,7 @@ from search.engine.spec_build import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.scope.composite import CompositeMint
     from search.engine.region.candidates import _Candidate
 
 logger = logging.getLogger(__name__)
@@ -405,6 +408,19 @@ def _over_conversion_period(
     if omission is not None:
         state.depart(*omission)
     return mat_result, filtered
+
+
+def _depart_composite_omission(state: ResolveState, composite: CompositeMint) -> None:
+    """Depart the years the answer's deflators leave out over the rows of every component of
+    `composite`, the one it is minted as (`convertibility.composite_omission_departure`), in
+    place of those of the one table it read."""
+    if state.unit_request is None or state.unit_elected_selections is None:
+        return
+    omission = composite_omission_departure(composite, catalogue=current_conversion_catalogue())
+    if omission is None:
+        return
+    state.warnings[:] = [w for w in state.warnings if w.code != DEFLATOR_MISSING_OMITTED]
+    state.depart(*omission)
 
 
 def _over_trailing_years(
@@ -1200,6 +1216,10 @@ async def _gather_definite_coverage(
         )
         unread = record_headline(state, found, elected=True)
         state.query_qualifiers = [*state.query_qualifiers, *unread]
+        if unread:
+            state.headline_total = await asyncio.to_thread(
+                total_with_the_headline, answer_scope.answer.identity, decision
+            )
         counted = await count_task
         # Keep the counted options unless a coverage probe ran.
         slot_options = counted.options
@@ -1426,6 +1446,7 @@ def _build_definite_spec(
         # A Spec minted as a composite counts its defaulted scope over the composite's
         # parties (`CompositeMint.role_scope_warnings`).
         state.warnings[:] = minted.mint.role_scope_warnings(state.warnings, spec)
+        _depart_composite_omission(state, minted.mint)
     family_total_absent = mat_result.family_total_absent or lone_breakdown_absent(
         state.breakdown,
         shape=state.shape_draft,

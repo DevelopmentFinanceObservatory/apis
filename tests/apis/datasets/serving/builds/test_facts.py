@@ -14,6 +14,7 @@ from typing import cast
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import derive_columns, stream_frame_sha256, unit_cell_from_json
+from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
@@ -266,6 +267,9 @@ class TestUnitLabels:
         (entry,) = series_entries(_statistics(rows), fields=labels, price_basis=_CURRENT)
 
         assert "TonnesOfCarbonDioxide" in refs
+        composed = ComposedUnit("USDollar", StatVarPart("dcid:Count_Person"))
+        rows = [(*rows[0][:5], composed, rows[0][6])]
+        assert {"USDollar", "Count_Person"} <= set(frame_refs(frame_chunks_of(_COLUMNS, [rows])))
         assert entry["unit"] == "Tonnes of CO2"
 
 

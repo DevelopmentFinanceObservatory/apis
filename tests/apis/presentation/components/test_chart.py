@@ -17,6 +17,7 @@ from PIL import Image, ImageChops, ImageDraw
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, priced_unit
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
+from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
 from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
 from dfo_apis.presentation.store.v2_component_reads import SavedDrawing
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, Withdrawal
@@ -757,7 +758,43 @@ def test_a_card_states_the_prices_it_is_told_and_no_others(kind, unit, prices, s
     assert drawn() == unit
 
 
-def test_each_line_of_a_card_is_in_the_unit_of_its_own_series() -> None:
+def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:
+    unit = {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
+    stream, version = source((_ETH, "2020", 10), unit=unit, variables=("dcid:ops_1",))
+    amount = declared_amount([_DECLARED["international"]])
+    told = NativePrices(prices=frozenset({"current"}), amounts=frozenset({amount}))
+    names = {"Count_Person": "Total population", "USDollar": "US dollars"}
+
+    class Labels:
+        def lookup(self, refs, *, deadline):
+            return {ref: {"label": names[ref]} for ref in refs if ref in names}
+
+    chart = draw_chart(
+        stream,
+        version=version,
+        kind="line",
+        intent={},
+        enrichment=Labels(),
+        priced_unit=partial(priced_unit, prices=told),
+    )
+    over = replace(version, inputs={"in0": version.version_id})
+    rows = served_rows(
+        Labels(), None, stored_rows(chart.rows), version=over, deadline=None, prices=told
+    )
+
+    payload = chart.at_revision(component_id=_COMPONENT, revision=1).public()["resolved_payload"]
+    assert payload["component"]["series"][0]["unit"] == {
+        "numerator": "Current PPP international dollars",
+        "denominator": {"stat_var": "dcid:Count_Person", "label": "Total population"},
+    }
+    assert {row["unit_label"] for row in rows} == {
+        "Current PPP international dollars per Total population"
+    }
+
+
+@pytest.mark.parametrize("kind", ["line", "bar", "table"])
+def test_each_series_of_a_card_is_in_its_own_unit(kind) -> None:
+    """Both cells are `USDollar`, and the card names no one unit for the two."""
     series = ("worldBank/NY_GDP_MKTP_PP_CD", "worldBank/NY_GDP_MKTP_CD")
     amounts = {each: declared_amount([each]) for each in series}
     told = NativePrices(
@@ -772,16 +809,16 @@ def test_each_line_of_a_card_is_in_the_unit_of_its_own_series() -> None:
     chart = draw_chart(
         stream,
         version=version,
-        kind="line",
+        kind=kind,
         intent={"select": {"stat_var": [f"dcid:{each}" for each in series]}},
         priced_unit=partial(priced_unit, prices=told),
     )
 
-    component = chart.at_revision(component_id=_COMPONENT, revision=1).public()["resolved_payload"][
-        "component"
-    ]
-    units = [each["unit"] for each in component["series"]]
+    drawn = chart.at_revision(component_id=_COMPONENT, revision=1).public()
+    component = drawn["resolved_payload"]["component"]
+    units = [each["unit"] for each in component["rows" if kind == "table" else "series"]]
     assert len(units) == 2
+    assert drawn["fact_summary"]["unit"] is None
     assert "Current PPP international dollars" in units
     assert {"currency": "USD", "prices": "current"} in units
 

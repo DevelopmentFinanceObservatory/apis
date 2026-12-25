@@ -439,7 +439,7 @@ PURPOSE_PHRASE = "purpose code"
 
 
 # What follows a number that is an amount: "120 million", "151%".
-_SCALE = re.compile(
+SCALE = re.compile(
     r"[\s-]*(?:%|(?:hundred|thousand|million|billion|trillion|percent|per cent|[kmb]|[mbt]n)s?\b)",
     re.IGNORECASE,
 )
@@ -451,7 +451,7 @@ def code_numbers(query: str, code: str, index: CodeIndex) -> Iterator[tuple[int,
     amount ("120 million") write no code."""
     for run in re.finditer(r"\d+(?:[.,]\d+)*", query):
         listed = run[0].split(",")
-        if code not in listed or _SCALE.match(query, run.end()):
+        if code not in listed or SCALE.match(query, run.end()):
             continue
         thousands = re.fullmatch(r"\d{1,3}(?:,\d{3})+", run[0])
         if not thousands or all(index.code_by_code(PURPOSE_SYSTEM, n) for n in listed):

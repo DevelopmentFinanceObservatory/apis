@@ -63,6 +63,7 @@ from dfo_apis.search.retrieval.units.departures import surviving_facts
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import compile_part_sources
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -786,6 +787,35 @@ def _held_instead_options(region: RegionResult, part: ParsedPart) -> list[NoData
     return options
 
 
+_HEADLINE_PROVIDERS = "DAC countries"
+"""The words of the total `RegionResult.headline_total` names."""
+
+
+def _headline_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
+    """The question over the total whose headline the data holds, "DAC countries", where
+    "headline" is all a refusal could not apply (`RegionResult.headline_total`). The total
+    replaces every place, which are all providers. None for a part that leaves one out,
+    since the total cannot."""
+    entities = part.entities or ()
+    if region.headline_total is None or any(entity.excluded for entity in entities):
+        return []
+    if any(term.text.casefold() != OECD_HEADLINE.word for term in region.unbound_qualifiers):
+        return []
+    total = ParsedEntity(
+        text=_HEADLINE_PROVIDERS,
+        dcid=region.headline_total,
+        role_text=role_text_for_axis("origin"),
+        members=False,
+    )
+    return [
+        _option(
+            [term.text for term in region.unbound_qualifiers],
+            _HEADLINE_PROVIDERS,
+            part.model_copy(update={"entities": [total]}),
+        )
+    ]
+
+
 _OPTION_BUILDERS: dict[
     NoDataReason, Callable[[RegionResult, ParsedPart], list[NoDataOption | None]]
 ] = {
@@ -794,6 +824,7 @@ _OPTION_BUILDERS: dict[
     "role_not_resolved": _role_options,
     "unit_not_resolved": _unit_options,
     "denominator_not_available": _held_instead_options,
+    "qualifier_not_bound": _headline_options,
 }
 
 

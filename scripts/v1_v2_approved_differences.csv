@@ -88,7 +88,10 @@
 #               exactly when it serves rows, and v1's other alternative measures hold the row
 #               equal), dropped_warnings (v1 states a warning whose code
 #               `dfo_apis.v2.answer.served_warnings.DROPPED` names, and v1's other warnings
-#               hold the row equal)
+#               hold the row equal), whole_total_names_edit (a whole_total_read departure
+#               ends by naming the edit v2 offers with it where v1 names open_roles, and
+#               with that ending replaced in v1 the row holds equal, or as spec_sentence or
+#               tokens approves)
 #               surface: a key relation (`KEY_RELATIONS` in the script) that gives, from one
 #               v1 part and its v2 part, the concrete keys each side alone may offer:
 #               readings (where every candidate is v1's answer to its reading: v1's
@@ -142,5 +145,6 @@ served_years_without_window,surface,digest,part,definite,definite,,served:,serve
 resubmit_echoes_its_own_question,row,DatasetResubmitInput.raw_query,answer,*,*,,,own_echo,"Each side echoes its own posted question: v1's resubmit requests carry v1's raw query, and route 4 states the question its body asked, a parts body's texts joined."
 describe_states_no_closest_match,row,Departure.code Departure.shown Departure.text Resolution.rendered_sentence Resolution.sentence_plan,part answer,definite,definite,,,describe_states_no_closest_match,"A described dataset posts no words, so route 4 states no closest_match departure where v1, resubmitting the original words, states one and closes its sentence with it."
 alternative_measure_as_basis_option,row,ResolvedSpec.alternative_measures SpecAlternativeMeasure.axis SpecAlternativeMeasure.definition SpecAlternativeMeasure.label SpecAlternativeMeasure.measure_axis_values SpecAlternativeMeasure.served_rows SpecAlternativeMeasure.served_rows_exact,part,definite,definite,,,measure_as_basis,"An alternative measure that differs from the served one on its basis alone is an option of the part's measure-basis scope choice, the one route v2 offers to it."
+whole_total_names_the_edit,row,Departure.text ResolvedSpec.rendered_sentence Resolution.rendered_sentence Resolution.sentence_plan SentenceToken.text,part answer,definite,definite,,,whole_total_names_edit,"A whole_total_read departure names the edit offered with it as the way to list each party, where v1 names open_roles, a member of the /api request."
 undeclared_warnings_left_out,row,Diagnostics.warnings Part.warnings Warning.code Warning.message Warning.params Warning.severity Warning.spec_id,part answer candidate,*,*,,,dropped_warnings,"A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason."
 undeclared_warnings_on_surfaces,surface,digest,part,*,*,warning:,,dropped_warnings,"A warning whose code the v2 contract does not declare appears only in v1."

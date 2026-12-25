@@ -54,6 +54,7 @@ from search.engine.entry.entity_guard import (
     unsupported_entities,
     with_english_names,
 )
+from search.engine.entry.invented_years import without_invented_years
 from search.engine.entry.params import ReadRecord
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
 from search.engine.entry.parser_parts import claimed_words
@@ -170,7 +171,8 @@ def _request(
     route_record: RouteRecord | None,
 ) -> tuple[ParsedInput, tuple[Warning, ...]]:
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
-    clamped (`clamped`), with the clamp's warnings, the purpose codes that `query` writes and
+    clamped (`clamped`), with the clamp's warnings, without the years `query` does not give
+    (`invented_years.without_invented_years`), with the purpose codes that `query` writes and
     `target` leaves out (`sector_words.with_written_codes`), and a part for each of the sectors that
     `query` compares (`sector_words.with_compared_apart`). Without `routing` the request's
     `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
@@ -183,10 +185,11 @@ def _request(
     body, warnings = clamped(door_request(target, query=query))
     request = ParsedInput.model_validate(body)
     warnings = (*warnings, *map(qualifier_dropped_warning, target.unread))
+    parts = without_invented_years(request.parts, query=query)
     parts = with_written_codes(
-        request.parts,
+        parts,
         query=query,
-        claimed=[claimed_words([part], entities=False) for part in request.parts],
+        claimed=[claimed_words([part], entities=False) for part in parts],
         index=get_index(),
     )
     parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())

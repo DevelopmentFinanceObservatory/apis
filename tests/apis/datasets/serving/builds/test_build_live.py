@@ -62,6 +62,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -70,6 +71,7 @@ from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -80,10 +82,12 @@ from dfo_data_tools.indexes.binding.release import (
     current_release,
 )
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.doors.minting import test_mint_composite as composite_mint
 from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,
     REFRESH_DATE,
@@ -94,6 +98,8 @@ from tests.apis.datasets.serving.builds._support import (
 )
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
 from tests.apis.datasets.test_materialise_semaphore import _swapping_release
+from tests.apis.search.support._harness import MATERIALISE_BASE_URL
+from tests.apis.search.v2_identity.test_composite_rate_gap import answered
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -1125,6 +1131,56 @@ def test_a_refused_build_fails_the_job_with_the_synchronous_problem(store, jobs,
     assert final.problem is not None
     assert (final.problem["status"], final.problem["code"]) == (404, "spec_not_found")
     assert objects.names() == []
+
+
+def test_a_composite_whose_dropped_year_has_no_rate_is_built_and_described(
+    store, jobs, objects, monkeypatch
+):
+    """CRS has 2019 and the imputed table does not, so the composite drops 2019 and its missing
+    riyal rate. The build keeps 2020 and 2021, and Search describes those years. Without a rate
+    for 2021, which it serves, both refuse."""
+    identity = composite_mint.riyal_identity()
+    spec_id = recompute_identity(identity).spec_id
+    deps = build_deps(store)
+    deps.registry.register_definition(
+        identity_definition=identity, schema_version=1, supplied_spec_id=spec_id
+    )
+    for rate_years, serves in (((2020, 2021), True), ((2019, 2020), False)):
+        graph, transport, coverage = composite_mint.riyal_reads(rate_years)
+        job = _claimed(jobs, spec_id)
+        run_build_job(
+            job=job,
+            job_store=jobs,
+            deps=replace(
+                deps,
+                graph=graph,
+                sdmx=SdmxClient(base_url=MATERIALISE_BASE_URL, transport=transport),
+                enrichment=EnrichmentLookup(graph),
+                coverage=coverage,
+                rate_cache=RateTableCache(),
+            ),
+            services=BuildServices(store=store, objects=objects),
+        )
+        final = jobs.get(job.id)
+        part = answered(
+            monkeypatch,
+            BaseIdentity.model_validate(identity),
+            service=coverage,
+            rated={"USD": frozenset({2019, 2020, 2021}), "SAR": frozenset(rate_years)},
+            described=True,
+        )
+        assert part.status == ("definite" if serves else "no_data"), part
+        if serves:
+            assert (final.status, final.problem) == ("succeeded", None)
+            version = _version(store, final.result_version)
+            rows = pq.read_table(objects.root / version.files["parquet"].object_name)
+            built = {period[:4] for period in rows["time_period"].to_pylist()}
+            described = {str(year.year) for year in part.spec.resolved.headline.recent_years}
+            assert built == described == {"2020", "2021"}
+        else:
+            assert final.status == "failed"
+            assert final.problem["code"] == "rate_coverage_gap"
+            assert part.no_data.reason == "rate_coverage_gap"
 
 
 def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):

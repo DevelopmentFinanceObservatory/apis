@@ -5615,7 +5615,11 @@
         "series": 1,
         "rows": 65,
         "rows_exact": true,
-        "gaps_known": false
+        "gaps_known": false,
+        "years_with_data": {
+         "from": 1960,
+         "to": 2024
+        }
        },
        "members": {
         "count": 5,
@@ -5846,7 +5850,11 @@
         "series": 1,
         "rows": 65,
         "rows_exact": true,
-        "gaps_known": false
+        "gaps_known": false,
+        "years_with_data": {
+         "from": 1960,
+         "to": 2024
+        }
        },
        "members": {
         "count": 1,
@@ -7472,6 +7480,31 @@
      },
      "gaps_known": {
       "type": "boolean"
+     },
+     "years_with_data": {
+      "type": "object",
+      "required": [
+       "from",
+       "to"
+      ],
+      "description": "The calendar years the part's series hold data in, whatever window the part reads, so a part of one year states the other years it could read. Years left out as partly reported or projected (held_back) are not among them, nor are years a unit conversion leaves out. Absent on a version, and on a part whose years are not known.",
+      "properties": {
+       "from": {
+        "type": "integer",
+        "description": "The first year with data."
+       },
+       "to": {
+        "type": "integer",
+        "description": "The last year with data."
+       },
+       "gap_years": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        },
+        "description": "The years between from and to with no data, in order, empty when there are none. A year in which a monthly or quarterly series has any period with data is no gap. Absent only when gaps_known is false, where some years between from and to may have no data."
+       }
+      }
      }
     }
    },

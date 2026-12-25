@@ -284,7 +284,9 @@ def build_fact_summary(
         window: Mapping[str, object] | None = cast(
             "Mapping[str, object] | None", axis.get("window")
         )
-        unit: object | None = series_list[0].get("unit") if series_list else None
+        unit: object | None = _shared_unit(
+            entries=[(one.get("id"), one.get("unit")) for one in series_list], frame_unit_keys={}
+        )
     elif member == "stat_card":
         # The summary uses the sole `series_coordinates` entry for the observation group id.
         # The component stores only its headline point and label.
@@ -332,7 +334,7 @@ def build_fact_summary(
         unit_entries, frame_unit_keys = _table_unit_entries(
             component=component, series_list=series_list, coordinates=coordinates_by_index
         )
-        unit = _table_unit(entries=unit_entries, frame_unit_keys=frame_unit_keys)
+        unit = _shared_unit(entries=unit_entries, frame_unit_keys=frame_unit_keys)
         mixed_units = units_differ(entries=unit_entries, frame_unit_keys=frame_unit_keys)
     per_series = [
         series_entry(
@@ -459,14 +461,12 @@ def _table_unit_entries(
     return [(row.get("series_id"), row.get("unit")) for row in rows], frame_unit_keys
 
 
-def _table_unit(
+def _shared_unit(
     *, entries: Sequence[tuple[object, object]], frame_unit_keys: Mapping[str, object]
 ) -> object | None:
-    """Returns a table-level unit when every row agrees. Mixed or empty tables return
-    `None`, leaving each row's unit as the reference. Rows compare by `unit_identity`: by
-    their observation group's frame `unit` coordinate, so two units whose labels read alike differ, and
-    by the canonical JSON of the row's unit for an observation group stored without coordinates, which
-    makes structured-unit equality independent of key order."""
+    """Returns the one unit of a chart's series or a table's rows, `entries` of
+    `(series_id, unit)`, compared by `units_by_identity`. Mixed or empty entries return `None`, leaving
+    the unit of each series or row as the reference."""
     distinct_units = units_by_identity(entries=entries, frame_unit_keys=frame_unit_keys)
     return next(iter(distinct_units.values())) if len(distinct_units) == 1 else None
 

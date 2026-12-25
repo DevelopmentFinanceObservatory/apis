@@ -187,6 +187,7 @@ def _bound_unit_refusal(
             state.elected_unit,
             # A composite refused here keeps every year it serves.
             whole=state.composite is not None or keeps_every_year(state.inp),
+            composite=state.composite,
         ),
     )
 
