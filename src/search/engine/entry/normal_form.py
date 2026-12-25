@@ -29,11 +29,13 @@ from search.engine.entry.operations import read_operations
 from search.engine.entry.parsed_fields import (
     extracted_dates,
     with_currency_qualifier,
+    with_local_currency,
     with_price_basis,
     with_unit_qualifiers,
     without_unmatched_sources,
 )
 from search.engine.entry.part_caps import within_caps
+from search.engine.region.base_year_default import settles_base_years
 from search.engine.region.state import qualifier_dropped_warning
 
 
@@ -42,6 +44,8 @@ def normalise_read(
 ) -> tuple[list[ParsedPart], list[list[Warning]]]:
     """`parts`, read by `reader`, in the normal form.
 
+    - A local currency that the query names and the reading leaves out is the parts' unit
+      (`parsed_fields.with_local_currency`), on route 4 of `/v2` alone.
     - A currency the query writes as the measure's qualifier, and not as what the answer is shown
       in (`currency_words.currency_mentions`), joins the qualifiers
       (`parsed_fields.with_currency_qualifier`), and constant prices alone name the price
@@ -71,6 +75,8 @@ def normalise_read(
         if mention.unit
         for code in mention.codes
     }
+    if settles_base_years():
+        parts = with_local_currency(parts, query=reader.query)
     normal = []
     for part in parts:
         # "In Saudi Arabian riyals" says the unit, also where a place holds a word of it.

@@ -54,6 +54,7 @@ from dfo_apis.search.reading.words.role_text import (
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_text import (
     currencies_named,
+    local_currency_named,
     names_unit_request,
     unit_members,
 )
@@ -103,6 +104,28 @@ def extracted_dates(dates: Sequence[ParsedDate], *, current_year: int) -> list[E
                 recent, _ = parse_time_text(f"last {date.years} years", current_year=current_year)
                 out.extend(recent)
     return out
+
+
+def with_local_currency(parts: Sequence[ParsedPart], *, query: str) -> list[ParsedPart]:
+    """`parts`, a reader's, each in its places' own currency where `query` asks for that and the
+    reading gives no part a currency (`unit_text.local_currency_named`). A part with no currency
+    answers in the default one, and nothing says that the question named another. The price basis
+    is the reading's, else the one that `query` names."""
+    named, prices = local_currency_named(query)
+    if not named or any(part.unit is not None and part.unit.currency for part in parts):
+        return list(parts)
+    return [
+        part.model_copy(
+            update={
+                "unit": ParsedUnit(currency="local", prices=prices)
+                if part.unit is None
+                else part.unit.model_copy(
+                    update={"currency": "local", "prices": part.unit.prices or prices}
+                )
+            }
+        )
+        for part in parts
+    ]
 
 
 def with_price_basis(part: ParsedPart) -> ParsedPart:

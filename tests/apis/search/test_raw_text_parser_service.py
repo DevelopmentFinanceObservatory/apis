@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import httpx
@@ -29,6 +30,7 @@ from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parser_read import read_query
 from search.engine.events import serialize_sse
+from search.engine.region.base_year_default import settling_base_years
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -103,6 +105,10 @@ class _ElectingLLM(_ReadingLLM):
             return await super().generate_structured(prompt=prompt, system=system, schema=schema)
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
+
+
+class _ReadAlone(Exception):
+    """Ends a request once its question is read."""
 
 
 def _serve(
@@ -827,6 +833,75 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
     (part,) = response.parts
     refs = {row.text: row.refs for row in part.entity_refs}
     assert refs == {"Germany": ["country/DEU"], "54 countries in Africa": ["africa"]}
+
+
+@pytest.mark.parametrize(
+    ("query", "units", "route_4", "read"),
+    [
+        ("GDP of Kenya in current local currency", [None], True, ["local currency current prices"]),
+        (
+            "GDP of Kenya in current local currency",
+            [{"prices": "current"}],
+            True,
+            ["local currency current prices"],
+        ),
+        (
+            "GDP of Kenya in constant national currency",
+            [None],
+            True,
+            ["local currency constant prices"],
+        ),
+        ("Kenya GDP (current LCU)", [None], True, ["local currency current prices"]),
+        ("GDP and debt of Kenya in local currency", [None, None], True, ["local currency"] * 2),
+        # A currency that the reading gives stands, and so does a question that names none.
+        (
+            "GDP in US dollars and debt in local currency, Kenya",
+            [{"currency": "USD"}, None],
+            True,
+            ["USD", None],
+        ),
+        ("GDP of Kenya in current prices", [{"prices": "current"}], True, ["current prices"]),
+        ("GDP of Kenya in current local currency", [None], False, [None]),
+    ],
+    ids=[
+        "left-out",
+        "prices-alone",
+        "constant",
+        "lcu",
+        "two-parts",
+        "one-named",
+        "none",
+        "off-route-4",
+    ],
+)
+def test_a_local_currency_that_the_reading_leaves_out_is_read_from_the_question(
+    monkeypatch, query, units, route_4, read
+) -> None:
+    """A part with no currency answers in US dollars, so words that no reader took would give
+    dollars in silence."""
+    reply = {
+        "kind": "resolution",
+        "parts": [
+            {"measure": measure, **({} if unit is None else {"unit": unit})}
+            for measure, unit in zip(("GDP", "debt"), units, strict=False)
+        ],
+        "entities": [{"text": "Kenya"}],
+    }
+    seen: list[InterpretedRequest] = []
+
+    def read_alone(request, **_kwargs):
+        seen.append(request)
+        raise _ReadAlone
+
+    monkeypatch.setattr(parsed_entry, "run_parts", read_alone)
+    _serve(monkeypatch, _ok(reply))
+    asked = ResolveRequest(input=RawTextInput(query=query))
+    with settling_base_years() if route_4 else nullcontext(), pytest.raises(_ReadAlone):
+        asyncio.run(
+            resolve_async(asked, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
+        )
+    [request] = seen
+    assert [part.unit_text for part in request.parts] == read
 
 
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:

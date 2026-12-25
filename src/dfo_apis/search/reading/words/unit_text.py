@@ -695,6 +695,22 @@ def currencies_named(text: str) -> tuple[str, ...]:
     return classify(tokenise(normalise(text))).currencies
 
 
+# Data Commons and the World Bank write "local currency units" as these letters.
+_LOCAL_CURRENCY_UNITS = "lcu"
+
+
+def local_currency_named(text: str) -> tuple[bool, PricesKind | None]:
+    """Whether `text`, which may say more than a unit, asks for each place's own currency
+    ("local currency", "LCU"), and the one price basis it names."""
+    tokens = tokenise(normalise(text))
+    outcome = classify(tokens)
+    prices = set(outcome.price_bases)
+    return (
+        "beside" in outcome.role_currency_mentions or _LOCAL_CURRENCY_UNITS in tokens,
+        cast("PricesKind", prices.pop()) if len(prices) == 1 else None,
+    )
+
+
 def names_unit_request(text: str) -> bool:
     """Whether `bind_unit_text` binds `text` with no entity roles bound: it names a
     currency, a price basis, or a year beside a currency or "prices", and nothing the
