@@ -28,17 +28,16 @@ from dfo_frame_grammar import (
 from PIL import Image, ImageDraw, ImageFont
 
 from dfo_apis.datasets.analysis.builds.variable_names import CALCULATED, is_calculated
+from dfo_apis.datasets.render.unit_labels import unit_label
 from dfo_apis.datasets.serving.builds.files import enrichment_requests
 from dfo_apis.v2.component_render import encoded
 from dfo_data_tools.assembler.core.ports import Continuation
 from dfo_data_tools.assembler.intents.bind import role_columns
 from dfo_data_tools.description.text.steps_text import plural_label, singular_label
 from dfo_data_tools.materialise.output.formats import sanitize_csv_cell
+from dfo_data_tools.materialise.output.projection import UnitParts
 from dfo_data_tools.materialise.output.reshape import MEASUREMENT_METHOD_COLUMN
-from dfo_data_tools.materialise.output.unit_cells import (
-    unit_key_text,
-    units_by_identity,
-)
+from dfo_data_tools.materialise.output.unit_cells import unit_key_text, units_by_identity
 from dfo_data_tools.materialise.vocabulary.continued_series import continuation_leads
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
@@ -190,7 +189,19 @@ def _unit_text(unit: object, *, one: bool = False) -> str:
         if isinstance(variable := cell.get("stat_var"), str):
             return str(cell.get("label") or _variable_text(variable))
         if "currency" in cell and "prices" in cell:
-            return unit_key_text(cell)
+            return (
+                unit_label(
+                    UnitParts(
+                        unit=cell["currency"],
+                        currency=cell["currency"],
+                        price_basis=cell["prices"],
+                        base_year=cell.get("base_year"),
+                        deflated_by=cell.get("deflation_basis"),
+                    ),
+                    None,
+                )
+                or ""
+            )
         return ""
     if cell is None:
         return ""
@@ -198,13 +209,17 @@ def _unit_text(unit: object, *, one: bool = False) -> str:
 
 
 def _cell_text(row: Mapping[str, Any], column: str) -> str:
-    """The words of a row's cell: a unit's (`_unit_text`), else the label served beside the cell,
-    else the cell itself, and "" for an empty cell."""
+    """The words of a row's cell: a unit's (`_unit_text`), short for a converted one
+    ("USD/current") so that a table's narrow column has its currency and prices, else the label
+    served beside the cell, else the cell itself, and "" for an empty cell."""
     value = row.get(column)
     if value is None:
         return ""
     if column == UNIT_COLUMN:
-        return _unit_text(value)
+        cell = _unit_cell(value)
+        if isinstance(cell, Mapping) and "currency" in cell and "prices" in cell:
+            return unit_key_text(cell)
+        return _unit_text(cell)
     return str(row.get(f"{column}_label") or value)
 
 

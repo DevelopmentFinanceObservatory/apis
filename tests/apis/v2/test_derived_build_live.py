@@ -64,6 +64,7 @@ from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -5061,7 +5062,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     for dataset in (joined, over):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
-        assert not {"written_by", "quotient_prices"} & created.json().keys()
+        assert not {"written_by", "quotient_prices", "keeps_amounts"} & created.json().keys()
         # An id is in no label of the facts, also of a version stored with one.
         first, second = sorted(expected)
         labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
@@ -5119,6 +5120,94 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
     assert len(reads) == 1
     assert "names" not in drawn
+
+
+def test_a_card_on_a_calculation_and_its_files_state_the_prices_of_the_data_under_it(rig):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    kept = {"as": "kept", "op": "filter", "input": "aid"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA"]}}
+    created = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [kept]}))
+    assert created.status_code == 201, created.text
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, created.json()["id"])
+    assert version is not None
+
+    state = {"select": {"intent": {}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+    with rig.runtime.request_scope():
+        runtime = replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+        drawn = version_payload(runtime, version, kind="key_number", state=state, revision=revision)
+
+    stated = {"currency": "USD", "prices": "current"}
+    assert drawn["chart"]["resolved_payload"]["component"]["unit"] == stated
+    assert drawn["chart"]["fact_summary"]["unit"] == stated
+    assert {row["unit_label"] for row in drawn["rows"]} == {"Current US dollars"}
+    assert set(_csv_names(rig, created.json(), column="unit_label").values()) == {
+        "Current US dollars"
+    }
+    assert {each["unit"] for each in created.json()["series"]} == {"Current US dollars"}
+
+
+_INPUT_BECOMES = {
+    "expired": "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+    "withdrawn": "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+    "VALUES (%s, 'operator', 'recalled')",
+}
+
+
+@pytest.mark.parametrize("state_of_input", ["read", "expired", "withdrawn", "read-fails"])
+def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
+    rig, monkeypatch, state_of_input
+):
+    """One read answers for every level under the card, and a card on a base dataset takes none."""
+    base, _ = _recipients(rig, {"country/GHA": 1000})
+    kept = {"as": "kept", "op": "filter", "input": "aid"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA"]}}
+    middle = _derived(rig, {"inputs": {"aid": base}, "steps": [kept]})
+    over = _derived(rig, {"inputs": {"aid": middle}, "steps": [kept]})
+    ids = {}
+    for name, dataset in (("base", base), ("middle", middle), ("over", over)):
+        built = _build(rig, dataset)
+        assert built.status_code in (200, 201), built.text
+        ids[name] = built.json()["id"]
+    if state_of_input in _INPUT_BECOMES:
+        _sql(_INPUT_BECOMES[state_of_input], ids["base"])
+    reads = []
+    read = price_basis.described_under
+
+    def counted(*args, **named):
+        reads.append(args)
+        if state_of_input == "read-fails":
+            raise DatasetStoreConnectionError("gone")
+        return read(*args, **named)
+
+    monkeypatch.setattr(price_basis, "described_under", counted)
+    state = {"select": {"intent": {}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+
+    def drawn(name):
+        with rig.store.transaction() as tx:
+            version = v2_versions.get_version(tx, ids[name])
+        assert version is not None
+        assert version.facts.get(price_basis.KEEPS_AMOUNTS, False) is bool(version.inputs)
+        with rig.runtime.request_scope():
+            runtime = replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+            card = version_payload(
+                runtime, version, kind="key_number", state=state, revision=revision
+            )
+        labels = {row["unit_label"] for row in card["rows"]}
+        return card["chart"]["fact_summary"]["unit"], labels
+
+    priced = {"currency": "USD", "prices": "current"}
+    unit, labels = drawn("over")
+    assert len(reads) == 1
+    if state_of_input in ("read", "expired"):
+        assert (unit, labels) == (priced, {"Current US dollars"})
+    else:
+        assert isinstance(unit, str)
+        assert labels == {"US dollars"}
+    assert drawn("base") == (priced, {"Current US dollars"})
+    assert len(reads) == 1
 
 
 def _built_ago(version_id: str, days: int) -> datetime:

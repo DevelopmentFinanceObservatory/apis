@@ -14,12 +14,14 @@ states is listed as not known.
 
 The base years in the graph's World Bank titles are of several editions, so the collections of its
 series are read from the World Bank's list. The script stops where one collection has two base years.
-Read the difference before committing it.
+Read the difference before committing it. It writes that year as the collection's `base_year`, except
+in local currency, where each place has its own.
 
 `--check` compares the served values. In its base year a series at constant prices equals its pair
 at current prices, so the series of one collection must all do so in one year: the same year at
 every place in dollars, and one year for each place in local currency. It fails where they do not,
-as after the World Bank changes a base year for some series and not for others. It needs
+as after the World Bank changes a base year for some series and not for others, and where a
+collection declares another `base_year` than its values prove. It needs
 `SEARCH_GRAPH_BASE` and takes `SEARCH_GRAPH_TOKEN` as `scripts/record_per_n_units.py` does.
 """
 
@@ -252,8 +254,17 @@ def check() -> None:
     """Compare each series at constant prices with its pair at current prices, in served values."""
     pairs = _pairs()
     values = _values({series for _, *each in pairs for series in each})
-    if problems := unproven(pairs, values):
+    if problems := unproven(pairs, values, declared=_base_years()):
         raise SystemExit("\n".join(problems))
+
+
+def _base_years() -> dict[tuple[str, str], int | None]:
+    """The base year declared for each collection at constant prices in one currency."""
+    return {
+        (each["collection"], each["currency"]): each.get("base_year")
+        for each in tomllib.loads(packaged_series_prices().read_text("utf-8"))["amounts"]
+        if each["prices"] == "constant" and "collection" in each
+    }
 
 
 def _pairs() -> list[tuple[tuple[str, str], str, str]]:
@@ -277,9 +288,12 @@ def _pairs() -> list[tuple[tuple[str, str], str, str]]:
 def unproven(
     pairs: Iterable[tuple[tuple[str, str], str, str]],
     values: Mapping[tuple[str, str], Mapping[str, float]],
+    *,
+    declared: Mapping[tuple[str, str], int | None],
 ) -> list[str]:
-    """What keeps `values`, by variable and place, from proving one base year for each collection:
-    the pairs that have none, and the series that equal their pair in another year or in none."""
+    """What keeps `values`, by variable and place, from proving the one base year `declared` for each
+    collection: the pairs that have none, the series that equal their pair in another year or in
+    none, and a collection whose year is not the declared one. In local currency none is declared."""
     years: dict[tuple[str, ...], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     compared: dict[tuple[str, ...], set[str]] = defaultdict(set)
     problems = []
@@ -300,6 +314,9 @@ def unproven(
         found = years[group]
         year = max(found, key=lambda each: len(found[each]), default="none")
         print(f"{', '.join(group)}: base year {year}, {len(every)} compared")
+        stated = declared.get((group[0], group[1]))
+        if stated != (None if len(group) == 3 else int(year) if year.isdigit() else None):
+            problems.append(f"{', '.join(group)}: declared at {stated}, served at {year}")
         problems += [
             f"{', '.join(group)}: {name} has another base year than {year}"
             for name in sorted(every - found.get(year, set()))
@@ -372,6 +389,14 @@ def main(build: Path, world_bank: Path) -> None:
             base_years[amount].add(year[1])
     if mixed := {amount: years for amount, years in base_years.items() if len(years) > 1}:
         raise SystemExit(f"a collection has two base years: {mixed}")
+    if unstated := {
+        amount
+        for amount in found
+        if amount.collection
+        and (amount.prices, amount.currency == "local") == ("constant", False)
+        and amount not in base_years
+    }:
+        raise SystemExit(f"a collection has no base year: {unstated}")
     lines = [
         _HEADER,
         "# Series of no amount, whose titles name a currency or which the registry gives prices.",
@@ -399,6 +424,8 @@ def main(build: Path, world_bank: Path) -> None:
     for amount, series in sorted(found.items(), key=lambda each: str(each[0])):
         lines += ["[[amounts]]", f'currency = "{amount.currency}"', f'prices = "{amount.prices}"']
         lines += [f'collection = "{amount.collection}"'] if amount.collection else []
+        if amount.collection and amount.prices == "constant" and amount.currency != "local":
+            lines += [f"base_year = {year}" for year in base_years[amount]]
         lines += ["series = [", *(f'  "{each}",' for each in sorted(series)), "]", ""]
     Path(str(packaged_series_prices())).write_text("\n".join(lines).rstrip() + "\n", "utf-8")
     for amount, series in found.items():

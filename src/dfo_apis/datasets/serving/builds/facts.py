@@ -51,7 +51,8 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, parse_time_period
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
-from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
+from dfo_apis.datasets.render.unit_labels import unit_label
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis, native_parts
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
     refs_from_resolved_stat_vars,
@@ -92,7 +93,6 @@ from dfo_data_tools.materialise.frames.statistics import (
     series_identity,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
-from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
@@ -445,14 +445,14 @@ def _unit_text(
     unit: object,
     fields: EntityFields,
     *,
-    price_basis: PriceBasis | None,
+    basis: NativeBasis | None,
 ) -> str | None:
-    """A unit's label: a native unit node's as v1's long download names it (`unit_label`,
-    with the row's `price_basis`), a converted or composed unit's key text
+    """A unit's label: a native unit node's as v1's long download names it (`unit_label`), with
+    what the row's `basis` says of it (`native_parts`), a converted or composed unit's key text
     (`unit_key_text`)."""
-    if isinstance(unit, str):
-        parts = split_unit(unit, currency_of=unit_currency, native_price_basis=price_basis)
-        name = fields.get(unit, {}).get("label")
+    if unit is None or isinstance(unit, str):
+        parts = native_parts(unit, basis)
+        name = None if unit is None else fields.get(unit, {}).get("label")
         return (unit_label(parts, name) if parts is not None else None) or name or unit
     if isinstance(unit, Mapping):
         return unit_key_text(cast("Mapping[str, object]", unit))
@@ -463,15 +463,15 @@ def series_entries(
     statistics: bytes,
     *,
     fields: EntityFields,
-    price_basis: Callable[[object], PriceBasis | None],
+    price_basis: Callable[[object], NativeBasis | None],
     continuing: Sequence[ContinuedSeries] = (),
 ) -> list[dict[str, object]]:
     """One entry per observation group of v1's `series-statistics/1` table, in frame order.
     A row `continuing` admits folds into the row it continues, by the rule the statistics
     sink counts by (`folded_series`), so a group and its estimate continuation are one entry.
     The label names the group's entities by role order, after its variable when the version
-    has two or more variables. `price_basis` gives a native unit's price basis from the
-    group's `stat_var`, as v1's long layout reads it (`bundle.native_price_basis`)."""
+    has two or more variables. `price_basis` says what is known of a native unit
+    from the group's `stat_var` (`price_basis.version_price_basis`)."""
     table = pq.read_table(io.BytesIO(statistics)) if statistics else None
     if table is None or table.num_rows == 0:
         return []
@@ -486,7 +486,7 @@ def series_entries(
         unit = _unit_text(
             json.loads(row["facet"]).get("unit"),
             fields,
-            price_basis=price_basis(row["stat_var"]),
+            basis=price_basis(row["stat_var"]),
         )
         if unit is not None:
             entry["unit"] = unit
@@ -793,7 +793,7 @@ def version_facts(
     files: Mapping[FileFormat, RecordedFile],
     release: str,
     dependencies: Dependencies,
-    price_basis: Callable[[object], PriceBasis | None],
+    price_basis: Callable[[object], NativeBasis | None],
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:

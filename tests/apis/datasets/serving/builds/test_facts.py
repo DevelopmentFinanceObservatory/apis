@@ -16,7 +16,6 @@ import pytest
 from dfo_frame_grammar import derive_columns, stream_frame_sha256
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
-from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_select_pivot_enrich
 from dfo_apis.datasets.serving.builds import files as files_module
@@ -38,6 +37,7 @@ from dfo_apis.datasets.serving.builds.files import (
     read_codebook,
     write_version_files,
 )
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.wire.models.manifest import (
     CoverageDimension,
     CoverageModel,
@@ -78,7 +78,12 @@ _LABELS = {
     "dfo/G7": {"label": "G7"},
     "SV_A": {"label": "Aid"},
 }
-_CURRENT = native_price_basis(None, resolved_stat_var_refs=[], shape_qualifier="Nominal")
+
+
+def _CURRENT(_stat_var: object) -> NativeBasis:
+    return NativeBasis("current")
+
+
 _DATASET = "spec_" + "d" * 32
 
 

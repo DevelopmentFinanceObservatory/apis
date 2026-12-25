@@ -302,10 +302,13 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.builds.price_basis import (
+    KEEPS_AMOUNTS,
     QUOTIENT_PRICES,
     NativePrices,
-    native_prices,
+    prices_of,
+    versions_under,
 )
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
@@ -418,6 +421,20 @@ def _keeps_rows(step: Mapping[str, Any]) -> bool:
     return step["op"] == "filter" or (
         step["op"] == _RANK and not _reduces_years(step) and step.get("output") != "position"
     )
+
+
+def _gives_no_amounts(step: Mapping[str, Any]) -> bool:
+    """Whether the values of `step` can be other than amounts of what its inputs are amounts of."""
+    match step["op"]:
+        case "filter" | "join" | "aggregate":
+            return False
+        case "compare":
+            return step["operation"] not in ("sum", "difference")
+        case "growth":
+            return step["operation"] != "difference"
+        case "rank":
+            return step.get("output") == "position"
+    return True
 
 
 def _adds_years(step: Mapping[str, Any]) -> bool:
@@ -1793,6 +1810,17 @@ class StoredVersions:
             return None
         return self._prices_under(tree).one
 
+    def amounts_basis(
+        self, version_ids: Iterable[str], *, keeps_amounts: bool
+    ) -> NativeBasis | None:
+        """What the native units of the rows computed from `version_ids` are at
+        (`NativePrices.basis`), as `price_basis.version_prices` reads it of the version. A value
+        with no unit is an amount only where every step `keeps_amounts`."""
+        prices = NativePrices()
+        for version_id in version_ids:
+            prices |= self._native_prices(version_id)
+        return (prices if keeps_amounts else replace(prices, unnamed=False)).basis
+
     def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:
         """What is known of the native units of every input that `tree` reads (`_native_prices`)."""
         prices = NativePrices()
@@ -1815,20 +1843,11 @@ class StoredVersions:
         have rows for as long as it has one: a definition is not deleted while a stored derived one
         names it (`v2_versions.delete_definition`)."""
         if version_id not in self.native_prices:
-            prices = NativePrices()
-            computed: set[str] = set()
-            read: set[str] = set()
-            pending = [version_id]
-            while pending:
-                if (each := pending.pop()) in read:
-                    continue
-                read.add(each)
-                version = self.version(each)
-                if version.inputs:
-                    computed.add(version.dataset_id)
-                    pending.extend(version.inputs.values())
-                else:
-                    prices |= native_prices(version, self.groupby_index)
+            under = versions_under(
+                [version_id], read=lambda ids: {each: self.version(each) for each in ids}
+            )
+            prices = prices_of(under.values(), self.groupby_index)
+            computed = {each.dataset_id for each in under.values() if each and each.inputs}
             if prices.in_percent and any(
                 verb_of(step) == "share_of"
                 for dataset in computed
@@ -2683,6 +2702,8 @@ def build_derived(
             deadline=deps.deadline,
         )
         quotient_at = source.quotient_prices(frame, computed.evaluation.tree)
+        keeps_amounts = not source.has_step(definition, versions, such=_gives_no_amounts)
+        basis = source.amounts_basis(input_ids, keeps_amounts=keeps_amounts)
         row_fields = {
             **fields,
             **{ref: {**fields.get(ref, {}), "label": name} for ref, name in names.items()},
@@ -2698,6 +2719,7 @@ def build_derived(
                 enrichment=CsvEnrichment(
                     fields=row_fields,
                     code_index=deps.code_index,
+                    price_basis=lambda _stat_var: basis,
                     quotient_prices=quotient_at,
                 ),
                 progress=progress,
@@ -2714,7 +2736,10 @@ def build_derived(
             release=release.release_id,
             resolved=resolved,
             continuing=continuing,
+            basis=basis,
         )
+        if keeps_amounts:
+            facts[KEEPS_AMOUNTS] = True
         if not recorded.keeps_unstated_totals:
             facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
         sides = Sides(
@@ -3563,12 +3588,14 @@ def derived_facts(
     release: str,
     resolved: Mapping[str, Any] | None,
     continuing: Sequence[ContinuedSeries] = (),
+    basis: NativeBasis | None = None,
 ) -> dict[str, object]:
     """The facts of a derived version, read from its frame. They state the rows, the first,
     latest, lowest and highest values of every line, and the span of its periods. They state
     the preview, the files and the resolved periods, with every `growth` start the
     build chose. A row `continuing` admits folds into the `series` entry it continues and into
-    `series_total` (`facts.folded_series`)."""
+    `series_total` (`facts.folded_series`). `basis` is that of its native units of money
+    (`StoredVersions.amounts_basis`)."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
@@ -3576,7 +3603,7 @@ def derived_facts(
         statistics.write(compute_series_statistics_table(chunk))
     finished = statistics.finish()
     series = series_entries(
-        finished.data, fields=fields, price_basis=lambda _: None, continuing=continuing
+        finished.data, fields=fields, price_basis=lambda _: basis, continuing=continuing
     )
     span = finished.figures.span
     facts: dict[str, object] = {

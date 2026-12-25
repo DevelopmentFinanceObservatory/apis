@@ -318,7 +318,7 @@ provenance = "undata/p/UNIDO"
 segment = "unido"
 label = "United Nations Industrial Development Organization (UNIDO)"
 declarations = [
-  # Values at constant 2015 US dollars.
+  # Values at constant 2020 US dollars.
   { series = "undata/unido/SERIES-NA_COD", measurement_qualifier = "RealValue" },
   { series = "undata/unido/SERIES-NA_GDPCOD", measurement_qualifier = "RealValue" },
   { series = "undata/unido/SERIES-SDG9_NV_IND_MANFPC", measurement_qualifier = "RealValue" },
