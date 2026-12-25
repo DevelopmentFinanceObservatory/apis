@@ -2001,6 +2001,60 @@
    "base": "A step would pool places or parties that hold one another's figures.",
    "head": "A step would sum or rank places of different levels, or parties of no known kind or beside a group total that may include them.",
    "why": "The definition says which sums and ranks the code refuses. The code, its title and its channels are the same."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/7/body/built_from/vocabulary",
+   "base": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "head": "voc_67d10e50e44ffbdaaca0647d06b31d45",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 11 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, and equal names in one frame. The words of this reply are the same."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/7/headers/etag",
+   "base": "W/\"e59217cc75c4d6f6\"",
+   "head": "W/\"aec2d6d0382fbd87\"",
+   "why": "The ETag is the hash of the body, whose vocabulary revision differs as the other entries for `COMPOSER_VERSION` 11 state."
+  },
+  {
+   "pointer": "/replay/presentation/component/0/body/resolved_payload/description/built_from/vocabulary",
+   "base": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "head": "voc_67d10e50e44ffbdaaca0647d06b31d45",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 11 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, and equal names in one frame. The words of this reply are the same."
+  },
+  {
+   "pointer": "/replay/presentation/component/1/body/resolved_payload/description/built_from/vocabulary",
+   "base": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "head": "voc_67d10e50e44ffbdaaca0647d06b31d45",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 11 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, and equal names in one frame. The words of this reply are the same."
+  },
+  {
+   "pointer": "/replay/presentation/component/3/body/resolved_payload/description/built_from/vocabulary",
+   "base": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "head": "voc_67d10e50e44ffbdaaca0647d06b31d45",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 11 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, and equal names in one frame. The words of this reply are the same."
+  },
+  {
+   "pointer": "/replay/presentation/component/7/body/resolved_payload/description/built_from/vocabulary",
+   "base": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "head": "voc_67d10e50e44ffbdaaca0647d06b31d45",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 11 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, and equal names in one frame. The words of this reply are the same."
+  },
+  {
+   "pointer": "/replay/presentation/component/8/body/resolved_payload/description/built_from/vocabulary",
+   "base": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "head": "voc_67d10e50e44ffbdaaca0647d06b31d45",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 11 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, and equal names in one frame. The words of this reply are the same."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/0/body/resolved_payload/description/built_from/vocabulary",
+   "base": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "head": "voc_67d10e50e44ffbdaaca0647d06b31d45",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 11 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, and equal names in one frame. The words of this reply are the same."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/5/body/resolved_payload/description/built_from/vocabulary",
+   "base": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "head": "voc_67d10e50e44ffbdaaca0647d06b31d45",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 11 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, and equal names in one frame. The words of this reply are the same."
   }
  ],
  "pending": []
