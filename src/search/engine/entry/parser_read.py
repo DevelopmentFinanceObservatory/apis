@@ -49,6 +49,7 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, LLMOutputInvalid, QuestionUnread
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.conjoin import VARIABLES_CLAMPED
+from search.engine.entry.currency_words import with_written_currencies
 from search.engine.entry.entity_guard import (
     drops_every_place,
     unsupported_entities,
@@ -173,8 +174,9 @@ def _request(
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
     clamped (`clamped`), with the clamp's warnings, without the years `query` does not give
     (`invented_years.without_invented_years`), with the purpose codes that `query` writes and
-    `target` leaves out (`sector_words.with_written_codes`), and a part for each of the sectors that
-    `query` compares (`sector_words.with_compared_apart`). Without `routing` the request's
+    `target` leaves out (`sector_words.with_written_codes`), a part for each of the sectors that
+    `query` compares (`sector_words.with_compared_apart`), and the currencies that `query` names
+    (`currency_words.with_written_currencies`), with a warning for each no part takes. Without `routing` the request's
     `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
     route the analysis reads as.
 
@@ -193,6 +195,8 @@ def _request(
         index=get_index(),
     )
     parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())
+    parts, unread_currencies = with_written_currencies(parts, query=query)
+    warnings = (*warnings, *map(qualifier_dropped_warning, unread_currencies))
     request = request.model_copy(update={"parts": parts})
     refuse_unanswerable(request)
     if not routing:
