@@ -40,6 +40,7 @@ def served_rows(
     *,
     version: Version | None,
     component: str | None = None,
+    names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """A component's `payload.rows` (`row_projection.served_rows`), the rows of `version`, `None`
     for a saved v1 card on a frame with no v2 version, with the label read
@@ -66,6 +67,7 @@ def served_rows(
             version=version,
             deadline=deadline,
             datasets=runtime.store,
+            names=names,
         )
     except GraphReadError:
         raise _labels_unavailable() from None

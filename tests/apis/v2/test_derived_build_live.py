@@ -15,7 +15,9 @@ import threading
 import time
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import cast
 
 import httpx
@@ -32,7 +34,7 @@ from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds import measure_changes
+from dfo_apis.datasets.analysis.builds import measure_changes, variable_names
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
@@ -4933,7 +4935,16 @@ def test_the_plan_counts_heads_without_a_source_and_those_over_the_anonymous_row
     assert (planned.without_source, planned.over_anonymous_rows) == (1, 2)
 
 
-def test_a_component_names_each_variable_that_a_calculation_wrote(rig):
+def _csv_names(rig, facts: dict) -> dict[str, str]:
+    """The name of each variable in the CSV of the version of `facts`, by its id."""
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, facts["id"])
+    with rig.runtime.files.open(*file_location(version, "csv")) as source:
+        rows = csv.DictReader(io.StringIO(source.read().decode("utf-8-sig")))
+        return {row["stat_var"]: row["stat_var_label"] for row in rows}
+
+
+def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypatch):
     """The rows, the axis, the legend and the picker of a drawing give the name of the step, also
     where a `join` has the rows of two and where a stored calculation wrote them."""
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
@@ -4957,6 +4968,23 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
         assert "written_by" not in created.json()
+        # An id is in no label of the facts, also of a version stored with one.
+        first, second = sorted(expected)
+        labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
+        assert labels == expected
+        [(facts,)] = _sql(
+            "SELECT facts FROM datasets.v2_version WHERE id = %s", created.json()["id"]
+        )
+        ids = {name: ref for ref, name in _csv_names(rig, created.json()).items()}
+        assert ids.keys() == expected
+        bare = json.dumps(facts["series"]).replace(first, ids[first]).replace(second, ids[second])
+        _sql(
+            "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+            json.dumps({"series": json.loads(bare)}),
+            created.json()["id"],
+        )
+        again = rig.client.get(f"/v2/datasets/{dataset}/versions/{created.json()['id']}")
+        assert again.json()["series"] == created.json()["series"]
         with rig.store.transaction() as tx:
             version = v2_versions.get_version(tx, created.json()["id"])
         assert version is not None
@@ -4976,6 +5004,23 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig):
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
         assert len(by_unit) == 2
+
+    reads = []
+    read = variable_names._read_lineage
+    monkeypatch.setattr(
+        variable_names,
+        "_read_lineage",
+        lambda *args, **named: reads.append(args) or read(*args, **named),
+    )
+    state = {"select": {"intent": {"select": {"stat_var": f"dcid:{ids[first]}"}}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+    with rig.runtime.request_scope():
+        enrichment = rig.runtime.definition_deps().enrichment
+        runtime = replace(rig.runtime, enrichment=enrichment)
+        drawn = version_payload(runtime, version, kind="bar", state=state, revision=revision)
+    assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
+    assert len(reads) == 1
+    assert "names" not in drawn
 
 
 def _built_ago(version_id: str, days: int) -> datetime:

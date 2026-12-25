@@ -633,7 +633,11 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
         lambda: component_pass._check_draw(
             {"kind": "table", "editing_state": state},
             SimpleNamespace(
-                dataset_id="spec_example", version_id="version_next", inputs={}, manifest=None
+                dataset_id="spec_example",
+                version_id="version_next",
+                inputs={},
+                manifest=None,
+                facts={},
             ),
             deps,
         )

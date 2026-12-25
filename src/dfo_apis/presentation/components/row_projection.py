@@ -18,11 +18,11 @@ from typing import Any
 import pyarrow as pa
 from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cell_array, unit_cell_from_json
 
+from dfo_apis.datasets.analysis.builds.variable_names import frame_variables, variable_labels
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
 from dfo_apis.datasets.serving.builds.files import LABEL_FIELD, CsvEnrichment, enriched_chunks
 from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.presentation.components.selection import bounded_rows, encoded
-from dfo_apis.presentation.components.variable_names import variable_labels
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
@@ -54,6 +54,7 @@ def read_enrichment(
     version: Version | None,
     deadline: float | None,
     datasets: DatasetStore | None = None,
+    names: Mapping[str, str] | None = None,
 ) -> CsvEnrichment:
     """The enrichment of the rows of `table`, read from the graph when they are served: the
     fields of the nodes the rows name (`facts.frame_refs`, `facts.read_entity_fields`), read
@@ -62,7 +63,7 @@ def read_enrichment(
     `version`, the version the rows are of, gave its native units (`version_price_basis`), none
     for a saved v1 card's rows of no v2 version. `datasets` holds the definitions that name the
     variables a calculation wrote (`variable_names.variable_labels`), which have no name without
-    it. The read stops at `deadline`, an absolute `time.monotonic()` value, or at the graph
+    it, and `names` the labels of the variables where a drawing of the rows has read them. The read stops at `deadline`, an absolute `time.monotonic()` value, or at the graph
     transport's timeout when it is `None`.
 
     Raises:
@@ -71,10 +72,15 @@ def read_enrichment(
     frame = Frame(columns=tuple(table.column_names), table=table)
     refs = frame_refs(lambda: iter([frame]))
     fields = read_entity_fields(lookup, refs, deadline=deadline)
-    named = variable_labels(
-        refs, version=version, datasets=datasets, enrichment=lookup, deadline=deadline
-    )
-    fields = {**fields, **{ref: {LABEL_FIELD: label} for ref, label in named.items()}}
+    if names is None:
+        names = variable_labels(
+            {ref: fields.get(ref, {}).get(LABEL_FIELD) for ref in frame_variables(table)},
+            version=version,
+            datasets=datasets,
+            enrichment=lookup,
+            deadline=deadline,
+        )
+    fields = {**fields, **{ref: {LABEL_FIELD: label} for ref, label in names.items()}}
     return CsvEnrichment(
         fields=fields,
         code_index=code_index,
@@ -118,6 +124,7 @@ def served_rows(
     version: Version | None,
     deadline: float | None,
     datasets: DatasetStore | None = None,
+    names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of a version's canonical Parquet as read (`selection.read_rows`,
     `stored_rows`), as route 11's JSON pages state them (`page_rows`), within the component
@@ -131,7 +138,13 @@ def served_rows(
     """
     return bounded_rows(
         projected_rows(
-            lookup, code_index, rows, version=version, deadline=deadline, datasets=datasets
+            lookup,
+            code_index,
+            rows,
+            version=version,
+            deadline=deadline,
+            datasets=datasets,
+            names=names,
         )
     )
 
@@ -144,6 +157,7 @@ def projected_rows(
     version: Version | None,
     deadline: float | None,
     datasets: DatasetStore | None = None,
+    names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of `version`, as route 11's JSON pages state them (`page_rows`), before the
     component bound `served_rows` applies.
@@ -157,7 +171,13 @@ def projected_rows(
     return page_rows(
         table,
         read_enrichment(
-            lookup, code_index, table, version=version, deadline=deadline, datasets=datasets
+            lookup,
+            code_index,
+            table,
+            version=version,
+            deadline=deadline,
+            datasets=datasets,
+            names=names,
         ),
     )
 

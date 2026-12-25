@@ -219,9 +219,13 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     runtime = SimpleNamespace(
         definition_deps=lambda: deps,
         settings=SimpleNamespace(definition_timeout_seconds=30),
+        store=None,
     )
 
     version = SimpleNamespace(
+        version_id="cv_example",
+        dataset_id="spec_example",
+        facts={},
         inputs={},
         manifest={"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}},
     )
@@ -253,6 +257,7 @@ def test_a_variable_named_only_by_its_own_id_has_no_label_in_any_row() -> None:
     runtime = SimpleNamespace(
         definition_deps=lambda: deps,
         settings=SimpleNamespace(definition_timeout_seconds=30),
+        store=None,
     )
     table = pa.table(
         {
@@ -285,7 +290,9 @@ def test_a_component_label_read_past_its_deadline_answers_a_retryable_503() -> N
 
     deps = SimpleNamespace(enrichment=_Lookup(), code_index=None, deadline=None)
     runtime = SimpleNamespace(
-        definition_deps=lambda: deps, settings=SimpleNamespace(definition_timeout_seconds=-1)
+        definition_deps=lambda: deps,
+        settings=SimpleNamespace(definition_timeout_seconds=-1),
+        store=None,
     )
     rows = [{"stat_var": "dcid:SV_A", "financingRecipient": "country/KEN"}]
 

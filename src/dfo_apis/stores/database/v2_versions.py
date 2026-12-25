@@ -1259,6 +1259,46 @@ def oldest_built_at(tx: Transaction, read: Mapping[str, datetime]) -> dict[str, 
     }
 
 
+@dataclass(frozen=True)
+class Naming:
+    """What the names of a version's variables rest on (`builds.variable_names`): the version and
+    its dataset, the versions it read, the title its facts state, the step they record for each
+    variable it wrote, and the `dcid:` variables that the trace of a base version resolved to."""
+
+    version_id: str
+    dataset_id: str
+    inputs: Mapping[str, str]
+    sentence: str | None = None
+    written_by: Mapping[str, str] = field(default_factory=dict)
+    resolved: tuple[str, ...] = ()
+
+
+def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming]:
+    """The naming of each of `version_ids` that has a row, by id, in one read of what it holds."""
+    rows = tx.fetch_all(
+        "SELECT id, dataset_id, inputs, facts -> 'sentence' AS sentence, "
+        "facts -> 'written_by' AS written_by, "
+        "manifest #> '{trace,resolved_stat_vars}' AS resolved "
+        "FROM datasets.v2_version WHERE id = ANY(%s)",
+        (list(version_ids),),
+    )
+    return {
+        cast(str, row["id"]): Naming(
+            version_id=cast(str, row["id"]),
+            dataset_id=cast(str, row["dataset_id"]),
+            inputs=cast("Mapping[str, str]", row["inputs"]),
+            sentence=sentence if isinstance(sentence := row["sentence"], str) else None,
+            written_by=cast("Mapping[str, str]", row["written_by"] or {}),
+            resolved=()
+            if row["inputs"]
+            else tuple(
+                each["ref"] for each in cast("Sequence[Mapping[str, str]]", row["resolved"] or ())
+            ),
+        )
+        for row in rows
+    }
+
+
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
     """The row of `version_id`, a replacing version, while a reader can follow a replaced
     version's `next` to it: stored, with no withdrawal record and not expired on the database

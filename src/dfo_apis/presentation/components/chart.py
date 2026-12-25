@@ -21,10 +21,14 @@ from dfo_frame_grammar import (
     STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
     VALUE_COLUMN,
     Frame,
+    unit_cells,
+    unit_codes,
 )
 
+from dfo_apis.datasets.analysis.builds.variable_names import frame_variables, variable_labels
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.presentation.components.saved_on import OriginalUnread, SavedOn
 from dfo_apis.presentation.components.selection import (
@@ -34,7 +38,6 @@ from dfo_apis.presentation.components.selection import (
     bounded_rows,
     encoded,
 )
-from dfo_apis.presentation.components.variable_names import variable_labels
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry, CatalogueRelease
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal, BindingInvalid, ResourceExhausted
 from dfo_data_tools.assembler.core.frame_view import (
@@ -81,6 +84,8 @@ class ChartDrawing:
 
     rows: list[dict[str, object]]
     _chart: Mapping[str, object]
+    names: Mapping[str, str] = field(default_factory=dict)
+    """The label of each variable that `rows` are of, by its bare id."""
     _identity: tuple[str, int] | None = None
 
     def at_revision(self, *, component_id: str, revision: int) -> ChartDrawing:
@@ -237,7 +242,10 @@ def draw_chart(
                 "limit_exceeded",
                 "The resolved chart and its rows must fit in the component response.",
             )
-        return ChartDrawing(rows=rows, _chart=chart)
+        # A reader of the rows names their variables as the drawing does.
+        drawn = {str(row["stat_var"]).removeprefix("dcid:") for row in rows if row.get("stat_var")}
+        names = {ref: frame.labels[ref] for ref in sorted(drawn) if ref in frame.labels}
+        return ChartDrawing(rows=rows, _chart=chart, names=names)
 
 
 def frame_view(
@@ -451,11 +459,12 @@ def _labels(
         facts = {}
     bare = {ref: values["label"] for ref, values in facts.items() if values.get("label")}
     bare |= variable_labels(
-        refs,
+        {ref: bare.get(ref) for ref in frame_variables(frame.table)},
         version=version,
         datasets=datasets,
         enrichment=enrichment,
         deadline=bounded_deadline(None),
+        units=unit_texts(frame),
     )
     return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
 
@@ -470,6 +479,17 @@ def _data_built_at(version: Version, *, datasets: DatasetStore | None) -> dateti
         return stated
     with datasets.transaction(deadline=bounded_deadline(None)) as tx:
         return v2_versions.data_built_at(tx, version)
+
+
+def unit_texts(frame: Frame) -> list[str]:
+    """The text of each distinct unit of `frame`. That of a composed unit names the variables whose
+    amounts have no unit."""
+    from dfo_apis.datasets.serving.builds.files import served_unit_text
+
+    column = frame.table.column(UNIT_COLUMN)
+    return [
+        text for cell in unit_cells(column, unit_codes(column)) if (text := served_unit_text(cell))
+    ]
 
 
 def chart_manifest(
