@@ -193,6 +193,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     BACKLOG_FULL,
     CALLER_QUEUE_FULL,
     GUEST_BACKLOG_FULL,
+    GUEST_QUEUE_FULL,
     CallerQueueFull,
     Job,
     guest_options,
@@ -537,9 +538,8 @@ def _job_for(
         except OperationBacklogFull:
             raise stored_problem(GUEST_BACKLOG_FULL if guest else BACKLOG_FULL) from None
         except CallerQueueFull:
-            raise ProblemError(
-                "rate_limited", detail=str(CALLER_QUEUE_FULL["detail"]), retry_after=60
-            ) from None
+            full = GUEST_QUEUE_FULL if guest else CALLER_QUEUE_FULL
+            raise ProblemError("rate_limited", detail=str(full["detail"]), retry_after=60) from None
         # A build this call raised from `background` (`create_or_join`) is still queued, and
         # goes to the worker on the default queue.
         if inserted and slot is not None and job.state == "running":

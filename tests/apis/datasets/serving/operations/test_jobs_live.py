@@ -44,6 +44,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     JOB_LEASE_SECONDS,
     JOB_MAX_ATTEMPTS,
+    JOINED_QUEUE_FULL,
     OOM_REPEAT_WINDOW,
     QUEUED_REDISPATCH_AFTER,
     TOO_MANY_ROWS,
@@ -53,6 +54,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     guest_options,
     insert_file_job,
     insert_pass_job,
+    problem_for,
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
@@ -1840,9 +1842,22 @@ def test_a_hand_off_past_the_backlog_cap_fails_the_job_at_its_attempt(store, clo
     assert handed is not None and handed.state == "pending"
 
 
+def test_a_v1_operation_takes_no_place_of_the_guests_share(store, clock):
+    limits = {"backlog_max": 2, "deadline_seconds": _DEADLINE_SECONDS}
+    jobs = LiveJobStore(store=store, now=clock, **limits)
+    _create_v1(LiveOperationStore(store=store, now=clock, **limits), "a")
+    options = dict(guest_options(None))
+
+    job, inserted = _create(jobs, inline=False, options=options)
+
+    assert (job.state, inserted) == ("pending", True)
+    with pytest.raises(OperationBacklogFull):
+        _create(jobs, inline=False, options=options, mode=rebuild_mode("cv_" + "a" * 32))
+
+
 def test_a_guests_hand_off_fails_at_half_the_backlog_and_another_callers_does_not(store, clock):
     jobs = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
-    guest, _ = _create(jobs, inline=True, options=dict(guest_options(None)))
+    guest, _ = _create(jobs, inline=True, caller="ip:a", options=dict(guest_options(None)))
     other, _ = _create(jobs, inline=True, mode=rebuild_mode("cv_" + "a" * 32))
 
     failed = jobs.hand_off(guest.id, attempt=1)
@@ -1852,4 +1867,6 @@ def test_a_guests_hand_off_fails_at_half_the_backlog_and_another_callers_does_no
 
     assert failed is not None and handed is not None
     assert (failed.state, failed.problem) == ("failed", GUEST_BACKLOG_FULL)
+    assert problem_for(failed, "ip:a") == GUEST_BACKLOG_FULL
+    assert problem_for(failed, "user:b") == JOINED_QUEUE_FULL
     assert handed.state == "pending"
