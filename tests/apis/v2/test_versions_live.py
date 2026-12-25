@@ -844,8 +844,10 @@ def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_
         assert "unit_conversion_unavailable" not in [each["code"] for each in warnings]
         return [each["detail"] for each in warnings if each["code"] == "unit_not_as_stated"]
 
+    _sql("UPDATE datasets.v2_version SET description = NULL")
     first = refreshed()
     assert len(first) == 1
+    assert _sql("SELECT description IS NOT NULL FROM datasets.v2_version") == [(True,)]
     assert refreshed() == first
     # A version from before the code has the warning under another one.
     _sql(
@@ -2289,6 +2291,26 @@ def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replac
         followed = rig.client.get(following["href"])
         assert followed.status_code == 200
         assert followed.json()["id"] == _REPLACEMENT
+
+
+def test_no_dataset_route_states_the_stored_description(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    dataset = f"/v2/datasets/{rig.dataset}"
+    reads = (dataset, f"{dataset}/versions", f"{dataset}/versions/{cv}")
+    reads = (*reads, f"{dataset}/versions/{cv}/data?format=json")
+    with store.transaction() as tx:
+        assert v2.get_descriptions(tx, [cv])[cv]["record"]
+    before = [rig.client.get(path).json() for path in reads]
+    with store.transaction() as tx:
+        v2.put_description(tx, cv, {"record": "words of the description"})
+
+    after = [rig.client.get(path) for path in reads]
+
+    assert [each.status_code for each in after] == [200] * len(reads)
+    assert [each.json() for each in after] == before
+    assert not any("words of the description" in each.text for each in after)
+    assert "words of the description" not in rig.post().text
 
 
 def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):

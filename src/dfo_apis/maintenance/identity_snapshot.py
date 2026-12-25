@@ -626,7 +626,7 @@ UNREAD = _declared(
     ),
     (
         "datasets.v2_version",
-        "release facts files window_end resolved_periods manifest",
+        "release facts files window_end resolved_periods manifest description",
         _COPY,
     ),
     ("datasets.version_artifact", "rendering_key media_type", _OWN),

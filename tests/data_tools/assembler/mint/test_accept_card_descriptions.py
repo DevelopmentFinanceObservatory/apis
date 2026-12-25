@@ -2962,6 +2962,126 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
     assert "freshness" not in described.provenance
 
 
+def test_a_name_of_today_goes_before_the_one_a_build_stored(release) -> None:
+    """A stored name is for what has none today. The sentences of the steps read it, and each
+    reference that has it is marked `at_mint`. A currency has its noun today, and a dataset is called what its steps call it."""
+    malaria, code, dataset = "MalariaGrantDisbursements", "country/OLD", "spec_" + "a" * 32
+    frame = described_frame(malaria_frame())
+    labels = {
+        ref: name
+        for ref, name in frame.labels.items()
+        if not ref.endswith((malaria, "CurrencyUSD"))
+    }
+    kept = {"column": "recipient", "values": [code]}
+    read = VersionRef(id=dataset, content_version="cv_" + "a" * 32, label="Grants")
+    steps = [
+        Step(id="s1", op="retrieve", input=read),
+        Step(id="s2", op="filter", input="s1", params={"predicates": [kept]}),
+    ]
+    record = frame.description_record
+    assert record is not None
+    frame = dataclasses.replace(
+        frame,
+        labels=labels | {dataset: "Grants", malaria: malaria},
+        description_record=record.model_copy(update={"steps": steps}),
+    )
+    window = {"start": "2020", "end": "2022"}
+    bindings = [
+        {"dimension": "stat_var", "values": [f"dcid:{malaria}"]},
+        {"dimension": "recipient", "values": ["country/ETH"]},
+    ]
+    series = resolve_selectors(
+        resolved_frame=frame, selectors=[{"bindings": bindings}], window=window
+    )
+    bound = bind_all(resolved_frame=frame, series=series, window=window)
+    intent = member_intent(frame, "line_chart", window=window)
+
+    described = with_card_description(
+        minted=mint_component(
+            member="line_chart",
+            merged_intent=intent,
+            resolved_frame=frame,
+            series=series,
+            bound_series=bound,
+            release=release,
+            clock=_clock,
+        ),
+        member="line_chart",
+        merged_intent=intent,
+        resolved_frame=frame,
+        series=series,
+        bound_series=bound,
+        described=DescribedRevision(
+            vocabulary_source=vocabulary_source(todays_vocabulary()),
+            component_id="cmp_" + "a" * 20,
+            revision=1,
+            v2=True,
+            names={dataset: "Grants (2)"},
+            stored_names={
+                "country/ETH": "Abyssinia",
+                malaria: "Old grants",
+                code: "Old land",
+                "CurrencyUSD": "US dollars",
+            },
+        ),
+    ).description
+
+    assert described is not None
+    said = json.dumps(described)
+    assert "Abyssinia" not in said and "Ethiopia" in said
+    assert [step["text"] for step in described["steps"] if step["id"] == "s2"] == [
+        "Kept the values of grants (2) for Old land."
+    ]
+    marked = []
+
+    def walk(value):
+        for each in value.values() if isinstance(value, dict) else value:
+            if isinstance(each, (dict, list)):
+                walk(each)
+        if isinstance(value, dict) and value.get("at_mint"):
+            marked.append(value["label"])
+
+    walk(described)
+    assert set(marked) == {"Old grants"}
+
+
+@pytest.mark.parametrize(
+    ("told", "amount"),
+    [
+        (None, "US$120"),
+        (lambda _unit, _variable: None, "US$120"),
+        (
+            lambda _unit, _variable: {"currency": "USD", "prices": "constant", "base_year": 2015},
+            "US$120 (constant 2015 prices)",
+        ),
+        (
+            lambda _unit, _variable: "Current PPP international dollars",
+            "120 current PPP international dollars",
+        ),
+        (lambda _unit, _variable: "Constant prices", "120"),
+    ],
+    ids=["no-prices-told", "as-stored", "constant", "purchasing-power", "no-currency"],
+)
+def test_a_lead_is_in_the_unit_that_the_drawing_states(
+    frame_store, revision_store, release_registry, told, amount
+) -> None:
+    frame = dataclasses.replace(described_frame(malaria_frame()), priced_unit=told)
+    frame_store.put(resolved_frame=frame)
+    select = {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"}
+
+    created = write(
+        member_intent(frame, "line_chart", select=select),
+        vocabulary=todays_vocabulary(measure="Malaria grant disbursements"),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    described = _description(created.resolved_payload)
+    said = f"Malaria grant disbursements for Ethiopia stood at {amount} in 2022."
+    assert (described["lead"], described["about"]["unit"]["ref"]) == (said, "CurrencyUSD")
+
+
 _WEO = "provenance/IMFWorldEconomicOutlook"
 
 

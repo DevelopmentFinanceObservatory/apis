@@ -33,6 +33,7 @@ from typing import Any, Final
 
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.steps_text import (
+    PartyNouns,
     StepLeftOut,
     counted,
     left_out_of,
@@ -67,6 +68,7 @@ def caveat_text(
     vocabulary: Vocabulary,
     grain: str | None,
     family: FlowFamily | None,
+    parties: PartyNouns | None = None,
 ) -> str:
     """The sentence of a served caveat.
 
@@ -76,6 +78,7 @@ def caveat_text(
         vocabulary: today's words.
         grain: the version's period grain ("year"), which names a count of periods.
         family: the flow family whose role wording names a step's parties.
+        parties: as `steps_text.describe_steps` takes them.
     """
     kind = caveat["kind"]
     if kind == "reporters_summed":
@@ -107,6 +110,7 @@ def caveat_text(
             vocabulary=vocabulary,
             grain=grain,
             family=family,
+            parties=parties,
         )
     scope = _for(series, "series") + periods
     if entities:
@@ -147,12 +151,13 @@ def _left_out(
     vocabulary: Vocabulary,
     grain: str | None,
     family: FlowFamily | None,
+    parties: PartyNouns | None,
 ) -> str:
     """What the step left out: the observation group, for the entities. The step's reasons follow when
     their counts add up to the caveat's. The parties of pooled roles the step left out follow,
     counted as its sentence counts them, with the members of left-out totals that have no rank.
     A step no id matches is named by its id."""
-    step = left_out_of(steps, step_id, vocabulary, grain=grain, family=family)
+    step = left_out_of(steps, step_id, vocabulary, grain=grain, family=family, parties=parties)
     operation = step.operation if step is not None else f"step {step_id}"
     reasons = step.reasons if step is not None else []
     pooled = _pooled_left_out(step, operation, periods)

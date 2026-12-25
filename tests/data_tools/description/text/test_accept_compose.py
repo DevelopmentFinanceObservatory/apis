@@ -15,6 +15,7 @@ the quotient chain of gross ODA disbursements per gross national income. Reason 
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
@@ -43,6 +44,7 @@ from dfo_data_tools.description.records.facts import (
     InputVersion,
     LabelEvidence,
     ReportedValue,
+    RoleCount,
     SelectionFacts,
     SeriesFacts,
     SourceEvidence,
@@ -1954,6 +1956,137 @@ def test_a_card_drawn_from_a_computed_version_names_no_measure_or_fixed_values()
 
     assert "measure" not in served["about"]
     assert "fixed" not in served["about"]
+
+
+@pytest.mark.parametrize(
+    ("record", "data"),
+    [
+        (_worked_example(), f"/v2/datasets/{_SPEC_ID}/versions/{_CV}"),
+        (quotient_record(), None),
+    ],
+    ids=["dataset", "computed"],
+)
+def test_a_card_of_v2_links_the_routes_of_v2(record, data):
+    from dfo_data_tools.description.text.compose import describe_card
+
+    def links(value: Any) -> list[str]:
+        if isinstance(value, dict):
+            return [link for each in value.values() for link in links(each)]
+        if isinstance(value, list):
+            return [link for each in value for link in links(each)]
+        return [value] if isinstance(value, str) and value.startswith("/") else []
+
+    def words(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: words(each) for key, each in value.items()}
+        if isinstance(value, list):
+            return [words(each) for each in value]
+        return "" if isinstance(value, str) and value.startswith("/") else value
+
+    selection = selection_facts(drawn_series("ratio", {}))
+    card = functools.partial(
+        describe_card, record, selection, todays_words(), component_id="cmp_12345678", revision=1
+    )
+    served, legacy = card(v2=True), card()
+
+    assert links(served) and all(link.startswith("/v2/") for link in links(served))
+    assert data is None or served["cite"]["data"] == data
+    assert words(served) == words(legacy)
+
+
+@pytest.mark.parametrize(
+    ("role", "counted", "values", "family", "noun"),
+    [
+        ("financingProvider", 2, None, "aid", "providers"),
+        ("financingRecipient", 2, None, "debt_stock", "debtors"),
+        ("observationAbout", 2, ["country/KEN", "country/GHA"], None, "countries"),
+        ("observationAbout", 2, ["country/KEN", "africa"], None, None),
+        ("observationAbout", 2, None, None, None),
+        ("financingProvider", 1, None, "aid", "left out"),
+        # Nobody counted the parties, and the definition leaves the role open.
+        ("financingProvider", None, None, "aid", "providers"),
+        (SECTOR, None, None, None, "left out"),
+        (None, None, None, None, "unknown"),
+    ],
+)
+def test_the_parties_of_a_dataset_are_named_by_the_role_they_fill(
+    role, counted, values, family, noun
+):
+    from dfo_data_tools.description.text.blocks import party_nouns
+
+    dimension = DimensionFacts(
+        property=role or "observationAbout",
+        within=None,
+        values=None
+        if values is None
+        else [DimensionValue(value=value, variables=1) for value in values],
+        undeclared_variables=0,
+        partial=False,
+    )
+    record = _worked_example()
+    record = record.model_copy(
+        update={
+            "variables": record.variables.model_copy(
+                update={"dimensions": [dimension] if role else None, "family": family}
+            ),
+            "series": record.series.model_copy(
+                update={
+                    "entities_by_role": None
+                    if counted is None
+                    else [RoleCount(role=role, entities=counted)]
+                }
+            ),
+        }
+    )
+
+    nouns = party_nouns([record], todays_words())
+
+    if noun == "unknown":
+        assert nouns == {}
+        return
+    [roles] = nouns.values()
+    if noun == "left out":
+        assert roles == {}
+    else:
+        assert (roles[role] and roles[role].plural) == noun
+
+
+@pytest.mark.parametrize(
+    ("places", "partial", "label"),
+    [
+        (["country/KEN"], False, "country"),
+        (["africa"], False, "place"),
+        (["country/KEN", "country/GHA"], False, "country"),
+        (["country/KEN", "country/GHA"], True, "place"),
+        (["country/KEN", "africa"], False, "place"),
+    ],
+)
+def test_a_card_of_v2_names_a_place_that_fills_no_flow_role_in_words(places, partial, label):
+    """One place is fixed by the definition. Of several, the card draws the first."""
+    from dfo_data_tools.description.text.compose import describe_card
+
+    place = "observationAbout"
+    values = [DimensionValue(value=each, variables=1) for each in places]
+    dimension = DimensionFacts(
+        property=place, within=None, values=values, undeclared_variables=0, partial=partial
+    )
+    facts = (
+        {"fixed": [FixedValue(property=place, value=places[0])], "dimensions": []}
+        if len(places) == 1
+        else {"fixed": [], "dimensions": [dimension]}
+    )
+    record = _worked_example()
+    record = record.model_copy(update={"variables": record.variables.model_copy(update=facts)})
+    selection = selection_facts(drawn_series("s", {place: places[0]}))
+
+    def labels(v2: bool) -> list[str]:
+        about = describe_card(
+            record, selection, todays_words(), component_id="cmp_12345678", revision=1, v2=v2
+        )["about"]
+        named = [*about["fixed"], *about["drawn"]["dimensions"]]
+        return [each["property"]["label"] for each in named]
+
+    assert (labels(True), labels(False)) == ([label], [place])
 
 
 _WDI = "worldBank/NY_GDP_MKTP_CD"

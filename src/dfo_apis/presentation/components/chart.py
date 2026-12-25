@@ -74,6 +74,7 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+    from dfo_apis.presentation.components.card_description import CardDescriber
     from dfo_apis.stores.database.store import DatasetStore
     from dfo_apis.stores.database.v2_versions import Version
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -94,6 +95,8 @@ class ChartDrawing:
     _chart: Mapping[str, object]
     names: Mapping[str, str] = field(default_factory=dict)
     """The label of each variable that `rows` are of, by its bare id."""
+    description: Mapping[str, object] | None = None
+    """What the card is described by (`card_description.CardDescriber`), outside the chart."""
     _identity: tuple[str, int] | None = None
 
     def at_revision(self, *, component_id: str, revision: int) -> ChartDrawing:
@@ -188,6 +191,8 @@ def draw_chart(
     saved_on: SavedOn | None = None,
     led: bool = True,
     priced_unit: Callable[[object, object], Mapping[str, object] | str | None] | None = None,
+    describer: CardDescriber | None = None,
+    ordinal: bool = False,
     price_basis: Callable[[object], NativeBasis | None] | None = None,
 ) -> ChartDrawing:
     """Resolve and validate a drawing without changing either store. With `saved_on`, a mapped
@@ -195,7 +200,8 @@ def draw_chart(
     when `version` lacks a listed value. Without `led` no label says that its values are changes or
     ranks (`variable_names.written_labels`). `priced_unit` gives the currency and prices the drawing
     states for a native unit (`ResolvedFrame.priced_unit`), and `price_basis` the basis its labels
-    name a unit at (`_with_unit_labels`)."""
+    name a unit at (`_with_unit_labels`). `describer` describes the card drawn. `ordinal` says that
+    the values are ranks (`ResolvedFrame.ordinal`)."""
     member = _MEMBER.get(kind) if isinstance(kind, str) else None
     if member is None or not isinstance(intent, Mapping):
         raise SelectionRejected(
@@ -214,7 +220,9 @@ def draw_chart(
     with _selection_errors(pointer=_INTENT_POINTER):
         read = _draw_frame if led else functools.partial(_read_frame, led=False)
         frame = read(stream, version=version, datasets=datasets, enrichment=enrichment)
-        frame = replace(_with_unit_labels(frame, price_basis), priced_unit=priced_unit)
+        frame = replace(
+            _with_unit_labels(frame, price_basis), priced_unit=priced_unit, ordinal=ordinal
+        )
         load_original = None
         if saved_on is not None:
             frame = replace(frame, codes_by_label=saved_on.codes_by_label(frame))
@@ -250,6 +258,7 @@ def draw_chart(
                 revision=0,
                 changed=(),
                 catalog_version=release.catalog_version,
+                ordinal=ordinal,
             ),
             **period_fields(intent=candidate.stored_intent, component=candidate.minted.component),
         }
@@ -267,7 +276,14 @@ def draw_chart(
             and isinstance(cell, str)
         }
         names = {ref: frame.labels[ref] for ref in sorted(drawn) if ref in frame.labels}
-        return ChartDrawing(rows=rows, _chart=chart, names=names)
+        return ChartDrawing(
+            rows=rows,
+            _chart=chart,
+            names=names,
+            description=describer.describe(candidate, frame=frame, names=names)
+            if describer
+            else None,
+        )
 
 
 def frame_view(

@@ -426,6 +426,23 @@ def _axes(draw: ImageDraw.ImageDraw, values: list[float], font: _Font) -> Callab
     return lambda value: bottom - (bottom - top) * (value / scale - low) / span
 
 
+def _rank_axis(
+    draw: ImageDraw.ImageDraw, values: list[float], font: _Font
+) -> Callable[[float], float]:
+    """The value axis of ranks, with 1 at the top and whole numbers beside it."""
+    left, top, right, bottom = _PLOT
+    last = max(2, math.ceil(max(values)))
+
+    def y(rank: float) -> float:
+        return top + (bottom - top) * (rank - 1) / (last - 1)
+
+    for rank in dict.fromkeys(round(1 + (last - 1) * number / 4) for number in range(5)):
+        draw.line((left, y(rank), right, y(rank)), fill=_GRID)
+        draw.text((left - 7, y(rank)), str(rank), fill=_DARK, font=font, anchor="rm")
+    draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
+    return y
+
+
 def _ticks(draw: ImageDraw.ImageDraw, ticks: list[tuple[float, str]], font: _Font) -> None:
     if not ticks:
         return
@@ -453,6 +470,7 @@ def _lines(
     font: _Font,
     *,
     continuation: Continuation | None,
+    ordinal: bool = False,
 ) -> str:
     periods = {_period(row.get(TIME_PERIOD_COLUMN)) for row in rows}
     if None in periods:
@@ -471,7 +489,7 @@ def _lines(
     values = [point.value for _, points in visible for point in points if point.value is not None]
     if not values:
         return "No dated values to plot."
-    y = _axes(draw, values, font)
+    y = (_rank_axis if ordinal else _axes)(draw, values, font)
     left, _, right, _ = _PLOT
     first, last = min(dated), max(dated)
 
@@ -504,12 +522,16 @@ def _bars(
     rows: Sequence[Mapping[str, Any]],
     selected: str | None,
     font: _Font,
+    *,
+    ordinal: bool = False,
 ) -> str:
     values = [
         (row, value)
         for row in rows
         if row.get(STATUS_COLUMN) is None and (value := _number(row.get(VALUE_COLUMN))) is not None
     ]
+    if ordinal and len({row.get(TIME_PERIOD_COLUMN) for row, _ in values}) == 1:
+        values.sort(key=lambda each: each[1])
     shown = values[:_BAR_MAX]
     if not shown:
         return "No values to plot."
@@ -600,6 +622,7 @@ def component_png(
         fill=_DARK,
     )
     rows = payload.get("rows", [])
+    ordinal = payload.get("ordinal") is True
     selected = (component.get("select") or {}).get("series")
     footer = ""
     if kind == "table" and rows:
@@ -633,9 +656,11 @@ def component_png(
             if detail:
                 draw.text((82, 76), _clip(detail, 60), fill=_DARK, font=small_font)
             footer = (
-                _bars(draw, rows, selected, small_font)
+                _bars(draw, rows, selected, small_font, ordinal=ordinal and not chart)
                 if kind == "bar"
-                else _lines(draw, rows, selected, small_font, continuation=continuation)
+                else _lines(
+                    draw, rows, selected, small_font, continuation=continuation, ordinal=ordinal
+                )
             )
     else:
         text = component.get("text", "")

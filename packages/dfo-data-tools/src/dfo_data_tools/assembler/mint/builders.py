@@ -130,10 +130,11 @@ def build_bar_chart(
     """Builds a bar chart in entity or period mode.
 
     A select that lists values on one dimension draws one bar per value, in observation group order
-    (member-id order, or the intent's `order`). A select that resolves to one observation group
+    (member-id order, or the intent's `order`), or rank 1 first where the values are ranks
+    (`ResolvedFrame.ordinal`) and the intent has no `order`. A select that resolves to one observation group
     draws it across the window. Otherwise, when the observation groups vary on exactly one dimension and
     each has a value in the one period with data, the chart draws one bar per value of
-    that dimension, largest first unless the intent has an `order`. `dfo_data_tools.assembler.intents.reply` states
+    that dimension, largest first, or rank 1 first, unless the intent has an `order`. `dfo_data_tools.assembler.intents.reply` states
     this default in the fact summary. Any other selection refuses `binding_invalid`."""
     stat_var_labels = _stat_var_labels(resolved_frame=resolved_frame, series=series)
     y_label = _axis_label(stat_var_labels=stat_var_labels)
@@ -158,7 +159,9 @@ def build_bar_chart(
             series=series,
             bound_series=bound_series,
             source_id_by_raw_ref=source_id_by_raw_ref,
-            largest_first=not has_arrayed_dimension(select=select) and "order" not in merged_intent,
+            by_value="order" not in merged_intent
+            and (resolved_frame.ordinal or not has_arrayed_dimension(select=select)),
+            descending=not resolved_frame.ordinal,
         )
     payload_series, category_axis, observed_periods = series_and_axis
     scale, range_ = _value_axis_scale_and_range(merged_intent=merged_intent)
@@ -223,11 +226,12 @@ def _bar_chart_entity_mode(
     series: Sequence[ResolvedSeries],
     bound_series: Sequence[BoundSeries],
     source_id_by_raw_ref: Mapping[str | None, str],
-    largest_first: bool,
+    by_value: bool,
+    descending: bool,
 ) -> tuple[list[dict[str, object]], dict[str, object], frozenset[str]]:
     """Builds one bar per value of `category.dimension` at `category.period`, in observation group
-    order (member-id order, or the intent's `order`) or, with `largest_first`, by value from
-    largest to smallest. Each bar includes its value's label on that dimension, which is what
+    order (member-id order, or the intent's `order`) or, with `by_value`, by value, from
+    largest to smallest when `descending` and from smallest to largest otherwise. Each bar includes its value's label on that dimension, which is what
     tells the bars apart."""
     category_dimension, shared_period = category
     payload_series: list[dict[str, object]] = [
@@ -242,14 +246,14 @@ def _bar_chart_entity_mode(
         }
         for resolved, bound in zip(series, bound_series, strict=True)
     ]
-    if largest_first:
+    if by_value:
         # Every observation group is observed at the shared period, so each bar has a value.
         bar_values = [
             cast(float, cast("list[dict[str, object]]", bar["points"])[0]["value"])
             for bar in payload_series
         ]
         payload_series = [
-            payload_series[index] for index in value_order(values=bar_values, descending=True)
+            payload_series[index] for index in value_order(values=bar_values, descending=descending)
         ]
     category_axis: dict[str, object] = {
         "mode": "entity",

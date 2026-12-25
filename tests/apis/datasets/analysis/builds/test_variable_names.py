@@ -11,10 +11,12 @@ from types import SimpleNamespace
 
 import pg8000.exceptions
 import pytest
+from dfo_descriptions import check_steps
 
 from dfo_apis.datasets.analysis.builds import variable_names
 from dfo_apis.datasets.analysis.builds.variable_names import (
     CALCULATED,
+    calculation_words,
     facts_ids,
     named_facts,
     variable_labels,
@@ -36,6 +38,9 @@ from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.description.text.steps_text import describe_steps
+from dfo_data_tools.description.words.vocabulary import build_vocabulary
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.presentation.components.test_chart import _COMPONENT, _ETH, source
 
@@ -121,6 +126,7 @@ def named(monkeypatch: pytest.MonkeyPatch):
         bound=None,
         led=True,
         priced=None,
+        words=False,
     ):
         inputs = {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS, "long": _LONG}
         rows = [
@@ -148,6 +154,13 @@ def named(monkeypatch: pytest.MonkeyPatch):
             variable_names, "_read_lineage", lambda tx, v, also: (held, definitions)
         )
         monkeypatch.setattr(variable_names, "family_name", lambda definition, index: None)
+        if words:
+            return calculation_words(
+                variable_names._naming(version),
+                datasets=_STORE,
+                enrichment=_Labels(),
+                deadline=None,
+            )
         return variable_labels(
             refs if isinstance(refs, dict) else dict.fromkeys(refs),
             version=version,
@@ -160,6 +173,61 @@ def named(monkeypatch: pytest.MonkeyPatch):
         )
 
     return labels
+
+
+def test_a_calculation_is_described_from_its_definitions_down_to_the_base_datasets(named):
+    grown = _step("g", "growth", "made", operation="percent", period={"from": 2015, "to": 2020})
+    read = named([_FRANCE], under=[_DIVIDED, grown | {"input": "each"}], words=True)
+    assert [step.op for step in read.steps] == ["retrieve", "filter"]
+
+    read = named(
+        [_step("top", "rank", "made", limit=3, order="asc")],
+        under=[_FRANCE, _DIVIDED | {"input": "FRA"}, grown | {"input": "each"}],
+        words=True,
+    )
+
+    assert read.titles.items() >= {_AID: "Gross ODA", _GNI: "Gross national income"}.items()
+    assert read.labels == {"country/FRA": "France"}
+    assert [step.op for step in read.steps] == [
+        "retrieve",
+        "retrieve",
+        "filter",
+        "share",
+        "growth",
+        "rank",
+    ]
+    index = current_release().views
+    served = describe_steps(
+        read.steps,
+        build_vocabulary(
+            index=index.code_index,
+            measure_index=index.measure_index,
+            labels={**read.titles, **read.labels},
+            sources={},
+            graph_generation=None,
+            catalogue_build=None,
+        ),
+    )
+    texts = [step["text"] for step in served.served]
+    assert "from 2015 to 2020" in texts[-2] and "relative change" in texts[-2]
+    assert "bottom 3" in texts[-1]
+    assert "stated" not in json.dumps(served.served)
+
+
+def test_a_comparison_of_two_datasets_states_both_sides(named):
+    """`check_steps` refuses the steps of a comparison that lacks one."""
+    read = named([_step("d", "compare", "aid", "gni", operation="difference")], words=True)
+
+    check_steps([step.model_dump(mode="json") for step in read.steps])
+
+
+@pytest.mark.parametrize("start", [None, {"latest": -5}])
+def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, start):
+    period = {"to": 2020} | ({} if start is None else {"from": start})
+
+    read = named([_step("g", "growth", "aid", operation="percent", period=period)], words=True)
+
+    assert read.steps is None and read.titles[_AID] == "Gross ODA"
 
 
 @pytest.mark.parametrize(

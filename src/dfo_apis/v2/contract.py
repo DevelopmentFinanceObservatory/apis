@@ -100,6 +100,20 @@ def warning_params() -> Mapping[str, frozenset[str]]:
     }
 
 
+def warning_severity(code: str) -> str:
+    """The severity the contract declares for the warning `code` (`x-warning-codes`)."""
+    return document()["x-warning-codes"][code]["severity"]
+
+
+def caveat_severity(kind: str) -> str:
+    """The severity the contract declares for a description's caveat of `kind`, under
+    `x-caveat-kinds` or, for a warning code, `x-warning-codes`. `warn` for a kind it does not
+    declare, so that no caveat about the figures is set aside."""
+    declared = document()["x-warning-codes"] | document()["x-caveat-kinds"]
+    entry = declared.get(kind)
+    return entry["severity"] if isinstance(entry, dict) else "warn"
+
+
 def input_bounds() -> Mapping[str, int]:
     """The contract's request bounds (`x-input-bounds`), such as `body_kib` and `json_depth`."""
     return {k: v for k, v in document()["x-input-bounds"].items() if isinstance(v, int)}

@@ -36,9 +36,10 @@ from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds import measure_changes, variable_names
+from dfo_apis.datasets.analysis.builds import measure_changes, ranks, variable_names
 from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
+from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.frames.groupby import bare_dcid
@@ -75,7 +76,7 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
-from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
+from dfo_apis.stores.specs.errors import SpecRegistryError, SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import read_stored_definitions
@@ -129,7 +130,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.answer.offline import offline_app
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import contract, schema_errors
 from tests.apis.v2.test_versions_live import (
     _JSON,
     _NO_WAIT,
@@ -429,6 +430,11 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
         assert [place["id"] for place in warning["params"]["places"]] == ["country/KEN"]
         return
     assert not absent
+    # Its card says how many variables the input's rows were added from.
+    described = _described(rig, facts["id"])
+    [summed] = [step for step in described["steps"] if step["op"] == "sum_variables"]
+    assert summed["summed"]["count"] == 2
+    assert not any("spec_" in text for text in _said(described))
     cautions = {warning["code"]: warning for warning in facts["warnings"]}
     assert cautions.keys() == {"reporters_summed", "coverage_below_scope"}
     # The calculation itself adds the two organisations' rows, and its input lacks Uganda.
@@ -5646,6 +5652,46 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     assert "names" not in drawn
 
 
+def test_a_card_of_ranks_says_so_until_its_steps_cannot_be_read(rig, monkeypatch):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    every = {"period": "all", "per_period": True, "limit": "all", "output": "position"}
+    placed = _derived(rig, {"inputs": {"aid": base}, "steps": [{**_rank("aid"), **every}]})
+    where = {"column": "recipient", "in": ["country/GHA", "country/KEN"]}
+    kept = {"as": "kept", "op": "filter", "input": "places", "where": where}
+    over = _derived(rig, {"inputs": {"places": placed}, "steps": [kept]})
+    created = _build(rig, over)
+    assert created.status_code == 201, created.text
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, created.json()["id"])
+    assert version is not None
+    state = {"select": {"intent": {}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+
+    def drawn():
+        with rig.runtime.request_scope():
+            return version_payload(rig.runtime, version, kind="bar", state=state, revision=revision)
+
+    def values(payload):
+        series = payload["chart"]["resolved_payload"]["component"]["series"]
+        return [each["points"][0]["value"] for each in series]
+
+    payload = drawn()
+    assert payload["ordinal"] is payload["chart"]["resolved_payload"]["ordinal"] is True
+    assert values(payload) == [1, 2]
+    components = contract()["components"]["schemas"]
+    drawing = components["ChartDrawing"]["properties"]["resolved_payload"]
+    for each in (components["Component"]["properties"]["payload"], drawing):
+        assert each["properties"]["ordinal"]["const"] is True
+
+    def unread(*args, **kwargs):
+        raise SpecRegistryError("unread")
+
+    monkeypatch.setattr(ranks, "read_stored_definitions", unread)
+    payload = drawn()
+    assert "ordinal" not in payload and "ordinal" not in payload["chart"]["resolved_payload"]
+    assert values(payload) == [2, 1]
+
+
 def test_a_card_on_a_calculation_and_its_files_state_the_prices_of_the_data_under_it(rig):
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
     kept = {"as": "kept", "op": "filter", "input": "aid"}
@@ -6054,3 +6100,128 @@ def test_a_stored_version_gains_the_caution_of_figures_that_differ_and_keeps_its
     ]
     assert [place["id"] for place in caution["params"]["places"]] == ["country/GHA"]
     assert "(2016)" in caution["detail"]
+
+
+def _described(rig, version_id: str, *, kind: str = "bar", intent: dict | None = None) -> dict:
+    """The description of a card of `version_id`."""
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, version_id)
+    assert version is not None
+    state = {"select": {"intent": intent or {}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=2, editing_state=state)
+    with rig.runtime.request_scope():
+        runtime = replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+        drawn = {
+            described: version_payload(
+                runtime,
+                version,
+                kind=kind,
+                state=state,
+                revision=revision,
+                describe_by=time.monotonic() + 60 if described else None,
+            )
+            for described in (True, False)
+        }
+    description = drawn[True].pop("description")
+    # The card itself is the same with a description and without.
+    assert drawn[True] == drawn[False]
+    assert schema_errors("Description", description) == []
+    # What tells a reader that DFO computed the figures.
+    assert ("inputs" in description["cite"]) == bool(version.inputs)
+    unit = description["about"]["unit"]
+    if "ref" in unit:
+        assert {row["unit_label"] for row in drawn[True]["rows"]} == {unit["label"]}
+    return description
+
+
+def _said(description: Mapping) -> list[str]:
+    """The sentences and titles of `description`."""
+    return [
+        description["title"],
+        description["cite"]["text"],
+        *(step["text"] for step in description["steps"]),
+    ]
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "built-before"])
+def test_a_card_of_a_calculation_states_its_steps_down_to_the_data(rig, stored):
+    """A calculation over a calculation has the steps of both, with what each kept, and names the
+    dataset and the source under them. A version built before descriptions were stored has the same
+    steps without the counts."""
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
+    shares = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM, _EACH_SHARE]})
+    top = _derived(rig, {"inputs": {"shares": shares}, "steps": [_rank("shares")]})
+    created = _build(rig, top)
+    assert created.status_code == 201, created.text
+    if not stored:
+        _sql("UPDATE datasets.v2_version SET description = NULL")
+
+    description = _described(rig, created.json()["id"])
+
+    steps = description["steps"]
+    assert [step["op"] for step in steps] == ["retrieve", "aggregate", "share", "rank", "select"]
+    kept = {step["op"]: step["kept"] for step in steps[1:-1] if "kept" in step}
+    if stored:
+        assert kept["aggregate"]["periods"] == 1
+        assert kept["share"]["entities"] == kept["rank"]["entities"] == 3
+        [year] = steps[1]["period_coverage"]
+        assert year == {"period": "2016", "entities": 3}
+        # Germany alone gives to the three.
+        assert steps[1]["text"].endswith("each year's total covers 3 recipients.")
+        assert not any(gap.endswith(".kept") for gap in description["gaps"])
+    else:
+        assert not kept
+        assert {f"steps.{step['id']}.kept" for step in steps[1:-1]} <= set(description["gaps"])
+        assert f"steps.{steps[0]['id']}.summed" in description["gaps"]
+    [read] = description["cite"]["inputs"]
+    assert read["id"] == steps[0]["input"]["id"] == base
+    assert not any("spec_" in text for text in _said(description))
+    # The rows say that the periods are years, and the names are the ones the build gave.
+    assert "for each year" in steps[2]["text"]
+    assert "at_mint" not in json.dumps(description)
+    version = f"/v2/datasets/{base}/versions/{read['content_version']}"
+    assert version in [source.get("description") for source in description["sources"]]
+
+
+def test_an_older_calculation_whose_steps_are_unknown_still_names_its_datasets(rig):
+    """Only a build knows the first year of this growth. The name of a dataset is the stored one, as
+    the contract says of an input, and needs no mark."""
+    base = _base(rig)
+    grown = {"as": "grown", "op": "growth", "input": "aid"}
+    top = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
+    created = _build(rig, top)
+    assert created.status_code == 201, created.text
+    _sql("UPDATE datasets.v2_version SET description = NULL")
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{sentence}', '\"Aid (2)\"') "
+        "WHERE dataset_id = %s",
+        base,
+    )
+
+    description = _described(rig, created.json()["id"], kind="key_number")
+
+    assert {"steps.version", "caveats"} <= set(description["gaps"]) and description["caveats"] == []
+    [read] = description["cite"]["inputs"]
+    assert (read["id"], read["label"]) == (base, "Aid (2)") and "at_mint" not in read
+    assert not any("spec_" in text for text in _said(description | {"steps": []}))
+
+
+def test_a_withdrawn_dataset_leaves_nothing_in_a_description_made_from_the_rows(rig):
+    """A version with no stored description is given none that names a withdrawn dataset under it."""
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    top = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+    created = _build(rig, top).json()
+    _sql("UPDATE datasets.v2_version SET description = NULL")
+    deps = rig.runtime.definition_deps()
+    reads = DescriptionReads(
+        datasets=rig.store, code_index=deps.code_index, enrichment=deps.enrichment, deadline=None
+    )
+    of_base = created["inputs"]["aid"]
+
+    with rig.runtime.request_scope():
+        assert reads.read([created["id"], of_base]).keys() == {created["id"], of_base}
+        with rig.store.transaction() as tx:
+            v2_versions.insert_withdrawal(
+                tx, version_id=of_base, withdrawn_by="t", reason="Taken down"
+            )
+        assert reads.read([created["id"], of_base]) == {}

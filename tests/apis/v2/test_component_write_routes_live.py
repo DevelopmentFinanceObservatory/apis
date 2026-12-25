@@ -22,6 +22,8 @@ from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.serving.builds import expiry, price_basis
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices
+from dfo_apis.datasets.wire.shared_amounts import STORED_FAULTS
+from dfo_apis.datasets.wire.warnings import stored_fault_caution
 from dfo_apis.presentation.components import chart, component_pass, row_projection
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
@@ -1392,6 +1394,116 @@ def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
     assert client.get(path, headers=owner).headers["etag"] == etag
     removed = _patch(client, path, {"title": None}, owner, etag=etag)
     assert removed.status_code == 200 and "title" not in removed.json(), removed.text
+
+
+def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_path, monkeypatch):
+    """The public read, the drawing and the drawing of a saved revision each state it once, beside
+    the payload. Neither has it once the version is withdrawn."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    source = {"dataset": rig.dataset, "version": version}
+    body = {"kind": "line", "source": source, "select": {"intent": {}}}
+    made = client.post(_PATH, json=body, headers=owner)
+    assert made.status_code == 201, made.text
+    enrichment = rig.runtime.definition_deps().enrichment
+    rig = SimpleNamespace(runtime=replace(rig.runtime, enrichment=enrichment))
+    reader = _drawing_client(presentation, rig)
+    drawing = DRAWING_PATH.format(component_id=made.json()["id"])
+    reads = [made.headers["location"], drawing, f"{drawing}?revision=1"]
+
+    payload = component_render.version_payload
+
+    def summed(*args, **kwargs):
+        drawn = payload(*args, **kwargs)
+        drawn["description"]["caveats"].append({"kind": "reporters_summed", "text": "Summed."})
+        return drawn
+
+    monkeypatch.setattr(component_render, "version_payload", summed)
+    warning = {"code": "reporters_summed", "severity": "warn", "detail": "Added twice."}
+    ratios = stored_fault_caution(STORED_FAULTS["composed_unit_sum_unsupported"])
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb)",
+        json.dumps([warning, ratios]),
+    )
+
+    bodies = [reader.get(path, headers=_FIRST_PARTY).json() for path in reads]
+
+    first = bodies[0]["description"]["caveats"][0]
+    assert first == {
+        "kind": "unit_not_as_stated",
+        "text": ratios["detail"],
+        "severity": ratios["severity"],
+    }
+    repeated = {"kind": "reporters_summed", "text": "Added twice.", "severity": "warn"}
+    assert repeated in bodies[0]["description"]["caveats"]
+    assert not schema_errors("Description", bodies[0]["description"])
+    assert bodies[0]["description"]["describes"]["component_id"] == made.json()["id"]
+    assert all(each["description"] == bodies[0]["description"] for each in bodies)
+    assert not any("description" in each["payload"] for each in bodies)
+    with store.transaction() as tx:
+        v2_versions.insert_withdrawal(tx, version_id=version, withdrawn_by="t", reason="Down")
+    for path in reads:
+        assert "description" not in reader.get(path, headers=_FIRST_PARTY).json()
+
+
+def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
+    store, presentation, tmp_path, monkeypatch
+):
+    """A stored description is on every card, however long the drawings take. Where none is stored
+    and the graph does not answer the reads that make one, the page waits for it once and draws
+    every card, those after the wait without a description."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    source = {"dataset": rig.dataset, "version": version_fixtures._built(rig)["id"]}
+
+    def create(body):
+        made = client.post(_PATH, json={**body, "published": True}, headers=owner)
+        assert made.status_code == 201, made.text
+        return made.json()["id"]
+
+    line = {"kind": "line", "source": source, "select": {"intent": {}}}
+    cards = [create({**line, "title": f"Card {number}"}) for number in range(4)]
+    page = create({"kind": "page", "items": cards})
+
+    draw = chart.draw_chart
+
+    def slowly(*args, **kwargs):
+        time.sleep(0.2)
+        return draw(*args, **kwargs)
+
+    with monkeypatch.context() as slow:
+        slow.setattr(component_render, "_DESCRIPTION_READ_SECONDS", 0.1)
+        slow.setattr(chart, "draw_chart", slowly)
+        named = SimpleNamespace(
+            runtime=replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+        )
+        answer = _drawing_client(presentation, named).get(f"{_PATH}/{page}?expand=items")
+    assert answer.status_code == 200, answer.text
+    assert all("description" in item for item in answer.json()["items"])
+
+    # A version built before descriptions were stored.
+    _sql("UPDATE datasets.v2_version SET description = NULL")
+    monkeypatch.setattr(component_render, "_DESCRIPTION_READ_SECONDS", 1.0)
+    waits = []
+
+    class Hangs:
+        def lookup(self, refs, *, deadline=None):
+            if deadline is None or deadline > time.monotonic() + 1:
+                return {}
+            waits.append(deadline)
+            time.sleep(max(0.0, deadline - time.monotonic()))
+            raise GraphReadError("no answer")
+
+    rig = SimpleNamespace(runtime=replace(rig.runtime, enrichment=Hangs()))
+    answer = _drawing_client(presentation, rig).get(f"{_PATH}/{page}?expand=items")
+
+    assert answer.status_code == 200, answer.text
+    items = answer.json()["items"]
+    assert [item["id"] for item in items] == cards
+    assert all(item["payload"]["rows"] for item in items)
+    assert ["description" in item for item in items] == [True, False, False, False]
+    assert len(waits) == 1
 
 
 def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, monkeypatch):
@@ -3071,11 +3183,14 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
         assert drawn.json().get("warnings") == public.json().get("warnings")
         return public.json().get("warnings")
 
-    publish(first, [stale, overlap, unlisted])
+    # As a version kept from a v1 record has it.
+    projected = {"code": "deflator_projected", "severity": "info", "detail": "A projected rate."}
+    publish(first, [stale, overlap, unlisted, projected])
+    projected = projected | {"severity": "warn"}
     card = {"kind": "table", "source": {"dataset": rig.dataset}}
     live = client.post(_PATH, json=card, headers=guest).json()["id"]
     *of_version, not_kept = warnings(live)
-    assert (of_version, not_kept["code"]) == ([overlap, unlisted], "not_kept")
+    assert (of_version, not_kept["code"]) == ([overlap, unlisted, projected], "not_kept")
     note = client.post(_PATH, json={"kind": "note", "text": "Aid"}, headers=guest).json()["id"]
     notes = client.post(_PATH, json={"kind": "page", "items": [note]}, headers=guest).json()["id"]
     assert (warnings(note), warnings(notes)) == (None, None)
@@ -3083,9 +3198,9 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     kept = client.post(_PATH, json=fixed, headers=mint()).json()["id"]
     page = client.post(_PATH, json={"kind": "page", "items": [kept]}, headers=mint()).json()["id"]
 
-    assert warnings(kept) == [overlap, unlisted]
+    assert warnings(kept) == [overlap, unlisted, projected]
     (item,) = client.get(f"{_PATH}/{page}?expand=items").json()["items"]
-    assert item["warnings"] == [overlap, unlisted]
+    assert item["warnings"] == [overlap, unlisted, projected]
 
     publish(second, [summed])
     services = rig.runtime.build_services
@@ -3097,7 +3212,7 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     )
     assert switched == "switched"
     assert [one["code"] for one in warnings(live)] == ["reporters_summed", "not_kept"]
-    assert warnings(kept) == [overlap, unlisted]
+    assert warnings(kept) == [overlap, unlisted, projected]
 
 
 @pytest.mark.parametrize("gone", ["expired", "withdrawn", "lost"])
@@ -3426,6 +3541,14 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert old_share_read.status_code == 404
 
     assert reads[-1] == second_ref
+
+    assert "ordinal" not in saved["resolved_payload"]
+    with monkeypatch.context() as patch:
+        patch.setattr("dfo_apis.v2.frame_rows.holds_ranks", lambda *_, **__: True)
+        ranked = client.get(path, headers=_FIRST_PARTY).json()
+        shown = client.get(f"{_PATH}/{old_page}?expand=items").json()["items"][0]
+    assert ranked["resolved_payload"] == {**saved["resolved_payload"], "ordinal": True}
+    assert shown["payload"] == {"rows": first_rows, "ordinal": True}
 
     live_share = "LivePage"
     with presentation.transaction() as tx:
