@@ -105,6 +105,10 @@ class _ElectingLLM(_ReadingLLM):
         return elected_reply(0), None
 
 
+class _ReadAlone(Exception):
+    """Ends a request once its question is read."""
+
+
 def _serve(
     monkeypatch: pytest.MonkeyPatch,
     *replies: httpx.Response | type[httpx.TransportError] | None,
@@ -756,6 +760,158 @@ def test_an_axis_word_beside_a_place_refuses_in_the_querys_word(
     assert part.no_data.reason == "entity_not_resolved"
     assert part.no_data.entity_terms == [named]
     assert (f'"{entities[-1]}"' in part.no_data.message) is (named == entities[-1])
+
+
+@pytest.mark.parametrize("stated", [True, False], ids=["read-as-a-place", "left-out"])
+@pytest.mark.parametrize("members", [[], ["destination"]], ids=["one", "each"])
+@pytest.mark.parametrize(
+    ("query", "words"),
+    [
+        ("Aid to recipient code 236", "recipient code 236"),
+        ("Aid to the recipient with code 236", "recipient with code 236"),
+    ],
+)
+def test_a_recipient_s_code_is_refused_by_its_words(
+    monkeypatch, query, words, members, stated
+) -> None:
+    """No place has the name, and the number is no purpose code."""
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "aid", "purpose": ["236"], "members": members}],
+        "entities": [{"text": words, "role": "destination"}] if stated else [],
+    }
+    response, _ = _resolve_query(monkeypatch, query, reply)
+    (part,) = response.parts
+    assert part.status == "no_data"
+    assert part.no_data.reason == "entity_not_resolved"
+    assert part.no_data.entity_terms == [words]
+    assert f'"{words}"' in part.no_data.message
+    assert "query_qualifier_dropped" not in {warning.code for warning in part.warnings}
+
+
+@pytest.mark.parametrize(
+    ("measure", "words", "read"),
+    [
+        ("aid for education", "54 countries in Africa", True),
+        ("aid for health", "every country in Africa", True),
+        # Not the members of Africa.
+        ("aid for health", "10 countries in Africa", False),
+        ("aid for health", "every landlocked country in Africa", False),
+    ],
+)
+def test_words_that_ask_for_each_member_are_no_words_of_the_measure(
+    monkeypatch, measure, words, read
+) -> None:
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": measure, "members": ["destination"]}],
+        "entities": [
+            {"text": "Germany", "role": "origin"},
+            {"text": words, "role": "destination"},
+        ],
+    }
+    response, _ = _resolve_query(monkeypatch, f"{measure} from Germany to {words}", reply)
+    (part,) = response.parts
+    assert part.variable_text == (measure if read else f"{measure} {words}")
+
+
+def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) -> None:
+    """A recorded reading, with the sector and the place in no field of their own."""
+    query = "Aid from Germany for education to each of the 54 countries in Africa"
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "aid", "members": ["destination"]}],
+        "entities": [
+            {"text": "Germany", "role": "origin"},
+            {"text": "education"},
+            {"text": "54 countries in Africa"},
+        ],
+    }
+    response, _ = _resolve_query(monkeypatch, query, reply)
+    (part,) = response.parts
+    refs = {row.text: row.refs for row in part.entity_refs}
+    assert refs == {"Germany": ["country/DEU"], "54 countries in Africa": ["africa"]}
+
+
+@pytest.mark.parametrize(
+    ("query", "units", "read"),
+    [
+        ("GDP of Kenya in current local currency", [None], ["local currency current prices"]),
+        (
+            "GDP of Kenya in current local currency",
+            [{"prices": "current"}],
+            ["local currency current prices"],
+        ),
+        (
+            "GDP of Kenya in constant national currency",
+            [None],
+            ["local currency constant prices"],
+        ),
+        ("Kenya GDP (current LCU)", [None], ["local currency current prices"]),
+        ("GDP and debt of Kenya in local currency", [None, None], ["local currency"] * 2),
+        # Of two currencies, the one the reading leaves out is that of the part at its place.
+        (
+            "GDP in US dollars and debt in local currency, Kenya",
+            [{"currency": "USD"}, None],
+            ["USD", "local currency"],
+        ),
+        (
+            "GDP in local currency and debt in US dollars, Kenya",
+            [None, {"currency": "USD"}],
+            ["local currency", "USD"],
+        ),
+        # The currency that the debt is held in converts nothing.
+        ("Kenya's debt denominated in local currency", [None], [None]),
+        (
+            "Debt denominated in local currency, Kenya, in national currency",
+            [None],
+            ["local currency"],
+        ),
+        ("GDP of Kenya in current prices", [{"prices": "current"}], ["current prices"]),
+        ("GDP of Kenya in Saudi riyals", [{"currency": "SRD"}], ["SAR"]),
+    ],
+    ids=[
+        "left-out",
+        "prices-alone",
+        "constant",
+        "lcu",
+        "two-parts",
+        "one-named",
+        "one-named-last",
+        "held-in",
+        "held-in-and-shown-in",
+        "none",
+        "wrong-code",
+    ],
+)
+def test_a_local_currency_that_the_reading_leaves_out_is_read_from_the_question(
+    monkeypatch, query, units, read
+) -> None:
+    """A part with no currency answers in US dollars, so words that no reader took would give
+    dollars in silence."""
+    reply = {
+        "kind": "resolution",
+        "parts": [
+            {"measure": measure, **({} if unit is None else {"unit": unit})}
+            for measure, unit in zip(("GDP", "debt"), units, strict=False)
+        ],
+        "entities": [{"text": "Kenya"}],
+    }
+    seen: list[InterpretedRequest] = []
+
+    def read_alone(request, **_kwargs):
+        seen.append(request)
+        raise _ReadAlone
+
+    monkeypatch.setattr(parsed_entry, "run_parts", read_alone)
+    _serve(monkeypatch, _ok(reply))
+    asked = ResolveRequest(input=RawTextInput(query=query))
+    with pytest.raises(_ReadAlone):
+        asyncio.run(
+            resolve_async(asked, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
+        )
+    [request] = seen
+    assert [part.unit_text for part in request.parts] == read
 
 
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:

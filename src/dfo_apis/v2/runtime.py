@@ -45,7 +45,6 @@ from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2.callers import Tier, V2Caller, address_caller, v2_caller
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import SpendLedger
@@ -326,7 +325,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
     surface's has set its `Deps`. It keeps the process's catalogue and graph release services
     for the block, taken in a worker thread since a first take loads them, and gives both back
-    on exit. With identity version 2 on, it logs every `datasets.held_id` digest other than the
+    on exit. It logs every `datasets.held_id` digest other than the
     packaged rules' (`held_digests.report_stale_holds`) before serving."""
     from dfo_apis.datasets.doors.deps import DepsCell
     from dfo_apis.datasets.doors.minting.definition import definition_deps
@@ -358,8 +357,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
         held.callback(release_release_service, release)
         store = LiveDatasetStore(connections=shared_pool())
         held.callback(close_shared_pool)
-        if mint_version() == 2:
-            await asyncio.to_thread(_report_stale_holds, store)
+        await asyncio.to_thread(_report_stale_holds, store)
         held.callback(cell.set, None)
 
         @contextmanager

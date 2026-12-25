@@ -2,11 +2,10 @@
 
 An option of a menu can state the rows and the years of the answer a pick of it gives, and an
 option of a scope choice the years. That answer is another dataset than the Spec that holds the
-option, and the option does not name it. Its id is the hash of the Spec's identity with the
-option bound, as the search door and `/v2/datasets` mint it when the pick is posted. A pick beside a
-version 1 dataset at identity version 2 is looked up under two ids: the version 1 id, since the set
-of withdrawn datasets can hold it, and the id of the same edit of the dataset's import, which
-`/v2/datasets` stores.
+option, and the option does not name it. The search door mints its id from the Spec's identity with
+the option bound, and `/v2/datasets` from the same edit of the dataset it stores. A pick is therefore
+looked up by the names of its content (`dataset_content`), which the dataset shares whichever version
+issued it.
 
 A departure can state the year another dataset stops, the source's total of a side the part lists
 member by member. Its id is worked out the same way.
@@ -14,17 +13,21 @@ member by member. Its id is worked out the same way.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import partial
 from typing import Final, Literal, Self
 
+from dfo_apis.search.families.dataset_content import lookup_names
 from dfo_apis.search.models.parts.departure import Departure, SideTotal
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.options import EntityOptions, SlotOption, SlotOptions
 from dfo_apis.search.models.spec.scope import (
+    DerivedWhole,
     Option,
     PartScope,
+    ScopeAxis,
     ScopeChoice,
     SideBinding,
     SlotBinding,
@@ -39,9 +42,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version, registry_projection
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
-from dfo_apis.v2.problems import ProblemError
 from search.engine.events import EntityOptionsEvent, PlaceOptionsEvent, SlotOptionsEvent
 from search.engine.withheld_fields import log_failure
 
@@ -56,19 +58,40 @@ type _Key = tuple[str, str, str, str]
 MENU_EVENTS: Final = (SlotOptionsEvent, EntityOptionsEvent, PlaceOptionsEvent)
 
 
+@dataclass(frozen=True, slots=True)
+class Content:
+    """What a dataset holds: `identity`, one that states it, and the `sources` an answer read it
+    from."""
+
+    identity: BaseIdentity
+    sources: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, spec: Spec) -> Self:
+        """That of `spec`."""
+        return cls(
+            spec.definition.identity,
+            tuple(source.ref for source in spec.resolved.trace.resolved_sources),
+        )
+
+    def names(self, identity: BaseIdentity | None = None) -> frozenset[str]:
+        """What the dataset is looked up by among the withdrawn ones, or `identity`, an edit of
+        it."""
+        return lookup_names(identity or self.identity, sources=self.sources)
+
+
 class Picks:
-    """The datasets that picks of one answer's options read, each id worked out once.
+    """The datasets that picks of one answer's options read, each looked up once.
 
     `shown` learns the identity of each Spec it is given, and `learn` that of a dataset whose
     options are listed without an answer. The menus and departures sent after the answer name
-    their Spec by id alone (`shown_menu`, `departures`). An option whose id
+    their Spec by id alone (`shown_menu`, `departures`). An option whose dataset
     cannot be worked out because of a fault loses its figures. `faulted` says so, and leaving
     the context logs one line for them all."""
 
     def __init__(self) -> None:
-        self._identities: dict[str, BaseIdentity] = {}
-        self._bases: dict[str, tuple[BaseIdentity, ...]] = {}
-        self._ids: dict[_Key, frozenset[str]] = {}
+        self._contents: dict[str, Content] = {}
+        self._names: dict[_Key, frozenset[str]] = {}
         self._faults: dict[_Key, Exception] = {}
 
     def __enter__(self) -> Self:
@@ -83,14 +106,25 @@ class Picks:
         """Whether a fault left an option of the Specs `spec_ids`, or of any, without figures."""
         return any(spec_ids is None or key[0] in spec_ids for key in self._faults)
 
-    def learn(self, spec_id: str, identity: BaseIdentity) -> None:
-        """Keep `identity`, the one a pick of an option of `spec_id` edits."""
-        self._identities.setdefault(spec_id, identity)
+    def learn(self, spec_id: str, content: Content) -> None:
+        """Keep `content`, the one a pick of an option of `spec_id` edits."""
+        self._contents.setdefault(spec_id, content)
+
+    def names_of(self, spec: Spec) -> frozenset[str]:
+        """What the dataset of `spec` is looked up by, and none when that cannot be told, a fault
+        logged here."""
+        content = Content.of(spec)
+        self.learn(spec.spec_id, content)
+        try:
+            return content.names()
+        except Exception as exc:
+            log_failure(exc, "answer_without_figures")
+            return frozenset()
 
     def shown[S: Spec](self, spec: S, withdrawn: frozenset[str] | None) -> S:
         """`spec` with no row count or years on an option whose pick reads a dataset of
         `withdrawn`, or on any option when it is None, and `spec` itself when nothing changes."""
-        self.learn(spec.spec_id, spec.definition.identity)
+        self.learn(spec.spec_id, Content.of(spec))
         resolved = spec.resolved
         update: dict[str, object] = {}
         for name in ("slot_options", "entity_options"):
@@ -157,12 +191,11 @@ class Picks:
             return True
 
         def edits(key: _Key) -> Iterator[Callable[[], BaseIdentity]]:
-            identity = self._identities.get(key[0])
-            if identity is None:
+            content = self._contents.get(key[0])
+            if content is None:
                 return
-            for base in self._edited(identity):
-                for window in _total_windows(base, total.year):
-                    yield partial(_read_whole, base, total, window)
+            for window in _total_windows(content.identity, total.year):
+                yield partial(_read_whole, content.identity, total, window)
 
         return any(
             self._withdrawn((spec_id, "total", total.role, ",".join(total.refs)), withdrawn, edits)
@@ -183,39 +216,53 @@ class Picks:
                 and self._withdrawn(
                     (spec_id, "scope", choice.axis, option.option_id),
                     withdrawn,
-                    lambda _key, choice=choice, option=option: _switches(
-                        scope, choice, option, self._edited
-                    ),
+                    lambda _key, choice=choice, option=option: _switches(scope, choice, option),
                 )
                 else option
                 for option in choice.options
             ]
             changed = any(new is not old for new, old in zip(options, choice.options, strict=True))
             choices.append(choice.model_copy(update={"options": options}) if changed else choice)
-        if all(new is old for new, old in zip(choices, scope.choices, strict=True)):
-            return scope
-        return scope.model_copy(update={"choices": choices})
+        update: dict[str, object] = {}
+        if any(new is not old for new, old in zip(choices, scope.choices, strict=True)):
+            update["choices"] = choices
+        if (derived := scope.derived) is not None and self._part_withdrawn(
+            scope, derived, spec_id, withdrawn
+        ):
+            update["derived"] = derived.model_copy(update={"years": None, "members": None})
+        return scope.model_copy(update=update) if update else scope
+
+    def _part_withdrawn(
+        self,
+        scope: PartScope,
+        derived: DerivedWhole,
+        spec_id: str,
+        withdrawn: frozenset[str] | None,
+    ) -> bool:
+        """Whether the part that `scope` is the whole of reads a dataset of `withdrawn`. `derived`
+        names the part by its id, whose identity is compiled again to tell its content."""
+        if (derived.years is None and derived.members is None) or withdrawn == frozenset():
+            return False
+
+        def part(_: _Key) -> Iterator[Callable[[], BaseIdentity]]:
+            yield partial(_part_of, scope, derived)
+
+        return self._withdrawn(
+            (spec_id, "part", derived.axis, derived.part.spec_id), withdrawn, part
+        )
 
     def _bound(self, key: _Key) -> Iterator[Callable[[], BaseIdentity]]:
         """The identity a pick of a menu's option gives."""
         spec_id, kind, bound, ref = key
-        identity = self._identities.get(spec_id)
-        if identity is None or not bound or not ref:
+        content = self._contents.get(spec_id)
+        if content is None or not bound or not ref:
             return
         binding = (
             SlotBinding(slot=bound, state="value", refs=[ref])
             if kind == "slot"
             else SideBinding(role=bound, refs=[ref])
         )
-        for base in self._edited(identity):
-            yield partial(apply_binding, base, binding, ())
-
-    def _edited(self, identity: BaseIdentity) -> tuple[BaseIdentity, ...]:
-        """The identities a pick beside `identity` is applied to, imported once (`_edit_bases`)."""
-        key = identity.model_dump_json()
-        if key not in self._bases:
-            self._bases[key] = _edit_bases(identity)
-        return self._bases[key]
+        yield partial(apply_binding, content.identity, binding, ())
 
     def _withdrawn(
         self,
@@ -227,45 +274,78 @@ class Picks:
         A pick whose datasets cannot be told is taken to read one."""
         if withdrawn is None:
             return True
-        if key not in self._ids:
-            self._ids[key] = self._worked_out(key, edits)
-        ids = self._ids[key]
-        return not ids or not withdrawn.isdisjoint(ids)
+        if key not in self._names:
+            self._names[key] = self._worked_out(key, edits)
+        names = self._names[key]
+        return not names or not withdrawn.isdisjoint(names)
 
     def _worked_out(
         self, key: _Key, edits: Callable[[_Key], Iterable[Callable[[], BaseIdentity]]]
     ) -> frozenset[str]:
-        """The ids of the identities `edits` gives, less those of an edit the identity does not
-        take. None at all when one cannot be worked out: it can be the withdrawn dataset's. That is
-        a fault, except where no one dataset family holds the edited identity."""
-        ids: set[str] = set()
+        """What the identities `edits` gives are looked up by, less those of an edit the identity
+        does not take. None at all when one cannot be worked out: it can be the withdrawn
+        dataset's. That is a fault, except where no one dataset family holds the edited
+        identity."""
+        names: set[str] = set()
         try:
-            for edited in edits(key):
-                with suppress(ScopeTableError):
-                    ids.add(unrecorded_spec_id(edited()))
-        except FamilyUnplaced:
+            # An edit of a version 2 identity is read as one on `/api` too.
+            with issuing(2):
+                for edited in edits(key):
+                    with suppress(ScopeTableError):
+                        names |= self._contents[key[0]].names(edited())
+        except (FamilyUnplaced, PartUnknown):
             return frozenset()
         except Exception as exc:
             self._faults[key] = exc
             return frozenset()
-        return frozenset(ids)
+        return frozenset(names)
 
 
-def _edit_bases(identity: BaseIdentity) -> tuple[BaseIdentity, ...]:
-    """The identities a pick beside a dataset of `identity` is applied to: `identity`, and at
-    identity version 2 the import of a version 1 one, which `/v2/datasets` edits. Where the importer
-    refuses it, `/v2/datasets` refuses every edit of the dataset."""
-    if mint_version() != 2 or identity.identity_version == 2:
-        return (identity,)
-    # The importer loads the Datasets package, which a process with that surface off leaves out.
-    from dfo_apis.v2.edits import public_base
+class PartUnknown(Exception):
+    """No options of a whole compile to the part it names."""
 
-    document = identity.model_dump(mode="json", exclude_none=True)
-    try:
-        imported = public_base(document, rules=enabled_rules())
-    except ProblemError:
-        return (identity,)
-    return identity, BaseIdentity.model_validate(registry_projection(imported, "2"))
+
+def _part_of(scope: PartScope, derived: DerivedWhole) -> BaseIdentity:
+    """The identity of the part that `scope` is the whole of: the option the part held on the
+    axis the whole switched, every other option of the whole, and the parties `derived` gives the
+    part.
+
+    Raises:
+        PartUnknown: that identity has another id than `derived` gives the part.
+    """
+    picked = {choice.axis: _option(choice, choice.active) for choice in scope.choices}
+    for choice in scope.choices:
+        if choice.axis == derived.axis:
+            picked[choice.axis] = _option(choice, derived.part.option_id)
+    whole = _compiled(scope, scope.base.identity, picked)
+    sides = derived.part.populations
+    for sided in (whole.open_roles, scope.compiled.identity.open_roles):
+        opened = sorted({*(sided or ())} - sides.keys())
+        part = whole.model_copy(
+            update={
+                "entities": sides,
+                "open_roles": opened or None,
+                "party_totals": whole.party_totals if opened else None,
+            }
+        )
+        if unrecorded_spec_id(part) == derived.part.spec_id:
+            return part
+    raise PartUnknown
+
+
+def _option(choice: ScopeChoice, option_id: str) -> Option | None:
+    return next((option for option in choice.options if option.option_id == option_id), None)
+
+
+def _compiled(
+    scope: PartScope, base: BaseIdentity, picked: Mapping[ScopeAxis, Option | None]
+) -> BaseIdentity:
+    """`base` with the option `picked` gives each axis bound, in the order of the choices, as
+    `scope.compile` edits them."""
+    for choice in scope.choices:
+        if (option := picked.get(choice.axis)) is not None:
+            base = apply_binding(base, option.binding, [o.binding for o in choice.options])
+    return base
 
 
 def _ref(option: SlotOption) -> str:
@@ -333,27 +413,16 @@ def _without_years(option: Option) -> Option:
 
 
 def _switches(
-    scope: PartScope,
-    choice: ScopeChoice,
-    option: Option,
-    edited_bases: Callable[[BaseIdentity], tuple[BaseIdentity, ...]],
+    scope: PartScope, choice: ScopeChoice, option: Option
 ) -> Iterator[Callable[[], BaseIdentity]]:
     """The identities a switch to `option` can compile to. The search door compiles over the
     base and `/v2/datasets` over the compiled identity, which differ where a composite asked for
-    the latest year elected one. `edited_bases` gives the identities an edit of each is applied
-    to. An axis settled by default can also move to another of its
+    the latest year elected one. An axis settled by default can also move to another of its
     options, when its active one conflicts with `option`. The answer does not say which
     options conflict, so each move counts, and an option can lose its years over a dataset that
     a switch to it would not reach."""
 
-    def edited(base: BaseIdentity, moved: dict[str, Option]) -> BaseIdentity:
-        # In the order of the choices, as `scope.compile` edits them.
-        for held in scope.choices:
-            if (picked := moved.get(held.axis)) is not None:
-                base = apply_binding(base, picked.binding, [o.binding for o in held.options])
-        return base
-
-    moves: list[dict[str, Option]] = [{}]
+    moves: list[dict[ScopeAxis, Option]] = [{}]
     for other in scope.choices:
         if other.axis != choice.axis and other.provenance == "default":
             moves += [
@@ -364,9 +433,9 @@ def _switches(
     bases = [scope.base.identity]
     if scope.compiled.identity != scope.base.identity:
         bases.append(scope.compiled.identity)
-    for base in (form for held in bases for form in edited_bases(held)):
+    for base in bases:
         for move in moves:
-            yield partial(edited, base, {**move, choice.axis: option})
+            yield partial(_compiled, scope, base, {**move, choice.axis: option})
 
 
-__all__ = ["MENU_EVENTS", "OptionAxis", "Picks", "states_figures"]
+__all__ = ["MENU_EVENTS", "Content", "OptionAxis", "Picks", "states_figures"]

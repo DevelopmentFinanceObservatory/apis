@@ -672,6 +672,23 @@ def test_main_fails_on_a_leg_error_in_either_dump(
     assert "FAIL head leg search failed" in out
 
 
+def test_main_fails_on_a_v1_answer_that_moves_with_identity_version_2_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run_probe(_tree: Path, env: dict, _home: Path, mode: str, *args: str) -> None:
+        moved = env.get("V1_WIRE_GATE_IDENTITY_2") == "true"
+        if mode == "dump":
+            dump = json.dumps(control("head" if moved else "base"))
+            Path(args[-1]).write_text(dump, encoding="utf-8")
+
+    monkeypatch.setattr(gate, "run_probe", run_probe)
+    trees = [fake_tree(tmp_path / name) for name in ("base", "head")]
+    assert gate.main([str(trees[0]), str(trees[1])]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL with identity version 2 on, difference at" in out
+    assert "FAIL difference at" not in out
+
+
 def test_main_fails_when_the_shared_fixture_differs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -957,7 +974,12 @@ def test_a_tree_holding_a_dotenv_is_refused(tmp_path: Path) -> None:
 
 
 def static_dump(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built: object, legs: Sequence[str] = ()
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    built: object,
+    legs: Sequence[str] = (),
+    *,
+    identity_2: bool = False,
 ) -> dict:
     from fastapi import FastAPI
 
@@ -977,7 +999,7 @@ def static_dump(
     for flag in probe.V1_SURFACE_FLAGS:
         monkeypatch.setenv(f"DFO_{flag}_SURFACE", "0")
     out = tmp_path / "dump.json"
-    probe.dump(tmp_path, tmp_path, tmp_path, out)
+    probe.dump(tmp_path, tmp_path, tmp_path, out, identity_2=identity_2)
     return json.loads(out.read_text(encoding="utf-8"))
 
 
@@ -989,6 +1011,21 @@ def test_a_v2_setting_the_app_loads_while_it_builds_stops_the_dump(
     with pytest.raises(SystemExit, match=name):
         static_dump(tmp_path, monkeypatch, lambda: os.environ.__setitem__(name, "1"))
     os.environ.pop(name, None)
+
+
+def test_the_dump_with_identity_version_2_builds_the_app_with_that_setting_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DFO_V2_IDENTITY", "")
+    monkeypatch.delenv("DFO_V2_IDENTITY")
+    seen: list[str | None] = []
+    static_dump(
+        tmp_path,
+        monkeypatch,
+        lambda: seen.append(os.environ.get("DFO_V2_IDENTITY")),
+        identity_2=True,
+    )
+    assert seen == ["true"]
 
 
 def test_a_connection_refused_while_the_deployed_app_builds_fails_the_dump(

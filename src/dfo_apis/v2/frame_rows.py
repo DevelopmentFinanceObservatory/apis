@@ -5,14 +5,19 @@ bound `select_limit_exceeded`."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from dfo_spec_kit.identity.core import IdentityError
 
 from dfo_apis.datasets.analysis.builds.ranks import holds_ranks
 from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
-from dfo_apis.datasets.serving.builds.price_basis import NativePrices, version_prices
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    version_price_basis,
+    version_prices,
+)
 from dfo_apis.datasets.wire.refusals.store_errors import (
     DatasetsStoreUnavailable,
     store_answering,
@@ -76,6 +81,19 @@ def ordinal_of(runtime: DatasetsRuntime, version: Version | None) -> bool:
         return False
 
 
+def price_basis_of(
+    runtime: DatasetsRuntime, version: Version, *, prices: NativePrices | None = None
+) -> Callable[[object], NativeBasis | None]:
+    """The basis the units of the rows of `version` are named at, by `stat_var`
+    (`version_price_basis`), at the `prices` the caller has read (`native_prices_of`)."""
+    return version_price_basis(
+        version,
+        runtime.definition_deps().code_index,
+        datasets=runtime.store,
+        prices=native_prices_of(runtime, version) if prices is None else prices,
+    )
+
+
 def served_rows(
     runtime: DatasetsRuntime,
     rows: Sequence[Mapping[str, object]],
@@ -130,4 +148,4 @@ def served_rows(
         raise ProblemError("select_limit_exceeded", detail=exc.detail, pointer="/select") from None
 
 
-__all__ = ["native_prices_of", "served_rows"]
+__all__ = ["native_prices_of", "price_basis_of", "served_rows"]

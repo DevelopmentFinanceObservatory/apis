@@ -88,6 +88,37 @@ def overlap_from(
     return later
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Group:
+    """A group `ref`, its members today, the day each joined, and those that have `left`, `None`
+    where others may have. `complete` says that `members` lacks none."""
+
+    ref: str
+    members: frozenset[str]
+    days: JoinDays
+    left: frozenset[str] | None
+    complete: bool
+
+
+def with_the_inner(
+    overlap: PlaceOverlap | None, *, one: Group, other: Group, start: str
+) -> PlaceOverlap | None:
+    """`overlap`, a sure one of the two groups, with the one that lies inside the other as what they
+    share: each member it has or had is in the other from the day `start` on. The members of the
+    inner one are all known, while the outer one may have others. `overlap` as it is where neither
+    lies so, or where the outer one's members have changed and no day says when."""
+    if overlap is None or overlap.doubt or overlap.shared in overlap.places:
+        return overlap
+    for inner, outer in ((one, other), (other, one)):
+        if not inner.complete or inner.left is None:
+            continue
+        if outer.days is None and outer.left != frozenset():
+            continue
+        if inner.members | inner.left <= in_all_from(start, outer.members, outer.days):
+            return replace(overlap, shared=inner.ref)
+    return overlap
+
+
 def in_all_from(start: str, members: Iterable[str], *groups: JoinDays) -> set[str]:
     """Those of `members` that are in each of `groups` from the day `start` on."""
     dated = [days for days in groups if days is not None]
@@ -212,19 +243,26 @@ class PlaceOverlaps:
 
     def shared_in(self, one: str, other: str, shared: str, period: str) -> PlaceOverlap | None:
         """`dfo_analysis_engine.kernel.memberships.SharedIn` for two places. The World has every
-        place in every year. A place inside a country, such as Metropolitan France, is in a group
+        place in every year. A region whose every country is in the other is what the two share
+        (`with_the_inner`). A place inside a country, such as Metropolitan France, is in a group
         while its country is, and a former state that merged into one, such as East Germany, from
         the day it did."""
         if EARTH in (one, other):
             return PlaceOverlap(places=(one, other), shared=shared)
         days = _join_days(one), _join_days(other)
+        named = functools.partial(
+            with_the_inner,
+            one=_group(one),
+            other=_group(other),
+            start=first_day(period),
+        )
         if days == (None, None):
-            return PlaceOverlap(places=(one, other), shared=shared)
+            return named(PlaceOverlap(places=(one, other), shared=shared))
         found = functools.partial(
             overlap_from, (one, days[0]), (other, days[1]), start=first_day(period)
         )
         if both := _listed(one) & _listed(other):
-            return found(both, shared=shared)
+            return named(found(both, shared=shared))
         # The graph's arcs put the one in the other.
         above = shared, *_above(shared, self._arcs)
         if any(since > first_day(period) for since in _merged(above)):
@@ -502,6 +540,26 @@ def _listed(ref: str) -> frozenset[str]:
     """The countries a list has in `ref` today, a country in itself, none for another place."""
     lists = _declared((ref,))
     return lists.regions.get(ref) or lists.countries
+
+
+@functools.lru_cache(maxsize=_REFS_KEPT)
+def _group(ref: str) -> Group:
+    """What the lists say of the countries of `ref`, not complete where none has it."""
+    from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
+        all_stated,
+        all_that_left,
+        place_members,
+    )
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    policy = shared_membership_policy()
+    return Group(
+        ref=ref,
+        members=_listed(ref),
+        days=_join_days(ref),
+        left=all_that_left(policy, ref),
+        complete=ref in place_members().regions or all_stated(policy, ref),
+    )
 
 
 def _is_part(ref: str) -> bool:

@@ -411,6 +411,198 @@
   }
  },
  {
+  "id": "register-version-2",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/datasets/register",
+  "body": {
+   "schema_version": 1,
+   "definition": {
+    "schema_version": 1,
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "identity": {
+     "identity_version": 2,
+     "shape": {
+      "kind": "stat_var",
+      "id": "Count_Person"
+     },
+     "slots": [],
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "requested_window": {
+      "kind": "latest"
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "mint-version-2",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/datasets",
+  "body": {
+   "input": {
+    "kind": "spec_id",
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "definition": {
+     "schema_version": 1,
+     "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+     "identity": {
+      "identity_version": 2,
+      "shape": {
+       "kind": "stat_var",
+       "id": "Count_Person"
+      },
+      "slots": [],
+      "entities": {
+       "observationAbout": [
+        "country/KEN"
+       ]
+      },
+      "requested_window": {
+       "kind": "latest"
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "definition-options-version-2",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/datasets/spec_2480314492b794ed0829e2ea9aa94e4c/options",
+  "body": {
+   "schema_version": 1,
+   "definition": {
+    "schema_version": 1,
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "identity": {
+     "identity_version": 2,
+     "shape": {
+      "kind": "stat_var",
+      "id": "Count_Person"
+     },
+     "slots": [],
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "requested_window": {
+      "kind": "latest"
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "definition-members-version-2",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/datasets/spec_2480314492b794ed0829e2ea9aa94e4c/members",
+  "body": {
+   "schema_version": 1,
+   "definition": {
+    "schema_version": 1,
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "identity": {
+     "identity_version": 2,
+     "shape": {
+      "kind": "stat_var",
+      "id": "Count_Person"
+     },
+     "slots": [],
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "requested_window": {
+      "kind": "latest"
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "mint-version-2-unregistered",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/datasets",
+  "body": {
+   "input": {
+    "kind": "spec_id",
+    "spec_id": "spec_00000000000000000000000000000000",
+    "definition": {
+     "schema_version": 1,
+     "spec_id": "spec_00000000000000000000000000000000",
+     "identity": {
+      "identity_version": 2,
+      "shape": {
+       "kind": "stat_var",
+       "id": "Count_Person"
+      },
+      "slots": [],
+      "entities": {
+       "observationAbout": [
+        "country/KEN"
+       ]
+      },
+      "requested_window": {
+       "kind": "latest"
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "definition-options-version-2-unregistered",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/datasets/spec_00000000000000000000000000000000/options",
+  "body": {
+   "schema_version": 1,
+   "definition": {
+    "schema_version": 1,
+    "spec_id": "spec_00000000000000000000000000000000",
+    "identity": {
+     "identity_version": 2,
+     "shape": {
+      "kind": "stat_var",
+      "id": "Count_Person"
+     },
+     "slots": [],
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "requested_window": {
+      "kind": "latest"
+     }
+    }
+   }
+  }
+ },
+ {
   "id": "frame-refresh",
   "expect": [
    200

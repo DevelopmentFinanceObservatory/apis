@@ -110,9 +110,8 @@ leaves party totals out by default, and a v1 definition keeps them: post
 `{"base": "spec_...", "set": {"party_totals": "kept"}}` to `/v2/datasets` and use
 the id it returns. Match the window, source and unit as well.
 
-A service that issues identity version 2 ids answers `409 spec_not_exportable` when the
-v1 mint is given one. There, take the `datasets` entries from a service that still issues
-version 1 definitions, such as dev.
+Take the v1 id from `/api/search/resolve`, which gives out version 1 definitions on every
+service. The v1 mint answers `409 spec_not_exportable` when it is given a stored v2 id.
 
 The v2 leg is anonymous. Each v2 dataset must have at most 300,000 rows and 150
 source requests. A larger build is reported as `BuildOverAnonymousLimit`, with its

@@ -95,8 +95,9 @@ import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
+from dfo_apis.datasets.identities.dataset_ids import import_blocks
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
     WORKING_OBJECT_LIFETIME,
@@ -120,7 +121,7 @@ from dfo_apis.stores.artifacts.named import (
     SourceObjectMissing,
 )
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, write_grants
+from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -131,6 +132,7 @@ from dfo_apis.stores.database.v2_versions import (
     RecordedFile,
     Version,
 )
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
@@ -200,8 +202,8 @@ def refuse_revoked(tx: Transaction, mapping: PinnedMapping) -> None:
 
 
 class DatasetBlocked(Exception):
-    """Takedowns blocked the dataset, or one it is derived from, so an import of a new version of
-    it writes nothing (`dataset_blocks.import_blocks`), whether a block stands or was lifted.
+    """Takedowns blocked the dataset, one it is derived from, or one of the same content, so an
+    import of a new version of it writes nothing (`dataset_ids.import_blocks`), whether a block stands or was lifted.
     `blocks` has every one, since the frame may hold the figures of any of the versions taken
     down."""
 
@@ -237,12 +239,23 @@ class DatasetBlocked(Exception):
 
 
 def import_refusal(
-    tx: Transaction, dataset_id: str, *, accepted: Collection[tuple[str, str]] = ()
+    tx: Transaction,
+    dataset_id: str,
+    *,
+    sources: Collection[str],
+    accepted: Collection[tuple[str, str]] = (),
 ) -> DatasetBlocked | None:
-    """What refuses an import of a new version of `dataset_id`: all its blocks
-    (`dataset_blocks.import_blocks`), or `None` when `accepted` has the pair of each."""
-    refusal = DatasetBlocked(dataset_id, dataset_blocks.import_blocks(tx, dataset_id))
+    """What refuses an import of a new version of `dataset_id`, read from `sources`: its blocks and
+    those of the same content under another id (`dataset_ids.import_blocks`), or `None` when
+    `accepted` has the pair of each."""
+    refusal = DatasetBlocked(dataset_id, import_blocks(tx, dataset_id, sources=sources))
     return refusal if refusal.pairs.difference(accepted) else None
+
+
+def sources_read(version: Version) -> list[str]:
+    """The sources `version` was read from, by its manifest, none where it records no trace."""
+    trace = (version.manifest or {}).get("trace")
+    return [] if trace is None else source_refs_of(cast("Mapping[str, object]", trace))
 
 
 class DatasetUnregistered(LookupError):
@@ -461,7 +474,12 @@ def store_in_place(
                 or (row.expires_at is not None and row.expires_at <= now)
                 or (lost is not None and row.files == lost)
             ):
-                refusal = import_refusal(tx, version.dataset_id, accepted=accepted_blocks)
+                refusal = import_refusal(
+                    tx,
+                    version.dataset_id,
+                    sources=sources_read(version),
+                    accepted=accepted_blocks,
+                )
                 if refusal is not None:
                     raise refusal
             if row is None:
@@ -764,5 +782,6 @@ __all__ = [
     "recover_keeps",
     "refuse_revoked",
     "release",
+    "sources_read",
     "store_in_place",
 ]

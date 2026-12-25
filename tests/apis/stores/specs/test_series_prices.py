@@ -13,9 +13,13 @@ from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
+    base_year_not_checked,
     declared_amount,
+    in_constant_dollars,
+    no_one_base_year,
     packaged_series_prices,
     publisher_name,
+    without_constant_dollars,
 )
 
 # The ends that the World Bank gives the codes of amounts: current and constant, in dollars and in
@@ -107,6 +111,46 @@ _WDI = "World Development Indicators"
 )
 def test_a_series_is_declared_as_its_publisher_states_it(name, amount):
     assert declared_amount([name]) == amount
+
+
+@pytest.mark.parametrize(
+    ("series", "in_local"),
+    [
+        ("NY_GDP_MKTP_KN", True),
+        ("NY_GDP_MKTP_CN", False),
+        ("NY_GDP_MKTP_KD", False),
+        ("NY_GDP_MKTP_PP_KD", False),
+    ],
+)
+def test_places_with_no_one_base_year_are_of_constant_local_currency_alone(series, in_local):
+    amount = declared_amount([f"worldBank/{series}"])
+    assert amount is not None
+    apart, unsure = no_one_base_year(amount), base_year_not_checked([f"worldBank/{series}"])
+
+    assert ({"country/JAM", "country/USA"} <= apart) is in_local
+    assert ("country/AFG" in unsure) is in_local
+    # Its output equals its pair at current prices in the base year of the country.
+    assert "country/VEN" not in unsure
+    assert (bool(apart), bool(unsure)) == (in_local, in_local)
+    assert not apart & unsure and "country/KEN" not in apart | unsure
+
+
+def test_a_series_with_no_value_in_the_base_year_of_a_place_is_not_checked_there():
+    assert "country/VEN" in base_year_not_checked(["worldBank/NV_AGR_TOTL_KN"])
+    assert base_year_not_checked(["Count_Person"]) == frozenset()
+
+
+def test_a_series_in_constant_dollars_is_not_named_where_it_has_no_values():
+    assert "country/PNG" in without_constant_dollars("worldBank/NE_EXP_GNFS_KD")
+    assert "country/JAM" not in without_constant_dollars("worldBank/NE_EXP_GNFS_KD")
+    assert not without_constant_dollars("worldBank/NY_GDP_MKTP_KD")
+
+
+def test_each_series_in_constant_dollars_is_served_at_one_base_year():
+    for series, dollars in _listed()["in_constant_dollars"].items():
+        assert declared_amount([series]) == SeriesAmount("local", "constant", _WDI)
+        assert declared_amount([dollars]) == SeriesAmount("USD", "constant", _WDI, 2015)
+        assert in_constant_dollars(series) == dollars
 
 
 def test_a_misnamed_series_has_the_name_that_states_the_base_year_of_its_amounts():

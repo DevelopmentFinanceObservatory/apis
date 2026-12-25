@@ -597,6 +597,7 @@ def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates
             {"measure": "health aid", "quantity": {"form": "share", "base": "aid", "scale": 100}},
             {"measure": "health aid", "quantity": {"form": "share", "base": "aid"}},
         ),
+        ({"quantity": {"form": "share", "scale": "100"}}, {"quantity": {"form": "share"}}),
         (
             {"quantity": {"form": "per_person", "scale": 1000}},
             {"quantity": {"form": "per_person"}, "qualifiers": ["per 1,000"]},

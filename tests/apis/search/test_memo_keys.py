@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.search.runtime import config
+from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from search.engine import memo_keys
@@ -29,11 +30,11 @@ def _key(
 
 def test_memo_separates_identity_versions_and_rule_changes(monkeypatch) -> None:
     legacy = _key(_scope())
-    monkeypatch.setattr(memo_keys, "mint_version", lambda: 2)
     monkeypatch.setattr(memo_keys, "rules_digest", lambda: "first")
-    first = _key(_scope())
-    monkeypatch.setattr(memo_keys, "rules_digest", lambda: "extended")
-    assert len({legacy, first, _key(_scope())}) == 3
+    with issuing(2):
+        first = _key(_scope())
+        monkeypatch.setattr(memo_keys, "rules_digest", lambda: "extended")
+        assert len({legacy, first, _key(_scope())}) == 3
 
 
 def test_memo_separates_answers_stored_with_and_without_definition_rows() -> None:

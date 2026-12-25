@@ -23,12 +23,15 @@ from dfo_apis.search.reading.words.dates import is_forecast_target
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.retrieval.plans.read_plan import current_year
+from search.engine.entry.currency_words import currency_mentions
 from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.operations import read_operations
 from search.engine.entry.parsed_fields import (
     extracted_dates,
     with_currency_qualifier,
+    with_local_currency,
     with_price_basis,
+    with_unit_qualifiers,
     without_unmatched_sources,
 )
 from search.engine.entry.part_caps import within_caps
@@ -40,9 +43,15 @@ def normalise_read(
 ) -> tuple[list[ParsedPart], list[list[Warning]]]:
     """`parts`, read by `reader`, in the normal form.
 
+    - A local currency that the query names and the reading leaves out is the parts' unit
+      (`parsed_fields.with_local_currency`), unless it is what the measure is held in ("debt
+      denominated in local currency").
     - A currency the query writes as the measure's qualifier joins the qualifiers
       (`parsed_fields.with_currency_qualifier`), and constant prices alone name the price
-      basis "real" (`parsed_fields.with_price_basis`).
+      basis "real" (`parsed_fields.with_price_basis`). A currency that the answer is shown in
+      (`currency_words.currency_mentions`) stays the unit.
+    - A qualifier that states only the part's unit, or its unit and its time, is read as those
+      (`parsed_fields.with_unit_qualifiers`).
     - An "&" between two words of the measure is "and", as the names of codes write it.
     - An included source mention whose words name no admitted source leaves the sources
       and joins the qualifiers (`parsed_fields.without_unmatched_sources`), so the part
@@ -60,9 +69,17 @@ def normalise_read(
     the query it does not apply (`ReaderContext.unapplied`). Each part's warnings come back
     beside the parts."""
     year = current_year()
+    mentions = currency_mentions(reader.query)
+    shown = {code for mention in mentions if mention.unit for code in mention.codes}
+    held = [mention.held for mention in mentions if "local" in mention.codes]
+    if not held or not all(held):
+        parts = with_local_currency(parts, query=reader.query)
     normal = []
     for part in parts:
-        part = with_price_basis(with_currency_qualifier(part, unclaimed=reader.unclaimed))
+        # "In Saudi Arabian riyals" says the unit, also where a place holds a word of it.
+        if part.unit is not None and part.unit.currency not in shown:
+            part = with_currency_qualifier(part, unclaimed=reader.unclaimed)
+        part = with_price_basis(with_unit_qualifiers(part, current_year=year))
         measure = part.variable_text.replace(" & ", " and ")
         if measure != part.variable_text and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
             part = part.model_copy(update={"variable_text": measure})

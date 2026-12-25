@@ -767,7 +767,7 @@ def _minted_row(
     """The wire row of a minted row. An offer is current when it is the origin's row of a
     part that is its origin, or, on a part a switch rebuilt, when it matches the answer's spec id (`answered`).
     A current or greyed row posts nothing. An offer has its minted
-    identity (`PartSource.identity`) and the id of the Spec it answers, and posts no request on a part with no words, whose
+    identity (`PartSource.identity`) with the id and the identity of the Spec it answers, and posts no request on a part with no words, whose
     rows have no entry (`mint.SourceOffer.entry`)."""
     label = get_index().datasets[row.dataset].label
     if isinstance(row, GreyedSource):
@@ -795,6 +795,7 @@ def _minted_row(
         request=None if current or row.entry is None else request(row.entry),
         identity=row.identity,
         spec_id=row.spec_id,
+        served=row.served,
     )
 
 

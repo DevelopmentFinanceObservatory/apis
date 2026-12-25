@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.stores.database import withdrawn_datasets
+from dfo_apis.stores.database.v2_versions import WithdrawnDataset
 from dfo_apis.stores.database.withdrawn_datasets import (
     COLD_BUDGET_S,
     KEPT_S,
@@ -26,6 +27,10 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 _A, _B = frozenset({"spec_a"}), frozenset({"spec_b"})
 
 
+def _ids(held: tuple[WithdrawnDataset, ...]) -> frozenset[str]:
+    return frozenset().union(*(each.ids for each in held))
+
+
 class _Database:
     """What each read finds: `ids`, or a refusal while it is None. `held` keeps a read open."""
 
@@ -34,6 +39,10 @@ class _Database:
         self.reads = 0
         self.held: threading.Event | None = None
         self.budgets: list[float] = []
+
+    def held_now(self) -> tuple[WithdrawnDataset, ...]:
+        assert self.ids is not None
+        return tuple(WithdrawnDataset(id=each, ids=frozenset({each})) for each in self.ids)
 
     @contextmanager
     def transaction(self, *, deadline: float, bound_io: bool) -> Iterator[None]:
@@ -54,7 +63,9 @@ def database(monkeypatch: pytest.MonkeyPatch) -> _Database:
     monkeypatch.setattr(withdrawn_datasets, "close_shared_pool", lambda: None)
     monkeypatch.setattr(withdrawn_datasets, "LiveDatasetStore", lambda connections: database)
     monkeypatch.setattr(withdrawn_datasets, "bound_statement", lambda tx, deadline: None)
-    monkeypatch.setattr(withdrawn_datasets, "withdrawn_dataset_ids", lambda tx: database.ids)
+    monkeypatch.setattr(
+        withdrawn_datasets, "read_withdrawn_datasets", lambda tx: database.held_now()
+    )
     return database
 
 
@@ -62,7 +73,7 @@ def test_a_set_serves_for_30_seconds_and_the_next_answer_reads_again(database: _
     clock = SimpleNamespace(now=100.0)
 
     async def run() -> None:
-        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        reader = WithdrawnDatasets(named=_ids, clock=lambda: clock.now)
         assert await reader.current() == _A
         database.ids = _B
         clock.now += KEPT_S - 0.1
@@ -82,7 +93,7 @@ def test_the_last_set_serves_for_ten_minutes_of_failed_reads(
     clock = SimpleNamespace(now=100.0)
 
     async def run() -> None:
-        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        reader = WithdrawnDatasets(named=_ids, clock=lambda: clock.now)
         assert await reader.current() == _A
         database.ids = None
         clock.now += KEPT_S
@@ -115,7 +126,7 @@ def test_two_minutes_of_failed_reads_log_the_line_the_alert_reads(
         return sum(line.get("event") == "withdrawn_datasets_stale" for line in fields)
 
     async def run() -> None:
-        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        reader = WithdrawnDatasets(named=_ids, clock=lambda: clock.now)
         if had_a_set:
             await reader.current()
         database.ids = None
@@ -147,7 +158,7 @@ def test_a_read_takes_two_seconds_unless_a_set_can_serve_in_its_place(
     clock = SimpleNamespace(now=100.0)
 
     async def run() -> None:
-        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        reader = WithdrawnDatasets(named=_ids, clock=lambda: clock.now)
         await reader.current()
         clock.now += KEPT_S
         await reader.current()
@@ -172,7 +183,7 @@ def test_an_answer_with_no_set_waits_for_a_dial_slower_than_the_warm_bound(
     database.held = threading.Event()
 
     async def run() -> frozenset[str] | None:
-        reader = WithdrawnDatasets()
+        reader = WithdrawnDatasets(named=_ids)
         asyncio.get_running_loop().call_later(0.1, database.held.set)
         known = await reader.current()
         await reader.aclose()
@@ -188,7 +199,7 @@ def test_closing_leaves_a_read_that_does_not_end_and_opens_no_pool_after(
     database.held = threading.Event()
 
     async def run() -> None:
-        reader = WithdrawnDatasets()
+        reader = WithdrawnDatasets(named=_ids)
         reader.begin()
         await asyncio.sleep(0.01)
         async with asyncio.timeout(1):
@@ -206,7 +217,7 @@ def test_with_no_set_the_datasets_are_unknown(database: _Database) -> None:
     database.ids = None
 
     async def run() -> frozenset[str] | None:
-        reader = WithdrawnDatasets()
+        reader = WithdrawnDatasets(named=_ids)
         known = await reader.current()
         await reader.aclose()
         return known
@@ -221,7 +232,7 @@ def test_concurrent_answers_share_one_read_and_a_slow_one_leaves_the_last_set(
     clock = SimpleNamespace(now=100.0)
 
     async def run() -> None:
-        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        reader = WithdrawnDatasets(named=_ids, clock=lambda: clock.now)
         assert await asyncio.gather(*(reader.current() for _ in range(5))) == [_A] * 5
         assert database.reads == 1
         clock.now += KEPT_S
@@ -234,3 +245,26 @@ def test_concurrent_answers_share_one_read_and_a_slow_one_leaves_the_last_set(
         assert database.reads == 2
 
     asyncio.run(run())
+
+
+def test_an_answer_is_withheld_while_the_contents_taken_down_cannot_be_named(
+    database: _Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The names depend on the release the answer is served from, so each call asks for them."""
+    named = iter((_B, None, _A))
+
+    def names(held: tuple[WithdrawnDataset, ...]) -> frozenset[str]:
+        assert _ids(held) == _A
+        if (found := next(named)) is None:
+            raise LookupError("no release")
+        return found
+
+    async def run() -> None:
+        reader = WithdrawnDatasets(named=names)
+        assert [await reader.current() for _ in range(3)] == [_B, None, _A]
+        assert database.reads == 1
+        await reader.aclose()
+
+    asyncio.run(run())
+    fields = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    assert "withdrawn_datasets_unnamed" in {each.get("event") for each in fields}

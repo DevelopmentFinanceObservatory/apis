@@ -19,6 +19,7 @@ from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRe
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import base as base_route
 from dfo_apis.v2.answer import edits
@@ -47,7 +48,8 @@ _REPO = Path(__file__).resolve().parents[4]
 def dac1(monkeypatch: pytest.MonkeyPatch) -> dict:
     """US total ODA in 2019 on DAC1, as its engine identity document, over a coverage service
     serving the fixture's snapshot."""
-    total, _ = option_fixture._total_base(monkeypatch)
+    with issuing(2):
+        total, _ = option_fixture._total_base(monkeypatch)
     coverage = option_fixture._facts().coverage
     monkeypatch.setattr(
         edits, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: coverage)
@@ -187,15 +189,9 @@ def test_a_scope_switch_on_a_stored_base_carries_the_edit_route_5_stores(
     the stored base has no sector axis."""
     if synthetic_axis:
         monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": resubmit._activity_source_rule})
-    served = (
-        offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(entries=[resubmit.gdp_entry(resubmit._INDIA, "GDP")])
-            )
-        )
-        .parts[0]
-        .spec
-    )
+    with issuing("spec1"):
+        posted = DatasetResubmitInput(entries=[resubmit.gdp_entry(resubmit._INDIA, "GDP")])
+        served = offline_resolve(ResolveRequest(input=posted)).parts[0].spec
     document = served.definition.identity.model_dump(mode="json", exclude_none=True)
 
     with edits.option_checks():

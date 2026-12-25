@@ -322,6 +322,7 @@ def test_route_4_fresh_answers_key_apart_from_version_1_answers():
             un_system_enabled=False,
             definition_rows=False,
             party_totals_left_out=leaves_party_totals_out(),
+            identity_version="spec1",
         )
 
     v1 = scope()

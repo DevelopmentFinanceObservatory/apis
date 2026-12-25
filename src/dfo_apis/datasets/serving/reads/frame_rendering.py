@@ -139,10 +139,6 @@ from dfo_apis.datasets.versions.manifests.coverage import (
     merged_warnings,
     reshape_warning_models,
 )
-from dfo_apis.datasets.versions.manifests.manifest import (
-    provenance_refs_of,
-    source_refs_of,
-)
 from dfo_apis.datasets.wire.models.manifest import (
     ArtifactEntryModel,
     CitationSource,
@@ -161,6 +157,7 @@ from dfo_apis.stores.artifacts.store import ArtifactSink, ArtifactStore, StoredA
 from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
 )
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.download.bundle import ReproducingCall

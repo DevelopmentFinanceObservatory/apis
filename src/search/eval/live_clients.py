@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
+from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.indexes.binding.catalogue import bind_catalogue, bound_catalogue
 from dfo_data_tools.indexes.binding.release import bind_release, bound_served_release
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
@@ -43,14 +44,19 @@ def live_engine_clients() -> Generator[tuple[LiveGraphClient, LiveSdmxClient]]:
 
     Binds the process-wide catalogue service's loaded snapshot for the block, and the release
     service's served release, so every query in the run reads one catalogue version and one
-    release. Closes both clients in a finally block even when the caller's block raises.
+    release, and issues identity version 1, as `/api` does. Closes both clients in a finally
+    block even when the caller's block raises.
     """
     catalogue = get_catalogue_service()
     release = get_release_service()
     graph = LiveGraphClient.from_search_settings(settings())
     sdmx = LiveSdmxClient()
     try:
-        with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
+        with (
+            issuing("spec1"),
+            bound_catalogue(catalogue.snapshot()),
+            bound_served_release(release),
+        ):
             yield graph, sdmx
     finally:
         graph.close()

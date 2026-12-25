@@ -97,6 +97,7 @@ from search.engine.region.convertibility import (
     BoundFacetCombinationsCeilingExceededError,
     UnitCoverageRefusal,
     bound_facet_refs,
+    composite_omission_departure,
     conversion_period_departure,
     convertible_answer,
     decide_spec_unit,
@@ -337,7 +338,7 @@ def keeps_every_year(inp: ResubmitIdentityPayload) -> bool:
     one of identity version 2, a composite of which is minted as itself. A narrower read would
     state fewer years than the dataset names and its build reads. A posted `spec1` composite
     is answered over the years that convert, with a departure naming them, unless it serves a
-    later year (`_outlived_by_composite`)."""
+    year outside them (`_outlived_by_composite`)."""
     if inp.stored or inp.minted_as is not None:
         return True
     return inp.composite is not None and inp.composite.identity_version == 2
@@ -349,10 +350,12 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
     the period's window from here on (`_requested_window_for_id`), the plan is read over it
     and narrowed again, and the answer departs `year_unavailable` naming the table, as a
     fresh request's does. Otherwise `mat_result` as it is, as for an answer minted as a stored
-    definition (`keeps_every_year`) or as a composite that serves a year after the period
+    definition (`keeps_every_year`) or for a composite that serves a year outside the period
     (`_outlived_by_composite`), whose conversion refuses the year without a rate, as a build
     does. Either way an answer whose deflators leave out some entities' rows departs
-    `year_unavailable` naming them (`convertibility.deflator_omission_departure`)."""
+    `year_unavailable` naming them: over the rows of every component for a composite
+    (`convertibility.composite_omission_departure`), else over the plan's
+    (`convertibility.deflator_omission_departure`)."""
     request = _converted_by(state)
     if request is None:
         return mat_result
@@ -364,6 +367,7 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
             state.elected_unit or {},
             declared_roles=survivor_declared_roles(mat_result),
             catalogue=catalogue,
+            composite=state.composite,
         )
         if not keeps_every_year(state.inp)
         else None
@@ -373,17 +377,27 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
     omission = deflator_omission_departure(
         state.narrowed_plan, request, coverage_index=state.coverage.index, catalogue=catalogue
     )
+    if state.composite is not None:
+        omission = composite_omission_departure(state.composite, catalogue=catalogue) or omission
     if omission is not None:
         state.warnings.append(state.depart(*omission))
     return mat_result
 
 
 def _outlived_by_composite(state: _PromoteState, period: ConversionPeriod) -> bool:
-    """Whether the composite the answer is minted as serves a year after `period` ends. The
-    composite keeps the posted window (`CompositeMint.years`), so its latest year would lie
-    outside the narrowed one its headline names."""
-    years = state.composite.years if state.composite is not None else []
-    return bool(years) and years[-1] > period.years[-1]
+    """Whether a composite serves a year outside `period`: the one the answer is minted as,
+    which keeps the posted window (`CompositeMint.years`), so its build reads that year and an
+    answer over the period alone would state fewer years than the dataset has, or, where only
+    deflators limit the period, the one the answer previews a component of
+    (`_PromoteState.preview_years`), since a missing deflator leaves out single rows."""
+    first, last = period.years
+    if state.composite is not None:
+        years = state.composite.years
+    elif period.limited_by == "deflators":
+        years = sorted(state.preview_years or ())
+    else:
+        years = []
+    return bool(years) and (years[0] < first or years[-1] > last)
 
 
 def _narrowed_to_period(
@@ -1177,6 +1191,7 @@ def _convert_narrowed_answer(state: _PromoteState, mat_result: Materialised) -> 
         deadline=state.deadline,
         date_request=state.date_request,
         coverage_index=state.coverage.index,
+        composite=state.composite,
     )
     if converted is not filtered:
         state.unit_gate_plan = converted.plan

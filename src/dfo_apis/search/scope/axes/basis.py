@@ -66,6 +66,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     CONVENTION_CURRENCY,
     MEASURE_BASIS_CONVENTIONS,
     NETTING_BASIS_SLOT,
+    OECD_HEADLINE,
     OPTION_LABELS,
     BasisConvention,
     BasisMeasure,
@@ -137,6 +138,7 @@ def part_shape(
     *,
     directions: Iterable[str],
     admitted_systems: Collection[str],
+    admitted_codes: Collection[str],
     sector_systems: Collection[str],
 ) -> PartShape | None:
     """The shape the conventions read of a part whose places take `directions` and whose
@@ -145,9 +147,12 @@ def part_shape(
     index declares sector questions of) or a restriction (`BASIS_RESTRICTIONS`), else None
     when a place does not keep any direction (`Frame.directions` gives a place named without one the
     axis a rule settles before the menu seats), else a recipient part when a place is a
-    recipient, else a provider part when it names places, and None when it names none. A part
-    whose place does not keep any direction takes its shape after election, from
-    `identity_part_shape`."""
+    recipient, else a provider part when it names places. A part that names none and asks for no
+    list of them is a provider part where it asks for the plain total or a part of it ("ODA in
+    2015", "bilateral ODA in 2015"): every code of `admitted_codes`, those its qualifiers name, is
+    the headline's line or one that adds up to it (`OECD_HEADLINE`). It is None for one that asks
+    for another line ("debt relief in 2015"). A part whose place does not keep any direction takes
+    its shape after election, from `identity_part_shape`."""
     restricting = frozenset(sector_systems) | frozenset(BASIS_RESTRICTIONS)
     if restricting.intersection(admitted_systems):
         return "sector_or_restriction"
@@ -156,7 +161,9 @@ def part_shape(
         return None
     if any(direction in _RECIPIENT_DIRECTIONS for direction in directions):
         return "recipient_all_sectors"
-    return "donor_only" if directions else None
+    _, total = OECD_HEADLINE.line
+    plain = {total, *OECD_HEADLINE.parts}.issuperset(admitted_codes)
+    return "donor_only" if directions or plain else None
 
 
 @per_index
@@ -277,6 +284,7 @@ def elect_part_basis(
     datasets: Sequence[str],
     directions: Iterable[str],
     admitted_systems: Collection[str],
+    admitted_codes: Collection[str],
     sector_systems: Collection[str],
     window: TimeWindow | Literal["all", "latest"],
     entries: Sequence[Entry],
@@ -284,15 +292,20 @@ def elect_part_basis(
     """The basis a part is counted on, from the shape its places (`directions`) and
     admitted codes give it (`part_shape`), its `window` and `datasets`, those the part
     could be answered from, in serving order (`applicable_convention`), with `entries`
-    winning over the convention. None for a part the conventions read no shape of, and
-    when no convention reads a dataset of `datasets`."""
+    winning over the convention. None for a part the conventions read no shape of, when no
+    convention reads a dataset of `datasets`, and for a part that names no place where the
+    dataset of its own convention is not among them ("aid according to DAC2a")."""
+    directions = tuple(directions)
     shape = part_shape(
-        directions=directions, admitted_systems=admitted_systems, sector_systems=sector_systems
+        directions=directions,
+        admitted_systems=admitted_systems,
+        admitted_codes=admitted_codes,
+        sector_systems=sector_systems,
     )
     if shape is None:
         return None
     row = applicable_convention(shape, window_class(window), datasets)
-    if row is None:
+    if row is None or (shape == "donor_only" and not directions and row.shape != shape):
         return None
     return _elect_on(row, entries)
 

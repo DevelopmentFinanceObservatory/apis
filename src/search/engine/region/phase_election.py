@@ -2472,6 +2472,7 @@ def _part_basis(
         datasets=shape_part_datasets(shape, index),
         directions=state.frame.asked_directions(state.undirected_axis),
         admitted_systems={match.code_system for match in admitted_qualifiers} | breakdowns,
+        admitted_codes={match.code_dcid for match in admitted_qualifiers},
         sector_systems=sector_systems(index),
         window=state.frame.window.value,
         entries=state.scope_selection.entries_on("measure_basis"),

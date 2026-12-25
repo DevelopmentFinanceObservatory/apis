@@ -13,15 +13,16 @@ from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm_clients import STAGE_THINKING_LEVELS
 from dfo_apis.search.runtime.durable_memo import memo_key as memo_key
 from dfo_apis.search.runtime.observation_settings import observation_settings
-from dfo_apis.stores.specs.runtime import mint_version, rules_digest
+from dfo_apis.stores.specs.issued import issued_version
+from dfo_apis.stores.specs.runtime import rules_digest
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 
 # Increase when answer semantics change or to invalidate every stored answer.
-ANSWER_VERSION = 22
+ANSWER_VERSION = 23
 # Checked against generated prompts and schemas by test_answer_version.py.
-ANSWER_CONTRACT_SHA256 = "de6e48b3561a7247646570776fc933a9be9938c45cb4470822423483b3bda507"
+ANSWER_CONTRACT_SHA256 = "053df7a1818057b8ebdf5ecadc0ca5a1913b954522a0ba45a26ea48f7d76cb5a"
 
 # scope_document already includes the resolved binder and model names, thresholds,
 # effective response options and the conversion catalogue's content digest.
@@ -111,7 +112,7 @@ def memo_scope(scope: dict, *, route: bool) -> dict | None:
     ):
         return None
     document = {key: value for key, value in scope.items() if key not in _LOCAL_STAMPS}
-    if mint_version() == 2:
+    if issued_version() == 2:
         document["identity"] = {"version": 2, "rules": rules_digest()}
     catalogue = current_catalogue()
     if isinstance(catalogue, CatalogueSnapshot) and catalogue.manifest.file_sha256:

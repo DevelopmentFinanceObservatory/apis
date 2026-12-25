@@ -50,6 +50,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
     without_pointers,
 )
 from dfo_apis.datasets.serving.reads.frame_rendering import head_rendering
+from dfo_apis.datasets.serving.reads.other_amounts import refuse_relabelled
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     raw_fetch_guard,
 )
@@ -544,6 +545,7 @@ def _rebuild(
                     progress=progress,
                     strip_pointer=strip_pointer,
                     keep_head=head_answers,
+                    readable=head is not None and rebuild_reason != REVOKED,
                     reset_spacing=deps.head_recheck_interval if spaces else None,
                 )
         except ScopeFellBack:
@@ -798,6 +800,7 @@ def materialise_and_record(
     progress: RowProgress | None,
     strip_pointer: bool,
     keep_head: Callable[[], bool],
+    readable: bool,
     reset_spacing: timedelta | None = None,
 ) -> ServedDefinition:
     """Admit, materialise, record the version and the run under `trigger`, and advance the head
@@ -810,11 +813,17 @@ def materialise_and_record(
     `VariableBreadthUnreadError` when the breadth cannot be read, so every trigger of one
     definition elects one facet.
 
+    A unit that would only rename the figures refuses with `RecipeNotDeclaredError` unless the
+    dataset has a version that is `readable`, which is built again as it is
+    (`other_amounts.refuse_relabelled`).
+
     A dataset a takedown blocks refuses with `SnapshotRevoked` before a job is queued or a
     source is read (`VersionRecordWriter.refuse_blocked`). The writes check the block again, for
     a takedown that commits during the build."""
     with phase("block_read"):
         read_at = deps.version_writer.refuse_blocked(stored.spec_id)
+    if not readable:
+        refuse_relabelled(stored, requests)
     try:
         ceiling = _admitted_ceiling(
             stored,

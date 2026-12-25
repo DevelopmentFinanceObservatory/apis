@@ -46,12 +46,11 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.identity import (
     RecomputedIdentity,
-    recompute_identity,
+    posted_identity,
     stored_identity,
 )
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
-from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -140,8 +139,6 @@ def _register_in(
     and store its definition when the bytes match and the id is not quarantined, with the
     dataset row of an identity version 2 definition."""
     document = json.loads(recomputed.identity_bytes)
-    if document["identity_version"] == 2:
-        enabled_rules()
     inserted_row = tx.fetch_one(
         "INSERT INTO datasets.spec_registry "
         "(spec_id, identity_version, identity_bytes, identity_digest, trace_id) "
@@ -359,7 +356,10 @@ class LiveSpecRegistry:
         supplied_spec_id: str,
         trace_id: str | None = None,
     ) -> RegisteredDefinition:
-        recomputed = recompute_identity(identity_definition)
+        """As `SpecRegistry.register_definition`. Every `/api` door that stores a posted
+        definition calls it, so it refuses an identity version 2 one
+        (`identity.posted_identity`). `store_v2_definition` stores those."""
+        recomputed = posted_identity(identity_definition)
         if supplied_spec_id != recomputed.spec_id:
             raise SpecIdMismatch(supplied=supplied_spec_id, computed=recomputed.spec_id)
         return self._register(recomputed, schema_version=schema_version, trace_id=trace_id)

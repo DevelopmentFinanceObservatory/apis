@@ -18,8 +18,7 @@ registry or in a row, that the published derived schema (`derived.DERIVED`) refu
 a window past the engine's bounds: those still read, with a body the schema rejects, and no
 build of them compiles. It writes one `datasets_definition_rows_repaired` line with the rows
 checked, rewritten and deleted, the derived definitions out of bounds, and whether it was a dry
-run, which writes nothing and counts the same. It exits 1, writing nothing, while identity
-version 2 is off, since the check reads identity version 2.
+run, which writes nothing and counts the same.
 """
 
 from __future__ import annotations
@@ -34,7 +33,6 @@ from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs.derived import DERIVED
 from dfo_apis.stores.specs.identity import canonical_row
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
 
 logger = logging.getLogger(__name__)
@@ -100,15 +98,7 @@ def _out_of_bounds(store: DatasetStore) -> int:
 
 def repair_definition_rows_command(*, dry_run: bool = False) -> int:
     """Run `repair_definition_rows` over the runtime database and write one
-    `datasets_definition_rows_repaired` line. Exits 1 while identity version 2 is off."""
-    if mint_version() != 2:
-        emit(
-            "datasets_maintenance_failed",
-            severity="ERROR",
-            task="repair-definition-rows",
-            error="identity version 2 is off, so no definition row can be checked",
-        )
-        return 1
+    `datasets_definition_rows_repaired` line."""
     try:
         repaired = repair_definition_rows(
             LiveDatasetStore(connections=shared_pool()), dry_run=dry_run

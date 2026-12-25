@@ -1457,6 +1457,7 @@ _WARNING_ROWS = [
     ("official_donors_read", "warning", "warnings"),
     ("places_or_donors_overlap", "warning", "warnings"),
     ("amounts_overlap", "warning", "warnings"),
+    ("unit_not_as_stated", "warning", "warnings"),
     ("observation_attributes_in_notes", "warning", "warnings"),
     ("members_deduplicated", "retired", None),
 ]

@@ -68,7 +68,7 @@ uninventoried and starts no other write.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
@@ -95,6 +95,7 @@ from dfo_apis.datasets.render.reshape import (
     DerivedVersion,
 )
 from dfo_apis.datasets.runtime.timings import count, phase, record_elapsed
+from dfo_apis.datasets.serving.reads.other_amounts import other_amounts_caution
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     CANONICAL_FRAME_STORE_FAILED_MARKER,
     PROFILE_LABELS_INCOMPLETE_MARKER,
@@ -116,9 +117,7 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     coverage_facts_of,
     definition_version_record,
     persisted_manifest,
-    provenance_refs_of,
     recorded_output_options,
-    source_refs_of,
     with_stat_vars_within_trace,
 )
 from dfo_apis.datasets.versions.manifests.origin import (
@@ -148,7 +147,7 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionWrite,
     link_digest,
 )
-from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
+from dfo_apis.datasets.wire.warnings import with_rebuilt_warnings
 from dfo_apis.stores.artifacts.errors import ArtifactStoreError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
@@ -159,6 +158,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     VersionState,
 )
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
@@ -799,7 +799,8 @@ def build_version(
     The canonical frame streams into the store from every frame chunk, which counts the
     reporting organisations of an overlapping-accounts dataset it sets side by side
     (`reporter_counts.FramedReporters`) and adds `reporters_combined` to the version's stored
-    warnings when it names two or more. Then the statistics are stored, both through a
+    warnings when it names two or more. A definition that asks for a unit nothing converts its series
+    to adds `unit_not_as_stated` (`_unit_warnings`). Then the statistics are stored, both through a
     `deferred` view of the artefact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write.
@@ -841,7 +842,7 @@ def build_version(
         frame_sha256=result.frame_sha256,
         trace=result.trace,
         coverage=result.coverage,
-        warnings=(*result.warnings, *reporters.warnings()),
+        warnings=(*result.warnings, *reporters.warnings(), *_unit_warnings(stored, requests)),
         series_statistics=SeriesStatisticsFacts(
             series_count=result.series_statistics.series_count,
             figures=result.series_statistics.figures,
@@ -864,6 +865,22 @@ def build_version(
         reporter_policy_key=reporters.policy_key,
         read_at=read_at,
     )
+
+
+def _unit_warnings(
+    stored: StoredDefinition, requests: Sequence[MaterialisationRequest]
+) -> Iterator[MaterialisationWarning]:
+    """The warning that the figures of `requests` are not in the unit that `stored` asks for."""
+    shape = cast("Mapping[str, object]", stored.identity.get("shape") or {})
+    if (caution := other_amounts_caution(requests, shape)) is not None:
+        yield cast(
+            "MaterialisationWarning",
+            {
+                "code": caution["code"],
+                "severity": caution["severity"],
+                "message": caution["detail"],
+            },
+        )
 
 
 def store_canonical_frame(
@@ -909,7 +926,7 @@ def describe_version(
     labels (`_labelled`), a failed read giving a profile without them and its reason, so the
     version is recorded all the same, then read the stored version when
     the caller's head names it (`head_content_version`, `persisted_state`), the citation of
-    the sources its numbers come from (`manifest.source_refs_of`), with each source's
+    the sources its numbers come from (`trace_sources.source_refs_of`), with each source's
     documentation only when `documented` and the version is not on record, and the origin
     findings of its reads when it is not on record (`origin_findings`, `component_findings`).
     Then judge its rows (`manifest.judged_record`), count its year coverage
@@ -1205,8 +1222,8 @@ def with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manifes
     and rows on the version (`version_store._refresh_rebuilt_reads`), and the profile it takes
     here (`version_store._refresh_labelled_profile`). The reporter verdict is `rebuilt`'s, in
     place of the stored one: the build counted the frame's reporters under the policy the
-    record is stamped with, and the write stores the two together
-    (`version_store.refresh_reporter_verdict`).
+    record is stamped with, and the write stores the two together. So is the warning that the
+    figures are not in the unit asked for (`version_store.refresh_rebuilt_warnings`).
 
     A kept profile takes `rebuilt`'s word on whether every `StatVar` of the frame is among the
     members (`OutputProfile.stat_vars_within_trace`) with those members, since the stored
@@ -1218,9 +1235,7 @@ def with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manifes
         profile = with_stat_vars_within_trace(profile, of=rebuilt.output_profile)
     if "rows" in rebuilt.coverage:
         coverage["rows"] = rebuilt.coverage["rows"]
-    warnings = with_verdict_in_place(
-        stored.warnings, [w for w in rebuilt.warnings if w.get("code") in REPORTER_CODES]
-    )
+    warnings = with_rebuilt_warnings(stored.warnings, rebuilt.warnings)
     stored = replace(
         stored, trace=trace, coverage=coverage, output_profile=profile, warnings=warnings
     )

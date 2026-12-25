@@ -24,7 +24,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import five_tuple_from
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.indexes.unit_words.unit_class import RATIO_KINDS, classify_unit
 
-__all__ = ["additive_across_entities", "dimensionless", "stat_var_five_tuples"]
+__all__ = ["additive_across_entities", "dimensionless", "is_ratio", "stat_var_five_tuples"]
 
 _STAT_VAR_PREFIX = "dcid:"
 _DESCRIBED_SHAPE = "statvar_schema"
@@ -119,6 +119,12 @@ def additive_across_entities(
     if any(five_tuple is None or five_tuple.stat_type is None for five_tuple in five_tuples):
         return None
     return True
+
+
+def is_ratio(unit: UnitCell) -> bool:
+    """Whether the values in `unit` are ratios: a per cent, a rate over a stated count, or a
+    quotient of two measures."""
+    return isinstance(unit, ComposedUnit) or dimensionless((unit,)) is True
 
 
 def dimensionless(units: Collection[UnitCell]) -> bool | None:

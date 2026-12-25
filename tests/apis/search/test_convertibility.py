@@ -8,10 +8,12 @@ import asyncio
 import dataclasses
 import threading
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from unittest.mock import patch
 
 import pytest
 
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,
 )
@@ -25,6 +27,8 @@ from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.indexes.origin_catalogue.tables import series_prices
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
     FacetBinding,
@@ -41,6 +45,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from search.engine.region.base_year_default import settling_base_years
 from search.engine.region.convertibility import (
     decide_option_units,
     decide_spec_unit,
@@ -63,6 +68,7 @@ from tests.apis.search.support._harness import (
     walk_options,
     with_member_arcs,
 )
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -75,12 +81,17 @@ pytestmark = pytest.mark.usefixtures(
 
 
 class _SoleShapeLLM:
-    """Elects the sole (unconstrained) candidate shape, no bindings needed."""
+    """Elects the shape `elected`, no bindings needed, and names those `beside` it as plausible."""
+
+    def __init__(self, elected: int = 0, *, beside: Sequence[int] | None = None) -> None:
+        self.elected, self.beside = elected, beside
 
     async def generate_structured(self, *, prompt, system, schema):
+        if schema is StatedWordsOutput:
+            return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
         return (
-            elected_reply(0, bindings=[], also_plausible=None),
+            elected_reply(self.elected, bindings=[], also_plausible=self.beside),
             None,
         )
 
@@ -109,6 +120,12 @@ _SV_ARCS: dict = {
     "populationType": {"nodes": [{"dcid": "TestConvertActivity"}]},
     "measuredProperty": {"nodes": [{"dcid": "testConvertExpenditure"}]},
     "statType": {"nodes": [{"dcid": "measuredValue"}]},
+}
+
+_OTHER_SV = "Test_Convert_Output"
+_OTHER_SV_ARCS: dict = {
+    **_SV_ARCS,
+    "measuredProperty": {"nodes": [{"dcid": "testConvertOutput"}]},
 }
 
 _NODES: dict = {
@@ -205,17 +222,24 @@ def _run_text(
     provenance_declares_recipe: dict[str, bool],
     qualifier: str | None = None,
     unit_text_best_effort: bool = False,
+    beside: int | None = None,
 ):
     """A `qualifier` other than `Nominal` is the StatVar's on the search graph too, so its
-    shape carries it."""
+    shape carries it. With `beside`, a second variable of the same facets is as plausible, whose
+    shape is the one at that index of the binder's menu, and the other one is elected."""
     obs = {f"{_SV}|{_ENTITY}": obs_facets}
     nodes = _NODES
+    found = [_SV]
+    if beside is not None:
+        obs[f"{_OTHER_SV}|{_ENTITY}"] = obs_facets
+        nodes = {**nodes, _OTHER_SV: {**_NODES[_SV], "arcs": _OTHER_SV_ARCS}}
+        found.append(_OTHER_SV)
     if qualifier is not None and not nominal:
         arcs = {**_SV_ARCS, "measurementQualifier": {"nodes": [{"dcid": qualifier}]}}
-        nodes = {**_NODES, _SV: {**_NODES[_SV], "arcs": arcs}}
+        nodes = {**nodes, _SV: {**_NODES[_SV], "arcs": arcs}}
     graph = FakeGraph(
         nodes=nodes,
-        detect={_QUERY: {"svs": [_SV], "cosine_scores": [0.95]}},
+        detect={_QUERY: {"svs": found, "cosine_scores": [0.95, 0.94][: len(found)]}},
         resolve={"Kenya": _ENTITY},
         obs=obs,
     )
@@ -225,7 +249,13 @@ def _run_text(
     )
     materialise_graph._subjects = {
         ("testConvertExpenditure", "measuredProperty"): SubjectPage(dcids=(_SV,), truncated=False),
+        ("testConvertOutput", "measuredProperty"): SubjectPage(dcids=(_OTHER_SV,), truncated=False),
     }
+    if beside is not None:
+        materialise_graph._arcs[_OTHER_SV] = {
+            **_member_arcs(_OTHER_SV_ARCS),
+            "populationType": ("FinancialFlow",),
+        }
     return asyncio.run(
         resolve_variable(
             _QUERY,
@@ -237,7 +267,7 @@ def _run_text(
             graph=graph,
             resolver=make_resolver(graph),
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            llm=_SoleShapeLLM(),
+            llm=_SoleShapeLLM() if beside is None else _SoleShapeLLM(1 - beside, beside=[beside]),
             base_timing={},
             unit_text=unit_text,
             unit_text_best_effort=unit_text_best_effort,
@@ -418,6 +448,77 @@ def test_a_typed_unit_phrase_the_data_cannot_convert_to_answers_without_it(
     assert [(f.code, f.binding_ref) for f in result.departure_facts.values()] == departed
     assert all(f.asked == unit_text for f in result.departure_facts.values())
     assert ("query_qualifier_dropped" in [w.code for w in result.warnings]) is bool(departed)
+
+
+@pytest.mark.parametrize("best_effort", [True, False], ids=["typed", "stated"])
+@pytest.mark.parametrize(
+    ("unit_text", "route_4", "met"),
+    [
+        ("in constant 2010 US dollars", True, True),
+        ("in constant 2015 US dollars", True, False),
+        ("in constant 2010 US dollars", False, False),
+        # The words name no year, and the tables' own, 2023, is not what they ask for.
+        ("in constant US dollars", True, True),
+    ],
+    ids=["declared-year", "another-year", "off-route-4", "no-year"],
+)
+def test_the_unit_that_a_series_is_declared_in_is_met_as_it_is(
+    monkeypatch, unit_text: str, route_4: bool, met: bool, best_effort: bool
+):
+    amount = SeriesAmount("USD", "constant", "test", 2010)
+    monkeypatch.setattr(
+        series_prices, "_series_amounts", lambda: {"testConvertExpenditure": amount}
+    )
+    with settling_base_years() if route_4 else nullcontext():
+        result = _run_text(
+            unit_text=unit_text,
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
+            nominal=False,
+            provenance_declares_recipe={_PROVENANCE: False},
+            unit_text_best_effort=best_effort,
+        )
+    if not (met or best_effort):
+        assert result.status == "unsupported"
+        return
+    assert result.status == "definite", result.no_data_reason
+    assert result.specs[0].definition.identity.facets is None
+    assert (not result.departure_facts) is met
+    assert ("query_qualifier_dropped" in [w.code for w in result.warnings]) is not met
+
+
+@pytest.mark.parametrize("best_effort", [True, False], ids=["typed", "stated"])
+@pytest.mark.parametrize("beside", [0, 1])
+@pytest.mark.parametrize("unit_text", ["in constant 2010 US dollars", "in constant US dollars"])
+def test_a_reading_declared_in_the_unit_asked_for_answers_beside_one_that_is_not(
+    monkeypatch, unit_text: str, beside: int, best_effort: bool
+):
+    """Neither variable converts, and the one published in that unit needs no conversion, whichever
+    the binder elects."""
+    amount = SeriesAmount("USD", "constant", "test", 2010)
+    monkeypatch.setattr(
+        series_prices, "_series_amounts", lambda: {"testConvertExpenditure": amount}
+    )
+    with settling_base_years():
+        result = _run_text(
+            unit_text=unit_text,
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
+            nominal=False,
+            provenance_declares_recipe={_PROVENANCE: False},
+            unit_text_best_effort=best_effort,
+            beside=beside,
+        )
+
+    assert result.status == "definite", (result.status, result.no_data_reason)
+    [spec] = result.specs
+    assert [sv.ref.ref for sv in spec.resolved.members] == [_SV]
+    assert spec.definition.identity.facets is None
+    assert spec.resolved.unit_lexicon_version is None
+    assert not result.departure_facts
+    assert not {each.code for each in result.warnings} & {
+        "query_qualifier_dropped",
+        "base_year_defaulted",
+        "unit_conversion_unavailable",
+    }, result.warnings
 
 
 def test_missing_materialise_graph_raises_infra_error():

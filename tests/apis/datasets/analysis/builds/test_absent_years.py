@@ -1,0 +1,548 @@
+"""An average over years that counts a year with no recorded aid as zero (`absent_years`)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds.absent_years import RECEIVED, runs, with_codes, years_in
+from dfo_apis.datasets.analysis.builds.build import StoredVersions
+from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds.test_ops_decompile import (
+    _canonical as canonical_definition,
+)
+from tests.apis.search.support._fake_coverage import build_coverage_index
+from tests.apis.v2.support import schema_errors
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
+
+_A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
+_NET = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+_LOANS = "Amount_FinancialFlow_Net_Disbursement_DACTypeOfFinanceNonGrants_DAC2aAidType218_Nominal"
+_CREDITOR = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110"
+    "_CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
+)
+_GROSS = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+_FRA, _DEU, _KOR = "country/FRA", "country/DEU", "country/KOR"
+_AGO, _KEN = "country/AGO", "country/KEN"
+_FIVE = {"kind": "range", "from": 2018, "to": 2022}
+_MEAN = {"as": "m", "op": "aggregate", "by": "recipient", "period": "all", "operation": "mean"}
+_RANK = {"as": "m", "op": "rank", "by": "value", "period": _FIVE, "operation": "mean"}
+_RANK["period"] = {"from": 2018, "to": 2022}
+
+_PURPOSES = ("11330", "15110")
+
+type _Row = tuple[str, str, int, float]
+
+# Angola has a row for two of the five years, as France's health aid to it does.
+_ROWS: list[_Row] = [
+    *((_FRA, _KEN, year, 10.0) for year in range(2018, 2023)),
+    (_FRA, _AGO, 2019, 10.0),
+    (_FRA, _AGO, 2021, 2.0),
+]
+_REPORTED = {(_FRA, _NET): range(2010, 2023)}
+
+
+@dataclass(kw_only=True)
+class _Aid(StoredVersions):
+    rows_held: Sequence[_Row] = ()
+    definition: Mapping[str, Any] | None = None
+    variable: str = _NET
+    facts: Mapping[str, Any] | None = None
+    built_under: str | None = "r"
+    donor: str = "financingProvider"
+
+    def version(self, version_id: str) -> Any:
+        ref = {"ref": f"dcid:{self.variable}"}
+        return SimpleNamespace(
+            dataset_id=_A.dataset_id,
+            version_id=version_id,
+            inputs={},
+            facts=self.facts or {},
+            manifest={"trace": {"resolved_stat_vars": [ref]}},
+            release=self.built_under,
+        )
+
+    def rows(self, version: Any) -> int:
+        return len(self.rows_held)
+
+    def _definition(self, dataset_id: str) -> Mapping[str, Any]:
+        assert self.definition is not None
+        return self.definition
+
+    def unstated_parties(self, version: Any) -> tuple[str, ...]:
+        return ()
+
+    def stored_frame(self, version: Any) -> Any:
+        columns = ("stat_var", self.donor, "financingRecipient", "time_period", "value")
+        return frame_of_rows(
+            (*columns, "provenance", "unit"),
+            [
+                (f"dcid:{self.variable}", *row[:2], str(row[2]), row[3], "p", "USD")
+                for row in self.rows_held
+            ],
+        )
+
+
+class _Index:
+    """`held`, with the rows `statvars` alone."""
+
+    def __init__(self, held: Any, *, statvars: tuple[Any, ...]) -> None:
+        self.held, self.statvars = held, statvars
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.held, name)
+
+    def statvar_by_dcid(self, dcid: str) -> Any:
+        return next((row for row in self.statvars if row.dcid == dcid), None)
+
+
+def _source(
+    rows: Sequence[_Row],
+    reported: Mapping[tuple[str, str], Sequence[int]],
+    *,
+    provider: Sequence[str] = (_FRA,),
+    window: Mapping[str, Any] = _FIVE,
+    **changes: Any,
+) -> _Aid:
+    index = build_coverage_index(
+        [
+            (variable, f"f{number}", donor, _KEN, list(years))
+            for number, ((donor, variable), years) in enumerate(reported.items())
+        ],
+        role_names=dict.fromkeys(
+            (variable for _, variable in reported),
+            RoleNames(donor="financingProvider", recipient="financingRecipient"),
+        ),
+    )
+    definition = {
+        "identity_version": 2,
+        "shape": {"variable": _NET},
+        "roles": {"provider": list(provider)} if provider else {},
+        "window": dict(window),
+    }
+    return replace(
+        _Aid(
+            store=cast(Any, None),
+            reads={},
+            enrichment=cast(Any, None),
+            groupby_index=current_release().views.code_index,
+            coverage=lambda: index,
+            release="r",
+            rows_held=rows,
+            definition={key: value for key, value in definition.items() if value != {}},
+        ),
+        **changes,
+    )
+
+
+def _run(source: _Aid, *steps: Mapping[str, Any], keys: Sequence[str] = ("provider", "recipient")):
+    """The figures of the last step by member, and the warnings about years."""
+    named: list[dict[str, Any]] = []
+    for step in steps:
+        named.append({"input": named[-1]["as"] if named else "a", **step})
+    definition = canonical_definition(
+        {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": named}
+    )
+    lines = {"a": Lines(keys=frozenset(keys), base=True)}
+    read = source.reading(definition)
+    computed = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=lines),
+        source=read,
+        memberships=read.memberships,
+    )
+    evaluation = computed.evaluation
+    warnings = build.years_warnings(
+        build.years_lacking(evaluation, definition=definition, lines=lines),
+        sides=Sides(definition["steps"], {}),
+        fields={},
+    )
+    for warning in warnings:
+        assert not schema_errors("Warning", warning)
+    member = next(
+        (
+            name
+            for name in ("financingRecipient", "financingProvider")
+            if name in evaluation.frame.columns
+        ),
+        None,
+    )
+    figures = {
+        row[member] if member else None: pytest.approx(row["value"])
+        for row in evaluation.frame.table.to_pylist()
+    }
+    return figures, warnings, read
+
+
+@pytest.mark.parametrize("step", [_MEAN, _RANK], ids=["average", "ranking"])
+def test_a_year_with_no_recorded_aid_counts_as_zero_in_an_average(step):
+    figures, [warning], _ = _run(_source(_ROWS, _REPORTED), step)
+
+    assert figures == {_KEN: 10.0, _AGO: 12 / 5}
+    params = warning["params"]
+    assert params["counted_as_zero"] is True
+    named = params.get("combinations") or [params["members"]]
+    assert [key[-1]["id"] for key in named] == [_AGO]
+    assert (params["years"], params["years_present"]) == (5, 5)
+
+
+@pytest.mark.parametrize("step", [_MEAN, _RANK], ids=["by-recipient", "ranking"])
+def test_the_lowest_year_is_one_without_recorded_aid(step):
+    figures, [warning], _ = _run(_source(_ROWS, _REPORTED), {**step, "operation": "min"})
+
+    assert figures == {_KEN: 10.0, _AGO: 0.0}
+    assert warning["params"]["counted_as_zero"] is True
+
+
+def test_a_ranking_counts_no_year_its_input_did_not_ask_for():
+    longer = {**_RANK, "period": {"from": 2010, "to": 2022}}
+
+    figures, [zeros, short], _ = _run(_source(_ROWS, _REPORTED), longer)
+
+    assert figures == {_KEN: 10.0, _AGO: 12 / 5}
+    assert zeros["params"]["counted_as_zero"] is True
+    for warning in (zeros, short):
+        assert (warning["params"]["years"], warning["params"]["years_present"]) == (13, 5)
+
+
+_UGA, _TZA = "country/UGA", "country/TZA"
+_CHANGE = {"as": "c", "op": "growth", "period": {"from": 2018, "to": 2022}}
+# Uganda has a row in the last year alone, Tanzania in the first.
+_CHANGED = [*_ROWS, (_FRA, _UGA, 2022, 10.0), (_FRA, _TZA, 2018, 10.0)]
+
+
+@pytest.mark.parametrize(
+    "before",
+    [(), ({"as": "t", "op": "aggregate", "by": ["recipient", "period"], "operation": "sum"},)],
+    ids=["rows", "totals"],
+)
+@pytest.mark.parametrize(
+    ("operation", "changes"),
+    [
+        ("difference", {_KEN: 0.0, _AGO: 0.0, _UGA: 10.0, _TZA: -10.0}),
+        ("relative", {_KEN: 0.0, _TZA: -1.0}),
+    ],
+)
+def test_a_change_counts_a_year_with_no_recorded_aid_as_zero(operation, changes, before):
+    step = {**_CHANGE, "operation": operation}
+
+    figures, warnings, _ = _run(_source(_CHANGED, _REPORTED), *before, step)
+
+    assert figures == changes
+    assert {
+        params["zero_year"]: [
+            key[-1]["id"]
+            for key in params.get("combinations") or [[each] for each in params["members"]]
+        ]
+        for params in (warning["params"] for warning in warnings)
+    } == {2018: [_AGO, _UGA], 2022: [_AGO, _TZA]}
+
+
+def test_a_change_counts_no_year_the_donor_did_not_report():
+    source = _source(_CHANGED, {(_FRA, _NET): range(2019, 2023)})
+
+    figures, [warning], _ = _run(source, {**_CHANGE, "operation": "difference"})
+
+    assert figures == {_KEN: 0.0, _TZA: -10.0}
+    assert warning["params"]["zero_year"] == 2022
+
+
+_LATEST = {"as": "l", "op": "rank", "by": "value", "period": "latest", "limit": "all"}
+_KEPT = {
+    "as": "k",
+    "op": "filter",
+    "where": {"column": "period", "comparison": "=", "value": "latest"},
+}
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [[_LATEST], [_KEPT], [_KEPT, {**_LATEST, "period": "all"}]],
+    ids=["rank", "filter", "both"],
+)
+@pytest.mark.parametrize(
+    ("until", "period", "newer"),
+    [(2022, "2022", None), (2021, "2021", "2022")],
+    ids=["all", "one-late"],
+)
+def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, newer):
+    """Korea reported in every year up to `until`, and has a loan in 2019 alone."""
+    rows = [*((_FRA, _KEN, year, 10.0) for year in range(2018, 2023)), (_KOR, _KEN, 2019, 5.0)]
+    source = _source(
+        rows,
+        {(_FRA, _NET): range(2010, 2023), (_KOR, _NET): range(2010, until + 1)},
+        provider=(_FRA, _KOR),
+        window={"kind": "all"},
+    )
+    definition = canonical_definition(
+        {
+            "identity_version": 2,
+            "inputs": {"a": _A.dataset_id},
+            "steps": [
+                {"input": "a" if not at else steps[at - 1]["as"], **step}
+                for at, step in enumerate(steps)
+            ],
+        }
+    )
+    named = frozenset({"provider"})
+    lines = {"a": Lines(keys=frozenset({"provider", "recipient"}), named=named, base=True)}
+
+    def run(source: _Aid, repeated: str | None):
+        read = source.reading(definition, lines=lines, period=repeated)
+        request = derived_request(definition, versions={"a": _A}, lines=lines, period=repeated)
+        return compute_analysis(request, source=read, memberships=read.memberships).evaluation, read
+
+    built, read = run(source, None)
+    again, _ = run(replace(source, recorded_years=read.years_reported), period)
+    before, _ = run(replace(source, recorded_years={}), period)
+
+    def figures(evaluation: Any) -> dict[str, float]:
+        table = evaluation.frame.table.to_pylist()
+        assert {row["time_period"] for row in table} == {period}
+        return {row["financingProvider"]: row["value"] for row in table}
+
+    assert figures(built) == figures(again) == {_FRA: 10.0, _KOR: 0.0}
+    assert figures(before) == {_FRA: 10.0}
+    resolved = built.resolved_periods
+    assert resolved is not None
+    assert (resolved.newer and (resolved.newer.period, resolved.newer.without)) == (
+        newer and (newer, ((_KOR,),))
+    )
+    [warning] = build.years_warnings(
+        build.years_lacking(built, definition=definition, lines=lines),
+        sides=Sides(definition["steps"], {}),
+        fields={},
+    )
+    assert not schema_errors("Warning", warning)
+    assert warning["params"]["zero_year"] == int(period)
+    assert [each["id"] for each in warning["params"]["members"]] == [_KOR]
+    document = build.resolution(resolved, recorded=build.Recorded(), growth_from={}, left_out=[])
+    if newer:
+        assert document is not None
+        late = build.newer_period_warning(document, fields={})
+        assert not schema_errors("Warning", late)
+        assert [each["id"] for each in late["params"]["members"]] == [_KOR]
+        repeated = build.Recorded(period=period, document=document)
+        assert document == build.resolution(None, recorded=repeated, growth_from={}, left_out=[])
+
+
+@pytest.mark.parametrize(
+    ("of_grants", "mean"),
+    [((), 12 / 3), ([2020, 2022], 12 / 4)],
+    ids=["one-table", "another-table"],
+)
+def test_a_recipient_counts_as_zero_between_its_first_and_last_year_of_aid(of_grants, mean):
+    """Angola has aid in 2019 and 2021 alone, or up to 2022 in another table of the OECD."""
+    rows = [row for row in _ROWS if row[1] == _AGO]
+    aid = [
+        (_NET, "f0", _FRA, _KEN, list(range(2010, 2023))),
+        (_NET, "f0", _FRA, _AGO, [2019, 2021]),
+        *([(_CREDITOR, "f1", _DEU, _AGO, list(of_grants))] if of_grants else []),
+    ]
+    index = build_coverage_index(
+        aid,
+        role_names=dict.fromkeys(
+            (_NET, _CREDITOR),
+            RoleNames(donor="financingProvider", recipient="financingRecipient"),
+        ),
+    )
+    source = replace(_source(rows, _REPORTED), coverage=lambda: index)
+
+    figures, _, read = _run(source, _MEAN)
+    again, _, _ = _run(replace(source, recorded_years=read.years_reported), _MEAN)
+    assert figures == again == {_AGO: mean}
+
+    [years] = read.years_reported.values()
+    unbounded = {_A.version_id: {key: years[key] for key in years if not key.startswith(RECEIVED)}}
+    before, _, _ = _run(replace(source, recorded_years=unbounded), _MEAN)
+    assert before == {_AGO: 12 / 5}
+
+    assert source.definition is not None
+    of_one = {**source.definition, "roles": {"provider": [_FRA], "recipient": [_AGO]}}
+    by_donor = {**_MEAN, "by": "provider"}
+    total = {"as": "s", "op": "aggregate", "by": "provider", "operation": "sum"}
+    summed, _, _ = _run(replace(source, definition=of_one), total, by_donor)
+    assert summed == {_FRA: mean}
+
+
+@pytest.mark.parametrize("operation", ["sum", "max"])
+def test_no_other_operation_counts_a_year_without_a_row(operation):
+    figures, warnings, _ = _run(_source(_ROWS, _REPORTED), {**_MEAN, "operation": operation})
+
+    assert figures[_AGO] == {"sum": 12.0, "max": 10.0}[operation]
+    assert not any("counted_as_zero" in warning["params"] for warning in warnings)
+
+
+@pytest.mark.parametrize(
+    ("reported", "divisor"),
+    [
+        ({(_FRA, _NET): range(2019, 2023)}, 4),
+        ({(_FRA, _NET): range(2010, 2022)}, 4),
+        # Other loans say that the donor reported, and gross amounts say nothing of net ones.
+        (
+            {
+                (_FRA, _NET): [2019, 2021],
+                (_FRA, _LOANS): [2018, 2020],
+                (_DEU, _NET): range(2010, 2023),
+            },
+            4,
+        ),
+        # No donor has an amount under the code in the other two years.
+        ({(_FRA, _NET): [2019, 2021], (_FRA, _LOANS): range(2010, 2023)}, 2),
+        ({(_FRA, _NET): [2019, 2021], (_FRA, _GROSS): [2018, 2020]}, 2),
+        ({(_DEU, _NET): range(2010, 2023), (_FRA, _NET): [2019, 2021]}, 2),
+    ],
+    ids=[
+        "began-late",
+        "not-reported-yet",
+        "other-aid",
+        "code-not-in-use",
+        "other-measure",
+        "another-donor",
+    ],
+)
+def test_only_a_year_the_donor_reported_counts(reported, divisor):
+    rows = [row for row in _ROWS if row[1] == _AGO]
+
+    figures, _, _ = _run(_source(rows, reported), _MEAN)
+
+    assert figures == {_AGO: 12 / divisor}
+
+
+def test_a_year_the_source_has_only_part_of_does_not_count(bind_catalogue):
+    bind_catalogue(documenting({DAC2A: {"partialObservationDate": ("2022",)}}))
+
+    figures, _, _ = _run(_source(_ROWS, _REPORTED), _MEAN)
+
+    assert figures == {_KEN: 10.0, _AGO: 12 / 4}
+
+
+def test_the_codes_of_a_line_say_which_variables_it_adds():
+    """France's health aid by purpose: each purpose came into use in its own year."""
+    index = load_index(INDEX_FIXTURE)
+    prefix = "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
+    refs = [f"dcid:{prefix}CRSCooperationModalityA01_CRSPurposeCode{n}_Nominal" for n in _PURPOSES]
+    schools, budgets = (ref.removeprefix("dcid:") for ref in refs)
+
+    def under(column: str, *values: str):
+        return with_codes(refs, frozenset({(column, frozenset(values))}), index)
+
+    first = f"CRSPurposeCode{_PURPOSES[0]}"
+    assert under("stat_var_crsPurpose", first) == ({schools}, first)
+    assert under("stat_var", budgets) == ({budgets}, budgets)
+    assert under("stat_var_crsPurpose", "CRSPurposeCode99999") == (set(), "CRSPurposeCode99999")
+    # Neither the name of a sum nor a code that every variable has leaves one out.
+    assert under("stat_var", "ops_" + "a" * 32) is None
+    assert under("stat_var_crsTypeOfFlow", "CRSTypeOfFlow10") is None
+
+
+def test_a_total_of_donors_counts_a_year_any_of_them_reported():
+    rows = [(_FRA, _AGO, 2019, 10.0), (_KOR, _AGO, 2022, 2.0)]
+    reported = {(_FRA, _NET): range(2018, 2021), (_KOR, _NET): range(2021, 2023)}
+    total = {"as": "t", "op": "aggregate", "by": ["recipient", "period"], "operation": "sum"}
+    each = {**_MEAN, "by": "provider"}
+
+    together, _, _ = _run(_source(rows, reported, provider=(_FRA, _KOR)), total, _MEAN)
+    apart, _, _ = _run(_source(rows, reported, provider=(_FRA, _KOR, _DEU)), each)
+
+    assert together == {_AGO: 12 / 5}
+    # Each has its own years, and Germany, with no row at all, has no average.
+    assert apart == {_FRA: 10 / 3, _KOR: 1.0}
+
+
+def test_the_agency_of_an_iati_amount_is_its_donor():
+    index = current_release().views.code_index
+    row = index.statvar_by_dcid(_NET)
+    assert row is not None
+    agency = "financingExtender"
+    held = replace(row, observation_properties=(agency, "financingRecipient"))
+    source = _source(
+        _ROWS,
+        _REPORTED,
+        donor=agency,
+        groupby_index=cast(Any, _Index(index, statvars=(held,))),
+    )
+
+    figures, _, _ = _run(source, _MEAN)
+
+    assert figures == {_KEN: 10.0, _AGO: 12 / 5}
+
+
+def test_a_filter_says_which_years_are_asked_for():
+    since = {
+        "as": "f",
+        "op": "filter",
+        "where": {"column": "period", "comparison": ">=", "value": 2020},
+    }
+
+    figures, _, _ = _run(_source(_ROWS, _REPORTED), since, _MEAN)
+
+    assert figures == {_KEN: 10.0, _AGO: 2 / 3}
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [
+            {
+                "as": "f",
+                "op": "filter",
+                "where": {"column": "value", "comparison": ">", "value": 1},
+            },
+            _MEAN,
+        ],
+        [{**_MEAN, "as": "t", "by": ["recipient", "period"], "period": None}, _MEAN],
+    ],
+    ids=["chosen-by-value", "mean-of-means"],
+)
+def test_a_step_that_does_more_than_add_keeps_the_years_with_a_row(steps):
+    steps = [{key: value for key, value in step.items() if value is not None} for step in steps]
+
+    figures, _, _ = _run(_source(_ROWS, _REPORTED), *steps)
+
+    assert figures[_AGO] == 6.0
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"facts": {"warnings": [{"code": "deflator_missing_omitted"}]}},
+        {"recorded_years": {}},
+        {"built_under": "earlier", "facts": {"coverage": {"to": 2017}}},
+        {"variable": "Count_Person"},
+    ],
+    ids=["no-deflator", "rebuild-of-an-earlier-version", "newer-coverage", "not-declared"],
+)
+def test_an_input_whose_gaps_may_say_something_else_keeps_the_years_with_a_row(changes):
+    figures, _, _ = _run(_source(_ROWS, _REPORTED, **changes), _MEAN)
+
+    assert figures == {_KEN: 10.0, _AGO: 6.0}
+
+
+def test_a_rebuild_repeats_the_years_its_version_read():
+    first, _, read = _run(_source(_ROWS, _REPORTED), _MEAN)
+    later = {(_FRA, _NET): [2019]}
+
+    again, _, _ = _run(_source(_ROWS, later, recorded_years=read.years_reported), _MEAN)
+
+    assert again == first
+
+
+def test_runs_give_their_years_back():
+    years = {2010, 2011, 2013, 2020, 2021, 2022}
+
+    assert runs(years) == [[2010, 2011], [2013, 2013], [2020, 2022]]
+    assert (years_in(runs(years)), runs([])) == (years, [])

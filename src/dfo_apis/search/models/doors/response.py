@@ -236,23 +236,32 @@ class PartSource(StrictModel):
             "carries it as it carries `identity`. No answer sends it, so it is no `DatasetRef`"
         ),
     )
+    served: SkipJsonSchema[WireIdentity | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the identity of the Spec this row answers, the one `spec_id` is the id of. Only the "
+            "engine sets it, beside `spec_id`, and a dump carries it as it carries `identity`"
+        ),
+    )
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
         # Left unannotated because pydantic publishes a wrap serialiser's return annotation as
-        # the model's serialisation schema. The v1 wire leaves `identity` and `spec_id` out. A
-        # caller that reads them passes `ROW_IDENTITY_CONTEXT`.
+        # the model's serialisation schema. The v1 wire leaves `identity`, `spec_id` and `served`
+        # out. A caller that reads them passes `ROW_IDENTITY_CONTEXT`.
         data = handler(self)
         if not (info.context and info.context.get(ROW_IDENTITY)):
             return data
         if self.spec_id is not None:
             data["spec_id"] = self.spec_id
-        if self.identity is not None:
-            data["identity"] = _WIRE_IDENTITY.dump_python(
-                self.identity,
-                mode="json" if info.mode_is_json() else "python",
-                exclude_none=info.exclude_none,
-            )
+        for name in ("identity", "served"):
+            if (stated := getattr(self, name)) is not None:
+                data[name] = _WIRE_IDENTITY.dump_python(
+                    stated,
+                    mode="json" if info.mode_is_json() else "python",
+                    exclude_none=info.exclude_none,
+                )
         return data
 
 

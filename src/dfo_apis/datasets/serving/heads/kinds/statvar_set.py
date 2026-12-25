@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from dfo_spec_kit.identity import IDENTITY_VERSION
-
 from dfo_apis.datasets.identities.adapter import (
     build_identity_document,
     require_legacy_data_path,
@@ -49,7 +47,7 @@ def mint_statvar_set(
         # Legacy pins lack an identity selector, so the mint pins identity version spec1
         # and keeps them on the legacy data path.
         recomputed = recompute_identity(
-            build_identity_document(shape, scope=scope, graph=deps.graph, version=IDENTITY_VERSION)
+            build_identity_document(shape, scope=scope, graph=deps.graph)
         )
         require_legacy_data_path(recomputed.identity, spec_id=recomputed.spec_id)
         check_served_window(

@@ -17,7 +17,7 @@ from tests.apis.search.test_v2_dataset_options import _GTM, _NO_FAMILY_RULES, Ri
 
 # The route 7 rig and its fixtures, shared with the route's own tests.
 rig = options_tests.rig
-identity_version_2 = options_tests.identity_version_2
+no_families = options_tests.no_families
 _no_kept_parts = options_tests._no_kept_parts
 
 _SHAPE = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": "measuredValue"}
@@ -49,14 +49,14 @@ PUBLIC_FORMS = [
 
 
 @pytest.mark.parametrize("stored", PUBLIC_FORMS)
-def test_a_public_form_base_is_its_stored_definition(identity_version_2, stored):
+def test_a_public_form_base_is_its_stored_definition(no_families, stored):
     assert base_definition(stored) == json.loads(stored.identity_bytes)
 
 
 @pytest.mark.parametrize("axis", ["provider", "source"])
 @pytest.mark.parametrize("stored", PUBLIC_FORMS)
 def test_route_7_on_a_public_form_base_answers_404_the_engine_cannot_describe(
-    rig: Rig, identity_version_2, stored: StoredDefinition, axis: str
+    rig: Rig, no_families, stored: StoredDefinition, axis: str
 ):
     rig.datasets.stored[stored.spec_id] = stored
     rig.datasets.datasets.add(stored.spec_id)

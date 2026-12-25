@@ -109,7 +109,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from dfo_apis.datasets.frames.frame_name import link_name
-from dfo_apis.datasets.identities.dataset_ids import dataset_ids
+from dfo_apis.datasets.identities.dataset_ids import build_block, linked_ids
 from dfo_apis.datasets.versions.manifests.coverage import (
     with_held_back,
 )
@@ -144,7 +144,7 @@ from dfo_apis.datasets.wire.records.versions import (
     sums,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
+from dfo_apis.datasets.wire.warnings import with_rebuilt_warnings
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
 from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions, withdrawals
@@ -158,6 +158,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     BuildBlocked,
     ManifestFacts,
     SnapshotRevoked,
+    VersionFacts,
     VersionState,
     own_column_coverage,
     stored_coverage,
@@ -165,6 +166,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     version_state_in,
     with_inputs_judged,
 )
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
@@ -493,14 +495,19 @@ def lock_for_write(tx: Transaction) -> None:
     v2_versions.lock_retention(tx)
 
 
-def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime | None) -> None:
+def refuse_blocked_build(
+    tx: Transaction,
+    subject_id: str,
+    *,
+    read_at: datetime | None,
+    facts: VersionFacts | None = None,
+) -> None:
     """Raise `BuildBlocked`, naming the version taken down, when a block refuses a build of
     `subject_id` that began reading at `read_at`, or that has yet to begin when it is `None`
-    (`dataset_blocks.refusing_block`). A block on a v2 id that the definition of `subject_id`
-    imports to refuses it too, whether or not a row binds the two (`dataset_ids`). A write calls it
-    under the retention lock."""
-    own = dataset_ids(tx, [subject_id])[subject_id].own
-    block = dataset_blocks.refusing_block(tx, subject_id, read_at=read_at, also=own)
+    (`dataset_ids.build_block`). `facts` are those of the version built, which say what it read. A
+    write calls it under the retention lock."""
+    sources = source_refs_of(facts.trace) if isinstance(facts, ManifestFacts) else None
+    block = build_block(tx, subject_id, read_at=read_at, sources=sources)
     if block is not None:
         raise BuildBlocked(
             id=block.dataset_id,
@@ -512,7 +519,7 @@ def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime 
 def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevoked | None:
     """The refusal of `record` when a takedown withdrew the v2 version that holds its rows, or
     those of the version it groups or cuts, under an id its definition has or, when a stored
-    version says what the rows are, can have in v2 (`dataset_ids`, `withdrawals.withdrawal_of_rows`). A takedown
+    version says what the rows are, can have in v2 (`linked_ids`, `withdrawals.withdrawal_of_rows`). A takedown
     can revoke only a v1 version that exists, and a lifted block refuses no build, so without this
     check a build after the lift would serve the withdrawn rows again. Another dataset with equal
     rows is not refused, and neither is a new grouping of a version recorded without a digest. A
@@ -531,7 +538,7 @@ def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevok
         rows = None if base is None else cast("str | None", base["frame_sha256"])
     if rows is None:
         return None
-    ids = dataset_ids(tx, [record.subject_id])[record.subject_id]
+    ids = linked_ids(tx, [record.subject_id])[record.subject_id]
     withdrawal = withdrawals.withdrawal_of_rows(tx, ids, rows)
     if withdrawal is None or takedown_causes.issued_again(
         tx, [pair_name((record.subject_id, version))]
@@ -621,7 +628,8 @@ def _insert_version(
     (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
     read takes `record`'s profile when its labels were (`_refresh_labelled_profile`), and one
     whose reporter verdict was counted under another overlap policy, or none, takes
-    `record`'s verdict and policy stamp (`refresh_reporter_verdict`)."""
+    `record`'s verdict and policy stamp, and each takes its warning of the unit asked for
+    (`refresh_rebuilt_warnings`)."""
     withdrawn = _withdrawal_of_rows(tx, record)
     if withdrawn is not None and not (revoke_withdrawn and record.base_content_version is None):
         raise withdrawn
@@ -659,7 +667,7 @@ def _insert_version(
         _refresh_judged_record(tx, record)
         _refresh_rebuilt_reads(tx, record, judged_built_at=judged_built_at)
         _refresh_labelled_profile(tx, record)
-        refresh_reporter_verdict(tx, record)
+        refresh_rebuilt_warnings(tx, record)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
     if withdrawn is not None:
@@ -672,16 +680,17 @@ def _insert_version(
     return created
 
 
-def refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
+def refresh_rebuilt_warnings(tx: Transaction, record: VersionRecord) -> None:
     """Store the reporter verdict `record` counted, its `reporters_summed` or
     `reporters_combined` warning or none, with the key of the overlap policy it was counted
     under (`VersionRecord.reporter_policy_key`), on its version, already on record, when the
     stored row's verdict was counted under another policy or under none: a collapse stored
     before versions counted their reporters, which the backfill leaves, takes its verdict when
     a mint renders it again. The verdict replaces the stored reporter warning in the
-    `warnings` column and in the `warnings` of `immutable_body` (`with_verdict_in_place`), and
-    the stamp is written with it, so the two never disagree. A record including no key counted
-    no verdict and changes nothing. It runs under the version's link lock, as
+    `warnings` column and in the `warnings` of `immutable_body` (`with_rebuilt_warnings`), and
+    the stamp is written with it, so the two never disagree. The warning that the figures are not in
+    the unit asked for (`UNIT_NOT_AS_STATED`) is replaced under any policy, since the build
+    found it. A record including no key is of no build and changes nothing. It runs under the version's link lock, as
     `fill_year_coverage` does, and reads the row `FOR UPDATE`, so a warnings rewrite another
     writer commits meanwhile is read and kept rather than written over."""
     facts = record.facts
@@ -697,19 +706,19 @@ def refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
         "FOR UPDATE",
         key,
     )
-    if row is None or row["reporter_policy_key"] == record.reporter_policy_key:
+    if row is None:
         return
-    verdict = [dict(w) for w in facts.warnings if w.get("code") in REPORTER_CODES]
+    counted = row["reporter_policy_key"] != record.reporter_policy_key
     stored = cast("list[Mapping[str, object]]", row["warnings"] or [])
+    now = with_rebuilt_warnings(stored, facts.warnings, reporters=counted)
+    if not counted and now == stored:
+        return
     assignments = ["reporter_policy_key = %s", "warnings = %s::jsonb"]
-    values: list[object] = [
-        record.reporter_policy_key,
-        json.dumps(with_verdict_in_place(stored, verdict)),
-    ]
+    values: list[object] = [record.reporter_policy_key, json.dumps(now)]
     body = cast("list[Mapping[str, object]] | None", row["body_warnings"])
     if body is not None:
         assignments.append("immutable_body = jsonb_set(immutable_body, '{warnings}', %s::jsonb)")
-        values.append(json.dumps(with_verdict_in_place(body, verdict)))
+        values.append(json.dumps(with_rebuilt_warnings(body, facts.warnings, reporters=counted)))
     tx.execute(
         f"UPDATE datasets.version_record SET {', '.join(assignments)} "
         "WHERE subject_id = %s AND content_version = %s",
@@ -1106,7 +1115,7 @@ class LiveVersionRecordWriter:
                 if (created or issued_again) and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 elif created:
-                    refuse_blocked_build(tx, record.subject_id, read_at=None)
+                    refuse_blocked_build(tx, record.subject_id, read_at=None, facts=record.facts)
         except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise
         except Exception as exc:
@@ -1166,7 +1175,9 @@ class LiveVersionRecordWriter:
         try:
             with self._store.transaction() as tx:
                 lock_for_write(tx)
-                refuse_blocked_build(tx, record.subject_id, read_at=write.read_at)
+                refuse_blocked_build(
+                    tx, record.subject_id, read_at=write.read_at, facts=record.facts
+                )
                 issued_again = _revoked(tx, record) and _end_revocation(
                     tx, record, read_at=write.read_at
                 )

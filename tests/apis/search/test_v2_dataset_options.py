@@ -39,6 +39,7 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
 )
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import contract, edit_checks
@@ -96,6 +97,7 @@ from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 from tests.fixtures.provenance import index_provenance
+from tests.version_2 import version_2
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -157,7 +159,7 @@ OPEN_DONOR_TO_GUATEMALA_TO_2020 = stored_definition(
 _NO_FAMILIES = runtime.Taxonomy(families=())
 _NO_FAMILY_RULES = runtime.IdentityRules(baseline=_NO_FAMILIES, working=_NO_FAMILIES, aliases={})
 # A stored definition `describe` cannot state: a derived definition, read back through
-# `registry_projection` while identity version 2 is on (`identity_version_2`).
+# `registry_projection` over rules with no families (`no_families`).
 _DERIVED_ID, _DERIVED_BYTES = prepare_definition(
     {
         "identity_version": 2,
@@ -185,14 +187,15 @@ _OPTION_PAGE = jsonschema.Draft202012Validator(
 
 
 @pytest.fixture
-def identity_version_2(monkeypatch: pytest.MonkeyPatch):
-    """Identity version 2 on, over rules with no families."""
-    with monkeypatch.context() as patched:
-        patched.setattr(runtime, "runtime_rules", lambda: _NO_FAMILY_RULES)
-        patched.setenv("DFO_V2_IDENTITY", "true")
-        runtime.mint_version.cache_clear()
+def no_families(monkeypatch: pytest.MonkeyPatch):
+    """Identity rules with no families."""
+    monkeypatch.setattr(runtime, "runtime_rules", lambda: _NO_FAMILY_RULES)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _version_2():
+    with version_2():
         yield
-    runtime.mint_version.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -890,7 +893,7 @@ def test_a_lost_read_marks_partial_only_the_lists_it_fills(
     ],
 )
 def test_a_dataset_route_7_cannot_describe_answers_404(
-    rig: Rig, identity_version_2, dataset_id: str, code: str
+    rig: Rig, no_families, dataset_id: str, code: str
 ):
     with rig.v2() as v2:
         refused = v2.get(f"/v2/datasets/{dataset_id}/options", params={"axis": "provider"})
@@ -1218,7 +1221,8 @@ def test_a_counted_option_keeps_its_edit_where_the_place_check_timed_out(
     """The dataset names no place. A page built while its place check timed out counts the
     countries alone, so it states no count, and each option it counted can still be picked."""
     stat_vars = (_RELAX_SEX, _RELAX_AGE)
-    answered = run(llm=OpenSlotsBindLLM("gender"), **_open_gender_clients(*stat_vars))
+    with issuing("spec1"):
+        answered = run(llm=OpenSlotsBindLLM("gender"), **_open_gender_clients(*stat_vars))
     identity = answered.spec.definition.identity.model_dump(mode="json", exclude_none=True)
     stored = stored_definition(identity)
     clients = _open_gender_clients(*stat_vars)

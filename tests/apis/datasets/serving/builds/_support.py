@@ -5,24 +5,32 @@ storage fails. `DirectoryCopies` copies between two such buckets as `GcsNamedCop
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import copy
+import functools
 import hashlib
 import os
+import threading
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO, override
 
 import httpx
 
+from dfo_apis.datasets.analysis.builds.build import derived_facts
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.serving.builds.facts import STORED_FILE_FORMATS
 from dfo_apis.datasets.serving.builds.publication import (
     WORKING_OBJECT_LIFETIME,
     BuiltVersion,
     Publication,
     publish_version,
 )
+from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.artifacts.named import (
@@ -32,16 +40,21 @@ from dfo_apis.stores.artifacts.named import (
     SourceObjectMissing,
 )
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.release import bound_release_or_none, bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.release.serving.service import get_release_service
+from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_HEADER,
@@ -57,6 +70,19 @@ LABELS = {"OECD_DAC2A": "OECD DAC2a", "country/KEN": "Kenya"}
 # The periods the feed holds, a year or a `YYYY-MM` month, and whose years the coverage index
 # holds, a row of value `year - 2014` thousand each.
 YEARS: tuple[int | str, ...] = (2015, 2016)
+
+
+class BoundThread(threading.Thread):
+    """A thread under the graph release its caller has bound, as each thread of the service that
+    builds, publishes or takes down runs. A plain one binds none."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._context = contextvars.copy_context()
+
+    @override
+    def run(self) -> None:
+        self._context.run(super().run)
 
 
 class NoV1Artifacts:
@@ -351,3 +377,74 @@ def publish_registered(store: DatasetStore, *, built: BuiltVersion, **kwargs) ->
             ),
         )
     return publish_version(store, built=built, **kwargs)
+
+
+_ESTIMATE = Estimate(rows=2, requests=1)
+
+
+def _claimed(
+    jobs: LiveJobStore, dataset: str, *, mode: str = "latest", build_rule: str = "r1"
+) -> Job:
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode=mode,
+        build_rule=build_rule,
+        estimate=_ESTIMATE,
+        inline=False,
+    )
+    claimed = jobs.claim(job.id, submission_count=job.submission_count)
+    assert claimed is not None
+    return claimed
+
+
+_ACTIVATION = 10
+_BUILT_FILES = {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")}
+
+
+def _built_facts() -> dict[str, object]:
+    """A copy of `_one_row_facts` that a test can change."""
+    return copy.deepcopy(_one_row_facts())
+
+
+@functools.cache
+def _one_row_facts() -> dict[str, object]:
+    """The facts a production writer (`build.derived_facts`) stores for a one-row frame, so a
+    `_built` version reads on route 10 as a built one does. The writer records both stored
+    files and reads the bound release's code index; a call from a test's own thread binds the
+    release the session's release service serves."""
+    frame = frame_of_rows(
+        ("stat_var", "financingRecipient", "time_period", "value", "unit"),
+        [("dcid:SV", "country/KEN", "2024", 1.0, "USD")],
+    )
+    files = {
+        file_format: RecordedFile(object_name=f"cv/job.1/data.{file_format}", bytes=1, sha256="0")
+        for file_format in STORED_FILE_FORMATS
+    }
+    bound = bound_release_or_none() is not None
+    with contextlib.nullcontext() if bound else bound_served_release(get_release_service()):
+        return derived_facts(
+            lambda: iter([frame]),
+            rows_sha256="0" * 64,
+            fields={},
+            files=files,
+            release="f" * 64,
+            resolved=None,
+        )
+
+
+def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
+    return BuiltVersion(
+        **{
+            "dataset_id": dataset,
+            "version_id": "cv_" + "a" * 32,
+            "read_at": read_at,
+            "release": "f" * 64,
+            "release_read_at": read_at,
+            "activation": _ACTIVATION,
+            "files": _BUILT_FILES,
+            "facts": _built_facts(),
+            "sources": (),
+            **fields,
+        }
+    )

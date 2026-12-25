@@ -51,7 +51,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     RegionReading,
 )
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
-from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLASS
+from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLASS, MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -119,12 +119,16 @@ def oecd_region_reading(region: str) -> RegionReading | None:
     return _READINGS_BY_REGION.get(region)
 
 
-@functools.cache
 def policy_members(ref: str) -> frozenset[str]:
     """The members the membership policy applies for group or region `ref`, empty when it
-    contains none. Cached by ref, since the policy is the process's
-    (`shared_membership_policy`)."""
-    policy = shared_membership_policy()
+    contains none."""
+    return _members_held(shared_membership_policy(), ref)
+
+
+@functools.cache
+def _members_held(policy: MembershipPolicy, ref: str) -> frozenset[str]:
+    """The members `policy` lists for `ref`. Cached by policy and ref, so an answer read under
+    one policy is not given under another."""
     if ref not in policy:
         return frozenset()
     held = policy.members(ref).members
@@ -145,6 +149,17 @@ def policy_members_throughout(ref: str, first: date, last: date) -> frozenset[st
                 (row.valid_from or date.min, row.valid_until or date.max)
             )
     return frozenset(member for member, held in spans.items() if _covers(held, first, last))
+
+
+def region_residuals(
+    group: EntityGroup, members: Collection[str], index: CodeIndex
+) -> frozenset[str]:
+    """The residuals the total of `group` counts beside its `members` (`region_total`), empty
+    for a group with no summed total. A role that sums a region binds them, so the request
+    named the region and none of them."""
+    refs = [ref for ref in (group.ref, group.group_id) if ref]
+    total = region_total(sorted(members), group_refs=refs, index=index)
+    return frozenset() if total is None else frozenset(total.residuals)
 
 
 def _covers(spans: list[tuple[date, date]], first: date, last: date) -> bool:
@@ -186,7 +201,11 @@ def counts_oecd_region(total: PartyRow, *, datasets: Collection[str], index: Cod
 
 
 def region_total(
-    held: Sequence[str], *, group_refs: Sequence[str], index: CodeIndex
+    held: Sequence[str],
+    *,
+    group_refs: Sequence[str],
+    index: CodeIndex,
+    by_members: bool = False,
 ) -> PartyRow | None:
     """The total that sums the region a role reads: the total that includes the role's group
     (`CodeIndex.totals_by_group`, by the group's node, else its registry id), or the DAC
@@ -194,8 +213,9 @@ def region_total(
     members, or whose graph region's (`REGION_READINGS`), are the members the role has;
     else the total counting the most of the residuals the role contains, the one counting the
     fewest residuals among equals, so a subregion's total wins over its continent's, then
-    the first by dcid. A role with fewer than two members matches no region by its
-    members. None for a role reading no summed region."""
+    the first by dcid. Else, with `by_members`, the one summing total whose group has
+    exactly the role's members (`_group_of_members`). A role with
+    fewer than two members matches no region by its members. None for a role reading no summed region."""
     for ref in group_refs:
         row = oecd_region_reading(ref)
         total = index.parties.get(row.total) if row is not None else index.totals_by_group.get(ref)
@@ -222,7 +242,48 @@ def region_total(
         key=lambda pair: (-pair[0], len(pair[1].residuals), pair[1].dcid),
         default=None,
     )
-    return None if best is None else best[1]
+    if best is not None:
+        return best[1]
+    named = _group_of_members(members, index=index) if by_members else None
+    return None if named is None else named[1]
+
+
+def _group_of_members(members: frozenset[str], *, index: CodeIndex) -> tuple[str, PartyRow] | None:
+    """The group of a summing region whose members are exactly `members`, with its total.
+    None for fewer than two members, and where no group or two groups have them."""
+    if len(members) < 2:
+        return None
+    named = [
+        (group, total)
+        for group, total in index.totals_by_group.items()
+        if total.sums_members and total.residuals and policy_members(group) == members
+    ]
+    return named[0] if len(named) == 1 else None
+
+
+def stored_region_groups(
+    identity: BaseIdentity, *, index: CodeIndex
+) -> dict[EntityRoleKey, EntityGroup]:
+    """The group a stored definition's recipients name by their members alone, as a first
+    answer names it: the region whose members they are, or a graph region the OECD counts
+    otherwise (`REGION_READINGS`), under either reading. Empty for any other list."""
+    members = frozenset(identity.entities.get(REGION_ROLE, ()))
+    for row in REGION_READINGS:
+        total = index.parties.get(row.total)
+        if total is None or total.totals is None or len(members) < 2:
+            continue
+        if members == policy_members(row.region):
+            return {REGION_ROLE: EntityGroup(ref=row.region, label=row.name)}
+        if members == policy_members(total.totals):
+            return {REGION_ROLE: EntityGroup(group_id=total.totals, label=row.name)}
+    named = _group_of_members(members, index=index)
+    if named is None:
+        return {}
+    group, total = named
+    if group.startswith("groups/"):
+        return {REGION_ROLE: EntityGroup(group_id=group, label=total.label or group)}
+    label = _REGION_NAMES.get(total.dcid) or total.label or group
+    return {REGION_ROLE: EntityGroup(ref=group, label=label.removeprefix("the "))}
 
 
 def region_groups(
@@ -302,7 +363,9 @@ def region_rule(
     part = facts.part
     group = part.entity_groups.get(REGION_ROLE)
     group_refs = [] if group is None else [ref for ref in (group.ref, group.group_id) if ref]
-    total = region_total(held, group_refs=group_refs, index=index)
+    total = region_total(
+        held, group_refs=group_refs, index=index, by_members=part.regions_by_members
+    )
     if total is None or total.dcid in held:
         return None
     bound = [dcid for dcid in held if dcid in total.residuals]

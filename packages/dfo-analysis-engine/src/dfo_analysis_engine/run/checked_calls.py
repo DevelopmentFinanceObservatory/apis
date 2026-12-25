@@ -27,6 +27,7 @@ from dfo_analysis_engine.identity.identity import (
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets, with_reporter_cells
 from dfo_analysis_engine.kernel.common import Exclusions, ExclusionSide, FloorGrid, entity_roles
 from dfo_analysis_engine.kernel.compared_units import ReadsUnit, SideUnits
+from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.paired_verbs.paired import (
     DATA_SIDE,
@@ -155,6 +156,7 @@ def call_verb(
     most_amounts: int | None = None,
     states_coverage: bool = False,
     compared_unit: ReadsUnit | None = None,
+    zeros: ZeroYears | None = None,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
@@ -175,6 +177,9 @@ def call_verb(
     `allow_sparse_breakdowns`, no `stat_var_<axis>` column is in the grid of any call, and `VerbCall.cells_short` has the grid of a call below it.
     `compared_unit` reads a unit as the two sides of a step compare it, and refuses a quotient of
     two unlike units of money (`kernel.compared_units`). `None` compares the cells as they are.
+    `zeros` gives the years without a row that a mean or lowest value over years, or a change
+    between two years, counts as zero (`kernel.keys`).
+    `None` counts none.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -193,6 +198,7 @@ def call_verb(
         compared_unit,
         second,
         at_one_place=functools.partial(_at_one_place, op_spec, first, inputs[second]),
+        shared_places=functools.partial(shared_places, op_spec, first, inputs[second]),
     )
     if compared_unit is not None and isinstance(op_spec, AggregateOpSpec | RankOpSpec):
         _refuse_unlike_places(op_spec, first, compared_unit)
@@ -205,9 +211,10 @@ def call_verb(
                 states_coverage=states_coverage,
                 overlapping=overlapping_reporters,
                 memberships=memberships,
+                zeros=zeros,
             )
         case GrowthOpSpec():
-            outcome = growth(op_spec, first, overlapping=overlapping_reporters)
+            outcome = growth(op_spec, first, overlapping=overlapping_reporters, zeros=zeros)
         case RankOpSpec():
             outcome = _rank(
                 op_spec,
@@ -216,6 +223,7 @@ def call_verb(
                 states_coverage=states_coverage,
                 overlapping=overlapping_reporters,
                 memberships=memberships,
+                zeros=zeros,
             )
         case FilterOpSpec():
             outcome = _filter(op_spec, first)
@@ -300,6 +308,40 @@ def _at_one_place(
     """Whether `op_spec` takes its two sides together at one place: it pairs them by place, or the
     rows of both are of one and the same. `first_place` and `second_place` are the place of a side
     whose rows no longer name it."""
+    sides = _places_of_sides(op_spec, first, second, first_place, second_place)
+    if sides is None:
+        return False
+    paired, one, other = sides
+    return paired or (len(one) == 1 and None not in one and one == other)
+
+
+def shared_places(
+    op_spec: OpSpecVariant,
+    first: Input,
+    second: Input,
+    first_place: str | None,
+    second_place: str | None,
+) -> frozenset[str]:
+    """The places at which `op_spec` takes its two sides together (`_at_one_place`): those that the
+    rows of both have where it pairs them by place, else the one place of both."""
+    sides = _places_of_sides(op_spec, first, second, first_place, second_place)
+    if sides is None:
+        return frozenset()
+    paired, one, other = sides
+    if not paired and (len(one) != 1 or one != other):
+        return frozenset()
+    return frozenset(place for place in one & other if place is not None)
+
+
+def _places_of_sides(
+    op_spec: OpSpecVariant,
+    first: Input,
+    second: Input,
+    first_place: str | None,
+    second_place: str | None,
+) -> tuple[bool, frozenset[str | None], frozenset[str | None]] | None:
+    """Whether `op_spec` pairs its two sides by place, and the places of each. `None` for a call that
+    has no two sides."""
     match op_spec:
         case CompareOpSpec() | SumOfOpSpec():
             pairs, entities = op_spec.on, (op_spec.left_entity, op_spec.right_entity)
@@ -307,29 +349,27 @@ def _at_one_place(
             pairs = op_spec.denominator_by
             entities = (op_spec.numerator_entity, op_spec.denominator_entity)
         case _:
-            return False
-    if binding(pairs).get(PLACE_ROLE) == PLACE_ROLE:
-        return True
+            return None
     one, other = (
-        _one_place(side.frame, binding(entity), stated=stated)
+        _places(side.frame, binding(entity), stated=stated)
         for side, entity, stated in zip(
             (first, second), entities, (first_place, second_place), strict=True
         )
     )
-    return one is not None and one == other
+    return binding(pairs).get(PLACE_ROLE) == PLACE_ROLE, one, other
 
 
-def _one_place(frame: Frame, entity: Mapping[str, str], *, stated: str | None) -> str | None:
-    """The place of the rows of `frame` that `entity` names, `None` where they are of several, and
-    `stated` where they name none."""
+def _places(
+    frame: Frame, entity: Mapping[str, str], *, stated: str | None
+) -> frozenset[str | None]:
+    """The places of the rows of `frame` that `entity` names, and `stated` where they name none."""
     if PLACE_ROLE in entity:
         found = {entity[PLACE_ROLE]}
     elif PLACE_ROLE in frame.columns:
         found = set(frame.table.column(PLACE_ROLE).unique().to_pylist())
     else:
         found = {stated}
-    place = found.pop() if len(found) == 1 else None
-    return None if place is None else place.removeprefix("dcid:")
+    return frozenset(None if place is None else place.removeprefix("dcid:") for place in found)
 
 
 def _finished(
@@ -985,6 +1025,7 @@ def _aggregate(
     states_coverage: bool,
     overlapping: frozenset[str],
     memberships: Memberships | None,
+    zeros: ZeroYears | None = None,
 ) -> Outcome:
     call = checked_call(
         op_spec,
@@ -1001,6 +1042,7 @@ def _aggregate(
             group_by=call.group_by,
             aggregation=op_spec.aggregation,
             overlapping_reporters=overlapping,
+            zeros=zeros,
         ),
         [frame],
     )
@@ -1075,7 +1117,13 @@ def _reduced(
     return picked(feed, largest=by == "max") if by in ("max", "min") else (feed,)
 
 
-def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> Outcome:
+def growth(
+    op_spec: GrowthOpSpec,
+    frame: Input,
+    *,
+    overlapping: frozenset[str],
+    zeros: ZeroYears | None = None,
+) -> Outcome:
     entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
     if frame.span is not None:
         raise AnalysisRefused(Refusal.derived_input_unusable(span=frame.span))
@@ -1091,6 +1139,7 @@ def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) 
             change=op_spec.change,
             pinned_unit=op_spec.unit,
             overlapping_reporters=overlapping,
+            zeros=zeros,
         ),
         [frame],
     )
@@ -1126,6 +1175,7 @@ def _rank(
     states_coverage: bool,
     overlapping: frozenset[str],
     memberships: Memberships | None,
+    zeros: ZeroYears | None = None,
 ) -> Outcome:
     call = checked_call(
         op_spec,
@@ -1145,6 +1195,7 @@ def _rank(
             limit=op_spec.limit,
             overlapping_reporters=overlapping,
             measure_additive=_reduced_additive(op_spec.aggregation, frame.carried),
+            zeros=zeros,
         ),
         [frame],
     )

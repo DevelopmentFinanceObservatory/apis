@@ -152,10 +152,26 @@ def test_the_repair_counts_stored_derived_definitions_out_of_bounds(store, monke
     assert repaired.derived_out_of_bounds == 2
 
 
-def test_the_repair_command_refuses_while_identity_version_2_is_off(monkeypatch):
-    monkeypatch.delenv("DFO_V2_IDENTITY", raising=False)
-    identity_runtime.mint_version.cache_clear()
-    try:
-        assert definition_repair.repair_definition_rows_command() == 1
-    finally:
-        identity_runtime.mint_version.cache_clear()
+def test_the_repair_deletes_nothing_that_defines_a_dataset_with_identity_version_2_off(
+    store, monkeypatch, request
+):
+    """A reader that skipped version 2 rows would have it delete every one."""
+    _enable_v2_identity(monkeypatch, request)
+    good, _ = prepare_definition(_V2_DEFINITION, rules=identity_runtime.enabled_rules())
+    reordered, _ = prepare_definition(_TWO, rules=identity_runtime.enabled_rules())
+    with store.transaction() as tx:
+        write_definition_rows(
+            tx,
+            {
+                good: DefinitionRow(identity_version=2, definition=_V2_DEFINITION),
+                reordered: DefinitionRow(identity_version=2, definition=_TWO),
+            },
+        )
+    monkeypatch.delenv("DFO_V2_IDENTITY")
+    identity_runtime.opens_new_definitions.cache_clear()
+
+    repaired = definition_repair.repair_definition_rows(store)
+
+    assert repaired == definition_repair.Repaired(
+        checked=2, rewritten=1, deleted=0, derived_out_of_bounds=0
+    )

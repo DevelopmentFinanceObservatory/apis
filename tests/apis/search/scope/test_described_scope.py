@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterator
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -45,6 +46,7 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     imputed_education_aid_identity,
 )
 from tests.fixtures import FakeGraph, make_resolver
+from tests.version_2 import version_2
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -93,6 +95,12 @@ def _described(stored: StoredDefinition, graph: FakeGraph) -> DefinitePart:
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     return part
+
+
+@pytest.fixture(autouse=True)
+def _version_2() -> Iterator[None]:
+    with version_2():
+        yield
 
 
 def _route_4(stored: StoredDefinition, graph: FakeGraph) -> dict[str, Any]:

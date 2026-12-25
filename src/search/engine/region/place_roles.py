@@ -1429,7 +1429,11 @@ def assign_named_places(
     subject-only shape drops a direction for each text that includes one.
 
     A role-bearing shape leaves open each axis of `state.open_axes` that no set fills. A
-    filled axis wins over an open one (`PlaceAssignment.open_axes`).
+    filled axis wins over an open one (`PlaceAssignment.open_axes`). A set directed to no
+    axis that fills the one open axis reads as its members, since the part asks for every
+    member there: Africa beside an open recipient side is the countries in Africa, while a
+    giver beside it keeps its own reading. With both axes open the set keeps its reading, as
+    nothing says which side it is listed on.
 
     `direction` places a set named without a direction that no rule places on that axis,
     one reading of the direction the question leaves unstated (`direction_assignments`).
@@ -1462,7 +1466,11 @@ def assign_named_places(
             directed_axes = {axis for axes in axes_of.values() for axis in axes}
             if undirected_axis is None or undirected_axis in directed_axes:
                 return "role_not_resolved"
-            axes_of[undirected[0]][undirected_axis] = named[undirected[0]].reading == "members"
+            place_set = named[undirected[0]]
+            if state.open_axes == {undirected_axis} and place_set.members:
+                place_set = dataclasses.replace(place_set, reading="members")
+                named[undirected[0]] = place_set
+            axes_of[undirected[0]][undirected_axis] = place_set.reading == "members"
         # Check each occurrence's span. Either contradictory axis refuses the query.
         if _contradicted_names(
             state, (name for name in state.entities if name in place_sets), shape=shape
@@ -2078,13 +2086,18 @@ def request_named_groups(state: ResolveState, roles: PlaceRoles) -> tuple[NamedG
     countries to sub-Saharan Africa" read as the OECD's region on the recipient end names
     the graph region and the OECD's. A party read with its descendants
     (`PlaceSet.party_closure`) is named as its party's group, with the party's node, when one
-    reporting organisation files its parties, so a planner can sum the data. Omit the group
-    where two or more file them (`PlaceRoles.reported_apart`). Read each party separately
-    in either case.
+    reporting organisation files its parties, so a planner can sum the data. Where
+    two or more file them (`PlaceRoles.reported_apart`) the group is marked (`NamedGroup.reported_apart`), so
+    no role names it and a departure still knows the request named the party and none of its
+    agencies. Read each party separately in either case.
     """
+
+    parties = get_index().parties
 
     def group(place_set: PlaceSet) -> NamedGroup:
         members = place_set.members or ()
+        total = None if place_set.total is None else parties.get(place_set.total)
+        held = {*members, *(() if total is None else total.residuals)}
         return NamedGroup(
             label=place_set.label or _pin_label(state, place_set.name) or place_set.name,
             dcid=None if place_set.node is None or place_set.oecd_read else place_set.node.dcid,
@@ -2092,22 +2105,19 @@ def request_named_groups(state: ResolveState, roles: PlaceRoles) -> tuple[NamedG
                 None if place_set.node is None or place_set.oecd_read else place_set.node.graph_type
             ),
             member_dcids=frozenset(members),
-            named_alone=frozenset(
-                (role, dcid) for role, dcid in roles.named_alone if dcid in members
-            ),
+            named_alone=frozenset((role, dcid) for role, dcid in roles.named_alone if dcid in held),
             total=place_set.total,
             group_id=(
                 place_set.group_id if place_set.node is None or place_set.oecd_read else None
             ),
+            reported_apart=place_key(place_set) in roles.reported_apart,
         )
 
     return tuple(
         named
         for place_set in part_sets(state).values()
         for named in dict.fromkeys(
-            group(s)
-            for s in _bound_readings(roles.readings, place_set)
-            if s.members and place_key(s) not in roles.reported_apart
+            group(s) for s in _bound_readings(roles.readings, place_set) if s.members
         )
     ) + (() if roles.whole is None else (roles.whole.named_group(),))
 

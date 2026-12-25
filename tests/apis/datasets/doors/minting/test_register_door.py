@@ -7,6 +7,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+from collections.abc import Callable
+from contextlib import nullcontext
 
 import pytest
 
@@ -40,6 +42,7 @@ from tests.apis.datasets.support.fixtures import (
     identity_of_encoded_size,
     wire_definition_for,
 )
+from tests.version_2 import version_2
 
 # The composed lifespan reads these settings in the test that enters the client.
 _SETTINGS_ENV = {
@@ -177,6 +180,58 @@ def test_malformed_identity_document_refuses_request_invalid(identity: dict) -> 
 
     assert resp.status_code == 400
     assert resp.json()["code"] == "request_invalid"
+
+
+_POSTS = {
+    "register": lambda spec_id, definition: (
+        "/api/datasets/register",
+        {"schema_version": 1, "definition": definition},
+    ),
+    "mint": lambda spec_id, definition: (
+        "/api/datasets",
+        {"input": {"kind": "spec_id", "spec_id": spec_id, "definition": definition}},
+    ),
+    "options": lambda spec_id, definition: (
+        f"/api/datasets/{spec_id}/options",
+        {"definition": definition},
+    ),
+    "members": lambda spec_id, definition: (
+        f"/api/datasets/{spec_id}/members",
+        {"definition": definition},
+    ),
+}
+"""Each `/api` door that takes a definition, with the path and body that post one."""
+
+
+@pytest.mark.parametrize("registered", [False, True], ids=["unregistered", "registered"])
+@pytest.mark.parametrize("setting", ["on", "off"])
+@pytest.mark.parametrize("post", _POSTS.values(), ids=_POSTS)
+def test_an_identity_version_2_definition_is_refused_whatever_the_setting_says(
+    post: Callable[[str, dict], tuple[str, dict]], setting: str, registered: bool
+) -> None:
+    """`/api` takes identity version 1 alone. The definition hashes to its id, so nothing else
+    is wrong with it, and an id the registry already has changes nothing."""
+    identity = {**pinned_identity(), "identity_version": 2}
+    recomputed = recompute_identity(identity)
+    store = FakeDatasetStore()
+    registry = LiveSpecRegistry(store=store)
+    if registered:
+        registry.register_canonical(
+            canonical=recomputed.identity_bytes,
+            schema_version=1,
+            supplied_spec_id=recomputed.spec_id,
+        )
+    held = dict(store.state.spec_registry)
+    path, body = post(
+        recomputed.spec_id,
+        {"schema_version": 1, "spec_id": recomputed.spec_id, "identity": identity},
+    )
+    with version_2() if setting == "on" else nullcontext():
+        client = make_client(registry=registry, spec_reader=LiveSpecReader(store=store))
+        response = client.post(path, json=body)
+
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
+    assert store.state.spec_registry == held
 
 
 def test_driver_exception_never_leaks_through_the_composed_platform_app(

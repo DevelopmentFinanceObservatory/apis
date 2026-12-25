@@ -340,15 +340,16 @@ def test_a_gap_of_another_cause_keeps_its_own_words(caveat, trace):
     assert beside_warnings(stated, warnings, trace=trace) == stated
 
 
-def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names():
+@pytest.mark.parametrize("code", ["unit_not_as_stated", "unit_conversion_unavailable"])
+def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names(code):
     held = {"kind": "break_in_series", "series": [{"ref": "a"}], "text": "Mine."}
     caution = {
-        "code": "unit_conversion_unavailable",
+        "code": code,
         "detail": "Not in that unit.",
         "severity": "degraded",
     }
     said = {
-        "kind": "unit_conversion_unavailable",
+        "kind": code,
         "text": "Not in that unit.",
         "severity": "degraded",
     }
@@ -359,3 +360,20 @@ def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names(
     assert made["caveats"] == [said, *[held] * 49]
     assert made["gaps"] == ["caveats.1.series.0.label"]
     assert beside_warnings(_described(), [caution], trace={})["caveats"] == [said]
+
+
+@pytest.mark.parametrize("as_zero", [True, False])
+def test_an_average_that_counts_a_year_as_zero_does_not_say_it_skips_the_year(as_zero):
+    text = "Aggregated s1, skipping absent values: kept 2 values."
+    steps = [
+        {"id": "s2", "op": "aggregate", "text": text},
+        {"id": "s3", "op": "rank", "text": text},
+    ]
+    warning = {"code": "date_coverage_partial", "detail": "Zero.", "severity": "warn"}
+    if as_zero:
+        warning["params"] = {"counted_as_zero": True}
+
+    [average, other] = beside_warnings(_described(steps=steps), [warning], trace={})["steps"]
+
+    assert average["text"] == ("Aggregated s1: kept 2 values." if as_zero else text)
+    assert other["text"] == text

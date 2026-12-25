@@ -19,13 +19,15 @@ the ids that `datasets.id_map` and `datasets.spec_alias` bind to one another, in
 as one dataset. `import_blocks` is the rule for an import of an old frame, which a lifted block
 refuses too. `blocked_datasets` reads the block of many datasets at once and follows no
 input: a takedown blocks the datasets of the derived versions it withdraws in rows of their own.
-The v1 writes behind `/api` read the same rule (`version_store.refuse_blocked_build`).
+The doors that build and import ask by content too (`build_block` and `import_blocks` of
+`datasets.identities.dataset_ids`).
 
 Every function runs inside a caller's `Transaction`.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -57,6 +59,14 @@ class DatasetBlock:
     lift_reason: str | None = None
 
 
+type NamesOf = Callable[[Mapping[str, object]], frozenset[str]]
+"""The names of a content, as the version with the given `trace` read it."""
+
+
+def _no_names(_trace: Mapping[str, object]) -> frozenset[str]:
+    return frozenset()
+
+
 @dataclass(frozen=True)
 class DatasetIds:
     """The ids of one dataset. `own` are the ids that name it: those rows bind to one another
@@ -64,12 +74,15 @@ class DatasetIds:
     block on one covers all. `possible` adds the ids its definition would have in another family,
     which can be datasets of another source with sound rows, so only the withdrawn rows are
     refused under them. `uncovered` has each version 1 id whose definition cannot be imported,
-    with why."""
+    with why. `names` gives those of its content (`search.families.dataset_content`) as the
+    version with the given trace read it, which another dataset of the same content shares under an id
+    that nothing here leads to."""
 
     own: frozenset[str]
     imported: frozenset[str] = frozenset()
     possible: frozenset[str] = frozenset()
     uncovered: Mapping[str, str] = field(default_factory=dict)
+    names: NamesOf = _no_names
 
 
 type IdsOf = Callable[[Transaction, Collection[str]], Mapping[str, DatasetIds]]
@@ -113,6 +126,7 @@ def set_blocks(
     set_by: str,
     source_corrected: bool = False,
     closed_now: Collection[str] = (),
+    names: Mapping[str, Collection[str]],
 ) -> list[DatasetBlock]:
     """Block the dataset of each (dataset, version) pair of `versions`, and return the blocks of
     those pairs, by dataset and version. The caller wrote the withdrawal of each v2 version
@@ -121,17 +135,21 @@ def set_blocks(
     pair blocked before keeps its row, lifted or not, so a repeated takedown sets no lifted block
     again, unless its version is one of `closed_now`, those the caller withdrew or revoked in this
     run: its lifted row is then written as a new one. With `source_corrected` a new row is written lifted at the time of the statement, which the
-    caller runs once it holds its locks: it refuses only the builds that began before it."""
+    caller runs once it holds its locks: it refuses only the builds that began before it. `names` are those
+    of the content of each dataset, kept with the row since a definition can go
+    before the block."""
     datasets, version_ids = _columns(versions)
     if not datasets:
         return []
     lifted_by, lift_reason = (set_by, SOURCE_CORRECTED) if source_corrected else (None, None)
     tx.execute(
         "INSERT INTO datasets.dataset_block "
-        "(dataset_id, version_id, reason_code, set_by, lifted_at, lifted_by, lift_reason) "
+        "(dataset_id, version_id, reason_code, set_by, lifted_at, lifted_by, lift_reason, "
+        "content_names) "
         "SELECT n.dataset_id, n.version_id, CASE WHEN w.replaced_by IS NULL "
         "THEN 'version_withdrawn' ELSE 'version_replaced' END, "
-        "%s, CASE WHEN %s::boolean THEN clock_timestamp() END, %s, %s "
+        "%s, CASE WHEN %s::boolean THEN clock_timestamp() END, %s, %s, "
+        "ARRAY(SELECT jsonb_array_elements_text(%s::jsonb -> n.dataset_id)) "
         f"FROM {_NAMED} "
         "LEFT JOIN datasets.withdrawal w ON w.version_id = n.version_id "
         "WHERE w.version_id IS NOT NULL OR EXISTS (SELECT 1 FROM datasets.version_revocation r "
@@ -139,13 +157,15 @@ def set_blocks(
         "ORDER BY n.dataset_id, n.version_id "
         "ON CONFLICT (dataset_id, version_id) DO UPDATE SET reason_code = excluded.reason_code, "
         "set_by = excluded.set_by, set_at = excluded.set_at, lifted_at = excluded.lifted_at, "
-        "lifted_by = excluded.lifted_by, lift_reason = excluded.lift_reason "
+        "lifted_by = excluded.lifted_by, lift_reason = excluded.lift_reason, "
+        "content_names = excluded.content_names "
         "WHERE dataset_block.lifted_at IS NOT NULL AND dataset_block.version_id = ANY(%s)",
         (
             set_by,
             source_corrected,
             lifted_by,
             lift_reason,
+            json.dumps({each: sorted(names.get(each, ())) for each in set(datasets)}),
             datasets,
             version_ids,
             sorted(closed_now),
@@ -157,6 +177,31 @@ def set_blocks(
         (datasets, version_ids),
     )
     return [_block(row) for row in rows]
+
+
+def add_names(
+    tx: Transaction, versions: Iterable[tuple[str, str]], names: Mapping[str, Collection[str]]
+) -> list[str]:
+    """Add to the block of each (dataset, version) pair of `versions` those of the `names` of its
+    dataset that it lacks, and return the datasets that got one. A takedown that could not read the
+    graph release stores none, so a repeated one completes its blocks, lifted ones too."""
+    datasets, version_ids = _columns(versions)
+    rows = tx.fetch_all(
+        "UPDATE datasets.dataset_block b SET content_names = ARRAY("
+        "SELECT unnest(b.content_names) UNION SELECT unnest(given.names) ORDER BY 1) "
+        "FROM (SELECT n.dataset_id, n.version_id, "
+        "ARRAY(SELECT jsonb_array_elements_text(%s::jsonb -> n.dataset_id)) AS names "
+        f"FROM {_NAMED}) given "
+        "WHERE b.dataset_id = given.dataset_id AND b.version_id = given.version_id "
+        "AND NOT given.names <@ COALESCE(b.content_names, ARRAY[]::text[]) "
+        "RETURNING b.dataset_id",
+        (
+            json.dumps({each: sorted(names.get(each, ())) for each in set(datasets)}),
+            datasets,
+            version_ids,
+        ),
+    )
+    return sorted({cast(str, row["dataset_id"]) for row in rows})
 
 
 def would_block(
@@ -249,7 +294,8 @@ _TREE = f"""
 """
 _TREE_BLOCKS = f"""{_TREE}
     SELECT {", ".join(f"b.{name}" for name in _COLUMNS.split(", "))}
-    FROM tree JOIN datasets.dataset_block b ON b.dataset_id = tree.dataset_id
+    FROM (SELECT DISTINCT dataset_id FROM tree) AS tree
+    JOIN datasets.dataset_block b ON b.dataset_id = tree.dataset_id
 """
 
 
@@ -274,6 +320,24 @@ def refusing_block(
     return None if row is None else _block(row)
 
 
+def blocked_since(tx: Transaction, read_at: datetime | None) -> list[tuple[str, str]]:
+    """The (dataset, version) pair of every block that refuses a build that began reading at
+    `read_at` (`refusing_block`)."""
+    rows = tx.fetch_all(
+        "SELECT dataset_id, version_id FROM datasets.dataset_block "
+        "WHERE lifted_at IS NULL OR lifted_at >= %s::timestamptz ORDER BY dataset_id, version_id",
+        (read_at,),
+    )
+    return [(cast(str, row["dataset_id"]), cast(str, row["version_id"])) for row in rows]
+
+
+def built_from(tx: Transaction, dataset_id: str) -> set[str]:
+    """`dataset_id`, every dataset it is derived from, through others too, and every other id of
+    each: those whose block refuses its builds (`refusing_block`)."""
+    rows = tx.fetch_all(f"{_TREE}SELECT DISTINCT dataset_id FROM tree", ([dataset_id],))
+    return {dataset_id, *(cast(str, row["dataset_id"]) for row in rows)}
+
+
 def refused_among(tx: Transaction, dataset_ids: Collection[str]) -> frozenset[str]:
     """Those of `dataset_ids` whose builds a block that stands refuses (`refusing_block`)."""
     rows = tx.fetch_all(
@@ -295,14 +359,16 @@ def takedown_reason(tx: Transaction, block: DatasetBlock) -> str | None:
     return None if row is None else cast("str | None", row["reason"])
 
 
-def import_blocks(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
+def import_blocks(
+    tx: Transaction, dataset_id: str, *, also: Collection[str] = ()
+) -> list[DatasetBlock]:
     """Every block that refuses an import of an old frame into `dataset_id`: each one of the
     dataset and of those it is derived from, those that stand first, then the lifted ones, the
-    newest first. An import reads no source, so a corrected source says nothing of the frame's
+    newest first. `also` is as in `refusing_block`. An import reads no source, so a corrected source says nothing of the frame's
     values and a lift does not admit them."""
     rows = tx.fetch_all(
         f"{_TREE_BLOCKS} ORDER BY b.lifted_at IS NOT NULL, b.set_at DESC, b.dataset_id, b.version_id",
-        ([dataset_id],),
+        (sorted({dataset_id, *also}),),
     )
     return [_block(row) for row in rows]
 
@@ -373,8 +439,11 @@ __all__ = [
     "DatasetBlock",
     "DatasetIds",
     "IdsOf",
+    "add_names",
     "blocked_datasets",
+    "blocked_since",
     "blocks_of",
+    "built_from",
     "ids_of",
     "import_blocks",
     "lift",

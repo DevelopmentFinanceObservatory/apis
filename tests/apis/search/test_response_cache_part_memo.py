@@ -33,6 +33,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, fail_open_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -130,6 +131,7 @@ def _key(
     preview_years: frozenset[int] | None = None,
     unshown_left_out: bool = False,
     slot_menus_left_out: bool = False,
+    identity_version: IdentityVersion = "spec1",
     **stamps: str | None,
 ) -> str:
     """The key of `payload` under the baseline flags and stamps, with `flag` turned on,
@@ -147,6 +149,7 @@ def _key(
         un_system_enabled=un_system_enabled,
         unshown_left_out=unshown_left_out,
         slot_menus_left_out=slot_menus_left_out,
+        identity_version=identity_version,
         today=scope["today"] or "",
     )
 
@@ -168,6 +171,7 @@ _GROUPS = {"observationAbout": EntityGroup(ref=None, label="East Africa")}
         pytest.param(lambda: _key(un_system_enabled=False), id="un_system_enabled"),
         pytest.param(lambda: _key(preview_years=frozenset({2020})), id="preview_years"),
         pytest.param(lambda: _key(unshown_left_out=True), id="unshown_left_out"),
+        pytest.param(lambda: _key(identity_version=2), id="identity_version"),
         pytest.param(lambda: _key(slot_menus_left_out=True), id="slot_menus_left_out"),
     ],
 )

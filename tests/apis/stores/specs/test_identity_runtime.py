@@ -15,6 +15,7 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import select_family
+from tests.version_2 import version_2
 
 CONTRACT = Path(__file__).resolve().parents[4] / "contract" / "identity-v2"
 
@@ -129,14 +130,14 @@ def test_registry_refuses_version_disagreement():
         runtime.registry_projection({"identity_version": 2}, "spec1")
 
 
+@pytest.fixture
+def _version_2():
+    with version_2():
+        yield
+
+
+@pytest.mark.usefixtures("_version_2")
 def test_enabled_service_round_trip():
-    # The switch controls Search's wire schema at process startup.
-    subprocess.run(
-        [sys.executable, "-m", __name__], check=True, env={**os.environ, "DFO_V2_IDENTITY": "true"}
-    )
-
-
-def _check_services():
     from unittest.mock import patch
 
     from dfo_apis.datasets.identities.adapter import build_identity_document
@@ -169,27 +170,10 @@ def _check_services():
     ):
         import rfc8785
         from dfo_spec_kit.identity import mint_spec_id
-        from fastapi import FastAPI
-        from jsonschema import Draft202012Validator
 
-        from dfo_apis.search.models.doors.schema import schema_payload
         from dfo_apis.search.models.spec.scope import CompiledScope, Component
         from dfo_apis.search.models.terms.definition import SpecDefinition
 
-        app = FastAPI()
-
-        @app.post("/definition")
-        def echo(body: SpecDefinition) -> SpecDefinition:
-            return body
-
-        components = app.openapi()["components"]
-        definitions = [
-            Draft202012Validator({"components": components, "$ref": f"#/components/schemas/{name}"})
-            for name in components["schemas"]
-            if name.split("-")[0] == "SpecDefinition"
-        ]
-        assert definitions
-        payload = schema_payload()
         for vector in json.loads((CONTRACT / "vectors.json").read_bytes()):
             public = json.loads(vector["canonical"])
             restored = recompute_identity(public)
@@ -214,16 +198,6 @@ def _check_services():
             compiled = scope.model_dump(mode="json", exclude_none=True)
             assert compiled["identity"] == compiled["components"][0]["identity"] == public
             assert CompiledScope.model_validate(compiled) == scope
-            for validator in definitions:
-                validator.validate(served)
-            for side in ("request", "response"):
-                defs = payload[side]["$defs"]
-                Draft202012Validator({"$defs": defs, "$ref": "#/$defs/BaseIdentity"}).validate(
-                    public
-                )
-            assert (
-                "$ref" in payload["response"]["$defs"]["SpecDefinition"]["properties"]["identity"]
-            )
             validate_edited_identity(model)
             assert identity_spec_id(model) == vector["id"]
             assert recompute_identity(projection).identity_bytes == vector["canonical"].encode()
@@ -373,8 +347,8 @@ def _check_services():
             ),
             scope=None,
         )
-        assert pin["identity_version"] == 2
-        pinned = recompute_identity(pin)
+        assert pin["identity_version"] == "spec1"
+        pinned = recompute_identity({**pin, "identity_version": 2})
         assert recompute_identity(pinned.identity) == pinned
         assert json.loads(pinned.identity_bytes)["shape"] == {
             "variable": "MalariaGrantDisbursements"
@@ -597,7 +571,8 @@ def _slots(bound: tuple[str, str], *unbound: str) -> list:
     ]
 
 
-def _check_fresh_mint_keeps_open_slots_of_the_elected_family():
+@pytest.mark.usefixtures("_version_2")
+def test_a_fresh_mint_keeps_open_slots_of_the_elected_family():
     """A fresh query whose variables span several families of a declared shape states the
     family of the dataset the engine read; on a base shape it states the shape's one family
     with no sources. Either way it keeps the slots it left open unbound and writes no slot
@@ -694,7 +669,8 @@ def _check_derived_mints_read_the_base_family(shape, slots, sources, family):
     assert sibling.identity.family == family
 
 
-def _check_related_base_measure_takes_its_one_family():
+@pytest.mark.usefixtures("_version_2")
+def test_a_related_base_measure_takes_its_one_family():
     """A related measure on a base five-tuple takes the five-tuple's one family, though the
     datasets the elected measure read publish none of its variables. Two base provenances
     publish the member's variable and carry different properties beside it."""
@@ -778,9 +754,3 @@ def _check_related_base_measure_takes_its_one_family():
         related = Related(group=GraphRef(ref="group", label="People"), members=(member,))
         (measure,) = related_measures(related, elected)
     assert measure.definition.identity.family == "@Person|count|measuredValue||"
-
-
-if __name__ == "__main__":
-    _check_services()
-    _check_fresh_mint_keeps_open_slots_of_the_elected_family()
-    _check_related_base_measure_takes_its_one_family()

@@ -27,6 +27,7 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
+    DerivedWhole,
     Entry,
     Option,
     OptionAvailability,
@@ -46,6 +47,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.build import build_part_scope, part_tables
 from dfo_apis.search.scope.tables import AxisTable
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from search.engine.withheld_options import Content, Picks
 from search.scope.whole import derive_whole
 from tests.apis.search.scope import _axes as axes
 from tests.apis.search.scope import test_basis as basis_fixture
@@ -129,6 +131,28 @@ def _bilateral_whole(monkeypatch: pytest.MonkeyPatch) -> tuple[Spec, Spec]:
         llm=basis_fixture._PickingLLM(),
     )
     return part, whole
+
+
+def assert_the_part_is_withdrawn_under_each_id_it_has(part: Spec, whole: Spec) -> None:
+    """The whole states what it read of the part, the years both serve and the members it sums,
+    until the part's dataset is withdrawn under one of its ids."""
+    scope = _scope(whole)
+    assert scope.derived is not None
+    dated = scope.derived.model_copy(update={"years": [(2015, 2023)]})
+    resolved = whole.resolved.model_copy(
+        update={"scope_choices": scope.model_copy(update={"derived": dated})}
+    )
+    whole = whole.model_copy(update={"resolved": resolved})
+
+    def stated(withdrawn: str) -> DerivedWhole | None:
+        return _scope(Picks().shown(whole, frozenset({withdrawn}))).derived
+
+    assert stated("spec_" + "f" * 32) == dated
+    names = Content.of(part).names()
+    assert part.spec_id in names
+    assert len(names) > 1
+    for name in names:
+        assert stated(name) == dated.model_copy(update={"years": None, "members": None})
 
 
 def test_a_bilateral_crs_sector_parts_whole_is_the_crs_bilateral_total(monkeypatch):
@@ -307,6 +331,7 @@ def test_a_summed_donor_whole_states_its_open_donors_over_any_window(monkeypatch
     derived = _scope(whole).derived
     assert derived is not None and derived.kind == "sum_of_members"
     assert _scope(again).derived is None
+    assert_the_part_is_withdrawn_under_each_id_it_has(part, whole)
     for answer in (whole, again):
         assert "origin" in _open_roles(answer)
         assert _bound(answer, "origin") == []
@@ -352,6 +377,7 @@ def test_a_published_donor_whole_binds_its_total_over_any_window(monkeypatch):
     derived = _scope(whole).derived
     assert derived is not None and derived.kind == "published_total"
     assert _scope(again).derived is None
+    assert_the_part_is_withdrawn_under_each_id_it_has(part, whole)
     for answer in (whole, again):
         assert _bound(answer, "origin") == [provider_fixture._DAC_COUNTRIES]
         assert "origin" not in _open_roles(answer)

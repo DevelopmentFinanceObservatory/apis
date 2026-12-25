@@ -130,7 +130,7 @@ def request_base_years(
 
     `whole` is whether the answer reads every year of its plan (`read_years`), as a stored
     definition does. One without a native rate then refuses at every base year. Any other
-    answer is narrowed to its longest run that converts (`conversion.conversion_period`), but
+    answer is narrowed to the run converting most (`conversion.conversion_period`), but
     for `latest`, whose years no window states."""
     found = _request_availability(
         plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
@@ -149,9 +149,11 @@ def request_rate_gap(
     whole: bool,
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue,
+    years: frozenset[int] | None = None,
 ) -> RateGap | None:
     """What the tables lack for the refused `unit_request` over `plan`, and what converts
-    instead (`RateGap`), the arguments and None as in `request_base_years`."""
+    instead (`RateGap`), the arguments and None as in `request_base_years`. `years` are those
+    the answer has rows in where `plan` reads others, as for a composite."""
     found = _request_availability(
         plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
     )
@@ -159,16 +161,16 @@ def request_rate_gap(
         return None
     availability, asked = found.availability, unit_request.base_year
     constant = unit_request.prices == "constant"
-    years = _RequestYears.of(plan, availability, whole=whole)
+    asked_years = _RequestYears.of(plan, availability, whole=whole, read=years)
     converted = availability.converted_years(
-        years=years.read,
+        years=asked_years.read,
         targets=() if constant else found.targets,
         prices=unit_request.prices,
         base_year=None,
     )
-    run = converting_window(years.read, years.read - converted.years)
+    run = converting_window(asked_years.read, asked_years.read - converted.years)
     # An answer narrowed to a run that converts reads no year without a native rate.
-    rows = years.read if years.whole or run is None else frozenset[int]()
+    rows = asked_years.read if asked_years.whole or run is None else frozenset[int]()
     base_year = frozenset(() if asked is None else (asked,))
     held = availability.tables.rate_years
     lacking: dict[str, frozenset[int]] = {}
@@ -184,7 +186,7 @@ def request_rate_gap(
         unrated={code: tuple(sorted(missing)) for code, missing in sorted(lacking.items())},
         asked=asked if constant else None,
         # The base year asked is the one refused, whatever another entity's deflators hold.
-        accepted=tuple(year for year in years.accepted(found) if year != asked)
+        accepted=tuple(year for year in asked_years.accepted(found) if year != asked)
         if constant
         else None,
     )
@@ -209,8 +211,15 @@ class _RequestYears:
     constant_run: YearRun | None
 
     @classmethod
-    def of(cls, plan: ReadPlan, availability: ConversionAvailability, *, whole: bool) -> Self:
-        read = read_years(plan) or availability.tables.years
+    def of(
+        cls,
+        plan: ReadPlan,
+        availability: ConversionAvailability,
+        *,
+        whole: bool,
+        read: frozenset[int] | None = None,
+    ) -> Self:
+        read = read or read_years(plan) or availability.tables.years
         return cls(
             read=read,
             whole=whole or plan.years == "latest",

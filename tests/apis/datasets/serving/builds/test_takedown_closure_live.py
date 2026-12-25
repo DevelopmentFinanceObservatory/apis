@@ -26,7 +26,8 @@ from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     write_canonical_frame,
 )
-from tests.apis.datasets.serving.builds.test_build_live import _built_facts, _sql
+from tests.apis.datasets.serving.builds._support import _built_facts
+from tests.apis.datasets.serving.builds.test_build_live import _sql
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
     _count_rows,
     _describe,
@@ -534,7 +535,9 @@ def test_a_block_written_lifted_is_lifted_when_it_is_written(store, publish):
     with store.transaction() as tx:
         v2_versions.insert_withdrawal(tx, version_id=version, withdrawn_by="ops", reason="licence")
         tx.execute("SELECT pg_sleep(0.05)")
-        dataset_blocks.set_blocks(tx, [(_SUMS, version)], set_by="ops", source_corrected=True)
+        dataset_blocks.set_blocks(
+            tx, [(_SUMS, version)], set_by="ops", source_corrected=True, names={}
+        )
         row = tx.fetch_one("SELECT lifted_at > now() AS later FROM datasets.dataset_block")
     assert row == {"later": True}
 

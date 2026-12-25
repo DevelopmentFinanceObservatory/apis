@@ -97,10 +97,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
-from dfo_apis.datasets.serving.builds.price_basis import (
-    other_amounts_caution,
-    version_price_basis,
-)
+from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -112,6 +109,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
+from dfo_apis.datasets.serving.reads.other_amounts import other_amounts_caution
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     raw_fetch_guard,
 )
@@ -537,7 +535,8 @@ def _build_version(
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
-    if (caution := other_amounts_caution(requests)) is not None:
+    shape = cast("Mapping[str, object]", query.identity.get("shape") or {})
+    if (caution := other_amounts_caution(requests, shape)) is not None:
         facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), caution]
     record = described.record
     return BuiltVersion(

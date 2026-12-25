@@ -1135,8 +1135,12 @@ def _rank(words: _Words) -> str:
     return _sentence(head, words)
 
 
+SKIPS_ABSENT: Final = ", skipping absent values"
+"""What the text of an `aggregate` says of the cells its input lacks."""
+
+
 def _aggregate(words: _Words) -> str:
-    return _sentence(f"Aggregated {words.input_words()}, skipping absent values", words)
+    return _sentence(f"Aggregated {words.input_words()}{SKIPS_ABSENT}", words)
 
 
 _COMPARISONS: Final[Mapping[str, str]] = {

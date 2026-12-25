@@ -22,6 +22,7 @@ def test_the_replays_v2_app_answers_route_4_with_checks_over_the_engines_graph()
         "SEARCH_GRAPH_BASE": "https://graph.offline.invalid",
         "DFO_PUBLIC_SITE_URL": "https://site.example",
         "DFO_FREEZE_HEAP": "false",
+        "DFO_V2_IDENTITY": "true",
     }
     done = subprocess.run(
         [sys.executable, "-m", "tests.scripts.replay_v2_app_probe"],

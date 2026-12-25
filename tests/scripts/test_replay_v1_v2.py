@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterator
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -39,6 +41,7 @@ from scripts.replay_v1_v2 import (
 from scripts.replay_v1_v2 import _route_7_pages as route_7_pages
 from search.eval.bank import Bank, BankError
 from tests.scripts.replay_v2_app_probe import offline_app
+from tests.version_2 import version_2
 
 _ENTRY = Entry(
     id="example",
@@ -1243,6 +1246,13 @@ _LONG_QUESTION = "GDP India " + "for each year " * 160
 """A raw-text query past 2000 characters, which route 4's schema refuses."""
 
 
+@pytest.fixture
+def _version_2() -> Iterator[None]:
+    with version_2():
+        yield
+
+
+@pytest.mark.usefixtures("_version_2")
 def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1425,6 +1435,109 @@ def test_only_a_describe_leaves_out_v1s_closest_match_departure(base, approved):
     else:
         assert judged.verdict == "unapproved"
         assert {d["name"] for d in judged.unapproved} == _DESCRIBED
+
+
+_WHOLE = "official donors (DAC), the source's total for every official donor."
+_BY_ROLE = "search again with open_roles ['donor']"
+_BY_EDIT = "use the edit offered with this note."
+_HEADING = "ODA to Kenya, 2015 to 2022."
+
+
+def _whole_total_pair(lead: str, way_back: str, /, **v2_side: Any) -> tuple[dict, dict]:
+    """v1 states a whole_total_read of `lead` that ends with `way_back`, and v2 the same with
+    `_BY_EDIT`, beside its edit. `v2_side` replaces the v2 `heading`, `lead`, `way_back`,
+    `code` or `edit`."""
+
+    def side(heading: str, detail: str) -> tuple[list[dict], str]:
+        plan = [
+            {"kind": "text", "part_index": 0, "segment": "heading", "text": heading},
+            {"kind": "text", "part_index": 0, "segment": "departure", "text": f" {detail}"},
+        ]
+        return plan, f"{heading} {detail}"
+
+    text = f"{lead} To list each donor, {way_back}"
+    detail = f"{v2_side.get('lead', lead)} To list each donor, {v2_side.get('way_back', _BY_EDIT)}"
+    plan, sentence = side(_HEADING, text)
+    tokens, stated = side(v2_side.get("heading", _HEADING), detail)
+    code = v2_side.get("code", "whole_total_read")
+    v1 = {
+        "kind": "resolution",
+        "rendered_sentence": sentence,
+        "sentence_plan": plan,
+        "parts": [
+            {
+                "status": "definite",
+                "spec": {"resolved": {"rendered_sentence": _HEADING}},
+                "departures": [{"code": code, "text": text}],
+            }
+        ],
+    }
+    departure = {"code": code, "detail": detail, "edit": v2_side.get("edit", {"base": "ds_1"})}
+    part = {
+        "index": 0,
+        "status": "definite",
+        "sentence": stated,
+        "tokens": tokens,
+        "departures": [departure],
+    }
+    return v1, {"status": "definite", "sentence": stated, "parts": [part]}
+
+
+_ASKED = f"You asked for official donors (DAC). This shows {_WHOLE}"
+_IN_PLACE = f"{_BY_ROLE} in place of official donors (DAC)."
+
+
+@pytest.mark.parametrize(
+    ("lead", "way_back"),
+    [
+        (f"This shows {_WHOLE}", f"{_BY_ROLE}."),
+        (f"No donor was named, so this shows {_WHOLE}", f"{_BY_ROLE}."),
+        (f"This shows {_WHOLE} Private donors are outside it.", f"{_BY_ROLE}."),
+        (_ASKED, _IN_PLACE),
+    ],
+    ids=["whole", "none-named", "private-outside", "asked"],
+)
+def test_a_whole_total_that_names_the_edit_in_place_of_open_roles_is_approved(lead, way_back):
+    judged = judge(*_whole_total_pair(lead, way_back), load_approved())
+
+    assert judged.verdict == "approved", judged.unapproved
+    assert {d["name"] for d in judged.approved if d["entry"] == "whole_total_names_the_edit"} >= {
+        "Departure.text",
+        "ResolvedSpec.rendered_sentence",
+        "Resolution.rendered_sentence",
+        "Resolution.sentence_plan",
+    }
+
+
+@pytest.mark.parametrize(
+    ("lead", "way_back", "v2_side"),
+    [
+        (_ASKED, _IN_PLACE, {"heading": "ODA to Kenya, 2015 to 2021."}),
+        (_ASKED, _IN_PLACE, {"lead": _ASKED.replace("shows", "sums")}),
+        (_ASKED, _IN_PLACE, {"way_back": "use the edit."}),
+        (_ASKED, _IN_PLACE, {"edit": None}),
+        (_ASKED, _IN_PLACE, {"code": "official_donors_read"}),
+        (_ASKED, f"{_BY_ROLE}.", {}),
+        (_ASKED, f"{_BY_ROLE} in place of all donors.", {}),
+        (f"This shows {_WHOLE}", "search again with open_roles ['recipient'].", {}),
+        (f"This shows {_WHOLE}", 'add "for each donor" to the question.', {}),
+    ],
+    ids=[
+        "heading",
+        "lead",
+        "other-ending",
+        "no-edit",
+        "other-code",
+        "asked-words-missing",
+        "other-words",
+        "other-role",
+        "question-form",
+    ],
+)
+def test_any_other_change_to_a_whole_total_or_its_sentence_is_unapproved(lead, way_back, v2_side):
+    judged = judge(*_whole_total_pair(lead, way_back, **v2_side), load_approved())
+
+    assert judged.verdict == "unapproved"
 
 
 def _measure(population: str, measured: str, *slots: tuple[str, str]) -> dict:

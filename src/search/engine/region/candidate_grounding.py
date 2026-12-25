@@ -96,6 +96,7 @@ from search.engine.region.arcs import (
 )
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.candidate_unit_election import (
+    CandidateUnitElections,
     _candidate_unit_elections,
     _CandidateUnitElectionMemo,
 )
@@ -128,7 +129,11 @@ from search.engine.region.grounding import (
     requested_window_from_date_request,
     restate_role_scope_warnings,
 )
-from search.engine.region.headline_word import unread_headline
+from search.engine.region.headline_word import (
+    providers_with_the_headline,
+    stated_headline_phrases,
+    unread_headline,
+)
 from search.engine.region.materialise_step import Departed
 from search.engine.region.observations.bulk_scope import BulkScope, bulk_scope_for
 from search.engine.region.observations.entities import (
@@ -146,12 +151,19 @@ from search.engine.region.option_coverage import (
     role_served_filter,
 )
 from search.engine.region.phase_shared import (
+    asks_for_declared_unit,
     candidate_unit,
+    candidate_unit_bound,
     code_unit_unservable,
     own_base_year,
 )
 from search.engine.region.place_roles import request_named_groups
-from search.engine.region.reading import decide_read_scope, named_entity_data, roles_read
+from search.engine.region.reading import (
+    composite_as_read,
+    decide_read_scope,
+    named_entity_data,
+    roles_read,
+)
 from search.engine.region.requirements import answer_terms, coverage_records, record_headline
 from search.engine.region.result import FacetAxisFilter, answered_roles
 from search.engine.region.scope import (
@@ -247,6 +259,9 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     Each scope lists the members its candidate's filtered plan serves, then one label/type
     batch covers their union.
 
+    A candidate whose series is declared in the unit asked for (`_Candidate.as_declared`) elects
+    no unit and converts nothing.
+
     An alternate whose unit election raises `DatasetDisagreementError` is dropped with a
     warning, as an alternate whose mint raises it is; the elected shape's propagates.
     """
@@ -262,8 +277,14 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         _unit_election_memo: _CandidateUnitElectionMemo = {}
         # Share the request's coverage snapshot across every candidate election.
         _coverage_index = state.coverage.index
+        candidates = [
+            replace(cand, as_declared=asks_for_declared_unit(state, cand.shape))
+            for cand in candidates
+        ]
 
         def _elections_of(cand: _Candidate, bindings: Mapping[str, Sequence[str]]):
+            if cand.as_declared:
+                return CandidateUnitElections(elected={}, refusals={})
             unit_request = candidate_unit(state, cand)
             assert unit_request is not None
             assert state.materialise_graph is not None and state.materialise_sdmx is not None
@@ -291,7 +312,11 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
             try:
                 _election = _elections_of(cand, observed[0])
                 # A candidate that elects nothing was refused, so every row reads the tables.
-                own = own_base_year(state, cand.mat, _election.elected or None)
+                own = (
+                    None
+                    if cand.as_declared
+                    else own_base_year(state, cand.mat, _election.elected or None)
+                )
                 if own is not None:
                     cand = replace(cand, unit=own)
                     _election = _elections_of(cand, observed[0])
@@ -322,7 +347,9 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
             elected_unit_refs(e) for e in _cand_elected_raw
         ]
         _cand_facets_in_elected_units: list[dict[str, list[Facet]]] | None = [
-            narrow_by_elected_unit(cand.mat.facets_by_sv or {}, elected)
+            dict(cand.mat.facets_by_sv or {})
+            if cand.as_declared
+            else narrow_by_elected_unit(cand.mat.facets_by_sv or {}, elected)
             for cand, elected in zip(candidates, _cand_elected_units, strict=True)
         ]
     else:
@@ -346,7 +373,9 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     for cand_index, (cand, elected, twin_filter) in enumerate(
         zip(candidates, _cand_elected_units, _cand_twin_unit_filters, strict=True)
     ):
-        if state.unit_request is not None:
+        if cand.as_declared:
+            _admission = FacetAdmission()
+        elif state.unit_request is not None:
             _admission = FacetAdmission(elected_units=elected)
         else:
             _admission = FacetAdmission(axes=twin_filter or state.unit_facet_filter)
@@ -505,13 +534,14 @@ def _candidate_conversions(
 
     A conversion runs only where the collapse's bound-unit filter reads it: for a candidate
     with data at the place whose plan serves a `StatVar` the unit decision serves under its elected unit
-    (`convertibility.unit_gate`). Any other candidate keeps its answer and an empty coverage,
+    (`convertibility.unit_gate`). A candidate declared in the unit asked for passes with none
+    (`_Candidate.as_declared`). Any other candidate keeps its answer and an empty coverage,
     so a candidate the filter drops or passes unchecked does not make any conversion read. Candidates
     read nothing another writes, so several run side by side."""
 
     def convert(index: int) -> _CandidateConversion:
         cand = candidates[index]
-        if cand.mat.available_at_place is False:
+        if cand.as_declared or cand.mat.available_at_place is False:
             return _CandidateConversion(filtered[index], UnitCoverage(), None)
         gate = unit_gate(
             cand.mat,
@@ -534,6 +564,12 @@ def _candidate_conversions(
             deadline=state.deadline,
             date_request=cand.date_request,
             coverage_index=state.coverage.index,
+            composite=composite_as_read(
+                cand.reading,
+                unit_request=state.unit_request,
+                date_request=cand.date_request,
+                coverage=state.coverage,
+            ),
         )
         if answer is filtered[index]:
             return _CandidateConversion(answer, coverage, gate.reason)
@@ -636,8 +672,14 @@ def _ground_one_candidate(
     cand_facets = answer_facets(
         _cand_filtered.plan,
         cand_labels,
-        bound_axes=(state.bound_facet_axes if _twin_unit_filter is None else {"unit": "bound"}),
-        request_basis=state.unit_request_basis,
+        bound_axes=(
+            {}
+            if cand.as_declared
+            else state.bound_facet_axes
+            if _twin_unit_filter is None
+            else {"unit": "bound"}
+        ),
+        request_basis=None if cand.as_declared else state.unit_request_basis,
         unit_request=candidate_unit(state, cand),
         currency_of=functools.partial(unit_currency, state.graph, deadline=state.deadline),
         prices_of=functools.partial(unit_prices, state.graph, deadline=state.deadline),
@@ -703,7 +745,7 @@ def _ground_one_candidate(
     # The menus are counted over the candidate's probe entities, as its probes read them
     # (`_finish_candidate`). Its identity binds a unit for a bound unit request or a twin's
     # currency.
-    facets_pinned = state.bound_unit_outcome is not None or _twin_unit_filter is not None
+    facets_pinned = candidate_unit_bound(state, cand) is not None or _twin_unit_filter is not None
     cand_probe_entities = coverage_probe_role_entities(
         cand_shape,
         cand_mat,
@@ -940,7 +982,7 @@ def _candidate_identity(
                 request=cast(IdentityUnitRequest, candidate_unit(state, cand))
             )
         }
-        if state.bound_unit_outcome is not None
+        if candidate_unit_bound(state, cand) is not None
         else (
             {"unit": state.code_unit}
             if state.code_unit is not None
@@ -1031,6 +1073,14 @@ def _finish_candidate(
         elected=_is_elected(state, cand_index),
     ):
         cand = replace(cand, uncovered=(*coverage_records(state, cand.uncovered), *unread))
+        if _is_elected(state, cand_index):
+            state.headline_providers = providers_with_the_headline(
+                answer.identity.identity, decision
+            )
+    if _is_elected(state, cand_index):
+        state.headline_phrases = stated_headline_phrases(
+            state, cand.shape, answer.identity.identity, decision
+        )
     cand_shape, cand_bindings, cand_mat = cand.shape, cand.bindings, cand.mat
     # Candidate triples contain data. Flagged-unavailable results may have
     # ``available_at_place=False``. Place-less coverage uses ``None``.

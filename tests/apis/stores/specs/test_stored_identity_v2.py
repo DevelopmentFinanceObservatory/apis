@@ -49,8 +49,8 @@ def _rules(aliases: dict[str, str]) -> runtime.IdentityRules:
 def use_rules(monkeypatch, request):
     """Enable identity version 2 and serve the rules a test passes."""
     monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.mint_version.cache_clear()
-    request.addfinalizer(runtime.mint_version.cache_clear)
+    runtime.opens_new_definitions.cache_clear()
+    request.addfinalizer(runtime.opens_new_definitions.cache_clear)
 
     def use(aliases: dict[str, str]) -> None:
         rules = _rules(aliases)

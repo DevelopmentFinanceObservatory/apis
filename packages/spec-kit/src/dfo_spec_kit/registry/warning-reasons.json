@@ -47,7 +47,7 @@
     {
       "code": "stated_choice_not_applied",
       "reason": "constant_prices",
-      "definition": "The part is counted at constant prices, and the imputed multilateral lines are published at current prices alone."
+      "definition": "The part reads a series published at constant prices, and the combined series has none."
     },
     {
       "code": "stated_choice_not_applied",

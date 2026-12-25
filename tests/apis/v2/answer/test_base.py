@@ -14,10 +14,15 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from dfo_apis.stores.database.definition_rows import DefinitionRow
+from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.runtime import runtime_rules
+from dfo_apis.v2.answer import base as base_module
 from dfo_apis.v2.answer.identity_entry import base_definition
+from dfo_apis.v2.answer.projection import Projected
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -36,7 +41,7 @@ from tests.apis.search.test_v2_dataset_options import (
     _no_kept_parts,  # noqa: F401  (autouse fixture: clears the shared described parts)
     _options,
     _page,
-    identity_version_2,  # noqa: F401  (fixture)
+    no_families,  # noqa: F401  (fixture)
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import (
@@ -104,7 +109,8 @@ def test_a_total_of_every_donor_says_how_the_answers_own_edit_lists_each(
 ):
     whole_totals.coverage(monkeypatch)
     asked = {"entities": [whole_totals.TO_ETHIOPIA], "variable": whole_totals.VARIABLE}
-    identity = whole_totals._part(whole_totals._resolve(asked)).spec.definition.identity
+    with issuing("spec1"):
+        identity = whole_totals._part(whole_totals._resolve(asked)).spec.definition.identity
     total = stored_definition(identity.model_dump(mode="json", exclude_none=True))
     rig.datasets.stored[total.spec_id] = total
     graph = whole_totals.whole_total_graph()
@@ -161,6 +167,59 @@ def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig:
     codes = [{w["code"] for w in body["parts"][0].get("warnings", [])} for body in (before, after)]
     assert ["observations_withdrawn" in found for found in codes] == [False, True]
     assert after["parts"][0]["dataset"] == before["parts"][0]["dataset"]
+
+
+def test_with_identity_version_2_off_route_4_answers_a_base_alone(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The base and route 7 only read what is stored. A question would store the definitions it
+    names, so it is refused before it is charged, and so is an alternative of the base's answer
+    that names another dataset. No route takes an edit then, so neither answer offers one."""
+    other = "spec_" + "b" * 32
+    checked = base_module.project_checked
+
+    async def with_alternatives(*args: Any, **kwargs: Any) -> Projected:
+        projected = await checked(*args, **kwargs)
+        for part in projected.answer["parts"]:
+            part["alternatives"] = [
+                {"relation": "source", "label": "A", "dataset": {"id": other}},
+                {"relation": "ask", "label": "B", "ask": {"question": "ODA to Kenya"}},
+                *part.get("alternatives", []),
+            ]
+        return projected
+
+    dataset_id = GERMANY_TO_GUATEMALA.spec_id
+    on = _app(rig, Definitions(), Ledger())
+    offered = asyncio.run(call(on, _base(dataset_id))).json()["parts"][0]["alternatives"]
+    listed = _page(_options(TestClient(on), GERMANY_TO_GUATEMALA, "recipient"))
+    assert any("edit" in each for each in offered) and any("edit" in each for each in listed)
+    monkeypatch.setattr(base_module, "project_checked", with_alternatives)
+    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: False)
+    definitions, ledger = Definitions(), Ledger()
+    app = _app(rig, definitions, ledger)
+
+    base = asyncio.run(call(app, _base(dataset_id)))
+    asked = [
+        asyncio.run(call(app, body, sse=sse))
+        for body in ({"question": "ODA to Kenya"}, {"parts": [{"variable_text": "ODA"}]})
+        for sse in (False, True)
+    ]
+    options = _options(TestClient(app), GERMANY_TO_GUATEMALA, "recipient")
+
+    assert base.status == 200, base.body
+    (part,) = base.json()["parts"]
+    assert part["dataset"]["id"] == dataset_id
+    first, *rest = part["alternatives"]
+    assert first["label"] == "B"
+    assert rest and not any("edit" in each for each in rest)
+    refused = [each for each in rest if each.get("available") is False]
+    assert {each["reason"] for each in refused} >= {"service_unavailable"}
+    assert definitions.written == {dataset_id}
+    assert [(r.status, r.json()["code"]) for r in asked] == [(503, "service_unavailable")] * 4
+    assert {r.headers["retry-after"] for r in asked} == {"3600"}
+    assert (rig.llm.calls, ledger.counted) == ([], [])
+    assert [each["id"] for each in _page(options)] == [each["id"] for each in listed]
+    assert not any({"edit", "add", "remove"} & each.keys() for each in _page(options))
 
 
 def test_a_base_with_skip_cache_describes_again_past_a_kept_part(rig: Rig):
@@ -262,9 +321,7 @@ def test_route_6_and_route_7_serve_a_definition_row_and_register_nothing(rig: Ri
     assert rig.datasets.registered == {}
 
 
-def test_a_derived_base_is_refused_and_its_refusal_writes_the_bases_row(
-    rig: Rig, identity_version_2
-):
+def test_a_derived_base_is_refused_and_its_refusal_writes_the_bases_row(rig: Rig, no_families):
     definitions = Definitions()
     buffered, streamed = _both(_app(rig, definitions, Ledger()), _base(DERIVED.spec_id))
 

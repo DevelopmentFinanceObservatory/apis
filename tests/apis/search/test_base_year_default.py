@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import nullcontext
 from dataclasses import replace
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
 
 import httpx
@@ -357,8 +357,9 @@ def test_each_candidate_takes_its_own_base_year(monkeypatch: pytest.MonkeyPatch)
             mat.coverage, None, mat.read_plan, date_request
         ),
     )
+    shape = cast(Any, SimpleNamespace(pop_type_dcid=None, meas_prop_dcid=None))
     candidates = [
-        _Candidate(cast(Any, None), [], _flow(plan), cast(Any, None), None, None, reading=None)
+        _Candidate(shape, [], _flow(plan), cast(Any, None), None, None, reading=None)
         for plan in (german, _given_by(german, "country/FRA"))
     ]
     with bound_conversion_catalogue(catalogue), settling_base_years():

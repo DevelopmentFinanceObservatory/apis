@@ -249,7 +249,7 @@ def _holds(
     last = steps[-1] if steps else None
     # The members a step before the last names can stand in a column the rows no longer have, and a
     # position or a share of a total was taken among the others.
-    return last is None or params.get("step") != last["as"] or _reads_others(last)
+    return last is None or params.get("step") != last["as"] or reads_others(last)
 
 
 def lacks_codes(caution: Caution) -> bool:
@@ -264,12 +264,12 @@ def _by_party(
     sum over rows of several parties names each of them, and two sums can name those of two
     columns. A position, or a place among the first, rests on the parties it was taken among."""
     sums = [step for step in steps if step["op"] == "aggregate"]
-    if len(sums) > 1 or any("of" in step or _reads_others(step) for step in steps):
+    if len(sums) > 1 or any("of" in step or reads_others(step) for step in steps):
         return False
     return lines.keys & PARTY_WORDS <= frozenset(several)
 
 
-def _reads_others(step: Mapping[str, Any]) -> bool:
+def reads_others(step: Mapping[str, Any]) -> bool:
     """Whether a row of `step` depends on the rows of other members."""
     return step["op"] == "rank" or (step["op"] == "share" and step.get("match") != "keyed")
 

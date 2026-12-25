@@ -205,15 +205,17 @@ def test_an_answer_naming_a_deleted_definition_makes_it_known_again(
     assert response.json()["definition"] == canonical
 
 
-@pytest.mark.parametrize("door", ["register_definition", "register_served_definition"])
-def test_an_identity_version_2_definition_a_version_1_door_registers_is_known_on_v2(
+@pytest.mark.parametrize("door", ["register_canonical", "register_served_definition"])
+def test_an_identity_version_2_definition_the_registry_alone_stores_is_known_on_v2(
     client: TestClient, store: LiveDatasetStore, door: str
 ):
     dataset_id, canonical = _canonical(_V2_DEFINITION)
     registry = LiveSpecRegistry(store=store)
-    if door == "register_definition":
-        registry.register_definition(
-            identity_definition=canonical, schema_version=1, supplied_spec_id=dataset_id
+    if door == "register_canonical":
+        registry.register_canonical(
+            canonical=recompute_identity(canonical).identity_bytes,
+            schema_version=1,
+            supplied_spec_id=dataset_id,
         )
     else:
         registry.register_served_definition(
@@ -227,6 +229,28 @@ def test_an_identity_version_2_definition_a_version_1_door_registers_is_known_on
     assert _sql(
         "SELECT identity_version FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
     ) == [("2",)]
+
+
+def test_the_unit_that_a_series_is_declared_in_stores_the_dataset_without_one(client: TestClient):
+    plain = {
+        "identity_version": 2,
+        "shape": {
+            "measure": "worldBank/NY_GDP_MKTP_KD",
+            "population_type": "EconomicActivity",
+            "stat_type": "measuredValue",
+        },
+        "window": {"kind": "all"},
+    }
+    unit = {"currency": "USD", "prices": "constant", "base_year": 2015}
+    stored = client.post("/v2/datasets", json={"definition": plain})
+    assert stored.status_code == 201, stored.text
+
+    asked = client.post("/v2/datasets", json={"definition": {**plain, "unit": unit}})
+
+    assert (asked.status_code, asked.json()["id"]) == (200, stored.json()["id"]), asked.text
+    # A stored id names the definition it was made from.
+    restore = _self_hashed(_canonical({**plain, "unit": unit})[1])
+    assert client.post("/v2/datasets", json=restore).json()["id"] == restore["id"]
 
 
 def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient):
@@ -1020,8 +1044,10 @@ def test_the_backfill_gives_a_registry_only_identity_version_2_id_its_dataset_ro
     client: TestClient, store: LiveDatasetStore
 ):
     dataset_id, canonical = _canonical(_V2_DEFINITION)
-    LiveSpecRegistry(store=store).register_definition(
-        identity_definition=canonical, schema_version=1, supplied_spec_id=dataset_id
+    LiveSpecRegistry(store=store).register_canonical(
+        canonical=recompute_identity(canonical).identity_bytes,
+        schema_version=1,
+        supplied_spec_id=dataset_id,
     )
     # The v1 sidecar path registered identity version 2 definitions without a dataset row.
     _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
@@ -1830,7 +1856,10 @@ def test_an_import_is_admitted_as_a_write(client: TestClient, monkeypatch: pytes
     assert classes == ["write"]
 
 
-def test_route_5_is_undeclared_with_identity_version_2_off(store: LiveDatasetStore, tmp_path):
+def test_route_5_is_undeclared_with_identity_version_2_off(
+    store: LiveDatasetStore, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(identity_runtime, "opens_new_definitions", lambda: False)
     rig = _rig(store, tmp_path)
 
     response = rig.client.post("/v2/datasets", json={"definition": _V2_DEFINITION})

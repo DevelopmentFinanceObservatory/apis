@@ -48,7 +48,7 @@ _SCHEMA_SHAPE = {
 def _fixture_rules():
     with (
         patch.object(runtime, "runtime_rules", return_value=_RULES),
-        patch.object(runtime, "mint_version", return_value=2),
+        patch.object(runtime, "opens_new_definitions", return_value=True),
     ):
         yield
 

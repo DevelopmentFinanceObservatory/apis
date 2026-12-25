@@ -51,6 +51,7 @@ from typing import Any
 from dfo_frame_grammar import (
     Frame,
 )
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
@@ -166,6 +167,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes
+from dfo_data_tools.indexes.code_index.views.additivity import is_ratio
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -257,6 +259,10 @@ class LiveRootSource:
     def code_index(self) -> CodeIndex:
         """The request's code index, which breakdown filter values resolve through."""
         return self._deps.code_index
+
+    def is_ratio(self, unit: UnitCell) -> bool:
+        """Whether the values in `unit` are ratios (`additivity.is_ratio`)."""
+        return is_ratio(unit)
 
     def resolve(
         self,

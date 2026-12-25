@@ -43,14 +43,23 @@ def _years(first: int, last: int) -> frozenset[int]:
     return frozenset(range(first, last + 1))
 
 
-def _tables(*, usd_from: int = 1960, donor_deflator_from: int = 1960) -> RecipeTables:
+def _tables(
+    *,
+    usd_from: int = 1960,
+    donor_deflator_from: int = 1960,
+    unrated: frozenset[int] = frozenset(),
+    undeflated: frozenset[int] = frozenset(),
+) -> RecipeTables:
     return RecipeTables(
         rate_years={
             "EUR": _years(1960, 2031),
             "GTQ": _years(1980, 2031),
-            "USD": _years(usd_from, 2031),
+            "USD": _years(usd_from, 2031) - unrated,
         },
-        deflator_years={_DONOR: _years(donor_deflator_from, 2026), _RECIPIENT: _years(1980, 2026)},
+        deflator_years={
+            _DONOR: _years(donor_deflator_from, 2026) - undeflated,
+            _RECIPIENT: _years(1980, 2026),
+        },
         base_year_min=1960,
         base_year_max=2025,
     )
@@ -67,9 +76,12 @@ def _catalogue(dac: RecipeTables, ids: RecipeTables | None = None) -> Conversion
     )
 
 
-def _plan(first: int, last: int, *, provenance: str = _CRS) -> PairPlan:
-    """German dollar flows to Guatemala, one point a year from `first` to `last`."""
-    years = [str(year) for year in range(first, last + 1)]
+def _plan(
+    first: int, last: int, *, provenance: str = _CRS, without: frozenset[int] = frozenset()
+) -> PairPlan:
+    """German dollar flows to Guatemala, one point a year from `first` to `last` but in those
+    `without`."""
+    years = [str(year) for year in range(first, last + 1) if year not in without]
     facet = Facet(
         obs_count=len(years),
         earliest_date=years[0],
@@ -178,6 +190,33 @@ _EUR_2024 = IdentityUnitRequest(currency="EUR", prices="constant", base_year=202
             ConversionPeriod(served=(1970, 2024), years=(1990, 2024), limited_by="deflators"),
             id="donor-deflator-starts-later",
         ),
+        # The deflators lack 2022: a source publishing no row in it loses none, and one
+        # publishing a row shows the side with the most rows that convert.
+        pytest.param(
+            _plan(2015, 2024, without=frozenset({2022})),
+            _EUR_2024,
+            _catalogue(_tables(undeflated=frozenset({2022}))),
+            _CRS,
+            None,
+            id="no-row-in-the-year-the-deflators-lack",
+        ),
+        pytest.param(
+            _plan(2010, 2024, without=_years(2011, 2018)),
+            _EUR_2024,
+            _catalogue(_tables(undeflated=frozenset({2020}))),
+            _CRS,
+            None,
+            id="rows-on-both-sides-of-the-year-the-deflators-lack",
+        ),
+        # A composite's other component can have a row where the plan has none.
+        pytest.param(
+            _plan(2015, 2024, without=frozenset({2022})),
+            _EUR_2024,
+            _catalogue(_tables(unrated=frozenset({2022}))),
+            _CRS,
+            ConversionPeriod(served=(2015, 2024), years=(2015, 2021), limited_by="exchange_rates"),
+            id="no-row-in-the-year-the-rates-lack",
+        ),
         pytest.param(_plan(1990, 2024), _GTQ, _catalogue(_tables()), _CRS, None, id="covered"),
         pytest.param(
             _plan(1960, 1975), _GTQ, _catalogue(_tables()), _CRS, None, id="nothing-covered"
@@ -193,7 +232,7 @@ _EUR_2024 = IdentityUnitRequest(currency="EUR", prices="constant", base_year=202
         ),
     ],
 )
-def test_the_period_is_the_longest_run_every_needed_table_covers(
+def test_the_period_is_the_run_converting_the_most_rows(
     plan, request_, catalogue, provenance, expected
 ):
     assert _period(plan, request_, catalogue, provenance=provenance) == expected

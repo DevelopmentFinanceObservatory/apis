@@ -153,7 +153,9 @@ change gives the withdrawn figures another `cv_`. Until `admin lift-block` lifts
 rebuild of the dataset, or of one derived from it, publishes, and a request for one
 answers the `410` of the version taken down, through `/api` too. `--source-corrected` states that
 the source no longer has the figures: the datasets stay open, and only a build that began before
-the takedown is refused. `--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`,
+the takedown is refused. Search still hides the figures of a dataset behind `/api` until a build of
+it publishes a clean version: `figures_hidden_until_built` names each, on the dry run too.
+`--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`,
 which have no block of their own that stands, though one on a dataset they are derived from still
 refuses their builds, and `versions_without_dataset`, whose dataset no row names, so nothing was blocked for them and the
 line is a `WARNING`, and says in `block_limits` what a block does not cover. The dry run names the
@@ -278,9 +280,10 @@ import hashes to the target, registers the target and writes its dataset row
 (`registry.store_v2_definition`), then writes the mapping to `datasets.id_map` with kind
 `spec_v1` and its support. A refused mapping writes nothing, so every redirect reaches a stored
 dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
-`IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
-another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, identity
-version 2 off, a snapshot whose cutover taxonomy or aliases differ from those the image
+`IdMapLoad` counts, and a `datasets_way_back_ended` warning once the store holds a version 2
+definition. The load registers them whatever `DFO_V2_IDENTITY` says, and beside one no rollback to
+an image from before `/v2` is possible. It exits 1 for a report or snapshot it cannot read, a report naming
+another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, a snapshot whose cutover taxonomy or aliases differ from those the image
 serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. It lists the old ids that
 get no mapping because every reference to them has a rendering option or unknown options on
 `datasets_id_map_no_bare_reference` lines, up to 1,000 a line. The load writes no `ops_` mapping. `admin prove-ops
@@ -313,7 +316,7 @@ stores, and its identity needs object read and list on `BUCKET`.
 
 `admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX [--dry-run | --map]`
 runs by hand, reading and refusing the snapshot as `admin load-id-map` does, after `admin load-id-map` and the
-builds of the recipes' root heads, with identity version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it
+builds of the recipes' root heads. For each `ops_` reference of the snapshot made with no rendering option, it
 proves every stored recipe of the id's frames (`analysis.builds.ops_proof`): the recipe must be
 `Replayable`, each root's dataset must map to a version 2 dataset (its `spec_v1` mapping, or
 itself) whose head is fresh under the release the process serves, the decompiled definition
@@ -321,7 +324,8 @@ must compile to the recipe's normal form (check 1), and the two trees, computed 
 head versions, must give one output digest (check 2). It registers each proven definition and
 writes one `datasets.ops_proof` row per normal form, building and publishing nothing, prints
 the outcomes as a rehearsal report for `scripts/identity_pilot.py --ops-outcomes`, and writes
-one `datasets_ops_proved` line with the count of each outcome. No proof is reused from an
+one `datasets_ops_proved` line with the count of each outcome, and the `datasets_way_back_ended`
+warning `admin load-id-map` writes. No proof is reused from an
 earlier run. `--map` also writes the `ops` mapping of each proven `ops_` id whose every reference
 has no option or a rendering, kind `ops` and support
 `rows_equal`, in a transaction that locks its recipes and confirms they are the ones the run
@@ -334,7 +338,7 @@ the settings `sweep` reads and the graph release settings.
 
 `admin migrate-pins [--dry-run] [--accept-shortfall CODE]...
 [--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand, once, when
-Presentation switches to v2 ids, after `admin load-id-map` and with identity version 2 on. It
+Presentation switches to v2 ids, after `admin load-id-map`. It
 keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
 the pinned rows to the working bucket under `{cv}/kept/{sha}/`, then in one transaction per
@@ -367,8 +371,8 @@ opens the release once, before the database, and with none to open it exits 1 wi
 
 `admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...
-[--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand, after `admin migrate-pins`, with
-identity version 2 on (`dfo_apis.maintenance.cited_frames`). It first reads `ai`'s conversation
+[--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand, after `admin migrate-pins`
+(`dfo_apis.maintenance.cited_frames`). It first reads `ai`'s conversation
 export `NAME` from `BUCKET` and refuses it, with exit 1, when its bytes do not hash to `HEX`, its
 header's pair count differs from its lines, or it was generated more than 24 hours ago. It then
 classes each pair of live pins, live references (card heads and live share slots) and the export as
@@ -422,7 +426,7 @@ records the owner's reason; no other class can be accepted. It writes one
 accepted, unmatched and failed totals. It exits 1 when an input cannot be read or an `--accept`
 names a pair twice, when any pair fails or could not be judged, or when an `--accept` matched no
 pair, since a stale list is an error, and 0 only with every pair passing, excluded or accepted.
-It refuses with exit 1, before reading anything, while identity version 2 is off. It refuses,
+It refuses,
 with exit 1 after the summary line, an inventory with no pair (`inventory_empty`), a pair
 classed `dataset_unmapped` while the id map has no `spec_v1` row (`id_map_empty`), and a run
 that passes no pair while `--accept-shortfall` covers one (`nothing_proven`); no flag accepts a
@@ -436,7 +440,7 @@ is a `WARNING` when one covered a pair.
 An `--accept` not of the form `DATASET_ID@VERSION_ID=REASON` exits 2 as argparse does. It reads
 the settings `backfill-cited-frames` reads.
 
-`admin repair-definition-rows [--dry-run]` runs by hand, with identity version 2 on
+`admin repair-definition-rows [--dry-run]` runs by hand
 (`dfo_apis.maintenance.definition_repair`). It rewrites each identity version 2 definition row
 whose canonical form hashes to its key to that form, deletes each row that defines no dataset,
 counts the stored derived definitions the published derived schema refuses, and writes one
@@ -1648,7 +1652,8 @@ def build_parser() -> argparse.ArgumentParser:
         "load-id-map",
         help="load an identity rehearsal's publishable spec_ mappings into the id map; an "
         "ops_ id counts as already_present when prove-ops --map wrote its redirect, else "
-        "unproven, and the load writes no ops_ mapping",
+        "unproven, and the load writes no ops_ mapping; registers version 2 definitions whatever "
+        "DFO_V2_IDENTITY says, after which no image from before /v2 can be rolled back to",
     )
     _pinned_inputs(load_id_map, "report", "snapshot")
     load_id_map.set_defaults(run=load_id_map_command)
@@ -1666,7 +1671,8 @@ def build_parser() -> argparse.ArgumentParser:
         "prove-ops",
         help="prove that the legacy ops_ recipes a rehearsal snapshot references compute "
         "version 2 datasets, storing a proof per normal form; with --map, write each proven "
-        "ops_ id's redirect in the same run; builds and publishes nothing",
+        "ops_ id's redirect in the same run; builds and publishes nothing; registers version 2 "
+        "definitions as load-id-map does, except with --dry-run",
     )
     _pinned_inputs(prove_ops, "snapshot")
     prove_mode = prove_ops.add_mutually_exclusive_group()

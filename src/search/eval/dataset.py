@@ -31,6 +31,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetBinding,
 )
+from dfo_apis.stores.specs.issued import issuing
 from search.eval.cases import Case, Resubmit
 
 
@@ -75,14 +76,16 @@ def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
             for dcid in dcids
         )
     try:
-        _spec_id, identity = build_spec_identity(
-            resubmit.shape.model_dump(mode="json", exclude_unset=True),
-            slots,
-            entities=entities,
-            open_roles=(),
-            requested_window=_requested_window(resubmit.slots),
-            explicit_facets=explicit_facets,
-        )
+        # Cases post to `/api`.
+        with issuing("spec1"):
+            _spec_id, identity = build_spec_identity(
+                resubmit.shape.model_dump(mode="json", exclude_unset=True),
+                slots,
+                entities=entities,
+                open_roles=(),
+                requested_window=_requested_window(resubmit.slots),
+                explicit_facets=explicit_facets,
+            )
     except ValueError as exc:
         if "must never reach identity" not in str(exc):
             raise

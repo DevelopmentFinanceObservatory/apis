@@ -17,6 +17,7 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
 from search.engine.region import candidate_grounding, phase_answer, promote_ground
 from search.engine.region.candidate_grounding import _CandidateConversion
 from search.engine.region.candidates import _Candidate
@@ -127,13 +128,42 @@ def test_a_rate_gap_narrows_the_answer_unless_a_stored_definition_names_its_year
     monkeypatch.setattr(promote_ground, "_converted_by", lambda _state: object())
     monkeypatch.setattr(promote_ground, "current_conversion_catalogue", lambda: None)
     monkeypatch.setattr(promote_ground, "survivor_declared_roles", lambda _mat: ())
-    monkeypatch.setattr(promote_ground, "unit_request_period", lambda *_a, **_k: object())
+    period = ConversionPeriod(served=(2020, 2024), years=(2020, 2023), limited_by="deflators")
+    monkeypatch.setattr(promote_ground, "unit_request_period", lambda *_a, **_k: period)
     monkeypatch.setattr(promote_ground, "deflator_omission_departure", lambda *_a, **_k: None)
     answer = _mat()
     monkeypatch.setattr(promote_ground, "_narrowed_to_period", lambda *_a: answer)
     mat = _mat()
 
     assert (promote_ground._over_conversion_period(state, mat) is answer) is narrowed
+
+
+@pytest.mark.parametrize(
+    ("limited_by", "composite_years", "preview_years", "narrowed"),
+    [
+        pytest.param("deflators", [2018, 2020], None, True, id="composite-inside"),
+        pytest.param("deflators", [2018, 2024], None, False, id="composite-after"),
+        pytest.param("deflators", [2015, 2020], None, False, id="composite-before"),
+        pytest.param("exchange_rates", [2015, 2020], None, False, id="composite-before-unrated"),
+        pytest.param("exchange_rates", [2018, 2024], None, False, id="composite-after-unrated"),
+        pytest.param("deflators", None, {2018, 2020}, True, id="component-inside"),
+        pytest.param("deflators", None, {2018, 2024}, False, id="component-after"),
+        pytest.param("exchange_rates", None, {2018, 2024}, True, id="component-unrated"),
+    ],
+)
+def test_an_answer_narrows_only_to_a_period_holding_every_year_its_composite_serves(
+    monkeypatch, limited_by, composite_years, preview_years, narrowed
+):
+    """The composite's identity keeps the posted window, so each year it serves must lie in the
+    period. A missing deflator leaves out single rows, so it cuts no previewed year of a
+    component either."""
+    state = _promoted()
+    if composite_years is not None:
+        state.composite = cast(Any, SimpleNamespace(years=composite_years))
+    state.preview_years = frozenset(preview_years) if preview_years is not None else None
+    period = ConversionPeriod(served=(2015, 2024), years=(2017, 2021), limited_by=limited_by)
+
+    assert promote_ground._outlived_by_composite(state, period) is not narrowed
 
 
 def test_each_candidate_states_its_converted_answers_request(

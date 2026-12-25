@@ -192,7 +192,7 @@ def confirm_definitions(
     stored in another form whose canonical form hashes to its id is rewritten to that form, and
     a row that defines no dataset is neither renewed nor counted, so it expires unless the
     registry holds the id. Without it, no row is read, so every unexpired row counts. Search
-    passes `identity.canonical_row` while identity version 2 is on (`DefinitionRows`).
+    passes `identity.canonical_row` (`DefinitionRows`).
 
     An answer naming a dataset is a use of it, so each confirmed id with a dataset row has its
     `last_used_at` moved to now when it is `LAST_USED_THROTTLE` old or older, as route 8 moves

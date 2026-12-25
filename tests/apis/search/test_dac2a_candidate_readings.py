@@ -41,6 +41,7 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.retrieval.units.conversion_catalogue import bound_conversion_catalogue
 from dfo_apis.search.scope.axes.provider_options import Withheld
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
@@ -76,12 +77,15 @@ from tests.apis.search.test_dac2a_destination_populations import (
     NAMES,
     YEARS,
     base_identity,
+    conversion_doubles,
     counted,
     fake_sdmx,
     fresh_request,
+    in_unit,
     offer_the_bilateral_composite,
     patched_coverage,
     resolve_resubmit,
+    resubmit_request,
     shared_fields,
     table_reads,
 )
@@ -253,6 +257,57 @@ def test_each_dac2a_candidate_is_read_within_its_population_and_minted_as_its_co
     for spec in specs:
         again = resolve_resubmit(spec.definition.identity, held=_HELD)
         assert _own(again, again.spec) == _own(part, spec)
+
+
+@pytest.mark.parametrize(
+    ("time_text", "unit_text", "window"),
+    [
+        pytest.param("2019-2021", "constant 2021 US dollars", (2019, 2021), id="range"),
+        pytest.param("latest", "euros", (2021, 2021), id="latest"),
+    ],
+)
+def test_each_candidate_converts_the_years_its_resubmit_does(
+    time_text: str, unit_text: str, window: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No donor has a deflator in 2020, so each reading keeps the years on both sides of it.
+    The latest year converts to euros, which have no rate in 2020. Each reading's definition
+    posted back serves the same rows."""
+    years = set(range(2015, 2025)) - {2020}
+    patch_coverage(
+        monkeypatch,
+        _rows(_HELD),
+        role_names=_ROLE_NAMES,
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=DAC2A, unit="CurrencyUSD")},
+    )
+    clients = {**india_clients(), "sdmx": fake_sdmx(_HELD, unit="CurrencyUSD")}
+    catalogue, reading = conversion_doubles(
+        clients["graph"],
+        rate_years={"USD": years | {2020}, "EUR": years},
+        deflator_years=dict.fromkeys((FRA, OFFICIAL, IND), years),
+    )
+    asked = in_unit(india_request(), unit_text)
+    (part,) = asked.input.parts
+    part.time_text = time_text
+
+    def answered(request: ResolveRequest) -> Any:
+        response = offline_resolve(request, **clients, **reading)
+        assert isinstance(response, Resolution), response
+        return response.parts[0]
+
+    with bound_conversion_catalogue(catalogue):
+        candidates = answered(asked)
+        assert isinstance(candidates, CandidatesPart), candidates
+        specs = candidates.candidates.specs
+        again = [
+            answered(resubmit_request(spec.definition.identity, scope_entries=[])) for spec in specs
+        ]
+
+    assert len(specs) == 2
+    for spec, posted in zip(specs, again, strict=True):
+        shown = spec.resolved.download.window
+        assert (shown.start_year, shown.end_year) == window
+        assert spec.resolved.download == posted.spec.resolved.download
+        assert spec.spec_id == posted.spec.spec_id
 
 
 @pytest.mark.parametrize(

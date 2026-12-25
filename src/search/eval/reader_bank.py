@@ -136,8 +136,9 @@ def needs_fallback(query: str, saved: Mapping[str, Any]) -> bool:
     """Whether the app reads `query` through the Gemini fallback when the parser service
     answers `saved`, a banked reply: a 422, a target the contract refuses, a reading that
     names a country or region the query does not (`entity_guard.unsupported_entities`) or has no place
-    though the query has one (`entity_guard.drops_every_place`), or a reading the parsed door
-    refuses before any read (`parser_read.read_query`)."""
+    though the query has one (`entity_guard.drops_every_place`), a reading the parsed door
+    refuses before any read (`parser_read.read_query`), or one that lost a place or a clause
+    (`parser_read.misreading`)."""
     from pydantic import ValidationError
 
     from dfo_apis.search.runtime.clients.parser_contract import Target
@@ -152,10 +153,12 @@ def needs_fallback(query: str, saved: Mapping[str, Any]) -> bool:
             target, query
         ):
             return True
-        parser_read._request(target, query=query, routing=False, route_record=None)  # noqa: SLF001
+        request, _ = parser_read._request(  # noqa: SLF001
+            target, query=query, routing=False, route_record=None
+        )
     except (ValidationError, EngineInputError):
         return True
-    return False
+    return parser_read.misreading(request, query=query) is not None
 
 
 def fallback_sampling() -> dict[str, object]:

@@ -109,6 +109,7 @@ from search.engine.region.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     UnitConversionRefusal,
     candidate_unit,
+    candidate_unit_bound,
     unit_conversion_refusal,
 )
 from search.engine.region.place_context import (
@@ -706,12 +707,12 @@ async def _assemble_definite(
         arcs=_survivor.shape.sv_arc_facts,
         date_request=_survivor.date_request,
     )
-    if state.bound_unit_outcome is not None:
+    if (_bound_unit := candidate_unit_bound(state, _survivor)) is not None:
         # State the unit lexicon version. A streamed answer also states its preview's
         # facets and warning with its immediate response. A flagged-unavailable carrier
         # contains nothing to read and states `_UNIT_CHECK_NOT_PROBED`, and a composite
         # reads its components' preview once minted.
-        _survivor_spec = with_unit_lexicon_version(_survivor_spec, state.bound_unit_outcome)
+        _survivor_spec = with_unit_lexicon_version(_survivor_spec, _bound_unit)
         if state.stream_observations:
             # An inline preview states its warning, below.
             _streamed = (
@@ -985,10 +986,11 @@ async def _assemble_candidate_set(
     )
     # State each candidate's unit lexicon version. Its identity already includes the binding,
     # and the outcome's warnings were merged earlier.
-    if state.bound_unit_outcome is not None:
-        unique_specs = [
-            with_unit_lexicon_version(s, state.bound_unit_outcome) for s in unique_specs
-        ]
+    unique_specs = [
+        s if bound is None else with_unit_lexicon_version(s, bound)
+        for s in unique_specs
+        for bound in [candidate_unit_bound(state, grounded[s.spec_id].candidate)]
+    ]
     # Deduplication precedes option probes, so only surviving candidates incur those reads.
     unique_specs = list(
         await asyncio.gather(

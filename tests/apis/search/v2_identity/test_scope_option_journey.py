@@ -23,6 +23,7 @@ import dfo_apis.v2.answer.edits as answer_edits
 import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.scope.axes.region import policy_members
 from dfo_apis.v2 import contract
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.admission import Admitted
@@ -34,10 +35,22 @@ from search.engine.deps import SearchDepsCell, search_deps
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope.test_described_scope import _stored
+from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
+from tests.apis.search.test_served_slot_options import (
+    _DEU,
+    _PROJECT_EDUCATION,
+    _ROLE_NAMES,
+    _index_member_nodes,
+)
+from tests.apis.search.test_v2_dataset_options import _aid_identity
 from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services, call
-from tests.apis.v2.options_support import FailingLLM, StoredDatasets
+from tests.apis.v2.options_support import (
+    FailingLLM,
+    StoredDatasets,
+    stored_definition,
+)
 from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -219,3 +232,39 @@ def test_the_headline_cut_to_one_side_of_2018_describes_and_edits(
     streamed = asyncio.run(call(app, {"base": edited}, sse=True))
     assert streamed.status == 200 and "internal_error" not in str(streamed.body)
     assert cut(edited, (2000, 2025)) == stored.spec_id
+
+
+def test_a_regions_members_switch_to_its_residuals_and_back_twice_by_base(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A stored definition lists a region's members and names no region. Read by `base`, it
+    offers the other reading, and so does each dataset that reading's edit names."""
+    members = sorted(policy_members("africa"))
+    base = stored_definition(_aid_identity({"origin": [_DEU], "destination": members}))
+    rows = [(_PROJECT_EDUCATION, "crs", _DEU, member, [2020]) for member in members]
+    patch_coverage(monkeypatch, rows, role_names={_PROJECT_EDUCATION: _ROLE_NAMES})
+    for module in (definitions_module, answer_edits):
+        monkeypatch.setattr(
+            module, "get_coverage_service", lambda: search_core.get_coverage_service()
+        )
+    places = [*members, _DEU, *get_index().parties["DACAfrica"].residuals]
+    nodes = {d: {"label": d, "type": "Country"} for d in places}
+    graph = FakeGraph(nodes=dict(_index_member_nodes()) | nodes, obs={})
+    app = _app(StoredDatasets({base.spec_id: base}), graph, FailingLLM())
+
+    def switched(dataset_id: str, option_id: str) -> str:
+        """The dataset the edit of `option_id`, read by `base`, names."""
+        alternatives = _described(app, dataset_id)["alternatives"]
+        (option,) = [a for a in alternatives if a.get("id") == option_id]
+        reply = TestClient(app).post("/v2/datasets", json=option["edit"])
+        assert reply.status_code in (200, 201), reply.text
+        return reply.json()["id"]
+
+    said = _described(app, base.spec_id)["sentence"]
+    assert f"the {len(members)} countries in Africa" in said, said
+    wider = switched(base.spec_id, "region:members_and_residuals")
+    narrower = switched(wider, "region:members_only")
+
+    assert wider != narrower
+    assert switched(narrower, "region:members_and_residuals") == wider
+    assert switched(wider, "region:members_only") == narrower

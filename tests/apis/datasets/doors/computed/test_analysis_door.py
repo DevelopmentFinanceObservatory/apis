@@ -45,6 +45,7 @@ from dfo_apis.datasets.analysis.published import (
 )
 from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.datasets.analysis.roots.plans import CarriedReads
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner import answers as runner_answers
 from dfo_apis.datasets.analysis.runner import computing, verification
 from dfo_apis.datasets.analysis.runner import recording as runner_recording
@@ -257,6 +258,134 @@ def test_an_engine_refusal_answers_its_code_retry_mode_and_fix(
     assert problem["retry_mode"] == "correct_and_retry"
     assert "sum" in problem["fix"]["supported"]
     assert stores.version_count() == 0
+
+
+def _shares(scale: float = 1.0) -> Frame:
+    """A per cent of one place in three years."""
+    return build_frame(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:Percent_Share",
+                "observationAbout": "country/KEN",
+                "time_period": year,
+                "value": value * scale,
+                "unit": "Percent",
+            }
+            for year, value in (("2020", 1.0), ("2021", 2.0), ("2022", 6.0))
+        ],
+    )
+
+
+class _KnowingRatios(FakeRootSource):
+    """`FakeRootSource` that tells a ratio as the surface's own source does."""
+
+    is_ratio = LiveRootSource.is_ratio
+
+
+def _shares_source(stores: Stores, kind: type[FakeRootSource]) -> FakeRootSource:
+    """The rows of `source`, and two versions of `_shares` under the dataset of the aid."""
+    held = source(stores)
+    frames = {**held.frames, (AID, AID_V1): _shares(), (AID, AID_V2): _shares(2.0)}
+    return kind(frames=frames, newest=held.newest, recipes=held.recipes)
+
+
+def test_a_sum_of_a_ratio_over_several_years_refuses_with_its_periods(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stores = Stores()
+    shares = dataset(AID, AID_V1)
+    period = {"kind": "ordered_threshold", "column": "time_period", "op": "eq", "value": "2021"}
+
+    def total(data: object, aggregation: str = "sum") -> dict:
+        return step("aggregate", data, aggregation=aggregation, group_by=["observationAbout"])
+
+    with _client(stores, _shares_source(stores, _KnowingRatios), monkeypatch) as client:
+        refused = client.post(_PATH, json={"tree": total(shares)})
+        stored = stores.version_count()
+        one_year = client.post(
+            _PATH, json={"tree": total(step("filter", shares, predicates=[period]))}
+        )
+        mean = client.post(_PATH, json={"tree": total(shares, "mean")})
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["retry_mode"]) == (
+        "composed_unit_sum_unsupported",
+        "correct_and_retry",
+    )
+    assert problem["fix"] == {
+        "verb": "aggregate",
+        "unit": "Percent",
+        "periods": ["2020", "2021", "2022"],
+    }
+    assert stored == 0
+    assert one_year.status_code == 200, one_year.text
+    assert mean.status_code == 200, mean.text
+
+
+def test_the_ratio_of_two_totals_over_several_years_is_computed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It is what the refusal of a sum of a ratio over years says to ask for."""
+    stores = Stores()
+    held = source(stores)
+    roots = _KnowingRatios(frames=held.frames, newest=held.newest, recipes=held.recipes)
+    aid = step(
+        "aggregate",
+        dataset(AID, AID_V1),
+        aggregation="sum",
+        group_by=["stat_var", "financingRecipient"],
+    )
+    people = step(
+        "aggregate",
+        dataset(POPULATION, POPULATION_V1),
+        aggregation="sum",
+        group_by=["stat_var", "observationAbout"],
+    )
+    tree = step("quotient_of", aid, people, on={"financingRecipient": "observationAbout"})
+    with _client(stores, roots, monkeypatch) as client:
+        answer = client.post(_PATH, json={"tree": tree})
+
+    assert answer.status_code == 200, answer.text
+
+
+def test_a_stored_sum_of_a_ratio_over_years_is_computed_again_on_newer_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A chart that draws it goes on with the newer data, and no new calculation reads it."""
+    stores = Stores()
+    shared = (DepsCell(), RunningAnalyses())
+    tree = step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["observationAbout"])
+    with _client(stores, _shares_source(stores, FakeRootSource), monkeypatch) as client:
+        first = client.post(_PATH, json={"tree": tree})
+    assert first.status_code == 200, first.text
+    member = first.json()["ref"]["members"][0]
+    frame = FrameRef(spec_id=member["spec"]["spec_id"], content_version=member["content_version"])
+    calculation = dataset(frame.spec_id, frame.content_version)
+
+    roots = _shares_source(stores, _KnowingRatios)
+    monkeypatch.setattr(newest_frames, "LiveRootSource", lambda **_: roots)
+    check = DatasetsNewestFrames(shared[0], running=shared[1], budget_seconds=5)
+    with _client(
+        stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
+    ) as client:
+        same = client.post(_PATH, json={"tree": calculation})
+        verified = client.post(_PATH, json={"tree": calculation, "verify": True}, headers=_PROBE)
+        moved = check.newest(frame, rendering=None)
+        again = client.post(_PATH, json={"tree": calculation, "latest": True})
+        on_newer = client.post(_PATH, json={"tree": tree, "latest": True})
+        over = step("rank", calculation, rank_by=["observationAbout"])
+        read = client.post(_PATH, json={"tree": over})
+
+    assert same.json()["ref"] == first.json()["ref"]
+    assert verified.json()["outcome"] == "same"
+    assert isinstance(moved, FrameRef)
+    assert moved != frame
+    member = again.json()["ref"]["members"][0]
+    assert member["content_version"] == moved.content_version
+    assert on_newer.status_code == 422, on_newer.text
+    assert read.json()["code"] == "composed_unit_sum_unsupported"
 
 
 def test_the_anchor_route_answers_the_latest_period_and_stores_nothing(

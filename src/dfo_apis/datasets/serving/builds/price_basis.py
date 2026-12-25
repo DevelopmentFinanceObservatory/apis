@@ -3,7 +3,7 @@ the version, so every reader that names its units gives them the words its build
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final, cast
 
@@ -14,33 +14,38 @@ from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.unit_labels import unit_currency
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
-from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
-from dfo_apis.datasets.versions.manifests.manifest import source_refs_of
-from dfo_apis.datasets.wire.warnings import (
-    UNIT_CONVERSION_UNAVAILABLE,
-    UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
+from dfo_apis.datasets.serving.reads.other_amounts import (
+    declared_names,
+    declared_series,
+    shape_member,
 )
+from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Described, Version, described_under
-from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     RateCurrency,
     SeriesAmount,
     SeriesPrices,
+    base_year_not_checked,
     declared_amount,
+    in_constant_dollars,
     in_current_dollars,
+    no_one_base_year,
     rate_currency,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
 from dfo_data_tools.materialise.output.projection import PriceBasis
-from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
-from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 QUOTIENT_PRICES = "quotient_prices"
 """The member of a derived version's facts with the prices of the native units its quotients
 divide, which no route serves. Its rows state the two units and not their prices."""
+
+WRITTEN_AMOUNTS = "written_amounts"
+"""The member of a derived version's facts with what each variable that a calculation wrote is an
+amount in, by the id of the variable, which no route serves. The id names no series."""
 
 _DATASET: Final = "spec_"
 
@@ -100,23 +105,26 @@ class NativePrices:
     """What is known of the native units of money under a frame: the `prices` they are at, `None` for
     prices that are not known, the `series` they are of, what is declared for each of those
     (`amounts`), the series of its measure in current US dollars (`in_dollars`, `None` where none is
-    served), the one place each holds (`places`, `None` for several), and whether one of them has no
+    served) and in constant ones (`in_constant_dollars`), the one place each holds (`places`, `None` for several), and whether one of them has no
     unit at all (`unnamed`) or is an amount served in per cent (`in_percent`). `unsaid` are the series of which nothing says
     that they are money or not. `rates` are the native units of no money, each with the currency
     that the exchange rate in it converts into, `None` for any other series. `by_variable` has what
     is declared for the series of each statistical variable, and of each dataset of one series, which
-    its sums are written under."""
+    its sums are written under. `unsure_at` are the places at which it cannot be checked whether one
+    of the series has the base year of others of its collection (`base_year_not_checked`)."""
 
     prices: frozenset[PriceBasis | None] = frozenset()
     series: frozenset[Hashable] = frozenset()
     amounts: frozenset[SeriesAmount | None] = frozenset()
     in_dollars: frozenset[str | None] = frozenset()
+    in_constant_dollars: frozenset[str | None] = frozenset()
     places: frozenset[str | None] = frozenset()
     unnamed: bool = False
     in_percent: bool = False
     unsaid: frozenset[Hashable] = frozenset()
     rates: frozenset[tuple[str | None, RateCurrency | None]] = frozenset()
     by_variable: frozenset[tuple[str, SeriesAmount]] = frozenset()
+    unsure_at: frozenset[str] = frozenset()
 
     def __or__(self, other: NativePrices) -> NativePrices:
         return NativePrices(
@@ -124,12 +132,14 @@ class NativePrices:
             series=self.series | other.series,
             amounts=self.amounts | other.amounts,
             in_dollars=self.in_dollars | other.in_dollars,
+            in_constant_dollars=self.in_constant_dollars | other.in_constant_dollars,
             places=self.places | other.places,
             unnamed=self.unnamed or other.unnamed,
             in_percent=self.in_percent or other.in_percent,
             unsaid=self.unsaid | other.unsaid,
             rates=self.rates | other.rates,
             by_variable=self.by_variable | other.by_variable,
+            unsure_at=self.unsure_at | other.unsure_at,
         )
 
     @property
@@ -203,9 +213,30 @@ class NativePrices:
         return next(iter(self.amounts)) if len(self.amounts) == 1 else None
 
     @property
+    def declared(self) -> SeriesAmount | None:
+        """`amount`, `None` where the variables of the series state other prices than it does."""
+        if self.amount is None:
+            return None
+        prices = None if self.amount.prices == "not_known" else self.amount.prices
+        return self.amount if self.one == prices else None
+
+    @property
     def dollars(self) -> str | None:
         """The one series in current US dollars of every series' measure."""
         return next(iter(self.in_dollars)) if len(self.in_dollars) == 1 else None
+
+    @property
+    def constant_dollars(self) -> str | None:
+        """The one series in constant US dollars of every series' measure."""
+        return next(iter(self.in_constant_dollars)) if len(self.in_constant_dollars) == 1 else None
+
+    @property
+    def apart_at(self) -> frozenset[str]:
+        """The places at which one of the series has no one base year with others of its collection
+        (`no_one_base_year`)."""
+        return frozenset().union(
+            *(no_one_base_year(each) for each in self.amounts if each is not None)
+        )
 
     @property
     def place(self) -> str | None:
@@ -276,8 +307,22 @@ def version_prices(
     with datasets.transaction(deadline=deadline) as tx:
         rows = described_under(tx, ids, levels=DERIVE_DEPTH, most=MOST_DESCRIBED)
     prices = prices_of(versions_under(ids, read=lambda _level: rows).values(), code_index)
+    if isinstance(version, Version):
+        prices = with_written(prices, written_amounts(version))
     keeps = isinstance(version, Version) and version.facts.get(KEEPS_AMOUNTS) is True
     return prices if keeps else replace(prices, unnamed=False)
+
+
+def written_amounts(version: Version) -> dict[str, SeriesAmount]:
+    """What the variables that calculations wrote in `version` are amounts in, by id, as its build
+    recorded them (`WRITTEN_AMOUNTS`)."""
+    found = cast("Mapping[str, Mapping[str, Any]]", version.facts.get(WRITTEN_AMOUNTS) or {})
+    return {ref: SeriesAmount(**amount) for ref, amount in found.items()}
+
+
+def with_written(prices: NativePrices, written: Mapping[str, SeriesAmount]) -> NativePrices:
+    """`prices` with what each variable that a calculation wrote is an amount in."""
+    return replace(prices, by_variable=prices.by_variable | frozenset(written.items()))
 
 
 def priced_unit(
@@ -317,10 +362,10 @@ def native_prices(version: Version | Described, code_index: CodeIndex | None) ->
     named = {unit for unit in units if unit is not None}
     identity = cast("Mapping[str, object]", definition.get("identity") or {})
     shape = cast("Mapping[str, object]", identity.get("shape") or {})
-    named_by = {ref: _names([ref] if ref else [], shape) for ref in refs or [""]}
+    named_by = {ref: declared_names([ref] if ref else [], shape) for ref in refs or [""]}
     series: Hashable = version.dataset_id
     # The unit of one amount of aid per person is per cent in the graph.
-    in_percent = named == {"Percent"} and all(map(_series, named_by.values()))
+    in_percent = named == {"Percent"} and all(map(declared_series, named_by.values()))
     into = {
         next((to for name in names if (to := rate_currency(name))), None)
         for names in named_by.values()
@@ -332,7 +377,10 @@ def native_prices(version: Version | Described, code_index: CodeIndex | None) ->
     if units and units == named and not in_percent and not any(map(_is_money, named)):
         return NativePrices(rates=rates, places=places if into != {None} else frozenset())
     if refs:
-        series = (frozenset(_series(names) or ref for ref, names in named_by.items()), sources)
+        series = (
+            frozenset(declared_series(names) or ref for ref, names in named_by.items()),
+            sources,
+        )
     of_ref = {
         bare_dcid(ref): series_prices(
             [ref] if ref else [], shape=shape, code_index=code_index
@@ -361,12 +409,16 @@ def native_prices(version: Version | Described, code_index: CodeIndex | None) ->
         series=frozenset({series}),
         amounts=frozenset(amounts),
         in_dollars=frozenset(
-            in_current_dollars(_series(names) or "") for names in named_by.values()
+            in_current_dollars(declared_series(names) or "") for names in named_by.values()
+        ),
+        in_constant_dollars=frozenset(
+            in_constant_dollars(declared_series(names) or "") for names in named_by.values()
         ),
         places=places,
         unnamed=None in units and any(amounts),
         in_percent=in_percent,
         by_variable=frozenset(by_variable.items()),
+        unsure_at=frozenset[str]().union(*map(base_year_not_checked, named_by.values())),
     )
 
 
@@ -376,123 +428,22 @@ def series_prices(
     """The prices of the statistical variables `refs` of a definition with `shape`: those that each
     variable states, else those the shape states, else those declared for the series
     (`declared_amount`). `None` for a variable of which none of them says anything."""
-    of_shape = PRICES_BY_QUALIFIER.get(_member(shape, "measurement_qualifier"))
+    of_shape = PRICES_BY_QUALIFIER.get(shape_member(shape, "measurement_qualifier"))
     found: set[SeriesPrices | None] = set()
     for ref in refs or [""]:
         row = None if code_index is None else code_index.statvar_by_dcid(bare_dcid(ref))
         qualifier = "" if row is None else row.measurement_qualifier or ""
         prices: SeriesPrices | None = PRICES_BY_QUALIFIER.get(qualifier, of_shape)
-        if prices is None and (declared := declared_amount(_names([ref] if ref else [], shape))):
+        if prices is None and (
+            declared := declared_amount(declared_names([ref] if ref else [], shape))
+        ):
             prices = declared.prices
         found.add(prices)
     return found
 
 
-@dataclass(frozen=True, slots=True)
-class _OtherAmounts:
-    """A `series` asked for in a unit that no definition converts it to: what its figures `are`, and
-    the series of its measure in current US dollars, `None` where none is served."""
-
-    series: str
-    are: str
-    in_dollars: str | None
-
-
-_CURRENCIES: Mapping[str, str] = {
-    "USD": "US dollars",
-    "international": "purchasing-power dollars",
-    "local": "the currency of each place",
-    "not_known": "a currency that its source does not name",
-}
-
-
-def _other_amounts(series_asked: Iterable[str]) -> _OtherAmounts | None:
-    """The first of `series_asked`, each asked for in a unit, that is declared in purchasing-power
-    dollars or at constant prices. No recipe converts either, and the graph serves some of them in
-    the unit of current US dollars, so the request only renames their figures."""
-    for series in map(bare_dcid, series_asked):
-        declared = declared_amount([series])
-        if declared is None:
-            continue
-        if declared.currency != "international" and declared.prices != "constant":
-            continue
-        year = "" if declared.base_year is None else f"{declared.base_year} "
-        prices = {"current": " at current prices", "constant": f" at constant {year}prices"}
-        are = _CURRENCIES[declared.currency] + prices.get(declared.prices, "")
-        return _OtherAmounts(series, are, in_current_dollars(series))
-    return None
-
-
-def _asked_in_a_unit(requests: Iterable[MaterialisationRequest]) -> Iterator[str]:
-    for request in requests:
-        binding = request.facet_bindings.get("unit")
-        if binding is not None and binding.request is not None:
-            yield request.stat_var
-
-
-def refuse_other_amounts(requests: Iterable[MaterialisationRequest]) -> None:
-    """Refuse a unit that would only rename the figures of a series (`_other_amounts`).
-
-    Raises:
-        RecipeNotDeclaredError: `nominal_undeclared`, for the first such series.
-    """
-    if (found := _other_amounts(_asked_in_a_unit(requests))) is None:
-        return
-    other = f", or read {found.in_dollars} for current US dollars" if found.in_dollars else ""
-    raise RecipeNotDeclaredError(
-        f"{found.series} is in {found.are}, which no definition converts. Leave out the unit{other}.",
-        cause="nominal_undeclared",
-    )
-
-
-def other_amounts_caution(
-    requests: Iterable[MaterialisationRequest],
-) -> dict[str, object] | None:
-    """The warning of a version whose definition `refuse_other_amounts` refuses to a new dataset."""
-    return _caution(_other_amounts(_asked_in_a_unit(requests)))
-
-
-def stored_amounts_caution(version: Version) -> dict[str, object] | None:
-    """`other_amounts_caution` of a stored base `version`, by the definition and the statistical
-    variables that its manifest records. A version built before the warning existed states none."""
-    manifest = version.manifest or {}
-    definition = cast("Mapping[str, Any]", manifest.get("definition") or {})
-    facets = (definition.get("identity") or {}).get("facets") or {}
-    if version.inputs or not (facets.get("unit") or {}).get("request"):
-        return None
-    trace = cast("Mapping[str, Any]", manifest.get("trace") or {})
-    return _caution(
-        _other_amounts(refs_from_resolved_stat_vars(trace.get("resolved_stat_vars") or []) or ())
-    )
-
-
-def _caution(found: _OtherAmounts | None) -> dict[str, object] | None:
-    if found is None:
-        return None
-    other = f" For current US dollars, read {found.in_dollars}." if found.in_dollars else ""
-    return {
-        "code": UNIT_CONVERSION_UNAVAILABLE,
-        "severity": UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
-        "detail": f"The figures are in {found.are}, not in the unit they are labelled with, and "
-        f"nothing converts them to it.{other}",
-    }
-
-
 def _is_money(unit: str) -> bool:
     return unit_currency(unit) is not None or is_purchasing_power(unit) or is_unnamed_currency(unit)
-
-
-def _names(refs: Sequence[str], shape: Mapping[str, object]) -> list[str]:
-    """The names a series can be declared by (`declared_amount`)."""
-    five_tuple = [_member(shape, name) for name in FIVE_TUPLE_FIELDS]
-    population, measure, *_ = five_tuple
-    return [*map(bare_dcid, refs), population, measure, "|".join(five_tuple)]
-
-
-def _series(names: Sequence[str]) -> str | None:
-    """The indicator that a series is declared as, by its variable, its population type or its
-    measure. `None` for one that is declared by a five-tuple, which holds unlike series."""
-    return next((name for name in names if "|" not in name and declared_amount([name])), None)
 
 
 def _one_place(identity: Mapping[str, object]) -> str | None:
@@ -500,14 +451,6 @@ def _one_place(identity: Mapping[str, object]) -> str | None:
     bound = cast("Mapping[str, object]", identity.get("entities") or identity.get("roles") or {})
     places = cast("Sequence[str]", bound.get("observationAbout") or bound.get("place") or ())
     return bare_dcid(places[0]) if len(places) == 1 else None
-
-
-def _member(shape: Mapping[str, object], name: str) -> str:
-    """A member of the five-tuple of `shape` as a definition or a manifest states it."""
-    value = shape.get(name) or (shape.get("measure") if name == "measured_property" else None)
-    if isinstance(value, Mapping):
-        value = value.get("ref")
-    return value if isinstance(value, str) else ""
 
 
 def quotient_prices(version: Version | None) -> PriceBasis | None:
@@ -522,16 +465,16 @@ __all__ = [
     "KEEPS_AMOUNTS",
     "MOST_DESCRIBED",
     "QUOTIENT_PRICES",
+    "WRITTEN_AMOUNTS",
     "NativePrices",
     "native_prices",
-    "other_amounts_caution",
     "priced_unit",
     "prices_of",
     "quotient_prices",
-    "refuse_other_amounts",
     "series_prices",
-    "stored_amounts_caution",
     "version_price_basis",
     "version_prices",
     "versions_under",
+    "with_written",
+    "written_amounts",
 ]

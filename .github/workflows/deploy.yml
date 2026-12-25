@@ -77,8 +77,9 @@ name: Deploy
 # does, and the same step points the graph release and search catalogue jobs
 # at the image string the new revision records (see their steps below). It
 # also points the reference gate job (vars.JOB_DATASETS_REFERENCE_GATE), which
-# dfo-ai's deploy executes as its recipe gate, at that string, so the gate runs
-# the code that serves, on a rollback too. The deploy never executes that job,
+# a dfo-ai release from before `/v2` executes as its recipe gate when it
+# deploys, at that string, so the gate runs the code that serves, on a rollback
+# too. dfo-ai's later releases run no gate. The deploy never executes that job,
 # and an environment that leaves the variable unset skips its update with a
 # notice naming the variable. The
 # graph release job is pointed at the new image and left to its Scheduler; the deploy first checks that the new image
@@ -1121,11 +1122,12 @@ jobs:
       # The origin catalogue and graph release updates also set each job's
       # args to its build module, so the image and the module move together.
       # The reference gate job, when the environment names it, moves last,
-      # image only: dfo-ai's deploy executes it as its recipe gate, so it runs
-      # the code that serves once traffic has moved, on a rollback too. No step
-      # of this deploy executes it, so a rollback target whose image lacks
+      # image only: a dfo-ai release from before `/v2` executes it as its
+      # recipe gate when it deploys, so it runs the code that serves once
+      # traffic has moved, on a rollback too. No step of this deploy executes
+      # it, so a rollback target whose image lacks
       # `datasets-maintenance reference-gate` still deploys, and the gate then
-      # refuses at dfo-ai's deploy. The decide step reads its image with the
+      # refuses the deploy of such a dfo-ai release. The decide step reads its image with the
       # scheduled jobs', so a run that left it behind deploys again and this
       # step moves it. The reconcile step leaves it out, since it moves only
       # after traffic.

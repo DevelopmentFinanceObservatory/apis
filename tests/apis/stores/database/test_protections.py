@@ -132,6 +132,9 @@ _BY_STATEMENT = {
         "datasets/serving/reads/serve.py": {"record_version"},
         "datasets/versions/manifests/manifest.py": {"record_version"},
     },
+    "withdrawn_contents": {
+        "datasets/serving/builds/takedown.py": {"read_withdrawn_datasets"},
+    },
     "withdrawn_rows_in_api": {
         "datasets/serving/builds/build.py": {"uncut_withdrawal"},
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},

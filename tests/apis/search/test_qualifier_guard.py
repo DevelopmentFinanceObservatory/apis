@@ -990,6 +990,77 @@ def test_a_word_beside_no_code_is_unread_only_when_rated_below_the_bar(
     ]
 
 
+@pytest.mark.parametrize(
+    ("variable", "slots", "name", "ratings", "records"),
+    [
+        # No answer of all aid applies a word that the names of the recalled members share, or
+        # that the binder rates as stated.
+        (
+            "reconstruction aid",
+            _CRS_SLOTS,
+            "Gross aid, reconstruction relief",
+            {},
+            [("reconstruction", ["CRSPurposeCode730"])],
+        ),
+        (
+            "environment aid",
+            (_DAC2A_SLOT,),
+            "Net aid",
+            {"environment": 0.9},
+            [("environment", ["CRSPurposeCode250", "CRSPurposeCode410"])],
+        ),
+        # A flow's words, and those of a table's own codes where it has no sectors, name none.
+        ("public aid", (_DAC2A_SLOT,), "Net aid", {"public": 0.9}, []),
+        ("international aid", (_DAC2A_SLOT,), "Net aid", {"international": 0.9}, []),
+        ("aid budgets", _CRS_SLOTS, "Net aid", {"budgets": 0.9}, []),
+        ("financial aid levels", _CRS_SLOTS, "Net aid", {"financial": 0.9, "levels": 0.9}, []),
+        ("aid programmes", (_DAC2A_SLOT,), "Net aid", {"programmes": 0.9}, []),
+        # Before "sector" such a word names one, and "public" asks for a flow there too.
+        (
+            "financial sector aid",
+            (_DAC2A_SLOT,),
+            "Net aid",
+            {"financial": 0.9},
+            [("financial", ["CRSPurposeCode240"])],
+        ),
+        ("public sector aid", (_DAC2A_SLOT,), "Net aid", {"public": 0.9, "sector": 0.9}, []),
+        # The binder still leaves such a word unread.
+        ("aid programme", _CRS_SLOTS, "Net aid", {"programme": 0.1}, [("programme", [])]),
+        ("multilateral aid", (_DAC1_SLOT,), "Net aid", {"multilateral": 0.9}, []),
+        # On a table of sectors, a word said as part of a term of another kind names none.
+        (
+            "aid to multilateral organisations",
+            _CRS_SLOTS,
+            "Net aid",
+            {"multilateral": 0.9, "organisations": 0.9},
+            [],
+        ),
+        ("total resource flows", _CRS_SLOTS, "Net aid", {"resource": 0.9}, []),
+        (
+            "reconstruction flows",
+            _CRS_SLOTS,
+            "Net aid",
+            {"reconstruction": 0.9},
+            [("reconstruction", ["CRSPurposeCode730"])],
+        ),
+        # Nor does any word on a table that is not one of aid.
+        ("environment spending", (), "Spending", {"environment": 0.9}, []),
+    ],
+)
+def test_a_sector_no_code_reads_is_a_record_naming_the_closest(
+    search_settings, variable, slots, name, ratings, records
+):
+    """A word of a purpose's name that no code reads is ``unbound``, naming a sector, whatever
+    the recalled members' names or the binder's rating say of it."""
+    search_settings(qualifier_coverage="refuse")
+    shape = replace(_shape(*slots), sv_arc_facts={"member": {"name": {"nodes": [{"value": name}]}}})
+    state = qualifier_state(variable=variable, shape_draft=shape, bindings=[], unplaced=[])
+    state.stated_word_ratings = ratings
+
+    uncovered = [q for q in _resolve_query_qualifiers(state) if q.evidence == "uncovered"]
+    assert [(q.text, [ref.ref for ref in q.named]) for q in uncovered] == records
+
+
 class _FailingRating(RatingBinder):
     async def rate_words_stated(self, request, *, llm):
         self.requests.append(request)

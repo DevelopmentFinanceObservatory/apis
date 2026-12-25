@@ -68,9 +68,9 @@ _LINES = {
 @pytest.fixture(autouse=True)
 def _identity_version_2(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.mint_version.cache_clear()
+    runtime.opens_new_definitions.cache_clear()
     yield
-    runtime.mint_version.cache_clear()
+    runtime.opens_new_definitions.cache_clear()
 
 
 def _definition(*steps: dict[str, Any], **other: InputVersion) -> dict[str, Any]:

@@ -65,6 +65,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import REVOKED, SCOPE_UNSETT
 from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.submit import submit_over_budget
+from dfo_apis.datasets.serving.reads.other_amounts import refuse_relabelled
 from dfo_apis.datasets.wire.codes.materialise import (
     CompositeUnservable,
     CompositeWindowUnsupported,
@@ -85,6 +86,7 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.identity import (
     RecomputedIdentity,
+    posted_identity,
     recompute_identity,
 )
 from dfo_apis.stores.specs.reader import SpecReader, StoredDefinition
@@ -398,7 +400,7 @@ def admit_sidecar(
     """Checks an unregistered sidecar and returns its recomputed identity (the canonical
     document, its bytes and digest) and resolved shapes.
 
-    `recompute_identity` canonicalises the posted identity once. Member resolution, the scope
+    `posted_identity` canonicalises the posted identity once. Member resolution, the scope
     role check and the reproducibility check read that canonical document, the one a
     registration stores, so a mint of one sidecar resolves and materialises the same identity
     whichever spelling the caller posted. Its member walks share one set of bounds counted from
@@ -413,7 +415,7 @@ def admit_sidecar(
     """
     bounds = _walk_bounds(deps)
     try:
-        recomputed = recompute_identity(definition.identity)
+        recomputed = posted_identity(definition.identity)
         identity = recomputed.identity
         shapes = resolve_members(
             identity,
@@ -729,6 +731,8 @@ def serve_mint(
         # Work within the budget meets the same refusal as it starts (`materialise_and_record`).
         with phase("block_read"):
             definition_deps.version_writer.refuse_blocked(stored.spec_id)
+        if served.head is None:
+            refuse_relabelled(stored, requests)
     try:
         submit_over_budget(
             subject_id=stored.spec_id,

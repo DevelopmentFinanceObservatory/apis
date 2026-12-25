@@ -18,6 +18,11 @@ from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode, deflated_apart
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval
+from dfo_apis.datasets.analysis.builds.divided_totals import (
+    divided_totals,
+    inputs_read,
+    ratio_sides,
+)
 from dfo_apis.datasets.analysis.builds.lines import (
     Lines,
     relative_periods,
@@ -181,6 +186,10 @@ _MARK = "\x00"
 _VARIABLE_MARK = "\x01"
 
 
+# What the engine adds to the two units of a refusal.
+_SAID_OF_SIDES = ("sides", "places_apart", "unlike_at", "alike_elsewhere")
+
+
 def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
     return {}
 
@@ -191,15 +200,41 @@ def step_refusal_detail(
     *,
     lines: Mapping[str, Lines],
     labels: Labels = _no_labels,
+    at_one_date: Collection[str] = (),
 ) -> str:
     """What the step of `definition` that raised `refused` found, and a change to the definition
     that settles it. `lines` are the lines of the definition's inputs by name, which say the
-    columns a step can filter on. A place or party has its name from `labels` with its id after
+    columns a step can filter on, and `at_one_date` the inputs whose amounts are held at one date,
+    whose years do not add up. A place or party has its name from `labels` with its id after
     it, since a filter step reads the id, and its name alone from then on."""
     refusal = _marked(refused.refusal)
     step = None if refused.path is None else step_at(definition, refused.path)
     name = None if step is None else str(step["as"])
-    return _named(_step_detail(refusal, refused.verb, name, definition, lines=lines), labels)
+    detail = _ratios_added(refusal, name, definition, at_one_date=at_one_date)
+    if detail is None:
+        detail = _step_detail(refusal, refused.verb, name, definition, lines=lines)
+    return _named(detail, labels)
+
+
+def ratio_of_totals(
+    refused: AnalysisRefused,
+    definition: Mapping[str, Any],
+    *,
+    at_one_date: Collection[str],
+    most_steps: int,
+) -> dict[str, Any] | None:
+    """The `inputs` and `steps` that settle the `refused` sum of several years of a ratio in
+    `definition` (`divided_totals`), or `None` for any other refusal, where the definition does not
+    say how, and where a side reads an input `at_one_date`, whose years do not add up."""
+    periods = refused.refusal.fix.get("periods")
+    if refused.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED or not periods:
+        return None
+    if refused.path is None or (step := step_at(definition, refused.path)) is None:
+        return None
+    sides = ratio_sides(definition, step["as"])
+    if sides is None or inputs_read(definition, sides) & {*at_one_date}:
+        return None
+    return divided_totals(definition, step["as"], periods=periods, most_steps=most_steps)
 
 
 def levels_mixed_detail(
@@ -307,6 +342,38 @@ def _step_detail(
     return detail[0].upper() + detail[1:]
 
 
+def _ratios_added(
+    refusal: Refusal,
+    name: str | None,
+    definition: Mapping[str, Any],
+    *,
+    at_one_date: Collection[str],
+) -> str | None:
+    """Why the step `name` cannot add several years of a ratio, and how to get the ratio of the
+    years together. `None` for any other refusal."""
+    if (
+        refusal.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+        or name is None
+        or "periods" not in refusal.fix
+    ):
+        return None
+    why = (
+        f"The step {name} adds up a ratio over several years, and the sum is not the ratio of "
+        "those years together."
+    )
+    sides = ratio_sides(definition, name)
+    if sides is not None and inputs_read(definition, sides) & {*at_one_date}:
+        return (
+            f"{why} Read one year, or set the step's operation to mean. The amounts it divides "
+            "are held at one date, so their years do not add up either."
+        )
+    two = "the two amounts that the ratio divides" if sides is None else " and ".join(sides)
+    return (
+        f"{why} Add up {two} over the same years first, then divide the sums with a share step, "
+        "or set the step's operation to mean."
+    )
+
+
 def _amounts_apart(
     sides: Mapping[str, Mapping[str, Any]],
     refusal: Refusal,
@@ -323,6 +390,10 @@ def _amounts_apart(
         # A step names its input before the data it takes with it, whichever the engine reads first.
         by_member = {side_of(at, slot): about for slot, about in sides.items()}
         read = {str(at[member]): by_member[member] for member in sorted(by_member)}
+    if unlike_at := refusal.fix.get("unlike_at"):
+        return _no_one_base_year(
+            read, unlike_at, elsewhere=refusal.fix["alike_elsewhere"], step=step
+        )
     if refusal.fix.get("places_apart"):
         each = " and ".join(read)
         own = "in the local currency of each place, which no definition converts"
@@ -382,6 +453,34 @@ def _amounts_apart(
     return f"{needs} {joined[0].upper()}{joined[1:]}." if edits else needs
 
 
+def _no_one_base_year(
+    read: Mapping[str, Mapping[str, Any]], places: Sequence[str], *, elsewhere: bool, step: str
+) -> str:
+    """Why `step` cannot take the sides it `read` together at `places`, in constant prices of no one
+    base year there, and the edits: to leave those places out where the sides have others
+    (`elsewhere`), and the series to read in their place. Constant US dollars are named only where
+    both sides have them at each of `places`."""
+    named = _listed([f"{_MARK}{place}{_MARK}" for place in places])
+    dollars = [
+        None
+        if set(places) & set(about["without_constant_dollars"])
+        else _named_for(side, about, "in_constant_dollars")
+        for side, about in read.items()
+    ]
+    edits = []
+    if elsewhere:
+        edits.append(f"leave out {named} with a filter step that keeps the other places")
+    if all(dollars):
+        edits.append(f"read {' and '.join(filter(None, dollars))}, in constant US dollars")
+    edits.append("read both sides in current local currency")
+    joined = ", or ".join(edits)
+    return (
+        f"{step} needs both sides at constant prices of one base year, and the series in local "
+        f"currency that {' and '.join(read)} read have no one base year for {named}. "
+        f"{joined[0].upper()}{joined[1:]}."
+    )
+
+
 def _without_the_place(definition: Mapping[str, Any], read: Iterable[str]) -> list[str]:
     """The aggregates under the inputs or steps `read` whose rows have no place."""
     steps = {step["as"]: step for step in definition["steps"]}
@@ -397,7 +496,12 @@ def _without_the_place(definition: Mapping[str, Any], read: Iterable[str]) -> li
 
 def _in_dollars(side: str, about: Mapping[str, Any]) -> str | None:
     """The series to read in place of `side`, for its measure in current US dollars."""
-    series = about.get("in_dollars")
+    return _named_for(side, about, "in_dollars")
+
+
+def _named_for(side: str, about: Mapping[str, Any], key: str) -> str | None:
+    """The series that `about` has under `key`, to read in place of `side`."""
+    series = about.get(key)
     of = f"the amounts of {side}" if about.get("quotient") else side
     return f"{_MARK}{series}{_MARK} for {of}" if series else None
 
@@ -424,7 +528,7 @@ def _deflated_apart(refusal: Refusal) -> bool:
     deflated them, which no unit stated in constant prices settles."""
     if refusal.code is not RefusalCode.CROSS_FRAME_UNIT_MISMATCH:
         return False
-    units = (unit for key, unit in refusal.fix.items() if key not in ("sides", "places_apart"))
+    units = (unit for key, unit in refusal.fix.items() if key not in _SAID_OF_SIDES)
     left, right = map(unit_cell_from_json, units)
     return left is not None and right is not None and deflated_apart(left, right)
 

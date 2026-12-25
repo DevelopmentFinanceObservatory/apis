@@ -12,8 +12,10 @@ reply from another model, its reading names a country or region the query does n
 
 Each reading names its reader (`ReadRecord.reader`): ``parser:<model>`` for the service on
 `Settings.parser_service_model`, ``fallback:<model>@<prompt digest>`` for Gemini on
-`Settings.parser_fallback_model`. The response cache keys on it, and each query logs one line
-naming it and, for a fallback, the reason the parser did not read it. A reading the door
+`Settings.parser_fallback_model`. A misreading by the service that stands in for a failed
+fallback (`_standing_in`) adds ``:misread`` to the service's, so that the response cache, which
+keys on the reader, does not keep it as the service's own. Each query logs one line
+naming the reader and, for a fallback, the reason the parser did not read it. A reading the door
 refuses logs where and how it failed (`_refusal`), never the values in it, which are the
 user's words. A reading with more
 parts, or a part with more entries in a capped list, than a request admits keeps the first
@@ -25,6 +27,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import ValidationError
@@ -32,8 +35,10 @@ from pydantic import ValidationError
 from dfo_apis.search.models.doors.request import (
     PARSED_MAX_PARTS,
     ParsedInput,
+    ParsedPart,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients import parser_service
@@ -46,14 +51,27 @@ from dfo_apis.search.runtime.clients.parser_fallback import (
     read_with_gemini,
 )
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.errors import EngineInputError, LLMOutputInvalid, QuestionUnread
+from dfo_apis.search.runtime.errors import (
+    EngineInputError,
+    LLMInfraError,
+    LLMOutputInvalid,
+    QuestionUnread,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.conjoin import VARIABLES_CLAMPED
+from search.engine.entry.clause_places import (
+    asked_places,
+    lost_places,
+    merges_clauses,
+    misreads_clauses,
+)
+from search.engine.entry.currency_words import with_written_currencies
 from search.engine.entry.entity_guard import (
     drops_every_place,
     unsupported_entities,
     with_english_names,
 )
+from search.engine.entry.invented_years import without_invented_years
 from search.engine.entry.params import ReadRecord
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
 from search.engine.entry.parser_parts import claimed_words
@@ -67,10 +85,12 @@ logger = logging.getLogger(__name__)
 # Why the fallback read a query, beside the parser call's failure kinds
 # (`parser_service.ParserErrorKind`). No service is configured, the parser's reading names a
 # country or region the query does not or has no place though the query has one (`entity_guard`),
-# or the parsed door refuses the parser's reading.
+# its parts leave out a place or are not the query's clauses (`clause_places`), or the parsed door
+# refuses the parser's reading.
 NO_URL = "no_url"
 ENTITY_UNSUPPORTED = "entity_unsupported"
 ENTITY_DROPPED = "entity_dropped"
+CLAUSES_MISREAD = "clauses_misread"
 REFUSED = "refused"
 
 
@@ -78,8 +98,8 @@ REFUSED = "refused"
 class QueryRead:
     """A raw_text query's parsed-door request (`request`) and how it was read (`by`).
     `request` is None when the fallback's reading is one the parsed door refuses, which
-    answers as a query naming no measure. `fallback_reason` says why the fallback read the
-    query, None when the parser did."""
+    answers as a query naming no measure. `fallback_reason` says why the fallback was asked to
+    read the query, None when it was not."""
 
     request: ParsedInput | None
     by: ReadRecord
@@ -170,11 +190,13 @@ def _request(
     route_record: RouteRecord | None,
 ) -> tuple[ParsedInput, tuple[Warning, ...]]:
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
-    clamped (`clamped`), with the clamp's warnings, the purpose codes that `query` writes and
-    `target` leaves out (`sector_words.with_written_codes`), and a part for each of the sectors that
-    `query` compares (`sector_words.with_compared_apart`). Without `routing` the request's
-    `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
-    route the analysis reads as.
+    clamped (`clamped`), with the clamp's warnings, without the years `query` does not give
+    (`invented_years.without_invented_years`), with the purpose codes that `query` writes and
+    `target` leaves out (`sector_words.with_written_codes`), a part for each of the sectors that
+    `query` compares (`sector_words.with_compared_apart`), and the currencies that `query` names
+    (`currency_words.with_written_currencies`), with a warning for each no part takes. Without
+    `routing` the request's `analysis` is dropped, so the answer has no route. With it,
+    `route_record` notes the route the analysis reads as.
 
     Raises:
         ValidationError: The door refuses the request's shape.
@@ -183,13 +205,16 @@ def _request(
     body, warnings = clamped(door_request(target, query=query))
     request = ParsedInput.model_validate(body)
     warnings = (*warnings, *map(qualifier_dropped_warning, target.unread))
+    parts = without_invented_years(request.parts, query=query)
     parts = with_written_codes(
-        request.parts,
+        parts,
         query=query,
-        claimed=[claimed_words([part], entities=False) for part in request.parts],
+        claimed=[claimed_words([part], entities=False) for part in parts],
         index=get_index(),
     )
     parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())
+    parts, unread_currencies = with_written_currencies(parts, query=query)
+    warnings = (*warnings, *map(qualifier_dropped_warning, unread_currencies))
     request = request.model_copy(update={"parts": parts})
     refuse_unanswerable(request)
     if not routing:
@@ -197,6 +222,40 @@ def _request(
     elif route_record is not None:
         route_record.note(request.target_kind, studio_route(request))
     return request, warnings
+
+
+def misreading(request: ParsedInput, *, query: str) -> str | None:
+    """Why the fallback reads `query` in place of `request`, the parser's reading of it: a place
+    of the query is in no part (`ENTITY_DROPPED`, `clause_places.lost_places`), or the parts are
+    not its clauses (`CLAUSES_MISREAD`, `clause_places.misreads_clauses`). None when `request`
+    stands."""
+    if request.target_kind != "resolution":
+        return None
+    if lost_places(request.parts, query=query):
+        return ENTITY_DROPPED
+    if misreads_clauses(request.parts, query=query, index=get_index()):
+        return CLAUSES_MISREAD
+    return None
+
+
+def _misreading_warnings(parts: Sequence[ParsedPart], *, query: str) -> list[Warning]:
+    """What the fallback's `parts` of `query` leave wrong, which no other reader corrects: a
+    warning for each place the query asks for that they lack, or one that they merge its clauses
+    (`clause_places.merges_clauses`). A name in a longer one ("Bank of Uganda") asks for no
+    place (`clause_places.asked_places`). A sector they lack is stated with the codes
+    (`sector_words.with_sector_words`)."""
+    asked = asked_places(query, parts, index=get_index())
+    lost = [place for place in lost_places(parts, query=query) if place in asked]
+    names = dict.fromkeys(query[place.start : place.end] for place in lost)
+    if names:
+        return [qualifier_dropped_warning(name) for name in names]
+    if not merges_clauses(parts, query=query, index=get_index()):
+        return []
+    message = (
+        "The question asks for different places in different parts, and a place may stand with "
+        "the wrong part here. Check the place of each part."
+    )
+    return [Warning(code=QUERY_QUALIFIER_DROPPED, severity="degraded", message=message)]
 
 
 async def read_query(
@@ -215,16 +274,21 @@ async def read_query(
 
     A fallback reading the parsed door refuses yields no request, and the door answers it as
     naming no measure. One that does not fit the contract is asked for once more
-    (`_read_again`).
+    (`_read_again`). Where the parser gave a misreading, that one is served in place of a
+    fallback reading that failed or is refused, with warnings for what it leaves wrong
+    (`_parser_reading`).
 
     Raises:
-        LLMInfraError: The fallback's call failed.
-        QuestionUnread: Neither of the fallback's two readings fits the contract.
-        TimeoutError: The deadline passed before the fallback answered.
+        LLMInfraError: The fallback's call failed, and the parser gave no misreading.
+        QuestionUnread: Neither of the fallback's two readings fits the contract, or it gave none
+            and no warning states what the parser's misreading leaves wrong, or no time is left.
+        TimeoutError: The deadline passed before the fallback answered, and the parser gave no
+            misreading.
     """
     t0 = time.monotonic()
     year = current_year()
     reason = NO_URL
+    misread: QueryRead | None = None
     if settings().parser_service_url:
         try:
             reply = await parser_service.parse(
@@ -240,26 +304,41 @@ async def read_query(
                 route_record=route_record,
                 t0=t0,
             )
-            if isinstance(parsed, QueryRead):
+            if isinstance(parsed, str):
+                reason = parsed
+            elif parsed.fallback_reason is None:
                 return parsed
-            reason = parsed
+            else:
+                misread, reason = parsed, parsed.fallback_reason
 
     reader = fallback_reader_id()
     fallback_request: ParsedInput | None = None
     warnings: tuple[Warning, ...] = ()
     try:
-        read = await await_bounded(read_with_gemini(query, year=year, llm=llm), deadline=deadline)
-    except LLMOutputInvalid as exc:
-        _log_invalid(exc, reader=reader)
-        read = await _read_again(query, year=year, llm=llm, deadline=deadline, spent=exc.usage)
+        try:
+            read = await await_bounded(
+                read_with_gemini(query, year=year, llm=llm), deadline=deadline
+            )
+        except LLMOutputInvalid as exc:
+            _log_invalid(exc, reader=reader)
+            read = await _read_again(query, year=year, llm=llm, deadline=deadline, spent=exc.usage)
+    except (LLMInfraError, QuestionUnread, TimeoutError) as exc:
+        if misread is None:
+            raise
+        logger.warning("fallback gave no reading (%s): %s", reader, type(exc).__name__)
+        return _standing_in(misread, t0=t0, deadline=deadline)
     try:
         fallback_request, warnings = _request(
             read.target, query=query, routing=routing, route_record=route_record
         )
+        if fallback_request.target_kind == "resolution":
+            warnings = (*warnings, *_misreading_warnings(fallback_request.parts, query=query))
     except (ValidationError, EngineInputError) as exc:
         logger.warning(
             "fallback reading refused by the parsed door (%s): %s", reader, _refusal(exc)
         )
+        if misread is not None:
+            return _standing_in(misread, t0=t0, deadline=deadline, usage=read.usage)
     ms = _elapsed_ms(t0)
     logger.info(
         "raw_text read by %s (parser %s): %d ms, %s",
@@ -270,6 +349,22 @@ async def read_query(
     )
     by = ReadRecord(reader=reader, step="fallback_read", ms=ms, warnings=warnings, usage=read.usage)
     return QueryRead(request=fallback_request, by=by, fallback_reason=reason)
+
+
+def _standing_in(
+    misread: QueryRead, *, t0: float, deadline: float, usage: dict | None = None
+) -> QueryRead:
+    """The parser's `misread` (`_parser_reading`) as the read of a query the fallback did not
+    read, with the tokens (`usage`) the fallback spent.
+
+    Raises:
+        QuestionUnread: `misread` has no request, or `deadline` has passed.
+    """
+    if misread.request is None or time.monotonic() >= deadline:
+        raise QuestionUnread
+    by = dataclasses.replace(misread.by, ms=_elapsed_ms(t0), usage=usage)
+    logger.info("raw_text read by %s: %d ms", by.reader, by.ms)
+    return dataclasses.replace(misread, by=by)
 
 
 async def _read_again(
@@ -316,7 +411,9 @@ def _parser_reading(
     The fallback reads it when the reading names a country or region the query does not
     (`ENTITY_UNSUPPORTED`, `entity_guard.unsupported_entities`), when it has no place though the
     query has one (`ENTITY_DROPPED`, `entity_guard.drops_every_place`) or when the parsed
-    door refuses the reading (`REFUSED`)."""
+    door refuses the reading (`REFUSED`). It also does when the reading's request is a misreading
+    (`misreading`), whose read has the `fallback_reason`, the warnings for what it leaves wrong
+    (`_misreading_warnings`), and no request where there are none."""
     if unsupported := unsupported_entities(reply.target, query):
         logger.info("parser reading names places the query does not: %s", ", ".join(unsupported))
         return ENTITY_UNSUPPORTED
@@ -331,6 +428,10 @@ def _parser_reading(
         return REFUSED
     ms = _elapsed_ms(t0)
     reader = parser_reader()
+    if misread := misreading(request, query=query):
+        wrong = _misreading_warnings(request.parts, query=query)
+        by = ReadRecord(f"{reader}:misread", "parser_read", ms, warnings=(*warnings, *wrong))
+        return QueryRead(request if wrong else None, by, fallback_reason=misread)
     logger.info(
         "raw_text read by %s: %s model, %d ms (service %.0f ms), %s",
         reader,

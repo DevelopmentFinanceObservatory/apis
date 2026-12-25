@@ -3931,53 +3931,43 @@ def test_a_fresh_dac2a_total_reads_its_bilateral_destinations_unless_it_names_an
         pytest.param(_GROUP_OF_SEVEN, "DACAfrica", id="g7-to-africa"),
     ],
 )
-def test_a_stated_inclusive_scope_at_constant_prices_warns_with_the_reason(
+def test_a_stated_inclusive_scope_is_served_at_converted_constant_prices(
     donor: str, destination: str | None
 ):
-    """The imputed multilateral lines are published at current prices alone, so DAC2a ODA in
-    constant 2024 USD stating "including imputed multilateral" holds the bilateral scope,
-    reports the entry as `provider_not_offered`, and warns with why `constant_prices`, the
-    message naming both options and the reason: from one donor to every recipient, and from
-    the G7's total to Africa's."""
+    """DAC2a ODA converted to constant 2024 dollars and stating "including imputed
+    multilateral" compiles the inclusive composite, as at current prices: from one donor to
+    every recipient, and from the G7's total to Africa's."""
     facts = _dac2a_facts(_ALL_YEARS, donor=donor, destinations=(destination or _KEN,))
-    identity = BaseIdentity.model_validate(
-        {
-            **_dac2a_identity("Net", donor=donor, destination=destination).model_dump(
-                mode="json", exclude_none=True
-            ),
-            "facets": {
-                "unit": {
-                    "state": "value",
-                    "request": {"currency": "USD", "prices": "constant", "base_year": 2024},
-                }
-            },
-        }
-    )
+    identity = _dac2a_identity("Net", donor=donor, destination=destination)
+    document = identity.model_dump(mode="json", exclude_none=True)
+    request = {"currency": "USD", "prices": "constant", "base_year": 2024}
+    document["facets"] = {"unit": {"state": "value", "request": request}}
 
     decision = decide_scope(
         "spec_constant",
-        identity,
+        BaseIdentity.model_validate(document),
         selection=ScopeState(entries=(explicit("provider:inclusive"),)),
         facts=facts,
     )
 
+    assert decision.composite
     assert decision.scope is not None
-    assert [d.cause for d in decision.scope.dropped_entries] == ["provider_not_offered"]
-    (warning,) = _answer_warnings(decision)
-    assert (warning.code, warning.severity, warning.spec_id, warning.params) == (
-        "stated_choice_not_applied",
-        "info",
-        "spec_constant",
-        {
-            "axis": "provider",
-            "stated": "provider:inclusive",
-            "served": "provider:bilateral",
-            "cause": "provider_not_offered",
-            "why": "constant_prices",
-        },
+    assert _provenance(decision.scope.compiled.identity) == _DAC2A_INCLUSIVE
+    assert decision.scope.dropped_entries == []
+    assert _answer_warnings(decision) == ()
+
+
+def test_a_series_published_at_constant_prices_has_no_inclusive_scope():
+    """No imputed line is published at constant prices, so a constant-price series refuses the
+    inclusive scope, where the same series at current prices does not."""
+    (source,) = [row for row in INCLUSIVE_SOURCES if row.composite == _DAC2A_INCLUSIVE]
+    identity = _dac2a_identity("Net")
+    published = identity.model_copy(
+        update={"shape": identity.shape.model_copy(update={"measurement_qualifier": "RealValue"})}
     )
-    assert OPTION_LABELS.provider_inclusive in warning.message
-    assert "constant prices" in warning.message
+
+    assert not_offered(identity, source) is None
+    assert not_offered(published, source) == "constant_prices"
 
 
 @pytest.mark.parametrize(

@@ -21,6 +21,8 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.download import composite_facts
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.composite import CompositeMint, served_components
@@ -75,15 +77,19 @@ def composite_mint(
     coverage: CoverageSnapshot,
     read: BaseIdentity | None = None,
     read_populations: Mapping[str, RolePopulation] | None = None,
+    facts: ScopeFacts | None = None,
 ) -> CompositeMint:
     """What a Spec answering composite `identity` is minted from (`CompositeMint`): its
     components with the years each serves (`served_components`), read with facts of the
-    release's code index and `coverage` alone, the catalogue bound when it is called,
+    release's code index, `coverage` and the loaded conversion tables alone
+    (`download.composite_facts`), the catalogue bound when it is called,
     which its provenance facet and download read, and `read`, the identity the answer's
     rows are read for, with `read_populations`, the roles it binds to a population
-    (`CompositeMint.read`). A caller builds it before any read narrows the catalogue to a
+    (`CompositeMint.read`). `facts` are those an earlier mint for the same part read under the
+    same coverage and tables, and are built here without them. A caller builds it before any read narrows the catalogue to a
     source scope (`resubmit_request.pinned_provenance_scope`)."""
-    facts = ScopeFacts(index=get_index(), coverage=coverage)
+    if facts is None:
+        facts = composite_facts(coverage, catalogue=current_conversion_catalogue())
     document = identity.model_dump(mode="json", exclude_none=True)
     return CompositeMint(
         identity=identity,

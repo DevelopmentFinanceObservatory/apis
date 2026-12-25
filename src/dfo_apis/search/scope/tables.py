@@ -13,8 +13,10 @@ from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.vocab import ScopeAxis
 from dfo_apis.search.scope.edits import AXIS_BINDING, PUBLISHED_BINDING, ScopeTableError
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
+from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
 
@@ -123,12 +125,15 @@ class PartFacts:
     or those a dataset_resubmit posts), the datasets its identity is served from, empty
     when unknown, and the member provenances its source mentions exclude
     (`SourceScope.excluded`, or those a dataset_resubmit entry echoes), which withhold a
-    composite reading one (`composite.excluded_component`)."""
+    composite reading one (`composite.excluded_component`). A stored definition states no
+    group, so its facts set `regions_by_members`: a role holding exactly a region's members
+    reads that region (`region.region_total`)."""
 
     operations: tuple[Operation, ...] = ()
     entity_groups: Mapping[str, EntityGroup] = field(default_factory=dict)
     datasets: tuple[str, ...] = ()
     excluded: frozenset[str] = frozenset()
+    regions_by_members: bool = False
 
 
 @dataclass(frozen=True)
@@ -152,6 +157,9 @@ class ScopeFacts:
     index: CodeIndex
     coverage: CoverageSnapshot
     part: PartFacts = field(default_factory=PartFacts)
+    # The years a composite's component keeps of its rows under the unit request it binds
+    # (`retrieval.download.composite_facts`), None for every year. Unset, no conversion is read.
+    kept_years: Callable[[ComponentIdentity], KeptYears | None] | None = None
     _scans: dict[tuple[int, tuple[str, ...]], tuple[IndexFamily, FamilyValues]] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )

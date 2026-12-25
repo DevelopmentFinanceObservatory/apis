@@ -38,16 +38,22 @@ they reach past the identity's window.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cache
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
 from dfo_apis.search.families.series.licences import provenance_licence
-from dfo_apis.search.models.spec.coverage import YearsWithData
+from dfo_apis.search.families.values.bound_values import served_members
+from dfo_apis.search.models.spec.coverage import Headline, YearsWithData
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.plans.coverage import (
+    answer_headline,
     counted_rows,
     coverage_exclusions,
     held_rows,
@@ -73,20 +79,29 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
+    ConversionAvailability,
     CountConversion,
     CountedConversion,
     counted_exact,
+    recipe_conversion,
 )
+from dfo_apis.search.scope.composite import served_groups, unconverted_components
+from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator
 
     from dfo_apis.search.models.terms.grammar import RequestedWindow
+    from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
+    from dfo_apis.search.scope.composite import CompositeMint, ServedComponent
     from dfo_data_tools.datacommons.graph.wire.facets import Facet
+    from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.region.observations.party_totals import Retained
 
 
@@ -369,6 +384,80 @@ def answer_years(
     return _years_with_data(held_years, held_years)
 
 
+def composite_years(
+    composite: CompositeMint,
+    *,
+    conversion: CountConversion,
+    catalogue: ConversionCatalogue | None,
+) -> YearsWithData | None:
+    """The years in which some component of `composite` keeps a row with its window removed
+    (`CompositeMint.served_in_every_year`), less those a missing exchange rate refuses
+    (`_unrated_years`), so a request for any stated year alone answers. `conversion` is read over
+    the plan of the composite's table identity, whose recipe its components share.
+
+    None when the conversion's effect cannot be read in memory (`UNDECIDED`), when it leaves
+    rows out and the years it keeps of a serving component are not known
+    (`ServedComponent.kept`), when the snapshot lacks a member a component reads
+    (`YearCounts.settled`), and when no component has a year."""
+    if conversion == UNDECIDED:
+        return None
+    served = composite.served_in_every_year()
+    if not all(item.years.settled for item in served):
+        return None
+    held = {year for item in served for year in item.served}
+    if isinstance(conversion, CountedConversion):
+        leaves_out = conversion.deflator_role is not None or conversion.target_role is not None
+        if catalogue is None or (
+            leaves_out and any(item.served and item.kept is None for item in served)
+        ):
+            return None
+        held -= _unrated_years(composite, served, conversion=conversion, catalogue=catalogue)
+    return _years_with_data(held, held)
+
+
+def _unrated_years(
+    composite: CompositeMint,
+    served: Sequence[ServedComponent],
+    *,
+    conversion: CountedConversion,
+    catalogue: ConversionCatalogue,
+) -> set[int]:
+    """The years in which a row of `served` has no exchange rate it converts with under
+    `composite`'s unit request, at the base year included, which a build of that year refuses
+    (`dfo_data_tools.materialise.run.composite`). In each party's own currency, the rows are
+    those of every pair in every component (`served_groups`), each read in its party's."""
+    unit = (composite.identity.facets or {})["unit"]
+    assert isinstance(unit, IdentityFacetValueRequest)
+    request = unit.request
+    converted: dict[str, set[int]] = {}
+    if isinstance(request.currency, str):
+        converted[request.currency] = {year for item in served for year in item.served}
+    else:
+        for item in served:
+            groups = served_groups(item, composite.facts)
+            names = groups.role_names
+            of_recipient = names is not None and names.recipient == conversion.target_role
+            for (recipient, donor), years in groups.pairs.items():
+                code = catalogue.national_currencies.get(recipient if of_recipient else donor)
+                # The conversion leaves out the rows of a party with no currency of its own.
+                if code is not None:
+                    converted.setdefault(code, set()).update(years)
+    availability = ConversionAvailability.of(
+        conversion.tables, conversion.recipe, natives=conversion.natives, deflator_entities=()
+    )
+    return {
+        year
+        for code, years in converted.items()
+        for year in years
+        - availability.converted_years(
+            years=frozenset(years),
+            targets=(code,),
+            prices=request.prices,
+            base_year=request.base_year,
+        ).rates
+    }
+
+
 def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[int]] | None:
     """The years a read of `series` over every date serves, as the union of `_facet_years`
     over its group's facets, a continuing facet included, as the download extent counts them
@@ -436,10 +525,11 @@ def _years_with_data(proven: set[int], possible: set[int]) -> YearsWithData | No
 @dataclass(frozen=True)
 class EntityYears:
     """The years an entity's served rows have that a conversion leaves out (`lost`) and
-    keeps (`kept`)."""
+    keeps (`kept`), and those its deflators cover at the base year (`covered`)."""
 
     lost: frozenset[int]
     kept: frozenset[int]
+    covered: frozenset[int]
 
 
 def deflator_omissions(
@@ -456,12 +546,151 @@ def deflator_omissions(
     served: dict[str, set[int]] = {}
     for entity, years in _served_entity_years(plan, coverage_index, role):
         served.setdefault(entity, set()).update(years)
+    return _entity_omissions(served, conversion, role=role)
+
+
+def _entity_omissions(
+    served: Mapping[str, Collection[int]], conversion: CountedConversion, *, role: str
+) -> dict[str, EntityYears]:
+    """Each entity of `served` on graph role `role` that `conversion` leaves out rows of, with
+    the years it loses and keeps of those it has rows in."""
     found: dict[str, EntityYears] = {}
     for entity, years in sorted(served.items()):
         kept = conversion.kept_years({role: entity})
         if kept is not None and (lost := frozenset(years) - kept):
-            found[entity] = EntityYears(lost=lost, kept=frozenset(years) & kept)
+            found[entity] = EntityYears(lost=lost, kept=frozenset(years) & kept, covered=kept)
     return found
+
+
+def converted_headline(
+    stated: Headline | None,
+    plan: ReadPlan,
+    coverage_index: CoverageIndex,
+    *,
+    window: TimeWindow | Literal["all", "latest"],
+    conversion: CountConversion,
+) -> Headline | None:
+    """`stated`, the headline of `plan` over the answer's `window`, counted over the rows
+    `conversion` keeps, as the download counts them (`download_facts`), so it names no year a
+    missing deflator leaves without a row. A `latest` answer keeps the year its read elected.
+    `stated` itself where the conversion leaves out no row the count can read. None where no
+    row is left."""
+    if (
+        stated is None
+        or plan.roles is None
+        or not isinstance(conversion, CountedConversion)
+        or (conversion.deflator_role is None and conversion.target_role is None)
+    ):
+        return stated
+    counted = answer_headline(
+        plan,
+        coverage_index,
+        date_request=DateRequest(
+            window=window if isinstance(window, TimeWindow) else None, latest=window == "latest"
+        ),
+        kept_years=coverage_kept_years(conversion, plan.roles.role_names),
+    )
+    if counted is None:
+        return None
+    return counted.model_copy(
+        update={"year_named": stated.year_named, "named_window": stated.named_window}
+    )
+
+
+def composite_facts(
+    coverage: CoverageSnapshot, *, catalogue: ConversionCatalogue | None
+) -> ScopeFacts:
+    """The facts a composite answer's components are read with: the release's code index,
+    `coverage`, and the years each component's rows keep under the composite's unit request
+    (`ScopeFacts.kept_years`), read from `catalogue`."""
+
+    def kept(component: ComponentIdentity) -> KeptYears | None:
+        conversion = _component_conversion(component, coverage.index, catalogue)
+        names = _component_roles(component, coverage.index)
+        if conversion is None or names is None:
+            return None
+        if conversion.deflator_role is None and conversion.target_role is None:
+            return None  # A missing rate refuses, so this conversion leaves no row out.
+        return coverage_kept_years(conversion, names)
+
+    return ScopeFacts(index=get_index(), coverage=coverage, kept_years=kept)
+
+
+def composite_deflator_omissions(
+    identity: BaseIdentity, facts: ScopeFacts, *, catalogue: ConversionCatalogue
+) -> dict[str, EntityYears]:
+    """`deflator_omissions` over the components of composite `identity`: the rows each would
+    serve with no conversion against those its deflators keep. Empty for a component whose
+    conversion cannot be read in memory."""
+    coverage = facts.coverage.index
+    lost: dict[str, set[int]] = {}
+    kept: dict[str, set[int]] = {}
+    covered: dict[str, frozenset[int]] = {}
+    for item in unconverted_components(identity, facts):
+        conversion = _component_conversion(item.component, coverage, catalogue)
+        names = _component_roles(item.component, coverage)
+        if conversion is None or names is None or conversion.deflator_role is None:
+            continue
+        served: dict[str, set[int]] = {}
+        for (recipient, donor), years in served_groups(item, facts).pairs.items():
+            entity = recipient if names.get("recipient") == conversion.deflator_role else donor
+            if entity != ABSENT_ENTITY:
+                served.setdefault(entity, set()).update(years)
+        for entity, years in served.items():
+            kept.setdefault(entity, set()).update(years)
+        for entity, omitted in _entity_omissions(
+            served, conversion, role=conversion.deflator_role
+        ).items():
+            lost.setdefault(entity, set()).update(omitted.lost)
+            covered[entity] = omitted.covered
+    return {
+        entity: EntityYears(
+            lost=frozenset(years),
+            kept=frozenset(kept[entity]) - years,
+            covered=covered[entity],
+        )
+        for entity, years in sorted(lost.items())
+    }
+
+
+def _component_conversion(
+    component: ComponentIdentity, coverage: CoverageIndex, catalogue: ConversionCatalogue | None
+) -> CountedConversion | None:
+    """The conversion the unit request `component` binds runs on its rows, None where it binds
+    none or the conversion cannot be read in memory."""
+    unit = (BaseIdentity.model_validate(component.identity).facets or {}).get("unit")
+    names = _component_roles(component, coverage)
+    recipe = catalogue.recipe(component.recipe.dataset) if catalogue is not None else None
+    if (
+        catalogue is None
+        or recipe is None
+        or names is None
+        or not isinstance(unit, IdentityFacetValueRequest)
+    ):
+        return None
+    conversion = recipe_conversion(
+        unit.request,
+        recipe,
+        roles=tuple(names.values()),
+        natives=frozenset(),
+        catalogue=catalogue,
+    )
+    return conversion if isinstance(conversion, CountedConversion) else None
+
+
+def _component_roles(
+    component: ComponentIdentity, coverage: CoverageIndex
+) -> dict[CoverageRole, str] | None:
+    """The graph role each coverage role of `component`'s members has, None where the
+    snapshot has no member of it."""
+    for variable in sorted(served_members(BaseIdentity.model_validate(component.identity)) or ()):
+        if (names := coverage.role_names.get(variable)) is not None:
+            roles: dict[CoverageRole, str | None] = {
+                "donor": names.donor,
+                "recipient": names.recipient,
+            }
+            return {role: name for role, name in roles.items() if name is not None}
+    return None
 
 
 def _served_entity_years(
@@ -505,16 +734,24 @@ def coverage_kept_years(
     conversion: CountedConversion, role_names: Mapping[CoverageRole, str]
 ) -> KeptYears:
     """`conversion`'s kept years for a coverage observation group, given its recipient and provider,
-    each placed on the graph role `role_names` names for it."""
+    each placed on the graph role `role_names` names for it. They depend on the entities on the
+    conversion's deflator and target roles alone, so each combination of those is read once."""
     recipient_role = role_names.get("recipient")
     donor_role = role_names.get("donor")
+    read_roles = {conversion.deflator_role, conversion.target_role} - {None}
+    reads_recipient, reads_donor = recipient_role in read_roles, donor_role in read_roles
+
+    @cache
+    def of_entities(recipient: str | None, donor: str | None) -> frozenset[int] | None:
+        return conversion.kept_years(
+            {
+                role: dcid
+                for role, dcid in ((recipient_role, recipient), (donor_role, donor))
+                if role is not None and dcid is not None and dcid != ABSENT_ENTITY
+            }
+        )
 
     def kept(recipient: str, donor: str) -> frozenset[int] | None:
-        entities = {
-            role: dcid
-            for role, dcid in ((recipient_role, recipient), (donor_role, donor))
-            if role is not None and dcid != ABSENT_ENTITY
-        }
-        return conversion.kept_years(entities)
+        return of_entities(recipient if reads_recipient else None, donor if reads_donor else None)
 
     return kept
