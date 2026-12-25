@@ -360,10 +360,17 @@ def sibling_measures(
 
 def held_measure(identity: BaseIdentity) -> BasisMeasure | None:
     """The declared basis `identity` is counted on, None when it contains none: a pinned
-    shape, a measure no basis names, or an amount whose netting basis it leaves open."""
+    shape, a measure no basis names, or an amount whose netting basis it leaves open. An
+    identity bound to the headline composite has the net shape, and over years from 2018
+    alone it reads only grant equivalents, so it is counted on them."""
     shape = identity.shape
     if not isinstance(shape, IdentityShapeSchema):
         return None
+    if (
+        _source(identity) == HEADLINE_PROVENANCE
+        and window_class(identity_window(identity)) == "from_2018"
+    ):
+        return _MEASURES["grant_equivalent"]
     netting = next(
         (
             slot.binding.ref
@@ -378,8 +385,14 @@ def held_measure(identity: BaseIdentity) -> BasisMeasure | None:
 
 def held_option(identity: BaseIdentity) -> str | None:
     """The measure-basis option in `identity`: the OECD headline when its source binds the
-    headline composite, else its declared basis (`held_measure`), None when it contains none."""
-    if _source(identity) == HEADLINE_PROVENANCE:
+    headline composite and its window crosses 2018, else its declared basis (`held_measure`),
+    None when it contains none. On one side of 2018 the headline is one basis, grant
+    equivalents or net flows, and the part holds that basis's option, as a part asked for
+    those years does."""
+    if (
+        _source(identity) == HEADLINE_PROVENANCE
+        and window_class(identity_window(identity)) == "crossing_2018"
+    ):
         return HEADLINE_OPTION
     measure = held_measure(identity)
     return measure_basis_option_id(measure.basis) if measure is not None else None
@@ -543,20 +556,29 @@ def basis_rule(
     when its option matches `base` (`SERVED_DIFFERS_RULE` for a basis the convention
     did not settle, written by the binder or, with none, `identity_basis_record`), else
     `BASIS_RULE`. Each declared basis is an option, and so is the OECD headline per year where
-    `_offers_headline` applies. The option in `base` (`held_option`) is available. Another is
+    `base` holds it or `_offers_headline` applies, so the table always lists the option `base`
+    holds. The option in `base` (`held_option`) is available. Another is
     available when its identity (`base` with the option's binding) reads a member of the
     dataset matching every other binding of `base` and covered by the index,
     `option_not_covered` when the dataset publishes a matching member absent from coverage, and
     `basis_not_published` otherwise. The headline is available when both bases it splices
-    are (`_headline_availability`), and unavailable, even when active, where the part's source
-    mentions exclude one of its tables (`composite.excluded_availability`). A composite base
+    are (`_headline_availability`). An option read from the headline composite, the headline
+    or the basis a composite base holds on one side of 2018, is unavailable, even when active,
+    where the part's source mentions exclude one of the composite's tables
+    (`composite.excluded_availability`). A composite base
     is read through the identity its option was set on (`table_document`). The labels are
     written without a deflation basis, which `with_deflation_basis` adds from the answer."""
     dataset = basis_dataset(base, facts.index)
     held_id = held_option(base)
     if dataset is None or held_id is None:
         return None
-    headline = _offers_headline(base, dataset)
+    headline = held_id == HEADLINE_OPTION or _offers_headline(base, dataset)
+    withheld = excluded_availability(HEADLINE_PROVENANCE, facts)
+    held_availability = (
+        withheld
+        if withheld is not None and _source(base) == HEADLINE_PROVENANCE
+        else OptionAvailability(status="available")
+    )
     measures = [basis_binding(row) for row in BASIS_MEASURES]
     bindings = [*measures, *((HEADLINE_BINDING,) if headline else ())]
     options = [
@@ -565,7 +587,7 @@ def basis_rule(
             label=basis_label(row, base),
             binding=binding,
             availability=(
-                OptionAvailability(status="available")
+                held_availability
                 if option_id == held_id
                 else _availability(base, binding, bindings, dataset=dataset, facts=facts)
             ),
@@ -573,7 +595,6 @@ def basis_rule(
         for row, binding in zip(BASIS_MEASURES, measures, strict=True)
     ]
     if headline:
-        withheld = excluded_availability(HEADLINE_PROVENANCE, facts)
         options.append(
             Option(
                 option_id=HEADLINE_OPTION,

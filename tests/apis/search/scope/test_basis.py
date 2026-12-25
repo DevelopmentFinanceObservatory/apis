@@ -72,6 +72,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetValueRequest,
     IdentityShapeSchema,
+    IdentityWindow,
+    IdentityWindowAll,
+    IdentityWindowLatest,
     IdentityWindowRange,
 )
 from dfo_apis.search.render.plan import render_sentence_plan
@@ -86,12 +89,14 @@ from dfo_apis.search.scope.axes.basis import (
     applicable_convention,
     basis_binding,
     basis_label,
+    basis_rule,
     deflation_phrase,
     identity_basis_record,
     window_class,
     with_deflation_basis,
 )
 from dfo_apis.search.scope.edits import apply_binding
+from dfo_apis.search.scope.stored_scope import part_scope_facts, read_stored_scope
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
@@ -99,6 +104,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine import core as search_core
 from search.engine.assemble import with_scope_choices
 from search.engine.region import candidate_collapse, candidate_grounding, pipeline
 from search.engine.region.result import RegionResult
@@ -2126,3 +2132,109 @@ def test_a_donor_window_crossing_2018_reads_the_headline_from_dac1_or_its_compos
 
     assert row is not None
     assert (row.basis, row.dataset) == ("oecd_headline", "provenance/OECDDAC1")
+
+
+_WINDOWS: dict[str, IdentityWindow] = {
+    "from-2018": IdentityWindowRange(start_year=2021, end_year=2025),
+    "open-end-from-2018": IdentityWindowRange(start_year=2018, end_year=None),
+    "latest": IdentityWindowLatest(),
+    "before-2018": IdentityWindowRange(start_year=2010, end_year=2017),
+    "open-start-before-2018": IdentityWindowRange(start_year=None, end_year=2017),
+    "crossing-2018": IdentityWindowRange(start_year=2000, end_year=2025),
+    "open-start-crossing-2018": IdentityWindowRange(start_year=None, end_year=2025),
+    "open-end-crossing-2018": IdentityWindowRange(start_year=2010, end_year=None),
+    "all": IdentityWindowAll(),
+}
+_HEADLINE_HELD_AS = {
+    "from-2018": "measure_basis:grant_equivalent",
+    "open-end-from-2018": "measure_basis:grant_equivalent",
+    "latest": "measure_basis:grant_equivalent",
+    "before-2018": "measure_basis:net",
+    "open-start-before-2018": "measure_basis:net",
+}
+"""The option a part bound to the headline composite holds over each window on one side of
+2018. Over the other windows it holds the headline's own."""
+
+
+def _stored(identity: BaseIdentity) -> PartScope:
+    coverage = search_core.get_coverage_service().snapshot()
+    scope = read_stored_scope(identity, coverage=coverage).compile()
+    assert isinstance(scope, PartScope), scope
+    return scope
+
+
+@pytest.mark.parametrize("window", list(_WINDOWS))
+@pytest.mark.parametrize(
+    ("cell", "headline"),
+    [("donor-only-2010-2024", True), ("recipient-all-sectors", False), ("sector", False)],
+    ids=["donor-only", "recipient-all-sectors", "sector"],
+)
+def test_a_part_lists_the_basis_it_holds_over_every_window(cell: str, headline: bool, window: str):
+    """Every option a part can switch to, held over every window: the dataset lists the option
+    it holds as active and available, compiles to itself, and names no option twice."""
+    row = _CELLS[cell]
+    asked = _ask(row.variable, time=row.time, recipient=row.recipient).resolved.scope_choices
+    assert asked is not None
+    (offered,) = (c for c in asked.choices if c.axis == "measure_basis")
+    assert ("measure_basis:oecd_headline" in {o.option_id for o in offered.options}) is headline
+    bindings = [option.binding for option in offered.options]
+
+    for option in offered.options:
+        if option.availability.status != "available":
+            continue
+        held = apply_binding(asked.base.identity, option.binding, bindings)
+        held = held.model_copy(update={"requested_window": _WINDOWS[window]})
+
+        scope = _stored(held)
+
+        (choice,) = (c for c in scope.choices if c.axis == "measure_basis")
+        listed = {o.option_id: o for o in choice.options}
+        expected = option.option_id
+        if expected == "measure_basis:oecd_headline":
+            expected = _HEADLINE_HELD_AS.get(window, expected)
+        assert choice.active == expected
+        assert listed[choice.active].availability.status == "available"
+        assert len({o.label for o in choice.options}) == len(choice.options) == len(listed)
+        assert scope.compiled.spec_id == identity_spec_id(held)
+
+
+def test_the_headline_of_recent_years_is_counted_on_grant_equivalents():
+    """The OECD headline of 2000 to 2025 cut to 2021 to 2025 reads grant equivalents alone. Its
+    options are those of a donor's ODA asked for the same years, under the same labels, and a
+    switch to net flows leaves the headline composite."""
+    crossing = _ask("aid", time="2000-2025", recipient=False).resolved.scope_choices
+    fresh = _ask("aid", time="2021-2025", recipient=False).resolved.scope_choices
+    assert crossing is not None and fresh is not None
+    cut = crossing.base.identity.model_copy(
+        update={"requested_window": fresh.base.identity.requested_window}
+    )
+
+    scope = _stored(cut)
+
+    (choice,) = (c for c in scope.choices if c.axis == "measure_basis")
+    (asked,) = (c for c in fresh.choices if c.axis == "measure_basis")
+    assert (choice.active, choice.rule) == (asked.active, asked.rule)
+    assert choice.active == "measure_basis:grant_equivalent"
+    assert [(o.option_id, o.label, o.availability) for o in choice.options] == [
+        (o.option_id, o.label, o.availability)
+        for o in _stored(fresh.base.identity).choices[0].options
+    ]
+    assert (scope.compiled.identity.facets or {})["provenance"].ref == _HEADLINE
+    net = _switch(cut, "measure_basis:net", choice.id)
+    assert "provenance" not in (net.definition.identity.facets or {})
+    assert _served_basis(net) == _NET_DAC1
+
+
+def test_an_excluded_source_withholds_the_headline_of_recent_years():
+    """A part whose source mentions exclude DAC1 is not offered the basis it reads from the
+    headline composite, on either side of 2018 as across it."""
+    base = _ask("aid", time="2000-2025", recipient=False).resolved.scope_choices
+    assert base is not None
+    coverage = search_core.get_coverage_service().snapshot()
+    for name, window in _WINDOWS.items():
+        cut = base.base.identity.model_copy(update={"requested_window": window})
+        facts = part_scope_facts(cut, coverage, excluded=frozenset({_DAC1}))
+        table = basis_rule(cut, None, facts)
+        assert table is not None
+        held = table.option(table.held)
+        assert held is not None and held.availability.code == "source_excluded", name
