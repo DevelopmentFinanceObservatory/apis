@@ -532,6 +532,10 @@ def unit_conversion(
         tables, recipe, natives=natives, deflator_entities=deflator_entities or ()
     )
     constant = availability.constant_run(served) if deflator_entities is not None else None
+    deflated = availability.converted_years(
+        years=read, targets=(), prices="constant", base_year=None
+    )
+    constant_shown = converting_window(read, read - deflated.years)
     currencies = [
         currency
         for code in tables.currencies
@@ -544,6 +548,7 @@ def unit_conversion(
                 served=served,
                 read=read,
                 constant=constant,
+                constant_shown=constant_shown,
             )
         )
         is not None
@@ -572,6 +577,24 @@ def longest_run(years: Iterable[int]) -> YearRun | None:
     if not runs:
         return None
     return max(reversed(runs), key=lambda run: run[1] - run[0])
+
+
+def converting_window(rows: Collection[int], lacking: Collection[int]) -> YearRun | None:
+    """The window a dataset with a row in each year of `rows` converts over when it cannot in
+    those `lacking`: the first and last years of the most `rows` with none `lacking` between
+    them, the latest of equally many, or None when every one is `lacking`. A year without a
+    row reads no rate, so it neither breaks the window nor starts or ends it.
+
+    A menu's edit and a refusal both offer this window (`_currency`,
+    `rate_years.request_rate_gap`)."""
+    runs: list[list[int]] = [[]]
+    for year in sorted(set(rows)):
+        if year in lacking:
+            runs.append([])
+        else:
+            runs[-1].append(year)
+    best = max(reversed(runs), key=len)
+    return (best[0], best[-1]) if best else None
 
 
 @dataclass(frozen=True)
@@ -725,12 +748,14 @@ def _currency(
     served: frozenset[int],
     read: frozenset[int],
     constant: YearRun | None,
+    constant_shown: YearRun | None,
 ) -> ConversionCurrency | None:
     """`code`'s entry: the years a current-price request converts, and its base years, the
     run of consecutive years ending at the latest one the tables accept for `code` and every
     deflator entity (`ConversionAvailability.base_years`) within the years the deflator
     table contains actual values for, with `constant` as its constant-price years when it has
-    any. `read` is every year a build of the dataset reads, and the entry names those a rate
+    any. `constant_shown` is the window a build at constant prices reads
+    (`converting_window`). `read` is every year a build of the dataset reads, and the entry names those a rate
     is missing in at each price basis. Current prices read none unless the dataset `converts`,
     which it does where a row is in another currency than `code`. None when neither price
     basis converts a year."""
@@ -763,11 +788,14 @@ def _currency(
         base_year_min=run[-1] if run else None,
         base_year_max=run[0] if run else None,
         base_years=list(
-            availability.accepted_base_years(targets=(code,), years=year_span(constant))
+            availability.accepted_base_years(
+                targets=(code,), years=year_span(constant_shown or constant)
+            )
         )
         if constant is not None
         else [],
-        current_shown=_window(longest_run(served - frozenset(current_unrated)) if read else None),
+        current_shown=_window(converting_window(read, current_unrated)),
+        constant_shown=_window(constant_shown) if constant is not None else None,
         current_unrated=current_unrated,
         # A target's rate is read in the base year alone, so the native currencies' rates
         # decide.

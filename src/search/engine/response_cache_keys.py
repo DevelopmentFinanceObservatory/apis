@@ -338,7 +338,9 @@ def part_memo_key(
     key. The composite a payload answers as enters whole, so a table answer stored for its
     table identity never serves the composite. The identity a payload is minted as
     (`ResubmitIdentityPayload.minted_as`) enters whole too, so two stored definitions with
-    one member query never serve one another's Spec. `preview_years`, the years a composite's
+    one member query never serve one another's Spec. A stored dataset's payload
+    (`ResubmitIdentityPayload.stored`) keys apart from a posted one of the same identity, which
+    can answer fewer years. `preview_years`, the years a composite's
     component preview reads rows in (`EngineOptions.preview_years`), enters sorted where set,
     so a preview read in one composite's years never serves another's.
     `engine_flags` are the four enrichment flags of the call's `EngineOptions`. The build commit covers the
@@ -374,6 +376,8 @@ def part_memo_key(
         document["composite"] = payload.composite.model_dump(mode="json")
     if payload.minted_as is not None:
         document["minted_as"] = payload.minted_as.model_dump(mode="json")
+    if payload.stored:
+        document["stored"] = True
     if preview_years is not None:
         document["preview_years"] = sorted(preview_years)
     if party_totals_left_out:

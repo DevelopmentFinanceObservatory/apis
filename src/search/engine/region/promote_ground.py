@@ -69,7 +69,6 @@ from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
     MintedQueryMismatch,
-    RateGap,
 )
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -103,7 +102,6 @@ from search.engine.region.convertibility import (
     elected_unit_refs,
     narrowed_request,
     over_conversion_period,
-    rate_gap,
     survivor_declared_roles,
     unit_gate,
     unit_request_period,
@@ -251,13 +249,8 @@ def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) 
             status=422,
             pointer="/input/facets/unit",
         ) from exc
-    except RecipeNotDeclaredError as exc:
+    except (RecipeNotDeclaredError, RateCoverageGapError) as exc:
         raise unit_refusal_input_error(exc) from exc
-    except RateCoverageGapError as exc:
-        raise unit_refusal_input_error(
-            exc,
-            gap=rate_gap(mat_result, _convertibility_request, whole=keeps_every_year(state.inp)),
-        ) from exc
     except (FacetNotAvailableError, DefaultFacetUndefinedError) as exc:
         # No facet a mint would elect (no candidate on some axis, or
         # no Set member had one). Raised ahead of the observations fetch,
@@ -271,12 +264,9 @@ def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) 
         ) from exc
 
 
-def unit_refusal_input_error(
-    exc: UnitCoverageRefusal, *, gap: RateGap | None = None
-) -> EngineInputError:
+def unit_refusal_input_error(exc: UnitCoverageRefusal) -> EngineInputError:
     """The input error a resubmit raises when its unit cannot be converted: the error's
-    code and status at the unit pointer, with the recipe or rate cause it includes and the
-    `gap` in the tables it states."""
+    code and status at the unit pointer, with the recipe or rate cause it includes."""
     if isinstance(exc, NonCurrencyUnitError):
         detail = str(exc)
         return EngineInputError(
@@ -292,7 +282,6 @@ def unit_refusal_input_error(
         status=exc.status,
         pointer="/input/facets/unit",
         cause=cause_from_recipe_error(exc),
-        rate_gap=gap,
     )
 
 
@@ -342,10 +331,11 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
 
 def keeps_every_year(inp: ResubmitIdentityPayload) -> bool:
     """Whether the answer to `inp` is minted under an id that names every year of its window,
-    so it reads each one: a stored definition (`ResubmitIdentityPayload.minted_as`), or a
-    composite of identity version 2, which is minted as itself. A narrower read would state
-    fewer years than the dataset names and its build reads."""
-    if inp.minted_as is not None:
+    so it reads each one: a stored definition (`ResubmitIdentityPayload.stored`), or a posted
+    one of identity version 2, a composite of which is minted as itself. A narrower read would
+    state fewer years than the dataset names and its build reads. A posted `spec1` composite
+    is answered over the years that convert, with a departure naming them."""
+    if inp.stored or inp.minted_as is not None:
         return True
     return inp.composite is not None and inp.composite.identity_version == 2
 

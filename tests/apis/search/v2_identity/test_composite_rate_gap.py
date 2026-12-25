@@ -1,11 +1,13 @@
-"""A stored composite of identity version 2 in a currency without a rate in some year of its
-window. Its id names every one of those years and its build refuses, so its description refuses
-too, with the code and cause of the build, whichever end of the window the rates leave out."""
+"""A composite in a currency without a rate in some year of its window. The id of a stored one
+names every one of those years and its build refuses, so its description refuses too, with the
+code and cause of the build, at either identity version and whichever end of the window the
+rates leave out. A posted one of version 2 is refused alike, and a posted `spec1` one is
+answered over the years that convert."""
 
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import patch
 
 import httpx
@@ -16,7 +18,8 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import NoDataPart
+from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
@@ -28,6 +31,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import app as search_app
 from search.engine import core as search_core
+from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from tests.apis.search import test_composite_mint
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import MATERIALISE_BASE_URL, offline_resolve, walk_arcs
@@ -71,25 +75,23 @@ def _coverage(document: dict[str, Any]) -> Any:
         return test_composite_mint.headline_coverage(document)
 
 
-@pytest.mark.parametrize(
-    ("currency", "unrated"),
-    [("SAR", (2018, 2019, 2020)), ("KES", (2015, 2016))],
-    ids=["the-years-of-one-component", "the-first-years"],
-)
-def test_a_stored_composite_over_a_rate_gap_is_refused(
-    monkeypatch: pytest.MonkeyPatch, currency: str, unrated: tuple[int, ...]
-) -> None:
-    """The OECD headline reads net flows to 2017 and grant equivalents from 2018. Without a
-    rate from 2018 the years that convert hold no year of the second, and without one before
-    2017 they hold years of both."""
+def _resolved(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    version: Literal["spec1", 2],
+    described: bool,
+    currency: str,
+    unrated: tuple[int, ...],
+) -> Any:
+    """The part of the OECD headline of `version` in current `currency`, whose rates lack the
+    years `unrated`, `described` as a stored dataset or posted as an edited identity."""
     window = {"kind": "range", "start_year": _WINDOW[0], "end_year": _WINDOW[-1]}
     spec1 = composites()[HEADLINE] | {"entities": {"origin": [USA]}, "requested_window": window}
     unit = {"state": "value", "request": {"currency": currency, "prices": "current"}}
-    stored = spec1 | {
-        "identity_version": 2,
-        "family": _FAMILY,
-        "facets": spec1["facets"] | {"unit": unit},
-    }
+    document = spec1 | {"facets": spec1["facets"] | {"unit": unit}}
+    if version == 2:
+        document |= {"identity_version": 2, "family": _FAMILY}
+    identity = BaseIdentity.model_validate(document)
     service = _coverage(spec1)
     monkeypatch.setattr(search_app, "get_coverage_service", lambda: service)
     monkeypatch.setattr(search_core, "get_coverage_service", lambda: service)
@@ -115,13 +117,18 @@ def test_a_stored_composite_over_a_rate_gap_is_refused(
         fallback=lambda _request: httpx.Response(404),
     )
     arcs = conversion_arcs(recipe_id=_RECIPE, provenance_id=_DAC1, currencies=list(rates))
-    entry = ResubmitIdentityEntry(
-        variable_text="official development assistance",
-        identity=BaseIdentity.model_validate(stored),
-    )
+    request: Any
+    if described:
+        stored = DescribeEntry(dataset_id=identity_spec_id(identity), identity=identity)
+        request = DescribeRequest(input=DescribeInput(entry=stored))
+    else:
+        posted = ResubmitIdentityEntry(
+            variable_text="official development assistance", identity=identity
+        )
+        request = ResolveRequest(input=DatasetResubmitInput(entries=[posted]))
     with bound_conversion_catalogue(catalogue):
         response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+            request,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             materialise_graph=SampleReader(serve=False, arcs=walk_arcs(graph) | arcs),
@@ -130,6 +137,32 @@ def test_a_stored_composite_over_a_rate_gap_is_refused(
         )
 
     (part,) = response.parts
+    return part
+
+
+@pytest.mark.parametrize(
+    ("version", "described"),
+    [("spec1", True), (2, True), (2, False)],
+    ids=["stored-spec1", "stored-version-2", "posted-version-2"],
+)
+@pytest.mark.parametrize(
+    ("currency", "unrated"),
+    [("SAR", (2018, 2019, 2020)), ("KES", (2015, 2016))],
+    ids=["the-years-of-one-component", "the-first-years"],
+)
+def test_a_composite_whose_id_names_a_year_without_a_rate_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    version: Literal["spec1", 2],
+    described: bool,
+    currency: str,
+    unrated: tuple[int, ...],
+) -> None:
+    """The OECD headline reads net flows to 2017 and grant equivalents from 2018. Without a
+    rate from 2018 the years that convert hold no year of the second, and without one before
+    2017 they hold years of both."""
+    part = _resolved(
+        monkeypatch, version=version, described=described, currency=currency, unrated=unrated
+    )
     assert isinstance(part, NoDataPart), part
     refused = part.no_data
     assert refused.reason == "rate_coverage_gap"
@@ -140,3 +173,14 @@ def test_a_stored_composite_over_a_rate_gap_is_refused(
     )
     assert refused.rate_gap is not None
     assert refused.rate_gap["unrated"] == {currency: unrated}
+
+
+def test_a_posted_spec1_composite_is_answered_over_the_years_that_convert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    part = _resolved(
+        monkeypatch, version="spec1", described=False, currency="KES", unrated=(2015, 2016)
+    )
+    assert isinstance(part, DefinitePart), part
+    shown = [d.shown for d in part.departures if d.code == "year_unavailable"]
+    assert shown == ["2017 to 2020"]

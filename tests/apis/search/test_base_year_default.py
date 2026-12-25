@@ -397,7 +397,7 @@ def test_a_stored_dataset_over_years_without_a_rate_names_the_window(
         window_base_year,
     )
     assert stored.unrated["USD"] == (*range(1960, 1980), 1990)
-    assert (2023 in fresh.accepted, fresh.window) == (True, None)
+    assert (2022 in fresh.accepted, fresh.window) == (True, None)
     assert "USD" not in fresh.unrated
 
 

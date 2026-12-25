@@ -14,6 +14,8 @@ import pyarrow as pa
 import pytest
 
 from dfo_apis.search.families.series.facts import FiveTuple
+from dfo_apis.search.models.doors.outcomes import NoData
+from dfo_apis.search.models.parts.departure import Departure
 from dfo_apis.search.models.spec.resolved_facts import (
     ConversionCurrency,
     DownloadFacts,
@@ -40,6 +42,7 @@ from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
     CountedConversion,
     conversion_unavailable_warning,
+    converting_window,
     counted_conversion,
     nearest_base_years,
     settled_base_year,
@@ -53,7 +56,11 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
-from dfo_apis.search.retrieval.units.rate_years import request_base_years, request_rate_years
+from dfo_apis.search.retrieval.units.rate_years import (
+    request_base_years,
+    request_rate_gap,
+    request_rate_years,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
@@ -238,6 +245,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             # The rates that miss 2022 bound no base year on either side of it.
             base_years=[year for year in range(first_year, 2026) if year != 2022],
             current_shown=_run(1990, 2021),
+            constant_shown=served,
             current_unrated=[2022],
         ),
         ConversionCurrency(
@@ -249,6 +257,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             base_year_max=2025,
             base_years=list(range(max(first_year, 1980), 2026)),
             current_shown=served,
+            constant_shown=served,
         ),
         ConversionCurrency(
             code="USD",
@@ -259,6 +268,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             base_year_max=2025,
             base_years=list(range(first_year, 2026)),
             current_shown=served,
+            constant_shown=served,
         ),
     ]
 
@@ -306,7 +316,8 @@ def test_an_offer_names_every_year_its_rates_lack(missing, shown):
     euros = next(currency for currency in offer.currencies if currency.code == "EUR")
     assert (euros.current_years, euros.current_unrated) == (_run(*shown), list(missing))
     assert (euros.constant_years, euros.constant_unrated) == (_run(2000, 2024), [])
-    assert "current_unrated" not in euros.model_dump(mode="json")
+    v1 = euros.model_dump(mode="json")
+    assert not {"current_unrated", "current_shown", "constant_shown", "base_years"} & v1.keys()
     held = euros.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
     assert held.get("current_unrated", []) == list(missing)
 
@@ -386,6 +397,109 @@ def test_a_year_without_a_row_is_not_one_without_a_rate(latest):
     assert offer is not None
     euros = next(currency for currency in offer.currencies if currency.code == "EUR")
     assert (euros.current_unrated, euros.current_shown) == ([], _run(*served))
+
+
+@pytest.mark.parametrize(
+    ("rows", "lacking", "window"),
+    [
+        ([1990, 2010, 2012], {1990, 2010}, (2012, 2012)),
+        ([1990, 1991, 1992, 2010, 2020], {2010}, (1990, 1992)),
+        ([1990, 2000, 2010, 2020], {2010}, (1990, 2000)),
+        ([1990, 2010, 2020], {2010}, (2020, 2020)),
+        ([1990, 2000], {1995}, (1990, 2000)),
+        ([1990], {1990}, None),
+    ],
+    ids=["empty-run", "most-rows", "several", "latest", "rowless", "none"],
+)
+def test_the_window_offered_holds_the_most_years_with_rows(rows, lacking, window):
+    assert converting_window(rows, lacking) == window
+
+
+@pytest.mark.parametrize("prices", ["current", "constant"])
+def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices):
+    """Rows of 1990, 2010 and 2012 and no rate in 1990 and 2010: the longest run of years with
+    a rate, 1991 to 2009, has no row. Constant prices read the dollar's rate in each year."""
+    lacking = "EUR" if prices == "current" else "USD"
+    tables = _tables(1960)
+    rates = {**tables.rate_years, "EUR": _years(1960, 2031)}
+    rates[lacking] = _years(1960, 2031) - {1990, 2010}
+    catalogue = replace(
+        CATALOGUE,
+        tables={**CATALOGUE.tables, "ConversionRecipeDAC": replace(tables, rate_years=rates)},
+    )
+    dates = ("1990", "2010", "2012")
+    facet = Facet(
+        obs_count=3,
+        earliest_date=dates[0],
+        latest_date=dates[-1],
+        facet_id="f1",
+        provenance_id=CRS,
+        unit="CurrencyUSD",
+        dates=dates,
+    )
+    roles = (("observationAbout", "country/DEU"),)
+    series = PlanSeries(stat_var="TEST/Flow", role_tuple=roles, candidates=(facet,), group=(facet,))
+    plan = PairPlan(
+        members=("TEST/Flow",), years=None, series=(series,), declared=NO_DECLARED_POLICIES
+    )
+    offer = unit_conversion(
+        _usd(served=(1990, 2012)), members=offer_members(), plans=(plan,), catalogue=catalogue
+    )
+    assert offer is not None
+    euros = next(currency for currency in offer.currencies if currency.code == "EUR")
+    assert getattr(euros, f"{prices}_shown") == _run(2012, 2012)
+    gap = request_rate_gap(
+        plan,
+        IdentityUnitRequest(
+            currency="EUR", prices=prices, base_year=2023 if prices == "constant" else None
+        ),
+        lambda _sv, _key: True,
+        whole=True,
+        declared_roles=("observationAbout",),
+        catalogue=catalogue,
+    )
+    assert gap is not None
+    assert (gap.window, gap.unrated) == ((2012, 2012), {lacking: (1990, 2010)})
+
+
+def test_a_refusal_never_names_the_base_year_it_refuses():
+    """France alone has rows, and its deflator lacks 2023. Germany's has 2023 and the years of
+    the rows, which leaves the base year accepted for the entities together."""
+    tables = replace(
+        _tables(1960),
+        deflator_years={
+            "country/DEU": _years(2015, 2023),
+            "country/FRA": _years(2010, 2022),
+        },
+    )
+    catalogue = replace(CATALOGUE, tables={**CATALOGUE.tables, "ConversionRecipeDAC": tables})
+    plan = pair_plan(
+        (2015, 2020),
+        (("financingProvider", "country/DEU"),),
+        (("financingProvider", "country/FRA"),),
+    )
+    gap = request_rate_gap(
+        plan,
+        IdentityUnitRequest(currency="GTQ", prices="constant", base_year=2023),
+        lambda _sv, _key: True,
+        whole=True,
+        declared_roles=_DONORS,
+        catalogue=catalogue,
+    )
+    assert gap is not None and gap.accepted is not None
+    assert 2023 not in gap.accepted
+    assert 2022 in gap.accepted
+
+
+def test_a_version_1_answer_states_none_of_what_a_conversion_lacks():
+    """Only the projection of `/v2` reads them, from a dump under `ROW_IDENTITY_CONTEXT`."""
+    refused = NoData(reason="rate_coverage_gap", message="No data.", rate_gap={"unrated": {}})
+    narrowed = Departure(
+        code="year_unavailable", binding_ref="when:", text="Fewer years.", by_conversion=True
+    )
+    for held, name in ((refused, "rate_gap"), (narrowed, "by_conversion")):
+        assert name not in held.model_dump(mode="json")
+        assert name in held.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
 
 
 def test_a_base_year_that_leaves_no_entity_a_row_is_not_accepted():

@@ -36,7 +36,7 @@ from dfo_apis.search.retrieval.units.conversion import (
     ConversionAvailability,
     ConvertedYears,
     YearRun,
-    longest_run,
+    converting_window,
     settled_base_year,
     year_span,
 )
@@ -160,16 +160,13 @@ def request_rate_gap(
     availability, asked = found.availability, unit_request.base_year
     constant = unit_request.prices == "constant"
     years = _RequestYears.of(plan, availability, whole=whole)
-    span = years.span
-    run = (
-        years.constant_run
-        if constant
-        else longest_run(
-            availability.converted_years(
-                years=span, targets=found.targets, prices="current", base_year=None
-            ).rates
-        )
+    converted = availability.converted_years(
+        years=years.read,
+        targets=() if constant else found.targets,
+        prices=unit_request.prices,
+        base_year=None,
     )
+    run = converting_window(years.read, years.read - converted.years)
     # An answer narrowed to a run that converts reads no year without a native rate.
     rows = years.read if years.whole or run is None else frozenset[int]()
     base_year = frozenset(() if asked is None else (asked,))
@@ -186,7 +183,10 @@ def request_rate_gap(
     gap = RateGap(
         unrated={code: tuple(sorted(missing)) for code, missing in sorted(lacking.items())},
         asked=asked if constant else None,
-        accepted=years.accepted(found) if constant else None,
+        # The base year asked is the one refused, whatever another entity's deflators hold.
+        accepted=tuple(year for year in years.accepted(found) if year != asked)
+        if constant
+        else None,
     )
     if gap.accepted or not lacking or not whole or plan.years == "latest" or run is None:
         return gap
@@ -216,11 +216,6 @@ class _RequestYears:
             whole=whole or plan.years == "latest",
             constant_run=availability.constant_run(_hull(read)),
         )
-
-    @property
-    def span(self) -> frozenset[int]:
-        """Every year from the first read to the last."""
-        return _hull(self.read)
 
     def accepted(self, found: _RequestAvailability) -> tuple[int, ...]:
         """The base years at which the rows read convert (`request_base_years`)."""

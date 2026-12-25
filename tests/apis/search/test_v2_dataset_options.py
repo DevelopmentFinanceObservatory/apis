@@ -37,7 +37,6 @@ from dfo_apis.search.runtime.errors import (
     EngineInputError,
     GraphDeadlineFailure,
     GraphInfraError,
-    RateGap,
 )
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -900,87 +899,99 @@ def test_a_dataset_route_7_cannot_describe_answers_404(
     assert rig.describes == []
 
 
-@pytest.mark.parametrize(
-    ("error", "stated"),
-    [
-        (
-            EngineInputError(
-                "CurrencySAR@2023",
-                code="rate_coverage_gap",
-                status=422,
-                cause=Cause(code="rate_missing", entities=["CurrencySAR@2023"], truncated=False),
-                rate_gap=RateGap(unrated={"SAR": (2023,)}, asked=2023, accepted=(2020, 2021, 2025)),
-            ),
-            {
-                "code": "rate_coverage_gap",
-                "detail": "There is no exchange rate for Saudi riyals in 2023. Constant prices in "
-                "this currency work with base year 2021 or 2025.",
-                "cause": "rate_missing",
-                "params": {"base_years": [{"from": 2020, "to": 2021}, {"from": 2025, "to": 2025}]},
-            },
-        ),
-        (
-            EngineInputError("No recipe.", code="recipe_not_declared", status=422),
-            {"code": "recipe_not_declared", "detail": "No recipe."},
-        ),
-    ],
-    ids=["rate-gap", "other-refusal"],
-)
+@pytest.mark.parametrize("axis", ["currency", "provider"])
 def test_a_definition_the_engine_refuses_states_the_reason_on_routes_7_and_4(
-    rig: Rig, monkeypatch, error: EngineInputError, stated: dict[str, Any]
+    rig: Rig, monkeypatch, axis: str
 ):
     """Route 5 stores a unit no build accepts, so the reads of that dataset say why."""
+    error = EngineInputError("No recipe.", code="recipe_not_declared", status=422)
 
     async def refused(*_args, **_kwargs):
         raise error
 
     monkeypatch.setattr(described_module, "describe_resolution", refused)
+    _stating_riyals(monkeypatch)
     with rig.v2() as v2:
-        page = _options(v2, GERMANY_TO_GUATEMALA, "currency")
+        page = _options(v2, GERMANY_TO_GUATEMALA, axis)
     assert page.status_code == 422
-    problem = page.json()
-    assert {k: problem[k] for k in ("code", "detail", "cause", "params") if k in problem} == stated
+    assert (page.json()["code"], page.json()["detail"]) == ("recipe_not_declared", "No recipe.")
 
     refusal = description_unavailable(
         described.NotDescribed(GERMANY_TO_GUATEMALA.spec_id, "engine", error)
     )
-    params = dict(refusal.get("params", {}))
-    assert (refusal["code"], refusal["detail"]) == (stated["code"], stated["detail"])
-    assert params.pop("cause", None) == stated.get("cause")
-    assert params == stated.get("params", {})
+    assert (refusal["code"], refusal["detail"]) == ("recipe_not_declared", "No recipe.")
 
 
-@pytest.mark.parametrize("axis", ["currency", "provider"])
+def _stating_riyals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Route 7 reads the public definition of each dataset as stating current riyals."""
+    described_identity = options_module.described_identity
+
+    async def stating(*args, **kwargs):
+        found = await described_identity(*args, **kwargs)
+        unit = {"unit": {"currency": "SAR", "prices": "current"}}
+        return dataclasses.replace(found, definition=dict(found.definition or {}) | unit)
+
+    monkeypatch.setattr(options_module, "described_identity", stating)
+
+
+def _rate_missing(rate_gap: dict[str, Any]) -> NoData:
+    return NoData(
+        reason="rate_coverage_gap",
+        message="No data is available for this query.",
+        cause=Cause(code="rate_missing", entities=["CurrencySAR@2024"], truncated=False),
+        rate_gap=rate_gap,
+    )
+
+
+_NO_RIYAL_BASE = _rate_missing({"unrated": {"SAR": [2024]}, "asked": 2024, "accepted": [2023]})
+_NO_FACET = NoData(reason="facet_not_available", message="No facet serves this unit.")
+
+
 @pytest.mark.parametrize(
-    ("no_data", "stated"),
+    ("no_data", "axis", "code"),
     [
-        (
+        pytest.param(_NO_RIYAL_BASE, "currency", "rate_coverage_gap", id="target-currency"),
+        pytest.param(_NO_RIYAL_BASE, "provider", "rate_coverage_gap", id="target-provider"),
+        pytest.param(
+            _rate_missing({"unrated": {"SAR": [2024]}}),
+            "provider",
+            "rate_coverage_gap",
+            id="target-at-current-prices",
+        ),
+        pytest.param(_NO_FACET, "currency", "facet_not_available", id="facet-currency"),
+        pytest.param(_NO_FACET, "provider", None, id="facet-provider"),
+        pytest.param(
+            _rate_missing({"unrated": {"KES": [1979]}, "asked": 2023, "accepted": []}),
+            "provider",
+            None,
+            id="native-provider",
+        ),
+        pytest.param(
+            _rate_missing({"unrated": {"SAR": [1979]}, "asked": 2023, "accepted": []}),
+            "provider",
+            None,
+            id="native-riyals-provider",
+        ),
+        pytest.param(
             NoData(
                 reason="rate_coverage_gap",
                 message="No data is available for this query.",
-                cause=Cause(code="rate_missing", entities=["CurrencySAR@2024"], truncated=False),
-                rate_gap={"unrated": {"SAR": [2024]}, "asked": 2024, "accepted": [2023, 2025]},
+                cause=Cause(code="deflator_missing", entities=["country/DEU@2023"]),
+                rate_gap={"unrated": {}, "asked": 2023, "accepted": []},
             ),
-            {
-                "code": "rate_coverage_gap",
-                "cause": "rate_missing",
-                "params": {"base_years": [{"from": 2023, "to": 2023}, {"from": 2025, "to": 2025}]},
-            },
-        ),
-        (
-            NoData(reason="facet_not_available", message="No facet serves this unit."),
-            {"code": "facet_not_available", "detail": "No facet serves this unit."},
+            "provider",
+            None,
+            id="deflator-provider",
         ),
     ],
-    ids=["rate-gap", "no-facet"],
 )
-def test_a_dataset_the_engine_refuses_as_a_part_lists_the_reason_in_place_of_options(
-    rig: Rig, monkeypatch, no_data: NoData, stated: dict[str, Any], axis: str
+def test_a_dataset_refused_as_a_part_lists_the_members_that_can_bring_data(
+    rig: Rig, monkeypatch, no_data: NoData, axis: str, code: str | None
 ):
     """The describe of a definition whose unit cannot be served is a refused part, which has
-    no options on any axis, the entity axes included."""
+    no menu. An entity axis lists its members unless none can serve the unit, since another
+    can have the source, the rate of its own currency or the deflator this one lacks."""
     described_part = options_module.described_part
-    described_identity = options_module.described_identity
 
     async def refused(*args, **kwargs):
         found = await described_part(*args, **kwargs)
@@ -988,19 +999,32 @@ def test_a_dataset_the_engine_refuses_as_a_part_lists_the_reason_in_place_of_opt
         resolution = found.resolution.model_copy(update={"parts": [part]})
         return dataclasses.replace(found, resolution=resolution)
 
-    async def stating_a_unit(*args, **kwargs):
-        found = await described_identity(*args, **kwargs)
-        unit = {"unit": {"currency": "SAR", "prices": "current"}}
-        return dataclasses.replace(found, definition=dict(found.definition or {}) | unit)
-
     monkeypatch.setattr(options_module, "described_part", refused)
-    monkeypatch.setattr(options_module, "described_identity", stating_a_unit)
+    _stating_riyals(monkeypatch)
     with rig.v2() as v2:
         page = _options(v2, GERMANY_TO_GUATEMALA, axis)
 
-    problem = page.json()
-    assert page.status_code == 422
-    assert {key: problem.get(key) for key in stated} == stated
+    if code is None:
+        assert _page(page)
+        return
+    assert (page.status_code, page.json()["code"]) == (422, code)
+    if no_data is _NO_RIYAL_BASE:
+        assert page.json()["cause"] == "rate_missing"
+        assert page.json()["params"] == {"base_years": [{"from": 2023, "to": 2023}]}
+
+
+def test_a_failed_describe_leaves_the_members_listed(rig: Rig, monkeypatch):
+    """The describe beside an entity axis only says whether the unit can be served."""
+
+    async def lost(*_args, **_kwargs):
+        raise GraphInfraError("the graph did not answer")
+
+    monkeypatch.setattr(described_module, "describe_resolution", lost)
+    with rig.v2() as v2:
+        plain = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
+        _stating_riyals(monkeypatch)
+        beside = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
+    assert [item["id"] for item in beside] == [item["id"] for item in plain]
 
 
 def test_a_quarantined_definition_answers_404(rig: Rig):

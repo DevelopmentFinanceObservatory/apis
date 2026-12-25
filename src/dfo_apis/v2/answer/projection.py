@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 from urllib.parse import quote
@@ -46,7 +46,6 @@ from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.units.conversion import nearest_base_years, settled_base_year
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -1765,8 +1764,7 @@ def _unit_alternatives(
 
     def price_row(code: str, prices: str) -> None:
         currency = currencies.get(code) or {}
-        years = currency.get("current_shown") if prices == "current" else None
-        years = years or currency.get(f"{prices}_years")
+        years = currency.get(f"{prices}_shown") or currency.get(f"{prices}_years")
         target: dict[str, Any] = {"currency": code, "prices": prices}
         if prices == "constant":
             if not (accepted := currency.get("base_years")):
@@ -2252,22 +2250,6 @@ def _rate_gap_params(nd: Mapping[str, Any]) -> dict[str, Any]:
     if (base_years := (nd.get("rate_gap") or {}).get("accepted")) is not None:
         params["base_years"] = edits.year_spans(base_years)
     return params
-
-
-def described_rate_gap(error: EngineInputError) -> tuple[str, dict[str, Any]] | None:
-    """The detail and `params` of `error`, the engine's refusal to describe a stored
-    definition, where the conversion tables lack what its unit reads. They are those of an
-    answer refused for the same gap. None for any other refusal."""
-    if error.cause is None:
-        return None
-    gap = error.rate_gap
-    return rate_gap_facts(
-        {
-            "reason": error.code,
-            "cause": error.cause.model_dump(),
-            "rate_gap": None if gap is None else asdict(gap),
-        }
-    )
 
 
 def rate_gap_facts(nd: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:

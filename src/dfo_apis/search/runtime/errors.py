@@ -41,7 +41,7 @@ class RateGap:
     """What the conversion tables lack for a refused unit request, and what converts instead.
 
     `unrated` holds, for each currency the request reads a rate of, the years without one, by
-    ISO code. `asked` is the base year of a constant-price request and `accepted` every one at
+    ISO code. `asked` is the base year of a constant-price request and `accepted` every other at
     which the same rows convert, in order, both None at current prices. `window` is the first
     and last years a narrower window converts, where the refused answer reads a whole window
     and that is what refuses it, and `window_base_year` the base year to name with it, None
@@ -65,8 +65,6 @@ class EngineInputError(Exception):
     extensions. `retryable` marks a refusal a later read can withdraw, such as a member walk
     that left a candidate a later walk can settle
     (`dfo_data_tools.indexes.statvar_members.member_groups.MemberGroup.undismissed_rereadable`).
-    `rate_gap` is what the conversion tables lack for a refused unit request, which `/v2`
-    states and the v1 problem leaves out.
     """
 
     def __init__(
@@ -79,11 +77,9 @@ class EngineInputError(Exception):
         alternatives: list[Alternative] | None = None,
         cause: Cause | None = None,
         retryable: bool = False,
-        rate_gap: RateGap | None = None,
     ) -> None:
         super().__init__(message)
         self.retryable = retryable
-        self.rate_gap = rate_gap
         self.code = code
         self.status = status
         self.pointer = pointer
