@@ -86,6 +86,7 @@ from search.engine.region.whole_totals import (
     population_totals,
     side_classes,
 )
+from search.engine.sector_choices import choice_terms, named_choices
 
 # Full-facet probing is capped at 6 candidates. This phase checks raw recall count before
 # expansion. derive_shapes checks the confirmed count to bound the actual read.
@@ -561,7 +562,8 @@ async def _phase_check_entities(state: ResolveState) -> RegionResult | None:
     than the request (`ResolveState.whole_misdirected`) refuses ``role_incompatible`` here,
     naming those texts as unresolved, before any shape is derived or pruned: the conflict
     is the request itself and applies to every shape, so no listing or variable refusal
-    stands in front of it.
+    stands in front of it. A part that asks for aid by a name of several sectors
+    (`sector_choices.named_choices`) refuses ``qualifier_not_bound``, naming the sectors.
     """
     rcl = cast(Recall, state.rcl)
     # One reason per name, in query order.
@@ -578,6 +580,8 @@ async def _phase_check_entities(state: ResolveState) -> RegionResult | None:
                 "role_incompatible", unresolved_entity_names=state.whole_misdirected
             )
             return replace(refused, no_data_role_axis=_misdirected_side(state))
+        if choices := named_choices(state.variable, state.dropped_qualifier_phrases):
+            return state.no_data("qualifier_not_bound", unbound_qualifiers=choice_terms(choices))
         return None
     ambiguous = [name for name, name_reason in reasons.items() if name_reason == "entity_ambiguous"]
     # A pin on a group's node cannot ask for its members, so a candidate of a wording

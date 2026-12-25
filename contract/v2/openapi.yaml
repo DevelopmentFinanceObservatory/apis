@@ -3376,7 +3376,9 @@ components:
         dataset:
           $ref: "#/components/schemas/DatasetRef"
         sentence: { type: string }
-        reason: { type: string }
+        reason:
+          type: string
+          description: "Why the part offers this reading, as a code. name_ambiguous: a name in the question, of a place or a sector, has several meanings, and this is one of them, so the choice is the user's. structural: it differs from the first reading only in a stat type, price basis or denominator the question leaves open. nominated: another reading of the question's words. twin: an equal series of the first reading, which has no data. direction: the same reading with the place on the other side of the flow, where the question gives no direction. breakdown: the same measure split another way, or an exchange rate into another currency the question names or can mean. Absent on the reading DFO ranks first, except with name_ambiguous, which every candidate of its part has. A client that does not know the code reads the sentence."
         assumptions:
           type: array
           items: { $ref: "#/components/schemas/Assumption" }

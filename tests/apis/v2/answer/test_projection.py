@@ -210,7 +210,10 @@ def _offline(case_id: str) -> ResolveResponse | None:
     else:
         (case,) = [c for c in load_cases() if c.id == case_id]
         body = build_request(case)
-    request = ResolveRequest.model_validate(body)
+    return _resolved(ResolveRequest.model_validate(body))
+
+
+def _resolved(request: ResolveRequest) -> ResolveResponse | None:
     materialise_graph, materialise_sdmx, _ = build_materialise_double({})
     try:
         with issuing(2):

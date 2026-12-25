@@ -189,6 +189,7 @@ from search.engine.region.result import (
 from search.engine.region.sentence_events import answer_events
 from search.engine.region.state import qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
+from search.engine.sector_choices import with_added_codes
 from search.engine.sources.wire import listed_sources
 
 logger = logging.getLogger(__name__)
@@ -427,6 +428,7 @@ def interpret_parts(
     normal_warnings: list[list[Warning]] = [[] for _ in posted]
     if reader is not None:
         posted, normal_warnings = normalise_read(posted, reader=reader)
+    posted = [with_added_codes(part) for part in posted]
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []

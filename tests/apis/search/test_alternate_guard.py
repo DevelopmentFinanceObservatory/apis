@@ -20,11 +20,13 @@ from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.matches.quantity import (
     DenominatorRead,
     NamedDenominator,
+    QuantityRequirement,
     check_denominator,
     normalisation_class,
     quantity_requirement,
     read_denominators,
     serves_every_form,
+    serves_quantity,
     with_stated_form,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -765,6 +767,12 @@ def test_read_denominators_skips_the_read_with_no_statvar_denominator():
 def test_normalisation_class_reads_the_denominator_kind(denominator, kinds, expected):
     shape = _shape("x", "Consumption", "amount", "measuredValue", None, denominator)
     assert normalisation_class(shape, kinds=kinds) == expected
+
+
+@pytest.mark.parametrize("measured", ["amount", "attributedAmount", "amountMobilised"])
+def test_an_amount_of_aid_is_no_share(measured):
+    shape = _shape("x", "FinancialFlow", measured, "measuredValue", "Nominal", None)
+    assert not serves_quantity(QuantityRequirement(frozenset({"share"})), None, shape)
 
 
 @pytest.mark.parametrize(

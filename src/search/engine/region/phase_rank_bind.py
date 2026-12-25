@@ -357,6 +357,7 @@ from search.engine.region.value_labels import (
     named_values,
     value_names,
 )
+from search.engine.sector_choices import CHOICE_WORDS, choice_sectors
 
 logger = logging.getLogger(__name__)
 
@@ -4248,7 +4249,8 @@ _GENERAL_WORDS = frozenset(
 def _purpose_words(
     index: CodeIndex, other_systems: frozenset[str], datasets: frozenset[str]
 ) -> frozenset[str]:
-    """The folded words that the names of purpose codes hold, less those that ask for a flow,
+    """The folded words that the names of purpose codes and of `SECTOR_CHOICES` hold, less those
+    that ask for a flow,
     `FUNCTION_WORDS`, `CONNECTIVES`, and the words of each code of `other_systems` that a shape
     of `datasets` can bind (`bindable_codes`)."""
     bindable = bindable_codes(index, datasets=datasets) if other_systems else frozenset()
@@ -4265,7 +4267,7 @@ def _purpose_words(
         else:
             continue
         held.update(word for text in names_of(row) for word in words[text])
-    return frozenset(purposes - others)
+    return frozenset((purposes | CHOICE_WORDS) - others)
 
 
 # The noun of the DAC's terms for all that moves to a country: "total resource flows".
@@ -4325,8 +4327,11 @@ _CLOSEST_SECTORS = 3
 
 def _closest_sectors(words: Iterable[str], index: CodeIndex) -> list[GraphRef]:
     """The purpose codes whose names have the most of `words`, sectors before the purposes
-    within them, at most `_CLOSEST_SECTORS`: 140 for "water supply"."""
+    within them, at most `_CLOSEST_SECTORS`. Words that are names of `SECTOR_CHOICES` have the
+    sectors of the table."""
     asked = [*words]
+    if chosen := choice_sectors(asked):
+        return chosen
     shared = [
         (len(index.words_shared(row.dcid, asked)), row)
         for row in index.codes_by_system.get(_PURPOSE_SYSTEM, ())

@@ -18,8 +18,8 @@ region. `search.scope` reads them all, and `dfo_data_tools.release.parts.declara
 beside the other declarations, so a change to one moves the declarations hash and the scope
 rule version.
 
-`OECD_HEADLINE` holds the words that ask for the OECD's headline. Search reads them from the code
-alone, and they are in neither hash.
+`OECD_HEADLINE` holds the words that ask for the OECD's headline, and `SECTOR_CHOICES` the names
+that fit several sectors. Search reads both from the code alone, and they are in neither hash.
 """
 
 from __future__ import annotations
@@ -268,6 +268,50 @@ SECTOR_GROUPINGS: tuple[SectorGrouping, ...] = (
         label="humanitarian aid (CRS 720 + 730 + 740)",
     ),
 )
+
+
+@dataclass(frozen=True)
+class SectorChoice:
+    """A name people use for a sector that no purpose code has as its own.
+
+    `words` are its spellings, matched in the singular and the plural. Each of `readings` is
+    one meaning, the numbers of the `crsPurpose` codes whose amounts are added up. A name with
+    several readings asks which one is meant, and a name with one reads as it. A name with
+    `beyond` also means something that is no sector, so it is refused, naming its readings."""
+
+    words: tuple[str, ...]
+    readings: tuple[tuple[str, ...], ...]
+    beyond: bool = False
+
+
+SECTOR_CHOICES: tuple[SectorChoice, ...] = (
+    SectorChoice(("secondary education", "secondary school"), (("113", "11260"),)),
+    SectorChoice(("school",), (("110",), ("11120",))),
+    SectorChoice(("literacy",), (("11230", "11231"), ("11230",))),
+    SectorChoice(("public health",), (("122",), ("120",))),
+    SectorChoice(("hospital",), (("12230",), ("12191",))),
+    SectorChoice(("vaccination",), (("12250",), ("12264",))),
+    SectorChoice(("maternal health",), (("13020",), ("130",))),
+    SectorChoice(("sanitation",), (("140",), ("14022", "14032"))),
+    SectorChoice(("water supply", "drinking water"), (("140",), ("14021", "14031"))),
+    SectorChoice(("democracy",), (("15150",), ("151",), ("150",))),
+    SectorChoice(("governance",), (("151",), ("150",))),
+    SectorChoice(("justice",), (("15130",), ("152",))),
+    SectorChoice(("security",), (("152",), ("15210",))),
+    SectorChoice(("migration",), (("15190",), ("930",))),
+    SectorChoice(("refugee",), (("930",), ("720",))),
+    SectorChoice(("emergency",), (("720",), ("700",))),
+    SectorChoice(("electricity",), (("236",), ("230",))),
+    SectorChoice(("solar",), (("23230", "23231", "23232"), ("232",))),
+    SectorChoice(("food security",), (("43071", "43072"), ("52010",))),
+    # Also money sent through civil society bodies, and money from private donors.
+    SectorChoice(("civil society",), (("15150",), ("151",), ("150",)), beyond=True),
+    SectorChoice(("private sector",), (("250",), ("25010",)), beyond=True),
+)
+"""The names of `SectorChoice`, narrowest meaning or likeliest first.
+
+The table stands outside both hashes because Search reads it from its own image and no part of a
+graph release is built from it, so a new row needs no new release."""
 
 
 def grouping_of(code_system: str, codes: Iterable[str]) -> SectorGrouping | None:

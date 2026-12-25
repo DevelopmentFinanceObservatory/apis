@@ -199,7 +199,7 @@ def _asked_slots(spec: Spec) -> list[Slot]:
     ]
 
 
-def _renderable(spec: Spec) -> Spec:
+def renderable(spec: Spec) -> Spec:
     """`spec` with the facts the renderer reads, empty where it was rebuilt without them, so
     that an answer is worded more plainly instead of failing."""
     try:
@@ -217,7 +217,7 @@ def _shown_spec[S: Spec](spec: S, reasons: Reasons) -> S:
     twins = resolved.equivalent_readings
     if twins:
         twins = [
-            shown if shown is twin else with_sentence(_renderable(shown))
+            shown if shown is twin else with_sentence(renderable(shown))
             for twin in twins
             for shown in (_shown_spec(twin, reasons),)
         ]
@@ -292,7 +292,7 @@ def _candidates(
     part: CandidatesPart, reasons: Reasons, departures: Sequence[Departure]
 ) -> dict[str, object]:
     """The fields of a candidates part whose readings are shown as `reasons` allow."""
-    specs = [_renderable(_shown_spec(spec, reasons)) for spec in part.candidates.specs]
+    specs = [renderable(_shown_spec(spec, reasons)) for spec in part.candidates.specs]
     keep = sibling_how_properties(specs)
     specs = [with_sentence(spec, keep_how_properties=keep) for spec in specs]
     candidate_differences(specs, axis_declarations=declared_axis_names())
@@ -316,11 +316,11 @@ def _no_data(
     sentence is the refusal's own message, which names no match, or the heading of its sentence
     when it was stored without one."""
     near = part.no_data
-    nearest = [_renderable(_shown_spec(spec, reasons)) for spec in near.nearest_real or ()]
+    nearest = [renderable(_shown_spec(spec, reasons)) for spec in near.nearest_real or ()]
     keep = sibling_how_properties(nearest)
 
     def match(spec: Spec | None) -> Spec | None:
-        return with_sentence(_renderable(_shown_spec(spec, reasons))) if spec else None
+        return with_sentence(renderable(_shown_spec(spec, reasons))) if spec else None
 
     heading = "".join(t.text for t in part.sentence_plan or () if t.segment == "heading")
     plan = [
@@ -521,7 +521,7 @@ def _withhold_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -
     departures = kept_departures(part.departures)
     given: dict[str, object] = {}
     if isinstance(part, DefinitePart):
-        given = {"spec": with_sentence(_renderable(_shown_spec(part.spec, reasons)))}
+        given = {"spec": with_sentence(renderable(_shown_spec(part.spec, reasons)))}
     elif isinstance(part, CandidatesPart):
         given = _candidates(part, reasons, departures)
     elif isinstance(part, NoDataPart):
@@ -608,7 +608,7 @@ def _answer(
 ) -> Resolution:
     """`response` answering with `parts`, of which `withheld` state no figure."""
     parts = [
-        part.model_copy(update={"spec": _renderable(part.spec)})
+        part.model_copy(update={"spec": renderable(part.spec)})
         if isinstance(part, DefinitePart)
         else part
         for part in parts
