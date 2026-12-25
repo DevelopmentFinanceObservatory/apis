@@ -167,7 +167,11 @@ from dfo_apis.search.retrieval.units.rate_years import request_rate_years
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.axes.basis import identity_window
 from dfo_apis.search.scope.axes.provider import provider_total_code
-from dfo_apis.search.scope.axes.region import policy_members, without_residuals
+from dfo_apis.search.scope.axes.region import (
+    policy_members,
+    region_residuals,
+    without_residuals,
+)
 from dfo_apis.search.scope.axes.sector import sector_concept
 from dfo_apis.search.scope.sources import SourceScope, admitted_refs, source_label
 from dfo_data_tools.description.text.blocks import ranked_values
@@ -403,10 +407,17 @@ def spec_named_groups(spec: Spec) -> tuple[NamedGroup, ...]:
             dcid=group.ref,
             member_dcids=members,
             entity_type=group.entity_type,
-            named_alone=frozenset((r, d) for r, d in alone if r == role and d in members),
+            named_alone=frozenset(
+                (r, d)
+                for r, d in alone
+                if r == role and d in members | region_residuals(group, members, get_index())
+            ),
             total=total(role, group),
             group_id=group.group_id,
             whole_of=tuple(group.whole_of or ()),
+            # A set that is all a role binds names the role, unless its parties are reported
+            # apart (`role_entity_groups`).
+            reported_apart=members == set(entities.get(role, ())) and role not in groups_by_role,
         )
         for role, group, members in spec.resolved.named_sets
     ]
@@ -466,9 +477,10 @@ def role_entity_groups(
     (`whole_reading.total_label`). A group read as a whole population states the classes it
     covers (`EntityGroup.whole_of`). A role whose entities were capped, widened or edited
     reads as its members instead. Of groups with the same members, one with a node wins over one
-    without, then the first by dcid, then label, whatever order the request named them in.
+    without, then the first by dcid, then label, whatever order the request named them in. A
+    group whose parties are reported apart (`NamedGroup.reported_apart`) names no role.
     """
-    groups = tuple(groups)
+    groups = tuple(group for group in groups if not group.reported_apart)
     result: dict[str, EntityGroup] = {}
     for role, dcids in _dcids_by_role(entities).items():
         group = _role_group(groups, role, dcids)

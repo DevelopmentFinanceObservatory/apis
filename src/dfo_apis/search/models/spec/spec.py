@@ -582,9 +582,9 @@ class ResolvedSpec(StrictModel):
 
     @property
     def named_alone(self) -> frozenset[tuple[str, str]]:
-        """The members of `named_sets` the request also named independently, as `(role,
-        dcid)` on the role key it named each on. On that role a departure names such a
-        member as the request did and counts only the rest under its set
+        """The members of `named_sets`, and the residuals bound beside them, that the request
+        also named independently, as `(role, dcid)` on the role key it named each on. On
+        that role a departure names such a member as the request did and counts only the rest under its set
         (`engine.departures.unavailable_entity_facts`)."""
         return self._named_alone
 

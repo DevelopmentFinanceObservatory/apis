@@ -1507,8 +1507,8 @@ def test_a_party_on_the_origin_axis_reads_its_descendants_the_dataset_publishes(
     """A country on the origin axis binds itself, where the dataset publishes it, and every
     party under it the dataset publishes there, as one reading with no read to choose it.
     Where two reporting organisations file those parties of a dataset whose members' accounts
-    overlap, the answer lists them apart and names no group for them, unless the part states
-    a total over them; one organisation's parties are named as the country's group."""
+    overlap, the answer lists them apart and the country's group is marked as reported apart,
+    unless the part states a total over them; one organisation's parties are named as the country's group."""
     state = _closure_state(donor, filers, operations)
     shape = _closure_shape(_PUBLISHERS)
     assignment = bind_place_roles(state, shape)
@@ -1520,9 +1520,9 @@ def test_a_party_on_the_origin_axis_reads_its_descendants_the_dataset_publishes(
     places, reads = _closure_settle(assignment, closure_index)
     assert (places, reads) == ({"destination": (_KEN,), "origin": origin}, 0)
     groups = request_named_groups(state, settled_roles(shape, assignment, places))
-    assert [(group.dcid, group.member_dcids) for group in groups] == (
-        [] if asked else [(donor.node.dcid, frozenset(origin))]
-    )
+    assert [(group.dcid, group.member_dcids, group.reported_apart) for group in groups] == [
+        (donor.node.dcid, frozenset(origin), asked)
+    ]
 
 
 def test_a_party_on_the_crs_reads_itself_alone(closure_index) -> None:
