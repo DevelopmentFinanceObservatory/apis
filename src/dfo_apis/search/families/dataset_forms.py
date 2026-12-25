@@ -19,7 +19,6 @@ from typing import Any
 
 from dfo_spec_kit import identity as identity_core
 
-from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
 from dfo_apis.stores.specs.issued import issuing
@@ -38,7 +37,11 @@ from dfo_apis.stores.specs.v2 import (
     select_family,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.code_index.views.members import (
+    canonical_identity,
+    identity_family_query,
+    index_family,
+)
 
 
 class FormUnknown(Exception):
@@ -155,7 +158,7 @@ def _families_of(first: BaseIdentity, sources: Collection[str]) -> list[Family |
     rules = enabled_rules()
     query = project_v1(_document(first), rules)
     # A named provenance places the content by itself.
-    if not provenance_refs(query) and (dataset := identity_dataset(first)):
+    if not provenance_refs(query) and (dataset := _elected_dataset(first)):
         sources = (dataset,)
     fresh = rules.mint_families(query, sources=sources)
     frozen = rules.baseline.families_for(query["shape"])
@@ -166,6 +169,17 @@ def _families_of(first: BaseIdentity, sources: Collection[str]) -> list[Family |
     elif read is None:
         chosen += frozen
     return list({family.id: family for family in chosen}.values()) or [None]
+
+
+def _elected_dataset(first: BaseIdentity) -> str | None:
+    """The dataset the code index elects for the version 1 identity `first`, which names no
+    provenance, or None where the index does not decide its members. The election is the Datasets
+    mint's (`index_family`)."""
+    if isinstance(first.shape, IdentityShapePin):
+        return None
+    index = get_index()
+    family = index_family(index, identity_family_query(index, _document(first)))
+    return family.provenance if family is not None else None
 
 
 def _placed(

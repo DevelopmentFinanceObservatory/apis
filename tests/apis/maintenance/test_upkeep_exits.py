@@ -1,10 +1,13 @@
 """The exit status of `age-operations` and `recover` when a step fails, and the steps that
 still run after it, and of `map-components` when it leaves work (`dfo_apis.maintenance.upkeep`),
-with every store and client replaced."""
+with every store and client replaced. The command also starts without Search's settings."""
 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +23,21 @@ def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
 
 def _raise(*_: object, **__: object) -> int:
     raise RuntimeError("the step lost its connection")
+
+
+def test_the_command_starts_without_the_settings_of_search() -> None:
+    """The maintenance job has no `SEARCH_GRAPH_BASE`, which `search.runtime.config` requires as it
+    loads."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("SEARCH_")}
+    result = subprocess.run(
+        [sys.executable, "-c", "import dfo_apis.maintenance.cli, dfo_apis.maintenance.upkeep"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def _age_operations_steps(monkeypatch) -> list[str]:

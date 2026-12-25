@@ -945,9 +945,6 @@ forbidden_modules =
     dfo_apis.search.reading
     dfo_apis.search.binding
     dfo_apis.search.retrieval
-ignore_imports =
-    # Annotation-only: imported under TYPE_CHECKING, for a type hint alone.
-    dfo_apis.search.families.values.measure_families -> dfo_apis.search.reading.matches.qualifier_match
 
 [importlinter:contract:datasets-not-language]
 name = Stored datasets and their v2 routes are independent of the language engine
