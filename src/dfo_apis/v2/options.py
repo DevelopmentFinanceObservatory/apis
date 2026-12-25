@@ -27,8 +27,11 @@ alternatives use (`AlternativeScope.axis`). Each item states its `kind`: `entity
   slot's options with `rows`, `rows_exact`, `parent` and, on an option counted with rows,
   the route 5 edit that binds the slot to the option's code (`set.slots`).
 
-Every role but an entity role lists from the dataset's described part (`described_part`,
-with option coverage), which they share.
+Every role but an entity role lists from the dataset's described part (`described_part`),
+described with what the role lists alone. A constraint slot takes option coverage, which counts
+its options. A facet takes the menus without it. `currency` and `base_year` list the part's unit
+conversion and take neither, so they read no other value of a slot. A kept part that has more
+serves a role that takes less.
 
 The dataset is looked up read-only (`known.known_definition`). An id the id map has answers
 `308` whatever its spelling, an `ops_` id included. A quarantined id answers `404 not_found`.
@@ -358,8 +361,8 @@ async def _role_listing(
     """The options `role` lists on the dataset `dataset_id`. An entity role reads the
     dataset's stored identity (`described_identity`) and runs the options door's coverage
     once (`entity_listing`). It has the `clear` member (`_role_clear`). Any other role reads
-    the described part with option coverage, which every such role of the dataset shares
-    (`role_listing`).
+    the part described with what it lists (`role_listing`): the menus for any but a conversion
+    role, and option coverage for a constraint slot alone.
 
     Raises:
         ProblemError: `not_found` for a dataset the engine cannot describe, and as
@@ -377,7 +380,12 @@ async def _role_listing(
 
             return await entity_listing(found, role, deps=deps, slots=slots)
         described = await described_part(
-            dataset_id, coverage=True, deps=deps, store=store, parts=parts
+            dataset_id,
+            coverage=role not in RESERVED_ROLES,
+            menus=role not in CONVERSION_ROLES,
+            deps=deps,
+            store=store,
+            parts=parts,
         )
     except NotDescribed as exc:
         detail = (

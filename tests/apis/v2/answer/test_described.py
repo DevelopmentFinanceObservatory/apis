@@ -120,25 +120,31 @@ def test_a_part_whose_place_check_did_not_settle_counts_as_cut(
 @pytest.mark.parametrize(
     ("kept", "asked", "serves"),
     [
-        ((False, True), (False, True), True),
-        ((False, True), (False, False), False),
-        ((True, True), (False, False), True),
-        ((True, False), (False, False), True),
-        ((True, False), (False, True), False),
+        ((False, True, False), (False, True, True), True),
+        ((False, True, False), (False, False, True), False),
+        ((False, True, False), (False, False, False), True),
+        ((True, True, True), (False, False, True), True),
+        ((True, False, True), (False, False, True), True),
+        ((True, False, True), (False, True, True), False),
+        ((False, False, True), (False, False, False), True),
+        ((False, False, False), (False, False, True), False),
+        ((False, False, False), (False, False, False), True),
     ],
 )
-def test_an_answers_part_without_coverage_serves_no_ask_that_lists_its_options(
-    kept: tuple[bool, bool], asked: tuple[bool, bool], serves: bool
+def test_a_kept_part_serves_an_ask_for_no_more_than_it_has(
+    kept: tuple[bool, bool, bool], asked: tuple[bool, bool, bool], serves: bool
 ) -> None:
-    """A part described for a route 4 answer without coverage lacks the option menus. Each pair
-    is the coverage and answer flags."""
+    """A part described for a route 4 answer without coverage lacks the option menus. Each
+    triple is the coverage, answer and menus flags."""
     stored = cast(Any, SimpleNamespace(spec_id="ds1", identity_digest="d1"))
-    part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1]))
+    part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1], menus=kept[2]))
     parts = described.DescribedParts()
     stamp = FakeGeneration(token="t").stamp().key
     parts.keep(stamp, stored, part, release="r")
 
-    found = parts.lookup(stamp, stored, release="r", coverage=asked[0], answer=asked[1])
+    found = parts.lookup(
+        stamp, stored, release="r", coverage=asked[0], answer=asked[1], menus=asked[2]
+    )
 
     assert (found is part) == serves
 

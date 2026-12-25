@@ -7,7 +7,8 @@ unit or method option, and shows no observation of a suggestion. An answer run i
 - reads a preview only where the part shows it or states something from it (`shows_preview`);
 - builds the provenance menu alone of its facet menus (`facet_menu_axes`), since a part's
   `sources` list the publishers that menu names (`sources.wire`);
-- counts and lists no slot menu, and builds no facet menu for a set of candidates;
+- counts and lists no slot menu, reads no family for the values one would list
+  (`promote_shape._family_axis_sample`), and builds no facet menu for a set of candidates;
 - previews no nearest-real suggestion.
 
 Two answers read a preview without that test. A composite reads each component's, since its
@@ -17,7 +18,8 @@ identity where a part read one and the merge has no plan to read it by: none was
 the parts read theirs under another filter, unit, set of places or cut of party totals
 (`same_shape._merged_preview_read`).
 
-Version 1 routes and the options route of `/v2` run outside it and show all of these.
+Version 1 routes run outside it and show all of these. So does the options route of `/v2` but
+for a dataset's currencies and base years, which list no menu.
 """
 
 from __future__ import annotations
