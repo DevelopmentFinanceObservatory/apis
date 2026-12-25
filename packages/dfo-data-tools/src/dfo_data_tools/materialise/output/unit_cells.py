@@ -176,14 +176,17 @@ def unit_identity(
 ) -> tuple[str, object]:
     """Returns the value two observation groups' units are compared by on a card.
 
-    an observation group whose id is in `frame_unit_keys` compares by that key, the text its frame `unit`
-    cell is grouped by. A payload unit is a label, and two units can share a graph name or the
-    same first 200 characters, so equal labels do not make equal units. an observation group with no frame
-    key, in a revision stored without observation group coordinates or a catalogue fixture, compares by
-    the canonical JSON of its payload unit."""
+    An observation group whose id is in `frame_unit_keys` compares by that key, the text its frame `unit`
+    cell is grouped by, and by its payload unit. Two units can share a graph name or the same first
+    200 characters, so equal labels do not make equal units. Two series whose cells are both
+    `USDollar` can state different ones, one in US dollars and one in PPP international dollars, so
+    neither do equal cells. An observation group with no frame key, in a revision stored without
+    observation group coordinates or a catalogue fixture, compares by its payload unit alone. A
+    payload unit compares by its canonical JSON."""
+    stated = json.dumps(payload_unit, sort_keys=True)
     if frame_unit_keys is not None and series_id in frame_unit_keys:
-        return "frame", frame_unit_keys[cast("str", series_id)]
-    return "payload", json.dumps(payload_unit, sort_keys=True)
+        return "frame", (frame_unit_keys[cast("str", series_id)], stated)
+    return "payload", stated
 
 
 def units_by_identity(

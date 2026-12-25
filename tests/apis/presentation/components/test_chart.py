@@ -757,7 +757,9 @@ def test_a_card_states_the_prices_it_is_told_and_no_others(kind, unit, prices, s
     assert drawn() == unit
 
 
-def test_each_line_of_a_card_is_in_the_unit_of_its_own_series() -> None:
+@pytest.mark.parametrize("kind", ["line", "bar", "table"])
+def test_each_series_of_a_card_is_in_its_own_unit(kind) -> None:
+    """Both cells are `USDollar`, and the card names no one unit for the two."""
     series = ("worldBank/NY_GDP_MKTP_PP_CD", "worldBank/NY_GDP_MKTP_CD")
     amounts = {each: declared_amount([each]) for each in series}
     told = NativePrices(
@@ -772,16 +774,16 @@ def test_each_line_of_a_card_is_in_the_unit_of_its_own_series() -> None:
     chart = draw_chart(
         stream,
         version=version,
-        kind="line",
+        kind=kind,
         intent={"select": {"stat_var": [f"dcid:{each}" for each in series]}},
         priced_unit=partial(priced_unit, prices=told),
     )
 
-    component = chart.at_revision(component_id=_COMPONENT, revision=1).public()["resolved_payload"][
-        "component"
-    ]
-    units = [each["unit"] for each in component["series"]]
+    drawn = chart.at_revision(component_id=_COMPONENT, revision=1).public()
+    component = drawn["resolved_payload"]["component"]
+    units = [each["unit"] for each in component["rows" if kind == "table" else "series"]]
     assert len(units) == 2
+    assert drawn["fact_summary"]["unit"] is None
     assert "Current PPP international dollars" in units
     assert {"currency": "USD", "prices": "current"} in units
 
