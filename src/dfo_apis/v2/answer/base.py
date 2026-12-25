@@ -34,6 +34,7 @@ from dfo_apis.v2.answer.described import (
 from dfo_apis.v2.answer.projection import (
     Projected,
     ProjectionContext,
+    described_rate_gap,
     project_named,
     projection_context,
 )
@@ -225,6 +226,9 @@ def description_unavailable(exc: NotDescribed) -> dict[str, Any]:
         and isinstance(cause, EngineInputError)
         and cause.code in _route_refusal_codes()
     ):
+        if gap := described_rate_gap(cause):
+            detail, params = gap
+            return _refusal(cause.code, detail) | {"params": params}
         return _refusal(cause.code, str(cause))
     what = {
         "derived": "a derived dataset",

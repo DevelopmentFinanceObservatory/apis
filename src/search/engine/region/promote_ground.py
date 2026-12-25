@@ -65,6 +65,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import current_convers
 from dfo_apis.search.retrieval.units.departures import window_gap_fact
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime.errors import (
+    ConvertibleBaseYears,
     EngineInfraError,
     EngineInputError,
     MintedQueryMismatch,
@@ -96,6 +97,7 @@ from search.engine.region.convertibility import (
     bound_facet_refs,
     conversion_period_departure,
     convertible_answer,
+    convertible_base_years,
     decide_spec_unit,
     deflator_omission_departure,
     elected_unit_refs,
@@ -248,8 +250,12 @@ def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) 
             status=422,
             pointer="/input/facets/unit",
         ) from exc
-    except (RecipeNotDeclaredError, RateCoverageGapError) as exc:
+    except RecipeNotDeclaredError as exc:
         raise unit_refusal_input_error(exc) from exc
+    except RateCoverageGapError as exc:
+        raise unit_refusal_input_error(
+            exc, base_years=convertible_base_years(mat_result, _convertibility_request)
+        ) from exc
     except (FacetNotAvailableError, DefaultFacetUndefinedError) as exc:
         # No facet a mint would elect (no candidate on some axis, or
         # no Set member had one). Raised ahead of the observations fetch,
@@ -263,9 +269,12 @@ def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) 
         ) from exc
 
 
-def unit_refusal_input_error(exc: UnitCoverageRefusal) -> EngineInputError:
+def unit_refusal_input_error(
+    exc: UnitCoverageRefusal, *, base_years: ConvertibleBaseYears | None = None
+) -> EngineInputError:
     """The input error a resubmit raises when its unit cannot be converted: the error's
-    code and status at the unit pointer, with the recipe or rate cause it includes."""
+    code and status at the unit pointer, with the recipe or rate cause it includes and the
+    `base_years` a refused constant-price request could name."""
     if isinstance(exc, NonCurrencyUnitError):
         detail = str(exc)
         return EngineInputError(
@@ -281,6 +290,7 @@ def unit_refusal_input_error(exc: UnitCoverageRefusal) -> EngineInputError:
         status=exc.status,
         pointer="/input/facets/unit",
         cause=cause_from_recipe_error(exc),
+        convertible_base_years=base_years,
     )
 
 
@@ -333,19 +343,25 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
     years the narrowed plan serves (`convertibility.unit_request_period`): the identity reads
     the period's window from here on (`_requested_window_for_id`), the plan is read over it
     and narrowed again, and the answer departs `year_unavailable` naming the table, as a
-    fresh request's does. Otherwise `mat_result` as it is. Either way an answer whose
-    deflators leave out some entities' rows departs `year_unavailable` naming them
+    fresh request's does. Otherwise `mat_result` as it is, as for an answer minted as a posted
+    definition (`ResubmitIdentityPayload.minted_as`): that id names every year of its window,
+    so the conversion refuses the year without a rate, as a build does. Either way an answer
+    whose deflators leave out some entities' rows departs `year_unavailable` naming them
     (`convertibility.deflator_omission_departure`)."""
     request = _converted_by(state)
     if request is None:
         return mat_result
     catalogue = current_conversion_catalogue()
-    period = unit_request_period(
-        state.narrowed_plan,
-        request,
-        state.elected_unit or {},
-        declared_roles=survivor_declared_roles(mat_result),
-        catalogue=catalogue,
+    period = (
+        unit_request_period(
+            state.narrowed_plan,
+            request,
+            state.elected_unit or {},
+            declared_roles=survivor_declared_roles(mat_result),
+            catalogue=catalogue,
+        )
+        if state.inp.minted_as is None
+        else None
     )
     if period is not None:
         mat_result = _narrowed_to_period(state, mat_result, period)

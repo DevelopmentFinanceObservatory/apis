@@ -520,6 +520,22 @@ class NoData(StrictModel):
             "without unit_alternatives"
         ),
     )
+    refused_base_year: SkipJsonSchema[int | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "on a rate_coverage_gap refusal of a constant-price request, the base year it "
+            "names. Set and dumped as search_unfinished is"
+        ),
+    )
+    convertible_base_years: SkipJsonSchema[list[int] | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "beside refused_base_year, every base year at which the same rows convert, in "
+            "order, empty where none does. Set and dumped as search_unfinished is"
+        ),
+    )
     search_unfinished: SkipJsonSchema[bool] = Field(
         default=False,
         exclude=True,
@@ -543,6 +559,9 @@ class NoData(StrictModel):
         # Left unannotated for the reason `PartSource._serialize` gives.
         data = handler(self)
         if info.context and info.context.get(ROW_IDENTITY):
+            if self.convertible_base_years is not None:
+                data["refused_base_year"] = self.refused_base_year
+                data["convertible_base_years"] = self.convertible_base_years
             if self.search_unfinished:
                 data["search_unfinished"] = True
             if self.source_unsearched:

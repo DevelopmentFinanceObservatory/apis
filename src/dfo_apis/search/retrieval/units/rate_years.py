@@ -93,6 +93,55 @@ def converted_years(
     base year. The period a unit request shows (`convertibility.unit_request_period`) and
     the years an answer's series hold data in (`request_rate_years`) both read it.
 
+    None where the rows' availability is unknown (`_request_availability`)."""
+    found = _request_availability(
+        plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
+    )
+    if found is None:
+        return None
+    availability, targets = found
+    return availability.converted_years(
+        years=availability.tables.years if years is None else years,
+        targets=targets,
+        prices=unit_request.prices,
+        base_year=unit_request.base_year,
+    )
+
+
+def request_base_years(
+    plan: ReadPlan,
+    unit_request: IdentityUnitRequest,
+    reads_tables: Callable[[str, FacetKey], bool],
+    *,
+    years: frozenset[int] | None,
+    declared_roles: tuple[str, ...],
+    catalogue: ConversionCatalogue,
+) -> tuple[int, ...] | None:
+    """The base years at which the constant-price `unit_request` converts `plan`'s rows of
+    `years`, whatever base year it names (`ConversionAvailability.accepted_base_years`), the
+    arguments as `converted_years` takes them. None where the rows' availability is unknown
+    (`_request_availability`)."""
+    found = _request_availability(
+        plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
+    )
+    if found is None:
+        return None
+    availability, targets = found
+    run = availability.constant_run(availability.tables.years if years is None else years)
+    return () if run is None else availability.accepted_base_years(targets=targets, run=run)
+
+
+def _request_availability(
+    plan: ReadPlan,
+    unit_request: IdentityUnitRequest,
+    reads_tables: Callable[[str, FacetKey], bool],
+    *,
+    declared_roles: tuple[str, ...],
+    catalogue: ConversionCatalogue,
+) -> tuple[ConversionAvailability, frozenset[str]] | None:
+    """The availability of the rows of `plan` that `reads_tables` says read the tables, and the
+    currencies `unit_request` converts them into.
+
     None when no served row reads the tables, their facets name no single recipe or a unit
     outside a currency, the plan's roles place no deflator role or no role the target
     names, or the request names no target currency the tables can be read for."""
@@ -123,12 +172,7 @@ def converted_years(
         natives=[code for code in natives if code is not None],
         deflator_entities=deflator_entities,
     )
-    return availability.converted_years(
-        years=tables.years if years is None else years,
-        targets=targets,
-        prices=unit_request.prices,
-        base_year=unit_request.base_year,
-    )
+    return availability, targets
 
 
 def request_rate_years(

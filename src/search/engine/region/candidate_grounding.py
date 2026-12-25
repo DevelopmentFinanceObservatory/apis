@@ -9,6 +9,7 @@ import functools
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from typing import NamedTuple, cast
 
@@ -94,6 +95,7 @@ from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,
 )
+from search.engine.region.base_year_default import settles_base_years
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.candidate_unit_election import (
     _candidate_unit_elections,
@@ -144,7 +146,7 @@ from search.engine.region.option_coverage import (
     role_axis_facts_for_materialised,
     role_served_filter,
 )
-from search.engine.region.phase_shared import code_unit_unservable
+from search.engine.region.phase_shared import code_unit_unservable, settle_base_year
 from search.engine.region.place_roles import request_named_groups
 from search.engine.region.reading import decide_read_scope, named_entity_data, roles_read
 from search.engine.region.requirements import answer_terms
@@ -257,6 +259,33 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         _unit_election_memo: _CandidateUnitElectionMemo = {}
         # Share the request's coverage snapshot across every candidate election.
         _coverage_index = state.coverage.index
+
+        def _elections_of(cand: _Candidate, bindings: Mapping[str, Sequence[str]]):
+            assert state.unit_request is not None
+            assert state.materialise_graph is not None and state.materialise_sdmx is not None
+            return _candidate_unit_elections(
+                cand.mat.sv_dcids,
+                unit_request=state.unit_request,
+                role_bindings=bindings,
+                declared_roles=survivor_declared_roles(cand.mat),
+                probes=plan_probes(cand.mat.read_plan),
+                years=cand.mat.preview_years,
+                graph=state.materialise_graph,
+                sdmx=state.materialise_sdmx,
+                coverage=_coverage_index,
+                memo=_unit_election_memo,
+                deadline=state.deadline,
+                datasets=elected_datasets(cand.mat.member_facts),
+            )
+
+        if settles_base_years():
+            # The candidates share one request, so its base year is settled over all of them
+            # before any elects. The memo keeps the elections for the loop below.
+            _answers = []
+            for cand, observed in zip(candidates, _cand_obs_entities, strict=True):
+                with suppress(DatasetDisagreementError):
+                    _answers.append((cand.mat, _elections_of(cand, observed[0]).elected))
+            settle_base_year(state, _answers)
         _kept: list[_Candidate] = []
         _kept_obs_entities: list[tuple[dict[str, list[str]], Warning | None]] = []
         _cand_elections = []
@@ -264,20 +293,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
             zip(candidates, _cand_obs_entities, strict=True)
         ):
             try:
-                _election = _candidate_unit_elections(
-                    cand.mat.sv_dcids,
-                    unit_request=state.unit_request,
-                    role_bindings=observed[0],
-                    declared_roles=survivor_declared_roles(cand.mat),
-                    probes=plan_probes(cand.mat.read_plan),
-                    years=cand.mat.preview_years,
-                    graph=state.materialise_graph,
-                    sdmx=state.materialise_sdmx,
-                    coverage=_coverage_index,
-                    memo=_unit_election_memo,
-                    deadline=state.deadline,
-                    datasets=elected_datasets(cand.mat.member_facts),
-                )
+                _election = _elections_of(cand, observed[0])
             except DatasetDisagreementError:
                 if _is_elected(state, cand_index):
                     raise

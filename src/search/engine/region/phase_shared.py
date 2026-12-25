@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.families.shape import identity_shape_for
@@ -49,12 +49,17 @@ from dfo_apis.search.models.terms.vocab import (
     elect_no_data_reason,
 )
 from dfo_apis.search.reading.matches.qualifier_match import match_qualifiers
+from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, with_base_year
 from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.units.conversion import settled_base_year
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import measure_not_applied, price_basis_not_applied
+from dfo_apis.search.retrieval.units.unit_refs import satisfies as unit_satisfies
 from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
@@ -66,7 +71,12 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.region.convertibility import served_units
+from search.engine.region.base_year_default import settles_base_years
+from search.engine.region.convertibility import (
+    accepted_base_years,
+    convertible_base_years,
+    served_units,
+)
 from search.engine.region.facets import national_currency_unservable
 from search.engine.region.grounding import (
     _build_entity,
@@ -92,7 +102,7 @@ from search.engine.region.reading import (
     elect_at_read,
 )
 from search.engine.region.requirements import refusal_terms, settle_answer, settle_flagged
-from search.engine.region.result import RegionResult
+from search.engine.region.result import FacetAxisFilter, RegionResult
 from search.engine.region.state import MintedComposite, ResolveState
 from search.engine.spec_build import (
     AnswerIdentity,
@@ -248,6 +258,63 @@ UNIT_CONVERSION_REFUSALS = (NonCurrencyUnitError, RateCoverageGapError, RecipeNo
 type UnitConversionRefusal = NonCurrencyUnitError | RateCoverageGapError | RecipeNotDeclaredError
 
 
+def bind_unit_request(state: ResolveState, outcome: BoundUnitRequest) -> None:
+    """Bind the part's unit facet to the completed request `outcome`: the identity's request,
+    the filter its display facets and coverage read, and the basis of each member."""
+    request = IdentityUnitRequest(
+        currency=outcome.currency, prices=outcome.prices, base_year=outcome.base_year
+    )
+    state.unit_request = request
+    state.bound_unit_outcome = outcome
+    state.unit_request_basis = outcome.request_basis
+    # The literal predicate serves display facets and coverage. Observation fetches use the
+    # request-aware election so converted native facets remain eligible.
+    state.unit_facet_filter = {
+        "unit": FacetAxisFilter(
+            predicate=lambda f: (
+                f.unit is not None
+                and unit_satisfies(state.graph, request, f.unit, deadline=state.deadline)
+            )
+        )
+    }
+
+
+def settle_base_year(
+    state: ResolveState,
+    answers: Sequence[tuple[Materialised, Mapping[str, tuple[Mapping[str, FacetSelection], ...]]]],
+) -> bool:
+    """Whether the part's constant-price request now names another base year, because its
+    words name none and `answers`, each answer it reads with its elected units, convert at
+    none in the year it completed to (`conversion.settled_base_year`).
+
+    The year is one every answer that converts accepts, else one the first accepts. The
+    request stays as it is outside `settling_base_years`, and where no base year
+    converts, which refuses. The caller elects units again after a change, since a unit
+    the source publishes at that base year serves the request unconverted."""
+    outcome = state.bound_unit_outcome
+    if (
+        outcome is None
+        or outcome.base_year is None
+        or outcome.request_basis.get("base_year") != "declared_default"
+        or not settles_base_years()
+    ):
+        return False
+    catalogue = current_conversion_catalogue()
+    accepted = [
+        years
+        for mat, elected in answers
+        if (years := accepted_base_years(mat, state.unit_request, elected, catalogue=catalogue))
+    ]
+    if not accepted:
+        return False
+    shared = sorted(frozenset(accepted[0]).intersection(*accepted[1:])) or accepted[0]
+    settled = settled_base_year(shared, outcome.base_year)
+    if settled is None or settled == outcome.base_year:
+        return False
+    bind_unit_request(state, with_base_year(outcome, settled))
+    return True
+
+
 def unit_conversion_refusal(
     state: ResolveState,
     exc: UnitConversionRefusal,
@@ -265,9 +332,15 @@ def unit_conversion_refusal(
     request on that shape's identity, so resubmitting it meets the same refusal.
     """
     if isinstance(exc, RateCoverageGapError):
+        mat = candidate.mat if candidate is not None else state.mat_result
         return state.no_data(
             "rate_coverage_gap",
             cause=cause_from_recipe_error(exc),
+            convertible_base_years=convertible_base_years(
+                mat, unit_request, state.unit_elected_selections if candidate is None else None
+            )
+            if isinstance(mat, Materialised)
+            else None,
             llm_usage=state.var_usage,
             candidate=candidate,
         )

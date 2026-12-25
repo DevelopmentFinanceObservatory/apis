@@ -376,7 +376,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     outcomes.NoData: _row(
         "reason cause category message gate entity_terms ambiguous_entities source_terms"
         " ambiguous_sources unit_alternatives unbound_qualifiers denominator options"
-        " search_unfinished source_unsearched",
+        " refused_base_year convertible_base_years search_unfinished source_unsearched",
         rebuilt={
             "nearest_real": GIVEN,
             "flagged_match": GIVEN,
@@ -384,6 +384,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
             "elected_count": _elected,
         },
         own="elected_count",
+        # The base years are the conversion tables', which no dataset's figures say.
+        none="refused_base_year convertible_base_years",
     ),
     outcomes.AmbiguousEntityGroup: _row("text candidates"),
     outcomes.AmbiguousEntityCandidate: _row("ref label kind"),
@@ -598,7 +600,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     resolved_facts.UnitConversion: _row(
         # `default_base_year` is the service's setting. Each currency states the served years it
         # converts.
-        "default_base_year role_currencies deflation_basis",
+        "default_base_year role_currencies deflation_basis default_year_lacks",
         emptied={"currencies": []},
         own="currencies",
         none="default_base_year",

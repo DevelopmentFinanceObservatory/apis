@@ -26,7 +26,7 @@ from dfo_apis.search.retrieval.units.departures import window_gap_fact
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError, cause_from_recipe_error
 from search.engine.envelope import now_ms
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
-from search.engine.region.convertibility import option_pins
+from search.engine.region.convertibility import convertible_base_years, option_pins
 from search.engine.region.facet_probe import FacetProbe, facet_probe
 from search.engine.region.observations.bulk_scope import bulk_scope_for
 from search.engine.region.observations.dispatch import (
@@ -180,6 +180,9 @@ def _bound_unit_refusal(
         warnings=state.refusal_warnings(),
         elected_stat_vars=_elected_stat_vars(state.mat_result, state.shape_draft),
         cause=cause_from_recipe_error(exc),
+        convertible_base_years=convertible_base_years(
+            mat_result, _request_form_unit(state), state.elected_unit
+        ),
     )
 
 

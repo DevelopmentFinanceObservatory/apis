@@ -105,6 +105,7 @@ def scope_document(
     counts_bound_options: bool = False,
     row_identities: bool = False,
     unread_base_warned: bool = False,
+    base_years_settled: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -149,6 +150,9 @@ def scope_document(
     `counts_bound_options` is whether its answers count the other values of a bound slot
     (`bound_options.counts_bound_options`), as route 7's and the description of a base do,
     and appears only when true.
+    `base_years_settled` is whether a constant-price question that names no base year takes
+    one its currency has a rate for (`base_year_default.settles_base_years`), and appears
+    only when true.
     `unread_base_warned` is whether the request warns of a posted base it reads no base from
     (`unread_base.warns_unread_bases`), as route 4's do, so a warned answer never serves a
     version 1 request. The member appears only when it is true.
@@ -186,6 +190,8 @@ def scope_document(
         document["row_identities"] = True
     if unread_base_warned:
         document["unread_base_warned"] = True
+    if base_years_settled:
+        document["base_years_settled"] = True
     return document
 
 

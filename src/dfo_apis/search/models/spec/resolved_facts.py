@@ -614,6 +614,40 @@ class ConversionCurrency(StrictModel):
     base_year_max: int | None = Field(
         description="the last base year a constant-price request in this currency converts at"
     )
+    base_years: SkipJsonSchema[list[int]] = Field(
+        default_factory=list,
+        exclude=True,
+        description=(
+            "every base year a build in this currency converts at, in order, which can have "
+            "gaps (`ConversionAvailability.accepted_base_years`). Set and dumped as "
+            "current_unrated is"
+        ),
+    )
+    current_unrated: SkipJsonSchema[list[int]] = Field(
+        default_factory=list,
+        exclude=True,
+        description=(
+            "the years a build of the dataset reads in which the exchange-rate table lacks a "
+            "rate a current-price conversion reads, in order. A build refuses a year it "
+            "lacks. Empty where the answer states no years. Only the engine sets it, and a "
+            "dump carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
+    constant_unrated: SkipJsonSchema[list[int]] = Field(
+        default_factory=list,
+        exclude=True,
+        description="as current_unrated, for a constant-price conversion",
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if info.context and info.context.get(ROW_IDENTITY):
+            for name in ("base_years", "current_unrated", "constant_unrated"):
+                if years := getattr(self, name):
+                    data[name] = years
+        return data
 
 
 class PriceBasisRoute(StrictModel):
@@ -663,6 +697,14 @@ class UnitConversion(StrictModel):
             "whose prices a conversion to constant prices deflates the values by: the "
             "donor's, the recipient's, or the national prices of the place a series is about. "
             "Null when the served members deflate on roles of different bases or declare none"
+        ),
+    )
+    default_year_lacks: SkipJsonSchema[Literal["exchange_rates", "deflators"]] = Field(
+        default="exchange_rates",
+        exclude=True,
+        description=(
+            "the table that keeps default_base_year from converting, read only on an answer "
+            "whose request named no base year and took another. Only the engine sets it"
         ),
     )
 

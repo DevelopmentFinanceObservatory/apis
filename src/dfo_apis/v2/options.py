@@ -92,13 +92,15 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query, Request, Response
 
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
-from dfo_apis.search.models.doors.response import DefinitePart, Part
+from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.search.models.spec.spec_id import minted_form
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.retrieval.units.conversion import settled_base_year
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     ENGINE_INFRA_ERROR_EVENT,
@@ -118,10 +120,15 @@ from dfo_apis.v2.answer.described import (
     described_identity,
     described_part,
 )
-from dfo_apis.v2.answer.projection import dataset_warnings, unit_in_force
+from dfo_apis.v2.answer.projection import (
+    dataset_warnings,
+    described_rate_gap,
+    rate_gap_facts,
+    unit_in_force,
+)
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.codes import DERIVE_STEP, DERIVE_STEP_CODES
-from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
@@ -363,7 +370,8 @@ async def _role_listing(
     the described part (`role_listing`), asking for option coverage for a constraint slot alone.
 
     Raises:
-        ProblemError: `not_found` for a dataset the engine cannot describe, and as
+        ProblemError: for a dataset the engine cannot describe (`_undescribed`),
+            `rate_coverage_gap` where its unit reads a rate the tables lack, and as
             `entity_listing` and `role_listing` raise.
     """
     try:
@@ -386,19 +394,49 @@ async def _role_listing(
             parts=parts,
         )
     except NotDescribed as exc:
-        detail = (
-            "a derived dataset lists no options"
-            if exc.kind == "derived"
-            else "the engine cannot read its definition again"
+        raise _undescribed(exc) from exc
+    part = described.part
+    if isinstance(part, NoDataPart):
+        refused = part.no_data.model_dump(
+            mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT
         )
-        raise ProblemError(
-            "not_found", detail=f"{dataset_id} cannot be described: {detail}."
-        ) from exc
+        if gap := rate_gap_facts(refused):
+            raise _rate_gap_problem(*gap)
     listing = role_listing(
         described.part, role, base_id=dataset_id, base=described.definition, currency=currency
     )
     menu = "facet" if role in FACET_ROLES else "currency" if role in CONVERSION_ROLES else "slot"
     return replace(listing, cut=described.cuts(menu) or listing.cut)
+
+
+def _undescribed(exc: NotDescribed) -> ProblemError:
+    """The problem of a dataset with no description to list options from: the engine's code
+    and reason for a definition it refuses, where route 7 lists the code, else `not_found`."""
+    cause = exc.cause
+    if exc.kind == "engine" and isinstance(cause, EngineInputError):
+        if gap := described_rate_gap(cause):
+            return _rate_gap_problem(*gap)
+        if cause.code in _problem_codes():
+            return ProblemError(cause.code, detail=str(cause))
+    detail = (
+        "a derived dataset lists no options"
+        if exc.kind == "derived"
+        else "the engine cannot read its definition again"
+    )
+    return ProblemError("not_found", detail=f"{exc.dataset_id} cannot be described: {detail}.")
+
+
+def _rate_gap_problem(detail: str, params: Mapping[str, Any]) -> ProblemError:
+    """The `rate_coverage_gap` problem of a dataset whose unit reads a rate the conversion
+    tables lack, its cause beside its code."""
+    named = {name: value for name, value in params.items() if name != "cause"}
+    return ProblemError(
+        "rate_coverage_gap", detail=detail, cause=params["cause"], params=named or None
+    )
+
+
+def _problem_codes() -> frozenset[str]:
+    return frozenset(document()["paths"]["/v2/datasets/{id}/options"]["get"]["x-problem-codes"])
 
 
 def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
@@ -725,8 +763,8 @@ def currency_items(
 
 
 def base_years(conversion: UnitConversion | None, code: str) -> list[int]:
-    """The base years a constant-price request in the currency `code` converts at, from
-    `base_year_min` to `base_year_max`, none where either is unknown.
+    """The base years a constant-price request in the currency `code` converts at, in order
+    (`ConversionAvailability.accepted_base_years`). They can have gaps.
 
     Raises:
         ProblemError: `request_invalid` when `conversion` does not convert to `code`.
@@ -742,9 +780,7 @@ def base_years(conversion: UnitConversion | None, code: str) -> list[int]:
             ),
             parameter="currency",
         )
-    if currency.base_year_min is None or currency.base_year_max is None:
-        return []
-    return list(range(currency.base_year_min, currency.base_year_max + 1))
+    return list(currency.base_years)
 
 
 def base_year_items(
@@ -757,8 +793,8 @@ def base_year_items(
     years: Sequence[int] | None = None,
 ) -> list[dict[str, Any]]:
     """One item per base year of `code` (`base_years`), or per year of `years`, a page of
-    them. `id` and `label` are the year, and `edit` is the edit that states constant prices in `code` at that
-    base year. `active` is true on the base year of `in_force` (`unit_in_force`) where it
+    them. `id` and `label` are the year, and `edit` is the edit that states constant prices in
+    `code` at that base year (`_conversion_edit`). `active` is true on the base year of `in_force` (`unit_in_force`) where it
     states constant prices in `code`.
 
     Raises:
@@ -766,10 +802,16 @@ def base_year_items(
     """
     if years is None:
         years = base_years(conversion, code)
+    if not years:
+        return []
+    assert conversion is not None  # it converts to `code`, or `base_years` raises
+    currency = next(c for c in conversion.currencies if c.code == code)
     active_year = (in_force or {}).get("base_year") if _active(in_force, code, "constant") else None
     return [
         {"id": str(year), "label": str(year), "active": year == active_year}
-        | _unit_edit(base_id, base, {"currency": code, "prices": "constant", "base_year": year})
+        | _conversion_edit(
+            base_id, base, currency, {"currency": code, "prices": "constant", "base_year": year}
+        )
         for year in years
     ]
 
@@ -785,13 +827,18 @@ def _active(in_force: Mapping[str, Any] | None, code: str, prices: str) -> bool:
 def _current(
     currency: ConversionCurrency, *, base_id: str, base: Mapping[str, Any] | None
 ) -> dict[str, Any] | None:
-    """The current-price offer of `currency`: the years it shows and the edit that states it,
-    or `None` when no closed run of years converts (`_years`)."""
+    """The current-price offer of `currency`: the years it shows, the dataset's years its
+    rates lack and the edit that states it (`_conversion_edit`), or `None` when no closed run
+    of years converts (`_years`)."""
     coverage = _years(currency.current_years)
     if coverage is None:
         return None
     unit = {"currency": currency.code, "prices": "current"}
-    return {"coverage": coverage} | _unit_edit(base_id, base, unit)
+    return (
+        {"coverage": coverage}
+        | _without_rate(currency.current_unrated)
+        | _conversion_edit(base_id, base, currency, unit)
+    )
 
 
 def _constant(
@@ -801,21 +848,28 @@ def _constant(
     base_id: str,
     base: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """The constant-price offer of `currency`: the years it shows, its base years, and the base
-    year a request that names none completes to (`default_base_year` within them, as route
-    4's unit alternatives state it). It also has the edit that states it at that base year. `None`
-    when no closed run of years (`_years`) or no base year converts."""
-    low, high = currency.base_year_min, currency.base_year_max
+    """The constant-price offer of `currency`: the years it shows, the dataset's years whose
+    own currency has no rate, the base year a question that names none takes
+    (`conversion.settled_base_year`), and every base year that converts, as spans
+    (`base_years` lists the same years). It also has the edit that states it at that base year (`_conversion_edit`). `None` when no
+    closed run of years (`_years`) or no base year converts."""
     coverage = _years(currency.constant_years)
-    if coverage is None or low is None or high is None:
+    base_year = settled_base_year(currency.base_years, default_base_year)
+    if coverage is None or base_year is None:
         return None
-    base_year = min(max(default_base_year, low), high)
     unit = {"currency": currency.code, "prices": "constant", "base_year": base_year}
-    return {
-        "coverage": coverage,
-        "base_years": {"from": low, "to": high},
-        "base_year": base_year,
-    } | _unit_edit(base_id, base, unit)
+    return (
+        {"coverage": coverage}
+        | _without_rate(currency.constant_unrated)
+        | {"base_years": edits.year_spans(currency.base_years), "base_year": base_year}
+        | _conversion_edit(base_id, base, currency, unit)
+    )
+
+
+def _without_rate(years: Sequence[int]) -> dict[str, Any]:
+    """`{"years_without_rate": ...}`, the spans of `years`, or `{}` for none."""
+    spans = edits.year_spans(years)
+    return {"years_without_rate": spans} if spans else {}
 
 
 def _years(window: TimeWindow | None) -> dict[str, int] | None:
@@ -827,15 +881,27 @@ def _years(window: TimeWindow | None) -> dict[str, int] | None:
     return {"from": window.start_year, "to": window.end_year}
 
 
-def _unit_edit(
-    base_id: str, base: Mapping[str, Any] | None, unit: Mapping[str, Any]
+def _conversion_edit(
+    base_id: str,
+    base: Mapping[str, Any] | None,
+    currency: ConversionCurrency,
+    unit: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """`{"edit": ...}` for the edit that states `unit` as the definition's unit, checked as
-    route 5 applies it (`edits.unit_edit`), or `{}` with no `base`, or where route 5 refuses
-    it, the unit `base` already states included."""
-    if base is None:
+    """`{"edit": ...}` for the edit that states `unit`, a unit in `currency`, as the
+    definition's unit, with the years that convert where a rate is missing
+    (`edits.conversion_edit`). `{}` with no `base`, or where route 5 or a build refuses it, the
+    unit `base` already states included."""
+    current = unit["prices"] == "current"
+    coverage = _years(currency.current_years if current else currency.constant_years)
+    if base is None or coverage is None:
         return {}
-    edit = edits.unit_edit(base_id, base, unit)
+    edit = edits.conversion_edit(
+        base_id,
+        base,
+        unit,
+        years=(coverage["from"], coverage["to"]),
+        unrated=currency.current_unrated if current else currency.constant_unrated,
+    )
     return {} if isinstance(edit, edits.EditRefused) else {"edit": edit}
 
 

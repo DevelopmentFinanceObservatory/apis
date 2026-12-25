@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
 from typing import ClassVar
 
@@ -21,6 +22,7 @@ from dfo_apis.search.models.spec.resolved_facts import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
@@ -39,6 +41,8 @@ from dfo_apis.search.retrieval.units.conversion import (
     CountedConversion,
     conversion_unavailable_warning,
     counted_conversion,
+    nearest_base_years,
+    settled_base_year,
     unit_conversion,
     with_unit_conversion,
 )
@@ -49,7 +53,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
-from dfo_apis.search.retrieval.units.rate_years import request_rate_years
+from dfo_apis.search.retrieval.units.rate_years import request_base_years, request_rate_years
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
@@ -63,6 +67,7 @@ from dfo_data_tools.materialise.rates.rate_tables import (
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.rates.recipes import (
     CONVERSION_NODE_PROPERTIES,
+    RateCoverageGapError,
     RecipeNotDeclaredError,
     resolve_recipe,
 )
@@ -230,6 +235,9 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             constant_years=served,
             base_year_min=2023,
             base_year_max=2025,
+            # The rates that miss 2022 bound no base year on either side of it.
+            base_years=[year for year in range(first_year, 2026) if year != 2022],
+            current_unrated=[2022],
         ),
         ConversionCurrency(
             code="GTQ",
@@ -238,6 +246,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             constant_years=served,
             base_year_min=max(first_year, 1980),
             base_year_max=2025,
+            base_years=list(range(max(first_year, 1980), 2026)),
         ),
         ConversionCurrency(
             code="USD",
@@ -246,6 +255,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             constant_years=served,
             base_year_min=first_year,
             base_year_max=2025,
+            base_years=list(range(first_year, 2026)),
         ),
     ]
 
@@ -262,6 +272,143 @@ def test_a_currency_whose_rates_start_after_the_served_years_offers_the_years_th
         _run(1976, 2024),
         1980,
     )
+
+
+@pytest.mark.parametrize(
+    ("missing", "shown"),
+    [
+        ((), (2000, 2024)),
+        ((2000, 2001), (2002, 2024)),
+        ((2010,), (2011, 2024)),
+        ((2024,), (2000, 2023)),
+        ((2005, 2020, 2024), (2006, 2019)),
+    ],
+    ids=["none", "start", "middle", "end", "several"],
+)
+def test_an_offer_names_every_year_its_rates_lack(missing, shown):
+    """The years outside the run at current prices divide into those with a rate and those
+    without, and a build refuses only the second. Constant prices read the target's rate in
+    the base year alone, so they lack none."""
+    tables = _tables(1960)
+    rates = {**tables.rate_years, "EUR": _years(1960, 2025) - set(missing)}
+    catalogue = replace(
+        CATALOGUE,
+        tables={**CATALOGUE.tables, "ConversionRecipeDAC": replace(tables, rate_years=rates)},
+    )
+    plan = pair_plan((2000, 2024), (("observationAbout", "country/DEU"),))
+    offer = unit_conversion(
+        _usd(served=(2000, 2024)), members=offer_members(), plans=(plan,), catalogue=catalogue
+    )
+    assert offer is not None
+    euros = next(currency for currency in offer.currencies if currency.code == "EUR")
+    assert (euros.current_years, euros.current_unrated) == (_run(*shown), list(missing))
+    assert (euros.constant_years, euros.constant_unrated) == (_run(2000, 2024), [])
+    assert "current_unrated" not in euros.model_dump(mode="json")
+    held = euros.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
+    assert held.get("current_unrated", []) == list(missing)
+
+
+def test_a_base_year_that_leaves_no_entity_a_row_is_not_accepted():
+    """France's deflator ends before the served years and Germany's starts in 2000. A build
+    at a base year before 2000 would keep neither's rows, so the menu leaves it out. The
+    range every version 1 answer states is the union of both."""
+    tables = replace(
+        _tables(1960),
+        deflator_years={"country/DEU": _years(2000, 2025), "country/FRA": _years(1960, 1999)},
+    )
+    catalogue = replace(CATALOGUE, tables={**CATALOGUE.tables, "ConversionRecipeDAC": tables})
+    plan = pair_plan(
+        (2010, 2024),
+        (("financingProvider", "country/DEU"),),
+        (("financingProvider", "country/FRA"),),
+    )
+    offer = unit_conversion(
+        _usd(served=(2010, 2024)),
+        members=offer_members(roles=_DONORS),
+        plans=(plan,),
+        catalogue=catalogue,
+    )
+    assert offer is not None
+    dollars = next(currency for currency in offer.currencies if currency.code == "USD")
+    assert dollars.base_years == list(range(2000, 2026))
+    assert (dollars.base_year_min, dollars.base_year_max) == (1960, 2025)
+    assert "base_years" not in dollars.model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    ("provenance", "population", "role", "recipe_id"),
+    [
+        (CRS, "FinancialFlow", "financingProvider", "ConversionRecipeDAC"),
+        (_WEO, "EconomicProduction", "observationAbout", "ConversionRecipeIMF"),
+    ],
+    ids=["parties", "place"],
+)
+def test_the_menu_the_question_and_the_build_accept_the_same_base_years(
+    provenance, population, role, recipe_id
+):
+    """Euros lack a rate in 2022 and 2024. Each base year the menu lists converts under the
+    check a build runs, each one it leaves out refuses there, and a question reads the same
+    list from its plan."""
+    rates = {**_tables(1960).rate_years, "EUR": _years(1960, 2031) - {2022, 2024}}
+    tables = replace(_tables(1960), rate_years=rates)
+    catalogue = replace(CATALOGUE, tables={**CATALOGUE.tables, recipe_id: tables})
+    plan = pair_plan((2015, 2023), ((role, "country/DEU"),), provenance=provenance)
+    members = offer_members(population, roles=(role,))
+    offer = unit_conversion(
+        _usd(provenance, served=(2015, 2023)), members=members, plans=(plan,), catalogue=catalogue
+    )
+    assert offer is not None
+    menu = next(c for c in offer.currencies if c.code == "EUR").base_years
+    question = request_base_years(
+        plan,
+        IdentityUnitRequest(currency="EUR", prices="constant", base_year=2024),
+        lambda _sv, _key: True,
+        years=_years(2015, 2023),
+        declared_roles=(role,),
+        catalogue=catalogue,
+    )
+    assert tuple(menu) == question
+
+    exchange_rates, deflators = _rate_tables(catalogue, recipe_id)
+    years = list(range(2015, 2024))
+
+    def builds(base_year: int) -> bool:
+        try:
+            left_out = require_conversion_coverage(
+                prices="constant",
+                base_year=base_year,
+                recipe=RECIPE_BODIES[recipe_id],
+                native_currency="CurrencyUSD",
+                target_currencies=["CurrencyEUR"] * len(years),
+                deflator_entities=["country/DEU"] * len(years),
+                years=years,
+                exchange_rate_table=exchange_rates,
+                deflator_table=deflators,
+            )
+        except RateCoverageGapError:
+            return False
+        return len(left_out) < len(years)
+
+    assert menu == [year for year in range(1960, 2026) if builds(year)]
+    assert 2025 in menu and not {2022, 2024} & set(menu)
+
+
+@pytest.mark.parametrize(
+    ("accepted", "nearest", "settled"),
+    [
+        ((2022, 2023, 2024, 2025), (2024,), 2024),
+        ((2021, 2023, 2025), (2023, 2025), 2023),
+        ((2025, 2026), (2025,), 2025),
+        ((2019, 2020), (2020,), 2020),
+        ((), (), None),
+    ],
+    ids=["none", "middle", "start", "end", "nothing"],
+)
+def test_the_base_year_taken_is_the_latest_that_converts_else_the_first_after(
+    accepted, nearest, settled
+):
+    assert nearest_base_years(accepted, 2024) == nearest
+    assert settled_base_year(accepted, 2024) == settled
 
 
 _GERMAN_AID = pair_plan((1965, 2024), (("financingProvider", "country/DEU"),))

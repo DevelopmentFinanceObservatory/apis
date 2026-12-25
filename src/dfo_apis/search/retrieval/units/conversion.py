@@ -237,6 +237,42 @@ class ConversionAvailability:
             accepted = accepted & frozenset[int]().union(*self.deflator_years.values())
         return accepted
 
+    def constant_run(self, years: frozenset[int]) -> YearRun | None:
+        """The run of `years` a constant-price conversion shows, before a base year is picked."""
+        converted = self.converted_years(years=years, targets=(), prices="constant", base_year=None)
+        return longest_run(converted.years)
+
+    def accepted_base_years(self, *, targets: Collection[str], run: YearRun) -> tuple[int, ...]:
+        """The base years, in order, at which a build converts rows of the years `run` into
+        `targets` at constant prices: those of `base_years` within the years the deflator
+        table holds actual values for, in which a deflator entity with a deflator in `run`
+        has one. A base year only other entities hold leaves no row, which a build refuses.
+
+        The menus of `/v2`, the base year a question takes (`settled_base_year`) and the ones
+        a refusal names all read this."""
+        accepted = self.base_years(targets=targets)
+        if self.deflator_years:
+            accepted &= self._deflators_over(run)
+        first, last = self.tables.base_year_min, self.tables.base_year_max
+        return tuple(sorted(year for year in accepted if first <= year <= last))
+
+    def lacking_at(self, base_year: int, *, run: YearRun | None) -> ConversionTable:
+        """The table that keeps `base_year` from converting rows of the years `run`: the
+        deflators where no entity with a row there has an actual value in it, else the
+        exchange rates."""
+        actual = self.tables.base_year_min <= base_year <= self.tables.base_year_max
+        deflated = not self.deflator_years or (
+            run is not None and base_year in self._deflators_over(run)
+        )
+        return "exchange_rates" if actual and deflated else "deflators"
+
+    def _deflators_over(self, run: YearRun) -> frozenset[int]:
+        """The years with a deflator of an entity that also has one in a year of `run`."""
+        shown = frozenset(_span(run))
+        return frozenset[int]().union(
+            *(years for years in self.deflator_years.values() if years & shown)
+        )
+
     def _rates_held(self, targets: Collection[str]) -> Mapping[TermKey, frozenset[int] | None]:
         """The years the exchange-rate table contains every key of each rate term key, None for
         no key."""
@@ -244,6 +280,23 @@ class ConversionAvailability:
             "native": self.native_years,
             "target": _every(self.tables.rate_years.get(code, frozenset()) for code in targets),
         }
+
+
+def nearest_base_years(accepted: Sequence[int], year: int) -> tuple[int, ...]:
+    """The base years of `accepted` nearest to `year`: the latest at or before it, then the
+    first after it, each where there is one. `year` alone when `accepted` holds it."""
+    if year in accepted:
+        return (year,)
+    before = [held for held in accepted if held < year]
+    after = [held for held in accepted if held > year]
+    return (*([max(before)] if before else []), *([min(after)] if after else []))
+
+
+def settled_base_year(accepted: Sequence[int], default: int) -> int | None:
+    """The base year a constant-price request that names none takes: `default` where
+    `accepted` holds it, else the latest before it, else the first after it. None where no
+    base year converts."""
+    return next(iter(nearest_base_years(accepted, default)), None)
 
 
 def _every(year_sets: Iterable[frozenset[int]]) -> frozenset[int] | None:
@@ -465,24 +518,20 @@ def unit_conversion(
     ):
         return None
     tables = catalogue.tables[recipe.recipe_id]
-    served = _served_years(spec, tables)
+    stated = _stated_years(spec)
+    served = tables.years if stated is None else stated
+    # With no stated window the years a build reads are unknown, so none is said to lack a rate.
+    read = stated or frozenset()
     deflator_entities = _deflator_entities(recipe, members, plans)
     availability = ConversionAvailability.of(
         tables, recipe, natives=natives, deflator_entities=deflator_entities or ()
     )
-    constant = (
-        longest_run(
-            availability.converted_years(
-                years=served, targets=(), prices="constant", base_year=None
-            ).years
-        )
-        if deflator_entities is not None
-        else None
-    )
+    constant = availability.constant_run(served) if deflator_entities is not None else None
     currencies = [
         currency
         for code in tables.currencies
-        if (currency := _currency(code, availability, served=served, constant=constant)) is not None
+        if (currency := _currency(code, availability, served=served, read=read, constant=constant))
+        is not None
     ]
     if not currencies:
         return None
@@ -492,6 +541,7 @@ def unit_conversion(
         default_base_year=catalogue.default_base_year,
         role_currencies=_role_currencies(spec, catalogue, currencies=offered),
         deflation_basis=_deflated_by(recipe, members),
+        default_year_lacks=availability.lacking_at(catalogue.default_base_year, run=constant),
     )
 
 
@@ -579,15 +629,20 @@ def _natives(spec: Spec, plans: Sequence[ReadPlan]) -> frozenset[str] | None:
     return frozenset({unit.currency})
 
 
-def _served_years(spec: Spec, tables: RecipeTables) -> frozenset[int]:
-    """Every year from the first to the last the answer's download serves. Every year the
-    tables contain when the answer states no window (it has no read plan, or its rows are
-    unknown), which then bounds no run."""
+def _span(run: YearRun) -> range:
+    """Every year of `run`."""
+    return range(run[0], run[1] + 1)
+
+
+def _stated_years(spec: Spec) -> frozenset[int] | None:
+    """Every year from the first to the last the answer's download serves. None when the
+    answer states no window (it has no read plan, or its rows are unknown), which then
+    bounds no run."""
     download = spec.resolved.download
     window = download.window if download is not None else None
     if window is None or window.start_year is None or window.end_year is None:
-        return tables.years
-    return frozenset(range(window.start_year, window.end_year + 1))
+        return None
+    return frozenset(_span((window.start_year, window.end_year)))
 
 
 def _served_recipe(spec: Spec, catalogue: ConversionCatalogue) -> ConversionRecipe | None:
@@ -636,13 +691,15 @@ def _currency(
     availability: ConversionAvailability,
     *,
     served: frozenset[int],
+    read: frozenset[int],
     constant: YearRun | None,
 ) -> ConversionCurrency | None:
     """`code`'s entry: the years a current-price request converts, and its base years, the
     run of consecutive years ending at the latest one the tables accept for `code` and every
     deflator entity (`ConversionAvailability.base_years`) within the years the deflator
     table contains actual values for, with `constant` as its constant-price years when it has
-    any. None when neither price basis converts a year."""
+    any. `read` is every year a build of the dataset reads, and the entry names those a rate
+    is missing in at each price basis. None when neither price basis converts a year."""
     tables = availability.tables
     base_years = sorted(
         year
@@ -668,7 +725,29 @@ def _currency(
         constant_years=_window(constant),
         base_year_min=run[-1] if run else None,
         base_year_max=run[0] if run else None,
+        base_years=list(availability.accepted_base_years(targets=(code,), run=constant))
+        if constant is not None
+        else [],
+        current_unrated=_unrated(availability, read, targets=(code,), prices="current"),
+        # A target's rate is read in the base year alone, so the native currencies' rates
+        # decide.
+        constant_unrated=_unrated(availability, read, targets=(), prices="constant"),
     )
+
+
+def _unrated(
+    availability: ConversionAvailability,
+    years: frozenset[int],
+    *,
+    targets: Collection[str],
+    prices: PriceBasis,
+) -> list[int]:
+    """The years of `years`, in order, in which the exchange-rate table lacks a rate a
+    conversion into `targets` at `prices` reads. A build that reads one refuses."""
+    converted = availability.converted_years(
+        years=years, targets=targets, prices=prices, base_year=None
+    )
+    return sorted(years - converted.rates)
 
 
 def _window(run: YearRun | None) -> TimeWindow | None:

@@ -12,6 +12,7 @@ HTTP error bodies use the shared RFC 9457 `ProblemDetails` type from
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TypeGuard
 
 import httpx
@@ -34,6 +35,15 @@ from dfo_data_tools.platform.wire.validation import (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class ConvertibleBaseYears:
+    """The base years a refused constant-price request could name: the one it does, and every
+    one at which the same rows convert, in order."""
+
+    asked: int
+    accepted: tuple[int, ...]
+
+
 class EngineInputError(Exception):
     """Deterministic input refusal, HTTP 400 by default, separate from infrastructure errors.
 
@@ -45,6 +55,8 @@ class EngineInputError(Exception):
     extensions. `retryable` marks a refusal a later read can withdraw, such as a member walk
     that left a candidate a later walk can settle
     (`dfo_data_tools.indexes.statvar_members.member_groups.MemberGroup.undismissed_rereadable`).
+    `convertible_base_years` are the base years a refused constant-price request could name,
+    which `/v2` states and the v1 problem leaves out.
     """
 
     def __init__(
@@ -57,9 +69,11 @@ class EngineInputError(Exception):
         alternatives: list[Alternative] | None = None,
         cause: Cause | None = None,
         retryable: bool = False,
+        convertible_base_years: ConvertibleBaseYears | None = None,
     ) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.convertible_base_years = convertible_base_years
         self.code = code
         self.status = status
         self.pointer = pointer
