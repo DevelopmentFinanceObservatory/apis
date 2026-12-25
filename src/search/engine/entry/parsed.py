@@ -159,6 +159,7 @@ from search.engine.entry.parser_parts import (
     read_parser_query,
     with_sources_alone,
 )
+from search.engine.entry.sector_words import compared_sectors
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
     DoneEvent,
@@ -446,7 +447,12 @@ def interpret_parts(
     )
     qualifier_readings = [
         read_qualifiers(
-            p, query=query, index=index, measure_index=measure_index, consumed=read.consumed
+            p,
+            query=query,
+            index=index,
+            measure_index=measure_index,
+            consumed=read.consumed,
+            compared=bool(compared_sectors([p], query=query, index=index).codes),
         )
         for p, read in zip(parts, derived, strict=True)
     ]
@@ -603,6 +609,7 @@ def interpret_parts(
             source_scope=source_scopes[i],
             coded_qualifiers=qualifier_readings[i].coded,
             bind_phrases=dropped_phrases[i],
+            unread_sectors=reader.unread_sectors[i] if reader and reader.unread_sectors else (),
             measure_qualifiers=measure_qualifiers[i],
             exclusions=exclusions.per_part[i],
             organisation_exclusions=exclusions.organisations[i],
@@ -1211,6 +1218,8 @@ async def read_request(
             reader,
             unclaimed=tuple(query_reading.unclaimed),
             every_place=query_reading.every_place,
+            unapplied=query_reading.unapplied,
+            unread_sectors=query_reading.unread_sectors,
         )
         # Two independent resolver reads. Gather raises a fault in either as itself. A part
         # whose posted sources leave it none answers before any step (`fanout`

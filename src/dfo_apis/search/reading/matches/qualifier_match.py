@@ -94,6 +94,10 @@ class QualifierMatch:
     query text, a dropped phrase, a sidecar. They locate a match and do not take any part in
     its equality, so one code read from the variable and from the query text is one
     match.
+
+    `posted` marks a purpose code a part posts by its number (`ParsedPart.purpose_codes`),
+    and `shown` is the name the answer gives it where the question does not write the number.
+    `compared` marks one the question compares with another sector, which no set joins.
     """
 
     code_system: str
@@ -103,6 +107,9 @@ class QualifierMatch:
     matched_text: str
     start: int | None = field(default=None, compare=False)
     end: int | None = field(default=None, compare=False)
+    posted: bool = field(default=False, compare=False)
+    shown: str | None = field(default=None, compare=False)
+    compared: bool = field(default=False, compare=False)
 
     @property
     def phrase(self) -> str:
@@ -158,6 +165,18 @@ class CodedQualifier:
     spans: tuple[QualifierSpan, ...]
     matches: tuple[QualifierMatch, ...]
 
+    @property
+    def posted(self) -> QualifierMatch | None:
+        """The match of a code posted by its number (`QualifierMatch.posted`), None for a
+        qualifier in words."""
+        return next((match for match in self.matches if match.posted), None)
+
+    @property
+    def shown(self) -> str:
+        """The text the answer names the qualifier by: its phrase, or the name of a posted
+        code whose number the question does not write (`QualifierMatch.shown`)."""
+        return (self.posted.shown if self.posted else None) or self.phrase
+
 
 def recall_text(variable: str, qualifiers: tuple[CodedQualifier, ...] | None) -> str:
     """Append qualifier phrases not already present, preserving their order.
@@ -166,15 +185,17 @@ def recall_text(variable: str, qualifiers: tuple[CodedQualifier, ...] | None) ->
     consumers use `variable` unchanged. Each phrase is checked against the
     running text, so duplicates within the variable or sidecar are skipped.
     Order affects the result and its response-cache key. Empty input returns
-    `variable` unchanged.
+    `variable` unchanged. A qualifier the question does not write by its phrase
+    stands by its name (`CodedQualifier.shown`).
     """
     if not qualifiers:
         return variable
     composed = variable
     for qualifier in qualifiers:
-        if normalize(qualifier.phrase) in normalize(composed):
+        phrase = qualifier.shown
+        if normalize(phrase) in normalize(composed):
             continue
-        composed = f"{composed} {qualifier.phrase}"
+        composed = f"{composed} {phrase}"
     return composed
 
 

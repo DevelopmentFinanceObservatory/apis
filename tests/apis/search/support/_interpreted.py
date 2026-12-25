@@ -40,6 +40,7 @@ def interpreted_part(variable_text: str, **fields: Any) -> InterpretedPart:
         "source_scope": None,
         "coded_qualifiers": (),
         "bind_phrases": (),
+        "unread_sectors": (),
         "measure_qualifiers": (),
         "exclusions": PartExclusions(),
         "organisation_exclusions": (),

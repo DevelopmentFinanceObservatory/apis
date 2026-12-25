@@ -35,6 +35,7 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.conjoin import BINDING_FOLDED, VARIABLES_CLAMPED, combine_regions
 from search.engine.envelope import now_ms
 from search.engine.region.result import RegionResult
+from search.engine.region.state import qualifier_dropped_warning
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import (
@@ -165,15 +166,19 @@ def test_cross_shape_both_definite():
 
 def test_same_shape_collapse():
     """Two definite same-shape regions -> both parts share the merged spec;
-    the second carries binding_folded, and the merged slot is a BindingSet."""
+    the second carries binding_folded, and the merged slot is a BindingSet. A
+    phrase neither applies warns once."""
     spec_a = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv")
     spec_b = _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv")
+    dropped = qualifier_dropped_warning("tourism")
     response = _combine(
         [
-            _rr("var A", "definite", spec_a, earliest_index=0),
-            _rr("var B", "definite", spec_b, earliest_index=1),
+            _rr("var A", "definite", spec_a, earliest_index=0, warnings=(dropped,)),
+            _rr("var B", "definite", spec_b, earliest_index=1, warnings=(dropped,)),
         ]
     )
+    said = [*response.diagnostics.warnings, *(w for p in response.parts for w in p.warnings)]
+    assert [w for w in said if w.code == QUERY_QUALIFIER_DROPPED] == [dropped]
     assert response.status == "definite"
     assert len(response.parts) == 2
     first, second = response.parts

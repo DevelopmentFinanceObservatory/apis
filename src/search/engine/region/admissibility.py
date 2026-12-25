@@ -262,7 +262,7 @@ def pinned_code_records(interpretation: Interpretation) -> tuple[ResolvedQualifi
         by_phrase.setdefault(match.phrase, []).append(match)
     return tuple(
         ResolvedQualifier(
-            text=phrase_matches[0].matched_text,
+            text=phrase_matches[0].shown or phrase_matches[0].matched_text,
             named=[GraphRef(ref=m.code_dcid, label=m.label) for m in phrase_matches],
             slot=phrase_matches[0].code_system,
             disposition="unbound",

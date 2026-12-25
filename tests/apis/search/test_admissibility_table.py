@@ -2831,17 +2831,20 @@ def test_each_rule_admits_or_refuses_a_reading(state, shape, expected):
     assert judged.admissible is (expected[0] is None)
 
 
-def test_a_reading_refused_on_a_pinned_code_names_the_codes_it_cannot_bind():
+@pytest.mark.parametrize(
+    ("shown", "text"), [(None, "health expenditure"), ("healthcare expenditure",) * 2]
+)
+def test_a_reading_refused_on_a_pinned_code_names_the_codes_it_cannot_bind(shown, text):
+    """The name the answer gives a posted code (`QualifierMatch.shown`) stands in the refusal."""
+    code = dataclasses.replace(_ADM_HEALTH_CODE, shown=shown)
     state = _part("Current health expenditure as share of GDP", places={"Kenya": (_ADM_KENYA, ())})
 
-    judged = _judged(
-        state, _ADM_EDUCATION_SHARE, {frozenset({"expenditureType"}): (_ADM_HEALTH_CODE,)}
-    )
+    judged = _judged(state, _ADM_EDUCATION_SHARE, {frozenset({"expenditureType"}): (code,)})
 
-    assert judged.pinned_codes == (_ADM_HEALTH_CODE,)
+    assert judged.pinned_codes == (code,)
     (record,) = pinned_code_records(judged)
     assert (record.text, record.slot, record.disposition) == (
-        "health expenditure",
+        text,
         "expenditureType",
         "unbound",
     )
