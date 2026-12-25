@@ -22,7 +22,6 @@ from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
     ParsedDate,
-    ParsedEntity,
     ParsedPart,
     ParsedUnit,
     SourceMention,
@@ -45,7 +44,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.function_words import NEGATION_CUE
+from dfo_apis.search.reading.words.function_words import DATA_WORDS, NEGATION_CUE
 from dfo_apis.search.reading.words.role_sets import asks_for_givers, giver_word
 from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
@@ -58,7 +57,7 @@ from dfo_apis.search.reading.words.unit_text import (
     names_unit_request,
     unit_members,
 )
-from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
+from dfo_apis.search.reading.words.word_runs import folded_words, holds_run, writes_words
 from dfo_apis.search.scope.sources import (
     match_source_words,
     normalise_source_text,
@@ -210,28 +209,30 @@ def _labelled_measure(
     return None
 
 
-def _entity_exclusions(entities: Sequence[ParsedEntity], *, query: str) -> list[Exclusion]:
-    """One exclusion per negation cue before the entities `query` leaves out: its phrase
-    runs from the cue before an entity's first occurrence (`stated_scope.negation_start`)
-    to the end of the last entity it leads, so "except Ghana and Togo" leaves out both. An
-    entity the query writes with no cue before it is a phrase by itself, and one it does not
-    write is a phrase admission keeps unblanked and discloses. Each item is an organisation
+def _entity_exclusions(texts: Sequence[str], *, query: str) -> list[Exclusion]:
+    """One exclusion per negation cue before the entities `query` leaves out, by their
+    `texts`: its phrase runs from the cue before an entity's first occurrence
+    (`stated_scope.negation_start`) to the end of the last entity it leads, so "except Ghana
+    and Togo" leaves out both. An entity the query writes with no cue before it is a phrase by
+    itself, and one it does not write is a phrase admission keeps unblanked and discloses. Each item is an organisation
     where the entity pack stores the entity's name as one (`pack.organisations_named`),
-    which the source scope can leave out, else other."""
+    which the source scope can leave out, else other. It is a publisher alone where the phrase
+    asks for data ("excluding data from the World Bank")."""
     phrases: dict[int, tuple[int, list[ExcludedItem]]] = {}
     unplaced: list[Exclusion] = []
-    for entity in entities:
+    for text in texts:
+        found = re.search(rf"(?<!\w){re.escape(text)}(?!\w)", query, re.IGNORECASE)
+        cue = negation_start(query, found.start()) if found else 0
+        before = query[cue : found.start()] if found else ""
         item = ExcludedItem(
-            span=entity.text,
-            text=entity.text,
-            kind="organisation" if organisations_named(entity.text) else "other",
-            publisher=False,
+            span=text,
+            text=text,
+            kind="organisation" if organisations_named(text) else "other",
+            publisher=not DATA_WORDS.isdisjoint(folded_words(before)),
         )
-        found = re.search(rf"(?<!\w){re.escape(entity.text)}(?!\w)", query, re.IGNORECASE)
         if found is None:
-            unplaced.append(Exclusion(phrase=entity.text, items=[item]))
+            unplaced.append(Exclusion(phrase=text, items=[item]))
             continue
-        cue = negation_start(query, found.start())
         end, items = phrases.get(cue, (found.end(), []))
         phrases[cue] = (max(end, found.end()), [*items, item])
     return [
@@ -338,7 +339,11 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
                     normalize(phrase), Exclusion(phrase=phrase.strip(), items=items)
                 )
             negated.add(normalize(phrase))
-        excluded = [entity for entity in part.entities or () if entity.excluded]
+        excluded = [entity.text for entity in part.entities or () if entity.excluded]
+        # An organisation read as a source left out is a party all the same.
+        for name in [m.text for m in part.sources if m.polarity == "exclude" and m.text]:
+            if name not in excluded and organisations_named(name) and writes_words(query, name):
+                excluded.append(name)
         for exclusion in _entity_exclusions(excluded, query=query):
             exclusions.setdefault(normalize(exclusion.phrase), exclusion)
     if not exclusions:

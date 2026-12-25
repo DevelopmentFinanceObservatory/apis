@@ -1098,8 +1098,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     binds one of them that its read plan serves, or a whole total whose marker in its dataset
     covers them, and may count them where it binds no donor or leaves the donor axis open,
     so that it reads every donor the dataset publishes, on the axis the dataset publishes
-    them on. Either way it warns `query_qualifier_dropped`, saying which in `evidence`, with
-    no `measure_not_applied` departure. An answer that binds another donor, or only IDA with
+    them on. Either way it warns `query_qualifier_dropped`, saying which in `evidence`. An answer that binds another donor, or only IDA with
     no data served for it, counts neither and says nothing."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     monkeypatch.setattr(

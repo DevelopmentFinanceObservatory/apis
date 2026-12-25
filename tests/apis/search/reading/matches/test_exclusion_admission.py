@@ -405,6 +405,12 @@ def test_a_read_swallowing_a_trailing_place_admits_as_the_read_stopping_before_i
             {("loans", "crsTypeOfFinance")},
             id="loans-after-the-scope",
         ),
+        pytest.param(
+            "ODA to Kenya excluding WFP",
+            ("WFP",),
+            set(),
+            id="an-organisation-whose-name-is-a-code-word",
+        ),
     ],
 )
 def test_a_stretch_is_judged_on_the_words_its_blank_removed(query, left_out, runs):

@@ -194,11 +194,33 @@ def test_a_negated_qualifier_a_label_holds_with_the_measure_joins_it() -> None:
     )
 
 
+_WORLD_BANK_LEFT_OUT = {
+    "sources": [{"text": "World Bank", "ref": "dc/s/WorldBank", "polarity": "exclude"}]
+}
+
+
+@pytest.mark.parametrize(
+    ("read", "phrases"),
+    [
+        (_READS["exclusion-oda-nigeria-not-world-bank"], ["excluding the World Bank"]),
+        (
+            _read("ODA to Nigeria excluding the World Bank in 2022", **_WORLD_BANK_LEFT_OUT),
+            ["excluding the World Bank"],
+        ),
+        (
+            _read("ODA to Nigeria excluding data from the World Bank", **_WORLD_BANK_LEFT_OUT),
+            [],
+        ),
+    ],
+    ids=["as-a-place", "as-a-source", "as-a-publisher"],
+)
 def test_an_excluded_organisation_leaves_its_source_out(
-    bind_catalogue: Callable[[Catalogue], None],
+    bind_catalogue: Callable[[Catalogue], None], read: dict, phrases: list[str]
 ) -> None:
     """The World Bank, excluded by its bare name, is a source the part's scope leaves out
-    and an organisation whose parties a reading may still count, as on the raw-text door."""
+    and an organisation whose parties a reading may still count, as on the raw-text door,
+    whether its reader posts it as a place or as a source. Excluded as a publisher of data, it
+    is a source alone."""
     rows = [
         ProvenanceRow(
             id=f"provenance/{name}",
@@ -210,14 +232,16 @@ def test_an_excluded_organisation_leaves_its_source_out(
         for name, publisher in [("IDS", "World Bank"), ("CRS", "OECD")]
     ]
     bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
-    read = _interpret("exclusion-oda-nigeria-not-world-bank")
-    scope = read.source_scope
+    posted = ParsedInput.model_validate(read)
+    (part,) = interpret_parts(
+        posted.parts, pointer_prefixes=["/input/parts/0"], query=posted.raw_query or ""
+    ).parts
+    scope = part.source_scope
     assert isinstance(scope, SourceScope)
     assert [(m.text, m.polarity) for m in scope.mentions] == [("World Bank", "exclude")]
-    assert read.exclusions.stretches == ()
-    (organisation,) = read.organisation_exclusions
-    assert organisation.stretch.phrase == "excluding the World Bank"
-    assert _dropped_warnings(read) == []
+    assert part.exclusions.stretches == ()
+    assert [o.stretch.phrase for o in part.organisation_exclusions] == phrases
+    assert _dropped_warnings(part) == []
 
 
 def test_with_no_query_a_negated_qualifier_is_read_from_its_part() -> None:

@@ -170,6 +170,7 @@ from dfo_data_tools.indexes.code_index.model.types import BroadReading, summable
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -668,7 +669,9 @@ def exclusion_requirements(
     function words) lies in one of its runs that names codes. A word no code names leaves
     the phrase unjudged, and so does a phrase that names no thing: "not net fragile" judges
     no answer, for "fragile" names no code, and "excluding French standard grants" judges
-    none, for leaving out every standard grant leaves out more than the French ones.
+    none, for leaving out every standard grant leaves out more than the French ones. A phrase
+    that names an organisation is unjudged too: "WFP" is also a word for the purpose "general
+    food assistance", and an answer that leaves that purpose out can count WFP's money.
 
     The requirements have no departure. The door that has the phrase discloses it unless
     every answer leaves out every run (`requirements.Judgement.met_exclusions`).
@@ -693,7 +696,11 @@ def exclusion_requirements(
             for tie in ties:
                 runs.setdefault(tie.phrase, []).extend(tie.rows)
             things = words(" ".join(exclusion.things)) - FUNCTION_WORDS
-            judged = bool(things) and things <= set().union(*map(words, runs))
+            judged = (
+                bool(things)
+                and things <= set().union(*map(words, runs))
+                and not any(map(organisations_named, exclusion.things))
+            )
             read[exclusion] = runs if judged else None
         return read[exclusion]
 

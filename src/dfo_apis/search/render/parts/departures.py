@@ -161,7 +161,8 @@ def _closest_match(fact: DepartureFact, _family: FlowFamily | None, shows_data: 
 def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
     """A price basis (the unit token's ref) is stated without its leading preposition. Any
     other dropped phrase is the user's words, quoted; one that asked to leave something
-    out (`DepartureFact.left_out`) says the search did not apply it. With no words (`asked`
+    out (`DepartureFact.left_out`) says the search did not apply it, or names the
+    organisations the figure still includes (`DepartureFact.values`). With no words (`asked`
     `None`: a resubmit, or a value no name exists for) it names what was left out
     (`DepartureFact.values`), or with `shown` the measure the answer shows in place of the
     default's (`departures.measure_shown_instead`)."""
@@ -182,7 +183,10 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
         return f"This check left out {values}."
     asked = f'You asked for "{_asked(fact)}".'
     if fact.left_out:
-        return f"{asked} The search did not apply it."
+        if not fact.values:
+            return f"{asked} The search did not apply it."
+        includes = "still includes" if fact.counted else "can still include"
+        return f"{asked} The figure {includes} {join_labels(list(fact.values))}."
     if shows_data:
         return f"{asked} This shows the measure without it."
     return f"{asked} This check left it out."

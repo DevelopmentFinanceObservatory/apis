@@ -505,6 +505,12 @@ def test_an_open_axis_keeps_a_shape_the_index_does_not_carry(
             [(_DAC1_SV,), (SUBJECT_SV,)],
             id="beside-a-subject-only-shape",
         ),
+        pytest.param(
+            frozenset({"destination"}),
+            (SUBJECT_SV, CRS_SV),
+            [(CRS_SV,)],
+            id="a-subject-only-shape-leaves-for-one-with-both-ends",
+        ),
         # With no recipient asked for, the CRS flow publishes on an axis the query does not
         # name and DAC1 reads the query as well without it (`without_unasked_axes`).
         pytest.param(frozenset(), (_DAC1_SV, CRS_SV), [(_DAC1_SV,)], id="no-open-axis"),

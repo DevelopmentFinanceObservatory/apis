@@ -94,6 +94,12 @@ from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.v2.answer.projection import project, projection_context
 from dfo_apis.v2.edits import public_base
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core as search_core
 from search.engine import enrichment
@@ -157,6 +163,7 @@ from tests.apis.search.test_minted_sources import (
 from tests.apis.search.test_response_cache_flow import READER, _new_cache, make_scope
 from tests.apis.v2.answer.conftest import unchecked_edits  # noqa: F401  # fixture
 from tests.conftest import base_response, minimal_spec
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -2762,6 +2769,79 @@ def test_an_exclusion_that_removed_nothing_is_restated_while_the_measure_holds(e
     restated = [w for w in rebuilt.warnings if w.message.startswith("The requested exclusion")]
     assert restated == (idle if kept else [])
     assert rebuilt.asked is not None and rebuilt.asked.exclusions == first.asked.exclusions
+
+
+def test_an_excluded_organisation_no_data_comes_from_is_still_counted(
+    bind_catalogue: Callable[[Catalogue], None],
+):
+    """ "ODA to Kenya in 2024 excluding the World Bank" answers DAC2a's total of the official
+    donors. No data the question reads comes from the World Bank, and the total counts its
+    IDA and IBRD, so the warning names it as a provider and the sentence says the figure can
+    include it, also where the reader posts the words as a qualifier. The part rebuilt from its entry warns alike."""
+    rows = [
+        ProvenanceRow(
+            id=ref,
+            data_commons=DFO,
+            source=SourceRef(ref=f"dc/s/{publisher.replace(' ', '')}", label=publisher),
+            name=ref.removeprefix("provenance/"),
+            url="https://example.org",
+        )
+        for ref, publisher in [("provenance/IDS", "World Bank"), ("provenance/OECDDAC2A", "OECD")]
+    ]
+    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
+    query = "ODA to Kenya in 2024 excluding the World Bank"
+    question = ParsedPart(
+        variable_text="ODA",
+        entities=[
+            ParsedEntity(text="Kenya", role_text="to"),
+            ParsedEntity(text="World Bank", role_text="from", excluded=True),
+        ],
+        time_text="2024",
+    )
+    (first,) = _definite(
+        offline_resolve(
+            ResolveRequest(
+                input=ParsedInput(parts=[question], raw_query=query),
+                response_options=ResolveOptions(),
+            ),
+            graph=minted_graph("ODA", DAC2A_NET_ODA),
+            llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        ).parts
+    )
+
+    ((spec_id, params),) = _exclusion_warnings(first)
+    assert params is not None
+    assert (spec_id, params["organisations"]) == (first.spec.spec_id, ["World Bank"])
+    (message,) = (w.message for w in first.warnings if (w.params or {}).get("organisations"))
+    assert "as a source of data" not in message
+    (departure,) = (d for d in first.departures if d.code == "measure_not_applied")
+    assert departure.text.endswith("The figure can still include the World Bank.")
+    (as_qualifier,) = _definite(
+        offline_resolve(
+            ResolveRequest(
+                input=ParsedInput(
+                    parts=[
+                        question.model_copy(
+                            update={
+                                "entities": question.entities[:1],
+                                "qualifiers": ["excluding the World Bank"],
+                            }
+                        )
+                    ],
+                    raw_query=query,
+                ),
+                response_options=ResolveOptions(),
+            ),
+            graph=minted_graph("ODA", DAC2A_NET_ODA),
+            llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        ).parts
+    )
+    assert departure.text in [d.text for d in as_qualifier.departures]
+    (rebuilt,) = _respond_without_model([first.entry], graph=minted_graph("ODA", DAC2A_NET_ODA))
+    assert _exclusion_warnings(rebuilt) == [(spec_id, params)]
+    assert message in [w.message for w in rebuilt.warnings]
 
 
 def test_an_organisation_with_more_parties_than_the_record_holds_still_warns(

@@ -14,7 +14,8 @@ answer counts or may count a code-index party (`parties_counted`, `parties_eligi
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Sequence
+import re
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Literal
 
@@ -57,6 +58,7 @@ from dfo_apis.search.scope.sources import (
     NamedSource,
     SourceCollection,
     SourceScope,
+    normalise_source_text,
     read_provenances,
     source_label,
 )
@@ -173,6 +175,19 @@ def idle_exclusion_words(scope: SourceScope | None) -> list[str]:
     return _idle_words(scope, "exclude")
 
 
+def with_idle_words(scope: SourceScope, words: Collection[str]) -> SourceScope:
+    """`scope`, a part's as its question states it, with each excluding mention quoted by one of
+    `words`, the idle ones of the part's answer (`idle_exclusion_words`), marked idle."""
+    idle = frozenset(
+        position
+        for position, (mention, named) in enumerate(
+            zip(scope.mentions, scope.references, strict=True)
+        )
+        if mention.polarity == "exclude" and _mention_words(mention, named) in words
+    )
+    return dataclasses.replace(scope, idle=idle)
+
+
 def idle_exclusion_warning(words: str) -> Warning:
     """The `query_qualifier_dropped` warning that the exclusion `words` removed nothing, its
     `params` the quoted words (`{exclusion}`), as an organisation warning's quote them. An
@@ -196,14 +211,14 @@ def asked_exclusion_warnings(
     (`engine.asked.measure_id`), states for the exclusions its question asked
     (`PartAsked.exclusions`), with no model call: one per mention that removed nothing from
     an answer of the same measure (`idle_exclusion_warning`), then one for the
-    organisations the exclusions left out as a source that `spec` counts or may count as
-    parties (`organisation_exclusion_warning`)."""
-    found = [
-        idle_exclusion_warning(exclusion.phrase)
-        for exclusion in exclusions
-        if exclusion.idle_measure == measure
-    ]
-    found += [
+    organisations the exclusions name that `spec` counts or may count as parties
+    (`organisation_exclusion_warning`), which stands for the first of the same organisation."""
+    idle = {
+        normalise_source_text(e.phrase): e.idle_measure == measure
+        for e in exclusions
+        if e.idle_measure is not None
+    }
+    counts = [
         warning
         for exclusion in exclusions
         if exclusion.organisations
@@ -212,15 +227,41 @@ def asked_exclusion_warnings(
                 spec,
                 phrase=exclusion.phrase,
                 organisations=[(o.name, frozenset(o.parties)) for o in exclusion.organisations],
+                idle=idle,
             )
         )
         is not None
     ]
-    return found
+    named = {
+        normalise_source_text(name) for warning in counts for name in _organisations_of(warning)
+    }
+    alone = [
+        e.phrase
+        for e in exclusions
+        if e.idle_measure == measure and normalise_source_text(e.phrase) not in named
+    ]
+    return [*map(idle_exclusion_warning, alone), *counts]
+
+
+def _organisations_of(warning: Warning) -> list[str]:
+    """The organisations an `organisation_exclusion_warning` names."""
+    names = (warning.params or {}).get("organisations")
+    return names if isinstance(names, list) else []
+
+
+def with_article(name: str, phrase: str) -> str:
+    """`name` with the article `phrase` writes before it: "the World Bank" from "excluding the
+    World Bank", "IMF" from "excluding IMF"."""
+    written = re.search(rf"\bthe\s+{re.escape(name)}(?!\w)", phrase, re.IGNORECASE)
+    return f"the {name}" if written else name
 
 
 def organisation_exclusion_warning(
-    spec: Spec, *, phrase: str, organisations: Sequence[tuple[str, AbstractSet[str]]]
+    spec: Spec,
+    *,
+    phrase: str,
+    organisations: Sequence[tuple[str, AbstractSet[str]]],
+    idle: Mapping[str, bool],
 ) -> Warning | None:
     """The `query_qualifier_dropped` warning of the exclusion quoted as `phrase`, which left
     `organisations`, each by its name with its parties, out as a source, on `spec`, under
@@ -231,7 +272,10 @@ def organisation_exclusion_warning(
     include the quoted phrase (`exclusion`), the organisations (`organisations`) and, in their
     order, each one's roles, " or "-joined (`roles`), and whether the reading counts it there
     or those roles may include it, "counted" or "eligible" (`evidence`): an organisation
-    counted on one role and eligible on another is named twice, once with each. None where
+    counted on one role and eligible on another is named twice, once with each. `idle` has the
+    normalised name (`normalise_source_text`) of each organisation whose exclusion removed no data, with whether that holds for the data `spec`
+    reads: the message says the exclusion was not applied to it, in place of saying it was left
+    out as a source. None where
     `spec` counts none. The raw-text door and the dataset_resubmit door both state it, so a
     part rebuilt on another dataset identifies that dataset's roles."""
     read: list[tuple[str, tuple[RoleNoun, ...], bool]] = []
@@ -242,21 +286,40 @@ def organisation_exclusion_warning(
             read.append((name, _role_nouns(spec, eligible), False))
     if not read:
         return None
-    names = " and ".join(dict.fromkeys(name for name, _, _ in read))
-    roles = " or ".join(dict.fromkeys(noun.plural for _, nouns, _ in read for noun in nouns))
-    each = " and ".join(
-        f"this answer counts {name} among its {' or '.join(n.plural for n in nouns)}"
-        if counted
-        else f"this answer's {' or '.join(n.plural for n in nouns)} may include {name}"
-        for name, nouns, counted in read
-    )
+    removed = [row for row in read if normalise_source_text(row[0]) not in idle]
+    kept = list(dict.fromkeys(name for name, _, _ in read if normalise_source_text(name) in idle))
+    said: list[str] = []
+    if removed:
+        names = " and ".join(dict.fromkeys(name for name, _, _ in removed))
+        roles = " or ".join(dict.fromkeys(noun.plural for _, nouns, _ in removed for noun in nouns))
+        each = " and ".join(
+            f"this answer counts {name} among its {' or '.join(n.plural for n in nouns)}"
+            if counted
+            else f"this answer's {' or '.join(n.plural for n in nouns)} may include {name}"
+            for name, nouns, counted in removed
+        )
+        said.append(
+            f'The requested exclusion "{phrase}" left out {names} as a source of '
+            f"data only: {each}, and search does not leave out {roles}."
+        )
+    for name in kept:
+        includes = (
+            "still includes"
+            if (name, True) in {(n, c) for n, _, c in read}
+            else "can still include"
+        )
+        shown = with_article(name, phrase)
+        reason = (
+            f"no data this question reads is published by {shown}, and the figure {includes} "
+            "its money"
+            if idle[normalise_source_text(name)]
+            else f"the figure {includes} money of {shown}"
+        )
+        said.append(f'The requested exclusion "{phrase}" was not applied: {reason}.')
     return Warning(
         code=QUERY_QUALIFIER_DROPPED,
         severity="degraded",
-        message=(
-            f'The requested exclusion "{phrase}" left out {names} as a source of '
-            f"data only: {each}, and search does not leave out {roles}."
-        ),
+        message=" ".join(said),
         spec_id=spec.spec_id,
         params={
             "exclusion": phrase,
