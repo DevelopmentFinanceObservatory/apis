@@ -61,7 +61,7 @@ from dfo_apis.v2.scope_edit import public_v2
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from scripts.consumer_equality import load_register, outcome
-from scripts.project_consumer_fixtures import is_envelope
+from scripts.project_consumer_fixtures import is_envelope, restore_base_years
 from scripts.replay_v1_v2 import judge, load_approved
 from scripts.sentence_golden import golden_parts
 from search.engine.events import ResponseEvent
@@ -573,6 +573,7 @@ def _entity(role: str, *refs: str) -> list[dict[str, str]]:
 
 _KENYA = _entity("destination", "country/KEN")
 _GROUP = {"entity_groups": {"destination": {"ref": "africa"}}}
+_DONORS = {"entity_groups": {"origin": {"total": "OfficialDonors"}}}
 
 
 @pytest.mark.parametrize(
@@ -584,9 +585,19 @@ _GROUP = {"entity_groups": {"destination": {"ref": "africa"}}}
         ({"entities": _entity("observationAbout", "country/KEN", "country/UGA")}, None),
         ({"entities": _entity("origin", "country/DEU")}, None),
         ({"entities": _KENYA} | _GROUP, None),
+        ({"entities": [*_KENYA, *_entity("origin", "OfficialDonors")]} | _DONORS, 1),
         ({}, None),
     ],
-    ids=["recipient", "and-providers", "place", "places", "provider-alone", "group", "open"],
+    ids=[
+        "recipient",
+        "and-providers",
+        "place",
+        "places",
+        "provider-alone",
+        "group",
+        "provider-group",
+        "open",
+    ],
 )
 def test_a_part_states_the_places_of_its_rows_only_where_a_build_counts_the_same(
     res: dict[str, Any], places: int | None
@@ -1976,23 +1987,11 @@ def test_each_source_the_question_names_is_a_name_beside_the_served_one(
     }
 
 
-def _accepting_base_years(response: ResolveResponse) -> ResolveResponse:
-    """`response` with the engine's list of base years, which no recording holds."""
-    for part in response.parts if isinstance(response, Resolution) else ():
-        spec = getattr(part, "spec", None)
-        conversion = spec.resolved.unit_conversion if spec is not None else None
-        for currency in conversion.currencies if conversion is not None else ():
-            low, high = currency.base_year_min, currency.base_year_max
-            if low is not None and high is not None:
-                currency.base_years = list(range(low, high + 1))
-    return response
-
-
 def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
     """Every recorded answer: each response of the contract's client scenarios that
     validates as a v1 answer, and the sentence panel. A recording states the range of base
     years a version 1 answer does, so each currency accepts every year of it
-    (`_accepting_base_years`)."""
+    (`restore_base_years`)."""
     out: list[tuple[str, ResolveResponse]] = []
     for path in sorted(SCENARIO_DIR.glob("*.json")):
         for number, exchange in enumerate(json.loads(path.read_text())["exchanges"]):
@@ -2004,7 +2003,10 @@ def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
             except ValidationError:
                 continue
             out.append((f"{path.stem}/{number}", response))
-    return [(name, _accepting_base_years(response)) for name, response in (*out, *PANEL)]
+    out.extend(PANEL)
+    for _, response in out:
+        restore_base_years(response)
+    return out
 
 
 def _unit_alternatives(spec: dict[str, Any]) -> list[dict[str, Any]]:
