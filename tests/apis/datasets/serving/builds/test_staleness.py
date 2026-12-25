@@ -369,9 +369,19 @@ _BOUND = {"roles": {"provider": ["country/DEU"]}}
         ({}, {"open_roles": ["provider"], "party_totals": "left_out"}, None),
         ({}, {**_BOUND, "steps": [{"operation": "mean"}]}, StaleReason.ABSENT_YEARS),
         ({"years_reported": {}}, {**_BOUND, "steps": [{"operation": "mean"}]}, None),
+        ({}, {**_BOUND, "steps": [{"operation": "min"}]}, StaleReason.ABSENT_YEARS),
         ({}, {**_BOUND, "steps": [{"operation": "sum"}]}, None),
     ],
-    ids=["every-row", "marked", "bound", "opened", "mean", "mean-of-reported-years", "sum"],
+    ids=[
+        "every-row",
+        "marked",
+        "bound",
+        "opened",
+        "mean",
+        "mean-of-reported-years",
+        "lowest",
+        "sum",
+    ],
 )
 def test_a_derived_head_computed_under_an_earlier_rule_is_due_a_build(
     monkeypatch, facts, definition, reason

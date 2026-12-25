@@ -171,11 +171,13 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     summed_codes,
 )
 from dfo_apis.datasets.analysis.builds.absent_years import (
+    Codes,
     Runs,
     base_read,
     counted_years,
     reported_with,
     runs,
+    with_codes,
     years_in,
 )
 from dfo_apis.datasets.analysis.builds.base_years import (
@@ -596,7 +598,8 @@ class Recorded:
     again keeps its figures with a caution, where any other version is refused (`shared_series`).
     `years_reported` are the years its donors reported in, by which it averaged over years
     (`absent_years`), empty for one that averaged the years with a row alone, and `None` for a
-    build that is no rebuild."""
+    build that is no rebuild. `states_years` says that the version has the member for them, empty or
+    not, which its rebuild then writes too."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
@@ -604,6 +607,7 @@ class Recorded:
     keeps_unstated_totals: bool = False
     version_id: str | None = None
     years_reported: ReportedYears | None = None
+    states_years: bool = False
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
@@ -612,16 +616,19 @@ class Recorded:
             return cls()
         keeps = not reads_without_totals(version.facts)
         reported = cast("ReportedYears", version.facts.get(YEARS_REPORTED) or {})
+        states = YEARS_REPORTED in version.facts
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
             return cls(
                 keeps_unstated_totals=keeps,
                 version_id=version.version_id,
                 years_reported=reported,
+                states_years=states,
             )
         return cls(
             keeps_unstated_totals=keeps,
             years_reported=reported,
+            states_years=states,
             version_id=version.version_id,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
@@ -631,7 +638,8 @@ class Recorded:
 
 type ReportedYears = Mapping[str, Mapping[str, Sequence[Sequence[int]]]]
 """The runs of years in which each donor reported, by base version and the donors of a line, an
-empty name for every donor of the dataset (`absent_years.YEARS_REPORTED`)."""
+empty name for every donor of the dataset, and those in which any donor has an amount under the
+codes of a line, by the codes (`absent_years.YEARS_REPORTED`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1898,7 +1906,8 @@ class StoredVersions:
         )
         if self.recorded_years is not None and recorded is None:
             return None
-        variables = reported_with(resolved_variables(version), self.groupby_index)
+        index, refs = self.groupby_index, resolved_variables(version)
+        variables = reported_with(refs, index)
         if not variables:
             return None
         coverage = self.coverage
@@ -1914,15 +1923,30 @@ class StoredVersions:
                         coverage().years_held(
                             variables=variables, bound={"donor": donors} if donors else {}
                         )
+                        & coverage().years_held(variables=list(map(bare_dcid, refs)))
                     )
                 )
             return years_in(found[key])
 
         to = cast("Mapping[str, Any]", version.facts.get("coverage") or {}).get("to")
+
+        def in_use(codes: Codes) -> frozenset[int] | None:
+            if (under := with_codes(refs, codes, index)) is None:
+                return None
+            held, key = under
+            if key not in found:
+                found[key] = (
+                    [list(run) for run in recorded.get(key, ())]
+                    if recorded is not None
+                    else runs(coverage().years_held(variables=held))
+                )
+            return years_in(found[key])
+
         return counted_years(
             read,
             self._definition(version.dataset_id),
             reported=functools.cache(reported),
+            in_use=functools.cache(in_use),
             newest=None if version.release == self.release else int(to or 0),
         )
 
@@ -2969,7 +2993,7 @@ def build_derived(
             facts[KEEPS_AMOUNTS] = True
         if not recorded.keeps_unstated_totals:
             facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
-        if recorded.version_id is None or recorded.years_reported:
+        if recorded.version_id is None or recorded.states_years:
             facts[YEARS_REPORTED] = source.years_reported
         sides = Sides(
             definition["steps"],

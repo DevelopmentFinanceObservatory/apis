@@ -3,11 +3,16 @@
 A donor's amounts have a row for each year it gave something, and mostly none for a year it gave
 nothing, so an average over the rows alone is one over the years with aid. In a dataset declared so
 (`declarations.ABSENT_YEARS_READ_ZERO`) a mean over years counts the years asked for in which the
-donor reported (`counted_years`). It leaves these out:
+donor reported (`counted_years`), and so does the lowest value. Both leave these out:
 
 - A year in which the donor reported nothing of the same measure to that dataset, which the
   release's coverage gives: it began later, stopped, or nobody has reported the year yet. A line
   that adds several donors counts a year in which any of them reported.
+- A year in which no donor at all has an amount under the line's codes (`with_codes`): the code
+  came into use later, or its figures for the year are not out.
+- A year its source has only part of, such as the current one in IATI, which the source's import
+  marks (`dfo_data_tools.indexes.source_facts.held_back`) and a coverage read leaves out.
+- A year outside those the input asked for, which nobody read.
 - A year in which a line has rows of group totals alone, which the read of an input left out.
 - A year after the last an input has, where a later release than the input's gives the coverage.
 
@@ -15,7 +20,7 @@ An input counts by this rule where each step between it and the mean keeps rows 
 a year. A value that a step chose, divided or compared can be missing for another reason, as can an
 amount whose conversion has no deflator or rate.
 
-A version records the years its donors reported (`YEARS_REPORTED`), so a rebuild of it repeats its
+A version records the years its donors reported and its codes were in use (`YEARS_REPORTED`), so a rebuild of it repeats its
 figures. A version without that member averaged the years with a row alone, and so does its rebuild,
 while its dataset is built again (`staleness.StaleReason.ABSENT_YEARS`).
 """
@@ -27,7 +32,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
 from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.spec.op_spec import Verb
@@ -49,6 +54,9 @@ _BASIS = ("financialFlowType", "financialObligationType", "nettingBasis")
 
 type Runs = list[list[int]]
 """Years as the first and last of each run of them."""
+
+type Codes = frozenset[tuple[str, frozenset[str]]]
+"""The values that some columns of codes or variables keep (`with_codes`)."""
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,38 @@ def reported_with(refs: Collection[str], index: CodeIndex) -> tuple[str, ...]:
     )
 
 
+def with_codes(
+    refs: Collection[str], kept: Codes, index: CodeIndex
+) -> tuple[frozenset[str], str] | None:
+    """Those of the variables `refs` whose amounts have the values `kept` of some columns, a
+    variable, or a code or one above it, and a name for those values. `None` where they leave out
+    none of `refs`. A column that says nothing of `refs`, such as the name of a sum of several,
+    leaves out none."""
+    found = every = frozenset(map(bare_dcid, refs))
+    codes = {
+        dcid: {} if (row := index.statvar_by_dcid(dcid)) is None else row.constraint_properties
+        for dcid in every
+    }
+    named: list[str] = []
+    for column, values in kept:
+        if column == STAT_VAR_COLUMN:
+            if of_base := values & every:
+                found &= of_base
+                named.append("|".join(sorted(of_base)))
+            continue
+        axis = column.removeprefix(STAT_VAR_PREFIX)
+        if not any(axis in of for of in codes.values()):
+            continue
+        found = frozenset(
+            dcid
+            for dcid in found
+            if (code := codes[dcid].get(axis)) is not None
+            and (code in values or any(index.code_within(code, value) for value in values))
+        )
+        named.append("|".join(sorted(values)))
+    return None if found == every else (found, " ".join(sorted(named)))
+
+
 def _measure(row: StatVarRow) -> tuple[object, ...]:
     return row_five_tuple(row), *(row.constraint_properties.get(name) for name in _BASIS)
 
@@ -137,11 +177,13 @@ def counted_years(
     definition: Mapping[str, Any],
     *,
     reported: Callable[[frozenset[str]], frozenset[int]],
+    in_use: Callable[[Codes], frozenset[int] | None],
     newest: int | None,
 ) -> ZeroYears | None:
     """The years without a row that a mean over `read` counts as zero. `definition` is that of its
     base, as either identity version writes it, `reported` gives the years in which any of
-    some donors reported, of every donor for none, and `newest` is the last year the coverage may
+    some donors reported, of every donor for none, and `in_use` those in which any donor has an
+    amount under some codes, `None` for codes that leave out no variable of the base. `newest` is the last year the coverage may
     say anything of. `None` where the input states one year, or its steps keep none of its donors."""
     window = definition.get("requested_window") or definition.get("window") or {}
     first, last = (
@@ -170,6 +212,12 @@ def counted_years(
     if named is not None and not named:
         return None
 
+    coded = [
+        (each["column"], frozenset(map(bare_dcid, each["values"])))
+        for each in read.predicates
+        if each["kind"] == "category_match" and _is_code(each["column"])
+    ]
+
     def of_line(cells: Mapping[str, str]) -> frozenset[int]:
         own = frozenset(bare_dcid(cell) for column, cell in cells.items() if column in _DONORS)
         described = any(
@@ -178,10 +226,17 @@ def counted_years(
         if not own and (described or not told):
             return frozenset()
         donors = own or named
+        of_cells = [
+            (column, frozenset({bare_dcid(cell)}))
+            for column, cell in cells.items()
+            if _is_code(column)
+        ]
+        used = in_use(frozenset((*coded, *of_cells)))
         return frozenset(
             year
             for year in reported(donors or frozenset())
-            if (newest is None or year <= newest)
+            if (used is None or year in used)
+            and (newest is None or year <= newest)
             and str(year) not in read.without
             and all(_passes(year, each) for each in periods)
         )
@@ -192,6 +247,15 @@ def counted_years(
         first=max((year for year in (first, low) if year is not None), default=None),
         last=min((year for year in (last, high) if year is not None), default=None),
     )
+
+
+def _is_code(column: str) -> bool:
+    """Whether `column` has the variable of an amount or one of its codes, and no party or place."""
+    if column == STAT_VAR_COLUMN:
+        return True
+    return column.startswith(STAT_VAR_PREFIX) and not column.removeprefix(
+        STAT_VAR_PREFIX
+    ).startswith("financing")
 
 
 def _passes(year: int, predicate: Mapping[str, Any]) -> bool:
@@ -244,9 +308,11 @@ def years_in(found: Sequence[Sequence[int]]) -> frozenset[int]:
 __all__ = [
     "YEARS_REPORTED",
     "BaseRead",
+    "Codes",
     "base_read",
     "counted_years",
     "reported_with",
     "runs",
+    "with_codes",
     "years_in",
 ]

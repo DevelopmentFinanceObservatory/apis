@@ -43,9 +43,9 @@ class YearsHeld:
 
 @dataclass(frozen=True, kw_only=True)
 class ZeroYears:
-    """The years in which a line with no row counts as zero in a mean over years. `of_line` gives
-    them for the cells of a line by column, and `first` and `last` bound the years asked for, `None`
-    where the year a row is first or last in does."""
+    """The years in which a line with no row counts as zero in a mean or a lowest value over years.
+    `of_line` gives them for the cells of a line by column, and `first` and `last` bound the years
+    that were read, `None` where the year a row is first or last in does."""
 
     of_line: Callable[[Mapping[str, str]], Collection[int]]
     first: int | None = None
@@ -64,8 +64,9 @@ def zero_years(
     window: tuple[int, int] | None,
 ) -> tuple[YearsOfLines, tuple[int, int] | None]:
     """The years that count as zero for each line of `table`, its cells of `columns`, and the years
-    asked for, which are those of `window` where a step states one. A line with no row at all is no
-    line. Without `zeros`, no year counts and the window is the one given."""
+    asked for, which are those of `window` where a step states one. A year of `window` outside those
+    that were read counts for no line, since nobody knows what it holds. A line with no row at all
+    is no line. Without `zeros`, no year counts and the window is the one given."""
     if zeros is None or not table.num_rows:
         return {}, window
     names = tuple(columns)
@@ -82,7 +83,12 @@ def zero_years(
         min(years) if zeros.first is None else zeros.first,
         max(years) if zeros.last is None else zeros.last,
     )
-    asked = frozenset(range(first, last + 1))
+    asked = frozenset(
+        year
+        for year in range(first, last + 1)
+        if (zeros.first is None or year >= zeros.first)
+        and (zeros.last is None or year <= zeros.last)
+    )
     found: dict[KeyPairs, frozenset[int]] = {}
     for key, of_key in held.items():
         line = tuple(zip(names, key, strict=True))

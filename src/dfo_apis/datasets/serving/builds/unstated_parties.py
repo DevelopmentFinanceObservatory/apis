@@ -74,8 +74,9 @@ def parties_read_with_totals(definition: Mapping[str, Any]) -> frozenset[RoleAxi
 
 
 def averages(step: Mapping[str, Any]) -> bool:
-    """Whether the canonical `step` makes a mean."""
-    return step.get("operation") == "mean"
+    """Whether the canonical `step` makes a mean or takes the lowest value, which a year without a
+    row changes where it counts as zero (`analysis.builds.absent_years`)."""
+    return step.get("operation") in ("mean", "min")
 
 
 def reads_without_totals(facts: Mapping[str, object]) -> bool:
