@@ -548,7 +548,8 @@ def _several(
     measure of the one part that lost a code, and other words are qualifiers. A part that lost a
     code and has no stretch does not apply those that are no part's, or any where there are
     none. A sector's name that is still no part's is not applied by each part that asks for aid
-    and names no sector, or where there is none, by each that asks for aid."""
+    and names no sector, or where there is none, by each that asks for aid. Words that are the
+    qualifier of a part are applied there."""
     unapplied: list[list[str]] = [[] for _ in parts]
     losing = [i for i, gone in enumerate(lost) if gone]
     stretches = words.stretches() if losing else []
@@ -573,8 +574,10 @@ def _several(
             parts[i] = _with_qualifiers(parts[i], [words.text(start, end)])
         words.unread[start:end] = [False] * (end - start)
     aid = bare or {i for i, part in enumerate(parts) if words.bare(part, coded=True)}
+    posted = {tuple(folded_words(text)) for part in parts for text in part.qualifiers}
+    left = [text for text in words.unread_names() if tuple(folded_words(text)) not in posted]
     for i in aid.difference(losing):
-        unapplied[i] = words.unread_names()
+        unapplied[i] = [*left]
     return parts, [[text[:PARSED_MAX_OPERATION_PHRASE_CHARS] for text in own] for own in unapplied]
 
 

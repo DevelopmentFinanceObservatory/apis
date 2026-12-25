@@ -1012,6 +1012,22 @@ def test_a_word_beside_no_code_is_unread_only_when_rated_below_the_bar(
         # A flow's words, and those of a table's own codes where it has no sectors, name none.
         ("public aid", (_DAC2A_SLOT,), "Net aid", {"public": 0.9}, []),
         ("multilateral aid", (_DAC1_SLOT,), "Net aid", {"multilateral": 0.9}, []),
+        # On a table of sectors, a word said as part of a term of another kind names none.
+        (
+            "aid to multilateral organisations",
+            _CRS_SLOTS,
+            "Net aid",
+            {"multilateral": 0.9, "organisations": 0.9},
+            [],
+        ),
+        ("total resource flows", _CRS_SLOTS, "Net aid", {"resource": 0.9}, []),
+        (
+            "reconstruction flows",
+            _CRS_SLOTS,
+            "Net aid",
+            {"reconstruction": 0.9},
+            [("reconstruction", ["CRSPurposeCode730"])],
+        ),
         # Nor does any word on a table that is not one of aid.
         ("environment spending", (), "Spending", {"environment": 0.9}, []),
     ],
