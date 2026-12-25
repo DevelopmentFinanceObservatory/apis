@@ -701,7 +701,22 @@ def _whole_total_read(fact: DepartureFact, _family: FlowFamily | None, shows_dat
         lead = f"No {noun} was named, so this {verb}"
     else:
         lead = f"This {verb}"
-    return f"{lead} {shown} To list each {noun}, {_members_way_back(fact, noun)}."
+    return f"{lead} {shown}{_TO_LIST_EACH}{noun}, {_members_way_back(fact, noun)}."
+
+
+_TO_LIST_EACH = " To list each "
+_OPEN_ROLES = "search again with open_roles ["
+_USE_THE_EDIT = "use the edit offered with this note"
+
+
+def with_edit_way_back(text: str, *, offered: bool) -> str:
+    """The `text` of a `whole_total_read` for a door whose answer offers an edit in place of
+    `open_roles`: its last sentence names that edit, or is left out where none is `offered`. A way back in the question's words stays."""
+    shown, _, way_back = text.rpartition(_TO_LIST_EACH)
+    noun, _, does = way_back.partition(", ")
+    if not shown or not does.startswith(_OPEN_ROLES):
+        return text
+    return f"{shown}{_TO_LIST_EACH}{noun}, {_USE_THE_EDIT}." if offered else shown
 
 
 def _members_way_back(fact: DepartureFact, noun: str) -> str:
@@ -717,7 +732,7 @@ def _members_way_back(fact: DepartureFact, noun: str) -> str:
             return f'write "each {noun}" in place of "{_asked(fact)}"'
         return f'add "for each {noun}" to the question'
     instead = f" in place of {_asked(fact)}" if fact.asked is not None else ""
-    return f"search again with open_roles ['{noun}']{instead}"
+    return f"{_OPEN_ROLES}'{noun}']{instead}"
 
 
 def _whole_total_unpublished(

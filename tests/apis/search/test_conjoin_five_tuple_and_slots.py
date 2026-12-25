@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
-
 import pytest
 
 from dfo_apis.search.models.spec.coverage import (
@@ -456,12 +454,10 @@ def _record(text: str, code: str, *, union: tuple[str, ...] = ()) -> ResolvedQua
 @pytest.mark.parametrize(
     ("codes", "union", "expected"),
     [
-        # A union one part recorded selected both, so its broader code stands alone.
-        ((_POPULATION, _HIV), (_HIV, _POPULATION), [_POPULATION]),
-        # Two parts extraction split ("HIV/AIDS and reproductive health"), neither with a
-        # union of its own. The fold is the union, and 130 holds 13040.
-        ((_POPULATION, _HIV), (), [_POPULATION]),
-        ((_HIV, _POPULATION), (), [_POPULATION]),
+        # 130 holds 13040, and the question asks for both.
+        ((_POPULATION, _HIV), (_HIV, _POPULATION), None),
+        ((_POPULATION, _HIV), (), None),
+        ((_HIV, _POPULATION), (), None),
         # Codes that do not nest stay a set whatever union was recorded.
         ((_HEALTH, _HIV), (_HEALTH, _HIV), [_HIV, _HEALTH]),
         ((_HEALTH, _HIV), (), [_HIV, _HEALTH]),
@@ -469,7 +465,7 @@ def _record(text: str, code: str, *, union: tuple[str, ...] = ()) -> ResolvedQua
         ((_HEALTH_GROUP, _EDUCATION), (), [_EDUCATION, _HEALTH, _POPULATION]),
         ((_EDUCATION, _HEALTH_GROUP), (), [_EDUCATION, _HEALTH, _POPULATION]),
         (((_EDUCATION, _WATER), _HEALTH_GROUP), (), [_EDUCATION, _HEALTH, _POPULATION, _WATER]),
-        ((_HEALTH_GROUP, _HIV), (), [_HEALTH, _POPULATION]),
+        ((_HEALTH_GROUP, _HIV), (), None),
         # Parts sharing a code would count it in both, so they stay apart.
         (((_HEALTH, _WATER), _HEALTH_GROUP), (), None),
         ((_HEALTH_GROUP, _HEALTH), (), None),
@@ -488,14 +484,14 @@ def _record(text: str, code: str, *, union: tuple[str, ...] = ()) -> ResolvedQua
         "grouping-shares-value",
     ],
 )
-def test_collapse_same_shape_drops_a_merged_value_nested_under_another(
+def test_collapse_same_shape_keeps_a_value_nested_under_another_apart(
     codes: tuple[str | tuple[str, ...], str | tuple[str, ...]],
     union: tuple[str, ...],
     expected: list[str] | None,
 ):
-    """The fold reads its members as a union, a value as a set of one. A merged code that
-    descends from another merged code drops, and one code left binds a value. Parts that
-    share a code keep the first and residualise the second."""
+    """The fold binds its members' codes as one set, a value as a set of one. Parts that
+    share a code, or one of whose codes descends from the other's, keep the first and
+    residualise the second."""
     first, second = codes
     r_a = _purpose_region(first, 0, _record("first", _first_code(first), union=union))
     r_b = _purpose_region(second, 1, _record("second", _first_code(second)))
@@ -507,12 +503,8 @@ def test_collapse_same_shape_drops_a_merged_value_nested_under_another(
         return
     assert residual == []
     binding = merged.spec.resolved.slots[0].binding
-    if len(expected) == 1:
-        assert isinstance(binding, BindingValue)
-        assert ref_dcid(binding.value.ref) == expected[0]
-    else:
-        assert isinstance(binding, BindingSet)
-        assert sorted(ref_dcid(v.ref) for v in binding.values) == sorted(expected)
+    assert isinstance(binding, BindingSet)
+    assert sorted(ref_dcid(v.ref) for v in binding.values) == sorted(expected)
     # A slot filter states one provenance: grouped only when every part grouped.
     (purpose,) = merged.spec.resolved.trace.slot_filters
     both_grouped = not isinstance(first, str) and not isinstance(second, str)
@@ -523,62 +515,18 @@ def _first_code(code: str | tuple[str, ...]) -> str:
     return code if isinstance(code, str) else code[0]
 
 
-@pytest.mark.parametrize(
-    ("posted", "codes"),
-    [
-        ((True, True), (_HIV, _POPULATION)),
-        ((True, True), (_POPULATION, _HIV)),
-        ((True, False), (_HIV, _POPULATION)),
-        ((False, True), (_POPULATION, _HIV)),
-    ],
-    ids=["both-posted", "both-posted-parent-first", "child-posted", "child-posted-second"],
-)
-def test_a_posted_identity_keeps_its_code_apart_from_a_parent(
-    posted: tuple[bool, bool], codes: tuple[str, str]
-):
-    """A region answering a dataset_resubmit's posted identity answers the figure its
-    identity names, so a fold that would drop its code (HIV/AIDS 13040) under another
-    member's parent (130) refuses, and each region answers its own Spec."""
-    r_a = dataclasses.replace(
-        _purpose_region(codes[0], 0, _record("first", codes[0])), posted_identity=posted[0]
-    )
-    r_b = dataclasses.replace(
-        _purpose_region(codes[1], 1, _record("second", codes[1])), posted_identity=posted[1]
-    )
-
-    (kept,), residual = collapse_same_shape([r_a, r_b])
-
-    assert (kept, residual) == (r_a, [("part 1", 1)])
-
-
-def test_a_posted_parent_absorbs_a_worded_child():
-    """A part read from words whose code (13040) nests under a posted identity's (130) folds
-    into it: the posted Spec loses no code and the worded part reads the union."""
-    r_a = dataclasses.replace(
-        _purpose_region(_POPULATION, 0, _record("first", _POPULATION)), posted_identity=True
-    )
-    r_b = _purpose_region(_HIV, 1, _record("second", _HIV))
-
-    (merged,), residual = collapse_same_shape([r_a, r_b])
-
-    assert residual == []
-    binding = merged.spec.resolved.slots[0].binding
-    assert isinstance(binding, BindingValue)
-    assert ref_dcid(binding.value.ref) == _POPULATION
-
-
 def test_collapse_same_shape_keeps_every_union_record_of_one_text():
     """Two members' records of one text survive the fold when one recorded a union and the
     other did not, whichever member comes first."""
     plain = _record("HIV/AIDS", _HIV)
-    joined = _record("HIV/AIDS", _HIV, union=(_HIV, _POPULATION))
+    joined = _record("HIV/AIDS", _HIV, union=(_HIV, _HEALTH))
     r_a = _purpose_region(_HIV, 0, plain)
-    r_b = _purpose_region(_POPULATION, 1, joined, _record("HIV/AIDS", _HIV))
+    r_b = _purpose_region(_HEALTH, 1, joined, _record("HIV/AIDS", _HIV))
 
     (merged,), _ = collapse_same_shape([r_a, r_b])
 
     assert merged.spec.resolved.trace.query_qualifiers == [plain, joined]
-    assert isinstance(merged.spec.resolved.slots[0].binding, BindingValue)
+    assert isinstance(merged.spec.resolved.slots[0].binding, BindingSet)
 
 
 def test_collapse_same_shape_dedupe_same_value():

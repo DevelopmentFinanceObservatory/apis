@@ -118,3 +118,16 @@ def test_a_gap_of_another_cause_keeps_its_own_words(caveat, trace):
     ]
 
     assert beside_warnings(stated, warnings, trace=trace) == stated
+
+
+def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names():
+    held = {"kind": "break_in_series", "series": [{"ref": "a"}], "text": "Mine."}
+    caution = {"code": "unit_conversion_unavailable", "detail": "Not in that unit."}
+    said = {"kind": "unit_conversion_unavailable", "text": "Not in that unit."}
+    gaps = ["caveats.0.series.0.label", "caveats.49.series.0.label"]
+
+    made = beside_warnings(_described(caveats=[held] * 50, gaps=gaps), [caution, caution], trace={})
+
+    assert made["caveats"] == [said, *[held] * 49]
+    assert made["gaps"] == ["caveats.1.series.0.label"]
+    assert beside_warnings(_described(), [caution], trace={})["caveats"] == [said]

@@ -34,7 +34,7 @@ from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
-from dfo_apis.datasets.serving.builds import publication
+from dfo_apis.datasets.serving.builds import publication, publisher_names
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, STORED_FILE_FORMATS, trace_facts
 from dfo_apis.datasets.serving.builds.files import (
@@ -77,6 +77,7 @@ from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import DescriptionRecord
+from dfo_data_tools.description.text import compose
 from dfo_data_tools.indexes.binding.release import (
     bound_release_or_none,
     bound_served_release,
@@ -88,6 +89,7 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.serving.builds._support import (
+    _STAT_VAR,
     REFRESH_DATE,
     DirectoryObjects,
     build_deps,
@@ -533,6 +535,20 @@ def test_an_expired_version_rebuilt_under_new_labels_carries_them_in_files_and_f
     series = version.facts["series"]
     assert isinstance(series, list)
     assert series[0]["label"] == "Kenya renamed"
+
+
+def test_a_version_titled_by_its_variable_has_the_publishers_name_of_it(
+    store, jobs, objects, monkeypatch
+):
+    """The title of a calculation is made of those of its inputs."""
+    monkeypatch.setattr(compose.blocks, "defined_measure", lambda *_: None)
+    monkeypatch.setattr(publisher_names, "publisher_name", {_STAT_VAR: "Aid at 2023 prices"}.get)
+
+    built = _build(store, jobs, objects, _claimed(jobs, register_definition(build_deps(store))))
+
+    sentence = _version(store, built.result_version).facts["sentence"]
+    assert isinstance(sentence, str)
+    assert sentence.startswith("Aid at 2023 prices")
 
 
 def test_a_rebuild_leaves_the_latest_version_and_its_check_as_they_were(store, jobs, objects):

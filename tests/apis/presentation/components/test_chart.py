@@ -6,6 +6,7 @@ import hashlib
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from io import BytesIO
 
 import pyarrow as pa
@@ -13,6 +14,7 @@ import pytest
 from dfo_frame_grammar import Frame
 from PIL import Image, ImageChops, ImageDraw
 
+from dfo_apis.datasets.serving.builds.price_basis import NativePrices, priced_unit
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
@@ -25,6 +27,7 @@ from dfo_apis.v2.component_render import (
     marked_history,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BILATERAL
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_amount
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
 
@@ -696,6 +699,93 @@ def test_charts_and_dimension_pickers_resolve_graph_labels() -> None:
     assert picker["labels"] == {_ETH: "Ethiopia"}
 
 
+_IN_DOLLARS = {"numerator": "USDollar", "denominator": "USDollar"}
+_DECLARED = {
+    "declared": "worldBank/NY_GDP_MKTP_KD",
+    "international": "worldBank/NY_GDP_MKTP_PP_CD",
+}
+_ASKED = {"currency": "USD", "prices": "current"}
+_PER_HEAD = {"numerator": "USDollar", "denominator": "Person"}
+
+
+@pytest.mark.parametrize("kind", ["line", "bar", "table", "key_number"])
+@pytest.mark.parametrize(
+    ("unit", "prices", "stated"),
+    [
+        ("USDollar", "current", {"currency": "USD", "prices": "current"}),
+        (
+            "ConstantPriceUSDollar2015",
+            None,
+            {"currency": "USD", "prices": "constant", "base_year": 2015},
+        ),
+        ("USDollar", None, "USDollar"),
+        ("Person", "current", "Person"),
+        (None, "current", None),
+        (_IN_DOLLARS, "current", "Ratio"),
+        (_IN_DOLLARS, None, _IN_DOLLARS),
+        (_PER_HEAD, "current", _PER_HEAD),
+        (_ASKED, "current", _ASKED),
+        (_ASKED, "declared", {"currency": "USD", "prices": "constant", "base_year": 2015}),
+        ("USDollar", "international", "Current PPP international dollars"),
+        (_ASKED, "international", "Current PPP international dollars"),
+        (
+            _PER_HEAD,
+            "international",
+            {"numerator": "Current PPP international dollars", "denominator": "Person"},
+        ),
+        (None, "declared", {"currency": "USD", "prices": "constant", "base_year": 2015}),
+    ],
+)
+def test_a_card_states_the_prices_it_is_told_and_no_others(kind, unit, prices, stated) -> None:
+    def drawn(**told):
+        stream, version = source((_ETH, "2020", 10), unit=unit)
+        chart = draw_chart(stream, version=version, kind=kind, intent={}, **told)
+        public = chart.at_revision(component_id=_COMPONENT, revision=1).public()
+        component = public["resolved_payload"]["component"]
+        [held] = component.get("series") or component.get("rows") or [component]
+        assert held["unit"] == public["fact_summary"]["unit"]
+        return held["unit"]
+
+    told = NativePrices(prices=frozenset({prices}))
+    if series := _DECLARED.get(prices):
+        amount = declared_amount([series])
+        told = NativePrices(
+            prices=frozenset({amount.prices}), amounts=frozenset({amount}), unnamed=True
+        )
+    assert drawn(priced_unit=partial(priced_unit, prices=told)) == stated
+    # The doors of /api and the check of a saved card against v1 pass nothing.
+    assert drawn() == unit
+
+
+def test_each_line_of_a_card_is_in_the_unit_of_its_own_series() -> None:
+    series = ("worldBank/NY_GDP_MKTP_PP_CD", "worldBank/NY_GDP_MKTP_CD")
+    amounts = {each: declared_amount([each]) for each in series}
+    told = NativePrices(
+        prices=frozenset({"current"}),
+        amounts=frozenset(amounts.values()),
+        by_variable=frozenset(amounts.items()),  # ty: ignore[invalid-argument-type]
+    )
+    stream, version = source(
+        (_ETH, "2020", 10), unit="USDollar", variables=tuple(f"dcid:{each}" for each in series)
+    )
+
+    chart = draw_chart(
+        stream,
+        version=version,
+        kind="line",
+        intent={"select": {"stat_var": [f"dcid:{each}" for each in series]}},
+        priced_unit=partial(priced_unit, prices=told),
+    )
+
+    component = chart.at_revision(component_id=_COMPONENT, revision=1).public()["resolved_payload"][
+        "component"
+    ]
+    units = [each["unit"] for each in component["series"]]
+    assert len(units) == 2
+    assert "Current PPP international dollars" in units
+    assert {"currency": "USD", "prices": "current"} in units
+
+
 def test_drawing_an_existing_selection_uses_the_render_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -718,7 +808,7 @@ def test_drawing_an_existing_selection_uses_the_render_limit(
     ("unit", "label"),
     [
         ("People", "People"),
-        ({"currency": "USD", "prices": "current"}, "USD/current"),
+        ({"currency": "USD", "prices": "current"}, "Current US dollars"),
         ({"numerator": "USDollar", "denominator": "Person"}, "USDollar per Person"),
         (
             {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},

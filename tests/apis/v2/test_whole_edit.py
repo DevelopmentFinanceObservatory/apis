@@ -25,6 +25,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.v2 import definitions, scope_edit, whole_edit
 from dfo_apis.v2.known import KnownDataset, KnownDefinition
 from dfo_apis.v2.problems import ProblemError
@@ -38,6 +39,7 @@ from search.engine.region import whole_totals
 from search.scope import side
 from search.scope.whole import WholeRefusal
 from tests.apis.search.scope import test_basis as basis_fixture
+from tests.apis.search.scope import test_described_scope as described_fixture
 from tests.apis.search.scope import test_provider as provider_fixture
 from tests.apis.search.scope import test_region as region_fixture
 from tests.apis.search.scope import test_whole_option as option_fixture
@@ -439,6 +441,29 @@ def test_a_base_this_process_cannot_read_is_refused_alike_by_every_edit_form(kno
         form(known())
 
     assert (refused.value.code, refused.value.pointer) == ("request_invalid", "/base")
+
+
+@pytest.mark.parametrize("slot", ["dac2aAidType", "crsTypeOfFlow"])
+def test_the_options_of_a_version_1_base_ignore_an_open_slot_its_dataset_fixes(
+    monkeypatch: pytest.MonkeyPatch, slot: str
+):
+    """Every row of the imputed table is of one aid type and one type of flow, so a stored
+    definition that leaves either open gives the definition that states it."""
+    monkeypatch.setattr(scope_edit, "enabled_rules", runtime_rules)
+    described_fixture.imputed_world(monkeypatch)
+    runtime = SimpleNamespace(request_scope=nullcontext)
+
+    def options(document) -> dict:
+        known = _known(described_fixture.stored_version_1(document))
+        return definitions._options_definition(runtime, known, [option])  # type: ignore[arg-type]
+
+    whole = described_fixture.IMPUTED
+    base = BaseIdentity.model_validate(whole)
+    scope = read_stored_scope(base, coverage=search_core.get_coverage_service().snapshot())
+    option = next(choice.active for choice in scope.compile(()).choices)
+
+    opened = described_fixture.with_slots(whole, **{slot: described_fixture.UNBOUND})
+    assert options(opened) == options(whole)
 
 
 def test_options_the_base_identity_cannot_take_are_refused_as_unavailable():

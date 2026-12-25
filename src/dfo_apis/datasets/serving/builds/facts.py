@@ -48,10 +48,17 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import Frame, parse_time_period
+from dfo_frame_grammar import Frame, parse_time_period, unit_cell_from_json
+from dfo_frame_grammar.grammar import ComposedUnit
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
-from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
+from dfo_apis.datasets.serving.builds.native_units import (
+    NativeBasis,
+    native_label,
+    quotient_label,
+    stated_unit,
+)
+from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
     refs_from_resolved_stat_vars,
@@ -94,7 +101,6 @@ from dfo_data_tools.materialise.frames.statistics import (
     series_identity,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
-from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
@@ -175,7 +181,8 @@ def read_entity_fields(
     enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
 ) -> EntityFields:
     """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
-    one batched read bounded by `deadline`.
+    one batched read bounded by `deadline`, with the publisher's name of a series the graph
+    misnames (`with_publisher_names`).
 
     Raises:
         GraphReadError: the read failed, one past its byte cap included, so the build's attempt
@@ -185,7 +192,7 @@ def read_entity_fields(
     if not requested:
         return {}
     try:
-        return enrichment.lookup(requested, deadline=deadline)
+        return with_publisher_names(enrichment.lookup(requested, deadline=deadline))
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
 
@@ -391,7 +398,7 @@ def describe_build(
         figures=result.series_statistics.figures,
         collapsed=None,
         code_index=deps.code_index,
-        enrichment=deps.enrichment,
+        enrichment=cast("EnrichmentLookup", PublisherNames(deps.enrichment)),
         deadline=deps.deadline,
     )
     title = None
@@ -458,16 +465,20 @@ def _unit_text(
     unit: object,
     fields: EntityFields,
     *,
-    price_basis: PriceBasis | None,
+    basis: NativeBasis | None,
 ) -> str | None:
-    """A unit's label: a native unit node's as v1's long download names it (`unit_label`,
-    with the row's `price_basis`), a converted or composed unit's key text
-    (`unit_key_text`)."""
-    if isinstance(unit, str):
-        parts = split_unit(unit, currency_of=unit_currency, native_price_basis=price_basis)
-        name = fields.get(unit, {}).get("label")
-        return (unit_label(parts, name) if parts is not None else None) or name or unit
+    """A unit's label: a native unit node's as v1's long download names it (`native_label`), with
+    what the row's `basis` says of it, a quotient in the words of `quotient_label`, and any other converted or composed unit its key text (`unit_key_text`)."""
+    if unit is None or isinstance(unit, str):
+        name = None if unit is None else fields.get(unit, {}).get("label")
+        return native_label(unit, basis, name) or name or unit
     if isinstance(unit, Mapping):
+        cell = unit_cell_from_json(unit)
+        if isinstance(cell, ComposedUnit):
+            named = quotient_label(cell, basis, lambda ref: fields.get(ref, {}).get("label"))
+            return named or unit_key_text(cast("Mapping[str, object]", unit))
+        if stated_unit(cell, basis) is not None:
+            return native_label(cell, basis, None)
         return unit_key_text(cast("Mapping[str, object]", unit))
     return None
 
@@ -476,15 +487,15 @@ def series_entries(
     statistics: bytes,
     *,
     fields: EntityFields,
-    price_basis: Callable[[object], PriceBasis | None],
+    price_basis: Callable[[object], NativeBasis | None],
     continuing: Sequence[ContinuedSeries] = (),
 ) -> list[dict[str, object]]:
     """One entry per observation group of v1's `series-statistics/1` table, in frame order.
     A row `continuing` admits folds into the row it continues, by the rule the statistics
     sink counts by (`folded_series`), so a group and its estimate continuation are one entry.
     The label names the group's entities by role order, after its variable when the version
-    has two or more variables. `price_basis` gives a native unit's price basis from the
-    group's `stat_var`, as v1's long layout reads it (`bundle.native_price_basis`)."""
+    has two or more variables. `price_basis` says what is known of a native unit
+    from the group's `stat_var` (`price_basis.version_price_basis`)."""
     table = pq.read_table(io.BytesIO(statistics)) if statistics else None
     if table is None or table.num_rows == 0:
         return []
@@ -499,7 +510,7 @@ def series_entries(
         unit = _unit_text(
             json.loads(row["facet"]).get("unit"),
             fields,
-            price_basis=price_basis(row["stat_var"]),
+            basis=price_basis(row["stat_var"]),
         )
         if unit is not None:
             entry["unit"] = unit
@@ -806,7 +817,7 @@ def version_facts(
     files: Mapping[FileFormat, RecordedFile],
     release: str,
     dependencies: Dependencies,
-    price_basis: Callable[[object], PriceBasis | None],
+    price_basis: Callable[[object], NativeBasis | None],
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:

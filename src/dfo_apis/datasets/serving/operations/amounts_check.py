@@ -20,6 +20,9 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
 
 - A failure that a retry can clear counts a try. The version keeps the `rules` it was checked
   under, with `tried_under` and `tried_at` for the rules and the time of the try.
+- A rebuild refused for amounts in unlike units (`shared_amounts.UNLIKE_UNITS`) is the last one: the version
+  takes today's rules and a caution in the words of the refusal. No new calculation reads such a
+  version (`StoredVersions.certain_fault`).
 - Any other failure, and a rebuild that gives another `cv_`, is the last one: the version takes
   today's rules and the caution that the check could not be made.
 """
@@ -32,7 +35,16 @@ from datetime import datetime
 from typing import Any, cast
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
-from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP, AMOUNTS_OVERLAP_SEVERITY
+from dfo_apis.datasets.wire.shared_amounts import (
+    AMOUNTS_OVERLAP,
+    AMOUNTS_OVERLAP_SEVERITY,
+    UNLIKE_UNITS,
+    certain_cause,
+)
+from dfo_apis.datasets.wire.warnings import (
+    UNIT_CONVERSION_UNAVAILABLE,
+    unlike_units_caution,
+)
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version
@@ -102,11 +114,16 @@ def checked_before(version: Version) -> bool:
 
 
 def record_unmade_check(
-    tx: Transaction, version_id: str, *, retryable: bool, began: datetime
+    tx: Transaction,
+    version_id: str,
+    *,
+    retryable: bool,
+    began: datetime,
+    problem: Mapping[str, object] | None = None,
 ) -> None:
     """Record on the stored `version_id` that the rebuild to check its amounts, whose job `began` then,
     did not give it again, for a cause a retry can clear (`retryable`) or not, as the module docstring
-    describes. Tries that ran at the same time count as one. A version whose check was settled, one
+    describes. `problem` is the one that the job failed with. Tries that ran at the same time count as one. A version whose check was settled, one
     that is not a calculation, and a withdrawn one stay as they are.
 
     The caller has locked the job's row, and this locks the version's: a transaction locks job rows
@@ -124,6 +141,19 @@ def record_unmade_check(
         v2_versions.state_facts(tx, version_id, {AMOUNTS_CHECK: check.document})
         return
     stated = cast("list[Mapping[str, Any]]", row.facts.get("warnings") or [])
+    if problem is not None and certain_cause(problem) in UNLIKE_UNITS:
+        caution = unlike_units_caution(str(problem["detail"]))
+        others = [
+            each
+            for each in stated
+            if each["detail"] != _NOT_MADE["detail"]
+            and (each["code"] != UNIT_CONVERSION_UNAVAILABLE or "inputs" in each)
+        ]
+        check = AmountsCheck(rules=SHARED_AMOUNTS_RULES)
+        v2_versions.state_facts(
+            tx, version_id, {AMOUNTS_CHECK: check.document, "warnings": [*others, caution]}
+        )
+        return
     warned = any(
         each["code"] == AMOUNTS_OVERLAP
         and "inputs" not in each

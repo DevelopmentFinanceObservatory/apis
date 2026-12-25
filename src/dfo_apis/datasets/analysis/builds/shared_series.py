@@ -352,11 +352,27 @@ def of_an_input(detail: str, measure: str | None) -> str:
     )
 
 
+def in_a_wrong_unit(detail: str, measure: str | None) -> str:
+    """The `detail` of a dataset of `measure` that is labelled with a unit it is not in, for a
+    calculation that reads it, directly or through others, and what to do there."""
+    named = f' of "{measure}"' if measure else ""
+    return (
+        f"An input of this calculation is, or reads, a dataset{named} in a unit that is not its own. "
+        f"{detail} Read that dataset with no unit, or another dataset at this input."
+    )
+
+
 def faulty_input(
-    caution: Mapping[str, Any], *, dataset_id: str, input_name: str, measure: str | None
+    caution: Mapping[str, Any],
+    *,
+    dataset_id: str,
+    input_name: str,
+    measure: str | None,
+    calculated: bool = True,
 ) -> SharedAmountsRefused:
     """The refusal to read, as the input `input_name`, a version that rests on one of `dataset_id`
-    with the certain `caution`."""
+    with the certain `caution`. A dataset that is not `calculated` has its figures in a wrong unit."""
+    says = of_an_input if calculated else in_a_wrong_unit
     params = {
         key: each
         for key, each in caution["params"].items()
@@ -368,7 +384,7 @@ def faulty_input(
             "code": "derive_step_invalid",
             "action": "fix",
             "cause": caution["params"]["cause"],
-            "detail": of_an_input(str(caution["detail"]), measure),
+            "detail": says(str(caution["detail"]), measure),
             "pointer": f"/derive/inputs/{input_name}",
             "params": {"dataset": dataset_id, **params},
         }

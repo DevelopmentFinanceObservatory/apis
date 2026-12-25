@@ -305,10 +305,14 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.builds.price_basis import (
+    KEEPS_AMOUNTS,
     QUOTIENT_PRICES,
     NativePrices,
-    native_prices,
+    prices_of,
+    stored_amounts_caution,
+    versions_under,
 )
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
@@ -336,7 +340,9 @@ from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_SUMMED,
+    UNIT_CONVERSION_UNAVAILABLE,
     reporters_summed_message,
+    unlike_units_caution,
 )
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -422,6 +428,20 @@ def _keeps_rows(step: Mapping[str, Any]) -> bool:
     return step["op"] == "filter" or (
         step["op"] == _RANK and not _reduces_years(step) and step.get("output") != "position"
     )
+
+
+def _gives_no_amounts(step: Mapping[str, Any]) -> bool:
+    """Whether the values of `step` can be other than amounts of what its inputs are amounts of."""
+    match step["op"]:
+        case "filter" | "join" | "aggregate":
+            return False
+        case "compare":
+            return step["operation"] not in ("sum", "difference")
+        case "growth":
+            return step["operation"] != "difference"
+        case "rank":
+            return step.get("output") == "position"
+    return True
 
 
 def _adds_years(step: Mapping[str, Any]) -> bool:
@@ -673,6 +693,9 @@ def _dataset_of(value: Any) -> str:
     return value if isinstance(value, str) else value["dataset"]
 
 
+_WRONG_UNIT: Mapping[str, str] = {"cause": RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value}
+
+
 @dataclass(kw_only=True)
 class StoredVersions:
     """`analysis.RootSource` over stored v2 versions: a root is the version it names, read
@@ -724,6 +747,8 @@ class StoredVersions:
     # What the `filter` steps leave of the rows of each dataset (`tree.kept_by_filters`).
     filtered: Mapping[str, Sequence[Sequence[Mapping[str, Any]]]] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
+    # Whether a step compares units by their cells alone (`UnlikeUnits`).
+    units_as_stated: bool = False
     coverage: Callable[[], CoverageIndex] | None = None
     checks_codes: bool = False
     code_rows: dict[str, dict[str, _CodeRows]] = field(default_factory=dict)
@@ -1089,16 +1114,29 @@ class StoredVersions:
             for name, value in definition["inputs"].items()
         )
 
-    def certain_fault(self, version_id: str) -> tuple[str, Mapping[str, Any]] | None:
-        """The dataset and the caution of the first version that surely counts amounts twice, of
-        `version_id` and those it was computed from, and `None` where none says so."""
+    def is_calculation(self, dataset_id: str) -> bool:
+        return bool(self._definition(dataset_id).get("steps"))
+
+    def certain_fault(
+        self, version_id: str, wrong_units: bool
+    ) -> tuple[str, Mapping[str, Any]] | None:
+        """The dataset and the caution of the first version that surely counts amounts twice, or that is a
+        calculation of amounts in unlike units (`unlike_units_caution`), of `version_id` and those it
+        was computed from, and `None` where none says so. With `wrong_units`, a base version whose
+        figures are not in the unit they are labelled with is one too (`stored_amounts_caution`)."""
         version = self.version(version_id)
+        if wrong_units and (caution := stored_amounts_caution(version)) is not None:
+            return version.dataset_id, {**caution, "params": _WRONG_UNIT}
         for warning in cast("Sequence[Mapping[str, Any]]", version.facts.get("warnings") or ()):
-            own = warning["code"] == AMOUNTS_OVERLAP and "inputs" not in warning
-            if own and (warning.get("params") or {}).get("cause"):
+            if "inputs" in warning:
+                continue
+            if warning["code"] == UNIT_CONVERSION_UNAVAILABLE and (version.inputs or wrong_units):
+                return version.dataset_id, {**warning, "params": _WRONG_UNIT}
+            counted_twice = warning["code"] == AMOUNTS_OVERLAP
+            if counted_twice and (warning.get("params") or {}).get("cause"):
                 return version.dataset_id, warning
         for each in sorted(set(version.inputs.values())):
-            if (found := self.certain_fault(each)) is not None:
+            if (found := self.certain_fault(each, wrong_units)) is not None:
                 return found
         return None
 
@@ -1780,6 +1818,8 @@ class StoredVersions:
     def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
         """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's
         (`compared_units`), by the prices the native units of the inputs under it are at."""
+        if self.units_as_stated:
+            return ComparedUnit(key=unit)
         return compared_unit(unit, native=self._prices_under(tree))
 
     def quotient_prices(self, frame: Frame, tree: Mapping[str, Any]) -> PriceBasis | None:
@@ -1796,6 +1836,17 @@ class StoredVersions:
         ):
             return None
         return self._prices_under(tree).one
+
+    def amounts_basis(
+        self, version_ids: Iterable[str], *, keeps_amounts: bool
+    ) -> Callable[[object], NativeBasis | None]:
+        """What the native units of the rows computed from `version_ids` are at, by `stat_var`
+        (`NativePrices.basis_of`), as `price_basis.version_prices` reads it of the version. A value
+        with no unit is an amount only where every step `keeps_amounts`."""
+        prices = NativePrices()
+        for version_id in version_ids:
+            prices |= self._native_prices(version_id)
+        return (prices if keeps_amounts else replace(prices, unnamed=False)).basis_of
 
     def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:
         """What is known of the native units of every input that `tree` reads (`_native_prices`)."""
@@ -1819,20 +1870,11 @@ class StoredVersions:
         have rows for as long as it has one: a definition is not deleted while a stored derived one
         names it (`v2_versions.delete_definition`)."""
         if version_id not in self.native_prices:
-            prices = NativePrices()
-            computed: set[str] = set()
-            read: set[str] = set()
-            pending = [version_id]
-            while pending:
-                if (each := pending.pop()) in read:
-                    continue
-                read.add(each)
-                version = self.version(each)
-                if version.inputs:
-                    computed.add(version.dataset_id)
-                    pending.extend(version.inputs.values())
-                else:
-                    prices |= native_prices(version, self.groupby_index)
+            under = versions_under(
+                [version_id], read=lambda ids: {each: self.version(each) for each in ids}
+            )
+            prices = prices_of(under.values(), self.groupby_index)
+            computed = {each.dataset_id for each in under.values() if each and each.inputs}
             if prices.in_percent and any(
                 verb_of(step) == "share_of"
                 for dataset in computed
@@ -2509,6 +2551,15 @@ def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
     return pc.min(periods).as_py()
 
 
+@dataclass(frozen=True, slots=True)
+class UnlikeUnits:
+    """Why a rebuild of a stored version was `refused`, whose steps put amounts in unlike units into one
+    figure, with the `detail` of that refusal."""
+
+    refused: AnalysisRefused
+    detail: str
+
+
 def build_derived(
     *,
     job: Job,
@@ -2518,12 +2569,16 @@ def build_derived(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
+    unlike: UnlikeUnits | None = None,
 ) -> Publication:
     """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
     over the input `versions`, and publish it, as the module docstring describes, replacing
-    the files of a row that lost one (`keeping.lost_files`).
+    the files of a row that lost one (`keeping.lost_files`). With `unlike`, give the stored version
+    that `recorded` is of again with its units compared by their cells alone, and with a warning of
+    what is wrong with it.
 
     Raises:
+        AnalysisRefused: The refusal of `unlike`, where the build gives another version.
         DefinitionNotBuildable: A summed root sums nothing.
         GraphReadError: The graph failed the check of what the values count twice, or the labels.
         InputUnreadable: An input version cannot be read.
@@ -2544,6 +2599,7 @@ def build_derived(
         keeps_unstated_totals=recorded.keeps_unstated_totals,
         coverage=deps.coverage.current,
         checks_codes=_checks_amounts(definition["steps"]),
+        units_as_stated=unlike is not None,
     ).reading(definition, lines=lines)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
@@ -2599,14 +2655,23 @@ def build_derived(
 
     def refuse_faulty_inputs() -> None:
         """Refuse an input whose own steps, or those under it, surely count amounts twice, as one
-        stored before a build refused them does."""
+        stored before a build refused them does. The first version of `job.dataset` is refused an
+        input in a wrong unit too, and a calculation that has a version goes on with its caution."""
+        with services.store.transaction() as tx:
+            first = not v2_versions.has_version(tx, job.dataset)
         for name, version in sorted(versions.items()):
-            if (found := source.certain_fault(version.version_id)) is not None:
+            if (found := source.certain_fault(version.version_id, first)) is not None:
                 dataset_id, caution = found
                 measure = dataset_measure(
                     dataset_id, definition_of=source.definition_of, index=deps.code_index
                 )
-                raise faulty_input(caution, dataset_id=dataset_id, input_name=name, measure=measure)
+                raise faulty_input(
+                    caution,
+                    dataset_id=dataset_id,
+                    input_name=name,
+                    measure=measure,
+                    calculated=source.is_calculation(dataset_id),
+                )
 
     def refuse_certain_faults(evaluation: Evaluation, version_id: str | None) -> None:
         """Refuse a certain fault of the inputs or of `evaluation`, whose version is `version_id`,
@@ -2702,6 +2767,8 @@ def build_derived(
             resolved_periods=resolved,
             party_totals_left_out=without_totals,
         )
+        if unlike is not None and version_id != recorded.version_id:
+            raise unlike.refused
         refuse_certain_faults(computed.evaluation, version_id)
         with services.store.transaction() as tx:
             grant = write_grants.register(
@@ -2749,6 +2816,8 @@ def build_derived(
             deadline=deps.deadline,
         )
         quotient_at = source.quotient_prices(frame, computed.evaluation.tree)
+        keeps_amounts = not source.has_step(definition, versions, such=_gives_no_amounts)
+        price_basis = source.amounts_basis(input_ids, keeps_amounts=keeps_amounts)
         row_fields = {
             **fields,
             **{ref: {**fields.get(ref, {}), "label": name} for ref, name in names.items()},
@@ -2764,6 +2833,7 @@ def build_derived(
                 enrichment=CsvEnrichment(
                     fields=row_fields,
                     code_index=deps.code_index,
+                    price_basis=price_basis,
                     quotient_prices=quotient_at,
                 ),
                 progress=progress,
@@ -2780,7 +2850,10 @@ def build_derived(
             release=release.release_id,
             resolved=resolved,
             continuing=continuing,
+            price_basis=price_basis,
         )
+        if keeps_amounts:
+            facts[KEEPS_AMOUNTS] = True
         if not recorded.keeps_unstated_totals:
             facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
         sides = Sides(
@@ -2800,7 +2873,8 @@ def build_derived(
             words=words,
             asked=asked,
         )
-        warnings = [*of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
+        of_units = [] if unlike is None else [unlike_units_caution(unlike.detail)]
+        warnings = [*of_units, *of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
         warnings += years_warnings(lacking, sides=sides, fields=fields)
@@ -2926,7 +3000,7 @@ def _recautioned_files(
 
     def said(facts: Mapping[str, object]) -> list[Mapping[str, object]]:
         warnings = cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ())
-        about = (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP)
+        about = (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP, UNIT_CONVERSION_UNAVAILABLE)
         return [each for each in warnings if each["code"] in about]
 
     return None if before == now and said(row.facts) == said(built.facts) else row.files
@@ -3630,12 +3704,14 @@ def derived_facts(
     release: str,
     resolved: Mapping[str, Any] | None,
     continuing: Sequence[ContinuedSeries] = (),
+    price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
 ) -> dict[str, object]:
     """The facts of a derived version, read from its frame. They state the rows, the first,
     latest, lowest and highest values of every line, and the span of its periods. They state
     the preview, the files and the resolved periods, with every `growth` start the
     build chose. A row `continuing` admits folds into the `series` entry it continues and into
-    `series_total` (`facts.folded_series`)."""
+    `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
+    by `stat_var` (`StoredVersions.amounts_basis`)."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
@@ -3643,7 +3719,7 @@ def derived_facts(
         statistics.write(compute_series_statistics_table(chunk))
     finished = statistics.finish()
     series = series_entries(
-        finished.data, fields=fields, price_basis=lambda _: None, continuing=continuing
+        finished.data, fields=fields, price_basis=price_basis, continuing=continuing
     )
     span = finished.figures.span
     facts: dict[str, object] = {
@@ -3681,6 +3757,7 @@ __all__ = [
     "PartiesLeftOut",
     "Recorded",
     "StoredVersions",
+    "UnlikeUnits",
     "build_derived",
     "cells_short",
     "cells_warnings",

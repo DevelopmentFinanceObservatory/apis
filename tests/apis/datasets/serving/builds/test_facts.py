@@ -13,10 +13,9 @@ from typing import cast
 
 import pyarrow.parquet as pq
 import pytest
-from dfo_frame_grammar import derive_columns, stream_frame_sha256
+from dfo_frame_grammar import derive_columns, stream_frame_sha256, unit_cell_from_json
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
-from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_select_pivot_enrich
 from dfo_apis.datasets.serving.builds import files as files_module
@@ -38,6 +37,7 @@ from dfo_apis.datasets.serving.builds.files import (
     read_codebook,
     write_version_files,
 )
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.wire.models.manifest import (
     CoverageDimension,
     CoverageModel,
@@ -78,7 +78,30 @@ _LABELS = {
     "dfo/G7": {"label": "G7"},
     "SV_A": {"label": "Aid"},
 }
-_CURRENT = native_price_basis(None, resolved_stat_var_refs=[], shape_qualifier="Nominal")
+
+
+@pytest.mark.parametrize(
+    ("unit", "basis", "label"),
+    [
+        ({"currency": "USD", "prices": "current"}, NativeBasis("current"), "USD/current"),
+        (
+            {"currency": "USD", "prices": "current"},
+            NativeBasis("current", currency="international"),
+            "Current PPP international dollars",
+        ),
+        ({"numerator": "USDollar", "denominator": "USDollar"}, NativeBasis("current"), "Ratio"),
+    ],
+)
+def test_the_facts_state_the_unit_that_the_data_is_in(unit, basis, label) -> None:
+    rows = [(*row[:5], unit_cell_from_json(unit), *row[6:]) for row in _ROWS[:1]]
+    (entry,) = series_entries(_statistics(rows), fields=_LABELS, price_basis=lambda _: basis)
+    assert entry["unit"] == label
+
+
+def _CURRENT(_stat_var: object) -> NativeBasis:
+    return NativeBasis("current")
+
+
 _DATASET = "spec_" + "d" * 32
 
 
@@ -282,6 +305,17 @@ class TestBuildFields:
         assert [asked for asked in graph.asked if asked[1] == ("name",)] == [
             (("country/NGA", "Org_Unnamed"), ("name",))
         ]
+
+    def test_a_series_the_graph_misnames_has_its_publishers_name_on_v2_alone(self):
+        gdp = "worldBank/NY_GDP_MKTP_KD"
+        graph = _NamesGraph({gdp: ("GDP (constant 2010 US$)",)}, {})
+        enrichment = EnrichmentLookup(graph)  # ty: ignore[invalid-argument-type]
+
+        fields = read_build_fields(enrichment, [gdp], deadline=None)
+
+        assert fields[gdp]["label"] == "GDP (constant 2015 US$)"
+        # `/api` reads the same cache.
+        assert enrichment.lookup([gdp])[gdp]["label"] == "GDP (constant 2010 US$)"
 
     def test_a_graph_that_names_every_node_is_read_once(self):
         graph = _NamesGraph({"country/KEN": ("Kenya",)}, GraphReadError("unread"))

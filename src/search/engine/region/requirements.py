@@ -36,6 +36,7 @@ from dfo_apis.search.retrieval.units.departures import (
     qualifier_property,
     warning_key,
 )
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER
 from search.engine.region.materialise_step import Departed
@@ -341,11 +342,7 @@ def judge(
     answers = tuple(answers)
     served = tuple(served) or (None,) * len(answers)
     uncovered = tuple(uncovered) or (None,) * len(answers)
-    elected_uncovered = (
-        tuple(q for q in state.query_qualifiers if q.evidence == "uncovered")
-        if state is not None
-        else None
-    )
+    elected_uncovered = coverage_records(state, None) if state is not None else None
     values = [r for r in requirements if isinstance(r.rule, ValueRule)]
     outcomes: list[tuple[Outcome, ...]] = []
     slot_terms: list[dict[int, ResolvedQualifier]] = []
@@ -736,6 +733,15 @@ def record_reading(state: ResolveState, records: Sequence[ResolvedQualifier]) ->
     )
 
 
+def coverage_records(
+    state: ResolveState, own: tuple[ResolvedQualifier, ...] | None
+) -> tuple[ResolvedQualifier, ...]:
+    """The coverage records of an answer: `own`, a candidate's, else the elected reading's."""
+    if own is not None:
+        return own
+    return tuple(q for q in state.query_qualifiers if q.evidence == "uncovered")
+
+
 def record_coverage(state: ResolveState, records: Sequence[ResolvedQualifier]) -> None:
     """Record each of `records`, the coverage records of a candidate the part offers
     beside or in place of the elected answer (`phase_election.judge_answer_coverage`), as
@@ -745,6 +751,21 @@ def record_coverage(state: ResolveState, records: Sequence[ResolvedQualifier]) -
     state.requirements = _record_unbound(
         state.requirements, [record for record in records if normalize(record.text) not in held]
     )
+
+
+def record_headline(
+    state: ResolveState, unread: tuple[ResolvedQualifier, ...], *, elected: bool
+) -> tuple[ResolvedQualifier, ...]:
+    """Record the words `unread` of one answer (`headline_word.unread_headline`) and return
+    those it is refused on. In refuse mode each is a requirement (`record_coverage`). In log
+    mode (`SearchSettings.qualifier_coverage`) none refuses, and the `elected` answer's join
+    the terms the pass logs (`ResolveState.would_refuse`)."""
+    if settings().qualifier_coverage != "refuse":
+        if elected:
+            state.would_refuse = (*state.would_refuse, *unread)
+        return ()
+    record_coverage(state, unread)
+    return unread
 
 
 def _record_unbound(

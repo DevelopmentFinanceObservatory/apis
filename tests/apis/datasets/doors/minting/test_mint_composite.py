@@ -74,6 +74,12 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     documenting,
     fake_catalogue_service,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
 from tests.data_tools.materialise.run import test_composite as composite_test
 
 _STACKED = DECLARED_COMPOSITES[CRS_INCLUSIVE]
@@ -159,7 +165,9 @@ def _sdmx_transport(
     return httpx.MockTransport(lambda request: _sdmx_response(populated, request))
 
 
-def _coverage(populated: Mapping[str, tuple[str, int, tuple[int, ...]]]) -> FakeCoverageService:
+def _coverage(
+    populated: Mapping[str, tuple[str, int, tuple[int, ...]]], *, unit: str = "USD"
+) -> FakeCoverageService:
     index = build_coverage_index(
         [
             (dcid, facet, _PROVIDER, _RECIPIENT, list(years))
@@ -171,7 +179,7 @@ def _coverage(populated: Mapping[str, tuple[str, int, tuple[int, ...]]]) -> Fake
         },
         facet_metadata={
             facet: FacetMetadata(
-                provenance_id=provenance, measurement_method="GrantEquivalent", unit="USD"
+                provenance_id=provenance, measurement_method="GrantEquivalent", unit=unit
             )
             for facet, provenance in _SDMX_PROVENANCE.items()
         },
@@ -274,6 +282,78 @@ def test_a_composite_mints_one_frame_over_the_years_both_components_hold():
     ]
     provenance_facets = [f for f in manifest["trace"]["facets"] if f["axis"] == "provenance"]
     assert [f["ref"] for f in provenance_facets] == [_STACKED.provenance]
+
+
+def _riyal_mint(rate_years: tuple[int, ...]) -> httpx.Response:
+    """A mint of the composite in riyals, whose rate table has `rate_years` alone."""
+    populated = _populated()
+    recipe = "ConversionRecipeDAC"
+    rates = {
+        "CurrencyUSD": dict.fromkeys(_CRS_YEARS, 1.0),
+        "CurrencySAR": dict.fromkeys(rate_years, 3.75),
+    }
+
+    def in_dollars(request: httpx.Request) -> httpx.Response:
+        served = _sdmx_response(populated, request)
+        return httpx.Response(
+            200,
+            text=served.text.replace(",USD,", ",CurrencyUSD,"),
+            headers={"content-type": served.headers["content-type"]},
+        )
+
+    arcs = {
+        **{
+            member.removeprefix("dcid:"): CONVERTIBLE_STAT_VAR_ARCS
+            for members in _members().values()
+            for member in members
+        },
+        **conversion_arcs(recipe_id=recipe, provenance_id=CRS_PROVENANCE, currencies=list(rates)),
+        **conversion_arcs(
+            recipe_id=recipe, provenance_id=IMPUTED_PROVENANCE, currencies=list(rates)
+        ),
+    }
+    bodies = recipe_table_bodies(recipe, rates=rates)
+    client = _client(
+        graph=FakeMintGraphReader(labels={_PROVIDER: "France", _RECIPIENT: "Kenya"}, arcs=arcs),
+        sdmx_transport=RateTableServer(bodies, fallback=in_dollars).transport(),
+        coverage=_coverage(populated, unit="CurrencyUSD"),
+        artifact_store=FakeArtifactStore(),
+    )
+    identity = _identity()
+    unit = {"state": "value", "request": {"currency": "SAR", "prices": "current"}}
+    identity["facets"]["unit"] = unit
+    return _mint(client, identity=identity)
+
+
+def test_a_year_without_a_rate_refuses_a_composite_only_where_it_serves_the_year():
+    """Only CRS has 2019, so the composite does not serve it. A missing 2019 rate leaves the
+    frame as every rate gives it and is counted in the record; a missing 2021 rate refuses."""
+    complete = _riyal_mint((2019, 2020, 2021))
+    assert complete.status_code == 200, complete.text
+    whole = complete.json()
+
+    minted = _riyal_mint((2020, 2021))
+
+    assert minted.status_code == 200, minted.text
+    manifest = minted.json()
+    assert manifest["content_version"] == whole["content_version"]
+    by_role = {entry["role"]: entry for entry in manifest["trace"]["components"]}
+    assert by_role["bilateral"]["rate_missing"] == {
+        "rows": 2,
+        "years": [2019],
+        "keys": ["CurrencySAR@2019"],
+    }
+    assert by_role["bilateral"]["dropped_years"] == [2019]
+    assert "rate_missing" not in by_role["imputed"]
+    assert all("rate_missing" not in entry for entry in whole["trace"]["components"])
+
+    refused = _riyal_mint((2019, 2020))
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert problem["code"] == "rate_coverage_gap"
+    assert problem["cause"]["code"] == "rate_missing"
+    assert problem["cause"]["entities"] == ["CurrencySAR@2021"]
 
 
 def test_a_pooled_hedged_mint_writes_the_serial_mint_s_bytes():

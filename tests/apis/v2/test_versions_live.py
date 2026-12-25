@@ -36,7 +36,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds import build, later_files
+from dfo_apis.datasets.serving.builds import build, later_files, price_basis
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -712,24 +712,31 @@ def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_p
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
 
 
-def test_purchasing_power_dollars_asked_for_as_us_dollars_refuse_at_the_estimate(
-    store, tmp_path, monkeypatch
-):
-    rig = _rig(store, tmp_path)
+def _asked_in_us_dollars(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the checks of the unit asked for read each definition as one that asks for GDP in
+    purchasing-power dollars as current US dollars. The rows a build reads stay as they are."""
     unit = FacetBinding(state="request", request=UnitRequest(currency="USD", prices="current"))
-    read = v2_jobs.rehydrate_stored
 
-    def asked(*args, **options):
+    def asked(requests):
         return [
             replace(
                 each,
                 stat_var="dcid:worldBank/NY_GDP_MKTP_PP_CD",
                 facet_bindings={**each.facet_bindings, "unit": unit},
             )
-            for each in read(*args, **options)
+            for each in requests
         ]
 
-    monkeypatch.setattr(v2_jobs, "rehydrate_stored", asked)
+    for module, name in ((v2_jobs, "refuse_other_amounts"), (build, "other_amounts_caution")):
+        checks = getattr(price_basis, name)
+        monkeypatch.setattr(module, name, lambda requests, checks=checks: checks(asked(requests)))
+
+
+def test_purchasing_power_dollars_asked_for_as_us_dollars_refuse_at_the_estimate(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    _asked_in_us_dollars(monkeypatch)
 
     refused = rig.post()
 
@@ -737,6 +744,80 @@ def test_purchasing_power_dollars_asked_for_as_us_dollars_refuse_at_the_estimate
     assert refused.json()["code"] == "recipe_not_declared"
     assert "read worldBank/NY_GDP_MKTP_CD for current US dollars" in refused.json()["detail"]
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+
+
+@pytest.mark.parametrize("expired", [False, True], ids=["refreshed", "expired"])
+def test_a_dataset_that_has_a_version_keeps_its_figures_and_says_what_unit_they_are_in(
+    store, tmp_path, monkeypatch, expired
+):
+    rig = _rig(store, tmp_path)
+    first = rig.post()
+    assert first.status_code == 201, first.text
+    stored = first.json()["id"]
+    _asked_in_us_dollars(monkeypatch)
+    if expired:
+        _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day'")
+    else:
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+
+    again = rig.post(body=json.dumps({"rebuild": stored})) if expired else rig.post()
+
+    assert again.status_code in (200, 201), again.text
+    assert again.json()["id"] == stored
+    [caution] = [
+        each for each in again.json()["warnings"] if each["code"] == "unit_conversion_unavailable"
+    ]
+    assert "purchasing-power dollars at current prices" in caution["detail"]
+    assert "read worldBank/NY_GDP_MKTP_CD" in caution["detail"]
+    assert not schema_errors("VersionFacts", again.json())
+
+
+def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    stored = rig.post().json()["id"]
+    [(before,)] = _sql("SELECT files FROM datasets.v2_version")
+    _asked_in_us_dollars(monkeypatch)
+    says = build.other_amounts_caution
+
+    def refreshed() -> list[str]:
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+        again = rig.post()
+        assert again.is_success and again.json()["id"] == stored, again.text
+        warnings = again.json()["warnings"]
+        return [
+            each["detail"] for each in warnings if each["code"] == "unit_conversion_unavailable"
+        ]
+
+    _sql("UPDATE datasets.v2_version SET description = NULL")
+    first = refreshed()
+    assert len(first) == 1
+    assert _sql("SELECT description IS NOT NULL FROM datasets.v2_version") == [(True,)]
+    assert refreshed() == first
+    monkeypatch.setattr(
+        build, "other_amounts_caution", lambda asked: {**(says(asked) or {}), "detail": "Reworded."}
+    )
+    assert refreshed() == ["Reworded."]
+    assert _sql("SELECT files FROM datasets.v2_version") == [(before,)]
+    assert _sql("SELECT 1 FROM datasets.operation WHERE state = 'failed'") == []
+
+
+def test_a_dataset_whose_one_version_is_withdrawn_builds_no_figures_in_a_wrong_unit(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    stored = rig.post().json()["id"]
+    _asked_in_us_dollars(monkeypatch)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'operator', 'takedown')",
+        stored,
+    )
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+
+    refused = rig.post()
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "recipe_not_declared")
+    assert _sql("SELECT id FROM datasets.v2_version") == [(stored,)]
 
 
 def test_a_deployment_without_identity_version_2_promotes_no_version_2_row(

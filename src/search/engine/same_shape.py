@@ -408,22 +408,15 @@ def _union_query_qualifiers(group: list[RegionResult]) -> list[ResolvedQualifier
     return merged
 
 
-def _simplify_merged_union(refs: list[GraphRef]) -> list[GraphRef]:
-    """Drop each of `refs` that descends from another of them.
-
-    A fold reads its members as a union, as the bind of one part reads codes a union
-    connective joins (`phase_rank_bind._combine_matches`): HIV/AIDS (13040) folded with
-    reproductive health (130) binds 130, since 130 already includes 13040. Codes that do not
-    nest keep their values, so health (120) and HIV/AIDS (13040) stay a set.
-    """
+def _nests(codes: Collection[str]) -> bool:
+    """Whether one of `codes` descends from another, so one part's figure is within
+    another's: education, level unspecified (111) under education (110)."""
     index = get_index()
-    nested = {
-        descendant
-        for ref in refs
-        for descendant in index.descendants(ref.ref)
-        if descendant != ref.ref
-    }
-    return [ref for ref in refs if ref.ref not in nested]
+    return any(
+        descendant in codes and descendant != code
+        for code in codes
+        for descendant in index.descendants(code)
+    )
 
 
 def _union_open_axis_facts(group: list[RegionResult]) -> tuple[OpenAxisFact, ...]:
@@ -888,12 +881,8 @@ def collapse_same_shape(
     - Exactly one slot differs, every member binds it to a value or, off the where axis,
       a set (a value reads as a set of one), different sets are disjoint, the union has
       at least two distinct refs, and entity buckets meet the
-      dimensionality rule. The refs drop each one nested under another
-      (`_simplify_merged_union`), and one ref left binds a value.
-
-    A member answering a dataset_resubmit's posted identity (`RegionResult.posted_identity`)
-    refuses a merge that would drop one of its codes under another member's, since a posted
-    Spec answers the figure its identity names (`_build_merged_slots`).
+      dimensionality rule, and no ref is nested under another (`_nests`). The request asked
+      for both figures, and their union would be the wider one alone.
 
     A ``where`` difference may widen one identity-entity bucket. Roster-only
     and other slot merges require identical buckets. Otherwise the merge would
@@ -968,8 +957,7 @@ def _collapse_group(
 
     A group whose merged scope compiles to another identity refuses, and the whole group
     answers apart: the members' entries would label the merged answer with a choice it does
-    not serve, as bilateral ODA folded with DAC1's total, whose union keeps the total alone
-    (`_simplify_merged_union`), would label the total bilateral."""
+    not serve."""
     if len(group) == 1:
         return [group[0]], []
     try:
@@ -1093,11 +1081,8 @@ def _build_merged_slots(
     A ``None`` key unions unbound slots after the base roster. Otherwise every
     member must bind the differing slot to graph refs, a value as a set of one and a set
     only off the where axis. Different sets must be disjoint, and the
-    sets must union to at least two distinct refs. Each ref nested under another drops
-    (`_simplify_merged_union`), except that a member answering a posted identity
-    (`RegionResult.posted_identity`) refuses a merge that would drop one of its codes. One
-    ref left binds a ``BindingValue``, more bind a ``BindingSet``. The set keeps the
-    ``set_ref`` of a member whose set it equals, else ``set_ref_for`` labels it, on what/how
+    sets must union to at least two distinct refs, none nested under another (`_nests`).
+    They bind a ``BindingSet``, which ``set_ref_for`` labels on what/how
     only because ``isPartOf`` also represents geographic containment.
     """
     if diff_key is None:
@@ -1139,38 +1124,20 @@ def _build_merged_slots(
         if ref.ref not in seen_dcids:
             seen_dcids.add(ref.ref)
             diff_refs.append(ref)
-    if len(diff_refs) < 2:
+    if len(diff_refs) < 2 or _nests(seen_dcids):
         raise _RefuseMerge
-    kept = _simplify_merged_union(diff_refs)
-    dropped = {ref.ref for ref in diff_refs} - {ref.ref for ref in kept}
-    if any(
-        region.posted_identity and codes & dropped
-        for region, codes in zip(group, member_codes, strict=True)
-    ):
-        # A posted Spec answers the figure its identity names.
-        raise _RefuseMerge
-    diff_refs = kept
 
     # Slot values may be enum values, so retain the source value_kind.
     source_vk = member_values[0][0].value_kind
-    values = [SlotValue(ref=ref, value_kind=source_vk) for ref in diff_refs]
-    binding: BindingValue | BindingSet
-    if len(values) == 1:
-        binding = BindingValue(value=values[0])
-    else:
-        # A member whose set the merge leaves whole keeps naming its group.
-        merged_codes = frozenset(ref.ref for ref in diff_refs)
-        merged_set_ref = next(
-            (
-                b.set_ref
-                for b, codes in zip(bindings, member_codes, strict=True)
-                if isinstance(b, BindingSet) and b.set_ref is not None and codes == merged_codes
-            ),
-            None,
-        )
-        if merged_set_ref is None and diff_key[0] in ("what", "how") and set_ref_for is not None:
-            merged_set_ref = set_ref_for([r.ref for r in diff_refs])
-        binding = BindingSet(values=values, set_ref=merged_set_ref)
+    merged_set_ref = (
+        set_ref_for([ref.ref for ref in diff_refs])
+        if diff_key[0] in ("what", "how") and set_ref_for is not None
+        else None
+    )
+    binding = BindingSet(
+        values=[SlotValue(ref=ref, value_kind=source_vk) for ref in diff_refs],
+        set_ref=merged_set_ref,
+    )
     return [
         sl.model_copy(update={"binding": binding}) if _slot_key_t(sl) == diff_key else sl
         for sl in base_spec.resolved.slots
@@ -1320,42 +1287,6 @@ def _merge_slot_flags(
     return sorted(merged_inapplicable), sorted(merged_unresolved)
 
 
-def _slot_codes(slot: Slot) -> frozenset[str]:
-    """The codes a slot binds, a value as a set of one, and none for an unbound slot."""
-    binding = slot.binding
-    if isinstance(binding, BindingValue):
-        values = [binding.value]
-    elif isinstance(binding, BindingSet):
-        values = binding.values
-    else:
-        return frozenset()
-    return frozenset(value.ref.ref for value in values if value.ref is not None)
-
-
-def _read_members(
-    group: list[RegionResult],
-    merged_slots: list[Slot],
-    diff_key: tuple[str, str | None] | None,
-) -> list[RegionResult] | None:
-    """The members whose plans a resolve of the merged identity reads: every member, save one
-    binding the differing slot only to codes nested under another member's, which the merged
-    identity drops (`_simplify_merged_union`). None where a member binds both a code the
-    identity keeps and one it drops, since its plan reads the observations for both."""
-    if diff_key is None:
-        return group
-    (merged,) = (slot for slot in merged_slots if _slot_key_t(slot) == diff_key)
-    kept = _slot_codes(merged)
-    members: list[RegionResult] = []
-    for region in group:
-        (slot,) = (s for s in region.spec.resolved.slots if _slot_key_t(s) == diff_key)
-        codes = _slot_codes(slot)
-        if codes <= kept:
-            members.append(region)
-        elif codes & kept:
-            return None
-    return members
-
-
 class _MergedCounts(NamedTuple):
     """The merged answer's read plan (`merged_plan.merged_read_plan`), and the coverage and
     headline stated from it, read from the request's coverage index."""
@@ -1414,8 +1345,7 @@ def _merged_counts(
     definition: DefinitionPlan,
 ) -> _MergedCounts | None:
     """The read plan a resolve of the merged identity builds, rebuilt in memory from the
-    plans of `group`, the members whose codes that identity keeps (`_read_members`), and the
-    coverage and headline a single answer states from its plan
+    plans of `group`, and the coverage and headline a single answer states from its plan
     (`coverage.answer_coverage` in the members' `RegionResult.coverage_form`,
     `coverage.answer_headline`), so `build_spec` states the merged answer's download from it
     too. With identical slots, members have one identity. Use the base's plan alone.
@@ -2119,7 +2049,6 @@ def _merge_group(
     )
     merged_shape = _merge_shape(group, base_spec, is_where)
     inapplicable_slots, unresolved_slots = _merge_slot_flags(group, merged_slots)
-    read_members = _read_members(group, merged_slots, diff_key)
     # The members share the years they ask for and opt in to the kinds any of them does.
     requested_window = _merged_window(group)
     text_recognized, grouped, measure_elected, defaulted = _merge_slot_filter_properties(group)
@@ -2161,17 +2090,13 @@ def _merge_group(
     # The identity decides which sources the merged plan reads, so it is minted first.
     definition = definition_plan(answer.identity.model_dump(mode="json", exclude_none=True))
     with recording_degraded_reads() as lost:
-        counted = (
-            None
-            if read_members is None
-            else _merged_counts(
-                read_members,
-                base_spec,
-                window=requested_window,
-                diff_key=diff_key,
-                reads=preview_reads,
-                definition=definition,
-            )
+        counted = _merged_counts(
+            group,
+            base_spec,
+            window=requested_window,
+            diff_key=diff_key,
+            reads=preview_reads,
+            definition=definition,
         )
         plan = counted.plan if counted is not None else None
         if counted is not None and plan is not None and preview_reads is not None:

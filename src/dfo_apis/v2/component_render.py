@@ -7,11 +7,13 @@ from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from io import SEEK_END
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.serving.builds.price_basis import NativePrices, priced_unit
 from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.components.mapped_card import draws_saved_card
@@ -35,7 +37,7 @@ from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
 from dfo_apis.v2.card_description import beside_rows, beside_warnings
-from dfo_apis.v2.frame_rows import served_rows
+from dfo_apis.v2.frame_rows import native_prices_of, served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -125,17 +127,26 @@ def version_payload(
     serves are route 11's JSON rows of them (`frame_rows.served_rows`, bounded
     on the projected rows without their variable names), read once the frame
     reader is free."""
+    prices = native_prices_of(runtime, version)
     payload = stored_payload(
         runtime,
         version,
         kind=kind,
         state=state,
         revision=revision,
+        prices=prices,
         describe_by=describe_by,
     )
     component = revision.id if revision is not None else None
     names = payload.pop("names", None)
-    rows = served_rows(runtime, payload["rows"], version=version, component=component, names=names)
+    rows = served_rows(
+        runtime,
+        payload["rows"],
+        version=version,
+        component=component,
+        names=names,
+        prices=prices,
+    )
     if (description := payload.get("description")) is not None:
         payload["description"] = beside_rows(description, rows, calculation=bool(version.inputs))
     return {**payload, "rows": rows}
@@ -148,11 +159,13 @@ def stored_payload(
     kind: str,
     state: Mapping[str, Any],
     revision: ComponentRevision | None = None,
+    prices: NativePrices | None = None,
     describe_by: float | None = None,
 ) -> dict[str, Any]:
     """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
-    included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to check that the selection draws a value,
-    and the `names` the drawing gave their variables. With `describe_by`
+    included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to
+    check that the selection draws a value, and the `names` the drawing gave their variables. A
+    chart states the `prices` of its native units where they are given. With `describe_by`
     (`description_deadline`), the drawing of a `revision` also has the card's `description`,
     where its version has one."""
     select = state.get("select", {})
@@ -172,6 +185,7 @@ def stored_payload(
                 intent=chart_intent(state),
                 datasets=runtime.store,
                 enrichment=runtime.enrichment if revision is not None else None,
+                priced_unit=None if prices is None else partial(priced_unit, prices=prices),
                 stored_selection=revision is not None,
                 saved_on=saved_on(
                     revision.editing_state if revision is not None else state,

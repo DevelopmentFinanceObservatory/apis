@@ -91,6 +91,11 @@ class MaterialisationRequest:
     # requests of one component materialise together, and a composite's components compose
     # into one frame (`dfo_data_tools.materialise.run.composite.compose_components`).
     component: ComponentRole | None = None
+    # Leave out a row whose own year lacks an exchange rate and record it
+    # (`ConversionRecord.rate_omitted`), where the default refuses the request with
+    # `rate_coverage_gap`. Only a read `compose_components` settles sets it, since that refuses
+    # where the composite serves such a year.
+    leave_out_missing_rates: bool = False
     # The `StatVar`'s `statType` and `measurementDenominator` as the graph read of a pinned
     # `dcid:` shape states them (`dfo_apis.datasets.identities.shape.resolve_shape`), passed into the trace's
     # `resolved_stat_vars` entry. None on a request of a described identity, which states its

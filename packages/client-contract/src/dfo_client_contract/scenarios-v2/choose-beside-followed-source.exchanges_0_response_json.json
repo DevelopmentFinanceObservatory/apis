@@ -286,7 +286,12 @@
       "base": "spec_d128bf4fdab3a45191ee3727f431cdda",
       "clear": [
        "roles.provider"
-      ]
+      ],
+      "set": {
+       "open_roles": [
+        "provider"
+       ]
+      }
      }
     }
    ],

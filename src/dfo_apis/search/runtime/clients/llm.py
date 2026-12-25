@@ -51,7 +51,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     thinking_config_for_model,
     validate_stage_thinking_levels,
 )
-from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
+from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputInvalid, LLMOutputRefused
 from dfo_apis.search.runtime.response_cache import Lease
 from dfo_data_tools.platform.telemetry.request_metrics import timed_read
 
@@ -155,7 +155,7 @@ async def generate_structured_async[SchemaT: BaseModel](
     in the enclosing `recording_llm_usage` record."""
     try:
         sampled = await _generate_structured(llm, prompt=prompt, system=system, schema=schema)
-    except LLMOutputRefused as refusal:
+    except LLMOutputInvalid as refusal:
         note_spent_usage(refusal.usage)
         raise
     note_spent_usage(sampled.usage)

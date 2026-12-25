@@ -37,12 +37,13 @@ _COMMON = {"lift", "register", "write"}
 """Store functions that read a marker and share their name with unrelated ones."""
 
 _BY_MIGRATION = {
+    "datasets/analysis/builds/build.py": {"has_version"},
     "datasets/analysis/builds/version_descriptions.py": {"get_descriptions", "withdrawals_of"},
     "datasets/analysis/roots/recorded.py": {"read_version_state"},
     "datasets/doors/minting/heads.py": {"read_stored_heads"},
     "datasets/doors/stored/description.py": {"get_withdrawal"},
     "datasets/doors/stored/versions.py": {"read_version_state"},
-    "datasets/doors/worker/v2_jobs.py": {"get_withdrawal"},
+    "datasets/doors/worker/v2_jobs.py": {"get_withdrawal", "has_version"},
     "datasets/render/retention.py": {"read_version_state"},
     "datasets/serving/builds/component_retention.py": {
         "end_keeps",
@@ -58,6 +59,7 @@ _BY_MIGRATION = {
         "revoke_pinned_pairs",
         "unkept_versions",
     },
+    "datasets/serving/builds/price_basis.py": {"described_under"},
     "datasets/serving/builds/publication.py": {
         "get_withdrawal",
         "lock_version",
@@ -115,8 +117,11 @@ _BY_MIGRATION = {
 """The names that read a marker, by the module that uses them, which the check knows by the
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
 reads, or when it guards a write of its own module alone, which an image without the module does not
-make (`amounts_check.py`). Any other new read of an older marker goes in `_BY_STATEMENT`, since an
-image can hold the migration and lack the read."""
+make (`amounts_check.py`), or a read of its own that an image without the function does not make, so
+that it serves nothing of the withdrawn version (`price_basis.version_prices`), or when it decides only
+whether a new version may be built (`has_version`), whose rows the reads of its build and its
+publication check. Any other new read of an older marker goes in `_BY_STATEMENT`, since an image can
+hold the migration and lack the read."""
 
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {

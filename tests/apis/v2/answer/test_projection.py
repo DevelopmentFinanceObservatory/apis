@@ -1798,6 +1798,43 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
     assert (carried["settled_by"], carried["concept"]) == ("carried", "health")
 
 
+def test_the_narrower_region_option_edits_the_residuals_out() -> None:
+    """With the wider region option active, the members option's edit states the member
+    recipients alone."""
+    (response,) = _scenario("answer-definite-fetch")
+    wire = response.model_dump(mode="json", exclude_none=True)
+    spec = wire["parts"][0]["spec"]
+    members = ["country/GHA", "country/KEN"]
+    residual = "DACAfricaUnallocated"
+    spec["definition"]["identity"]["entities"]["destination"] = [*members, residual]
+    scope = spec["resolved"]["scope_choices"]
+    template = scope["choices"][0]["options"][0]
+    options = [
+        template
+        | {
+            "option_id": f"region:{name}",
+            "label": name,
+            "binding": {"kind": "entities", "role": "destination", "add": adds},
+            "availability": {"status": "available"},
+        }
+        for name, adds in (
+            ("members_and_residuals", [residual]),
+            ("members_only", []),
+        )
+    ]
+    scope["choices"] = [
+        scope["choices"][0]
+        | {
+            "axis": "region",
+            "active": options[0]["option_id"],
+            "options": options,
+        }
+    ]
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    (narrower,) = [a for a in part["alternatives"] if a.get("id") == "region:members_only"]
+    assert narrower["edit"]["set"] == {"roles": {"recipient": members}}
+
+
 def test_every_recorded_scope_option_has_its_edit_or_its_reason() -> None:
     """Over every recorded answer projected now: an unavailable scope alternative states its
     reason, and an available rule option that is not active has its edit, so an option route

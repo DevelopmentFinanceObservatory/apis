@@ -12,6 +12,8 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     SUM_VARIABLES_OP,
     WARNING_DESTINATIONS,
 )
+from dfo_apis.datasets.wire.warnings import UNIT_CONVERSION_UNAVAILABLE
+from dfo_data_tools.description.text.blocks import CAVEATS_MAX
 
 _RETRIEVE = "retrieve"
 # The operations whose step states no `kept`, since they count nothing.
@@ -61,13 +63,22 @@ def beside_warnings(
     trace: Mapping[str, Any],
 ) -> Mapping[str, Any]:
     """`description` with each caveat that repeats one of the component's `warnings` as that
-    warning states it: its `code` as the `kind`, its `detail` as the `text`, and once. `trace` is
-    what the version's manifest records of its build."""
+    warning states it: its `code` as the `kind`, its `detail` as the `text`, and once. A warning that
+    the figures are not in the unit they are labelled with is the first caveat, since the
+    description names that unit and the version's record does not know the warning. `trace` is what
+    the version's manifest records of its build."""
     details = {warning["code"]: warning["detail"] for warning in warnings}
     ops = {step["id"]: step["op"] for step in description["steps"] or ()}
-    caveats: list[Mapping[str, Any]] = []
+    wrong_unit = [
+        warning["detail"] for warning in warnings if warning["code"] == UNIT_CONVERSION_UNAVAILABLE
+    ]
+    caveats: list[Mapping[str, Any]] = [
+        {"kind": UNIT_CONVERSION_UNAVAILABLE, "text": text} for text in dict.fromkeys(wrong_unit)
+    ]
     placed: dict[str, int] = {}
     for index, caveat in enumerate(description["caveats"]):
+        if len(caveats) == CAVEATS_MAX:
+            break
         code = _repeated(caveat, details, ops=ops, trace=trace)
         if code is None:
             placed[f"{_CAVEATS}{index}."] = len(caveats)

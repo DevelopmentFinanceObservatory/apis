@@ -15,6 +15,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
     declared_amount,
     packaged_series_prices,
+    publisher_name,
 )
 
 # The ends that the World Bank gives the codes of amounts: current and constant, in dollars and in
@@ -80,10 +81,10 @@ _WDI = "World Development Indicators"
 @pytest.mark.parametrize(
     ("name", "amount"),
     [
-        ("worldBank/NY_GDP_MKTP_KD", SeriesAmount("USD", "constant", _WDI)),
-        ("worldBank/NE_EXP_GNFS_KD", SeriesAmount("USD", "constant", _WDI)),
+        ("worldBank/NY_GDP_MKTP_KD", SeriesAmount("USD", "constant", _WDI, 2015)),
+        ("worldBank/NE_EXP_GNFS_KD", SeriesAmount("USD", "constant", _WDI, 2015)),
         # Aid is kept at another base year than output.
-        ("worldBank/DT_ODA_ODAT_KD", SeriesAmount("USD", "constant", "World Bank aid")),
+        ("worldBank/DT_ODA_ODAT_KD", SeriesAmount("USD", "constant", "World Bank aid", 2023)),
         ("worldBank/NY_GDP_MKTP_CD", SeriesAmount("USD", "current")),
         ("worldBank/NY_GDP_MKTP_CN", SeriesAmount("local", "current", _WDI)),
         ("worldBank/NY_GDP_MKTP_KN", SeriesAmount("local", "constant", _WDI)),
@@ -106,3 +107,16 @@ _WDI = "World Development Indicators"
 )
 def test_a_series_is_declared_as_its_publisher_states_it(name, amount):
     assert declared_amount([name]) == amount
+
+
+def test_a_misnamed_series_has_the_name_that_states_the_base_year_of_its_amounts():
+    misnamed = _listed()["misnamed"]
+
+    assert len({each["series"] for each in misnamed}) == len(misnamed) == 10
+    for each in misnamed:
+        amount = declared_amount([each["series"]])
+        assert amount is not None
+        assert f"constant {amount.base_year} " in each["name"]
+        assert f"constant {amount.base_year} " not in each["name_in_graph"]
+        assert publisher_name(each["series"]) == each["name"]
+    assert publisher_name("worldBank/NY_GDP_MKTP_CD") is None

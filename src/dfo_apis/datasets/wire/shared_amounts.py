@@ -14,12 +14,13 @@ without saying which is which.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
 from dfo_analysis_engine.kernel.memberships import SeriesRelation
+from dfo_analysis_engine.refusal import RefusalCode
 
 AMOUNTS_OVERLAP = "amounts_overlap"
 """The warning of a derived dataset whose values may count the same amounts twice, by their series
@@ -43,6 +44,24 @@ class SharedAmountsCause(StrEnum):
     SERIES_COUNTED_TWICE = "series_counted_twice"
     STOCK_ADDED_OVER_YEARS = "stock_added_over_years"
     SHARE_PART_OUTSIDE = "share_part_outside"
+
+
+UNLIKE_UNITS = frozenset(
+    {
+        RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value,
+        RefusalCode.CROSS_FRAME_UNIT_UNBOUND.value,
+        RefusalCode.UNIT_HETEROGENEOUS.value,
+    }
+)
+"""The refusals of a step whose amounts are in unlike units, which the rows of its inputs settle."""
+
+
+def certain_cause(problem: Mapping[str, object]) -> str | None:
+    """The `SharedAmountsCause` or the one of `UNLIKE_UNITS` that a build failed with `problem` for.
+    `None` for any other lasting refusal, which can come from a fault or a limit of the service that a
+    later deployment removes, and a record of it would hold the dataset back until an input moves."""
+    cause = problem.get("cause") or problem.get("code")
+    return str(cause) if cause in {*SharedAmountsCause, *UNLIKE_UNITS} else None
 
 
 @dataclass(frozen=True, slots=True)

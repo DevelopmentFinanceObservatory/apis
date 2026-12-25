@@ -108,20 +108,29 @@ def _edit_slot(
     return _with_window(edited, binding.window)
 
 
-def _edit_entities(
-    identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
-) -> BaseIdentity:
-    """Remove from the option's role every entity a sibling option adds, then add the
-    option's entities. Raises `ScopeTableError` when the role would contain none."""
-    assert isinstance(binding, EntitiesBinding)
+def option_entities(
+    held: Sequence[str], binding: EntitiesBinding, siblings: Sequence[OptionBinding]
+) -> list[str]:
+    """The entities of the role of `binding` once its option applies: `held` less every
+    entity a sibling option adds to that role, then the option's own."""
     sibling_adds = {
         dcid
         for sibling in siblings
         if isinstance(sibling, EntitiesBinding) and sibling.role == binding.role
         for dcid in sibling.add
     }
-    held = [dcid for dcid in identity.entities.get(binding.role, []) if dcid not in sibling_adds]
-    entities = [*held, *(dcid for dcid in binding.add if dcid not in held)]
+    kept = [dcid for dcid in held if dcid not in sibling_adds]
+    return [*kept, *(dcid for dcid in binding.add if dcid not in kept)]
+
+
+def _edit_entities(
+    identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
+) -> BaseIdentity:
+    """Give the option's role the entities `option_entities` states. Raises
+    `ScopeTableError` when the role would contain none."""
+    assert isinstance(binding, EntitiesBinding)
+    held = identity.entities.get(binding.role, [])
+    entities = option_entities(held, binding, siblings)
     if not entities:
         raise ScopeTableError(f"the option would leave {binding.role!r} with no entity")
     return identity.model_copy(update={"entities": {**identity.entities, binding.role: entities}})

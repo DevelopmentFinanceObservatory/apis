@@ -233,6 +233,7 @@ from dfo_apis.search.runtime.errors import (
     graph_read_cut,
 )
 from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.axes.sector import concept_grouping
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, fold_word
@@ -297,6 +298,7 @@ from search.engine.region.currency_pair import keys_by_currency_pair
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
+from search.engine.region.headline_word import headline_positions, waits_for_the_scope
 from search.engine.region.index_reads import read_part_index
 from search.engine.region.phase_intake import _UPSTREAM_FAILURES, _derive_pool
 from search.engine.region.phase_timing import timed_step
@@ -3381,10 +3383,13 @@ def _match_query_qualifiers(
 
     Sidecar matches and tie rows join each vocabulary that declares their system
     (`_in_vocabulary`). Matches deduplicate by ``(code_system, code_dcid)`` and ties by
-    their row sets. A sidecar phrase stays owned even when its match is a duplicate. Full
+    their row sets. A sidecar phrase stays owned even when its match is a duplicate, and a
+    match of a code the part also posts by its number is marked as the posted one is
+    (`QualifierMatch.posted`), so the posted codes stay one list. Full
     qualifier spans are collected separately.
     """
     sidecar_matches = [match for coded in qualifiers or () for match in coded.matches]
+    posted = {(m.code_system, m.code_dcid): m for m in sidecar_matches if m.posted}
     sidecar_ties = _sidecar_ties(qualifiers or ())
     phrases = {normalize(match.matched_text) for match in sidecar_matches}
     phrases |= {normalize(tie.matched_text) for tie in sidecar_ties}
@@ -3399,6 +3404,12 @@ def _match_query_qualifiers(
         # Only the variable's matches keep their offsets (`QualifierMatch.start`).
         read_matches = readings[0].matches + tuple(
             _unlocated(match) for reading in readings[1:] for match in reading.matches
+        )
+        read_matches = tuple(
+            replace(match, posted=True, shown=by_number.shown, compared=by_number.compared)
+            if (by_number := posted.get((match.code_system, match.code_dcid)))
+            else match
+            for match in read_matches
         )
         seen_codes = {(m.code_system, m.code_dcid) for m in read_matches}
         joined_matches: list[QualifierMatch] = []
@@ -3611,7 +3622,10 @@ def _combine_matches(
     health" binds 12262. Otherwise they leave each other unresolved and the system is not
     forced. A match without offsets joins its neighbours by nothing, and does not take any part when
     a located match names its code, so "health and education ODA" with the query text
-    "health and education ODA to Kenya" still binds {120, 110}. Codes a comparison
+    "health and education ODA to Kenya" still binds {120, 110}. The codes a part posts by
+    their numbers are one list, so they form a union, which joins the codes of other words that
+    neither nest under it nor hold it: "aid for health" with 110 posted. Posted codes the
+    question compares (`QualifierMatch.compared`) join nothing. Codes a comparison
     connective governs form no union with each other. A match an exclusion connective
     governs, and each match a union joins to it, drops from the combination, so "health
     excluding malaria control" binds 120, the code the phrase before the connective names.
@@ -3651,7 +3665,18 @@ def _combine_matches(
         # A match of the query text or a dropped phrase is a union, unless it
         # copies a code the variable names, which combines at the variable's offsets.
         named = {m.code_dcid for m in located}
-        unions += [[m] for m in system_matches if _offsets(m) is None and m.code_dcid not in named]
+        others = [m for m in system_matches if _offsets(m) is None and m.code_dcid not in named]
+        left_out = named.difference(m.code_dcid for union in unions for m in union)
+        listed = [
+            m for m in system_matches if m.posted and not m.compared and m.code_dcid not in left_out
+        ]
+        # The words may already join the posted codes to others: "health and education" with 120.
+        joined = not listed or any(all(m in union for m in listed) for union in unions)
+        if not joined:
+            unions = [union for union in unions if not all(m in listed for m in union)]
+        unions += [[m] for m in others if m not in listed]
+        if not joined:
+            unions.append(listed)
 
         combined: tuple[str, ...] = ()
         refined: list[str] = []
@@ -3673,6 +3698,8 @@ def _combine_matches(
                 combined = codes
             elif _nests_under(combined, codes, index):
                 refined += (*combined, *codes)
+            elif union is listed and not any(m.compared for m in system_matches):
+                combined = tuple(dict.fromkeys((*combined, *codes)))
             else:
                 break
         else:
@@ -3744,12 +3771,30 @@ def _log_admitted_qualifiers(matches: tuple[QualifierMatch, ...]) -> None:
         )
 
 
-def _admitted_qualifier_phrases(matches: tuple[QualifierMatch, ...]) -> frozenset[str]:
+def _admitted_qualifier_phrases(
+    matches: tuple[QualifierMatch, ...], qualifiers: Sequence[CodedQualifier] | None = None
+) -> frozenset[str]:
     """Normalise admitted phrases with strip and casefold for exact warning comparisons.
 
-    Substring matching could hide a warning for a broader dropped phrase.
+    Substring matching could hide a warning for a broader dropped phrase. A phrase of
+    `qualifiers` is admitted too where words of the query stand for its one code alone, so
+    the match is of those words ("Conflict, Peace & Security" beside the posted code 152).
+    "Health" stands for 120 and 130 (`concept_grouping`), so it admits a posted 120 only
+    where the question writes "health" for it (`QualifierMatch.shown`).
     """
-    return frozenset(normalize(m.matched_text) for m in matches)
+    read = {(match.code_system, match.code_dcid) for match in matches}
+    alone = {
+        (match.code_system, match.code_dcid)
+        for match in matches
+        if concept_grouping(match.code_system, match.matched_text) is None
+    }
+    coded = {
+        normalize(qualifier.phrase)
+        for qualifier in qualifiers or ()
+        if (posted := qualifier.posted)
+        and (posted.code_system, posted.code_dcid) in (read if posted.shown else alone)
+    }
+    return frozenset(normalize(match.matched_text) for match in matches) | coded
 
 
 def _qualifier_disposition(
@@ -4163,6 +4208,24 @@ def _code_span_reach(
     return tokens[first].start, tokens[last].end, span
 
 
+# The code system of the sectors and purposes of aid.
+_PURPOSE_SYSTEM = "crsPurpose"
+
+
+@functools.lru_cache(maxsize=4)
+def _purpose_only_words(index: CodeIndex) -> frozenset[str]:
+    """The folded words that the names of purpose codes hold and no name of another code
+    system does: "secondary", and neither "bilateral" nor "development"."""
+    purposes: set[str] = set()
+    others: set[str] = set()
+    for row in index.codes:
+        held = purposes if row.code_system == _PURPOSE_SYSTEM else others
+        held.update(
+            fold_word(word) for text in (row.label, *row.synonyms) for word in words_of(text)
+        )
+    return frozenset(purposes - others - {fold_word(word) for word in FUNCTION_WORDS})
+
+
 def _unread_runs(
     variable: str,
     tokens: Sequence[Token],
@@ -4177,6 +4240,11 @@ def _unread_runs(
     them. Its neighbours lie past the amount words, data words and flow verbs beside it,
     so "maternal" in "maternal data ODA" and "water" in "water spending ODA" lie beside
     "ODA".
+
+    A member's name does not read a word that narrows the sector it stands before
+    (`narrows_sector`). The names of all education's series hold "secondary", and "secondary
+    education aid" asks for less than they count. The word after a sector is read, as "care"
+    in "health care aid".
 
     A code span reaches over adjacent words that occur in the label or a synonym of every
     code it names (`_code_span_reach`), so they are read and the span's neighbours
@@ -4194,6 +4262,19 @@ def _unread_runs(
             None,
         )
 
+    def narrows_sector(position: int, word: str) -> bool:
+        """Whether `word` stands directly before a sector's words and is a word of purpose
+        names alone (`_purpose_only_words`), as "secondary" in "secondary education"."""
+        after = code_span_at(position + 1)
+        return (
+            after is not None
+            and any(
+                isinstance(row, CodeRow) and row.code_system == _PURPOSE_SYSTEM
+                for row in after.rows
+            )
+            and fold_word(word) in _purpose_only_words(get_index())
+        )
+
     def reader_of(position: int) -> str | None:
         token = tokens[position]
         for name, read in ranges:
@@ -4203,7 +4284,7 @@ def _unread_runs(
             return "code"
         word = token.text.casefold()
         for name, reads in words:
-            if reads(word):
+            if reads(word) and not (name == "measure" and narrows_sector(position, word)):
                 return name
         if (
             word in CONNECTIVES
@@ -4617,9 +4698,10 @@ def _coverage_records(
     (``requested_all``, the bind's claim or `_open_operation_slots` and
     `_open_breakdown_slots`), whose every value the answer serves: "quintile" in "by
     wealth quintile" on the "Wealth quantile" slot. A connective
-    (`qualifier_lookup.CONNECTIVES`) between two code spans is read. A run of unread words
-    is adjacent words with no separator between them (`_unread_runs`). Its neighbours lie
-    in a code span when the token beside it on either side does, or is a union connective
+    (`qualifier_lookup.CONNECTIVES`) between two code spans is read. "Headline" on a measure of
+    aid is judged on the answer's scope (`headline_word.unread_headline`). A run of unread words
+    is adjacent words with no separator between them (`_unread_runs`). Its neighbours lie in a
+    code span when the token beside it on either side does, or is a union connective
     (`UNION_CONNECTIVES`) with a code span beyond it ("health and girls"). A phrase a menu
     choice reads is a code span naming the chosen code (`_chosen_spans`), so "maternal" in
     "maternal and infant health ODA" is a record when the model chose 12240 for "infant
@@ -4662,8 +4744,10 @@ def _coverage_reading(
     code_spans = [span for span in spans if any(isinstance(row, CodeRow) for row in span.rows)]
     code_spans += _chosen_spans(state, index)
     free = _free_readers(state, shape, tokens, spans, index)
+    headline = headline_positions(tokens) if waits_for_the_scope(shape) else ()
     ranges: list[_RangeReader] = [
         free.reading,
+        ("headline", [(tokens[p].start, tokens[p].end) for p in headline]),
         ("recorded", _occurrences(tokens, (qualifier.text for qualifier in recorded))),
         free.entity,
         free.operation,
@@ -5768,6 +5852,7 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
 
     # Sidecar offsets index each coded phrase. ``variable`` ranges stay separate.
     already_recorded = {normalize(q.text) for q in resolved}
+    posted = [m.code_dcid for coded in state.qualifiers or () if (m := coded.posted)]
     for coded in state.qualifiers or ():
         for span in coded.spans:
             normalized_phrase = normalize(span.matched_text)
@@ -5782,12 +5867,20 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
                 continue
             named = [GraphRef(ref=row.dcid, label=row.label) for row in code_rows]
             disposition, slot = _qualifier_disposition(
-                [(row.code_system, row.dcid) for row in code_rows], bound_values, index
+                [(row.code_system, row.dcid) for row in code_rows],
+                bound_values,
+                index,
+                union=posted if coded.posted else (),
             )
-            resolved.append(
-                ResolvedQualifier(
-                    text=span.matched_text, named=named, slot=slot, disposition=disposition
+            # A figure over several codes answers none that the question compares.
+            if (match := coded.posted) and match.compared:
+                alone = set(bound_values.get(match.code_system, ())) <= set(
+                    index.descendants(match.code_dcid)
                 )
+                disposition, slot = (disposition, slot) if alone else ("unbound", None)
+            text = coded.shown if coded.posted else span.matched_text
+            resolved.append(
+                ResolvedQualifier(text=text, named=named, slot=slot, disposition=disposition)
             )
             already_recorded.add(normalized_phrase)
 
@@ -5810,6 +5903,9 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
         ):
             continue
         if _names_answering_dataset(phrase, state, index):
+            continue
+        words = tokenize(phrase)
+        if waits_for_the_scope(state.shape_draft) and len(headline_positions(words)) == len(words):
             continue
         phrase_ranges = all_normalized_text_ranges(phrase, state.variable)
         if not phrase_ranges:
@@ -6050,13 +6146,24 @@ def _asked_breakdown_properties(
     sector", "aid to Uganda by purpose", "aid per sector" and "ODA to Kenya by CRS
     purpose" name the CRS purpose codes, the last by "CRS" and "purpose" against the
     "CRS" alone of each other CRS property; "by CRS" names a dataset, every CRS property
-    alike, so none. `query_text` is the raw query (`ResolveState.query_text`)."""
+    alike, so none. `query_text` is the raw query (`ResolveState.query_text`).
+
+    The system of a code the part posts by its number (`ParsedPart.purpose_codes`) counts
+    alike, so "aid" with purpose 230 is a sector question though no name of a series has the
+    code. A word that reads as a code ("humanitarian") does not count here."""
     names = {prop: _property_name_words(prop) for prop in properties}
-    return frozenset(
+    asked = {
         prop
         for words in _asked_breakdown_words(state, query_text=query_text)
         if (prop := _breakdown_property(words, names)) is not None
-    )
+    }
+    coded = {
+        match.code_system
+        for qualifier in state.qualifiers or ()
+        for match in qualifier.matches
+        if match.posted
+    }
+    return frozenset(asked | (coded & names.keys()))
 
 
 def _breakdown_property(

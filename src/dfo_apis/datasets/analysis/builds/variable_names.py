@@ -35,7 +35,7 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -47,6 +47,7 @@ from dfo_apis.datasets.analysis.builds.reader_words import DATA
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.serving.builds.price_basis import series_prices
+from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
 from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.derived import bound_offset
@@ -69,6 +70,7 @@ from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.indexes.code_index.views.labels import family_label, variable_measure_label
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import with_publisher_name
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import (
     PriceBasis,
@@ -102,14 +104,6 @@ _NAMED_MEMBERS = 3
 
 CALCULATED = "Calculated value"
 """What a reader calls a variable that a calculation wrote and nothing names."""
-
-
-class LabelLookup(Protocol):
-    """The read of the graph's labels that `EnrichmentLookup` gives."""
-
-    def lookup(
-        self, refs: Sequence[str], *, deadline: float | None = None
-    ) -> Mapping[str, Mapping[str, str]]: ...
 
 
 @dataclass(frozen=True)
@@ -460,7 +454,8 @@ def written_labels(
 
     Without `led` the labels are those that a card has whose label was made with no such words, nor
     those of the prices
-    (`_Calculation`), from the same steps.
+    (`_Calculation`), nor its publisher's name for a series the graph misnames (`PublisherNames`),
+    from the same steps.
 
     Raises:
         DatasetStoreError: the store did not answer.
@@ -475,6 +470,8 @@ def written_labels(
     labels = dict.fromkeys(wanted, CALCULATED)
     if version is None or datasets is None:
         return labels
+    if led:
+        enrichment = PublisherNames(enrichment)
     with datasets.transaction(deadline=deadline) as tx:
         versions, definitions = _read_lineage(
             tx, version, also=[ref.partition(".")[0] for ref in wanted if ref.startswith(_SUM)]
@@ -713,6 +710,10 @@ def _base_titles(
         title = version.sentence or family_name(
             calculation.definitions[version.dataset_id], index=index
         )
+        if title and calculation.led:
+            # A version stored with the graph's name of its series has it in its title.
+            for ref in version.resolved:
+                title = with_publisher_name(title, ref.removeprefix("dcid:"))
         titles[version.dataset_id] = title or DATA
         if not title and len(version.resolved) == 1:
             alone[version.dataset_id] = version.resolved[0].removeprefix("dcid:")

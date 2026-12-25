@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sys
+from contextlib import nullcontext
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,11 +20,24 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.serving.builds import price_basis
+from dfo_apis.datasets.serving.builds.native_units import (
+    NativeBasis,
+    is_ratio,
+    native_label,
+    quotient_label,
+)
 from dfo_apis.datasets.serving.builds.price_basis import (
+    KEEPS_AMOUNTS,
     NativePrices,
     native_prices,
+    other_amounts_caution,
+    priced_unit,
     refuse_other_amounts,
+    version_price_basis,
+    version_prices,
 )
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     declared_amount,
     in_current_dollars,
@@ -832,9 +847,10 @@ def test_constant_local_currency_over_a_rate_is_of_the_base_year_of_each_place(m
     assert len(built(rank, series="undata/ilo/SERIES-EAR_EMTA_NB_LCU")) == 2
 
 
+@pytest.mark.parametrize("own", [(_TAX, None), ("Farm_Output", "CurrencyKES")])
 @pytest.mark.parametrize(("rate", "unit"), [(_RATE, None), (_UN_RATE, _RATIO)])
-def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, rate, unit):
-    def built(step, *places, series=_TAX, cell=None):
+def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, rate, unit, own):
+    def built(step, *places, series=own[0], cell=own[1]):
         return _built(
             monkeypatch,
             (cell, unit),
@@ -845,11 +861,13 @@ def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, r
             places=places,
         )
 
-    for places in [
-        ("country/KEN", "country/GHA"),
-        (_TWO_PLACES, "country/GHA"),
-        ("country/KEN", _TWO_PLACES),
-    ]:
+    places_apart = [("country/KEN", "country/GHA"), ("country/KEN", _TWO_PLACES)]
+    if own[1] is None:
+        # One named currency for several places is that of each of them.
+        places_apart.append((_TWO_PLACES, "country/GHA"))
+    else:
+        assert built(_QUOTIENT, "wikidataId/Q853211", "country/KEN")
+    for places in places_apart:
         with pytest.raises(AnalysisRefused) as refused:
             built(_QUOTIENT, *places)
         assert refused.value.code is not RefusalCode.OP_SPEC_INVALID
@@ -858,7 +876,22 @@ def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, r
     assert len(built(_PER_PLACE, _TWO_PLACES, _TWO_PLACES)) == 4
     # An amount in dollars and a number of people are in no currency of a place.
     assert built(_QUOTIENT, "country/KEN", "country/GHA", series=_GDP, cell="USDollar")
-    assert built(_QUOTIENT, "country/KEN", "country/GHA", series="Count_Person")
+    assert built(_QUOTIENT, "country/KEN", "country/GHA", series="Count_Person", cell=None)
+
+
+def test_constant_prices_in_one_named_currency_over_a_rate_have_one_base_year():
+    native = NativePrices(
+        prices=frozenset({"constant"}),
+        series=frozenset({"Farm_Output"}),
+        places=frozenset({None}),
+        rates=frozenset({(None, "USD")}),
+    )
+    rate = StatVarPart(f"dcid:{_RATE}")
+
+    assert not compared_unit(ComposedUnit("CurrencyKES", rate), native=native).by_place
+    assert compared_unit(
+        ComposedUnit(StatVarPart(f"dcid:{_OUTPUT}KN"), rate), native=native
+    ).by_place
 
 
 def test_the_refusal_of_a_rate_of_another_place_names_the_rate_and_an_edit(monkeypatch):
@@ -1316,19 +1349,374 @@ def test_a_quotient_records_the_prices_of_the_native_units_it_divides(unit, qual
     assert source.quotient_prices(frame, tree) == prices
 
 
+_DOLLARS_NOW = {"currency": "USD", "prices": "current"}
+_PPP_NOW = "Current PPP international dollars"
+_PPP_2021 = "Constant 2021 PPP international dollars"
+
+
 @pytest.mark.parametrize(
-    ("series", "refused"),
+    ("step", "unit", "qualifier", "measure", "stated"),
     [
-        (_OUTPUT + "PP_CD", True),
-        ("worldBank/NY_GNP_PCAP_PP_CD", True),
-        (_REAL_GDP, True),
-        (_GDP, False),
-        # Nobody states its prices, so a definition can.
-        ("undata/who/CIG_PRICE_USD", False),
-        ("Amount_EconomicActivity_GrossDomesticProduction_Nominal", False),
+        pytest.param(_DIFFERENCE, "USDollar", "Nominal", "", _DOLLARS_NOW, id="difference"),
+        pytest.param(_SUM, "CurrencyUSD", "Nominal", "", _DOLLARS_NOW, id="sum"),
+        pytest.param(_DIFFERENCE, "USDollar", "", _GDP, _DOLLARS_NOW, id="declared"),
+        pytest.param(
+            _SUM,
+            "ConstantPriceUSDollar2015",
+            "RealValue",
+            "",
+            {"currency": "USD", "prices": "constant", "base_year": 2015},
+            id="base-year",
+        ),
+        pytest.param(
+            _SUM,
+            "USDollar",
+            "",
+            _REAL_GDP,
+            {"currency": "USD", "prices": "constant", "base_year": 2015},
+            id="declared-base-year",
+        ),
+        pytest.param(
+            _DIFFERENCE,
+            "USDollar",
+            "",
+            "worldBank/EA_PRD_AGRI_KD",
+            {"currency": "USD", "prices": "constant"},
+            id="no-base-year",
+        ),
+        pytest.param(
+            _DIFFERENCE,
+            "CurrencyKES",
+            "",
+            _OUTPUT + "KN",
+            {"currency": "KES", "prices": "constant"},
+            id="base-year-of-each-place",
+        ),
+        pytest.param(
+            _DIFFERENCE,
+            "CurrencyKES",
+            "Nominal",
+            "",
+            {"currency": "KES", "prices": "current"},
+            id="local-currency",
+        ),
+        pytest.param(_DIFFERENCE, "USDollar", "", "SV", None, id="not-known"),
+        pytest.param(
+            _DIFFERENCE, "USDollar", "", _OUTPUT + "PP_CD", _PPP_NOW, id="purchasing-power"
+        ),
+        pytest.param(_DIFFERENCE, "ChainedUSDollarBaseYr2017", "", "SV", None, id="chained"),
+        pytest.param(_QUOTIENT, "USDollar", "Nominal", "", None, id="quotient"),
+        pytest.param(_SHARE, "USDollar", "Nominal", "", None, id="share"),
+        pytest.param(_SUM, "Person", "", "", None, id="count"),
     ],
 )
-def test_a_unit_that_would_only_rename_the_figures_is_refused(series, refused):
+def test_a_calculation_in_a_currency_states_the_prices_of_its_inputs(
+    monkeypatch, step, unit, qualifier, measure, stated
+):
+    """The build and every later read of the version give its units the same prices."""
+    data = {"qualifiers": (qualifier,) * 2, "measures": (measure,) * 2}
+    rows = _built(monkeypatch, (unit, unit), _two(step), **data)
+    held = {
+        each.version_id: _version(each.version_id, unit=unit, qualifier=qualifier, measure=measure)
+        for each in _AT.values()
+    }
+    top = _version("cv_top", inputs={name: each.version_id for name, each in _AT.items()})
+    source = StoredVersions(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=None,
+    )
+    source.versions |= held
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+
+    prices = version_prices(top, None, datasets=datasets)
+    [ref] = {None if (cell := row["unit"]) is None else cell["ref"] for row in rows}
+
+    assert (None if ref is None else priced_unit(ref, None, prices=prices)) == stated
+    assert source.amounts_basis(held, keeps_amounts=False)(None) == prices.basis
+    assert version_price_basis(top, None, datasets=datasets)("dcid:any") == prices.basis
+
+
+_REAL_DOLLARS = {"currency": "USD", "prices": "constant", "base_year": 2015}
+
+
+@pytest.mark.parametrize(
+    ("unit", "qualifier", "measure", "stated"),
+    [
+        pytest.param(None, "", _REAL_GDP, _REAL_DOLLARS, id="declared"),
+        pytest.param("USDollar", "", _REAL_GDP, _REAL_DOLLARS, id="declared-with-a-unit"),
+        pytest.param(None, "", _LOCAL_GDP, None, id="local-currency"),
+        pytest.param(None, "", _OUTPUT + "PP_KD", _PPP_2021, id="purchasing-power"),
+        pytest.param(None, "Nominal", "SV", None, id="not-declared"),
+        pytest.param(None, "", "SV", None, id="not-known"),
+    ],
+)
+def test_a_base_version_with_no_unit_is_in_the_dollars_its_series_is_declared_in(
+    unit, qualifier, measure, stated
+):
+    version = _version("cv_base", unit=unit, qualifier=qualifier, measure=measure)
+
+    prices = version_prices(version, None, datasets=None)
+
+    assert priced_unit(unit, None, prices=prices) == stated
+    label = native_label(unit, version_price_basis(version, None)(f"dcid:{measure}"), None)
+    assert label == ("Constant 2015 US dollars" if stated == _REAL_DOLLARS else stated)
+
+
+@pytest.mark.parametrize(
+    ("cell", "measure", "stated", "label"),
+    [
+        (_CURRENT, _OUTPUT + "PP_CD", _PPP_NOW, _PPP_NOW),
+        (_CURRENT, _OUTPUT + "PP_KD", _PPP_2021, _PPP_2021),
+        (_CURRENT, _REAL_GDP, _REAL_DOLLARS, "Constant 2015 US dollars"),
+        (_DONOR, _REAL_GDP, _REAL_DOLLARS, "Constant 2015 US dollars"),
+        (_CURRENT, _OUTPUT + "KN", *["Constant local currency"] * 2),
+        # A conversion can start from these.
+        (_CURRENT, _GDP, None, "Current US dollars"),
+        (_DONOR, _GDP, None, "Constant 2024 US dollars, donor prices"),
+        (_CURRENT, _LOCAL_GDP, None, "Current US dollars"),
+        (_CURRENT, "SV", None, "Current US dollars"),
+    ],
+)
+def test_a_unit_that_no_conversion_made_gives_way_to_the_declared_one(cell, measure, stated, label):
+    version = _version("cv_base", qualifier="", measure=measure)
+
+    prices = version_prices(version, None, datasets=None)
+    assert priced_unit(cell.as_json(), None, prices=prices) == stated
+    basis = version_price_basis(version, None)(f"dcid:{measure}")
+    assert native_label(cell, basis, None) == label
+
+
+_BASE_2015 = NativeBasis("constant", base_year=2015)
+_REAL_PART = StatVarPart(f"dcid:{_REAL_GDP}")
+
+
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "basis", "ratio"),
+    [
+        ("USDollar", "USDollar", NativeBasis("current"), True),
+        ("dcid:USDollar", "CurrencyUSD", NativeBasis("current"), True),
+        ("USDollar", _CURRENT, NativeBasis("current"), True),
+        ("USDollar", "USDollar", _BASE_2015, True),
+        ("USDollar", "PPPInternationalDollar", NativeBasis("current", None, "international"), True),
+        ("USDollar", "USDollar", NativeBasis(None, None, "international"), False),
+        (_DONOR, _DONOR, None, True),
+        (_REAL_PART, _REAL_PART, None, True),
+        (_REAL_PART, "USDollar", _BASE_2015, True),
+        # Prices, a base year or a deflator that differ.
+        ("USDollar", _CURRENT, _BASE_2015, False),
+        (_DONOR, _DONOR_2023, None, False),
+        (_DONOR, _RECIPIENT, None, False),
+        (_REAL_PART, _CURRENT, None, False),
+        ("USDollar", "CurrencyKES", NativeBasis("current"), False),
+        # Prices, a base year or a currency that nothing states.
+        ("USDollar", "USDollar", None, False),
+        ("USDollar", "USDollar", NativeBasis("constant"), False),
+        (StatVarPart(f"dcid:{_LOCAL_GDP}"), StatVarPart(f"dcid:{_LOCAL_GDP}"), None, False),
+        # No money.
+        ("Person", "Person", NativeBasis("current"), False),
+        ("USDollar", StatVarPart("dcid:Count_Person"), NativeBasis("current"), False),
+    ],
+)
+def test_money_over_money_is_a_ratio_only_in_one_unit(numerator, denominator, basis, ratio):
+    assert is_ratio(ComposedUnit(numerator, denominator), basis) is ratio
+
+
+_AMOUNTS = {"as": "s", "input": "a"}
+_BUILT = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("step", "keeps"),
+    [
+        (_two(_SUM), True),
+        (_two(_DIFFERENCE), True),
+        ({**_AMOUNTS, "op": "filter"}, True),
+        ({**_AMOUNTS, "op": "aggregate", "operation": "mean"}, True),
+        ({**_AMOUNTS, "op": "growth", "operation": "difference"}, True),
+        ({**_AMOUNTS, "op": "rank"}, True),
+        (_two(_QUOTIENT), False),
+        (_two(_SHARE), False),
+        ({**_AMOUNTS, "op": "growth", "operation": "relative"}, False),
+        ({**_AMOUNTS, "op": "rank", "output": "position"}, False),
+        ({**_AMOUNTS, "op": "unheard-of"}, False),
+    ],
+)
+def test_a_value_with_no_unit_is_an_amount_only_where_every_step_keeps_amounts(
+    monkeypatch, step, keeps
+):
+    held = {"cv_real": _version("cv_real", unit=None, measure=_REAL_GDP)}
+    source = StoredVersions(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=None,
+        definitions={"spec_mid": {"steps": [step]}},
+    )
+    source.versions["cv_mid"] = _version("cv_mid", dataset_id="spec_mid", inputs={"a": "cv_real"})
+    source.versions |= held
+    over = {"steps": [{**_AMOUNTS, "op": "filter"}]}
+    at = {"a": InputVersion("spec_mid", "cv_mid")}
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: source.versions)
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+
+    found = not source.has_step(over, at, such=build._gives_no_amounts)
+    top = Version(
+        version_id="cv_top",
+        dataset_id="spec_top",
+        built_at=_BUILT,
+        read_at=_BUILT,
+        release=None,
+        release_read_at=_BUILT,
+        facts={KEEPS_AMOUNTS: True} if found else {},
+        files={},
+        inputs={"a": "cv_mid"},
+    )
+    prices = version_prices(top, None, datasets=datasets)
+
+    assert found is keeps
+    assert priced_unit(None, None, prices=prices) == (_REAL_DOLLARS if keeps else None)
+    assert source.amounts_basis(["cv_mid"], keeps_amounts=found)(None) == prices.basis
+
+
+def test_the_prices_of_inputs_that_differ_or_have_no_row_are_not_known(monkeypatch):
+    held = {
+        "cv_now": _version("cv_now", qualifier="Nominal"),
+        "cv_real": _version("cv_real", qualifier="RealValue"),
+        "cv_mid": _version("cv_mid", inputs={"x": "cv_now"}),
+    }
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+
+    found = [
+        version_prices(_version("cv_top", inputs=inputs), None, datasets=datasets).of_currency
+        for inputs in (
+            {"a": "cv_mid", "b": "cv_now"},
+            {"a": "cv_mid", "b": "cv_real"},
+            {"a": "cv_mid", "b": "cv_gone"},
+        )
+    ]
+
+    assert found == ["current", None, None]
+
+
+_MIXED = {
+    "cv_ppp": _version("cv_ppp", dataset_id="spec_ppp", measure=_OUTPUT + "PP_CD"),
+    "cv_ppp_real": _version("cv_ppp_real", dataset_id="spec_ppp_real", measure=_OUTPUT + "PP_KD"),
+    "cv_usd": _version("cv_usd", dataset_id="spec_usd", measure=_GDP),
+    "cv_real": _version("cv_real", dataset_id="spec_real", measure=_REAL_GDP),
+    "cv_aid": _version("cv_aid", dataset_id="spec_aid", measure=_AID, unit=None),
+    "cv_oecd": _version("cv_oecd", dataset_id="spec_oecd", measure="SV", qualifier="Nominal"),
+    "cv_people": _version("cv_people", dataset_id="spec_people", measure="People", unit="Person"),
+    "cv_no_manifest": _version("cv_no_manifest", qualifier=None),
+}
+
+
+def _read(monkeypatch, *names: str) -> NativePrices:
+    """What a calculation over the versions `names`, of which `cv_gone` has no row, reads."""
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: _MIXED)
+    top = _version("cv_top", inputs={name: name for name in names})
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+    return version_prices(top, None, datasets=datasets)
+
+
+@pytest.mark.parametrize(
+    ("beside", "stat_var", "cell", "stated"),
+    [
+        ("cv_usd", _OUTPUT + "PP_CD", "USDollar", _PPP_NOW),
+        ("cv_usd", _GDP, "USDollar", {"currency": "USD", "prices": "current"}),
+        ("cv_real", _REAL_GDP, "USDollar", _REAL_DOLLARS),
+        ("cv_real", _OUTPUT + "PP_CD", "USDollar", _PPP_NOW),
+        ("cv_aid", _AID, "USDollar", {"currency": "USD", "prices": "constant", "base_year": 2023}),
+        # A sum is under the id of its dataset, or of one measure of it.
+        ("cv_usd", "spec_ppp", "USDollar", _PPP_NOW),
+        ("cv_usd", f"spec_both.{_OUTPUT}PP_CD", "USDollar", _PPP_NOW),
+        # A conversion of an undeclared series stands, and one of a declared series was not made.
+        ("cv_oecd", "SV", _CURRENT, None),
+        ("cv_oecd", _OUTPUT + "PP_CD", _CURRENT, _PPP_NOW),
+        ("cv_oecd", "SV", "USDollar", None),
+        # An input that cannot be read can be of any currency.
+        ("cv_gone", "SV", _CURRENT, None),
+        ("cv_gone", "SV", "USDollar", None),
+        ("cv_no_manifest", "SV", _CURRENT, None),
+        ("cv_gone", _OUTPUT + "PP_CD", "USDollar", _PPP_NOW),
+        # The other input is no money.
+        ("cv_people", "ops_any", "USDollar", _PPP_NOW),
+    ],
+)
+def test_a_row_is_in_the_unit_of_its_own_series(monkeypatch, beside, stat_var, cell, stated):
+    prices = _read(monkeypatch, "cv_ppp", beside)
+    in_json = cell if isinstance(cell, str) else cell.as_json()
+
+    assert priced_unit(in_json, f"dcid:{stat_var}", prices=prices) == stated
+
+
+def test_a_dataset_of_two_series_in_two_currencies_names_each(monkeypatch):
+    version = _version("cv_two", dataset_id="spec_two", measure=_GDP)
+    refs = [{"ref": f"dcid:{each}"} for each in (_GDP, _OUTPUT + "PP_CD")]
+    version.manifest["trace"]["resolved_stat_vars"] = refs
+
+    basis = version_price_basis(version, None)
+
+    found = [native_label("USDollar", basis(each["ref"]), None) for each in refs]
+    assert found == ["Current US dollars", _PPP_NOW]
+
+
+_NAMES = {"USDollar": "US dollars", "Person": "People"}
+
+
+@pytest.mark.parametrize(
+    ("money", "cell", "numerator", "label"),
+    [
+        ("cv_ppp", ("USDollar", "Person"), _PPP_NOW, f"{_PPP_NOW} per Person"),
+        ("cv_ppp_real", ("USDollar", "Person"), _PPP_2021, f"{_PPP_2021} per Person"),
+        (
+            "cv_ppp",
+            ("dcid:USDollar", StatVarPart("dcid:People")),
+            _PPP_NOW,
+            f"{_PPP_NOW} per Person",
+        ),
+        # Nothing converts constant figures.
+        ("cv_real", (_CURRENT, "Person"), _REAL_DOLLARS, "Constant 2015 US dollars per Person"),
+        ("cv_real", ("USDollar", "Person"), None, None),
+        ("cv_usd", ("USDollar", "Person"), None, None),
+        ("cv_usd", (_CURRENT, "Person"), None, None),
+        ("cv_oecd", (_DONOR, "Person"), None, None),
+    ],
+)
+def test_a_figure_per_head_is_in_the_currency_of_its_series(
+    monkeypatch, money, cell, numerator, label
+):
+    prices = _read(monkeypatch, money, "cv_people")
+    composed = ComposedUnit(*cell)
+
+    stated = priced_unit(composed.as_json(), "dcid:ops_any", prices=prices)
+
+    assert stated == (
+        None
+        if numerator is None
+        else {"numerator": numerator, "denominator": composed.as_json()["denominator"]}
+    )
+    names = {**_NAMES, "People": "People"}
+    assert quotient_label(composed, prices.basis_of("dcid:ops_any"), names.get) == label
+
+
+@pytest.mark.parametrize(
+    ("series", "are"),
+    [
+        (_OUTPUT + "PP_CD", "purchasing-power dollars at current prices"),
+        ("worldBank/NY_GNP_PCAP_PP_CD", "purchasing-power dollars at current prices"),
+        (_REAL_GDP, "US dollars at constant 2015 prices"),
+        ("worldBank/NY_GDP_MKTP_KN", "the currency of each place at constant prices"),
+        (_GDP, None),
+        # Nobody states its prices, so a definition can.
+        ("undata/who/CIG_PRICE_USD", None),
+        ("Amount_EconomicActivity_GrossDomesticProduction_Nominal", None),
+    ],
+)
+def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
     def requests(unit):
         return [
             MaterialisationRequest(
@@ -1342,11 +1730,16 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, refused):
 
     refuse_other_amounts(requests(FacetBinding(state="unbound")))
     asked = requests(FacetBinding(state="request", request=AskedUnit("USD", "current")))
-    if not refused:
+    caution = other_amounts_caution(asked)
+    if are is None:
         refuse_other_amounts(asked)
+        assert caution is None
         return
     with pytest.raises(RecipeNotDeclaredError) as error:
         refuse_other_amounts(asked)
     assert error.value.cause == "nominal_undeclared"
+    assert f"{series} is in {are}, which" in str(error.value)
+    assert caution is not None
+    assert str(caution["detail"]).startswith(f"The figures are in {are}, not in")
     dollars = in_current_dollars(series)
     assert (f"read {dollars}" in str(error.value)) is (dollars is not None)

@@ -6009,6 +6009,12 @@ components:
             tries: { type: integer, minimum: 1, maximum: 3 }
             tried_under: { type: integer, minimum: 1, description: The version of the rules that the tries were made under. }
             tried_at: { type: string, format: date-time, description: The time of the last try. }
+        keeps_amounts:
+          const: true
+          description: Of a derived version, that every step of it and of the versions under it gives amounts of what its inputs are amounts of, so a value with no unit is one too. Absent where a step can give another value, such as a ratio or a position.
+        quotient_prices:
+          enum: [current, constant]
+          description: Of a derived version whose rows divide amounts in native units of money, the prices of those units. Absent where they are several or not known.
         written_by:
           type: object
           description: Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.
@@ -7057,7 +7063,7 @@ components:
         caveats:
           type: array
           maxItems: 50
-          description: What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once.
+          description: What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once. A warning that the figures are not in the unit they are labelled with, unit_conversion_unavailable, is always among the caveats.
           items:
             type: object
             required: [kind, text]
@@ -7066,7 +7072,7 @@ components:
                 description: What the caveat is about. A client shows the text of a kind it does not know.
                 anyOf:
                   - type: string
-                    enum: [estimated, provisional, break_in_series, coverage_gap, reporters_summed, reporters_combined, change_left_out, places_or_donors_overlap, official_donors_read, deflator_projected, currency_unmapped_omitted, deflator_missing_omitted, withheld_by_registry, un_system_unavailable]
+                    enum: [estimated, provisional, break_in_series, coverage_gap, reporters_summed, reporters_combined, change_left_out, places_or_donors_overlap, official_donors_read, deflator_projected, currency_unmapped_omitted, deflator_missing_omitted, withheld_by_registry, un_system_unavailable, unit_conversion_unavailable]
                   - { type: string }
               text: { type: string }
               series:
@@ -7424,7 +7430,7 @@ components:
         measurementMethod: { type: [string, "null"] }
         provenance: { type: [string, "null"] }
         status: { type: [string, "null"] }
-        unit_label: { type: [string, "null"], description: "The unit's name, such as Constant 2023 US dollars. For a quotient of two amounts of money, the prices of both, such as In current prices. Null where the graph has no name for it and for any other composed unit, whose unit states both sides." }
+        unit_label: { type: [string, "null"], description: "The unit's name, such as Constant 2023 US dollars. For a quotient of two amounts of money, Ratio where both are in one currency at the same prices and base year, else the units of both sides in words, such as Current PPP international dollars per Person, where a side is in another unit than `unit` names, else the prices of both where they are the same. Null where the graph has no name for it and for any other composed unit, whose unit states both sides." }
         measurementMethod_label: { type: [string, "null"], description: "The method's name in the graph. Null where the graph has no name for it." }
         provenance_label: { type: [string, "null"], description: "The source's name in the graph. Null where the graph has no name for it." }
       patternProperties:
@@ -7619,11 +7625,15 @@ components:
           properties:
             component_id: { $ref: "#/components/schemas/ComponentId" }
             revision: { type: integer, minimum: 1 }
-            component: { type: object }
+            component:
+              type: object
+              description: "The drawing in the component catalogue's form. A `unit` in it takes the forms that `fact_summary.unit` takes."
             provenance: { type: object }
             catalog_version: { type: string }
             schema_version: { type: integer }
-        fact_summary: { type: object }
+        fact_summary:
+          type: object
+          description: "What the drawing shows. `unit` is the unit of its values. An amount of money in a currency with a code, whose prices are known, states them as a unit request does, `{currency, prices}` with `prices` `current` or `constant`, and with `base_year` at constant prices whose year is known. Any other unit is its name, such as `Constant 2021 PPP international dollars`. A quotient of money in one currency, at the same prices and base year, is `Ratio`, and any other quotient is `{numerator, denominator}`. `null` is no unit or several."
         period_mode: { type: [string, "null"] }
         period_start: { type: [string, "null"] }
         period_end: { type: [string, "null"] }
