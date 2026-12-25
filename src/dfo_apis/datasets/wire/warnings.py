@@ -112,13 +112,13 @@ new one is refused."""
 UNIT_CONVERSION_UNAVAILABLE_SEVERITY = "degraded"
 
 
-def unlike_units_caution(detail: str) -> dict[str, object]:
+def unlike_units_caution(fault: str) -> dict[str, object]:
     """The `UNIT_CONVERSION_UNAVAILABLE` warning of a stored calculation whose steps a build refuses to
-    a new one, in the words of that refusal, `detail`."""
+    a new one, where `fault` says what they combine (`shared_amounts.UNLIKE_UNITS`)."""
     return {
         "code": UNIT_CONVERSION_UNAVAILABLE,
         "severity": UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
-        "detail": f"A new calculation like this one is refused. {detail}",
+        "detail": f"{fault} A new calculation that does so is refused.",
     }
 
 

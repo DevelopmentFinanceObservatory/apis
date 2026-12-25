@@ -441,9 +441,9 @@ def claimed_words(parts: Sequence[ParsedPart], *, entities: bool = True) -> list
 
 
 async def with_sectors_read_as_places(
-    parts: Sequence[ParsedPart], *, resolver: EntityResolver, deadline: float
+    parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
 ) -> list[ParsedPart]:
-    """`parts` with each entity that is no place or organisation, and whose whole text is a
+    """`parts`, a reader's of `query`, with each entity that is no place or organisation, and whose whole text is a
     sector's name, read as that sector (`sector_words.with_sector_for_place`): "Communications" of
     "Aid to Ghana for Communications". Only such texts are resolved here, in one call bounded by
     `deadline`, and one that names a place, an organisation or a group stays an entity. When that call is
@@ -472,7 +472,7 @@ async def with_sectors_read_as_places(
         for (text, sectors), answer in zip(named.items(), answers, strict=True)
         if isinstance(answer, NotFound)
     }
-    return with_sector_for_place(parts, places, index=index)
+    return with_sector_for_place(parts, places, query=query, index=index)
 
 
 async def parser_name_corrections(

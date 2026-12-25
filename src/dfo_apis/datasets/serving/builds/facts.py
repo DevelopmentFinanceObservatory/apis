@@ -46,10 +46,10 @@ from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Any, cast
 
 import pyarrow as pa
-import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, parse_time_period, unit_cell_from_json
-from dfo_frame_grammar.grammar import ComposedUnit
+from dfo_frame_grammar.columnar import unit_cells, unit_codes
+from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds.native_units import (
@@ -146,7 +146,7 @@ def role_columns(columns: Sequence[str]) -> tuple[str, ...]:
 
 def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
     """Every node a frame names that a label is read for: each role cell, each `StatVar`
-    (bare), each measurement method, each native unit node (`_unit_refs`) and each provenance,
+    (bare), each measurement method, each node its units name (`_unit_refs`) and each provenance,
     once each, in first-seen order."""
     refs: dict[str, None] = {}
     for chunk in frame_chunks():
@@ -159,22 +159,26 @@ def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
                 if isinstance(cell, str) and cell:
                     refs[cell.removeprefix(_STAT_VAR_PREFIX)] = None
         if "unit" in table.column_names:
-            for cell in _unit_refs(table.column("unit")).unique().to_pylist():
-                if isinstance(cell, str) and cell:
-                    refs[cell] = None
+            refs |= dict.fromkeys(_unit_refs(table.column("unit")))
     return list(refs)
 
 
-def _unit_refs(unit: pa.ChunkedArray) -> pa.ChunkedArray:
-    """The unit node of each `unit` cell: the cell of a text column, the `ref` member of a
-    canonical frame's struct (`dfo_frame_grammar.canonical_frame_schema`), null for a cell
-    stating a converted or composed unit."""
+def _unit_refs(unit: pa.ChunkedArray) -> Iterator[str]:
+    """The nodes the distinct cells of a `unit` column name: a native unit, and each native side
+    of a composed one, with a side's `StatVar` bare. A converted unit names none."""
     if pa.types.is_struct(unit.type):
         struct = cast("pa.StructType", unit.type)
         if struct.get_field_index("ref") < 0:
-            return pa.chunked_array([], type=pa.string())
-        return pc.struct_field(unit, "ref")
-    return unit
+            return
+        cells: Iterable[object] = unit_cells(unit, unit_codes(unit))
+    else:
+        cells = unit.unique().to_pylist()
+    for cell in cells:
+        sides = (cell.numerator, cell.denominator) if isinstance(cell, ComposedUnit) else (cell,)
+        for side in sides:
+            ref = side.stat_var if isinstance(side, StatVarPart) else side
+            if isinstance(ref, str) and ref:
+                yield ref.removeprefix(_STAT_VAR_PREFIX)
 
 
 def read_entity_fields(
@@ -468,7 +472,8 @@ def _unit_text(
     basis: NativeBasis | None,
 ) -> str | None:
     """A unit's label: a native unit node's as v1's long download names it (`native_label`), with
-    what the row's `basis` says of it, a quotient in the words of `quotient_label`, and any other converted or composed unit its key text (`unit_key_text`)."""
+    what the row's `basis` says of it, a quotient in the words of `quotient_label`, and any other
+    converted or composed unit its key text (`unit_key_text`)."""
     if unit is None or isinstance(unit, str):
         name = None if unit is None else fields.get(unit, {}).get("label")
         return native_label(unit, basis, name) or name or unit

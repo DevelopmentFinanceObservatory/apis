@@ -251,15 +251,20 @@ def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expec
 
 def test_a_table_names_a_unit_that_no_conversion_made_as_its_rows_do(monkeypatch):
     text = _drawn_text(monkeypatch)
-    unit = '{"currency":"USD","prices":"current"}'
-    for label, cell in (
-        ("Local currency", "Local currency"),
-        ("Current US dollars", "USD/current"),
+    converted = '{"currency":"USD","prices":"current"}'
+    for unit, label, cell in (
+        (converted, "Local currency", "Local currency"),
+        (converted, "Current US dollars", "USD/current"),
+        ("USDollar", "Current PPP dollars", "Current PPP dollars"),
+        ("USDollar", None, "USDollar"),
+        # The graph states no unit for some series whose prices are known.
+        (None, "Constant 2015 US dollars", "Constant 2015 US dollars"),
     ):
         text.clear()
         row = {"time_period": "2024", "unit": unit, "value": 2.5, "unit_label": label}
         component_png({"kind": "table", "payload": {"rows": [row]}})
-        assert cell in text
+        # A narrow cell is cut short.
+        assert any(cell.startswith(each.rstrip("…")) and len(each) > 7 for each in text)
 
 
 def test_a_table_names_a_ratio_of_money_as_its_rows_do(monkeypatch):

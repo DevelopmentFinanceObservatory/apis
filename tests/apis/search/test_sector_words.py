@@ -665,6 +665,15 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [[], ["311"]],
             [(), ()],
         ),
+        (
+            "Aid and exports for agriculture in Kenya",
+            [
+                _part("aid", qualifiers=["agriculture"]),
+                _part("exports", qualifiers=["agriculture"]),
+            ],
+            [["311"], []],
+            [(), ()],
+        ),
         # So is a sector's name in one.
         (
             "Aid to Uganda for tourism and total aid to Kenya",
@@ -759,8 +768,9 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
     assert [part.purpose_codes for part in reading.parts] == codes
     assert list(reading.unapplied) == unapplied
     # A sector posted for one part leaves another's own words to it.
-    if parts[0].variable_text in {"employment", "exports"}:
-        assert reading.parts[0].qualifiers == parts[0].qualifiers
+    for part, own in zip(reading.parts, parts, strict=True):
+        if own.variable_text in {"employment", "exports"}:
+            assert part.qualifiers == own.qualifiers
 
 
 def test_the_door_posts_the_code_a_reader_leaves_out() -> None:

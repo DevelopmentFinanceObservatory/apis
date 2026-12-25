@@ -149,7 +149,6 @@ from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
     Recorded,
-    UnlikeUnits,
     build_derived,
     dataset_measure,
     derived_definition,
@@ -963,7 +962,7 @@ def _derived_outcome(
             job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
             return None
 
-    def build(unlike: UnlikeUnits | None = None) -> Publication:
+    def build(unlike: AnalysisRefused | None = None) -> Publication:
         return build_derived(
             job=job,
             definition=definition,
@@ -982,10 +981,7 @@ def _derived_outcome(
             if recorded is None or refused.code.value not in UNLIKE_UNITS:
                 raise
             # A version that exists is given again, with a warning of the units it puts together.
-            with services.store.transaction() as tx:
-                lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
-            detail = step_refusal_detail(refused, definition, lines=lines, labels=_labels(deps))
-            return build(UnlikeUnits(refused, detail))
+            return build(refused)
     except SharedAmountsRefused as refused:
         logger.warning(
             "Datasets job %r of %s: a step counts amounts twice: %s", job.id, job.dataset, refused

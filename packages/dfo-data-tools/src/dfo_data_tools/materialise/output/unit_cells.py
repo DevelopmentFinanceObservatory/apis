@@ -190,12 +190,19 @@ def units_by_identity(
     *,
     entries: Iterable[tuple[object, object]],
     frame_unit_keys: Mapping[str, object] | None,
-) -> dict[tuple[str, object], object]:
+) -> dict[tuple[tuple[str, object], str], object]:
     """Returns each distinct unit among `entries`, a `(series_id, payload_unit)` pair per
-    observation group or row, keyed by `unit_identity`. More than one key means the units differ."""
+    observation group or row. More than one key means the units differ.
+
+    Units compare by `unit_identity` and by the canonical JSON of the payload unit. Two series whose
+    cells are both `USDollar` can state different units, one in US dollars and one in PPP
+    international dollars."""
     return {
-        unit_identity(
-            series_id=series_id, payload_unit=payload_unit, frame_unit_keys=frame_unit_keys
+        (
+            unit_identity(
+                series_id=series_id, payload_unit=payload_unit, frame_unit_keys=frame_unit_keys
+            ),
+            json.dumps(payload_unit, sort_keys=True),
         ): payload_unit
         for series_id, payload_unit in entries
     }
