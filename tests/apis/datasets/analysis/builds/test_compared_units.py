@@ -28,6 +28,7 @@ from dfo_apis.datasets.serving.builds import price_basis
 from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
     is_ratio,
+    names_another_unit,
     native_label,
     quotient_label,
 )
@@ -2054,3 +2055,32 @@ def test_a_stored_dataset_that_asks_for_the_unit_of_its_series_has_no_caution(ye
     )
 
     assert (other_amounts_caution([asked]) is not None) is warned
+
+
+_ASKED = UnitRequest(currency="USD", prices="constant", base_year=2021)
+
+
+@pytest.mark.parametrize(
+    ("cell", "basis", "another"),
+    [
+        ("USDollar", NativeBasis("current", currency="USD"), False),
+        ("USDollar", NativeBasis("constant", 2015, "USD"), False),
+        ("dcid:USDollar", NativeBasis("current", currency="international"), True),
+        ("InternationalDollar", NativeBasis("constant", 2021, "international"), False),
+        ("CR_USD_K", NativeBasis("current", currency="USD"), False),
+        ("Percent", NativeBasis("current"), False),
+        (None, NativeBasis("current", currency="USD", unnamed=True), False),
+        ("USDollar", None, False),
+        (_ASKED, NativeBasis("current", currency="USD"), False),
+        (_ASKED, NativeBasis("constant", 2015, "USD"), True),
+        (_ASKED, NativeBasis("constant", 2021, "local"), True),
+        (UnitRequest(currency="USD", prices="current"), NativeBasis("constant", 2015, "USD"), True),
+        (
+            ComposedUnit(numerator="USDollar", denominator=StatVarPart(stat_var="dcid:Count")),
+            NativeBasis("current", currency="international"),
+            True,
+        ),
+    ],
+)
+def test_a_basis_names_another_unit_only_where_it_contradicts_the_cell(cell, basis, another):
+    assert names_another_unit(cell, basis) is another

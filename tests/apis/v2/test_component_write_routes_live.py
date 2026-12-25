@@ -1,8 +1,10 @@
 """Component mutations over both migrated stores and the real intent ledger."""
 
+import functools
 import hashlib
 import json
 import logging
+import operator
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +20,8 @@ from fastapi import FastAPI
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.deps import DepsCell
-from dfo_apis.datasets.serving.builds import expiry
+from dfo_apis.datasets.serving.builds import expiry, price_basis
+from dfo_apis.datasets.serving.builds.price_basis import NativePrices
 from dfo_apis.presentation.components import chart, component_pass, row_projection
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
@@ -44,6 +47,7 @@ from dfo_apis.v2.problems import ProblemError, include_routes
 from dfo_apis.v2.runtime import RuntimeCell
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
@@ -2859,7 +2863,7 @@ def _publish_countries(store, rig, base, version, countries, *, warnings=None):
 
 def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, countries=None):
     """A native component of `kind`, and a v1 card of the same intent and drawing on the same
-    Parquet, in a live share (`livePage`) and a snapshot (`snapPage`), with the mapper's check
+    Parquet, whose units v1 names without their prices, in a live share (`livePage`) and a snapshot (`snapPage`), with the mapper's check
     over that Parquet. The Parquet has `countries` when given (`_publish_countries`). V1 renders
     on the frames put in `frames`."""
     from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _Live, _RequiredLabels
@@ -2892,7 +2896,11 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
         assert answer.status_code == 200, answer.text
         return answer.json()
 
-    payload = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
+    shown = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
+    with monkeypatch.context() as patch:
+        patch.setattr(component_render, "price_basis_of", lambda *_, **__: None)
+        patch.setattr(component_render, "priced_unit", lambda *_, **__: None)
+        payload = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
     frame = {"version": version, "dataset": rig.dataset}
     saved = {"type": _MEMBERS[kind], "title": "Saved card", **intent}
     legacy._card_revision(presentation, 1, **frame, intent=saved)
@@ -2931,6 +2939,7 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
         read=read,
         drawing=drawing,
         payload=payload,
+        shown=shown,
         copies=copies,
         mapped=mapped,
         component=component,
@@ -2953,8 +2962,21 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
 ):
     from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 
+    def priced(currency):
+        amount = SeriesAmount(currency, "current")
+        known = NativePrices(prices=frozenset({"current"}), amounts=frozenset({amount}))
+        monkeypatch.setattr(price_basis, "native_prices", lambda *_: known)
+
+    priced("USD")
     case = _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent)
     client, payload, drawn = case.client, case.payload, case.payload["component"]
+    shown = case.shown["component"]
+    unit_at = {"table": ("rows", 0), "key_number": ()}.get(kind, ("series", 0))
+    v1_unit, v2_unit = (
+        functools.reduce(operator.getitem, unit_at, each)["unit"] for each in (drawn, shown)
+    )
+    assert v1_unit == "USD"
+    assert v2_unit in ("Current US dollars", {"currency": "USD", "prices": "current"})
     changed = {**drawn, "title": {**drawn["title"], "text": "Another title"}}
     refused = case.mapped({**payload, "component": changed})
     assert [outcome.code for outcome in refused.outcomes] == ["labels_differ"] * 3
@@ -2973,6 +2995,11 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
     assert payload["provenance"]["sources"]
     planned = case.mapped(unsourced, dry_run=True)
     assert [(o.result, o.stated) for o in planned.outcomes] == [("mapped", ("sources_differ",))] * 3
+    # A read would name the unit as one of another currency.
+    priced("international")
+    other = case.mapped(payload)
+    assert [outcome.code for outcome in other.outcomes] == ["units_differ"] * 3
+    priced("USD")
     result = case.mapped(payload)
     assert [(o.result, o.code, o.stated) for o in result.outcomes] == [("mapped", None, ())] * 3
 
@@ -2985,7 +3012,7 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
             assert read["select"] == case.native["select"] == {"intent": intent}
             assert read["payload"]["rows"] == rows != []
         chart = case.drawing(component_id)["payload"]["chart"]
-        assert chart["resolved_payload"]["component"] == drawn
+        assert chart["resolved_payload"]["component"] == shown
     revision = client.get(f"{_PATH}/{card}?revision=1").json()
     assert revision["select"] == {"intent": intent}
     for page in (live, snapshot):
