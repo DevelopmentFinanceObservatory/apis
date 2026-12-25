@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "7fc7705fa645a8aa3be703de883f6aa7a510923ec4a85b85482a74cf893c0993",
  "consumer": "contract",
- "contract_sha256": "f33f0e444ce28d6908ed8daa5f42957e05c9be25084419557483309661ff13fe",
+ "contract_sha256": "47541a2b37ff20fbfaf5dfa74c3c25ed24e7efaf3d267bbaffd0f5b1368e5df5",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -4429,11 +4429,11 @@
    "blocked": "",
    "class": "A",
    "comparator": "map",
-   "map": "bound=asked/provider_reported declared_default=assumed/provider_reported fallback=asked/assumed/provider_reported",
+   "map": "bound=asked/assumed/provider_reported declared_default=assumed/provider_reported fallback=asked/assumed/provider_reported",
    "member": "ResolvedFacet.basis",
    "read_by": "website",
    "v1_paths": "parts[].spec.resolved.facets{}.basis",
-   "v2_home": "names (unit, method).origin: a bound facet is asked, a declared default assumed; names (source): a bound source facet is an asked name holding the served provenance; route 6 GET /v2/datasets/{id}: definition.unit.prices",
+   "v2_home": "names (unit, method).origin: a bound facet is asked, a unit the engine bound itself and a declared default assumed; names (source): a bound source facet is an asked name holding the served provenance; route 6 GET /v2/datasets/{id}: definition.unit.prices",
    "v2_path": "parts[].names[kind=source].origin | parts[].names[kind=unit].origin | parts[].names[kind=method].origin"
   },
   {
