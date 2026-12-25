@@ -23,7 +23,14 @@ from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.v2.answer.request_map import ask_body, to_resolve_request
-from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.types import (
+    Ambiguous,
+    Entity,
+    Group,
+    NotFound,
+    Resolved,
+)
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedPart, InterpretedRequest, finished_region
 from search.engine.entry.parsed import interpret_parts
@@ -33,6 +40,7 @@ from search.engine.entry.parser_parts import (
     read_parser_query,
     with_sectors_read_as_places,
 )
+from search.engine.entry.sector_words import sectors_named
 from search.engine.region import result
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
@@ -1428,3 +1436,64 @@ def test_a_sector_stays_a_place_where_its_resolution_is_lost() -> None:
         )
     assert read == parts
     assert reads.cut or reads.degraded
+
+
+_TOWN = Entity(dcid="geoId/0636490", name="Industry", kind="place_other", graph_types=("City",))
+# An organisation that no dataset lists as a party.
+_SADC = Entity(
+    dcid="SouthernAfricanDevelopmentCommunity",
+    name="Southern African Development Community",
+    kind="organisation",
+    graph_types=("Organization",),
+)
+_TOWNS = Ambiguous(candidates=(_TOWN, dataclasses.replace(_TOWN, dcid="geoId/4835612")))
+
+
+@pytest.mark.parametrize(
+    ("answer", "measure", "entities", "codes"),
+    [
+        (Resolved(entity=_TOWN), "aid", [("Ghana", "destination"), ("Industry", None)], ["321"]),
+        (_TOWNS, "aid", [("Ghana", None), ("Industry", "destination")], ["321"]),
+        # With no other recipient, or for another measure, it stays the town.
+        (_TOWNS, "aid", [("Industry", "destination")], []),
+        (_TOWNS, "aid", [("Germany", "origin"), ("Industry", "destination")], []),
+        (_TOWNS, "population", [("Ghana", None), ("Industry", None)], []),
+        # An organisation, a party of a dataset, or a group stays what it is.
+        (Resolved(entity=_SADC), "aid", [("Ghana", "destination"), ("Industry", None)], []),
+        (Resolved(entity=_IDA), "aid", [("Ghana", "destination"), ("Industry", None)], []),
+        (
+            Ambiguous(candidates=(_TOWN, _KENYA)),
+            "aid",
+            [("Ghana", "destination"), ("Industry", None)],
+            [],
+        ),
+        (_DAC, "aid", [("Ghana", "destination"), ("Industry", None)], []),
+    ],
+)
+def test_a_town_with_a_sector_s_name_is_the_sector_of_aid(answer, measure, entities, codes) -> None:
+    posted = [{"text": text, "role_text": role} for text, role in entities]
+    part = ParsedPart.model_validate({"variable_text": measure, "entities": posted})
+    (read,) = asyncio.run(
+        with_sectors_read_as_places(
+            [part], resolver=_Resolver({"Industry": answer}), deadline=time.monotonic() + 5
+        )
+    )
+    assert read.purpose_codes == codes
+    assert ("Industry" in [entity.text for entity in read.entities or ()]) == (not codes)
+
+
+def test_a_party_with_a_sector_s_name_stays_the_party() -> None:
+    index = get_index()
+    shared = [
+        row for row in index.parties.values() if row.label and sectors_named(row.label, index)
+    ]
+    assert "World Food Programme" in [row.label for row in shared]
+    for row in shared:
+        name = row.label or ""
+        party = Entity(dcid=row.dcid, name=name, kind="organisation", graph_types=row.types)
+        part = _sector_part("aid", "Kenya", name)
+        resolver = _Resolver({name: Resolved(entity=party)})
+        read = asyncio.run(
+            with_sectors_read_as_places([part], resolver=resolver, deadline=time.monotonic() + 5)
+        )
+        assert read == [part]
