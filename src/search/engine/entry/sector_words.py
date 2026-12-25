@@ -129,7 +129,7 @@ _LIST_JOINS = re.compile(r"\s*(?:[,;/&]|\band\b|\bor\b|\s)*\s*", re.IGNORECASE)
 _YEAR = re.compile(r"(?:19|20)\d\d")
 
 # Words that name nothing a sector could be.
-_PLAIN_WORDS = FUNCTION_WORDS | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | ASKING_WORDS | TIME_WORDS
+PLAIN_WORDS = FUNCTION_WORDS | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | ASKING_WORDS | TIME_WORDS
 
 
 class _Name(NamedTuple):
@@ -194,9 +194,9 @@ def with_written_codes(
     qualifier loses it where the query writes it once and not for both ("exports and aid for
     agriculture").
 
-    Where no part has an entity, the code of a party that `query` writes (`_QueryWords.party_code`)
-    is one of the parts it stands with. Nothing resolves it, so they are refused by its words and
-    do not answer for every party."""
+    The code of a party that `query` writes (`_QueryWords.party_code`) is an entity of the parts it
+    stands with, unless one there is the party (`_QueryWords.has_party`). Nothing resolves it, so
+    they are refused by its words and do not answer for every party."""
     words = _QueryWords(query, claimed, parts, index)
     parts = [
         part.model_copy(
@@ -242,12 +242,15 @@ def with_written_codes(
     for code, place in words.unread_codes(parts).items():
         if code in words.stated_codes and len(owners := words.owners(place, parts)) == 1:
             post(owners[0], code)
-    if not any(part.entities for part in parts) and (party := words.party_code()):
+    if party := words.party_code():
         place, side = party
         entity = ParsedEntity(text=query[place.start : place.end], role_text=side)
         for i in words.owners(place, parts):
+            if words.has_party(parts, i, place, side):
+                continue
             still_open = [axis for axis in read[i].open_roles or () if axis != side] or None
-            read[i] = read[i].model_copy(update={"entities": [entity], "open_roles": still_open})
+            entities = [*(read[i].entities or ()), entity]
+            read[i] = read[i].model_copy(update={"entities": entities, "open_roles": still_open})
     return read
 
 
@@ -434,7 +437,7 @@ def compared_sectors(
 
     def joined(start: int, end: int) -> bool:
         return all(
-            words.folded[i] in _PLAIN_WORDS | measures or words.kind(i) for i in between(start, end)
+            words.folded[i] in PLAIN_WORDS | measures or words.kind(i) for i in between(start, end)
         )
 
     compared: set[str] = set()
@@ -838,7 +841,7 @@ class _QueryWords:
             noun -= 1
             if noun < 0 or self._names_a_code(last) or self._between(last):
                 return None
-            own = _PURPOSE_CODE_NOUNS | _KIND_WORDS | _PLAIN_WORDS
+            own = _PURPOSE_CODE_NOUNS | _KIND_WORDS | PLAIN_WORDS
             # An entity with the number in it, "recipient code 236", is what the number names.
             entities = [(a, b) for a, b in self._entity_places if b <= last + 1]
             held = [*entities, *self.measures, *((a, b) for a, b, _ in self._written)]
@@ -866,6 +869,25 @@ class _QueryWords:
             place = _Place(run.end() - len(words), run.end(), frozenset())
             return place, None if axis == "place" else axis
         return None
+
+    def has_party(
+        self, parts: Sequence[ParsedPart], i: int, place: _Place, side: str | None
+    ) -> bool:
+        """Whether an entity is the party whose code stands at `place`: one of any part with its
+        words, or one of part `i` that may be on its `side`, or else the one the
+        word before the code names, which the code explains ("Kenya, recipient code 248"). After
+        "and" or "or" the code is another party's."""
+        code = folded_words(self.query[place.start : place.end])
+        if any(run_starts(folded_words(e.text), code) for p in parts for e in p.entities or ()):
+            return True
+        before = [self.folded[at] for at, t in enumerate(self.tokens) if t.end <= place.start]
+        side = side or role_axis_for_text(before[-1] if before else None)
+        while before and before[-1] in {"to", "from", "the"}:
+            before.pop()
+        if side is not None and before and before[-1] in {"and", "or"}:
+            return False
+        axes = {role_axis_for_text(entity.role_text) for entity in parts[i].entities or ()}
+        return bool(axes) and (side is None or not axes.isdisjoint({side, None}))
 
     def _names_a_code(self, at: int) -> bool:
         """Whether the word at `at` says that a purpose code follows: "purpose", "CRS", or "code"
@@ -909,7 +931,7 @@ class _QueryWords:
     def _unclaimed(self, claimed: Iterable[str]) -> list[bool]:
         """Whether each word is none of `claimed` and could name a sector."""
         held = {fold_word(word) for text in claimed for word in folded_words(text)}
-        return [word not in _PLAIN_WORDS and fold_word(word) not in held for word in self.folded]
+        return [word not in PLAIN_WORDS and fold_word(word) not in held for word in self.folded]
 
     def _claim_entities(self) -> None:
         """Claim the words of each entity, wherever they stand, but for a sector's name outside
@@ -1038,7 +1060,7 @@ class _QueryWords:
         has no other word of that name: "secondary" beside "education aid" with 113."""
         words = set(folded_words(" ".join((part.variable_text, *part.qualifiers))))
         flow = {"aid"}.union(*(self.index.words_shared(code, words) for code in _AID_FLOWS))
-        own = {word for word in words - _PLAIN_WORDS if fold_word(word) not in flow}
+        own = {word for word in words - PLAIN_WORDS if fold_word(word) not in flow}
         return not self.shares(rows, (0, len(self.tokens))) and all(
             row is not None and self.index.words_shared(row.dcid, own) for row in rows
         )

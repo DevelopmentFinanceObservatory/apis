@@ -843,6 +843,48 @@ def test_the_code_of_a_party_the_reader_leaves_out_is_a_place(query, parts, enti
     ] == entities
 
 
+@pytest.mark.parametrize(
+    ("query", "places", "code"),
+    [
+        ("Aid from Germany to recipient code 236", {"Germany": "origin"}, "recipient code 236"),
+        ("German aid to recipient code 236 for 15120", {"Germany": "origin"}, "recipient code 236"),
+        ("Aid from Germany to country code 404", {"Germany": "origin"}, "country code 404"),
+        ("Aid from donor code 5 to Kenya", {"Kenya": "destination"}, "donor code 5"),
+        (
+            "Aid from Germany to Kenya and to recipient code 236",
+            {"Germany": "origin", "Kenya": "destination"},
+            "recipient code 236",
+        ),
+        # The code of the place beside it, one the reader states, and no party's.
+        (
+            "Aid from Germany to Kenya (recipient code 248)",
+            {"Germany": "origin", "Kenya": "destination"},
+            None,
+        ),
+        (
+            "Aid from Germany to recipient code 236",
+            {"Germany": "origin", "recipient code 236": "destination"},
+            None,
+        ),
+        (
+            "Aid from Germany to Kenya for 15120",
+            {"Germany": "origin", "Kenya": "destination"},
+            None,
+        ),
+        ("Aid from Germany for project code 236", {"Germany": "origin"}, None),
+    ],
+)
+def test_the_code_of_a_party_stands_beside_the_other_party(query, places, code) -> None:
+    entities = [{"text": text, "role": role} for text, role in places.items()]
+    target = Target.model_validate(
+        {"kind": "resolution", "parts": [{"measure": "aid"}], "entities": entities}
+    )
+    request, _ = _request(target, query=query, routing=False, route_record=None)
+    (part,) = request.parts
+    assert [entity.text for entity in part.entities or ()] == [*places, *([code] if code else [])]
+    assert part.purpose_codes == (["15120"] if "15120" in query else [])
+
+
 def test_the_door_posts_the_code_a_reader_leaves_out() -> None:
     target = Target.model_validate(
         {
