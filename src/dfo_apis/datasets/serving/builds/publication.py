@@ -126,7 +126,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
-from dfo_apis.datasets.serving.builds.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
@@ -135,8 +134,10 @@ from dfo_apis.datasets.serving.builds.staleness import (
     release_moved,
     serves_excluded_head,
 )
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
+    REBUILD_MODE_PREFIX,
     Job,
     complete_job,
     fail_job,
@@ -519,7 +520,7 @@ def _publish(
             and head.dataset.latest_version == built.version_id
             and AmountsCheck.of(built.facts).tries
         ):
-            # The wait for the next check of its amounts starts again (`staleness.open_check_due`).
+            # The wait for the next check of its amounts starts again (`staleness.check_due`).
             v2_versions.keep_head(tx, dataset_id=built.dataset_id)
         succeeded = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
@@ -654,9 +655,12 @@ def _space_withdrawn_head(tx: Transaction, dataset_id: str) -> bool:
 def _keepable(
     tx: Transaction, *, job: Job, observation: v2_versions.Observation
 ) -> tuple[str, ...]:
-    """The head version `_keep_full_head` can complete `job` with, for the caller to lock with
-    its other version rows: the job names it through a foreign key, and every transaction locks
-    version rows before the dataset row."""
+    """The head version `_keep_full_head` can complete `job` with, or the version a rebuild was to
+    give again, whose row the end of the job can write (`amounts_check.record_unmade_check`), for the
+    caller to lock with its other version rows: the job names the first through a foreign key, and every
+    transaction locks version rows in id order, before the dataset row."""
+    if job.mode.startswith(REBUILD_MODE_PREFIX):
+        return (job.mode.removeprefix(REBUILD_MODE_PREFIX),)
     if job.mode != "latest" or not observation.scope_unsettled:
         return ()
     return _head_version(tx, job.dataset)

@@ -10,7 +10,6 @@ import pytest
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.serving.builds import staleness
-from dfo_apis.datasets.serving.builds.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -18,6 +17,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     dataset_stale_reason,
     stale_reason,
 )
+from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -252,9 +252,17 @@ def _open(tries: int) -> dict[str, Any]:
     return {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES, "tries": tries}}
 
 
+def _tried(tries: int) -> dict[str, Any]:
+    """A check under earlier rules, with tries under today's of which the last failed at `_RETRY`."""
+    before = AmountsCheck(rules=SHARED_AMOUNTS_RULES - 1, tries=tries, tried_at=_READ + _RETRY)
+    return {AMOUNTS_CHECK: before.document}
+
+
 @pytest.mark.parametrize(
     ("facts", "kept", "after", "stale", "due"),
     [
+        (_tried(1), None, 2 * _RETRY - _SECOND, None, None),
+        (_tried(1), None, 2 * _RETRY, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
         (_open(1), None, _RETRY - _SECOND, None, None),
         (_open(1), None, _RETRY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
         (_open(2), None, _RETRY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
@@ -273,6 +281,8 @@ def _open(tries: int) -> dict[str, Any]:
         ),
     ],
     ids=[
+        "tried-under-todays",
+        "tried-under-todays-a-while-ago",
         "within-retry",
         "at-retry",
         "second-try",

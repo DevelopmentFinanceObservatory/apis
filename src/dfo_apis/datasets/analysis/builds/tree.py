@@ -134,7 +134,7 @@ class StepRefused(AnalysisRefused):
 @dataclass(frozen=True, slots=True)
 class InputVersion:
     """The version of one input a derived build reads. `unchecked` says that its amounts were checked
-    for a double count under earlier rules, and could not be checked again."""
+    for a double count under earlier rules, and that no check under today's has ended yet."""
 
     dataset_id: str
     version_id: str

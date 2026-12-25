@@ -794,9 +794,10 @@ def test_an_average_position_rests_on_the_codes_of_every_party_ranked(monkeypatc
     assert absent.parties == {("country/KEN",): 3, (_UGANDA,): 3}
 
 
-def test_a_group_total_that_a_sum_leaves_out_lacks_no_code(monkeypatch):
+@pytest.mark.parametrize("chooses", [False, True], ids=["every-row", "chosen-by-value"])
+def test_a_group_total_that_a_sum_leaves_out_lacks_no_code(monkeypatch, chooses):
     """Each donor's total has bilateral aid alone, and that of all DAC countries is the sum of the
-    others."""
+    others. A step that chooses rows by their values may have cut one off by the group's total."""
     index = current_release().views.code_index
     variables = [
         f"Amount_FinancialFlow_Net_Disbursement_DAC1AidType{code}_Nominal"
@@ -831,8 +832,10 @@ def test_a_group_total_that_a_sum_leaves_out_lacks_no_code(monkeypatch):
     )
 
     assert computed.evaluation.frame.table.column("value").to_pylist() == [10.0]
-    absent = source.check_added_codes(computed)
-    assert absent.parties == {("country/DEU",): 1, ("country/FRA",): 1}
+    assert source.total_rows
+    absent = source.check_added_codes(computed, chooses=chooses)
+    group = {("DACCountriesTotal",): 1} if chooses else {}
+    assert absent.parties == {("country/DEU",): 1, ("country/FRA",): 1, **group}
 
 
 def test_the_caution_of_absent_codes_names_five_and_counts_the_rest():

@@ -79,12 +79,17 @@ A derived head that nothing else makes stale is stale while the check of its amo
 count is to be made again, or that of a calculation it follows. That check was made under earlier
 rules than today's (`StaleReason.AMOUNTS_RULES`, `amounts_check.checked_before`), or a build left it
 open for a cause that a later one may not meet (`StaleReason.AMOUNTS_OPEN`): `SCOPE_RETRY` after it,
-and once `amounts_check.MOST_TRIES` builds did, `BASE_WINDOW` after the last (`open_check_due`). The
+and once `amounts_check.MOST_TRIES` builds did, `BASE_WINDOW` after the last (`check_due`). The
 figures of such a head hold, so it still answers, and what is due is a rebuild of its version by its
-id (`due_mode`), which no fault refuses and which states what it finds in that version. Where the
-rebuild cannot give the version again, the worker marks the dataset stale
-(`doors.worker.v2_jobs`), and its next version is due.
- The walk judges each dataset it reaches once,
+id (`due_mode`), which no fault refuses and which states what it finds in that version. However that
+rebuild ends, it records so on the version (`amounts_check.record_unmade_check`), and no next version
+is due for it. A try that failed for a passing cause waits as an open check does.
+
+A derived head is `StaleReason.REFUSED` in place of any reason that asks for its next version while
+the refusal of that version stands (`refusals.Refusal.stands`) and each input it follows is fresh at
+the version the refused build read, or is refused itself. A build would end as that one did.
+
+The walk judges each dataset it reaches once,
 so its reads grow with the number of distinct datasets under the head, whatever the number of input
 names that follow each one."""
 
@@ -97,14 +102,15 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from dfo_apis.datasets.serving.builds.amounts_check import (
-    MOST_TRIES,
-    AmountsCheck,
-    checked_before,
-)
+from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.unstated_parties import (
     reads_without_totals,
     unstated_parties,
+)
+from dfo_apis.datasets.serving.operations.amounts_check import (
+    MOST_TRIES,
+    AmountsCheck,
+    checked_before,
 )
 from dfo_apis.datasets.serving.operations.jobs import rebuild_mode
 from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded_series
@@ -139,6 +145,7 @@ class StaleReason(StrEnum):
     PARTY_TOTALS = "party_totals"
     AMOUNTS_RULES = "amounts_rules"
     AMOUNTS_OPEN = "amounts_open"
+    REFUSED = "refused"
 
 
 AMOUNTS_REASONS = frozenset({StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_OPEN})
@@ -220,14 +227,20 @@ def _kept_lately(dataset: Dataset, now: datetime) -> bool:
     return dataset.head_kept_at is not None and now < dataset.head_kept_at + SCOPE_RETRY
 
 
-def open_check_due(dataset: Dataset, version: Version, *, now: datetime) -> bool:
-    """Whether the check that builds of `version`, the latest of `dataset`, left open is to be made
-    again. The wait counts from the last build of it, or from when one was queued."""
-    tries = AmountsCheck.of(version.facts).tries
-    if not tries or dataset.head_read_at is None:
-        return False
-    last = max(dataset.head_read_at, dataset.head_kept_at or dataset.head_read_at)
-    return now >= last + (SCOPE_RETRY if tries < MOST_TRIES else BASE_WINDOW)
+def check_due(dataset: Dataset, version: Version, *, now: datetime) -> bool:
+    """Whether the amounts of `version`, a calculation of `dataset`, are to be checked again: they were
+    checked under earlier rules and no try under today's failed since, or the wait after the last try
+    is over. The wait counts from when that try failed, and for the latest version of `dataset` also
+    from the last build of it, or from when one was queued."""
+    check = AmountsCheck.of(version.facts)
+    if not check.tries:
+        return checked_before(version)
+    of_head = dataset.latest_version == version.version_id
+    tried = [check.tried_at, *((dataset.head_read_at, dataset.head_kept_at) if of_head else ())]
+    last = max((at for at in tried if at is not None), default=None)
+    return last is not None and now >= last + (
+        SCOPE_RETRY if check.tries < MOST_TRIES else BASE_WINDOW
+    )
 
 
 def due_mode(reason: StaleReason, dataset: Dataset) -> str:
@@ -321,6 +334,31 @@ def _walk(
         return reasons[dataset_id]
 
     def judge(current: Head) -> StaleReason | None:
+        reason = judge_version(current)
+        if reason in (None, StaleReason.EXCLUDED_SERIES, *ANSWERING_REASONS):
+            return reason
+        refusal = Refusal.of(current.dataset)
+        activation = None if serving is None else serving.activation
+        if refusal is None or not refusal.stands(current.dataset, activation=activation):
+            return reason
+        followed = versions.followed(current.dataset.dataset_id)
+        alike = all(
+            unchanged(followed[name], read)
+            for name, read in refusal.inputs.items()
+            if name in followed
+        )
+        return StaleReason.REFUSED if alike else reason
+
+    def unchanged(input_id: str, read: str | None) -> bool:
+        """Whether a build would read the followed input as the refused one did."""
+        head = head_of(input_id)
+        if head is None:
+            return False
+        if read is None:
+            return judged(head) is StaleReason.REFUSED
+        return head.dataset.latest_version == read and judged(head) is None
+
+    def judge_version(current: Head) -> StaleReason | None:
         dataset = current.dataset
         version = versions.get(dataset.latest_version)
         if versions.serves_excluded(version):
@@ -341,10 +379,9 @@ def _walk(
             if input_head is None or input_head.dataset.latest_version != version.inputs.get(name):
                 return StaleReason.INPUT
         found: set[StaleReason] = set()
-        if checked_before(version):
-            found.add(StaleReason.AMOUNTS_RULES)
-        if open_check_due(dataset, version, now=now):
-            found.add(StaleReason.AMOUNTS_OPEN)
+        if check_due(dataset, version, now=now):
+            before = checked_before(version)
+            found.add(StaleReason.AMOUNTS_RULES if before else StaleReason.AMOUNTS_OPEN)
         for input_id in dict.fromkeys(followed.values()):
             input_head = head_of(input_id)
             of_input = None if input_head is None else judged(input_head)
@@ -443,11 +480,11 @@ __all__ = [
     "SCOPE_RETRY",
     "ServingRelease",
     "StaleReason",
+    "check_due",
     "dataset_build_reason",
     "dataset_stale_reason",
     "dataset_stale_reasons",
     "due_mode",
-    "open_check_due",
     "release_moved",
     "serves_excluded_head",
     "stale_reason",

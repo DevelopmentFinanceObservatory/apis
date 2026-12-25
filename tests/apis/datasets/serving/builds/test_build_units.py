@@ -507,6 +507,7 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
     services = SimpleNamespace(store=SimpleNamespace(transaction=lambda: nullcontext(None)))
     waited = SimpleNamespace(
         status="failed",
+        claimed_at=None,
         dataset="ds_input",
         mode=mode,
         problem=_gone_problem("ds_input"),
@@ -546,6 +547,7 @@ def test_every_fault_of_an_input_points_at_that_input_or_nowhere(named) -> None:
     other = {"cause": "b", "detail": "B.", "pointer": "/derive/steps/1", "params": {"step": "t"}}
     waited = SimpleNamespace(
         status="failed",
+        claimed_at=None,
         dataset="ds_input",
         mode="latest",
         problem={
@@ -601,6 +603,7 @@ def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as
 
     waited = SimpleNamespace(
         status="failed",
+        claimed_at=None,
         dataset="ds_input",
         mode="latest",
         problem=CALLER_QUEUE_FULL,
@@ -645,6 +648,7 @@ def test_a_joined_input_failed_at_its_callers_queue_cap_raises_the_problem_its_c
 
     joined = SimpleNamespace(
         status="failed",
+        claimed_at=None,
         state="failed",
         dataset="ds_input",
         problem=CALLER_QUEUE_FULL,

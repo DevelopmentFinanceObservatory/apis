@@ -3,6 +3,7 @@ job, the request the steps make, the derived version id and its publication."""
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import csv
 import dataclasses
@@ -24,6 +25,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
@@ -46,12 +48,14 @@ from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_MAX,
     CALLER_QUEUED_TOTAL_MAX,
+    JOB_KINDS,
     JOB_MAX_ATTEMPTS,
     rebuild_mode,
 )
+from dfo_apis.datasets.serving.operations.store import fail_abandoned_operations
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.wire.models.mint import Scope
-from dfo_apis.maintenance import mark_stale
+from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -682,14 +686,14 @@ def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch)
     assert caution["params"]["periods"] == ["2015", "2016"]
 
 
-def _with_other_figures(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have every version read by a build hold 8 in each row."""
+def _with_other_figures(monkeypatch: pytest.MonkeyPatch, figure: float = 8.0) -> None:
+    """Have every version read by a build hold `figure` in each row."""
     read = derived_build.read_version_frame
 
     def others(version, *, reads):
         frame = read(version, reads=reads)
         table = frame.table
-        values = pa.array([8.0] * table.num_rows, type=table.schema.field("value").type)
+        values = pa.array([figure] * table.num_rows, type=table.schema.field("value").type)
         at = table.column_names.index("value")
         return dataclasses.replace(frame, table=table.set_column(at, "value", values))
 
@@ -786,6 +790,13 @@ def _age(dataset_id: str, age: str) -> None:
         "head_activation_read_at = t.at, "
         "head_kept_at = CASE WHEN head_kept_at IS NOT NULL THEN t.at END FROM (SELECT now() - %s::interval AS at) AS t "
         "WHERE dataset_id = %s",
+        age,
+        dataset_id,
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{amounts_check,tried_at}', "
+        "to_jsonb(now() - %s::interval)) "
+        "WHERE dataset_id = %s AND facts #> '{amounts_check,tried_at}' IS NOT NULL",
         age,
         dataset_id,
     )
@@ -1358,22 +1369,611 @@ def test_a_stored_calculation_with_a_certain_fault_is_served_and_gets_its_cautio
     )[1:] == [(f"rebuild:{stored}", None)]
 
 
-def test_a_stored_calculation_that_cannot_be_given_again_builds_its_next_version(rig, monkeypatch):
+def _refused_head(rig, monkeypatch: pytest.MonkeyPatch, *, fixed: bool = False) -> tuple[str, str]:
+    """A dataset that adds the years of a debt, with a head stored under earlier rules, and a new
+    version due. Returns it with the head. `fixed` fixes its input to a version."""
+    base = _of_series(rig, monkeypatch, _DEBT)
+    target = {"dataset": base, "version": _build(rig, base).json()["id"]} if fixed else base
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    faulty = _stored_before_the_rule(
+        rig, monkeypatch, {"inputs": {"aid": target}, "steps": [every_year]}
+    )
+    stored = _latest(rig, faulty)
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'warnings' - 'amounts_check' WHERE id = %s",
+        stored,
+    )
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", faulty)
+    return faulty, stored
+
+
+def _refusal_of(dataset_id: str) -> dict | None:
+    [(refusal,)] = _sql(
+        "SELECT head_refused FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
+    )
+    return refusal
+
+
+def _builds_of(dataset_id: str) -> int:
+    [(count,)] = _sql(
+        "SELECT count(*) FROM datasets.operation WHERE kind = 'build' AND dataset = %s", dataset_id
+    )
+    return count
+
+
+def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_changes(
+    rig, monkeypatch
+):
+    faulty, stored = _refused_head(rig, monkeypatch)
+    emitted: list[tuple[str, dict]] = []
+    monkeypatch.setattr(upkeep, "emit", lambda event, **fields: emitted.append((event, fields)))
+
+    refused = _build(rig, faulty)
+
+    assert (refused.status_code, refused.json()["cause"]) == (422, "stock_added_over_years")
+    assert _latest(rig, faulty) == stored
+    refusal = _refusal_of(faulty)
+    assert refusal is not None and set(refusal["inputs"]) == {"aid"}
+    # The stored version says why too.
+    [(check,)] = _sql(
+        "SELECT id FROM datasets.operation WHERE dataset = %s AND state = 'pending' "
+        "AND kind = 'build'",
+        faulty,
+    )
+    assert _deliver(rig, check).status == "succeeded"
+    assert any("cause" in each.get("params", {}) for each in _facts_of(stored)["warnings"])
+
+    builds = _builds_of(faulty)
+    again = _build(rig, faulty)
+    due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty])
+
+    first, second = ({**each.json(), "trace_id": None} for each in (refused, again))
+    assert (again.status_code, second) == (422, first)
+    assert (_builds_of(faulty), due, _stale(rig, faulty)) == (builds, [], True)
+    assert [fields["datasets"] for _event, fields in emitted] == [[faulty]]
+
+    # A later release, or other rules, could judge it otherwise and build it again.
+    for member, value in (("activation", 1), ("rules", 0)):
+        _sql(
+            "UPDATE datasets.v2_dataset SET head_activation = 2, "
+            "head_refused = head_refused || jsonb_build_object(%s::text, %s::int) "
+            "WHERE dataset_id = %s",
+            member,
+            value,
+            faulty,
+        )
+        assert upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty]) == [(faulty, "latest")]
+    assert len(emitted) == 1
+    assert _build(rig, faulty).status_code == 422
+    assert _builds_of(faulty) == builds + 1
+
+
+def _fault_corrected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(derived_build, "certain_faults", lambda _evaluation: [])
+
+
+def _old_image_marks(tx, dataset_id: str) -> None:
+    """The mark of an image that does not know the refusal and keeps the time of an earlier mark."""
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), head_kept_at = NULL "
+        "WHERE dataset_id = %s",
+        (dataset_id,),
+    )
+
+
+_MARKS: dict[str, Callable[..., object]] = {
+    "one": v2_versions.mark_stale,
+    "by-version": lambda tx, dataset_id: v2_versions.mark_stale_where_latest(
+        tx, [v2_versions.get_dataset(tx, dataset_id).latest_version]
+    ),
+    "command": lambda tx, dataset_id: v2_versions.mark_heads_stale(
+        tx, [dataset_id], before=v2_versions.database_now(tx)
+    ),
+    "old-image": _old_image_marks,
+}
+
+
+@pytest.mark.parametrize("mark", _MARKS.values(), ids=_MARKS)
+def test_a_mark_lifts_the_refusal_and_the_next_build_computes(rig, monkeypatch, mark):
+    faulty, _ = _refused_head(rig, monkeypatch)
+    assert _build(rig, faulty).status_code == 422
+    if mark is _old_image_marks:
+        _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", faulty)
+    _fault_corrected(monkeypatch)
+    assert _build(rig, faulty).status_code == (200 if mark is _old_image_marks else 422)
+
+    with rig.store.transaction() as tx:
+        mark(tx, faulty)
+    built = _build(rig, faulty)
+
+    assert built.status_code < 300, built.text
+    assert _refusal_of(faulty) is None
+    assert not _stale(rig, faulty)
+
+
+@pytest.mark.parametrize("mark", _MARKS.values(), ids=_MARKS)
+def test_a_mark_that_commits_while_the_refused_build_runs_lifts_the_refusal(rig, monkeypatch, mark):
+    faulty, _ = _refused_head(rig, monkeypatch)
+    old_image = mark is _old_image_marks
+    if old_image:
+        # Stale with no mark, whose time that image would keep.
+        _sql(
+            "UPDATE datasets.v2_dataset SET stale_at = NULL, head_activation = NULL, "
+            "head_activation_read_at = NULL "
+            "WHERE dataset_id = %s",
+            faulty,
+        )
+    build = v2_jobs.build_derived
+    with contextlib.ExitStack() as opened:
+
+        def marked_meanwhile(**kwargs):
+            mark(opened.enter_context(rig.store.transaction()) if old_image else tx, faulty)
+            opened.close()
+            return build(**kwargs)
+
+        if not old_image:
+            # The transaction of the mark is older than the build.
+            tx = opened.enter_context(rig.store.transaction())
+            v2_versions.database_now(tx)
+        with monkeypatch.context() as during:
+            during.setattr(v2_jobs, "build_derived", marked_meanwhile)
+            assert _build(rig, faulty).status_code == 422
+    _fault_corrected(monkeypatch)
+    built = _build(rig, faulty)
+
+    assert built.status_code < 300, built.text
+    assert not _stale(rig, faulty)
+
+
+@pytest.mark.parametrize("first", ["refusal", "mark"])
+def test_a_mark_and_a_refusal_that_wait_for_each_other_leave_no_refusal_older_than_the_mark(
+    rig, monkeypatch, first
+):
+    faulty, _ = _refused_head(rig, monkeypatch)
+    job = _queued(rig, faulty, "ops")
+    build, seen = v2_jobs.build_derived, []
+
+    def reading(**kwargs):
+        seen.append(_stale_at(faulty))
+        return build(**kwargs)
+
+    monkeypatch.setattr(v2_jobs, "build_derived", reading)
+
+    def mark():
+        with rig.store.transaction() as tx:
+            v2_versions.mark_stale(tx, faulty)
+
+    def refuse():
+        _deliver(rig, job.id)
+
+    if first == "refusal":
+        _in_order(monkeypatch, refuse, mark, at=(v2_versions, "refuse_head"))
+        assert _refusal_of(faulty) is None
+        assert _stale_at(faulty) > seen[0]
+    else:
+        # The build waits for the mark before it reads, so its refusal knows what the mark brought.
+        _in_order(monkeypatch, mark, refuse, at=(v2_versions, "mark_stale"))
+        assert seen == [_stale_at(faulty)]
+        assert _build(rig, faulty).status_code == 422
+        assert len(seen) == 1
+    assert rig.runtime.job_store.get(job.id).status == "failed"
+
+
+def test_a_refusal_for_an_input_is_as_old_as_the_build_of_that_input(rig, monkeypatch):
+    faulty, _ = _refused_head(rig, monkeypatch, fixed=True)
+    began = _clock()
+    with rig.store.transaction() as tx:
+        v2_versions.mark_stale(tx, faulty)
+
+    def refused(*_args, **_kwargs):
+        raise v2_jobs.InputBuildFailed(_FAULT, input_name="aid", read_at=began)
+
+    with monkeypatch.context() as earlier:
+        earlier.setattr(v2_jobs, "input_versions", refused)
+        assert _build(rig, faulty).status_code == 422
+    _fault_corrected(monkeypatch)
+
+    assert _build(rig, faulty).status_code < 300
+
+
+def test_an_attempt_that_lost_its_job_records_no_refusal(rig, monkeypatch):
+    faulty, _ = _refused_head(rig, monkeypatch)
+    job = _queued(rig, faulty, "ops")
+
+    def claimed_again(**_kwargs):
+        _sql(
+            "UPDATE datasets.operation SET attempt_count = attempt_count + 1 WHERE id = %s", job.id
+        )
+        raise v2_jobs.SharedAmountsRefused(_FAULT)
+
+    monkeypatch.setattr(v2_jobs, "build_derived", claimed_again)
+
+    assert _deliver(rig, job.id).state == "running"
+    assert _refusal_of(faulty) is None
+    assert _pending(faulty) == []
+
+
+def test_a_refused_dataset_that_no_one_draws_gets_the_check_that_is_due(rig, monkeypatch):
+    faulty, stored = _refused_head(rig, monkeypatch)
+    assert _build(rig, faulty).status_code == 422
+    [check] = _pending(faulty)
+
+    def down(**_kwargs):
+        raise GraphReadError("the graph answered 503")
+
+    with monkeypatch.context() as passing:
+        passing.setattr(v2_jobs, "build_derived", down)
+        assert _deliver(rig, check).status == "failed"
+    assert _build(rig, faulty).status_code == 422
+    assert _pending(faulty) == []
+    _age(faulty, "20 minutes")
+
+    asked = [_build(rig, faulty).status_code for _ in range(2)]
+
+    assert asked == [422, 422]
+    [again] = _pending(faulty)
+    assert _deliver(rig, again).status == "succeeded"
+    assert any("cause" in each.get("params", {}) for each in _facts_of(stored)["warnings"])
+
+
+def test_a_refused_calculation_whose_input_is_due_builds_the_input_and_computes_nothing(
+    rig, monkeypatch
+):
+    faulty, _ = _refused_head(rig, monkeypatch)
+    assert _build(rig, faulty).status_code == 422
+    refusal = _refusal_of(faulty)
+    [base] = _sql(
+        "SELECT dataset_id FROM datasets.v2_version WHERE id = %s", refusal["inputs"]["aid"]
+    )[0]
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", base)
+    builds = _builds_of(base)
+
+    def computed(**_kwargs):
+        raise AssertionError("the calculation was computed again")
+
+    monkeypatch.setattr(v2_jobs, "build_derived", computed)
+    refused = _build(rig, faulty)
+
+    assert (refused.status_code, refused.json()["cause"]) == (422, "stock_added_over_years")
+    assert _builds_of(base) == builds + 1
+
+
+def test_a_calculation_over_a_refused_one_keeps_its_version_for_the_same_cause(rig, monkeypatch):
+    base = _of_series(rig, monkeypatch, _DEBT)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    faulty = _stored_before_the_rule(
+        rig, monkeypatch, {"inputs": {"aid": base}, "steps": [every_year]}
+    )
+    with monkeypatch.context() as before:
+        before.setattr(derived_build.StoredVersions, "certain_fault", lambda *_: None)
+        over = _derived(rig, {"inputs": {"totals": faulty}, "steps": [_rank("totals")]})
+        assert _build(rig, over).status_code == 201
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", faulty)
+
+    assert _build(rig, over).status_code == 422
+    builds = _builds_of(over)
+    again = _build(rig, over)
+
+    assert (again.status_code, again.json()["cause"]) == (422, "stock_added_over_years")
+    assert again.json()["pointer"].endswith("/inputs/totals")
+    assert _refusal_of(over)["inputs"] == {"totals": None}
+    assert _builds_of(over) == builds
+
+
+@pytest.mark.parametrize(
+    ("at", "failure"),
+    [
+        ("build_derived", GraphReadError("the graph answered 503")),
+        (
+            "input_versions",
+            v2_jobs.InputBuildFailed(
+                {"code": "upstream_unavailable", "status": 503, "detail": "Down."},
+                input_name="aid",
+            ),
+        ),
+    ],
+    ids=["its-own", "of-an-input"],
+)
+def test_a_build_that_fails_for_a_passing_cause_holds_nothing(rig, monkeypatch, at, failure):
+    faulty, _ = _refused_head(rig, monkeypatch)
+
+    def down(*_args, **_kwargs):
+        raise failure
+
+    monkeypatch.setattr(v2_jobs, at, down)
+
+    assert _build(rig, faulty).status_code >= 500
+    assert _refusal_of(faulty) is None
+
+
+def _pending(dataset_id: str) -> list[str]:
+    found = _sql(
+        "SELECT id FROM datasets.operation "
+        "WHERE dataset = %s AND kind = 'build' AND state = 'pending'",
+        dataset_id,
+    )
+    return [job_id for (job_id,) in found]
+
+
+def _run_out_of_memory(rig, job_id: str) -> None:
+    """End the queued job as a worker's second attempt that ran out of memory does."""
+    job = rig.runtime.job_store.get(job_id)
+    claimed = rig.runtime.job_store.claim(job_id, submission_count=job.submission_count)
+    _sql(
+        "UPDATE datasets.operation SET oom_attempts = 1, memory_fraction = 0.99, "
+        "claimed_at = now() - interval '1 day' WHERE id = %s",
+        job_id,
+    )
+    settled = rig.runtime.job_store.settle_lapsed(
+        job_id, attempt=claimed.attempt_count, new_submission=False
+    )
+    assert settled.status == "failed"
+
+
+_PASSING, _LASTING = "passing", "lasting"
+_FAULT = {
+    "status": 422,
+    "code": "derive_step_invalid",
+    "cause": "stock_added_over_years",
+    "action": "fix",
+    "detail": "Adds the years of a stock.",
+}
+
+
+@pytest.mark.parametrize("fixed", [False, True], ids=["followed", "fixed"])
+@pytest.mark.parametrize(
+    ("end", "kind"),
+    [
+        (None, None),
+        ("other-figures", _LASTING),
+        ("input-gone", _LASTING),
+        ("out-of-memory", _LASTING),
+        ("swept", _PASSING),
+        (v2_jobs.DefinitionNotBuildable("No such column."), _LASTING),
+        (v2_jobs.SharedAmountsRefused(_FAULT), _LASTING),
+        (v2_jobs.InputBuildFailed(v2_jobs.VERSION_GONE, input_name="sum"), _LASTING),
+        (v2_jobs.InputBuildFailed(v2_jobs.INTERNAL_ERROR, input_name="sum"), _PASSING),
+        (GraphReadError("the graph answered 503"), _PASSING),
+        (RuntimeError("no one expects this"), _PASSING),
+    ],
+    ids=[
+        "given-again",
+        "other-figures",
+        "input-gone",
+        "out-of-memory",
+        "swept-past-the-deadline",
+        "not-buildable",
+        "surely-counted-twice",
+        "input-of-no-row",
+        "input-failed",
+        "graph-down",
+        "unknown-error",
+    ],
+)
+def test_a_check_of_a_stored_version_ends_in_a_record_and_leaves_the_version_served(
+    rig, monkeypatch, end, kind, fixed
+):
     base = _of_series(rig, monkeypatch, _FLOW)
     _define_flow(rig)
     every_year = {**_SUM, "by": ["recipient"], "period": "all"}
     summed = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
     assert _build(rig, summed).status_code == 201
-    stored = _latest(rig, summed)
+    target = {"dataset": summed, "version": _latest(rig, summed)} if fixed else summed
+    over = _derived(rig, {"inputs": {"sum": target}, "steps": [_rank("sum")]})
+    stored = _build(rig, over).json()["id"]
     _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
-    _with_other_figures(monkeypatch)
+    before = _facts_of(stored)
+    assert _build(rig, over).json()["id"] == stored
+    [check] = _pending(over)
 
-    _build_due(rig, summed, served=stored)
+    with monkeypatch.context() as ending:
+        if isinstance(end, Exception):
 
-    built = _build(rig, summed)
-    assert built.status_code == 201, built.text
-    assert built.json()["id"] == _latest(rig, summed) != stored
-    assert not _stale(rig, summed)
+            def fail(*_args, **_kwargs):
+                raise end
+
+            of_input = isinstance(end, v2_jobs.InputBuildFailed)
+            ending.setattr(v2_jobs, "_recorded_versions" if of_input else "build_derived", fail)
+        if end in ("other-figures", "input-gone"):
+            _with_other_figures(ending, 9.0)
+        if end == "input-gone":
+            _sql(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+                "built_at = now() - interval '31 days' WHERE dataset_id = %s",
+                summed,
+            )
+        if end == "out-of-memory":
+            _run_out_of_memory(rig, check)
+        elif end == "swept":
+            _sql(
+                "UPDATE datasets.operation SET dispatched_at = now() - interval '2 days', "
+                "submitted_at = now() - interval '2 days' WHERE id = %s",
+                check,
+            )
+            swept = fail_abandoned_operations(
+                store=rig.store, deadline=timedelta(days=1), kinds=JOB_KINDS
+            )
+            assert swept == 1
+        else:
+            _deliver(rig, check)
+
+    # The record, and no other change of the version or its dataset.
+    after = _facts_of(stored)
+    record, cautions = after.pop("amounts_check"), after.pop("warnings", [])
+    expected = {"rules": SHARED_AMOUNTS_RULES}
+    if kind == _PASSING:
+        assert record.pop("tried_at")
+        expected = {"rules": 0, "tries": 1, "tried_under": SHARED_AMOUNTS_RULES}
+    assert record == expected
+    stated = before.pop("warnings", [])
+    added = [each for each in cautions if each not in stated]
+    assert [each["code"] for each in added] == ["amounts_overlap"] * (kind == _LASTING)
+    if kind is not None:
+        assert after == before
+    shown = rig.client.get(f"/v2/datasets/{over}/versions/{stored}")
+    assert shown.status_code == 200, shown.text
+    assert not schema_errors("VersionFacts", shown.json())
+    assert not _stale(rig, over)
+
+    _age(over, "25 hours")
+    later = _build(rig, over)
+    assert (later.status_code, later.json()["id"]) == (200, stored)
+    assert len(_pending(over)) == (kind == _PASSING)
+
+
+def _due_check(rig) -> tuple[str, str]:
+    """A calculation stored under earlier rules, and its version."""
+    over = _derived(rig, {"inputs": {"aid": _base(rig)}, "steps": [_rank("aid")]})
+    stored = _build(rig, over).json()["id"]
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    return over, stored
+
+
+def _in_order(
+    monkeypatch: pytest.MonkeyPatch,
+    first: Callable[[], object],
+    second: Callable[[], object],
+    *,
+    at: tuple[object, str],
+) -> None:
+    """Run `first` until it has called the function `at`, inside its transaction, then `second` until
+    a session waits for a lock, and then both to their ends."""
+    module, name = at
+    function = getattr(module, name)
+    holds, go_on = threading.Event(), threading.Event()
+    failed: list[BaseException] = []
+
+    def paused(*args, **kwargs):
+        done = function(*args, **kwargs)
+        if threading.current_thread() is threads[0]:
+            holds.set()
+            assert go_on.wait(30)
+        return done
+
+    def running(work: Callable[[], object]) -> Callable[[], None]:
+        def run() -> None:
+            try:
+                work()
+            except BaseException as error:
+                failed.append(error)
+
+        # A thread has no release of its own.
+        return functools.partial(contextvars.copy_context().run, run)
+
+    threads = [threading.Thread(target=running(work), daemon=True) for work in (first, second)]
+    monkeypatch.setattr(module, name, paused)
+    threads[0].start()
+    try:
+        assert holds.wait(30), failed
+        threads[1].start()
+        deadline = time.monotonic() + 20
+        while not _sql(
+            "SELECT 1 FROM pg_stat_activity "
+            "WHERE wait_event_type = 'Lock' AND datname = current_database()"
+        ):
+            assert threads[1].is_alive(), failed
+            assert time.monotonic() < deadline, "the second never waited for the first"
+            time.sleep(0.01)
+    finally:
+        go_on.set()
+    for thread in threads:
+        thread.join(30)
+        assert not thread.is_alive()
+    assert not failed, failed
+
+
+@pytest.mark.parametrize("first", ["takedown", "check"])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        v2_jobs.DefinitionNotBuildable("No such column."),
+        GraphReadError("the graph answered 503"),
+    ],
+    ids=["given-again", "lasting", "passing"],
+)
+def test_a_takedown_while_a_check_runs_leaves_the_version_withdrawn(
+    rig, monkeypatch, failure, first
+):
+    over, stored = _due_check(rig)
+    before = _facts_of(stored)
+    job = _queued(rig, over, "ops", mode=f"rebuild:{stored}")
+    if failure is not None:
+
+        def fail(**_kwargs):
+            raise failure
+
+        monkeypatch.setattr(v2_jobs, "build_derived", fail)
+
+    def check():
+        _deliver(rig, job.id)
+
+    def takedown():
+        _take_down(rig, stored)
+
+    writes = "replace_build" if failure is None else "state_facts"
+    if first == "takedown":
+        _in_order(monkeypatch, takedown, check, at=(v2_versions, "drop_figures"))
+    else:
+        _in_order(monkeypatch, check, takedown, at=(v2_versions, writes))
+
+    ended = rig.runtime.job_store.get(job.id)
+    given = failure is None and first == "check"
+    assert ended.status == ("succeeded" if given else "failed")
+    if first == "takedown":
+        after = _facts_of(stored)
+        assert "amounts_check" not in after
+        assert after.get("warnings") == before.get("warnings")
+    shown = rig.client.get(f"/v2/datasets/{over}/versions/{stored}")
+    assert (shown.status_code, shown.json()["code"]) == (410, "version_withdrawn")
+    assert "warnings" not in shown.json()
+    asked = _build(rig, over)
+    assert (asked.status_code, asked.json()["code"]) == (410, "version_withdrawn")
+    assert _pending(over) == []
+
+
+_NO_COLUMN = v2_jobs.DefinitionNotBuildable("No such column.")
+_DOWN = GraphReadError("the graph answered 503")
+
+
+@pytest.mark.parametrize(
+    ("failures", "record"),
+    [
+        ((_DOWN, _DOWN), {"rules": 0, "tries": 1, "tried_under": SHARED_AMOUNTS_RULES}),
+        ((_NO_COLUMN, _NO_COLUMN), {"rules": SHARED_AMOUNTS_RULES}),
+        ((_DOWN, _NO_COLUMN), {"rules": SHARED_AMOUNTS_RULES}),
+        ((_NO_COLUMN, _DOWN), {"rules": SHARED_AMOUNTS_RULES}),
+    ],
+    ids=["both-passing", "both-lasting", "passing-first", "lasting-first"],
+)
+def test_two_workers_that_end_the_check_of_one_version_at_once_leave_one_record(
+    rig, monkeypatch, failures, record
+):
+    """Two images run at once during a deployment, and each has builds of its own."""
+    over, stored = _due_check(rig)
+    jobs = [
+        _queued(rig, over, "ops", mode=f"rebuild:{stored}", rule=rule).id
+        for rule in ("before", "after")
+    ]
+    raised = dict(zip(jobs, failures, strict=True))
+
+    def fail(*, job, **_kwargs):
+        raise raised[job.id]
+
+    monkeypatch.setattr(v2_jobs, "build_derived", fail)
+
+    _in_order(
+        monkeypatch,
+        lambda: _deliver(rig, jobs[0]),
+        lambda: _deliver(rig, jobs[1]),
+        at=(v2_versions, "state_facts"),
+    )
+
+    assert [rig.runtime.job_store.get(each).status for each in jobs] == ["failed", "failed"]
+    facts = _facts_of(stored)
+    assert {k: v for k, v in facts["amounts_check"].items() if k != "tried_at"} == record
+    cautions = [each for each in facts.get("warnings", []) if each["code"] == "amounts_overlap"]
+    assert len(cautions) == ("tries" not in record)
 
 
 def test_a_guest_waits_for_the_check_of_a_large_input_and_is_not_charged_for_it(rig):
@@ -1399,9 +1999,10 @@ def test_a_guest_waits_for_the_check_of_a_large_input_and_is_not_charged_for_it(
     assert "amounts_check" in _facts_of(built["id"])
 
 
-@pytest.mark.parametrize("expired", [False, True], ids=["unexpired", "expired"])
-def test_a_fixed_input_that_cannot_be_checked_again_is_read_with_a_caution_until_it_expires(
-    rig, monkeypatch, expired
+@pytest.mark.parametrize("passing", [False, True], ids=["lasting", "passing"])
+@pytest.mark.parametrize("fixed", [False, True], ids=["followed", "fixed"])
+def test_a_calculation_reads_an_input_whose_check_failed_as_it_stands(
+    rig, monkeypatch, fixed, passing
 ):
     base = _of_series(rig, monkeypatch, _FLOW)
     _define_flow(rig)
@@ -1410,27 +2011,61 @@ def test_a_fixed_input_that_cannot_be_checked_again_is_read_with_a_caution_until
     assert _build(rig, summed).status_code == 201
     stored = _latest(rig, summed)
     _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    target = {"dataset": summed, "version": stored} if fixed else summed
+    over = _derived(rig, {"inputs": {"sum": target}, "steps": [_rank("sum")]})
+    build = v2_jobs.build_derived
+
+    def failing(**kwargs):
+        if kwargs["job"].dataset == summed:
+            raise (
+                GraphReadError("down")
+                if passing
+                else v2_jobs.DefinitionNotBuildable("No such column.")
+            )
+        return build(**kwargs)
+
+    with monkeypatch.context() as ending:
+        ending.setattr(v2_jobs, "build_derived", failing)
+        answer = _build(rig, over)
+
+    assert answer.status_code == 201, answer.text
+    version = answer.json()["id"]
+    facts = _facts_of(version)
+    [caution] = [each for each in facts["warnings"] if each["code"] == "amounts_overlap"]
+    assert caution["inputs"] == ["sum"] and "params" not in caution
+    assert facts["amounts_check"].get("tries", 0) == passing
+    assert _latest(rig, summed) == stored
+
+    if passing:
+        # The next checks of both settle it.
+        for each in (summed, over):
+            _age(each, "20 minutes")
+        _build_due(rig, over, served=version)
+        settled = _facts_of(version)
+        assert "tries" not in settled["amounts_check"]
+        assert not [each for each in settled.get("warnings", []) if "inputs" in each]
+
+
+def test_a_fixed_input_that_expired_and_gives_other_figures_ends_a_new_calculation(
+    rig, monkeypatch
+):
+    base = _of_series(rig, monkeypatch, _FLOW)
+    _define_flow(rig)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    summed = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
+    assert _build(rig, summed).status_code == 201
+    stored = _latest(rig, summed)
     fixed = _fixed_derive(rig, (summed, stored))
-    if expired:
-        _sql(
-            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
-            "built_at = now() - interval '31 days' WHERE id = %s",
-            stored,
-        )
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        stored,
+    )
     _with_other_figures(monkeypatch)
 
     answer = _build(rig, fixed)
 
-    if expired:
-        assert (answer.status_code, answer.json()["code"]) == (410, "version_expired"), answer.text
-        return
-    assert answer.status_code == 201, answer.text
-    facts = _facts_of(answer.json()["id"])
-    [caution] = [each for each in facts["warnings"] if each["code"] == "amounts_overlap"]
-    assert caution["inputs"] == ["f0"] and "params" not in caution
-    assert "tries" not in facts["amounts_check"]
-    assert not _stale(rig, fixed)
-    assert "amounts_check" not in _facts_of(stored)
+    assert (answer.status_code, answer.json()["code"]) == (410, "version_expired"), answer.text
 
 
 def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch, caplog):
@@ -2814,13 +3449,13 @@ def test_a_derived_job_frees_its_slot_while_another_callers_input_build_runs(rig
     assert rig.runtime.job_store.get(input_job.id).state == "pending"
 
 
-def _queued(rig, dataset_id: str, caller: str, *, mode: str = "latest"):
+def _queued(rig, dataset_id: str, caller: str, *, mode: str = "latest", rule: str | None = None):
     """A worker build of `dataset_id` that `caller` queued."""
     job, inserted = rig.runtime.job_store.create_or_join(
         kind="build",
         dataset=dataset_id,
         mode=mode,
-        build_rule=rig.runtime.build_rule,
+        build_rule=rule or rig.runtime.build_rule,
         estimate=Estimate(rows=1, requests=1),
         inline=False,
         caller=caller,

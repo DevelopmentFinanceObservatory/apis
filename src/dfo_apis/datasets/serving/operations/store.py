@@ -140,6 +140,7 @@ from typing import Literal, Protocol, cast
 from pydantic import ValidationError
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.amounts_check import record_unmade_check
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
@@ -298,6 +299,9 @@ _MARKER = re.compile(r"[a-z_]+")
 
 # How long a running row with no `claimed_at` stays claimed after its last `updated_at`.
 UNTRACKED_LEASE = timedelta(seconds=LEASE_SECONDS)
+
+# The mode of a build that gives a stored version again is this and its `cv_` (`jobs.rebuild_mode`).
+REBUILD_MODE_PREFIX = "rebuild:"
 
 # Serialises the backlog count and insert across transactions.
 _BACKLOG_LOCK_KEY = 0x4446_4F5F_4F50_424C  # "DFO_OPBL" packed into an int
@@ -1361,8 +1365,9 @@ def fail_abandoned_operations(
     An abandoned row nobody polls and no delivery reaches otherwise stays `pending` or
     `running`. `deadline` is the operation deadline the API and the worker read. The sweep
     changes v1 rows (no `kind`) and job rows of `kinds`, the job kinds the caller's image names
-    (`jobs.JOB_KINDS`), so a job of a kind a later release added stays as it is. Returns the
-    number of rows failed.
+    (`jobs.JOB_KINDS`), so a job of a kind a later release added stays as it is. A build that was to
+    give a stored version again leaves its record on that version, as any other end of it does
+    (`amounts_check.record_unmade_check`). Returns the number of rows failed.
     """
     abandoned = _abandoned_at(
         _NOW,
@@ -1372,12 +1377,23 @@ def fail_abandoned_operations(
     sql = (
         "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
         f"retryable = TRUE, updated_at = {_NOW} FROM {_CLOCK} WHERE {abandoned} "
-        "AND (kind IS NULL OR kind = ANY(%s)) RETURNING id"
+        "AND (kind IS NULL OR kind = ANY(%s)) "
+        "RETURNING kind, request_identity ->> 'mode' AS mode, created_at"
     )
 
     def _run() -> int:
         with store.transaction() as tx:
-            return len(tx.fetch_all(sql, (now() if now is not None else None, list(kinds))))
+            failed = tx.fetch_all(sql, (now() if now is not None else None, list(kinds)))
+            rebuilt = [
+                (mode.removeprefix(REBUILD_MODE_PREFIX), cast(datetime, row["created_at"]))
+                for row in failed
+                if row["kind"] == "build"
+                and (mode := cast(str, row["mode"])).startswith(REBUILD_MODE_PREFIX)
+            ]
+            # In id order, as every transaction locks version rows.
+            for version_id, began in sorted(rebuilt):
+                record_unmade_check(tx, version_id, retryable=True, began=began)
+            return len(failed)
 
     return _guarded("failing abandoned operations", _run)
 
