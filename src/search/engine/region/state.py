@@ -1548,6 +1548,9 @@ class ResolveState:
     # The providers whose headline a refusal of "headline" offers
     # (`headline_word.providers_with_the_headline`).
     headline_providers: tuple[str, ...] = ()
+    # The phrases beside the variable that say "headline", normalised, where the elected answer
+    # shows the headline (`headline_word.stated_headline_phrases`).
+    headline_phrases: frozenset[str] = frozenset()
     word_verdicts: tuple[tuple[str, str], ...] = ()
     # The binder's rating of each casefolded word the coverage rule leaves unrated on the
     # elected shape over the final bindings: the probability that the elected reading states

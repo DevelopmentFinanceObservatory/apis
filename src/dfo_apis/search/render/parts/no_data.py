@@ -331,6 +331,7 @@ def no_data_phrase(
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
     elected_stat_vars: list[GraphRef] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
+    without_headline: Sequence[str] = (),
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
@@ -343,6 +344,8 @@ def no_data_phrase(
 
     ``variable_term`` and ``entity_terms`` contain extracted text, which may
     be normalised or translated. Strip terms and ignore blank entity entries.
+    ``without_headline`` names the parties, such as a multilateral organisation, that alone
+    keep "headline" from the answer: the OECD publishes no headline figure for them.
     Variable terms are quoted for variable_not_resolved,
     denominator_not_available, no_matching_slice, binding_mismatch, and
     role_incompatible. Entity terms are quoted and joined for
@@ -406,6 +409,11 @@ def no_data_phrase(
         if concept:
             return f"No matching data for {concept} {_IN_THE_INDICATORS_CHECKED}."
         return NO_DATA_PHRASES["no_observations"]
+    if reason == "qualifier_not_bound" and without_headline:
+        return (
+            "Only donor countries and the EU Institutions have a headline figure. "
+            f"There is none for {join_labels(list(without_headline))}."
+        )
     if reason == "qualifier_not_bound" and qualifier_terms:
         unbound = [q for q in qualifier_terms if q.disposition == "unbound"]
         if unbound:
@@ -784,6 +792,7 @@ def no_data_message(
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
     elected_stat_vars: list[GraphRef] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
+    without_headline: Sequence[str] = (),
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     denominator: NoDataDenominator | None = None,
@@ -812,6 +821,7 @@ def no_data_message(
         ambiguous_roles=ambiguous_roles,
         elected_stat_vars=elected_stat_vars,
         qualifier_terms=qualifier_terms,
+        without_headline=without_headline,
         source_terms=source_terms,
         scope=scope,
         source_code_refusal=source_code_refusal,
@@ -1155,6 +1165,7 @@ def no_data_sentence_plan(
     ambiguous_candidates: list[str] | None = None,
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
+    without_headline: Sequence[str] = (),
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     denominator: NoDataDenominator | None = None,
@@ -1244,6 +1255,7 @@ def no_data_sentence_plan(
             ambiguous_candidates=ambiguous_candidates,
             ambiguous_roles=ambiguous_roles,
             qualifier_terms=qualifier_terms,
+            without_headline=without_headline,
             source_terms=source_terms,
             scope=scope,
             denominator=denominator,
@@ -1279,6 +1291,7 @@ def _no_data_verdict_plan(
     ambiguous_candidates: list[str] | None,
     ambiguous_roles: Sequence[RoleAxis | None] | None,
     qualifier_terms: list[ResolvedQualifier] | None,
+    without_headline: Sequence[str],
     source_terms: list[str] | None,
     scope: ScopeSources | None,
     denominator: NoDataDenominator | None,
@@ -1319,6 +1332,7 @@ def _no_data_verdict_plan(
                     entity_groups=entity_groups,
                     role_axis=role_axis,
                     qualifier_terms=qualifier_terms,
+                    without_headline=without_headline,
                     scope=scope,
                 )
             )
@@ -1384,6 +1398,7 @@ def _no_data_verdict_plan(
                 ambiguous_roles=ambiguous_roles,
                 elected_stat_vars=elected_stat_vars,
                 qualifier_terms=qualifier_terms,
+                without_headline=without_headline,
                 source_terms=source_terms,
                 scope=scope,
                 source_code_refusal=source_code_refusal,

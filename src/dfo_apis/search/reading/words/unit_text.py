@@ -704,6 +704,29 @@ def names_unit_request(text: str) -> bool:
     return isinstance(_parse(text, bound_roles=frozenset()), _Assembled)
 
 
+@dataclass(frozen=True, slots=True)
+class UnitMembers:
+    """What a unit phrase names: a currency's ISO code, a price basis and a base year, each
+    None where the phrase names none."""
+
+    currency: str | None
+    prices: str | None
+    base_year: int | None
+
+
+def unit_members(text: str) -> UnitMembers | None:
+    """The members `text` names as a unit request (`names_unit_request`), None where it is
+    none. A year in one is the base year of its prices."""
+    if not names_unit_request(text):
+        return None
+    read = classify(tokenise(normalise(text)))
+    return UnitMembers(
+        currency=next(iter(read.currencies), None),
+        prices=next(iter(read.price_bases), None),
+        base_year=next(iter(read.years), None),
+    )
+
+
 def split_unit_phrases(phrases: Sequence[str]) -> tuple[str | None, list[str]]:
     """The unit text the dropped `phrases` bind as, and the phrases left over.
 

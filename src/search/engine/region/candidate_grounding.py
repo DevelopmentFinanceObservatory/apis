@@ -128,7 +128,11 @@ from search.engine.region.grounding import (
     requested_window_from_date_request,
     restate_role_scope_warnings,
 )
-from search.engine.region.headline_word import providers_with_the_headline, unread_headline
+from search.engine.region.headline_word import (
+    providers_with_the_headline,
+    stated_headline_phrases,
+    unread_headline,
+)
 from search.engine.region.materialise_step import Departed
 from search.engine.region.observations.bulk_scope import BulkScope, bulk_scope_for
 from search.engine.region.observations.entities import (
@@ -1046,6 +1050,10 @@ def _finish_candidate(
             state.headline_providers = providers_with_the_headline(
                 answer.identity.identity, decision
             )
+    if _is_elected(state, cand_index):
+        state.headline_phrases = stated_headline_phrases(
+            state, cand.shape, answer.identity.identity, decision
+        )
     cand_shape, cand_bindings, cand_mat = cand.shape, cand.bindings, cand.mat
     # Candidate triples contain data. Flagged-unavailable results may have
     # ``available_at_place=False``. Place-less coverage uses ``None``.

@@ -792,19 +792,19 @@ _HEADLINE_TOTAL = "DAC countries"
 """The words of the total `RegionResult.headline_providers` names."""
 
 
-def _headline_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
-    """The question over the providers that have a headline (`RegionResult.headline_providers`),
-    where "headline" is all a refusal could not apply. Donors the part names keep their rows,
-    and the parties without a headline lose theirs. A ranking of the donors needs two of them.
-    The DAC countries' total stands in for every party named, so its label says that it is
-    another figure, and a part that ranks, lists, breaks down or takes a share of its
-    providers is not offered it. None for a part that leaves a party out."""
-    entities = part.entities or ()
-    if not region.headline_providers or any(entity.excluded for entity in entities):
-        return []
-    if any(term.text.casefold() != OECD_HEADLINE.word for term in region.unbound_qualifiers):
-        return []
-    mentions = [term.text for term in region.unbound_qualifiers]
+def _refuses_for_a_party(region: RegionResult) -> bool:
+    """Whether a party without a headline is all that keeps "headline" from the answer
+    (`RegionResult.headline_providers`), and the word is all the refusal names."""
+    return bool(region.headline_providers) and all(
+        term.text.casefold() == OECD_HEADLINE.word for term in region.unbound_qualifiers
+    )
+
+
+def _by_headline(
+    region: RegionResult, part: ParsedPart
+) -> tuple[list[ParsedEntity], list[ParsedEntity]]:
+    """The entities of `part` whose headline the data holds (`RegionResult.headline_providers`),
+    and the others."""
     held = set(region.headline_providers)
 
     def has_one(entity: ParsedEntity) -> bool:
@@ -812,7 +812,32 @@ def _headline_options(region: RegionResult, part: ParsedPart) -> list[NoDataOpti
         whole, *members = region.entity_refs.get(entity.identity) or ("",)
         return whole in held or (bool(members) and held.issuperset(members))
 
-    donors = [entity for entity in entities if has_one(entity)]
+    entities = part.entities or []
+    return (
+        [entity for entity in entities if has_one(entity)],
+        [entity for entity in entities if not has_one(entity)],
+    )
+
+
+def _without_headline(region: RegionResult, part: ParsedPart | None) -> list[str]:
+    """The names of the parties a refusal of "headline" says have none, in the question's
+    words. Empty for any other refusal."""
+    if part is None or not _refuses_for_a_party(region):
+        return []
+    return [entity.text for entity in _by_headline(region, part)[1] if not entity.excluded]
+
+
+def _headline_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
+    """The question over the providers that have a headline (`RegionResult.headline_providers`),
+    where "headline" is all a refusal could not apply. Donors the part names keep their rows,
+    and the parties without a headline lose theirs. A ranking of the donors needs two of them.
+    The DAC countries' total stands in for every party named, so its label says that it is
+    another figure, and a part that ranks, lists, breaks down or takes a share of its
+    providers is not offered it. None for a part that leaves a party out."""
+    if not _refuses_for_a_party(region) or any(entity.excluded for entity in part.entities or ()):
+        return []
+    mentions = [term.text for term in region.unbound_qualifiers]
+    donors, _ = _by_headline(region, part)
     ranks = any(
         operation.verb == "rank" and operation.over != "year" for operation in part.operations
     )
@@ -1168,6 +1193,7 @@ def _status_part(
         source_terms=list(region.source_terms) or None,
         ambiguous_sources=_ambiguous_source_groups(region),
         qualifier_terms=qualifier_terms,
+        without_headline=_without_headline(region, region.parsed_form),
         unbound_sources=unbound_sources,
         scope=scope,
         unit_alternatives=list(region.unit_alternatives) or None,

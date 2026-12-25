@@ -1938,7 +1938,8 @@ def _admitted_phrases(
     matches: earlier terminals may include pre-bind candidates without a forced binding or
     elected shape, and admit only what their refusal names. A measure value is admitted
     when the elected shape includes it or every final answer meets it
-    (`met_measure_phrases`), and a phrase of `every_member`, which asks for every member of
+    (`met_measure_phrases`), and so is "headline" beside a measure whose answer shows it
+    (`headline_word.stated_headline_phrases`), and a phrase of `every_member`, which asks for every member of
     a flow role the answer represents (`every_member_phrases`), and so is one that asks for
     a breakdown by a property the answer leaves open (`listed_breakdown_phrases`)."""
     if state.shape_draft is None:
@@ -1951,6 +1952,7 @@ def _admitted_phrases(
         | state.applied_dropped_qualifier_phrases
         | unbinding_phrases(state.requirements)
         | state.slot_default_phrases
+        | state.headline_phrases
         | frozenset(every_member)
         | listed_breakdown_phrases(result.specs, state.dropped_qualifier_phrases)
         | _currency_phrases(state)
