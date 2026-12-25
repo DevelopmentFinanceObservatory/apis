@@ -22,7 +22,7 @@ from tests.fixtures import FakeLLM
 
 def _target(*parts: tuple[str, str], shared: str = "") -> Target:
     """A reading of `parts`, each a measure and its places, and the places they share. A place is
-    written with its side: "to Kenya, from Germany"."""
+    written with its side, and "!" where it is left out: "to Africa, !to Kenya"."""
     return Target.model_validate(
         {
             "kind": "resolution",
@@ -35,12 +35,18 @@ def _target(*parts: tuple[str, str], shared: str = "") -> Target:
 def _entities(places: str) -> list[dict]:
     roles = {"to": "destination", "from": "origin", "in": None}
     split = [place.split(" ", 1) for place in places.split(", ") if place]
-    return [{"text": text, "role": roles[side]} for side, text in split]
+    return [
+        {"text": text, "role": roles[side.lstrip("!")], "excluded": side.startswith("!")}
+        for side, text in split
+    ]
 
 
 def _places(request: ParsedInput) -> list[str]:
     return [
-        ", ".join(f"{entity.role_text or 'in'} {entity.text}" for entity in part.entities or ())
+        ", ".join(
+            f"{'!' if entity.excluded else ''}{entity.role_text or 'in'} {entity.text}"
+            for entity in part.entities or ()
+        )
         for part in request.parts
     ]
 
@@ -99,17 +105,34 @@ _HEALTH, _EDUCATION, _ENERGY = "aid for health", "aid for education", "aid for e
         (
             "Aid from Germany to Kenya for health and to Uganda for education",
             _target((_HEALTH, "from Germany"), (_EDUCATION, "to Uganda")),
+            ["from Germany, to Kenya", "to Uganda, from Germany"],
+        ),
+        (
+            "Aid from Japan to Kenya for health in 2020, to Uganda for education in 2021 "
+            "and to Ghana for energy in 2022",
+            _target((_HEALTH, "from Japan"), (_EDUCATION, "to Uganda"), (_ENERGY, "to Ghana")),
+            ["from Japan, to Kenya", "to Uganda, from Japan", "to Ghana, from Japan"],
+        ),
+        # A clause that writes its measure has no donor of the clause before it.
+        (
+            "Aid from Germany to Kenya for health and aid to Uganda for education",
+            _target((_HEALTH, "from Germany"), (_EDUCATION, "to Uganda")),
             ["from Germany, to Kenya", "to Uganda"],
+        ),
+        (
+            "Aid to Kenya for health and Uganda for education",
+            _target((_HEALTH, ""), (_EDUCATION, ""), shared="to Kenya"),
+            ["to Kenya", "to Uganda"],
+        ),
+        (
+            "Aid to Africa except Kenya for health and to Kenya for education",
+            _target((_HEALTH, ""), (_EDUCATION, ""), shared="to Africa, !to Kenya"),
+            ["to Africa, !to Kenya", "to Kenya"],
         ),
         (
             "Aid from Germany to Mali for health and aid from France to Mali for education",
             _target((_HEALTH, ""), (_EDUCATION, ""), shared="from Germany, to Mali"),
             ["from Germany, to Mali", "to Mali, from France"],
-        ),
-        (
-            "Aid to Kenya and Uganda for health and aid to Ghana for education",
-            _target((_HEALTH, "to Kenya"), (_EDUCATION, "to Uganda")),
-            ["to Kenya, to Uganda", "to Ghana"],
         ),
         (
             "Aid to Kenya for health, aid to Uganda for education and aid to Ghana for energy",
@@ -146,6 +169,43 @@ def test_a_part_has_the_places_of_its_own_clause(query, target, places) -> None:
             "Health aid to Kenya and education aid to Uganda",
             _target(("health aid", "to Kenya"), ("education aid", "to Uganda")),
         ),
+        (
+            "Number of Syrian refugees in Turkey and asylum seekers in Germany",
+            _target(("number of Syrian refugees", "in Turkey"), ("asylum seekers", "in Germany")),
+        ),
+        (
+            "Aid to Turkey per Syrian refugee for health and to Jordan for education",
+            _target(
+                ("aid per Syrian refugee for health", "to Turkey"),
+                ("aid per Syrian refugee for education", "to Jordan"),
+            ),
+        ),
+        (
+            "Aid to Africa except Kenya for health and to Asia for education",
+            _target((_HEALTH, "to Africa, !to Kenya"), (_EDUCATION, "to Asia")),
+        ),
+        (
+            "Loans from China to Kenya for energy and grants to Uganda for health",
+            _target(
+                ("loans for energy", "from China, to Kenya"), ("grants for health", "to Uganda")
+            ),
+        ),
+        (
+            "Aid from Germany to Mali for health and aid from France to Mali for education",
+            _target((_HEALTH, "from Germany, to Mali"), (_EDUCATION, "from France, to Mali")),
+        ),
+        (
+            "German health aid to Kenya and French education aid to Mali",
+            _target(
+                ("health aid", "from Germany, to Kenya"), ("education aid", "from France, to Mali")
+            ),
+        ),
+        (
+            "Zimbabwe debt service to China % of all debt service",
+            _target(
+                ("debt service", "to Zimbabwe, from China"), ("all debt service", "to Zimbabwe")
+            ),
+        ),
         # A place next to both measures is in neither clause for sure.
         (
             "unemployment rate in Czech Republic and U.S. ODA",
@@ -176,8 +236,8 @@ def test_a_right_reading_stays(monkeypatch, query, target) -> None:
 
 
 def _reason(monkeypatch, query: str, target: Target):
-    """Why the second reader reads `query` after the parser read `target`, or None, and the
-    warnings of a place left out when it reads the same."""
+    """Why the second reader reads `query` after the parser read `target`, or None, and what is
+    stated as wrong when it reads the same."""
 
     async def parse(*_args, **_kwargs) -> parser_service.ParserReply:
         return parser_service.ParserReply(target, model="test", route="fast", service_ms=1.0)
@@ -230,6 +290,70 @@ def _reason(monkeypatch, query: str, target: Target):
             ),
             "clauses_misread",
         ),
+        # The second sector is read as a place.
+        (
+            "Aid for schools to Nepal and for transport & storage to Ghana",
+            _target(("aid for schools", "to Nepal, to transport & storage, to Ghana")),
+            "clauses_misread",
+        ),
+        (
+            "Aid to Kenya and Uganda for health and aid to Ghana for education",
+            _target((_HEALTH, "to Kenya"), (_EDUCATION, "to Uganda")),
+            "entity_dropped",
+        ),
+        # "French" is written unlike the place it would stand in for, so its side is not known.
+        (
+            "German aid to Kenya for health and French aid to Uganda for education",
+            _target((_HEALTH, "from Germany"), (_EDUCATION, "to Kenya")),
+            "entity_dropped",
+        ),
+        (
+            "German aid to Kenya for health and French to Uganda for education",
+            _target((_HEALTH, "from Germany"), (_EDUCATION, "to Kenya")),
+            "entity_dropped",
+        ),
+        (
+            "Aid to Kenya for health and Germany's aid for education",
+            _target((_HEALTH, ""), (_EDUCATION, ""), shared="to Kenya"),
+            "entity_dropped",
+        ),
+        (
+            "Aid to Africa except Kenya for health and to Asia for education",
+            _target((_HEALTH, "to Africa"), (_EDUCATION, "to Asia")),
+            "entity_dropped",
+        ),
+        (
+            "Ayuda para salud en Kenia y para educación en Uganda",
+            _target(("aid for salud", ""), ("aid for educación", ""), shared="to Kenya"),
+            "entity_dropped",
+        ),
+        (
+            "Global GDP and GDP of Kenya and Uganda",
+            _target(("GDP", "in World"), ("GDP", "in Kenya")),
+            "entity_dropped",
+        ),
+        # The place a part lacks is in the other part.
+        (
+            "Aid to Kenya for health and aid to Uganda and Kenya for education",
+            _target((_HEALTH, "to Kenya"), (_EDUCATION, "to Uganda")),
+            "clauses_misread",
+        ),
+        (
+            "Aid to Africa except Kenya for health and to Kenya for education",
+            _target((_HEALTH, "to Africa"), (_EDUCATION, "to Kenya")),
+            "clauses_misread",
+        ),
+        # The words leave open whether the donor is that of both clauses.
+        (
+            "Aid from Germany to Kenya and aid to Uganda",
+            _target(("aid", "from Germany, to Kenya, to Uganda")),
+            "clauses_misread",
+        ),
+        (
+            "Aid from Germany to Kenya for health and aid to Uganda for education",
+            _target((_HEALTH, "from Germany, to Kenya"), (_EDUCATION, "from Germany, to Uganda")),
+            "clauses_misread",
+        ),
     ],
 )
 def test_a_reading_that_lost_a_place_or_a_clause_is_read_again(
@@ -243,6 +367,25 @@ def test_a_place_neither_reader_has_is_stated(monkeypatch) -> None:
     reason, warnings = _reason(monkeypatch, "aid to Kenya, also aid to Uganda", lost)
     assert reason == "entity_dropped"
     assert ["Uganda" in warning.message for warning in warnings] == [True]
+
+
+def test_clauses_neither_reader_has_are_stated_once(monkeypatch) -> None:
+    merged = _target(("aid for basic nutrition", "to Mali, to Malawi"))
+    query = "Aid for basic nutrition to Mali and for transport & storage to Malawi"
+    assert len(_reason(monkeypatch, query, merged)[1]) == 1
+
+
+def test_a_sector_read_as_another_code_is_no_merged_clause(monkeypatch) -> None:
+    query = "Aid to Kenya for energy and aid to Uganda for government & civil society"
+    target = _target(("aid", "to Kenya"), ("aid", "to Uganda"))
+    target.parts[0].purpose, target.parts[1].purpose = ["230"], ["151"]
+    assert _reason(monkeypatch, query, target) == ("clauses_misread", [])
+
+
+def test_a_donor_the_second_reader_settles_is_not_stated(monkeypatch) -> None:
+    shared = _target(("aid", "from Germany, to Kenya, to Uganda"))
+    query = "Aid from Germany to Kenya and aid to Uganda"
+    assert _reason(monkeypatch, query, shared) == ("clauses_misread", [])
 
 
 @pytest.mark.parametrize(
@@ -261,3 +404,28 @@ def test_a_place_neither_reader_has_is_stated(monkeypatch) -> None:
 )
 def test_a_place_read_as_something_else_is_not_lost(query, part) -> None:
     assert lost_places(_read(_target(part), query).parts, query=query) == ()
+
+
+@pytest.mark.parametrize(
+    ("query", "part"),
+    [
+        ("Bank of Uganda figures for aid to Kenya", ("aid", "to Kenya")),
+        ("aid to Kenya since the Ukraine war", ("aid", "to Kenya")),
+        ("CSO Ireland data on aid to Kenya", ("aid", "to Kenya")),
+        ("loans of the Inter-American Development Bank to Kenya", ("loans", "to Kenya")),
+        ("tourism revenue of the island of Malta", ("tourism revenue", "in Malta")),
+        ("turkey meat exports of Brazil", ("turkey meat exports", "in Brazil")),
+        (
+            "aid to East African countries except Kenya",
+            ("aid", "to East African countries, !to Kenya"),
+        ),
+    ],
+)
+def test_a_name_that_is_no_place_of_the_question_is_not_stated(monkeypatch, query, part) -> None:
+    assert _reason(monkeypatch, query, _target(part))[1] == []
+
+
+def test_a_place_to_leave_out_is_not_added() -> None:
+    query = "Aid to Africa except Kenya for health and aid to Asia for education"
+    read = _read(_target((_HEALTH, "to Africa"), (_EDUCATION, "to Asia")), query)
+    assert _places(read) == ["to Africa", "to Asia"]

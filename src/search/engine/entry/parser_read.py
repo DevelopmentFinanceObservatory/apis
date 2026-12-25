@@ -25,6 +25,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import ValidationError
@@ -32,8 +33,10 @@ from pydantic import ValidationError
 from dfo_apis.search.models.doors.request import (
     PARSED_MAX_PARTS,
     ParsedInput,
+    ParsedPart,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients import parser_service
@@ -50,8 +53,11 @@ from dfo_apis.search.runtime.errors import EngineInputError, LLMOutputInvalid, Q
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.conjoin import VARIABLES_CLAMPED
 from search.engine.entry.clause_places import (
+    asked_places,
     lost_places,
+    merges_clauses,
     misreads_clauses,
+    shares_in_doubt,
     with_clause_places,
 )
 from search.engine.entry.currency_words import with_written_currencies
@@ -219,15 +225,38 @@ def _request(
 def misreading(request: ParsedInput, *, query: str) -> str | None:
     """Why the fallback reads `query` in place of `request`, the parser's reading of it: a place
     of the query is in no part (`ENTITY_DROPPED`, `clause_places.lost_places`), or the parts are
-    not its clauses (`CLAUSES_MISREAD`, `clause_places.misreads_clauses`). None when `request`
-    stands."""
+    not its clauses or share a place its words leave open (`CLAUSES_MISREAD`,
+    `clause_places.misreads_clauses` and `shares_in_doubt`). None when `request` stands."""
     if request.target_kind != "resolution":
         return None
     if lost_places(request.parts, query=query):
         return ENTITY_DROPPED
-    if misreads_clauses(request.parts, query=query, index=get_index()):
+    index = get_index()
+    if misreads_clauses(request.parts, query=query, index=index) or shares_in_doubt(
+        request.parts, query=query, index=index
+    ):
         return CLAUSES_MISREAD
     return None
+
+
+def _misreading_warnings(parts: Sequence[ParsedPart], *, query: str) -> list[Warning]:
+    """What the fallback's `parts` of `query` leave wrong, which no other reader corrects: a
+    warning for each place the query asks for that they lack, or one that they merge its clauses
+    (`clause_places.merges_clauses`). A name in a longer one ("Bank of Uganda") asks for no
+    place (`clause_places.asked_places`). A sector they lack is stated with the codes
+    (`sector_words.with_sector_words`)."""
+    asked = asked_places(query, parts, index=get_index())
+    lost = [place for place in lost_places(parts, query=query) if place in asked]
+    names = dict.fromkeys(query[place.start : place.end] for place in lost)
+    if names:
+        return [qualifier_dropped_warning(name) for name in names]
+    if not merges_clauses(parts, query=query, index=get_index()):
+        return []
+    message = (
+        "The question asks for different places in different parts, and a place may stand with "
+        "the wrong part here. Check the place of each part."
+    )
+    return [Warning(code=QUERY_QUALIFIER_DROPPED, severity="degraded", message=message)]
 
 
 async def read_query(
@@ -288,8 +317,7 @@ async def read_query(
             read.target, query=query, routing=routing, route_record=route_record
         )
         if fallback_request.target_kind == "resolution":
-            lost = lost_places(fallback_request.parts, query=query)
-            warnings = (*warnings, *map(qualifier_dropped_warning, lost))
+            warnings = (*warnings, *_misreading_warnings(fallback_request.parts, query=query))
     except (ValidationError, EngineInputError) as exc:
         logger.warning(
             "fallback reading refused by the parsed door (%s): %s", reader, _refusal(exc)

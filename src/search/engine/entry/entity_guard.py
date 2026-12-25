@@ -64,6 +64,9 @@ _SHORT_NAME = 3
 # Short names people write in lower case ("uk aid") that are not everyday words in a query.
 _ANY_CASING = frozenset({"drc", "eua", "lao", "rdc", "uae", "uk", "usa"})
 
+# Iceland's name in German, which an English query writes for any island.
+_EVERYDAY = frozenset({"island"})
+
 # Abbreviations `with_english_names` writes out.
 _WRITTEN_OUT = frozenset({"drc", "rdc"})
 # The English name where resolvekit's has a bracket ("Congo [DRC]"), by ISO3 code.
@@ -360,10 +363,13 @@ class WrittenPlace(NamedTuple):
 
 def written_places(query: str) -> list[WrittenPlace]:
     """The countries and regions `query` writes, in order. One whose words name two places
-    ("Congo") has its words as its name."""
+    ("Congo") has its words as its name. One that is an everyday word (`_EVERYDAY`)
+    is none."""
     written = []
     for found in _places_in(query):
         places = place_names()[found.key]
+        if found.key in _EVERYDAY:
+            continue
         name = places[0].name if len(places) == 1 else query[found.start : found.end]
         adjective = found.key in _adjectives()
         written.append(WrittenPlace(name, found.key, found.start, found.end, adjective))
