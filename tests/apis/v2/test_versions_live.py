@@ -45,7 +45,13 @@ from dfo_apis.datasets.serving.builds.engine_query import (
 from dfo_apis.datasets.serving.heads.kinds import spec_id
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
-from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import (
+    GUEST_BACKLOG_FULL,
+    GUEST_QUEUE_FULL,
+    CallerQueueFull,
+    Job,
+    LiveJobStore,
+)
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import (
     ENQUEUE_TIMEOUT_SECONDS,
@@ -1258,6 +1264,7 @@ def test_a_fifth_queued_build_from_one_address_is_refused_whoever_asked_for_the_
     refused = rig.post(headers=guest(second, "b"))
 
     assert (refused.status_code, refused.json()["code"]) == (429, "rate_limited"), refused.text
+    assert refused.json()["detail"] == GUEST_QUEUE_FULL["detail"]
     assert _sql("SELECT count(*) FROM datasets.operation") == [(4,)]
 
 
@@ -1283,6 +1290,7 @@ def test_guests_at_their_share_of_the_backlog_leave_places_for_a_signed_in_build
 
     assert (refused.status_code, refused.json()["code"]) == (503, "capacity_exhausted")
     assert refused.headers["retry-after"] == "60"
+    assert refused.json()["detail"] == GUEST_BACKLOG_FULL["detail"]
     assert signed_in.status_code == 202, signed_in.text
 
 

@@ -53,7 +53,7 @@ count leaves out none. Only an insert meets the caps: a request that joins a liv
 refused by them, and a worker request reads its key again once it has the lock, so one that
 lost the race to a same-key insert joins that job. The hand-off of an inline job to the worker
 (`hand_off`) meets the same caps by the same counts, and fails the job at its attempt when it
-is over one. Jobs started for anonymous callers (`guest_options`) share half of the backlog: an
+is over one. Jobs started for anonymous callers (`guest_options`) share half of the backlog, counted in builds alone: an
 insert or a hand-off of one is refused unless `1 / GUEST_HEADROOM_SHARE` of the places stay
 free. Such a caller's queued jobs also count by its address, whichever subjects they were
 asked under. The caller's limits are the starting caller's, so a job failed at it reads as that
@@ -271,7 +271,7 @@ BACKLOG_FULL: Mapping[str, object] = {
 }
 GUEST_BACKLOG_FULL: Mapping[str, object] = {
     **BACKLOG_FULL,
-    "detail": "Many builds are waiting. Ask again in a minute.",
+    "detail": "Many builds are waiting. Ask again in a minute, or sign in.",
     "retry_after": 60,
 }
 CALLER_QUEUE_FULL: Mapping[str, object] = {
@@ -283,9 +283,15 @@ CALLER_QUEUE_FULL: Mapping[str, object] = {
     f"waits on, and {CALLER_QUEUED_TOTAL_MAX} in all. Ask again once one has started.",
     "retry_after": 60,
 }
-# The problem of a job failed with `CALLER_QUEUE_FULL` as any caller other than the job's own
-# reads it (`problem_for`): the cap was the starting caller's, and a retry by another caller
-# inserts a build of its own.
+# `CALLER_QUEUE_FULL` as an anonymous caller reads it, whose queued jobs count by its address.
+GUEST_QUEUE_FULL: Mapping[str, object] = {
+    **CALLER_QUEUE_FULL,
+    "detail": f"{CALLER_QUEUE_FULL['detail']} Builds asked for from the same network without "
+    "signing in count together.",
+}
+# The problem of a job failed at a cap of its own caller (`CALLER_QUEUE_FULL`,
+# `GUEST_QUEUE_FULL`, `GUEST_BACKLOG_FULL`) as any other caller reads it (`problem_for`): a retry
+# by another caller inserts a build of its own.
 JOINED_QUEUE_FULL: Mapping[str, object] = {
     "status": 503,
     "code": "capacity_exhausted",
@@ -1202,19 +1208,26 @@ class LiveJobStore:
     ) -> None:
         """Raises `OperationBacklogFull` at the cap, under the backlog lock (`_lock_backlog`),
         which the caller has already taken. `already_counted` live rows are the caller's own
-        and are left out of the count. A job of `options` started for an anonymous caller leaves
-        `1 / GUEST_HEADROOM_SHARE` of the places free."""
+        and are left out of the count, each a build. A job of `options` started for an anonymous
+        caller also leaves `1 / GUEST_HEADROOM_SHARE` of the places free of builds. Other live
+        rows, such as the checks v1 queues itself, do not count towards that share."""
         live = live_at(
             _NOW,
             now_minus(UNTRACKED_LEASE.total_seconds()),
             now_minus(self._deadline_seconds),
         )
         row = tx.fetch_one(
-            f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE {live}", (clock,)
+            "SELECT count(*) AS n, count(*) FILTER (WHERE kind = 'build') AS builds "
+            f"FROM datasets.operation, {_CLOCK} WHERE {live}",
+            (clock,),
         )
-        in_flight = (cast(int, row["n"]) if row is not None else 0) - already_counted
-        headroom = self._backlog_max // GUEST_HEADROOM_SHARE if started_for_guest(options) else 0
-        if in_flight + headroom >= self._backlog_max:
+        assert row is not None
+        in_flight = cast(int, row["n"]) - already_counted
+        builds = cast(int, row["builds"]) - already_counted
+        headroom = self._backlog_max // GUEST_HEADROOM_SHARE
+        if in_flight >= self._backlog_max or (
+            started_for_guest(options) and builds + headroom >= self._backlog_max
+        ):
             raise OperationBacklogFull(in_flight=in_flight, limit=self._backlog_max)
 
     def _insert(
@@ -1458,7 +1471,8 @@ class LiveJobStore:
             if current.caller is not None and _caller_queue_full(
                 tx, current.caller, options=current.options, needed=needed
             ):
-                return fail_job(tx, job_id=id, attempt=attempt, problem=CALLER_QUEUE_FULL, at=clock)
+                full = GUEST_QUEUE_FULL if started_for_guest(current.options) else CALLER_QUEUE_FULL
+                return fail_job(tx, job_id=id, attempt=attempt, problem=full, at=clock)
             return self._settle(
                 tx,
                 clock,
@@ -1827,12 +1841,13 @@ def _queued_jobs(tx: Transaction, caller: str, *, needed: Collection[str] = ()) 
 def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
     """The problem of the failed `job` as `caller`, a caller key, reads it: the stored problem,
     or `JOINED_QUEUE_FULL` for a job failed at its own caller's queue cap
-    (`CALLER_QUEUE_FULL`) read by any other caller. Every reader of a job's problem other
-    than the job's own caller passes its key, so the cap's `429` reaches only that caller."""
+    (`CALLER_QUEUE_FULL`) or at the guests' share of the backlog (`GUEST_BACKLOG_FULL`) read by
+    any other caller. Every reader of a job's problem other
+    than the job's own caller passes its key, so the cap's own problem reaches only that caller."""
     problem = job.problem
     if (
         problem is not None
-        and problem.get("cause") == CALLER_QUEUE_FULL["cause"]
+        and (problem.get("cause") == CALLER_QUEUE_FULL["cause"] or problem == GUEST_BACKLOG_FULL)
         and caller != job.caller
     ):
         return JOINED_QUEUE_FULL
@@ -1869,6 +1884,7 @@ __all__ = [
     "FILE_RESTART_BACKOFF",
     "GUEST_BACKLOG_FULL",
     "GUEST_HEADROOM_SHARE",
+    "GUEST_QUEUE_FULL",
     "GUEST_TIER",
     "INTERNAL_ERROR",
     "JOB_ID_PREFIX",
