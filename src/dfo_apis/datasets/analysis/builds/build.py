@@ -308,6 +308,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     QUOTIENT_PRICES,
     NativePrices,
     prices_of,
+    stored_amounts_caution,
     versions_under,
 )
 from dfo_apis.datasets.serving.builds.publication import (
@@ -686,6 +687,9 @@ def input_lines(
 
 def _dataset_of(value: Any) -> str:
     return value if isinstance(value, str) else value["dataset"]
+
+
+_WRONG_UNIT: Mapping[str, str] = {"cause": RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value}
 
 
 @dataclass(kw_only=True)
@@ -1106,22 +1110,29 @@ class StoredVersions:
             for name, value in definition["inputs"].items()
         )
 
-    def certain_fault(self, version_id: str) -> tuple[str, Mapping[str, Any]] | None:
+    def is_calculation(self, dataset_id: str) -> bool:
+        return bool(self._definition(dataset_id).get("steps"))
+
+    def certain_fault(
+        self, version_id: str, wrong_units: bool
+    ) -> tuple[str, Mapping[str, Any]] | None:
         """The dataset and the caution of the first version that surely counts amounts twice, or that is a
         calculation of amounts in unlike units (`unlike_units_caution`), of `version_id` and those it
-        was computed from, and `None` where none says so."""
+        was computed from, and `None` where none says so. With `wrong_units`, a base version whose
+        figures are not in the unit they are labelled with is one too (`stored_amounts_caution`)."""
         version = self.version(version_id)
+        if wrong_units and (caution := stored_amounts_caution(version)) is not None:
+            return version.dataset_id, {**caution, "params": _WRONG_UNIT}
         for warning in cast("Sequence[Mapping[str, Any]]", version.facts.get("warnings") or ()):
             if "inputs" in warning:
                 continue
-            if warning["code"] == UNIT_CONVERSION_UNAVAILABLE and version.inputs:
-                cause = RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value
-                return version.dataset_id, {**warning, "params": {"cause": cause}}
+            if warning["code"] == UNIT_CONVERSION_UNAVAILABLE and (version.inputs or wrong_units):
+                return version.dataset_id, {**warning, "params": _WRONG_UNIT}
             counted_twice = warning["code"] == AMOUNTS_OVERLAP
             if counted_twice and (warning.get("params") or {}).get("cause"):
                 return version.dataset_id, warning
         for each in sorted(set(version.inputs.values())):
-            if (found := self.certain_fault(each)) is not None:
+            if (found := self.certain_fault(each, wrong_units)) is not None:
                 return found
         return None
 
@@ -2617,14 +2628,23 @@ def build_derived(
 
     def refuse_faulty_inputs() -> None:
         """Refuse an input whose own steps, or those under it, surely count amounts twice, as one
-        stored before a build refused them does."""
+        stored before a build refused them does. The first version of `job.dataset` is refused an
+        input in a wrong unit too, and a calculation that has a version goes on with its caution."""
+        with services.store.transaction() as tx:
+            first = not v2_versions.has_version(tx, job.dataset)
         for name, version in sorted(versions.items()):
-            if (found := source.certain_fault(version.version_id)) is not None:
+            if (found := source.certain_fault(version.version_id, first)) is not None:
                 dataset_id, caution = found
                 measure = dataset_measure(
                     dataset_id, definition_of=source.definition_of, index=deps.code_index
                 )
-                raise faulty_input(caution, dataset_id=dataset_id, input_name=name, measure=measure)
+                raise faulty_input(
+                    caution,
+                    dataset_id=dataset_id,
+                    input_name=name,
+                    measure=measure,
+                    calculated=source.is_calculation(dataset_id),
+                )
 
     def refuse_certain_faults(evaluation: Evaluation, version_id: str | None) -> None:
         """Refuse a certain fault of the inputs or of `evaluation`, whose version is `version_id`,

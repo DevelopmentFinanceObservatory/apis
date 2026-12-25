@@ -27,6 +27,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     KEEPS_AMOUNTS,
     NativePrices,
     native_prices,
+    other_amounts_caution,
     priced_unit,
     refuse_other_amounts,
     version_price_basis,
@@ -1571,18 +1572,19 @@ def test_the_prices_of_inputs_that_differ_or_have_no_row_are_not_known(monkeypat
 
 
 @pytest.mark.parametrize(
-    ("series", "refused"),
+    ("series", "are"),
     [
-        (_OUTPUT + "PP_CD", True),
-        ("worldBank/NY_GNP_PCAP_PP_CD", True),
-        (_REAL_GDP, True),
-        (_GDP, False),
+        (_OUTPUT + "PP_CD", "purchasing-power dollars at current prices"),
+        ("worldBank/NY_GNP_PCAP_PP_CD", "purchasing-power dollars at current prices"),
+        (_REAL_GDP, "US dollars at constant 2015 prices"),
+        ("worldBank/NY_GDP_MKTP_KN", "the currency of each place at constant prices"),
+        (_GDP, None),
         # Nobody states its prices, so a definition can.
-        ("undata/who/CIG_PRICE_USD", False),
-        ("Amount_EconomicActivity_GrossDomesticProduction_Nominal", False),
+        ("undata/who/CIG_PRICE_USD", None),
+        ("Amount_EconomicActivity_GrossDomesticProduction_Nominal", None),
     ],
 )
-def test_a_unit_that_would_only_rename_the_figures_is_refused(series, refused):
+def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
     def requests(unit):
         return [
             MaterialisationRequest(
@@ -1596,11 +1598,16 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, refused):
 
     refuse_other_amounts(requests(FacetBinding(state="unbound")))
     asked = requests(FacetBinding(state="request", request=AskedUnit("USD", "current")))
-    if not refused:
+    caution = other_amounts_caution(asked)
+    if are is None:
         refuse_other_amounts(asked)
+        assert caution is None
         return
     with pytest.raises(RecipeNotDeclaredError) as error:
         refuse_other_amounts(asked)
     assert error.value.cause == "nominal_undeclared"
+    assert f"{series} is in {are}, which" in str(error.value)
+    assert caution is not None
+    assert str(caution["detail"]).startswith(f"The figures are in {are}, not in")
     dollars = in_current_dollars(series)
     assert (f"read {dollars}" in str(error.value)) is (dollars is not None)
