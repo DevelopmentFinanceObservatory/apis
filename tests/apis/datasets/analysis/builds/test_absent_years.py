@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.absent_years import RECEIVED, runs, with_codes, years_in
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
@@ -16,6 +17,7 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -461,6 +463,68 @@ def test_a_total_of_donors_counts_a_year_any_of_them_reported():
     assert together == {_AGO: 12 / 5}
     # Each has its own years, and Germany, with no row at all, has no average.
     assert apart == {_FRA: 10 / 3, _KOR: 1.0}
+
+
+def _divided(operation: str, where: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The total to Angola over the total to all, of the rows that `where` keeps."""
+    total = {"op": "aggregate", "by": [], "operation": "sum", "period": "all", "allow_sparse": True}
+    return [
+        {"as": "f", "op": "filter", "where": where},
+        {"as": "g", "op": "filter", "where": {"column": "recipient", "in": [_AGO]}},
+        {"as": "part", **total},
+        {"as": "whole", **total, "input": "f"},
+        {"as": "r", "op": "share", "input": "part", "of": "whole", "operation": operation},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("operation", "factor"), [("share", 100), ("quotient", 1)], ids=["share", "quotient"]
+)
+@pytest.mark.parametrize(
+    ("years", "expected"),
+    [
+        (range(2019, 2023), 12 / 52),
+        (range(2018, 2022), 12 / 52),
+        (range(2018, 2023), 12 / 62),
+    ],
+    ids=["last-missing", "first-missing", "both-missing"],
+)
+def test_a_total_divides_by_one_over_the_years_its_side_counts_as_zero(
+    years, expected, operation, factor
+):
+    kept = {"column": "period", "in": list(map(str, years))}
+
+    figures, warnings, _ = _run(_source(_ROWS, _REPORTED), *_divided(operation, kept))
+
+    assert figures == {None: pytest.approx(expected * factor)}
+    [zeros] = [each for each in warnings if each["params"].get("counted_as_zero")]
+    assert zeros["params"]["step"] == "part"
+    assert "The total" in zeros["detail"]
+    asked = zeros["params"]["years"], zeros["params"]["years_present"]
+    assert asked == (len(years), len(years))
+
+
+@pytest.mark.parametrize("operation", ["share", "quotient"])
+@pytest.mark.parametrize(
+    ("changes", "until"),
+    [({"variable": "Count_Person"}, 2022), ({}, 2021)],
+    ids=["not-declared", "not-reported"],
+)
+def test_a_total_is_not_divided_by_one_over_years_it_has_no_figure_for(changes, until, operation):
+    source = _source(_ROWS, {(_FRA, _NET): range(2010, until + 1)}, **changes)
+    kept = {"column": "period", "in": list(map(str, range(2019, 2023)))}
+
+    steps = _divided(operation, kept)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _run(source, *steps)
+
+    assert refused.value.refusal.fix["years_missing"] == {"numerator": [2022]}
+    steps[1]["input"], steps[2]["input"] = "f", "g"
+    definition = {"inputs": {"a": _A.dataset_id}, "steps": [{**steps[0], "input": "a"}, *steps[1:]]}
+    assert "part has no figure for 2022" in step_refusal_detail(
+        refused.value, definition, lines={"a": Lines(keys=frozenset({"recipient"}), base=True)}
+    )
 
 
 def test_the_agency_of_an_iati_amount_is_its_donor():

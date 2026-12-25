@@ -14,7 +14,7 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
 from dfo_analysis_engine.kernel.columnar import array_kernel, group_rows
-from dfo_analysis_engine.kernel.common import KeyPairs, available_entity_columns
+from dfo_analysis_engine.kernel.common import KeyPairs, available_entity_columns, entity_roles
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 
 __all__ = [
@@ -23,6 +23,7 @@ __all__ = [
     "ZeroYears",
     "keys_of",
     "with_members_at_zero",
+    "years_at_zero",
     "years_held",
     "zero_years",
 ]
@@ -106,6 +107,28 @@ def zero_years(
         if lacking := (asked - of_key) and (asked - of_key).intersection(zeros.of_line(dict(line))):
             found[line] = lacking
     return found, (first, last)
+
+
+def years_at_zero(
+    frame: Frame,
+    zeros: ZeroYears,
+    *,
+    group_by: Sequence[str],
+    years: Collection[int],
+    window: tuple[int, int],
+) -> YearsHeld | None:
+    """The years over `window` that the sum of `frame` by `group_by` has. `None` unless each of
+    `years`, in which `frame` has no row, counts as zero for every line, so that the sum is the one
+    over `window` too."""
+    roles = entity_roles(frame)
+    lines_by = tuple(dict.fromkeys((STAT_VAR_COLUMN, *roles, *group_by)))
+    of_lines, _ = zero_years(frame.table, lines_by, zeros, window=window)
+    if any(
+        not of_lines.get(line, frozenset()) >= {*years} for line in keys_of(frame.table, lines_by)
+    ):
+        return None
+    grouped = tuple(column for column in roles if column in group_by)
+    return years_held(frame.table, grouped or roles, window=window, zeros=of_lines)
 
 
 def with_members_at_zero(

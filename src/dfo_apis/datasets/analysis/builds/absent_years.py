@@ -4,7 +4,9 @@ A donor's amounts have a row for each year it gave something, and mostly none fo
 nothing, so an average over the rows alone is one over the years with aid. In a dataset declared so
 (`declarations.ABSENT_YEARS_READ_ZERO`) a mean over years counts the years asked for in which the
 donor reported (`counted_years`), and so does the lowest value. A change from one year to another reads zero in
-either year by the same rule. All leave these out:
+either year by the same rule. A total over years is the same with them, and is one over the years of
+the total it is divided by where those it has no row in count (`evaluate.Policy.zero_years`). All
+leave these out:
 
 - A year in which the donor reported nothing of the same measure to that dataset, which the
   release's coverage gives: it began later, stopped, or nobody has reported the year yet. A line

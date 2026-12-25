@@ -574,10 +574,11 @@ type _Stated = tuple[list[tuple[bool, str]], list[tuple[bool, str]]]
 @dataclass(frozen=True, slots=True)
 class _Apart:
     """The `periods` of each side of a pair that matches in none, `shared` where the sides have one
-    in common all the same, for unlike members."""
+    in common all the same, for unlike members, and the years each side alone has no row in."""
 
     periods: tuple[Sequence[str], Sequence[str]]
     shared: bool
+    missing: tuple[Sequence[int], Sequence[int]] = ((), ())
 
 
 @dataclass(frozen=True, slots=True)
@@ -661,9 +662,15 @@ def _sides_words(
             return f"{why}."
         return f"{why}, or state one {word} on both sides in which the same members have figures."
     if first.covers and second.covers:
+        lacking = "".join(
+            f"{side.name} has no figure for {', '.join(map(str, years))}. "
+            for side, years in zip((first, second), apart.missing, strict=True)
+            if years
+        )
         return (
             f"the two sides of {step} cover different {word}s: {first.name} covers {first.latest}, "
-            f"and {second.name} {second.latest}. {_one_span(first, second, stated, word=word)}"
+            f"and {second.name} {second.latest}. {lacking}"
+            f"{_one_span(first, second, stated, word=word)}"
         )
     if first.covers or second.covers:
         one, other = (first, second) if first.covers else (second, first)
@@ -727,7 +734,12 @@ def _sides_apart(refusal: Refusal) -> _Apart | None:
             sides = [periods for key, periods in fix.items() if key.endswith("_periods")]
             if len(sides) != 2 or not all(sides):
                 return None
-            return _Apart((sides[0], sides[1]), shared=bool({*sides[0]} & {*sides[1]}))
+            years = fix.get("years_missing") or {}
+            return _Apart(
+                (sides[0], sides[1]),
+                shared=bool({*sides[0]} & {*sides[1]}),
+                missing=(years.get("numerator", ()), years.get("denominator", ())),
+            )
     return None
 
 
