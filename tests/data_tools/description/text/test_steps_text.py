@@ -36,6 +36,7 @@ from dfo_data_tools.description.text.steps_text import (
     composed_names,
     describe_steps,
     name_computed,
+    names_apart,
     templated_operations,
 )
 from dfo_data_tools.description.words.vocabulary import (
@@ -1218,8 +1219,79 @@ def test_a_side_names_the_entities_its_words_do_not_state(
     assert (served[-1]["text"], name_computed(steps, vocabulary)) == (text, name)
 
 
+def _filtered(step_id: str, read: str, column: str, value: str) -> Step:
+    predicate = {"kind": "category_match", "column": column, "values": [value]}
+    return Step(id=step_id, op="filter", input=read, params={"predicates": [predicate]})
+
+
+@pytest.mark.parametrize(
+    ("codes", "name"),
+    [
+        (("dcid:A", "dcid:A"), "gross ODA disbursements, France minus United Kingdom"),
+        (("dcid:A", "dcid:B"), "difference in gross ODA disbursements"),
+    ],
+)
+def test_a_difference_names_the_parties_only_where_all_else_is_alike(codes, name) -> None:
+    """Filters in another order are the same filters."""
+    steps = [
+        _retrieve("s1", _ODA),
+        _filtered("s2", "s1", "donor", _GBR["donor"]),
+        _filtered("s3", "s2", "stat_var", codes[0]),
+        _filtered("s4", "s1", "stat_var", codes[1]),
+        _filtered("s5", "s4", "donor", _FRA["donor"]),
+        Step(
+            id="s6",
+            op="compare",
+            inputs={"left": "s3", "right": "s5"},
+            sides={"left": _GBR, "right": _FRA},
+        ),
+    ]
+    assert name_computed(steps, _vocabulary(_COMPARED)) == name
+
+
+def test_a_share_states_what_the_filters_of_each_side_keep() -> None:
+    steps = [
+        _retrieve("s1", _ODA),
+        _filtered("s2", "s1", "donor", _GBR["donor"]),
+        Step(id="s3", op="share", inputs={"numerator": "s2", "denominator": "s1"}),
+    ]
+    vocabulary = _vocabulary(_COMPARED)
+    name = "gross ODA disbursements (United Kingdom) as a share of gross ODA disbursements"
+    served = describe_steps(steps, vocabulary).served
+    assert served is not None
+    assert name_computed(steps, vocabulary) == name
+    assert served[-1]["text"] == f"Took {name} for each period both report."
+
+
+def test_equal_names_are_told_apart_by_what_their_filters_keep() -> None:
+    steps = [
+        _retrieve("s1", _ODA),
+        _filtered("s2", "s1", "donor", _GBR["donor"]),
+        _filtered("s3", "s1", "donor", _FRA["donor"]),
+        Step(id="s4", op="share", inputs={"numerator": "s2", "denominator": "s1"}),
+        Step(id="s5", op="share", inputs={"numerator": "s3", "denominator": "s1"}),
+    ]
+    made = names_apart(
+        {"x": "Share of ODA", "y": "Share of ODA", "z": "GNI"},
+        steps=steps,
+        written={"x": "s4", "y": "s5"},
+        vocabulary=_vocabulary(_COMPARED),
+        limit=24,
+    )
+    assert made == {"x": "Share of ODA (1)", "y": "Share of ODA (2)", "z": "GNI"}
+    made = names_apart(
+        {"x": "Share of ODA", "y": "Share of ODA"},
+        steps=steps,
+        written={"x": "s4", "y": "s5"},
+        vocabulary=_vocabulary(_COMPARED),
+        limit=200,
+    )
+    assert made == {"x": "Share of ODA (United Kingdom)", "y": "Share of ODA (France)"}
+
+
 _NAME_BY_COMPOSER_VERSION = {
     "10": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+    "11": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
 }
 """The name each composer version gives a quotient whose step narrows its sides apart."""
 

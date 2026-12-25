@@ -1,0 +1,553 @@
+"""The names of the variables that the steps of a calculation wrote."""
+
+from __future__ import annotations
+
+import json
+import re
+from contextlib import nullcontext
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pg8000.exceptions
+import pytest
+
+from dfo_apis.datasets.analysis.builds import variable_names
+from dfo_apis.datasets.analysis.builds.variable_names import (
+    CALCULATED,
+    facts_ids,
+    named_facts,
+    variable_labels,
+    written_labels,
+)
+from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
+from dfo_apis.presentation.components.chart import draw_chart, frame_view
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.specs.errors import StoredBytesMismatch
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from tests.apis.presentation.components.test_chart import _COMPONENT, _ETH, source
+
+_TIME = datetime(2026, 12, 12, tzinfo=UTC)
+_AID, _GNI, _MANY, _LOANS = ("spec_" + digit * 32 for digit in "1236")
+_MADE, _OVER = ("spec_" + digit * 32 for digit in "45")
+_REF, _OTHER = "ops_" + "a" * 32, "ops_" + "b" * 32
+_STORE = SimpleNamespace(transaction=lambda deadline: nullcontext())
+
+
+def _cv(dataset: str) -> str:
+    return "cv_" + dataset.removeprefix("spec_")
+
+
+def _version(dataset: str, inputs: dict[str, str] | None = None, **facts: object) -> Version:
+    return Version(
+        version_id=_cv(dataset),
+        dataset_id=dataset,
+        built_at=_TIME,
+        read_at=_TIME,
+        release=None,
+        release_read_at=_TIME,
+        facts=facts,
+        files={},
+        inputs={name: _cv(read) for name, read in (inputs or {}).items()},
+        manifest=None
+        if inputs
+        else {"trace": {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}},
+    )
+
+
+class _Labels:
+    def lookup(self, refs, *, deadline):
+        names = {
+            "country/FRA": "France",
+            "country/DEU": "Germany",
+            "code/health": "Health",
+            "code/education": "Education",
+        }
+        return {ref: {"label": names[ref]} if ref in names else {} for ref in refs}
+
+
+def _step(name: str, op: str, read: str, of: str | None = None, **members: object) -> dict:
+    return {"as": name, "op": op, "input": read, **({"of": of} if of else {}), **members}
+
+
+_DIVIDED = _step("each", "share", "aid", "gni", operation="share")
+_FRANCE, _GERMANY = (
+    _step(name, "filter", "aid", where={"column": "provider", "in": [f"country/{name}"]})
+    for name in ("FRA", "DEU")
+)
+_HEALTH, _EDUCATION = ({"column": "purpose", "in": [f"code/{c}"]} for c in ("health", "education"))
+_YEAR = {"column": "period", "comparison": "=", "value": 2020}
+_SUM = _step("total", "aggregate", "aid", operation="sum", by=[])
+
+
+@pytest.fixture
+def named(monkeypatch: pytest.MonkeyPatch):
+    """The labels of `refs` in a version of `steps`, over what a stored version of `under` wrote."""
+
+    def labels(steps, refs=(_REF,), under=None, written=None, under_written=None, units=()):
+        inputs = {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS}
+        rows = [
+            _version(_AID, sentence="Gross ODA"),
+            _version(_GNI, sentence="Gross national income"),
+            _version(_MANY),
+            _version(_LOANS, sentence="Gross ODA"),
+        ]
+        definitions = {dataset: {"slots": {}, "shape": {}} for dataset in inputs.values()}
+        if under is not None:
+            stored = {WRITTEN_BY: under_written} if under_written else {}
+            rows.append(_version(_MADE, inputs, **stored))
+            definitions[_MADE] = {"inputs": inputs, "steps": under}
+            inputs = {**inputs, "made": _MADE}
+        version = _version(_OVER, inputs, **({WRITTEN_BY: written} if written else {}))
+        definitions[_OVER] = {"inputs": inputs, "steps": steps}
+        held = {row.version_id: variable_names._naming(row) for row in (*rows, version)}
+        monkeypatch.setattr(
+            variable_names, "_read_lineage", lambda tx, v, also: (held, definitions)
+        )
+        monkeypatch.setattr(variable_names, "family_name", lambda definition, index: None)
+        return variable_labels(
+            refs if isinstance(refs, dict) else dict.fromkeys(refs),
+            version=version,
+            datasets=_STORE,
+            enrichment=_Labels(),
+            deadline=None,
+            units=units,
+        )
+
+    return labels
+
+
+@pytest.mark.parametrize(
+    "steps, name",
+    [
+        ([_DIVIDED], "Gross ODA as a share of gross national income"),
+        ([{**_DIVIDED, "operation": "quotient"}], "Gross ODA per gross national income"),
+        ([_SUM, _step("s", "share", "aid", "total", operation="share")], "Share of gross ODA"),
+        (
+            [_step("d", "compare", "aid", "gni", operation="difference")],
+            "Gross ODA minus gross national income",
+        ),
+        (
+            [_step("d", "compare", "aid", "gni", operation="sum")],
+            "Gross ODA plus gross national income",
+        ),
+        (
+            [_FRANCE, _GERMANY, _step("d", "compare", "FRA", "DEU", operation="difference")],
+            "Gross ODA, France minus Germany",
+        ),
+        # Two datasets of one title can differ in more than the donor.
+        (
+            [
+                _FRANCE,
+                {**_GERMANY, "input": "loans"},
+                _step("d", "compare", "FRA", "DEU", operation="difference"),
+            ],
+            "Difference in gross ODA",
+        ),
+        # A total of each donor has no column that tells the sides apart.
+        (
+            [
+                _FRANCE,
+                _step("f", "aggregate", "FRA", operation="sum", by=["recipient"]),
+                _GERMANY,
+                _step("g", "aggregate", "DEU", operation="sum", by=["recipient"]),
+                _step("d", "compare", "f", "g", operation="difference"),
+            ],
+            "Difference in gross ODA",
+        ),
+        # Each side of a share, a quotient or a sum states what its filters keep.
+        *(
+            (
+                [
+                    _FRANCE,
+                    _GERMANY,
+                    _step("h", "filter", "FRA", where=_HEALTH),
+                    _step("d", op, *read, operation=operation),
+                ],
+                name,
+            )
+            for op, operation, read, name in [
+                (
+                    "share",
+                    "share",
+                    ("h", "FRA"),
+                    "Gross ODA (France, Health) as a share of gross ODA (France)",
+                ),
+                ("share", "quotient", ("FRA", "DEU"), "Gross ODA (France) per gross ODA (Germany)"),
+                ("compare", "sum", ("FRA", "DEU"), "Gross ODA (France) plus gross ODA (Germany)"),
+                (
+                    "compare",
+                    "difference",
+                    ("h", "gni"),
+                    "Gross ODA (France, Health) minus gross national income",
+                ),
+            ]
+        ),
+        # The parties alone would hide that the codes, the years or the members differ too.
+        *(
+            (
+                [
+                    _FRANCE,
+                    _GERMANY,
+                    _step("f", "filter", "FRA", where=first),
+                    _step("g", "filter", "DEU", where=second),
+                    _step("d", "compare", "f", "g", operation="difference"),
+                ],
+                name,
+            )
+            for first, second, name in [
+                (_HEALTH, _EDUCATION, "Difference in gross ODA"),
+                (_YEAR, {**_YEAR, "value": 2019}, "Difference in gross ODA"),
+                (_HEALTH, _HEALTH, "Gross ODA, France minus Germany"),
+            ]
+        ),
+        (
+            [
+                _FRANCE,
+                _step("h", "filter", "FRA", where=_HEALTH),
+                _GERMANY,
+                _step("d", "compare", "h", "DEU", operation="difference"),
+            ],
+            "Difference in gross ODA",
+        ),
+        (
+            [
+                _FRANCE,
+                _step("t", "rank", "FRA", limit=3),
+                _GERMANY,
+                _step("d", "compare", "t", "DEU", operation="difference"),
+            ],
+            "Difference in gross ODA",
+        ),
+        (
+            [_DIVIDED, _step("g", "growth", "each")],
+            "Change in gross ODA as a share of gross national income",
+        ),
+        (
+            [_step("g", "growth", "aid"), _step("s", "share", "g", "gni", operation="share")],
+            "Change in gross ODA as a share of gross national income",
+        ),
+        (
+            [_DIVIDED, _step("s", "share", "each", "gni", operation="quotient")],
+            "Gross ODA as a share of gross national income per gross national income",
+        ),
+        # A dataset of several variables that has no name of its own takes none of theirs.
+        (
+            [_step("s", "share", "many", "gni", operation="share")],
+            "The data as a share of gross national income",
+        ),
+    ],
+)
+def test_a_step_names_the_variable_it_writes(named, steps, name) -> None:
+    assert named(steps) == {_REF: name}
+
+
+def test_a_calculation_over_a_stored_one_names_what_both_wrote(named) -> None:
+    halved = _step("s", "share", "made", "gni", operation="quotient")
+    share = "Gross ODA as a share of gross national income"
+    assert named([_step("r", "rank", "made")], under=[_DIVIDED]) == {_REF: share}
+    assert named([halved], under=[_DIVIDED]) == {_REF: f"{share} per gross national income"}
+
+
+def test_a_join_gives_each_variable_the_name_of_the_step_that_wrote_it(named) -> None:
+    per = {**_DIVIDED, "as": "per", "operation": "quotient"}
+    steps = [_DIVIDED, per, _step("both", "join", "each", "per", by="recipient")]
+    share, rate = (f"Gross ODA {word} gross national income" for word in ("as a share of", "per"))
+    ids = {_REF: "per", _OTHER: "each"}
+    expected = {_REF: rate, _OTHER: share}
+
+    assert named(steps, (_REF, _OTHER), written=ids) == expected
+    over = [_step("r", "rank", "made")]
+    assert named(over, (_REF, _OTHER), under=steps, under_written=ids) == expected
+    # Without the record either name could be the wrong one.
+    assert named(steps) == {_REF: f"{share} or gross ODA per gross national income"}
+
+
+def test_a_sum_has_the_name_of_the_dataset_it_adds_up(named) -> None:
+    steps = [_step("r", "rank", "made")]
+    refs = (_AID, _MADE, "Count_Person")
+    assert named(steps, refs, under=[_DIVIDED]) == {
+        _AID: "Gross ODA",
+        _MADE: "Gross ODA as a share of gross national income",
+    }
+
+
+def test_each_measure_of_a_dataset_summed_apart_has_its_own_name(named) -> None:
+    codes = "CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA01_CRSPurposeCode24010"
+    given = f"{_AID}.Amount_FinancialFlow_Gross_Disbursement_{codes}_Nominal"
+    mobilised = f"{_AID}.AmountMobilised_FinancialFlow_Gross_Disbursement_DAC1AidType2233_Nominal"
+    assert named([_step("r", "rank", "aid")], (given, mobilised)) == {
+        given: "Gross disbursements",
+        mobilised: "Private finance mobilised by gross disbursements",
+    }
+
+
+def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(named, monkeypatch) -> None:
+    named([_DIVIDED])
+    stream, version = source((_ETH, "2020", 10), variables=(f"dcid:{_REF}",))
+    lineage, definitions = variable_names._read_lineage(None, None, also=())
+    calculation = lineage[_cv(_OVER)]
+    version = Version(
+        **{
+            **vars(version),
+            "inputs": calculation.inputs,
+            "dataset_id": _OVER,
+            "version_id": _cv(_OVER),
+        }
+    )
+    lineage = {**lineage, version.version_id: variable_names._naming(version)}
+    monkeypatch.setattr(variable_names, "_read_lineage", lambda tx, v, also: (lineage, definitions))
+    monkeypatch.setattr(
+        "dfo_apis.presentation.components.chart.chart_manifest", lambda *_, **__: {"computed": True}
+    )
+    name = "Gross ODA as a share of gross national income"
+
+    drawn = draw_chart(
+        stream, version=version, kind="line", intent={}, datasets=_STORE, enrichment=_Labels()
+    ).at_revision(component_id=_COMPONENT, revision=1)
+
+    assert drawn.names == {_REF: name}
+    assert drawn.public()["resolved_payload"]["component"]["y_axis"]["label"] == name
+    assert "ops_" not in str(drawn.public()["resolved_payload"]["component"]["series"][0]["label"])
+    stream.seek(0)
+    view = frame_view(
+        stream, version=version, dimension="stat_var", datasets=_STORE, enrichment=_Labels()
+    )
+    assert list(view["labels"].values()) == [name]
+
+
+def test_a_build_records_the_step_of_each_id_only_for_its_own_steps() -> None:
+    root = {"root": 0}
+    share = {
+        "frame": {"spec_id": _REF},
+        "op_spec": {"verb": "share_of"},
+        "inputs": {"frame_ref": root, "denominator_frame_ref": {"root": 1}},
+    }
+    tree = {
+        "frame": {"spec_id": _OTHER},
+        "op_spec": {"verb": "growth"},
+        "inputs": {"frame_ref": share},
+    }
+    assert written_by([_DIVIDED, _step("g", "growth", "each")], tree) == {_REF: "each"}
+    assert written_by([_DIVIDED], tree) == {}
+    quotient = {**_DIVIDED, "operation": "quotient"}
+    assert written_by([quotient, _step("g", "growth", "each")], tree) == {}
+
+
+def _shares(first, second, denominators=("aid", "aid")):
+    """A join of two shares of the filters `first` and `second`."""
+    return [
+        _step("a", "filter", "aid", where=first),
+        _step("b", "filter", "aid", where=second),
+        _step("one", "share", "a", denominators[0], operation="share"),
+        _step("two", "share", "b", denominators[1], operation="share"),
+        _step("both", "join", "one", "two", by="recipient"),
+    ]
+
+
+_DONOR = {"column": "provider", "in": ["country/FRA"]}
+
+
+_UNNAMED = {"column": "purpose", "in": ["code/x"]}
+
+
+def _differences(*pairs):
+    """A join of the differences of each pair of filters."""
+    steps = []
+    for at, (first, second) in zip(("one", "two"), pairs, strict=True):
+        steps += [
+            _step(f"{at}a", "filter", "aid", where=first),
+            _step(f"{at}b", "filter", "aid", where=second),
+            _step(at, "compare", f"{at}a", f"{at}b", operation="difference"),
+        ]
+    return [*steps, _step("both", "join", "one", "two", by="recipient")]
+
+
+@pytest.mark.parametrize(
+    "steps, names",
+    [
+        (
+            _shares(_HEALTH, _EDUCATION),
+            [f"Gross ODA ({code}) as a share of gross ODA" for code in ("Health", "Education")],
+        ),
+        (
+            _shares(_YEAR, {**_YEAR, "comparison": ">="}),
+            [f"Gross ODA ({year}) as a share of gross ODA" for year in ("2020", "from 2020")],
+        ),
+        # Both sides keep the same, so the name of each has no filter.
+        (
+            _shares(_HEALTH, _EDUCATION, ("a", "b")),
+            ["Share of gross ODA (Health)", "Share of gross ODA (Education)"],
+        ),
+        # One filter has no words, so neither side states any, and what they share is left out.
+        (
+            [
+                _step("x", "filter", "aid", where=_UNNAMED),
+                _step("a", "filter", "aid", where=_HEALTH),
+                _step("b", "filter", "aid", where=_EDUCATION),
+                _step("one", "share", "x", "a", operation="share"),
+                _step("two", "share", "x", "b", operation="share"),
+                _step("both", "join", "one", "two", by="recipient"),
+            ],
+            ["Share of gross ODA (of Health)", "Share of gross ODA (of Education)"],
+        ),
+        (
+            _shares(_HEALTH, _HEALTH, ("a", "b")),
+            ["Share of gross ODA (1)", "Share of gross ODA (2)"],
+        ),
+        (
+            _differences((_HEALTH, _EDUCATION), (_DONOR, _EDUCATION)),
+            [f"Difference in gross ODA ({side} minus Education)" for side in ("Health", "France")],
+        ),
+        (
+            _differences((_HEALTH, _UNNAMED), (_DONOR, _UNNAMED)),
+            ["Difference in gross ODA (1)", "Difference in gross ODA (2)"],
+        ),
+    ],
+)
+def test_two_variables_of_one_version_never_have_one_name(named, steps, names) -> None:
+    ids = {_REF: "one", _OTHER: "two"}
+    expected = dict(zip((_REF, _OTHER), names, strict=True))
+    assert named(steps, (_REF, _OTHER), written=ids) == expected
+    # One of them read alone has the same name.
+    assert named(steps, (_REF,), written=ids) == {_REF: expected[_REF]}
+    grown = [*steps, _step("g", "growth", "both")]
+    assert named(grown, (_REF, _OTHER), written=ids) == {
+        ref: f"Change in {name[0].lower()}{name[1:]}" for ref, name in expected.items()
+    }
+
+
+def test_two_variables_that_nothing_tells_apart_are_numbered(named) -> None:
+    refs = (_REF, _OTHER)
+    either = "Gross ODA as a share of gross national income or gross ODA per gross national income"
+    per = {**_DIVIDED, "as": "per", "operation": "quotient"}
+    steps = [_DIVIDED, per, _step("both", "join", "each", "per", by="recipient")]
+    assert named(steps, refs) == {_REF: f"{either} (1)", _OTHER: f"{either} (2)"}
+
+
+def test_changes_of_a_variable_the_graph_names_say_so(named) -> None:
+    grown = [_step("g", "growth", "aid"), _step("t", "rank", "g", limit=3)]
+    refs = {"A": "Aid", _AID: None, "B": None}
+    assert named(grown, refs) == {"A": "Change in aid", _AID: "Change in gross ODA"}
+    assert named([_step("t", "rank", "aid")], refs) == {_AID: "Gross ODA"}
+    # Both sides of the join have the variables, so neither word is certain.
+    mixed = [_step("g", "growth", "aid"), _step("j", "join", "g", "gni", by="recipient")]
+    assert named(mixed, {"A": "Aid"}) == {}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        PoolTimeoutError("busy"),
+        StoredBytesMismatch(spec_id=_AID),
+        pg8000.exceptions.DatabaseError("cancelled"),
+    ],
+)
+def test_a_failed_read_costs_the_names_alone(named, monkeypatch, caplog, error) -> None:
+    named([_DIVIDED])
+
+    def fail(tx, version, also):
+        raise error
+
+    monkeypatch.setattr(variable_names, "_read_lineage", fail)
+    version = _version(_OVER, {"aid": _AID})
+    labels = variable_labels(
+        {_REF: None, "A": "Aid"},
+        version=version,
+        datasets=_STORE,
+        enrichment=_Labels(),
+        deadline=None,
+    )
+    assert labels == {_REF: CALCULATED}
+    assert version.version_id in caplog.text
+
+
+def test_a_failed_read_of_the_graph_fails_a_build_and_costs_a_reader_only_its_names(named) -> None:
+    class Unread:
+        def lookup(self, refs, *, deadline=None):
+            raise GraphReadError("down")
+
+    named([_FRANCE, _GERMANY, _step("d", "compare", "FRA", "DEU", operation="difference")])
+    held, _ = variable_names._read_lineage(None, None, also=())
+    version = _version(_OVER, {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS})
+    reads = {"datasets": _STORE, "enrichment": Unread(), "deadline": None}
+    assert variable_labels({_REF: None}, version=version, **reads) == {
+        _REF: "Difference in gross ODA"
+    }
+    with pytest.raises(GraphReadError):
+        written_labels({_REF: None}, version=held[_cv(_OVER)], **reads)
+
+
+def test_an_id_with_a_full_stop_in_its_variable_is_replaced_whole() -> None:
+    ref = f"{_AID}.sdg/SH_STA_MORT.SEX--F"
+    facts = {"series": [{"label": f"{ref}, Kenya"}]}
+    assert facts_ids(facts) == [ref]
+    assert named_facts(facts, {ref: "Deaths"}) == {"series": [{"label": "Deaths, Kenya"}]}
+
+
+_ID = re.compile(r"(?:ops|spec|cv|mv)_[0-9a-f]")
+
+
+@pytest.mark.parametrize(
+    "steps, ref, name",
+    [
+        ([_DIVIDED], _REF, "Gross ODA as a share of gross national income"),
+        (
+            [_step("d", "compare", "gni", "aid", operation="difference")],
+            _REF,
+            "Gross national income minus gross ODA",
+        ),
+        ([_SUM], _AID, "Gross ODA"),
+        # No step of the version writes an id, and no dataset under it has the one it names.
+        ([_SUM], _REF, CALCULATED),
+        ([_SUM], "spec_" + "f" * 32, CALCULATED),
+    ],
+    ids=["share", "difference", "sum", "unknown-step", "unknown-dataset"],
+)
+def test_no_label_shows_the_id_of_a_calculation(named, steps, ref, name) -> None:
+    labels = named(steps, (ref,))
+    assert labels == {ref: name}
+    facts = {
+        "series": [
+            {"label": f"{ref}, Kenya", "unit": f'{{"numerator":{{"stat_var":"dcid:{ref}"}}}}'}
+        ],
+        "preview": [{"period": "2020", "variable": ref, "value": 1}],
+        "rows_sha256": "f" * 64,
+    }
+    assert facts_ids(facts) == [ref]
+
+    shown = named_facts(facts, labels)
+
+    assert shown["series"][0]["label"] == f"{name}, Kenya"
+    assert json.loads(shown["series"][0]["unit"]) == {"numerator": {"stat_var": name}}
+    assert shown["preview"][0]["variable"] == name
+    assert shown["rows_sha256"] == facts["rows_sha256"]
+    assert not _ID.search(json.dumps(shown))
+
+
+def test_a_calculation_that_cannot_be_read_has_the_general_word() -> None:
+    refs = dict.fromkeys((_REF, f"{_AID}.Count_Person", "Count_Person"))
+    labels = variable_labels(refs, version=None, datasets=None, enrichment=_Labels(), deadline=None)
+    assert labels == {_REF: CALCULATED, f"{_AID}.Count_Person": CALCULATED}
+
+
+def test_a_unit_names_a_step_only_where_it_is_surely_the_one(named) -> None:
+    per = _step("per", "share", "each", "gni", operation="quotient")
+    unit = f'{{"numerator":{{"stat_var":"dcid:{_OTHER}"}}}}'
+    share = "Gross ODA as a share of gross national income"
+    result = f"{share} per gross national income"
+
+    assert named([_DIVIDED, per], units=(unit,)) == {_REF: result, _OTHER: CALCULATED}
+    ids = {_REF: "per", _OTHER: "each"}
+    assert named([_DIVIDED, per], units=(unit,), written=ids) == {_REF: result, _OTHER: share}
+
+
+def test_a_quoted_name_leaves_the_text_of_a_unit_readable() -> None:
+    unit = f'{{"numerator":{{"stat_var":"dcid:{_REF}"}}}}'
+    name = 'Aid "in kind"'
+
+    shown = named_facts({"series": [{"label": _REF, "unit": unit}]}, {_REF: name})
+
+    [entry] = shown["series"]
+    assert entry["label"] == name
+    assert json.loads(entry["unit"]) == {"numerator": {"stat_var": name}}

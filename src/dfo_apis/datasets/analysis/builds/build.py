@@ -214,6 +214,12 @@ from dfo_apis.datasets.analysis.builds.tree import (
     takes_from_a_difference,
     value_filtered_inputs,
 )
+from dfo_apis.datasets.analysis.builds.variable_names import (
+    family_name,
+    frame_variables,
+    resolved_variables,
+    written_labels,
+)
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
 from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
@@ -339,7 +345,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
     summable_axes,
 )
-from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.frames.statistics import (
@@ -453,15 +458,6 @@ class Measured:
 
     label: str | None = None
     variable: str | None = None
-
-
-def family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | None:
-    """What the base `definition` measures, by its family, `None` where that has no name."""
-    return family_label(
-        registry_projection(dict(definition), str(definition["identity_version"])),
-        index=index,
-        measure_index=current_release().views.measure_index,
-    )
 
 
 def dataset_measure(
@@ -2326,15 +2322,6 @@ def summed_amounts(
     return summed_from(summed, stored, coded=table, named=_SUMMED_AS)
 
 
-def resolved_variables(version: Version) -> tuple[str, ...]:
-    """The `dcid:` statistical variables that the trace of a base `version` records its definition
-    resolved to, none for a derived version."""
-    trace = None if version.inputs else (version.manifest or {}).get("trace")
-    if not isinstance(trace, Mapping):
-        return ()
-    return tuple(entry["ref"] for entry in trace.get("resolved_stat_vars") or ())
-
-
 def _distinct(table: Any, column: str) -> tuple[str, ...]:
     if column not in table.column_names:
         return ()
@@ -2573,6 +2560,16 @@ def build_derived(
             list(dict.fromkeys([*frame_refs(chunks), *named])),
             deadline=deps.deadline,
         )
+        of_steps = written_by(definition["steps"], computed.evaluation.tree)
+        variables = {ref: None for chunk in chunks() for ref in frame_variables(chunk.table)}
+        names = written_labels(
+            {ref: fields.get(ref, {}).get("label") for ref in variables},
+            version=v2_versions.Naming(version_id, job.dataset, inputs, written_by=of_steps),
+            datasets=services.store,
+            enrichment=deps.enrichment,
+            deadline=deps.deadline,
+        )
+        row_fields = {**fields, **{ref: {"label": name} for ref, name in names.items()}}
         try:
             files = write_version_files(
                 chunks,
@@ -2581,7 +2578,7 @@ def build_derived(
                 attempt=job.attempt_count,
                 objects=services.objects,
                 grant=grant,
-                enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+                enrichment=CsvEnrichment(fields=row_fields, code_index=deps.code_index),
                 progress=progress,
             )
         except ObjectNameTaken:
@@ -2591,7 +2588,7 @@ def build_derived(
         facts = derived_facts(
             chunks,
             rows_sha256=rows_sha256,
-            fields=fields,
+            fields=row_fields,
             files=files,
             release=release.release_id,
             resolved=resolved,
@@ -2645,7 +2642,7 @@ def build_derived(
             facts["warnings"] = warnings
         with services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
-        if of_steps := written_by(definition["steps"], computed.evaluation.tree):
+        if of_steps:
             facts[WRITTEN_BY] = of_steps
         facts[AMOUNTS_CHECK] = AmountsCheck.after(
             stored,

@@ -652,6 +652,10 @@ def test_drawing_an_existing_selection_uses_the_render_limit(
             {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
             "USDollar per Count_Person",
         ),
+        (
+            {"numerator": "USDollar", "denominator": {"stat_var": f"dcid:ops_{'a' * 32}"}},
+            "USDollar per Calculated value",
+        ),
     ],
 )
 def test_plain_png_prints_the_unit_from_its_recorded_parquet(monkeypatch, unit, label):
