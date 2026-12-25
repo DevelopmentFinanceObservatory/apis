@@ -8,7 +8,7 @@ sum a `groupby` renders over the definition's own members."""
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from typing import Any
 
@@ -23,13 +23,15 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, Resolution
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.v2.answer.projection import project, projection_context
+from dfo_apis.v2.answer.projection import _open_axes, project, projection_context
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.apis.datasets.render.test_render_collapse_frame_columnar import _options, _render
 from tests.apis.search.scope import test_basis as basis
+from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.support._base_identity import destination_entity, make_base, origin_entity
 from tests.apis.search.support._builders import binding_set_slot, value_slot
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -46,12 +48,13 @@ pytestmark = pytest.mark.usefixtures(
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _DAC1 = "provenance/OECDDAC1"
-_PURPOSE = "crsPurpose"
+_PURPOSE, _FLOW = "crsPurpose", "crsTypeOfFlow"
+_ODA, _OOF = "CRSTypeOfFlow10", "CRSTypeOfFlow21"
 _HEALTH, _BASIC_CARE, _POPULATION = "CRSPurposeCode120", "CRSPurposeCode12220", "CRSPurposeCode130"
 _CRS_SLOTS: Mapping[str, Sequence[str]] = {
     "financialFlowType": ["Disbursement"],
     "nettingBasis": ["Gross"],
-    "crsTypeOfFlow": ["CRSTypeOfFlow10"],
+    _FLOW: [_ODA],
     "crsTypeOfFinance": ["CRSTypeOfFinance110"],
     "crsCooperationModality": ["CRSCooperationModalityC01"],
 }
@@ -131,23 +134,35 @@ def _codes(members: Sequence[str], prop: str) -> Counter[str]:
 
 
 @pytest.mark.parametrize(
-    "purposes",
+    ("axis", "bound_to"),
     [
-        pytest.param([_HEALTH, _POPULATION], id="set"),
-        pytest.param([_HEALTH], id="widened-code"),
-        pytest.param([_HEALTH, _BASIC_CARE], id="code-and-its-child"),
+        pytest.param(_PURPOSE, {_PURPOSE: [_HEALTH, _POPULATION]}, id="set"),
+        pytest.param(_PURPOSE, {_PURPOSE: [_HEALTH]}, id="widened-code"),
+        pytest.param(_PURPOSE, {_PURPOSE: [_HEALTH, _BASIC_CARE]}, id="code-and-its-child"),
+        pytest.param(
+            _FLOW, {_FLOW: [_ODA, _OOF], _PURPOSE: ["CRSPurposeCode11110"]}, id="oda-and-oof"
+        ),
+        pytest.param(
+            _FLOW,
+            {
+                _FLOW: [_ODA, "CRSTypeOfFlow60"],
+                "crsTypeOfFinance": ["CRSTypeOfFinance421"],
+                _PURPOSE: ["CRSPurposeCode11110"],
+            },
+            id="oda-and-private-sector-instruments",
+        ),
     ],
 )
 def test_a_bound_code_system_is_listed_and_its_build_adds_each_variable_once(
-    monkeypatch: pytest.MonkeyPatch, purposes: list[str]
+    monkeypatch: pytest.MonkeyPatch, axis: str, bound_to: dict[str, list[str]]
 ) -> None:
-    response, members = _answer(monkeypatch, _CRS_SLOTS | {_PURPOSE: purposes})
+    response, members = _answer(monkeypatch, _CRS_SLOTS | bound_to)
 
-    counts = _codes(members, _PURPOSE)
+    counts = _codes(members, axis)
     assert len(counts) > 1
     bound = _bound_axes(response)
-    assert set(bound) == {_PURPOSE}
-    entry = bound[_PURPOSE]
+    assert set(bound) == {axis}
+    entry = bound[axis]
     assert (entry["distinct"], entry["unstated"], entry["summable"]) == (len(counts), 0, True)
     assert {v["value"]: v["count"] for v in entry["values"]}.items() <= counts.items()
 
@@ -209,6 +224,45 @@ def test_a_bound_netting_basis_is_listed_and_not_summable(monkeypatch: pytest.Mo
             "bound": True,
         }
     }
+
+
+def _crs_inclusive(monkeypatch: pytest.MonkeyPatch) -> Spec:
+    provider._cover(monkeypatch, provider._ALL_YEARS)
+    return provider._ask(
+        "total health aid from the United States to Kenya, 2015 to 2020", time="2015-2020"
+    )
+
+
+def _headline(monkeypatch: pytest.MonkeyPatch) -> Spec:
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS)
+    return basis._ask("aid", time="2015-2020", recipient=False)
+
+
+@pytest.mark.parametrize(
+    ("answer", "source", "bound"),
+    [
+        pytest.param(_crs_inclusive, provider._INCLUSIVE_SOURCE, {_PURPOSE}, id="crs-inclusive"),
+        pytest.param(
+            provider._dac2a_inclusive_answer, provider._DAC2A_INCLUSIVE, set(), id="dac2a-inclusive"
+        ),
+        pytest.param(_headline, basis._HEADLINE, set(), id="oecd-headline"),
+    ],
+)
+def test_a_composite_lists_no_bound_axis_that_is_not_summable(
+    monkeypatch: pytest.MonkeyPatch,
+    answer: Callable[[pytest.MonkeyPatch], Spec],
+    source: str,
+    bound: set[str],
+) -> None:
+    """A composite's build adds or splices its components whatever its slots bind, so an entry
+    that is not summable would contradict its total."""
+    spec = answer(monkeypatch)
+    assert spec.resolved.facets["provenance"].ref == source
+    stat_vars = spec.resolved.stat_vars
+    assert stat_vars.sums_components or stat_vars.splices_components
+    axes = _open_axes(spec.resolved.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT))
+    assert {axis["axis"] for axis in axes if axis.get("bound")} == bound
+    assert all(axis["summable"] for axis in axes)
 
 
 def test_the_api_reply_states_no_bound_axis(monkeypatch: pytest.MonkeyPatch) -> None:

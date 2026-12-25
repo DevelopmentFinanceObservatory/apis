@@ -3069,8 +3069,8 @@ components:
           description: true when a build sums the variables over this axis into one complete series, because the axis is a code system summed over and the dataset reads an observation it holds no row for as zero. false on any other axis, such as a netting basis, whose values are different measures, and where a variable with no rows refuses the sum.
         bound:
           type: boolean
-          description: true on an axis the definition binds, to several codes or to one code
-            that has others inside it. Absent on an axis the definition leaves open.
+          description: true on an axis the definition binds to several codes, or to one code
+            and those below it. Absent on an axis the definition leaves open.
 
     EntityAxis:
       type: object
