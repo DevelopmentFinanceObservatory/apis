@@ -77,6 +77,7 @@ _BY_MIGRATION = {
         "withdrawals_of",
     },
     "datasets/serving/heads/render_ahead.py": {_QUERY},
+    "datasets/serving/operations/amounts_check.py": {"lock_version"},
     "datasets/serving/operations/jobs.py": {"withdrawn_condition"},
     "datasets/serving/reads/persisted_responses.py": {"read_version_state"},
     "datasets/serving/reads/stored_reads.py": {"read_version_state"},
@@ -112,8 +113,9 @@ _BY_MIGRATION = {
 }
 """The names that read a marker, by the module that uses them, which the check knows by the
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
-reads. A new read of an older marker goes in `_BY_STATEMENT`, since an image can hold the migration
-and lack the read."""
+reads, or when it guards a write of its own module alone, which an image without the module does not
+make (`amounts_check.py`). Any other new read of an older marker goes in `_BY_STATEMENT`, since an
+image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {
