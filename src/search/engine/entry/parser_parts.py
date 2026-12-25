@@ -55,6 +55,7 @@ from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution,
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis, whole_set
 from search.engine.entry.parsed_fields import qualifier_phrases
+from search.engine.entry.sector_words import with_sector_words
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
@@ -276,7 +277,10 @@ class ParserQueryReading:
 
 def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
     """`parts`, which the parser service read from `query`, read against its words
-    (`ParserQueryReading`). A part posted `separate` stays so."""
+    (`ParserQueryReading`). A part posted `separate` stays so. A sector the reader left out,
+    or wrote as a number the query does not have, is back in its part's measure first
+    (`sector_words.with_sector_words`)."""
+    parts = with_sector_words(parts, query=query, claimed=_claimed(parts), index=get_index())
     reading = read_sources(query, [part.variable_text for part in parts])
     role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
     read = [

@@ -79,7 +79,7 @@ PARSED_MAX_PARTS = 6
 # dataset resubmission when it has no candidates entry and every parsed entry names one.
 PARSED_MAX_CODE_PARTS = 32
 PARSED_MAX_PART_ENTITIES = 16
-_PARSED_MAX_VARIABLE_TEXT_CHARS = 200
+PARSED_MAX_VARIABLE_TEXT_CHARS = 200
 _PARSED_MAX_ENTITY_TEXT_CHARS = 128
 _PARSED_MAX_ROLE_TEXT_CHARS = 64
 _PARSED_MAX_TIME_TEXT_CHARS = 100
@@ -537,7 +537,7 @@ class ParsedPart(StrictModel):
 
     variable_text: str = Field(
         min_length=1,
-        max_length=_PARSED_MAX_VARIABLE_TEXT_CHARS,
+        max_length=PARSED_MAX_VARIABLE_TEXT_CHARS,
         description="the variable's text as the caller identified it",
     )
     entities: list[ParsedEntity] | None = Field(

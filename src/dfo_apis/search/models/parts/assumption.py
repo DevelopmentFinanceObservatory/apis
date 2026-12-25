@@ -19,7 +19,7 @@ _MAX_REFS = 1
 _MAX_BINDING_REF_CHARS = len("destination:") + _MAX_REF_CHARS
 # The words for a declared default are one code's full label. The longest label in the
 # packaged index runs 126 characters, within the bound of a variable text
-# (`request._PARSED_MAX_VARIABLE_TEXT_CHARS`). A name correction past it is not stated
+# (`request.PARSED_MAX_VARIABLE_TEXT_CHARS`). A name correction past it is not stated
 # (`render.assumptions`).
 MAX_ASSUMPTION_TEXT_CHARS = 200
 
