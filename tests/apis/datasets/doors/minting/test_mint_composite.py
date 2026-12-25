@@ -296,10 +296,14 @@ def riyal_identity() -> dict:
 
 def riyal_reads(
     rate_years: tuple[int, ...],
+    *,
+    populated: Mapping[str, tuple[str, int, tuple[int, ...]]] | None = None,
+    deflators: Mapping[str, Mapping[int, float]] | None = None,
 ) -> tuple[FakeMintGraphReader, httpx.MockTransport, FakeCoverageService]:
-    """The graph, SDMX feed and coverage of the composite's rows in dollars, whose riyal rate
-    table has `rate_years` alone."""
-    populated = _populated()
+    """The graph, SDMX feed and coverage of the composite's rows in dollars (`_populated`
+    unless given), whose riyal rate table has `rate_years` alone and whose price table has
+    `deflators`."""
+    populated = _populated() if populated is None else populated
     recipe = "ConversionRecipeDAC"
     rates = {
         "CurrencyUSD": dict.fromkeys(_CRS_YEARS, 1.0),
@@ -317,15 +321,15 @@ def riyal_reads(
     arcs = {
         **{
             member.removeprefix("dcid:"): CONVERTIBLE_STAT_VAR_ARCS
-            for members in _members().values()
-            for member in members
+            for member in {m for members in _members().values() for m in members} | set(populated)
         },
         **conversion_arcs(recipe_id=recipe, provenance_id=CRS_PROVENANCE, currencies=list(rates)),
         **conversion_arcs(
             recipe_id=recipe, provenance_id=IMPUTED_PROVENANCE, currencies=list(rates)
         ),
+        **conversion_arcs(recipe_id=recipe, provenance_id=_DAC2A, currencies=list(rates)),
     }
-    bodies = recipe_table_bodies(recipe, rates=rates)
+    bodies = recipe_table_bodies(recipe, rates=rates, deflators=deflators)
     return (
         FakeMintGraphReader(labels={_PROVIDER: "France", _RECIPIENT: "Kenya"}, arcs=arcs),
         RateTableServer(bodies, fallback=in_dollars).transport(),
@@ -828,6 +832,54 @@ def test_a_time_sum_of_the_dac2a_inclusive_composite_adds_total_oda_and_imputed_
     assert {row["time_period"]: float(row["value"]) for row in rows} == {
         "2020": 100 + 7,
         "2021": 100 + 7,
+    }
+
+
+def test_constant_prices_deflate_total_oda_and_imputed_oda_by_the_same_provider():
+    """France's prices rise by a quarter in 2021, so both lines of that year lose a fifth. The
+    imputed line has no 2022, so neither price basis serves that year."""
+    bilateral = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+    populated = {
+        bilateral: (_DAC2A_FACET, 100, (2020, 2021, 2022)),
+        _DAC2A_IMPUTED: (_DAC2A_FACET, 10, (2020, 2021)),
+    }
+
+    def served(request: dict[str, object]) -> dict[tuple[str, str], float]:
+        graph, transport, coverage = riyal_reads(
+            (2020, 2021, 2022),
+            populated=populated,
+            deflators={
+                _PROVIDER: {2020: 100.0, 2021: 125.0, 2022: 200.0},
+                _RECIPIENT: {2020: 100.0, 2021: 400.0, 2022: 400.0},
+            },
+        )
+        artifacts = FakeArtifactStore()
+        client = _client(
+            graph=graph, sdmx_transport=transport, coverage=coverage, artifact_store=artifacts
+        )
+        identity = _dac2a_oda_identity("Net")
+        identity["facets"]["unit"] = {"state": "value", "request": request}
+        minted = _mint(client, identity=identity)
+        assert minted.status_code == 200, minted.text
+        return {
+            (row["stat_var"].removeprefix("dcid:"), row["time_period"]): float(row["value"])
+            for row in _csv_rows(artifacts, minted.json())
+        }
+
+    current = served({"currency": "USD", "prices": "current"})
+    constant = served({"currency": "USD", "prices": "constant", "base_year": 2020})
+
+    assert current == {
+        (bilateral, "2020"): 100,
+        (bilateral, "2021"): 100,
+        (_DAC2A_IMPUTED, "2020"): 10,
+        (_DAC2A_IMPUTED, "2021"): 10,
+    }
+    assert constant == {
+        (bilateral, "2020"): 100,
+        (bilateral, "2021"): 80,
+        (_DAC2A_IMPUTED, "2020"): 10,
+        (_DAC2A_IMPUTED, "2021"): 8,
     }
 
 
