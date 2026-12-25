@@ -301,7 +301,7 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -331,7 +331,7 @@ paths:
               schema: { type: object }
         "304": { $ref: "#/components/responses/NotModified" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -442,7 +442,7 @@ paths:
         "503": { $ref: "#/components/responses/ProblemRetry" }
         "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
   /v2/datasets:
@@ -505,7 +505,7 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "410": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -549,7 +549,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -594,10 +594,14 @@ paths:
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
             ETag: { $ref: "#/components/headers/ETag" }
             Link: { $ref: "#/components/headers/LinkNext" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OptionPage" }
-        "304": { $ref: "#/components/responses/NotModified" }
+        "304": { $ref: "#/components/responses/PageNotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "308":
@@ -608,8 +612,8 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "410": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
-        "502": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
+        "502": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -704,6 +708,10 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -720,9 +728,9 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/Problem" }
-        "502": { $ref: "#/components/responses/Problem" }
-        "504": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
+        "502": { $ref: "#/components/responses/ProblemRetry" }
+        "504": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
     get:
       operationId: listVersions
@@ -756,7 +764,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VersionPage" }
-        "304": { $ref: "#/components/responses/NotModified" }
+        "304": { $ref: "#/components/responses/PageNotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "308":
           description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.
@@ -765,7 +773,7 @@ paths:
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -811,7 +819,7 @@ paths:
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -877,7 +885,7 @@ paths:
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         "400": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
   /v2/jobs/{id}:
@@ -914,7 +922,7 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1002,7 +1010,7 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "502": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -1049,7 +1057,7 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "502": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -1114,7 +1122,7 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "502": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -1151,7 +1159,12 @@ paths:
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+            Location: { $ref: "#/components/headers/Location" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Component" }
@@ -1164,6 +1177,10 @@ paths:
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
             Location: { $ref: "#/components/headers/Location" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Component" }
@@ -1176,7 +1193,7 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/ComponentReadProblem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ComponentReadRetry" }
         default: { $ref: "#/components/responses/Problem" }
     get:
@@ -1216,14 +1233,19 @@ paths:
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+            ETag: { $ref: "#/components/headers/ETag" }
             Link: { $ref: "#/components/headers/LinkNext" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ComponentPage" }
-        "304": { $ref: "#/components/responses/NotModified" }
+        "304": { $ref: "#/components/responses/PageNotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1271,6 +1293,10 @@ paths:
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Component" }
@@ -1280,7 +1306,7 @@ paths:
             image/png:
               description: The image of a published component, in the cache class of the selected component read.
               schema: { type: string, contentMediaType: image/png }
-        "304": { $ref: "#/components/responses/NotModified" }
+        "304": { $ref: "#/components/responses/ComponentNotModified" }
         "308":
           description: A current old alias redirects to its canonical component and maps any requested legacy revision.
           headers:
@@ -1290,7 +1316,7 @@ paths:
         "410": { $ref: "#/components/responses/ComponentReadProblem" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "422": { $ref: "#/components/responses/ComponentReadProblem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ComponentReadRetry" }
@@ -1327,6 +1353,10 @@ paths:
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Component" }
@@ -1339,6 +1369,10 @@ paths:
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
             ETag:
               $ref: "#/components/headers/ComponentETag"
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -1350,7 +1384,7 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         "428": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
     delete:
@@ -1377,6 +1411,10 @@ paths:
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -1384,7 +1422,7 @@ paths:
         "410": { $ref: "#/components/responses/Problem" }
         "412": { $ref: "#/components/responses/ComponentEditConflict" }
         "428": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1460,7 +1498,7 @@ paths:
         "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
         "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1499,7 +1537,7 @@ paths:
             Vary: { $ref: "#/components/headers/VaryAccept" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1531,7 +1569,7 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1561,7 +1599,7 @@ paths:
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1590,6 +1628,10 @@ paths:
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ComponentDrawing" }
@@ -1604,7 +1646,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1639,6 +1681,10 @@ paths:
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LegacyCardRead" }
@@ -1649,7 +1695,7 @@ paths:
         "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1695,7 +1741,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1733,7 +1779,7 @@ paths:
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1775,7 +1821,7 @@ paths:
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
-        "500": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1943,6 +1989,27 @@ components:
           required: true
           description: The cache class of the response the request would have had.
           schema: { type: string }
+    PageNotModified:
+      description: If-None-Match matched a page.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Cache-Control:
+          required: true
+          description: The cache class of the response the request would have had.
+          schema: { type: string }
+        Link: { $ref: "#/components/headers/LinkNext" }
+    ComponentNotModified:
+      description: If-None-Match matched a component.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Cache-Control:
+          required: true
+          description: The cache class of the response the request would have had.
+          schema: { type: string }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
     Problem:
       description: RFC 9457 problem. Always no-store.
       headers:
@@ -2030,6 +2097,10 @@ components:
         x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
         Server-Timing: { $ref: "#/components/headers/ServerTiming" }
         Accept-Post: { $ref: "#/components/headers/AcceptPost" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -2041,11 +2112,15 @@ components:
         x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
         Server-Timing: { $ref: "#/components/headers/ServerTiming" }
         Accept-Patch: { $ref: "#/components/headers/AcceptPatch" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     ProblemRetry:
-      description: RFC 9457 problem with Retry-After. Every 429 and 503.
+      description: RFC 9457 problem with Retry-After. Every 429 and 5xx, whose codes all have the action retry.
       headers:
         Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
         x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
@@ -4066,6 +4141,11 @@ components:
           $ref: "#/components/schemas/DatasetWhole"
           description: The whole the dataset sums. Every answer to a whole create ({base, whole}) has it, whether the dataset is new or stored already, and no other answer does.
 
+    DataBuiltAt:
+      type: string
+      format: date-time
+      description: The time the data were built, which says how old they are. On a base version it equals built_at. On a derived version it is the oldest built_at of the base versions under it, through every derived version between, while built_at is when the calculation ran. Absent where that is not known, as when a version under it has no record left or was built again since.
+
     VersionRef:
       type: object
       required: [id, retention, built_at, href]
@@ -4073,7 +4153,7 @@ components:
       properties:
         id: { $ref: "#/components/schemas/VersionId" }
         built_at: { type: string, format: date-time }
-        data_built_at: { $ref: "#/components/schemas/VersionFactsBase/properties/data_built_at" }
+        data_built_at: { $ref: "#/components/schemas/DataBuiltAt" }
         release: { $ref: "#/components/schemas/ReleaseId" }
         stale: { type: boolean }
         retention: { $ref: "#/components/schemas/Retention" }
@@ -5840,7 +5920,7 @@ components:
       required: [rows_sha256, facts_format, coverage, series, series_total, files]
       properties:
         facts_format: { const: 1 }
-        data_built_at: { $ref: "#/components/schemas/VersionFactsBase/properties/data_built_at" }
+        data_built_at: { $ref: "#/components/schemas/DataBuiltAt" }
         release: { $ref: "#/components/schemas/ReleaseId" }
         sentence: { type: string }
         rows_sha256: { $ref: "#/components/schemas/VersionFactsBase/properties/rows_sha256" }
@@ -5886,10 +5966,7 @@ components:
           format: uri
           description: The link to cite the version by, /v/{cv} on the public site the service is configured with, such as https://developmentfinance.org/v/cv_... in production. CITATION.cff, README and datapackage.json in the bundle print it.
         built_at: { type: string, format: date-time }
-        data_built_at:
-          type: string
-          format: date-time
-          description: The time the data were built, which says how old they are. On a base version it equals built_at. On a derived version it is the oldest built_at of the base versions under it, through every derived version between, while built_at is when the calculation ran. Absent where that is not known, as when a version under it has no record left or was built again since.
+        data_built_at: { $ref: "#/components/schemas/DataBuiltAt" }
         release: { $ref: "#/components/schemas/ReleaseId" }
         sentence: { type: string }
         rows_sha256:
