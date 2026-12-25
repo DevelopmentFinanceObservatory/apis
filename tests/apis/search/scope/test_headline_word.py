@@ -6,6 +6,7 @@ The world is `test_basis`'s: the United States' DAC1 lines, and its DAC2a and CR
 from __future__ import annotations
 
 import dataclasses
+import json
 from collections.abc import Sequence
 from types import SimpleNamespace
 
@@ -18,7 +19,9 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
 )
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.scope.axes import headline
 from dfo_apis.search.scope.axes.headline import is_headline
+from dfo_apis.search.scope.edits import ScopeTableError
 from search.engine.region import candidate_admission
 from search.engine.region.candidate_admission import _AlternatesAdmission
 from search.engine.region.headline_word import unread_headline
@@ -245,3 +248,60 @@ def test_a_pool_with_a_member_off_the_basis_is_no_headline(window: tuple[int, in
     after = providers._dac1_facts(providers._DAC1_TOTAL_ODA, extra=[(net, france, [2016, 2019])])
     assert is_headline(identity, facts=before, totals_left_out=False)
     assert not is_headline(identity, facts=after, totals_left_out=False)
+
+
+@pytest.mark.parametrize(
+    ("gap", "expected"),
+    [
+        pytest.param(2019, True, id="gap-before-the-latest-year"),
+        pytest.param(2024, False, id="gap-in-the-latest-year"),
+    ],
+)
+@pytest.mark.parametrize("named", [True, False], ids=["pool", "every-provider"])
+def test_the_latest_headline_is_judged_on_the_year_it_serves(
+    gap: int, expected: bool, named: bool
+) -> None:
+    """France publishes net flows alone in `gap`, and both bases in 2023. The answer serves
+    2024, the latest year of the grant equivalents."""
+    france = "country/FRA"
+    net, grant_equivalent = (
+        next(m for m in providers._members_on(providers._DAC1_TOTAL_ODA, start) if part in m)
+        for start, part in (("Amount_", "_Net_"), ("GrantEquivalent_", ""))
+    )
+    facts = providers._dac1_facts(
+        providers._DAC1_TOTAL_ODA,
+        extra=[(net, france, [gap, 2023]), (grant_equivalent, france, [2023])],
+    )
+    identity = providers._dac1_identity(
+        providers._DAC1_TOTAL_ODA, (providers._USA, france) if named else (), window=None
+    )
+    assert is_headline(identity, facts=facts, totals_left_out=True) is expected
+
+
+@pytest.mark.parametrize("origin", [(providers._USA,), ()], ids=["named", "every-provider"])
+def test_an_answer_whose_bases_cannot_be_read_is_no_headline(
+    monkeypatch: pytest.MonkeyPatch, origin: tuple[str, ...]
+) -> None:
+    def unread(*_args: object) -> None:
+        raise ScopeTableError("no such series")
+
+    monkeypatch.setattr(headline, "apply_binding", unread)
+    identity = providers._dac1_identity(providers._DAC1_TOTAL_ODA, origin)
+    facts = providers._dac1_facts(providers._DAC1_TOTAL_ODA)
+    assert not is_headline(identity, facts=facts, totals_left_out=True)
+
+
+@pytest.mark.parametrize("recipient", [False, True], ids=["read", "unread"])
+def test_in_log_mode_an_unread_headline_is_logged_and_refuses_nothing(
+    search_settings, caplog: pytest.LogCaptureFixture, recipient: bool
+) -> None:
+    search_settings(qualifier_coverage="log")
+    with caplog.at_level("INFO"):
+        part = _answer("headline ODA", "2022", recipient=recipient)
+    assert isinstance(part, DefinitePart), part
+    logged = [
+        json.loads(record.getMessage().split("would_refuse ", 1)[1])["phrase"]
+        for record in caplog.records
+        if "qualifier_coverage would_refuse" in record.getMessage()
+    ]
+    assert logged == (["headline"] if recipient else [])

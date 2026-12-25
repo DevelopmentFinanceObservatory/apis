@@ -3,7 +3,7 @@
 "Headline ODA" is the OECD's name for one figure per year of a donor's total ODA
 (`scope.axes.headline.is_headline`). Which figure an answer counts is settled only with its
 scope, so on a measure of aid the coverage rule leaves the word to `unread_headline`, which both
-producers of a definite answer read once the scope is decided. On any other measure ("headline
+producers of a definite answer read once the scope is decided, and record (`requirements.record_headline`). On any other measure ("headline
 inflation") the word is an ordinary one, and the binder rates it.
 """
 
@@ -13,7 +13,6 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
-from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.axes.basis import names_a_basis
 from dfo_apis.search.scope.axes.headline import is_headline
 from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE
@@ -53,12 +52,9 @@ def unread_headline(
     state: ResolveState, shape: ShapeDraft, identity: BaseIdentity, decision: ScopeDecision
 ) -> tuple[ResolvedQualifier, ...]:
     """The record of each "headline" in the question's variable that the answer of `shape`
-    leaves unread, for the part's ledger (`requirements.record_coverage`): the answer read for
-    `identity`, stated as `decision` compiles it, is another figure of aid. Empty where it is
-    the headline, the measure is none of aid, or the coverage rule refuses nothing
-    (`SearchSettings.qualifier_coverage`)."""
-    if settings().qualifier_coverage != "refuse":
-        return ()
+    leaves unread (`requirements.record_headline`): the answer read for `identity`, stated as `decision`
+    compiles it, is another figure of aid. Empty where it is the headline or the measure is
+    none of aid. Scans coverage, so an async caller runs it in a thread."""
     tokens = tokenize(state.variable)
     positions = headline_positions(tokens)
     if not positions or not waits_for_the_scope(shape):

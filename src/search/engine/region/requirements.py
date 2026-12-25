@@ -36,6 +36,7 @@ from dfo_apis.search.retrieval.units.departures import (
     qualifier_property,
     warning_key,
 )
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER
 from search.engine.region.materialise_step import Departed
@@ -750,6 +751,21 @@ def record_coverage(state: ResolveState, records: Sequence[ResolvedQualifier]) -
     state.requirements = _record_unbound(
         state.requirements, [record for record in records if normalize(record.text) not in held]
     )
+
+
+def record_headline(
+    state: ResolveState, unread: tuple[ResolvedQualifier, ...], *, elected: bool
+) -> tuple[ResolvedQualifier, ...]:
+    """Record the words `unread` of one answer (`headline_word.unread_headline`) and return
+    those it is refused on. In refuse mode each is a requirement (`record_coverage`). In log
+    mode (`SearchSettings.qualifier_coverage`) none refuses, and the `elected` answer's join
+    the terms the pass logs (`ResolveState.would_refuse`)."""
+    if settings().qualifier_coverage != "refuse":
+        if elected:
+            state.would_refuse = (*state.would_refuse, *unread)
+        return ()
+    record_coverage(state, unread)
+    return unread
 
 
 def _record_unbound(
