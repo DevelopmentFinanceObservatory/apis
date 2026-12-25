@@ -290,16 +290,13 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
     describes: list[bool] = []
     real = described_module.describe_resolution
 
-    async def counted(
-        stored, *, context, option_coverage=False, answer=False, menus=True, budget=None
-    ):
+    async def counted(stored, *, context, option_coverage=False, answer=False, budget=None):
         describes.append(option_coverage)
         return await real(
             stored,
             context=context,
             option_coverage=option_coverage,
             answer=answer,
-            menus=menus,
             budget=budget,
         )
 
@@ -409,8 +406,8 @@ def test_each_role_class_lists_its_options(rig: Rig):
     assert all("rows" in p and "rows_exact" in p for p in purposes)
     assert any("parent" in p for p in purposes)
     assert all(items == [] for items in empty.values())
-    # One describe without option coverage serves the facet roles, and one with it the slots.
-    assert rig.describes == [False, True]
+    # The code index lists the family, so one describe serves every role of the dataset.
+    assert rig.describes == [True]
     assert rig.llm.calls == []
 
 
@@ -819,15 +816,12 @@ def test_a_page_checks_the_edits_of_its_own_items_only(rig, monkeypatch):
 def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monkeypatch):
     counted = described_module.describe_resolution
 
-    async def timed_out(
-        definition, *, context, option_coverage=False, answer=False, menus=True, budget=None
-    ):
+    async def timed_out(definition, *, context, option_coverage=False, answer=False, budget=None):
         resolution = await counted(
             definition,
             context=context,
             option_coverage=option_coverage,
             answer=answer,
-            menus=menus,
             budget=budget,
         )
         diagnostics = resolution.diagnostics.model_copy(update={"timed_out": True})
@@ -910,11 +904,11 @@ def test_parts_are_kept_per_generation_and_a_coverage_part_serves_an_ask_without
         rig.generation.advance("g2")
         _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
         assert rig.describes == [True, True]
-        # A part described without coverage serves no ask with it.
+        # The code index lists the family, so an ask without coverage describes with it.
         rig.generation.advance("g3")
-        assert v2.portal.call(ask, False).coverage is False
+        assert v2.portal.call(ask, False).coverage is True
         assert v2.portal.call(ask, True).coverage is True
-    assert rig.describes == [True, True, False, True]
+    assert rig.describes == [True, True, True]
 
 
 def test_a_part_kept_under_one_release_is_described_again_under_another_of_one_generation(
@@ -1003,15 +997,12 @@ def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: p
     counted = described_module.describe_resolution
     listed = options_module.role_options
 
-    async def uncounted(
-        definition, *, context, option_coverage=False, answer=False, menus=True, budget=None
-    ):
+    async def uncounted(definition, *, context, option_coverage=False, answer=False, budget=None):
         resolution = await counted(
             definition,
             context=context,
             option_coverage=option_coverage,
             answer=answer,
-            menus=menus,
             budget=budget,
         )
         (part,) = resolution.parts
@@ -1109,15 +1100,12 @@ def test_an_option_route_5_would_refuse_carries_no_edit_and_a_page_reads_types_o
     counted = described_module.describe_resolution
     listed = options_module.role_options
 
-    async def unindexed(
-        definition, *, context, option_coverage=False, answer=False, menus=True, budget=None
-    ):
+    async def unindexed(definition, *, context, option_coverage=False, answer=False, budget=None):
         resolution = await counted(
             definition,
             context=context,
             option_coverage=option_coverage,
             answer=answer,
-            menus=menus,
             budget=budget,
         )
         (part,) = resolution.parts
@@ -1200,15 +1188,12 @@ def converting(monkeypatch: pytest.MonkeyPatch) -> None:
     conversion tables, so its describes state none."""
     counted = described_module.describe_resolution
 
-    async def converted(
-        definition, *, context, option_coverage=False, answer=False, menus=True, budget=None
-    ):
+    async def converted(definition, *, context, option_coverage=False, answer=False, budget=None):
         resolution = await counted(
             definition,
             context=context,
             option_coverage=option_coverage,
             answer=answer,
-            menus=menus,
             budget=budget,
         )
         (part,) = resolution.parts

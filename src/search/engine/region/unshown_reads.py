@@ -19,8 +19,8 @@ the parts read theirs under another filter, unit, set of places or cut of party 
 (`same_shape._merged_preview_read`).
 
 Version 1 routes run outside it and show all of these. So does the options route of `/v2` for a
-constraint slot. For a dataset's currencies and base years, which list no menu, it runs inside.
-For a facet it runs inside `leaving_slot_menus_out`, which leaves out the slot menus alone.
+constraint slot, and for any other option of a dataset whose members the code index decides. For
+the others it runs inside `leaving_slot_menus_out`, which leaves out the slot menus alone.
 """
 
 from __future__ import annotations

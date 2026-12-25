@@ -5,18 +5,22 @@ then a definition row an answer stored, and writes nothing). It runs `describe_r
 over its definition, the engine's describe entry. That entry reads the stored identity as stored at
 either identity version and calls no model. With `coverage` it asks the engine for option
 coverage (`include_option_coverage`), the probes that give every constraint-slot option its
-rows and parent and every entity option its coverage. Without it the part
-lists no slot menu. Without `menus` it lists no unit or method menu either, for a reader of the
-part's other facts alone. With `answer` it asks for the reads a
-route 4 answer shows, observations and skills.
+rows and parent and every entity option its coverage. Without it the part lists no slot menu. With
+`answer` it asks for the reads a route 4 answer shows, observations and skills.
 
 Parts are cached per instance in `DescribedParts`. The key has the generation stamp the request
 binds, the content key of the release it binds (`served_content_key`), the dataset id, its definition's digest and the
-coverage, answer and menus flags. The release's code index and coverage decide every option's availability. A visitor who opens several pickers on one dataset costs one
-describe. An entry built with coverage, answer reads or menus also serves an ask without them. A
-part built from a cut read (`DescribedPart.cut`) is returned uncached, and a request that
-sets `skip_cache` neither reads nor writes the cache. The lookup runs before
+coverage and answer flags. The release's code index and coverage decide every option's availability.
+An entry built with coverage or answer reads also serves an ask without them. A part built from a
+cut read (`DescribedPart.cut`) is returned uncached, and a request that sets `skip_cache` neither reads nor writes the cache. The lookup runs before
 the cache, so a moved or quarantined id is refused before the cache is read.
+
+A visitor who opens several pickers on one dataset costs at most two describes. Where the code
+index decides the dataset's members (`index_decides_membership`), the index counts the slot
+options, so the first ask takes option coverage whatever it needs and its entry serves every
+picker. Any other dataset's slot menus take reads of the graph that last seconds. There an ask
+without coverage leaves them out, and the first constraint slot opened after it costs a second
+describe.
 
 The describe reads the stored definition's definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
@@ -34,12 +38,12 @@ import asyncio
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
-from operator import ge
 from typing import Any, Literal
 
 from cachetools import TLRUCache
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_apis.search.families.values.measure_election import index_decides_membership
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part, Resolution
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -78,8 +82,8 @@ class DescribedPart:
     """One dataset's described part, with the one-part `resolution` it came from, which an
     answer projects, and the public `definition` it describes. `coverage` is true when the
     engine ran the option coverage probes for it, `answer` when it read the observations and
-    skills a route 4 answer shows, `menus` when it lists every facet menu, and `cut`
-    when a read behind it was cut or failed. A cut part may lack options or counts a complete read would give. `definition` is the identity
+    skills a route 4 answer shows, and `cut` when a read behind it was cut or failed. A cut
+    part may lack options or counts a complete read would give. `definition` is the identity
     version 2 public definition an edit of the dataset applies to, `None` for a spec1
     definition the importer reads (`identity_entry.base_definition`). `identity` is the stored
     identity as the engine reads it (`identity_entry.describe_entry`)."""
@@ -88,7 +92,6 @@ class DescribedPart:
     resolution: Resolution
     coverage: bool
     answer: bool
-    menus: bool
     cut: bool
     definition: Mapping[str, Any] | None
     identity: BaseIdentity
@@ -123,23 +126,10 @@ class NotDescribed(Exception):
         self.cause = cause
 
 
-type _Key = tuple[str, str, str, str, bool, bool, bool]
+type _Key = tuple[str, str, str, str, bool, bool]
 
-_SERVING_FLAGS = (
-    (True, True, True),
-    (True, False, True),
-    (False, True, False),
-    (False, False, True),
-    (False, False, False),
-)
-"""The coverage, answer and menus flags of the entries `DescribedParts.lookup` tries, fullest
-first. An entry with coverage has the menus, and one read for an answer without coverage lacks
-them (`describe_resolution`)."""
-
-
-def _reads_menus(*, coverage: bool, answer: bool, menus: bool) -> bool:
-    """Whether a describe with these flags lists every facet menu."""
-    return coverage or (menus and not answer)
+_SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
+"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
 
 
 class DescribedParts:
@@ -163,12 +153,18 @@ class DescribedParts:
         menus: bool = True,
     ) -> DescribedPart | None:
         """The kept part for the ask under `stamp` and the release content key `release`: the
-        fullest entry that has all the ask reads."""
-        needed = (coverage, answer, _reads_menus(coverage=coverage, answer=answer, menus=menus))
+        fullest entry that has all the ask reads. An entry read for an answer without coverage
+        lacks the unit and method menus (`describe_resolution`), so it serves no other ask with
+        `menus`."""
         key = (stamp, release, stored.spec_id, stored.identity_digest)
         with self._lock:
             for flags in _SERVING_FLAGS:
-                if all(map(ge, flags, needed)) and (found := self._entries.get((*key, *flags))):
+                if (
+                    flags[0] >= coverage
+                    and flags[1] >= answer
+                    and (flags != (False, True) or answer or not menus)
+                    and (found := self._entries.get((*key, *flags)))
+                ):
                     return found
         return None
 
@@ -186,7 +182,6 @@ class DescribedParts:
             stored.identity_digest,
             described.coverage,
             described.answer,
-            described.menus,
         )
         with self._lock:
             self._entries[key] = described
@@ -221,7 +216,7 @@ async def described_part(
     quarantined id is refused before the cache is read. `named` keeps the stored definition,
     which route 4 writes as the dataset's definition row before it names the id, a refusal's
     links included. `answer` asks for the observations and skills a route 4 answer shows.
-    `menus` false says the caller reads no facet menu, so any kept part serves it.
+    `menus` false says the caller lists no option menu, so any kept part serves it.
     `skip_cache` is the request's cache policy: with it the describe neither reads nor
     writes `parts`. A describe runs under `budget`, the caller's request budget, or a new
     one when omitted. The stored definition's connection borrow ends by `budget`'s hard
@@ -252,12 +247,13 @@ async def described_part(
     try:
         definition = base_definition(stored)
         identity = describe_entry(stored).identity
+        # The index counts these slot options, so one describe serves every picker.
+        coverage = coverage or (not answer and index_decides_membership(identity))
         resolution = await describe_resolution(
             stored,
             context=deps,
             option_coverage=coverage,
             answer=answer,
-            menus=menus,
             budget=budget,
         )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
@@ -267,7 +263,6 @@ async def described_part(
         resolution=resolution,
         coverage=coverage,
         answer=answer,
-        menus=_reads_menus(coverage=coverage, answer=answer, menus=menus),
         cut=_cut(resolution),
         definition=definition,
         identity=identity,

@@ -64,6 +64,7 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
     monkeypatch.setattr(described, "served_content_key", lambda: "release")
     monkeypatch.setattr(described, "base_definition", lambda _stored: None)
     monkeypatch.setattr(described, "describe_entry", lambda _stored: SimpleNamespace(identity=None))
+    monkeypatch.setattr(described, "index_decides_membership", lambda _identity: False)
     monkeypatch.setattr(described, "describe_resolution", describe)
     monkeypatch.setattr(described, "_cut", lambda _resolution: False)
     deps = SimpleNamespace(generation=SimpleNamespace(stamp=lambda: SimpleNamespace(key="s1")))
@@ -120,24 +121,23 @@ def test_a_part_whose_place_check_did_not_settle_counts_as_cut(
 @pytest.mark.parametrize(
     ("kept", "asked", "serves"),
     [
-        ((False, True, False), (False, True, True), True),
-        ((False, True, False), (False, False, True), False),
-        ((False, True, False), (False, False, False), True),
-        ((True, True, True), (False, False, True), True),
-        ((True, False, True), (False, False, True), True),
-        ((True, False, True), (False, True, True), False),
-        ((False, False, True), (False, False, False), True),
-        ((False, False, False), (False, False, True), False),
-        ((False, False, False), (False, False, False), True),
+        ((False, True), (False, True, True), True),
+        ((False, True), (False, False, True), False),
+        ((False, True), (False, False, False), True),
+        ((True, True), (False, False, True), True),
+        ((True, False), (False, False, True), True),
+        ((True, False), (False, True, True), False),
+        ((False, False), (False, False, True), True),
+        ((False, False), (True, False, True), False),
     ],
 )
 def test_a_kept_part_serves_an_ask_for_no_more_than_it_has(
-    kept: tuple[bool, bool, bool], asked: tuple[bool, bool, bool], serves: bool
+    kept: tuple[bool, bool], asked: tuple[bool, bool, bool], serves: bool
 ) -> None:
-    """A part described for a route 4 answer without coverage lacks the option menus. Each
-    triple is the coverage, answer and menus flags."""
+    """A part described for a route 4 answer without coverage lacks the unit and method menus.
+    `kept` is the coverage and answer flags, and `asked` those and `menus`."""
     stored = cast(Any, SimpleNamespace(spec_id="ds1", identity_digest="d1"))
-    part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1], menus=kept[2]))
+    part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1]))
     parts = described.DescribedParts()
     stamp = FakeGeneration(token="t").stamp().key
     parts.keep(stamp, stored, part, release="r")
