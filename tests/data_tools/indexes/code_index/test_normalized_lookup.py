@@ -88,6 +88,10 @@ def test_unmatched_text_returns_no_rows(code_index: CodeIndex):
     [
         # The label word for word, its commas included.
         ("population policy, programme, and reproductive health", {"CRSPurposeCode130"}),
+        # "&" is the word "and", in the text and in the label.
+        ("population policy, programme, & reproductive health", {"CRSPurposeCode130"}),
+        ("Transport & Storage", {"CRSPurposeCode210"}),
+        ("WROS and M", {"CRSPurposeCode15170"}),
         # A query gap with no separator reads a label gap holding one.
         ("population policy programme and reproductive health", {"CRSPurposeCode130"}),
         ("Population policies/programmes and reproductive health", {"CRSPurposeCode130"}),
