@@ -132,6 +132,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.kernel.columnar import group_rows
+from dfo_analysis_engine.kernel.common import KeyPairs
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
@@ -1862,7 +1863,7 @@ class StoredVersions:
         return Refusal.stat_var_unresolved(reason=reason, distinct_stat_vars=[*named])
 
     def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
-        """The years without a row that a mean over the frame `tree` computed counts as zero
+        """The years without a row that a step over years of the frame `tree` computed counts as zero
         (`absent_years`)."""
         if self.groupby_index is None or self.coverage is None:
             return None
@@ -3473,7 +3474,8 @@ class YearsLacking:
     """The step `step` makes one value of `asked` years, `present` of which have a figure, and
     `count` keys of its input `input` have one in only some of those: the first
     `MAX_NAMED_MEMBERS` are `keys`. With `as_zero`, the years they lack count as zero, and those
-    are among the `present`."""
+    are among the `present`. `zero_year` is the first or last year of a change, which counts as zero
+    for `keys`."""
 
     step: str
     input: str
@@ -3482,6 +3484,7 @@ class YearsLacking:
     count: int
     keys: tuple[tuple[str, ...], ...]
     as_zero: bool = False
+    zero_year: int | None = None
 
     @property
     def refs(self) -> list[str]:
@@ -3543,6 +3546,11 @@ def keys_left_out(
     return list(found.values())
 
 
+def _member_keys(keys: Sequence[KeyPairs]) -> tuple[tuple[str, ...], ...]:
+    """The members of the first `MAX_NAMED_MEMBERS` of `keys`, none for a key of no column."""
+    return tuple(tuple(member for _, member in key) for key in keys[:MAX_NAMED_MEMBERS] if key)
+
+
 def years_lacking(
     evaluation: Evaluation, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
 ) -> list[YearsLacking]:
@@ -3550,10 +3558,22 @@ def years_lacking(
     and lack a figure in some of them (`EvaluatedStep.years_held`), each once. `lines` are those of
     each input. A step over values of several years each, such as a mean of every country's peak,
     asks for no years (`Lines.spans`). A mean that counts years without a row as zero
-    (`absent_years`) has an entry of its own for them."""
+    (`absent_years`) has an entry of its own for them, and a change between two years one for each
+    year that counts so."""
     over = line_rules.tree_lines(definition["steps"], lines)
-    found: dict[tuple[str, bool], YearsLacking] = {}
+    found: dict[tuple[str, bool | str], YearsLacking] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
+        for year, at_zero in evaluated.keys_at_zero.items():
+            found[step["as"], year] = YearsLacking(
+                step=step["as"],
+                input=step["input"],
+                asked=2,
+                present=2,
+                count=len(at_zero),
+                keys=_member_keys(at_zero),
+                as_zero=True,
+                zero_year=int(year),
+            )
         held = evaluated.years_held
         if held is None or years_operation(step) is None or over[step["input"]].spans:
             continue
@@ -3566,9 +3586,7 @@ def years_lacking(
                 asked=held.asked,
                 present=held.present,
                 count=len(keys),
-                keys=tuple(
-                    tuple(member for _, member in key) for key in keys[:MAX_NAMED_MEMBERS] if key
-                ),
+                keys=_member_keys(keys),
                 as_zero=as_zero,
             )
     return list(found.values())
@@ -3679,6 +3697,7 @@ def years_warnings(
             "years": entry.asked,
             "years_present": entry.present,
             **({"counted_as_zero": True} if entry.as_zero else {}),
+            **({} if entry.zero_year is None else {"zero_year": entry.zero_year}),
         }
         warnings.append(
             {

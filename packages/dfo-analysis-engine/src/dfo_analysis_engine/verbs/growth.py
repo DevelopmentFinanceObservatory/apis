@@ -37,6 +37,12 @@ entity whose computed value overflows to a non-finite float as
 `non_finite`. The call refuses (`GrowthNonFiniteResultError`) only when
 every entity with both endpoints is excluded this way.
 
+Where the caller says which years without a row count as zero (`kernel.keys.ZeroYears`), an
+entity with a row in the window and none in an endpoint year has zero there if that year counts
+for each of its lines. Its absolute change counts the zero. A relative change from zero is
+undefined as above, and one from a positive value to zero is a fall of the whole, -1.
+`GrowthResult.keys_at_zero` names the entities by the year.
+
 Each output row's `time_period` is the window as a span,
 `span_label([window_start, window_end])` (`2018/2022`), so two growth results
 over different windows include different labels.
@@ -45,7 +51,7 @@ over different windows include different labels.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Literal, cast
@@ -81,6 +87,7 @@ from dfo_analysis_engine.kernel.common import (
     GapReason,
     KeyPairs,
     available_entity_columns,
+    entity_roles,
     facet_columns,
     frame_keeping_role_types,
     narrow_and_resolve,
@@ -88,7 +95,7 @@ from dfo_analysis_engine.kernel.common import (
     require_single_stat_var,
     validate_entity_columns,
 )
-from dfo_analysis_engine.kernel.keys import keys_of
+from dfo_analysis_engine.kernel.keys import ZeroYears, keys_of, zero_years
 from dfo_analysis_engine.verbs.aggregate import refuse_untyped_code_groups
 from dfo_analysis_engine.vocabulary.time_grain import span_label
 from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
@@ -214,6 +221,8 @@ class GrowthResult:
     `len(entity_growths)` they make every entity in the narrowed input.
     `keys_left_out` names every one of them: those with no row in `window_start`, those with one
     there and none in `window_end`, and those whose change cannot be computed.
+    `keys_at_zero` names, by endpoint year, the entities with no row in it whose value there
+    counts as zero, those no change can be computed for among them.
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
@@ -233,6 +242,9 @@ class GrowthResult:
     keys_left_out: Mapping[GapReason, tuple[KeyPairs, ...]] = field(
         default_factory=dict, repr=False, metadata={NOT_A_FACT: True}
     )
+    keys_at_zero: Mapping[str, tuple[KeyPairs, ...]] = field(
+        default_factory=dict, repr=False, metadata={NOT_A_FACT: True}
+    )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
@@ -241,12 +253,63 @@ def _indices(positions: Iterable[int]) -> pa.Array:
     return pa.array(positions, pa.int64())
 
 
-def _group_rows(indices: Sequence[int], groups: Groups) -> pa.Array:
+def _group_rows(
+    indices: Sequence[int], groups: Groups, *, without: Collection[int] = ()
+) -> pa.Array:
     """The row positions of every group in `indices`, for a table whose
-    groups are contiguous runs in `groups.offsets` order."""
+    groups are contiguous runs in `groups.offsets` order, less those of `without`."""
     return _indices(
-        row for index in indices for row in range(groups.offsets[index], groups.offsets[index + 1])
+        row
+        for index in indices
+        for row in range(groups.offsets[index], groups.offsets[index + 1])
+        if row not in without
     )
+
+
+def _at_zero(
+    windowed: pa.Table,
+    zeros: ZeroYears | None,
+    *,
+    lines_by: Sequence[str],
+    entity_by: Sequence[str],
+    window: tuple[str, str],
+) -> tuple[pa.Table, dict[str, tuple[KeyPairs, ...]]]:
+    """One row of zero for each entity of `windowed` and year of `window` it has no row in, where
+    `zeros` counts that year for every line of the entity, its cells of `lines_by`, and the
+    entities by that year. Each is the entity's first row with the year and the value changed."""
+    of_lines, _ = zero_years(windowed, lines_by, zeros, window=(int(window[0]), int(window[1])))
+    if not of_lines:
+        return windowed.slice(0, 0), {}
+    counted: dict[KeyPairs, frozenset[int]] = {}
+    for line in keys_of(windowed, lines_by):
+        cells = dict(line)
+        key = tuple((column, cells[column]) for column in entity_by)
+        years = of_lines.get(line, frozenset())
+        counted[key] = counted[key] & years if key in counted else years
+    groups = group_rows(windowed, entity_by)
+    named = [
+        tuple(zip(entity_by, cells, strict=True))
+        for cells in zip(*(groups.keys.column(each).to_pylist() for each in entity_by), strict=True)
+    ] or [()]
+    periods = windowed.column(TIME_PERIOD_COLUMN).to_pylist()
+    added: list[pa.Table] = []
+    at_zero: dict[str, tuple[KeyPairs, ...]] = {}
+    for year in dict.fromkeys(window):
+        lacking = [
+            index
+            for index, key in enumerate(named)
+            if int(year) in counted[key]
+            and year not in periods[groups.offsets[index] : groups.offsets[index + 1]]
+        ]
+        if not lacking:
+            continue
+        rows = windowed.take(_indices(groups.offsets[index] for index in lacking))
+        for column, value in ((TIME_PERIOD_COLUMN, year), (VALUE_COLUMN, 0.0)):
+            cells = pa.array([value] * len(lacking), rows.schema.field(column).type)
+            rows = rows.set_column(rows.schema.get_field_index(column), column, cells)
+        added.append(rows)
+        at_zero[year] = tuple(sorted(named[index] for index in lacking))
+    return pa.concat_tables(added) if added else windowed.slice(0, 0), at_zero
 
 
 def _endpoints_missing(
@@ -298,6 +361,7 @@ def run_growth(
     change: GrowthChange = "relative",
     pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    zeros: ZeroYears | None = None,
 ) -> GrowthResult:
     """Compute each entity's growth across `[window_start, window_end]`
     (whole calendar years) -- a relative rate or an absolute change per
@@ -310,6 +374,7 @@ def run_growth(
     `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
     reporter cell continues those its `window_end` row read, the current period
     (`columnar.agreed_cells`). A growth rate adds none.
+    `zeros` gives the years without a row that count as zero at an endpoint, `None` none.
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
@@ -335,15 +400,26 @@ def run_growth(
     # Sorted by entity then period, so groups come out in sorted entity order
     # and each group's rows in period order. Role values are never null, and
     # Arrow orders strings by UTF-8 bytes, which is code-point order.
-    windowed = table.filter(in_window).sort_by(
-        [(column, "ascending") for column in (*entity_by, TIME_PERIOD_COLUMN)]
-    )
+    in_order: list[tuple[str, Literal["ascending", "descending"]]] = [
+        (column, "ascending") for column in (*entity_by, TIME_PERIOD_COLUMN)
+    ]
+    windowed = table.filter(in_window).sort_by(in_order)
 
     refuse_untyped_code_groups(frame, dict.fromkeys(entity_by, "entity_by"), table=windowed)
     if not keys_unique(windowed, (*entity_by, TIME_PERIOD_COLUMN)):
         raise GrowthAmbiguousEntityError(
             entity_by=entity_by, available=available_entity_columns(frame)
         )
+
+    zero_rows, keys_at_zero = _at_zero(
+        windowed,
+        zeros,
+        lines_by=tuple(dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *entity_by))),
+        entity_by=entity_by,
+        window=(window_start, window_end),
+    )
+    if keys_at_zero:
+        windowed = pa.concat_tables([windowed, zero_rows]).sort_by(in_order)
 
     # With one row per period in period order, a group has both endpoints
     # exactly when its first row is `window_start` and its last `window_end`.
@@ -366,21 +442,33 @@ def run_growth(
             window_end=window_end,
         )
 
+    keys = (
+        list(zip(*(groups.keys.column(column).to_pylist() for column in entity_by), strict=True))
+        if entity_by
+        else [()]
+    )
+    # The rows of zero are none of the input's, so no exclusion counts them.
+    zero_at = {
+        groups.offsets[index] if year == window_start else groups.offsets[index + 1] - 1
+        for year, of_year in keys_at_zero.items()
+        for index, key in enumerate(keys)
+        if tuple(zip(entity_by, key, strict=True)) in set(of_year)
+    }
+
     kept_set = set(kept)
     exclusions = record_exclusion(
         exclusions,
         frame=frame,
         reason="endpoint_missing",
         dropped=windowed.take(
-            _group_rows([index for index in range(groups.count) if index not in kept_set], groups)
+            _group_rows(
+                [index for index in range(groups.count) if index not in kept_set],
+                groups,
+                without=zero_at,
+            )
         ),
     )
 
-    keys = (
-        list(zip(*(groups.keys.column(column).to_pylist() for column in entity_by), strict=True))
-        if entity_by
-        else [()]
-    )
     values = windowed.column(VALUE_COLUMN)
     starts_at = cast(
         "list[float]", values.take(_indices(groups.offsets[index] for index in kept)).to_pylist()
@@ -396,7 +484,10 @@ def run_growth(
     non_finite: list[int] = []
     for index, value_start, value_end in zip(kept, starts_at, ends_at, strict=True):
         if change == "relative":
-            if value_start == 0.0 or value_end == 0.0 or (value_start < 0) != (value_end < 0):
+            falls_to_zero = zeros is not None and value_start > 0.0 and value_end == 0.0
+            if not falls_to_zero and (
+                value_start == 0.0 or value_end == 0.0 or (value_start < 0) != (value_end < 0)
+            ):
                 undefined_base.append(index)
                 continue
             growth_rate = (value_end - value_start) / value_start
@@ -435,13 +526,13 @@ def run_growth(
         exclusions,
         frame=frame,
         reason="zero_or_sign_crossing_base",
-        dropped=windowed.take(_group_rows(undefined_base, groups)),
+        dropped=windowed.take(_group_rows(undefined_base, groups, without=zero_at)),
     )
     exclusions = record_exclusion(
         exclusions,
         frame=frame,
         reason="non_finite",
-        dropped=windowed.take(_group_rows(non_finite, groups)),
+        dropped=windowed.take(_group_rows(non_finite, groups, without=zero_at)),
     )
     computed_rows = windowed.take(_group_rows(computed, groups))
 
@@ -523,5 +614,6 @@ def run_growth(
             if count
         },
         keys_left_out=keys_left_out,
+        keys_at_zero=keys_at_zero,
         reporter_cells=reporter_cells,
     )

@@ -104,6 +104,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
     AggregateOpSpec,
+    GrowthOpSpec,
     OpSpecRequestVariant,
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
@@ -179,7 +180,7 @@ frame's node of the computed tree (`Evaluation.tree`), which says what made it."
 
 
 type CountsZeroYears = Callable[[Mapping[str, Any]], ZeroYears | None]
-"""The years without a row that a mean over the frame a computed tree gives counts as zero."""
+"""The years without a row that a step over years of the frame a computed tree gives counts as zero."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -213,8 +214,8 @@ class Policy:
     of two unlike units of money refused, and a step that puts the local currencies of several places
     into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
     pair. `zero_years` gives, for the computed tree of the input of a mean or lowest value over
-    years, the years without a row that it counts as zero (`kernel.keys.ZeroYears`), and `None` for an input
-    whose missing rows say nothing. `None` counts none."""
+    years, or of a change between two, the years without a row that it counts as zero
+    (`kernel.keys.ZeroYears`), and `None` for an input whose missing rows say nothing. `None` counts none."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -479,6 +480,7 @@ class EvaluatedStep:
     exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
     dropped_keys: tuple[DroppedKeys, ...] = field(default=(), repr=False)
     years_held: YearsHeld | None = field(default=None, repr=False)
+    keys_at_zero: Mapping[str, tuple[KeyPairs, ...]] = field(default_factory=dict, repr=False)
     cells_short: FloorGrid | None = None
 
 
@@ -979,7 +981,7 @@ def _holds_relative_year(op_spec: OpSpecRequestVariant, *, besides: frozenset[st
 
 
 def _counts_zero_years(op_spec: OpSpecVariant) -> bool:
-    return (
+    return isinstance(op_spec, GrowthOpSpec) or (
         isinstance(op_spec, AggregateOpSpec | RankOpSpec)
         and op_spec.aggregation in ZERO_YEAR_AGGREGATIONS
     )
@@ -1146,6 +1148,9 @@ class _Walk:
                 years_held=call.result.years_held
                 if isinstance(call.result, AggregateResult | RankResult)
                 else None,
+                keys_at_zero=call.result.keys_at_zero
+                if isinstance(call.result, GrowthResult)
+                else {},
                 cells_short=call.cells_short,
             )
         )

@@ -177,7 +177,8 @@ def call_verb(
     `allow_sparse_breakdowns`, no `stat_var_<axis>` column is in the grid of any call, and `VerbCall.cells_short` has the grid of a call below it.
     `compared_unit` reads a unit as the two sides of a step compare it, and refuses a quotient of
     two unlike units of money (`kernel.compared_units`). `None` compares the cells as they are.
-    `zeros` gives the years without a row that a mean over years counts as zero (`kernel.keys`).
+    `zeros` gives the years without a row that a mean or lowest value over years, or a change
+    between two years, counts as zero (`kernel.keys`).
     `None` counts none.
 
     Raises:
@@ -213,7 +214,7 @@ def call_verb(
                 zeros=zeros,
             )
         case GrowthOpSpec():
-            outcome = growth(op_spec, first, overlapping=overlapping_reporters)
+            outcome = growth(op_spec, first, overlapping=overlapping_reporters, zeros=zeros)
         case RankOpSpec():
             outcome = _rank(
                 op_spec,
@@ -1116,7 +1117,13 @@ def _reduced(
     return picked(feed, largest=by == "max") if by in ("max", "min") else (feed,)
 
 
-def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> Outcome:
+def growth(
+    op_spec: GrowthOpSpec,
+    frame: Input,
+    *,
+    overlapping: frozenset[str],
+    zeros: ZeroYears | None = None,
+) -> Outcome:
     entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
     if frame.span is not None:
         raise AnalysisRefused(Refusal.derived_input_unusable(span=frame.span))
@@ -1132,6 +1139,7 @@ def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) 
             change=op_spec.change,
             pinned_unit=op_spec.unit,
             overlapping_reporters=overlapping,
+            zeros=zeros,
         ),
         [frame],
     )

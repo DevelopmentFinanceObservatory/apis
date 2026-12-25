@@ -214,6 +214,48 @@ def test_a_ranking_counts_no_year_its_input_did_not_ask_for():
         assert (warning["params"]["years"], warning["params"]["years_present"]) == (13, 5)
 
 
+_UGA, _TZA = "country/UGA", "country/TZA"
+_CHANGE = {"as": "c", "op": "growth", "period": {"from": 2018, "to": 2022}}
+# Uganda has a row in the last year alone, Tanzania in the first.
+_CHANGED = [*_ROWS, (_FRA, _UGA, 2022, 10.0), (_FRA, _TZA, 2018, 10.0)]
+
+
+@pytest.mark.parametrize(
+    "before",
+    [(), ({"as": "t", "op": "aggregate", "by": ["recipient", "period"], "operation": "sum"},)],
+    ids=["rows", "totals"],
+)
+@pytest.mark.parametrize(
+    ("operation", "changes"),
+    [
+        ("difference", {_KEN: 0.0, _AGO: 0.0, _UGA: 10.0, _TZA: -10.0}),
+        ("relative", {_KEN: 0.0, _TZA: -1.0}),
+    ],
+)
+def test_a_change_counts_a_year_with_no_recorded_aid_as_zero(operation, changes, before):
+    step = {**_CHANGE, "operation": operation}
+
+    figures, warnings, _ = _run(_source(_CHANGED, _REPORTED), *before, step)
+
+    assert figures == changes
+    assert {
+        params["zero_year"]: [
+            key[-1]["id"]
+            for key in params.get("combinations") or [[each] for each in params["members"]]
+        ]
+        for params in (warning["params"] for warning in warnings)
+    } == {2018: [_AGO, _UGA], 2022: [_AGO, _TZA]}
+
+
+def test_a_change_counts_no_year_the_donor_did_not_report():
+    source = _source(_CHANGED, {(_FRA, _NET): range(2019, 2023)})
+
+    figures, [warning], _ = _run(source, {**_CHANGE, "operation": "difference"})
+
+    assert figures == {_KEN: 0.0, _TZA: -10.0}
+    assert warning["params"]["zero_year"] == 2022
+
+
 @pytest.mark.parametrize("operation", ["sum", "max"])
 def test_no_other_operation_counts_a_year_without_a_row(operation):
     figures, warnings, _ = _run(_source(_ROWS, _REPORTED), {**_MEAN, "operation": operation})
