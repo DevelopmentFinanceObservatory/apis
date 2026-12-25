@@ -486,7 +486,7 @@ def _published_row(identity: BaseIdentity, facts: ScopeFacts) -> PublishedProvid
     """The declared row (`PUBLISHED_PROVIDER_SCOPES`) of the total `identity` counts: a row
     whose code `identity` binds as a value and whose dataset the index elects for the table
     identity `identity` reads (`table_identity`, the net identity of the OECD headline), when
-    every provider `identity` names counts as a provider (`_counts_as_donor`) and they do not
+    every provider `identity` names counts as a provider (`counts_as_donor`) and they do not
     pool a redistributed provider with one of its funders (`_pools_funder`). A composite
     naming its dataset's total of both sides is read as it reads it (`_as_composite_reads`). None otherwise,
     or when the composite `identity` binds cannot derive its components. The bound codes
@@ -549,14 +549,14 @@ def provider_total_code(code_system: str, code: str, index: CodeIndex) -> str | 
 
 def _names_donors_alone(identity: BaseIdentity, index: CodeIndex) -> bool:
     """Whether `identity` names one or more providers, every one a provider
-    (`_counts_as_donor`), with no redistributed provider pooled with one of its funders
+    (`counts_as_donor`), with no redistributed provider pooled with one of its funders
     (`_pools_funder`): the providers whose published total and imputed share count no
     multilateral's outflows twice."""
     providers = identity.entities.get("origin") or []
     return (
         bool(providers)
         and not _pools_funder(providers, identity.requested_window, index)
-        and all(_counts_as_donor(provider, index) for provider in providers)
+        and all(counts_as_donor(provider, index) for provider in providers)
     )
 
 
@@ -605,7 +605,7 @@ def without_uncounted_inclusive(
     return with_bilateral_default(bilateral, facts), held
 
 
-def _counts_as_donor(party: str, index: CodeIndex) -> bool:
+def counts_as_donor(party: str, index: CodeIndex) -> bool:
     """Whether a published provider total counts `party` as a provider: a country, an organisation
     `DONOR_ORGANISATIONS` declares, or a total of a group of countries alone
     (`_members`), as the G7 or the DAC countries. Any other organisation or total, the

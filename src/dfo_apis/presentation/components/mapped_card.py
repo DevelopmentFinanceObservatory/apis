@@ -372,9 +372,9 @@ class LiveCardCheck:
             drawn = self._drawn(record, kind=kind, intent=intent, version=version)
             saved = _saved_payload(record, frame, live.frames)
             difference = self._difference(record, saved, drawn, kind=kind, version=version)
-            if difference is not None and difference[0] in _NAMED_CODES and version.inputs:
-                # V1 did not say that values are changes or ranks. The same steps, named without
-                # those words, give the label it stored.
+            if difference is not None and difference[0] in _NAMED_CODES:
+                # V1 did not say that values are changes or ranks, and gave each series the name
+                # the graph has. The same steps, named so, give the label it stored.
                 unled = self._drawn(record, kind=kind, intent=intent, version=version, led=False)
                 difference = self._difference(
                     record, saved, unled, kind=kind, version=version, led=False

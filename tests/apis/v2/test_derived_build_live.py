@@ -11,6 +11,7 @@ import functools
 import io
 import json
 import os
+import re
 import threading
 import time
 import zipfile
@@ -28,6 +29,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
@@ -64,6 +66,7 @@ from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -732,6 +735,60 @@ def test_no_new_calculation_reads_a_stored_version_that_counts_twice(rig, monkey
         assert (job.status, job.result_version) == ("succeeded", stored), job.problem
 
 
+def _in_a_wrong_unit(version: str, *, warned: bool) -> None:
+    """Have the stored `version` be one of a definition that asks for purchasing-power dollars as
+    current US dollars, with the warning of a build that says so or from before one did."""
+    [(manifest, warnings)] = _sql(
+        "SELECT manifest, facts->'warnings' FROM datasets.v2_version WHERE id = %s", version
+    )
+    identity = manifest["definition"]["identity"]
+    unit = {"state": "value", "request": {"currency": "USD", "prices": "current"}}
+    identity["facets"] = {**(identity.get("facets") or {}), "unit": unit}
+    caution = {
+        "code": "unit_conversion_unavailable",
+        "severity": "degraded",
+        "detail": "The figures are in another unit. Read worldBank/NY_GDP_MKTP_CD.",
+    }
+    if warned:
+        # The definition of a rebuilt version can be recorded in another form.
+        del identity["facets"]
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = %s::jsonb, "
+        "facts = facts || jsonb_build_object('warnings', %s::jsonb) WHERE id = %s",
+        json.dumps(manifest),
+        json.dumps([*(warnings or []), *([caution] if warned else [])]),
+        version,
+    )
+
+
+@pytest.mark.parametrize("warned", [True, False], ids=["warned", "from-before-the-warning"])
+def test_only_a_calculation_that_has_a_version_reads_figures_in_a_wrong_unit(
+    rig, monkeypatch, warned
+):
+    base = _of_series(rig, monkeypatch, "worldBank/NY_GDP_MKTP_PP_CD")
+    before = _derived(rig, {"inputs": {"gdp": base}, "steps": [_rank("gdp")]})
+    assert _build(rig, before).status_code == 201
+    stored = _latest(rig, before)
+    _in_a_wrong_unit(_latest(rig, base), warned=warned)
+
+    for name, read in (("gdp", base), ("ranked", before)):
+        new = _derived(rig, {"inputs": {name: read}, "steps": [_rank(name, "again")]})
+        refused = _build(rig, new)
+        assert refused.status_code == 422, refused.text
+        problem = refused.json()
+        assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
+        assert problem["pointer"] == f"/derive/inputs/{name}"
+        assert problem["params"]["dataset"] == base
+        assert "worldBank/NY_GDP_MKTP_CD" in problem["detail"]
+        assert "derive that calculation again" not in problem["detail"]
+
+    _with_other_figures(monkeypatch)
+    _sql(_STALE_MARK, before)
+    again = _build(rig, before)
+    assert again.status_code == 201, again.text
+    assert _latest(rig, before) != stored
+
+
 def test_the_request_that_an_expired_version_answers_with_brings_its_figure_back(rig, monkeypatch):
     """The version that a pinned chart draws is a ranking of a sum that counts twice, and that sum
     and its base have expired as well, with their files gone."""
@@ -788,6 +845,102 @@ def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch)
     [caution] = [each for each in warnings if each["code"] == "amounts_overlap"]
     assert caution["params"]["cause"] == "stock_added_over_years"
     assert caution["params"]["periods"] == ["2015", "2016"]
+
+
+# What the warning of a stored total may not name: a step or an input of its definition.
+_NAMED = re.compile(r"\b(step|input|aid|total)\b")
+
+
+def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    """A total of the taxes of Kenya and Ghana in local currency, stored before a build refused it and
+    checked under earlier rules, and its version."""
+    base = _of_series(rig, monkeypatch, "worldBank/GC_TAX_TOTL_CN")
+    base_version, read = _latest(rig, base), derived_build.read_version_frame
+    taxes = frame_of_rows(
+        ("stat_var", "observationAbout", "financingRecipient", "time_period", "value", "unit"),
+        [
+            ("dcid:worldBank/GC_TAX_TOTL_CN", place, "country/KEN", "2016", value, None)
+            for place, value in (("country/KEN", 4.0), ("country/GHA", 5.0))
+        ],
+    )
+    monkeypatch.setattr(
+        derived_build,
+        "read_version_frame",
+        lambda version, *, reads: (
+            taxes if version.version_id == base_version else read(version, reads=reads)
+        ),
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = "
+        "jsonb_set(manifest, '{trace,facets}', %s::jsonb) WHERE id = %s",
+        json.dumps([{"axis": "unit", "ref": None}]),
+        base_version,
+    )
+    total = {**_SUM, "by": ["recipient"], "period": "all"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [total]})
+    with monkeypatch.context() as before:
+        before.setattr(
+            derived_build.StoredVersions, "compared_unit", lambda _s, unit, _t: ComparedUnit(unit)
+        )
+        built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    stored = built.json()["id"]
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    return derived, stored
+
+
+@pytest.mark.parametrize("given_again", [True, False], ids=["same-figures", "other-figures"])
+@pytest.mark.parametrize("fixed", [False, True], ids=["followed", "fixed"])
+def test_no_new_calculation_reads_a_stored_total_of_two_currencies(
+    rig, monkeypatch, fixed, given_again
+):
+    total, stored = _mixed_total(rig, monkeypatch)
+    figures = _values_of(rig, stored)
+    if not given_again:
+        _with_other_figures(monkeypatch)
+    target = {"dataset": total, "version": stored} if fixed else total
+    new = _derived(rig, {"inputs": {"totals": target}, "steps": [_rank("totals")]})
+
+    refused = _build(rig, new)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
+    assert (problem["code"], problem["pointer"]) == ("derive_step_invalid", "/derive/inputs/totals")
+    assert problem["cause"] == "cross_frame_unit_mismatch"
+    shown = rig.client.get(f"/v2/datasets/{total}/versions/{stored}")
+    assert shown.status_code == 200, shown.text
+    assert not schema_errors("VersionFacts", shown.json())
+    [caution] = shown.json()["warnings"]
+    assert caution["code"] == "unit_conversion_unavailable"
+    assert not _NAMED.search(caution["detail"]), caution["detail"]
+    assert _facts_of(stored)["amounts_check"] == {"rules": SHARED_AMOUNTS_RULES}
+    assert _values_of(rig, stored) == figures
+
+
+def test_an_expired_total_of_two_currencies_is_given_again_and_no_next_one_is_tried(
+    rig, monkeypatch
+):
+    total, stored = _mixed_total(rig, monkeypatch)
+    figures = _values_of(rig, stored)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        stored,
+    )
+
+    rebuilt = _build(rig, total, rebuild=stored)
+
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, stored), rebuilt.text
+    [caution] = rebuilt.json()["warnings"]
+    assert caution["code"] == "unit_conversion_unavailable"
+    assert not _NAMED.search(caution["detail"]), caution["detail"]
+    assert _values_of(rig, stored) == figures
+    _sql(_STALE_MARK, total)
+    assert _build(rig, total).json()["cause"] == "unit_heterogeneous"
+    builds = _builds_of(total)
+    assert _build(rig, total).json()["cause"] == "unit_heterogeneous"
+    assert _builds_of(total) == builds
 
 
 def _with_other_figures(monkeypatch: pytest.MonkeyPatch, figure: float = 8.0) -> None:
@@ -5058,10 +5211,11 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     over = _derived(rig, {"inputs": {"stored": joined}, "steps": [kept]})
     expected = {"Share of gross disbursements", "Gross disbursements per gross disbursements"}
 
+    quotients = []
     for dataset in (joined, over):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
-        assert not {"written_by", "quotient_prices"} & created.json().keys()
+        assert not {"written_by", "quotient_prices", "keeps_amounts"} & created.json().keys()
         # An id is in no label of the facts, also of a version stored with one.
         first, second = sorted(expected)
         labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
@@ -5069,6 +5223,11 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         [(facts,)] = _sql(
             "SELECT facts FROM datasets.v2_version WHERE id = %s", created.json()["id"]
         )
+        # The contract lists each member that a build stores, also those of a quotient.
+        assert not schema_errors("StoredVersionFacts", facts), schema_errors(
+            "StoredVersionFacts", facts
+        )
+        quotients.append(facts.get("quotient_prices"))
         ids = {name: ref for ref, name in _csv_names(rig, created.json()).items()}
         assert ids.keys() == expected
         bare = json.dumps(facts["series"]).replace(first, ids[first]).replace(second, ids[second])
@@ -5098,11 +5257,13 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
         # The two sides of the quotient are in one unit, whose prices only its data state.
-        assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "In current prices"}
+        assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "Ratio"}
+        assert {each["unit"] for each in created.json()["series"]} == {"Percent", "Ratio"}
         in_file = _csv_names(rig, created.json(), column="unit_label")
-        assert set(in_file.values()) == {"Percent", "In current prices"}
+        assert set(in_file.values()) == {"Percent", "Ratio"}
         assert len(by_unit) == 2
 
+    assert quotients == ["current", "current"]
     reads = []
     read = variable_names._read_lineage
     monkeypatch.setattr(
@@ -5119,6 +5280,152 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
     assert len(reads) == 1
     assert "names" not in drawn
+
+
+def test_a_card_on_a_calculation_and_its_files_state_the_prices_of_the_data_under_it(rig):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    kept = {"as": "kept", "op": "filter", "input": "aid"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA"]}}
+    created = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [kept]}))
+    assert created.status_code == 201, created.text
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, created.json()["id"])
+    assert version is not None
+
+    state = {"select": {"intent": {}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+    with rig.runtime.request_scope():
+        runtime = replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+        drawn = version_payload(runtime, version, kind="key_number", state=state, revision=revision)
+
+    stated = {"currency": "USD", "prices": "current"}
+    assert drawn["chart"]["resolved_payload"]["component"]["unit"] == stated
+    assert drawn["chart"]["fact_summary"]["unit"] == stated
+    assert {row["unit_label"] for row in drawn["rows"]} == {"Current US dollars"}
+    assert set(_csv_names(rig, created.json(), column="unit_label").values()) == {
+        "Current US dollars"
+    }
+    assert {each["unit"] for each in created.json()["series"]} == {"Current US dollars"}
+
+
+_INPUT_BECOMES = {
+    "expired": "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+    "withdrawn": "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+    "VALUES (%s, 'operator', 'recalled')",
+}
+
+
+@pytest.mark.parametrize(
+    "state_of_input", ["read", "expired", "withdrawn", "read-fails", "too-many"]
+)
+def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
+    rig, monkeypatch, state_of_input
+):
+    """One read answers for every level under the card, and a card on a base dataset takes none."""
+    base, _ = _recipients(rig, {"country/GHA": 1000})
+    kept = {"as": "kept", "op": "filter", "input": "aid"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA"]}}
+    middle = _derived(rig, {"inputs": {"aid": base}, "steps": [kept]})
+    both = {"as": "both", "op": "compare", "input": "kept", "of": "other"}
+    both |= {"operation": "difference"}
+    over = _derived(rig, {"inputs": {"aid": middle, "other": base}, "steps": [kept, both]})
+    ids = {}
+    for name, dataset in (("base", base), ("middle", middle), ("over", over)):
+        built = _build(rig, dataset)
+        assert built.status_code in (200, 201), built.text
+        ids[name] = built.json()["id"]
+    if state_of_input in _INPUT_BECOMES:
+        _sql(_INPUT_BECOMES[state_of_input], ids["base"])
+    reads = []
+    read = price_basis.described_under
+
+    def counted(*args, **named):
+        reads.append(args)
+        if state_of_input == "read-fails":
+            raise DatasetStoreConnectionError("gone")
+        found = read(*args, **named)
+        for each, described in found.items():
+            whole = v2_versions.get_version(args[0], each)
+            assert whole is not None
+            assert price_basis.native_prices(described, None) == price_basis.native_prices(
+                whole, None
+            )
+        return found
+
+    monkeypatch.setattr(price_basis, "described_under", counted)
+    if state_of_input == "too-many":
+        monkeypatch.setattr(price_basis, "MOST_DESCRIBED", 1)
+    state = {"select": {"intent": {}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+
+    def drawn(name):
+        with rig.store.transaction() as tx:
+            version = v2_versions.get_version(tx, ids[name])
+        assert version is not None
+        assert version.facts.get(price_basis.KEEPS_AMOUNTS, False) is bool(version.inputs)
+        with rig.runtime.request_scope():
+            runtime = replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+            card = version_payload(
+                runtime, version, kind="key_number", state=state, revision=revision
+            )
+        labels = {row["unit_label"] for row in card["rows"]}
+        return card["chart"]["fact_summary"]["unit"], labels
+
+    priced = {"currency": "USD", "prices": "current"}
+    unit, labels = drawn("over")
+    assert len(reads) == 1
+    if state_of_input in ("read", "expired"):
+        assert (unit, labels) == (priced, {"Current US dollars"})
+    else:
+        assert isinstance(unit, str)
+        assert labels == {"US dollars"}
+    assert drawn("base") == (priced, {"Current US dollars"})
+    assert len(reads) == 1
+
+
+_COMPONENTS = [{"provenance": "provenance/One"}, {"provenance": "provenance/Two"}]
+
+
+@pytest.mark.parametrize("held_by", ["roles", "entities", "neither"])
+@pytest.mark.parametrize("components", [[], _COMPONENTS], ids=["one-source", "composite"])
+@pytest.mark.parametrize("unit", ["USDollar", "Person", None])
+def test_the_parts_of_a_manifest_read_for_a_card_give_the_prices_of_the_whole(
+    rig, held_by, components, unit
+):
+    base, _ = _recipients(rig, {"country/GHA": 1000})
+    built = _build(rig, base)
+    assert built.status_code == 201, built.text
+    version_id = built.json()["id"]
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, version_id)
+    assert stored is not None and stored.manifest is not None
+    manifest = json.loads(json.dumps(stored.manifest))
+    identity = manifest["definition"]["identity"]
+    for name in ("roles", "entities"):
+        identity.pop(name, None)
+    if held_by != "neither":
+        identity[held_by] = {"place": ["country/GHA"]}
+    series = [{"ref": f"dcid:worldBank/NY_GDP_MKTP_{end}"} for end in ("PP_CD", "CD")]
+    manifest["trace"] |= {"components": components, "resolved_stat_vars": series}
+    manifest["trace"]["facets"] = [
+        *(each for each in manifest["trace"]["facets"] if each["axis"] != "unit"),
+        {"axis": "unit", "ref": unit},
+    ]
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = %s::jsonb WHERE id = %s",
+        json.dumps(manifest),
+        version_id,
+    )
+
+    with rig.store.transaction() as tx:
+        whole = v2_versions.get_version(tx, version_id)
+        [short] = v2_versions.described_under(tx, [version_id], levels=1, most=1).values()
+
+    assert whole is not None and short.manifest != whole.manifest
+    found = price_basis.native_prices(short, None)
+    assert found == price_basis.native_prices(whole, None)
+    assert found.place == (None if held_by == "neither" or unit == "Person" else "country/GHA")
+    assert bool(found.by_variable) is (unit != "Person")
 
 
 def _built_ago(version_id: str, days: int) -> datetime:

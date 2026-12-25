@@ -613,7 +613,9 @@ def _check_ended(tx: Transaction, job: Job | None) -> Job | None:
     version_id = job.mode.removeprefix(REBUILD_MODE_PREFIX)
     if job.status == "failed" or (job.status == "succeeded" and job.result_version != version_id):
         retryable = job.status == "failed" and (job.problem or {}).get("action") == "retry"
-        record_unmade_check(tx, version_id, retryable=retryable, began=job.created_at)
+        record_unmade_check(
+            tx, version_id, retryable=retryable, began=job.created_at, problem=job.problem
+        )
     return job
 
 

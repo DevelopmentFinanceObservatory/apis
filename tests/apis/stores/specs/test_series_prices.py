@@ -10,10 +10,12 @@ import pytest
 
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
     declared_amount,
     packaged_series_prices,
+    publisher_name,
 )
 
 # The ends that the World Bank gives the codes of amounts: current and constant, in dollars and in
@@ -54,9 +56,23 @@ def test_the_listed_series_are_served_and_are_declared_once():
     served = {
         name for family in runtime_rules().working.families for name in _names(family.five_tuple)
     }
+    # A variable of the World Health Organization with no breakdown has its population type's code.
+    served |= {name.replace("WHO_", "who/", 1) for name in served if name.startswith("WHO_")}
 
     assert len(every) == len(set(every))
     assert served.issuperset(every)
+
+
+def test_every_series_has_a_currency_that_its_source_states():
+    listed = {series for each in _listed()["amounts"] for series in each["series"]}
+    declared = listed | set(load_registry().series_declarations())
+
+    unknown = {
+        name for name in declared if (at := declared_amount([name])) and at.currency == "not_known"
+    }
+
+    # The variables of a family's five-tuple state their currencies in their units.
+    assert not {name for name in unknown if "|" not in name}
 
 
 _WDI = "World Development Indicators"
@@ -65,10 +81,10 @@ _WDI = "World Development Indicators"
 @pytest.mark.parametrize(
     ("name", "amount"),
     [
-        ("worldBank/NY_GDP_MKTP_KD", SeriesAmount("USD", "constant", _WDI)),
-        ("worldBank/NE_EXP_GNFS_KD", SeriesAmount("USD", "constant", _WDI)),
+        ("worldBank/NY_GDP_MKTP_KD", SeriesAmount("USD", "constant", _WDI, 2015)),
+        ("worldBank/NE_EXP_GNFS_KD", SeriesAmount("USD", "constant", _WDI, 2015)),
         # Aid is kept at another base year than output.
-        ("worldBank/DT_ODA_ODAT_KD", SeriesAmount("USD", "constant", "World Bank aid")),
+        ("worldBank/DT_ODA_ODAT_KD", SeriesAmount("USD", "constant", "World Bank aid", 2023)),
         ("worldBank/NY_GDP_MKTP_CD", SeriesAmount("USD", "current")),
         ("worldBank/NY_GDP_MKTP_CN", SeriesAmount("local", "current", _WDI)),
         ("worldBank/NY_GDP_MKTP_KN", SeriesAmount("local", "constant", _WDI)),
@@ -77,8 +93,11 @@ _WDI = "World Development Indicators"
         ("worldBank/EA_PRD_AGRI_KD", SeriesAmount("USD", "constant")),
         ("undata/unido/SERIES-NA_CUD", SeriesAmount("USD", "current")),
         ("undata/ilo/SERIES-EAR_EMTA_NB_LCU", SeriesAmount("local", "not_known")),
-        # The registry alone declares this one.
-        ("undata/sdg/SERIES-GF_COM_PPPI_KD", SeriesAmount("not_known", "constant")),
+        ("undata/sdg/SERIES-GF_COM_PPPI_KD", SeriesAmount("USD", "constant")),
+        ("who/GHED_CHE_pc_US_SHA2011", SeriesAmount("USD", "not_known")),
+        ("who/GDO_q18x2x1_1", SeriesAmount("local", "not_known")),
+        # A growth rate, for which the registry declares the prices of the output.
+        ("undata/sdg/SERIES-NY_GDP_PCAP", None),
         ("undata/ilo/SERIES-GDP_211P_NB", SeriesAmount("international", "not_known")),
         ("worldBank/HF_UHC_NOP1_CG", SeriesAmount("international", "not_known")),
         ("worldBank/HF_UHC_NOP1_ZS", None),
@@ -88,3 +107,16 @@ _WDI = "World Development Indicators"
 )
 def test_a_series_is_declared_as_its_publisher_states_it(name, amount):
     assert declared_amount([name]) == amount
+
+
+def test_a_misnamed_series_has_the_name_that_states_the_base_year_of_its_amounts():
+    misnamed = _listed()["misnamed"]
+
+    assert len({each["series"] for each in misnamed}) == len(misnamed) == 10
+    for each in misnamed:
+        amount = declared_amount([each["series"]])
+        assert amount is not None
+        assert f"constant {amount.base_year} " in each["name"]
+        assert f"constant {amount.base_year} " not in each["name_in_graph"]
+        assert publisher_name(each["series"]) == each["name"]
+    assert publisher_name("worldBank/NY_GDP_MKTP_CD") is None

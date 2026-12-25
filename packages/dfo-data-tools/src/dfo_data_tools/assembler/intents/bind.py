@@ -4,9 +4,9 @@ A frame whose rows share one span binds that span as its only period.
 Missing rows become `status: "missing"`. Non-null statuses pass through,
 and other rows contribute their observed value. `source_refs` come from
 the observation group's provenance and variable, as its version cites them
-(`dfo_data_tools.assembler.core.cited_sources`). `unit` comes from the rows: a unit dcid becomes its label,
-a converted unit passes through, and a composed unit binds side by side, a
-`StatVar` side becoming `{stat_var, label}`. Labels use `ResolvedFrame.labels`
+(`dfo_data_tools.assembler.core.cited_sources`). `unit` comes from the rows: a unit dcid becomes
+its currency and prices where the frame knows them (`ResolvedFrame.priced_unit`), else its label, a
+converted unit passes through, and a composed unit binds side by side, a `StatVar` side becoming `{stat_var, label}`. Labels use `ResolvedFrame.labels`
 with the raw ref as fallback, and a unit label is cut to 200 characters.
 
 A table over a frame that keeps a selection in each period lists only the points that
@@ -78,8 +78,8 @@ class BoundSeries:
     Minting resolves each to an envelope source id. `unit` is `None`, a unit dcid's
     label (the dcid when unlabelled) cut to 200 characters, the resolved `{currency, prices,
     base_year, deflation_basis}` object (`base_year` and `deflation_basis` at
-    constant prices only), or the catalogue's composed unit `{numerator,
-    denominator}`. No unit conversion occurs here.
+    constant prices only) of a converted unit or of a unit dcid whose prices are
+    known, or the catalogue's composed unit `{numerator, denominator}`. No unit conversion occurs here.
     """
 
     id: str
@@ -248,12 +248,19 @@ def _window_periods(
 
 
 def _unit(*, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]]) -> object | None:
-    """Returns the first row's unit, a unit dcid replaced by its label when it has one.
+    """Returns the first row's unit: what the frame knows it to be (`ResolvedFrame.priced_unit`),
+    else a unit dcid's label when it has one, a converted unit as it is, or a composed unit with each
+    side bound as a part.
 
-    Coordinate groups are non-empty and units are uniform. Empty input returns `None`, and a
-    converted unit passes through unchanged. A composed unit binds each side as a part."""
+    Coordinate groups are non-empty and units are uniform. Empty input returns `None`."""
     unit = rows[0].get(UNIT_COLUMN) if rows else None
     labels = resolved_frame.labels
+    priced_unit = resolved_frame.priced_unit if rows else None
+    if priced_unit is not None:
+        priced = priced_unit(unit, rows[0].get(STAT_VAR_COLUMN))
+        if priced is not None and not composed_unit_sides(priced):
+            return priced
+        unit = priced or unit
     if sides := composed_unit_sides(unit):
         numerator, denominator = sides
         return {

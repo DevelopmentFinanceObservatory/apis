@@ -43,6 +43,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
+from dfo_apis.search.render.parts.departures import with_edit_way_back
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.units.conversion import nearest_base_years, settled_base_year
@@ -274,10 +275,12 @@ def _resolution(
     _prime_switches(
         (part.base, p.get("sources") or []) for part, p in zip(bases, parts_v1, strict=True)
     )
+    ways_back = _ways_back(parts_v1, bases)
+    wire = _restated(wire, ways_back)
     parts = [
         _part(
             i,
-            p,
+            _restated(p, ways_back),
             bases[i],
             wire.get("sentence_plan"),
             alone=alone,
@@ -318,6 +321,36 @@ def _answer_sentence(wire: Mapping[str, Any]) -> str | None:
         return " ".join(dict.fromkeys(owned)) or token["text"]
 
     return "".join(map(stated, plan))
+
+
+def _ways_back(parts: Sequence[Mapping[str, Any]], bases: Sequence[_PartBase]) -> dict[str, str]:
+    """The text of every departure that tells how to list a side's members by a member of the
+    `/api` request, with the text that names the edit the part offers for it
+    (`with_edit_way_back`)."""
+    return {
+        text: with_edit_way_back(
+            text, offered=_listing(part.dataset_id, part.base, d.get("binding_ref")) is not None
+        )
+        for p, part in zip(parts, bases, strict=True)
+        for d in p.get("departures") or []
+        if d.get("code") == "whole_total_read" and (text := d.get("text"))
+    }
+
+
+def _restated(stated: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, Any]:
+    """A part, or the answer over its parts, with each departure text in `texts` replaced
+    wherever it is stated: in its departures, its sentence and the sentence's plan."""
+    out = dict(stated)
+    for member in ("departures", "sentence_plan"):
+        if out.get(member):
+            out[member] = [
+                {**entry, "text": texts.get(entry["text"], entry["text"])} for entry in out[member]
+            ]
+    if sentence := out.get("rendered_sentence"):
+        for text, restated in texts.items():
+            sentence = sentence.replace(text, restated)
+        out["rendered_sentence"] = sentence
+    return out
 
 
 # ---------------------------------------------------------------- part
@@ -1046,11 +1079,16 @@ def _departure(
     """A departure of the part, with the edit that clears it. On a part `narrowed` to the years
     its conversion tables hold (`Departure.by_conversion`), `year_unavailable` has none: the
     unit leaves the other years out, and a build of every year refuses one without a rate."""
-    clears = not (narrowed and d.get("code") == "year_unavailable")
+    if d.get("code") == "whole_total_read":
+        edit = _listing(base_id, base, d.get("binding_ref"))
+    elif narrowed and d.get("code") == "year_unavailable":
+        edit = None
+    else:
+        edit = _clear(base_id, base, d.get("binding_ref"))
     return _compact(
         {"code": d.get("code"), "about": d.get("binding_ref"), "asked": d.get("asked")}
         | {"served": d.get("shown"), "detail": d.get("text")}
-        | {"edit": _clear(base_id, base, d.get("binding_ref")) if clears else None}
+        | {"edit": edit}
     )
 
 
@@ -1145,6 +1183,10 @@ def _span(start: int | None, end: int | None) -> str:
 
 def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | None:
     return edits.clearing_edit(base_id, base, ref) if base_id else None
+
+
+def _listing(base_id: str | None, base: dict | None, ref: str | None) -> dict | None:
+    return edits.listing_edit(base_id, base, ref) if base_id else None
 
 
 def _members(res: Mapping[str, Any]) -> dict | None:
@@ -1691,14 +1733,16 @@ def _alternatives(
     record = res.get("scope_choices") or {}
     for choice in record.get("choices") or []:
         settled = _settled(choice, record.get("entries") or [])
-        for option in choice.get("options") or []:
+        options = choice.get("options") or []
+        bindings = [option["binding"] for option in options]
+        for option in options:
             active = option.get("option_id") == choice.get("active")
             scope.setdefault(choice["axis"], []).append(
                 _compact(
                     {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
                     | {"id": option.get("option_id"), "active": active}
                     | (settled if active else {})
-                    | _scope_option(option, active, base_id, base, base_document)
+                    | _scope_option(option, bindings, active, base_id, base, base_document)
                 )
             )
     sources = p.get("sources") or []
@@ -1958,13 +2002,15 @@ def _settled_by(provenance: str) -> str:
 
 def _scope_option(
     option: Mapping[str, Any],
+    bindings: Sequence[Mapping[str, Any]],
     active: bool,
     base_id: str | None,
     base: dict | None,
     document: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """Whether a scope option serves, why not, and its ready edit when it is not active. The ready edit is the
-    `set` and `clear` of a binding the definition states (`edits.option_edit`). Otherwise, for an
+    `set` and `clear` of a binding the definition states (`edits.option_edit`, among the
+    `bindings` of every option of the axis). Otherwise, for an
     option the answer calls available, it is the edit that switches it on by its id where route 5
     compiles and stores it (`edits.options_edit`). An option route 5 refuses is unavailable
     with the compile's reason, so every available option that is not active has its edit."""
@@ -1977,7 +2023,7 @@ def _scope_option(
     }
     if active or not base_id:
         return out
-    if edit := edits.option_edit(base_id, base, option["binding"]):
+    if edit := edits.option_edit(base_id, base, option["binding"], bindings):
         return out | {"edit": edit}
     if not out["available"] or document is None:
         return out

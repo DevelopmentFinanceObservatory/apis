@@ -923,11 +923,12 @@ ignore_imports =
     dfo_apis.search.families.values.bound_values -> dfo_apis.search.retrieval.clients.graph
 
 [importlinter:contract:search-scope-axes-layers]
-name = Search scope.axes: provider on top, basis, region, sector at the bottom
+name = Search scope.axes: headline on top, basis, region, sector at the bottom
 type = layers
 containers = dfo_apis.search.scope.axes
 exhaustive = True
 layers =
+    headline
     provider
     provider_options
     basis | region | sector

@@ -1,0 +1,240 @@
+"""What a `unit` cell of a /v2 version states, for the label of its rows and for its cards."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from types import MappingProxyType
+from typing import Final
+
+from dfo_frame_grammar.grammar import (
+    ComposedUnit,
+    StatVarPart,
+    UnitPart,
+    UnitRequest,
+    unit_cell_to_json,
+)
+
+from dfo_apis.datasets.frames.groupby import bare_dcid
+from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
+from dfo_data_tools.description.text.steps_text import singular_label
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    SeriesCurrency,
+    declared_amount,
+)
+from dfo_data_tools.indexes.unit_words import price_basis
+from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power
+from dfo_data_tools.materialise.output.projection import PriceBasis, UnitParts, split_unit
+
+_DOLLARS: Final = "USDollar"
+
+_NOUNS: Final = MappingProxyType(
+    {
+        "international": "PPP international dollars",
+        "local": "local currency",
+        "not_known": "prices",
+    }
+)
+"""The words for an amount in a declared currency that has no code, by that currency, after its
+prices: "Constant 2021 PPP international dollars", "Constant prices"."""
+
+RATIO: Final = "Ratio"
+"""The words for the unit of an amount of money divided by one in the same unit."""
+
+PER: Final = " per "
+"""What stands between the two sides in the label of a quotient (`quotient_label`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class NativeBasis:
+    """What is known of the money of a row beyond its `unit` cell: the `prices` of a currency that
+    states none, the `base_year` of constant prices, the `currency` that its series is declared in,
+    `None` where that is not known, and whether a cell with no unit is an amount in
+    it (`unnamed`)."""
+
+    prices: PriceBasis | None
+    base_year: int | None = None
+    currency: SeriesCurrency | None = None
+    unnamed: bool = False
+
+
+def native_parts(cell: object, basis: NativeBasis | None) -> UnitParts | None:
+    """The parts of one `unit` cell (`split_unit`), with what `basis` says of a native one. An
+    amount in a declared currency that has no code has that currency as its `unit` (`_NOUNS`). A
+    unit asked for that no conversion made (`_only_asked_for`) gives way to the declared one. `None`
+    for a cell with no unit that is not known to be money."""
+    if basis is not None and basis.currency is not None:
+        asked = _only_asked_for(cell, basis)
+        if asked or (not cell and basis.unnamed):
+            cell = _DOLLARS
+        in_dollars = isinstance(cell, str) and (cell == _DOLLARS or _names_dollars(cell))
+        if (basis.currency == "international" and in_dollars) or (
+            asked and basis.currency in _NOUNS
+        ):
+            return UnitParts(
+                unit=basis.currency,
+                currency=None,
+                price_basis=basis.prices,
+                base_year=basis.base_year,
+            )
+    parts = split_unit(
+        cell,
+        currency_of=unit_currency,
+        native_price_basis=None if basis is None else basis.prices,
+    )
+    if (
+        parts is None
+        or basis is None
+        or not isinstance(cell, str)
+        or parts.price_basis != "constant"
+        or parts.base_year is not None
+        or parts.chained
+    ):
+        return parts
+    return replace(parts, base_year=basis.base_year)
+
+
+def native_label(cell: object, basis: NativeBasis | None, name: str | None) -> str | None:
+    """The label of one `unit` cell that is no quotient, as v1's long download names it
+    (`unit_label`), with what `basis` says of it. `name` is the graph name of its node."""
+    parts = native_parts(cell, basis)
+    if parts is None:
+        return None
+    if (noun := _NOUNS.get(parts.unit)) is None:
+        return unit_label(parts, name)
+    prices = parts.price_basis
+    stated = None if prices is None else price_basis.PriceBasis(prices, parts.base_year)
+    text = price_basis.price_basis_phrase(stated, currency_noun=noun)
+    return text[:1].upper() + text[1:]
+
+
+def stated_unit(cell: object, basis: NativeBasis | None) -> dict[str, object] | str | None:
+    """`cell` as a card states it: money in a currency with a code as a unit request does,
+    `{currency, prices}` with the `base_year` of constant prices where it is known, a declared
+    currency that has none in words (`native_label`), a quotient of money in one unit as `RATIO`, and
+    any other with each side that is in another unit than it names (`_restated`) as that one. `None` for a cell that is stated as it is: no money, money whose prices are not known or are
+    chained, which a unit request cannot state, a converted unit, and any other quotient."""
+    if isinstance(cell, ComposedUnit):
+        if is_ratio(cell, basis):
+            return RATIO
+        numerator, denominator = (_restated(side, basis) for side in _sides(cell))
+        if numerator is None and denominator is None:
+            return None
+        return {
+            "numerator": numerator or unit_cell_to_json(cell.numerator),
+            "denominator": denominator or unit_cell_to_json(cell.denominator),
+        }
+    if isinstance(cell, UnitRequest) and not _only_asked_for(cell, basis):
+        return None
+    parts = native_parts(cell, basis)
+    if parts is None:
+        return None
+    if parts.unit in _NOUNS:
+        return native_label(cell, basis, None)
+    if parts.currency is None or parts.price_basis is None or parts.chained:
+        return None
+    stated: dict[str, object] = {"currency": parts.currency, "prices": parts.price_basis}
+    if parts.base_year is not None:
+        stated["base_year"] = parts.base_year
+    return stated
+
+
+def quotient_label(
+    cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
+) -> str | None:
+    """The label of a quotient that names its units otherwise than its cell does: `RATIO`, or
+    "Current PPP international dollars per person" where a side is in another unit than it names
+    (`_restated`), with `name_of` the graph's name of a node. `None` for any other."""
+    if is_ratio(cell, basis):
+        return RATIO
+    if not any(_restated(side, basis) for side in _sides(cell)):
+        return None
+
+    def words(side: UnitPart) -> str:
+        if isinstance(side, StatVarPart):
+            ref = bare_dcid(side.stat_var)
+            return name_of(ref) or ref
+        if isinstance(side, UnitRequest):
+            return native_label(side, basis, None) or side.currency
+        ref = bare_dcid(side)
+        name = name_of(ref)
+        return native_label(ref, basis, name) or name or ref
+
+    numerator, denominator = map(words, _sides(cell))
+    return f"{numerator}{PER}{singular_label(denominator)}"
+
+
+def _sides(cell: ComposedUnit) -> tuple[UnitPart, UnitPart]:
+    return cell.numerator, cell.denominator
+
+
+def _restated(side: UnitPart, basis: NativeBasis | None) -> dict[str, object] | str | None:
+    """What a side of a quotient is in (`stated_unit`) where it names another unit: an amount in a
+    declared currency that has no code, or a unit that no conversion made. `None` for any other."""
+    if isinstance(side, StatVarPart):
+        return None
+    cell = bare_dcid(side) if isinstance(side, str) else side
+    parts = native_parts(cell, basis)
+    if _only_asked_for(cell, basis) or (parts is not None and parts.unit in _NOUNS):
+        return stated_unit(cell, basis)
+    return None
+
+
+def is_ratio(unit: ComposedUnit, basis: NativeBasis | None) -> bool:
+    """Whether the quotient `unit` divides money by money in the same unit, so that its values have
+    none: one currency at current prices, or at constant ones of one base year deflated by the same
+    prices. A side whose prices or base year are not known is in no unit that is."""
+    one, other = (_side(part, basis) for part in (unit.numerator, unit.denominator))
+    return one is not None and one == other
+
+
+def _only_asked_for(cell: object, basis: NativeBasis | None) -> bool:
+    """Whether `cell` is a unit that a definition asked for and no conversion made. None converts
+    an amount declared in purchasing-power dollars or at constant prices
+    (`price_basis.refuse_other_amounts`), so its figures are the declared ones."""
+    return (
+        isinstance(cell, UnitRequest)
+        and basis is not None
+        and basis.currency is not None
+        and (basis.currency == "international" or basis.prices == "constant")
+    )
+
+
+def _names_dollars(unit: str) -> bool:
+    """Whether the native `unit` is of US dollars, in which some purchasing-power amounts are
+    served, or of purchasing-power ones."""
+    currency = unit_currency(unit)
+    return is_purchasing_power(unit) or (currency is not None and currency.currency == "USD")
+
+
+def _side(part: UnitPart, basis: NativeBasis | None) -> tuple[object, ...] | None:
+    """What makes one unit of a side of a quotient, `None` where it is no money or a part of it is
+    not known. A side with no unit is an amount in what its series is declared in."""
+    cell: object = bare_dcid(part) if isinstance(part, str) else part
+    if isinstance(part, StatVarPart):
+        declared = declared_amount([bare_dcid(part.stat_var)])
+        if declared is None or declared.currency not in ("USD", "international"):
+            return None
+        prices = None if declared.prices == "not_known" else declared.prices
+        cell, basis = None, NativeBasis(prices, declared.base_year, declared.currency, unnamed=True)
+    parts = native_parts(cell, basis)
+    if parts is None or parts.price_basis is None:
+        return None
+    if parts.currency is None and parts.unit != "international":
+        return None
+    if parts.price_basis == "constant" and parts.base_year is None:
+        return None
+    currency = parts.currency or parts.unit
+    return currency, parts.price_basis, parts.base_year, parts.chained, parts.deflated_by
+
+
+__all__ = [
+    "PER",
+    "RATIO",
+    "NativeBasis",
+    "is_ratio",
+    "native_label",
+    "native_parts",
+    "quotient_label",
+    "stated_unit",
+]

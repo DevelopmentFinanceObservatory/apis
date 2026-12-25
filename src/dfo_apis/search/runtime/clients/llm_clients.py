@@ -17,7 +17,12 @@ from pydantic import BaseModel, ValidationError
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.clients.sent import SentRequests
-from dfo_apis.search.runtime.errors import SCHEMA_REFUSAL, LLMInfraError, LLMOutputRefused
+from dfo_apis.search.runtime.errors import (
+    SCHEMA_REFUSAL,
+    LLMInfraError,
+    LLMOutputInvalid,
+    LLMOutputRefused,
+)
 from dfo_apis.search.runtime.response_cache import ResponseCache
 
 if TYPE_CHECKING:
@@ -309,16 +314,16 @@ def parse[SchemaT: BaseModel](
 
     Raises `LLMOutputRefused` with `usage` when every validation error is of type
     `SCHEMA_REFUSAL`. Empty or unparsable text, a missing field, a wrong type, or a value
-    past a length limit raises `LLMInfraError`."""
+    past a length limit raises `LLMOutputInvalid` with `usage`."""
     detail = f"LLM output failed schema validation (model={model!r}, schema={schema.__name__!r})"
     if not text:
-        raise LLMInfraError(detail)
+        raise LLMOutputInvalid(detail, usage=usage)
     try:
         return schema.model_validate_json(text)
     except ValidationError as exc:
         if all(error["type"] == SCHEMA_REFUSAL for error in exc.errors()):
             raise LLMOutputRefused(detail, usage=usage) from exc
-        raise LLMInfraError(detail) from exc
+        raise LLMOutputInvalid(detail, usage=usage) from exc
 
 
 class SupportsLLM(Protocol):

@@ -136,6 +136,7 @@ _ARCS = {
     "country/KEN": {"name": ("Kenya",), "countryAlpha3Code": ("KEN",)},
     "p1": {"name": ("Source one",)},
     "WDI_GDP": {"name": ("GDP",)},
+    "worldBank/NY_GDP_MKTP_KD": {"name": ("GDP in constant dollars",)},
 }
 _GRAPH = FakeMintGraphReader(arcs=_ARCS)
 _BOTH_SIDES: tuple[tuple[str, RoleAxis], ...] = (("p1", "origin"), ("p1", "destination"))
@@ -402,6 +403,20 @@ not hold."""
             _NOMINAL_SHAPE_SPEC,
             ("INR", "Current Indian rupees", "INR", "current", ""),
             id="native-graph-currency-outside-the-index",
+        ),
+        pytest.param(
+            "USDollar",
+            "dcid:worldBank/NY_GDP_MKTP_KD",
+            None,
+            ("USDollar", "US dollars", "USD", "", ""),
+            id="native-of-declared-prices",
+        ),
+        pytest.param(
+            None,
+            "dcid:worldBank/NY_GDP_MKTP_KD",
+            None,
+            ("", "", "", "", ""),
+            id="no-unit-of-declared-prices",
         ),
         pytest.param(
             UnitRequest(currency="USD", prices="constant", base_year=2023),

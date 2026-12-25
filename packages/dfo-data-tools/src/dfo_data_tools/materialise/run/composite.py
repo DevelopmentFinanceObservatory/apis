@@ -16,6 +16,11 @@ served from. Each component materialises through `pipeline.materialise_group` al
   table has for another key and the rows have for this one can appear in the mint before
   Search states it. A spliced composite serves each
   component's rows in its declared years.
+- A component leaves out the rows of a year its conversion lacks an exchange rate for
+  (`MaterialisationRequest.leave_out_missing_rates`). Such a year counts as held, so the
+  composite's years are those its rows would give, and one the composite serves refuses with
+  `rate_coverage_gap` (`_refuse_rate_gaps`). The rows of the other years are counted in the
+  component's summary (`rate_missing`).
 - Inside those years, each member of a component whose absence reads as zero
   (`ComponentRecipe.zero_absent`) gets a row of value 0 in every cell, a role tuple and
   period, that another component fills and it does not. Outside them no zero row is
@@ -89,6 +94,7 @@ from dfo_data_tools.materialise.frames.statistics import (
     compute_series_statistics_table,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfileFold
+from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
 from dfo_data_tools.materialise.run import request as run_request
 from dfo_data_tools.materialise.run.dependencies import Dependencies, members_digest
 from dfo_data_tools.materialise.run.finish import (
@@ -121,6 +127,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.materialise.conversion.convert import RateOmission
     from dfo_data_tools.materialise.run.request import (
         MaterialisationRequest,
         MaterialisationResult,
@@ -325,7 +332,9 @@ class ComponentSummary:
     """What one component contributed to a composed frame: the provenance it was served from,
     its content version, the years it serves in the frame as closed spans, the years
     dropped from it outside the composite's years, its members, its rows, the zero rows
-    written for it, the codes of its warnings, and its facet selections."""
+    written for it, the codes of its warnings, its facet selections, and the rows its
+    conversion left out for a missing rate, all in years the frame does not serve, stated only
+    where it left some out."""
 
     role: ComponentRole
     provenance: str | None
@@ -337,9 +346,10 @@ class ComponentSummary:
     zero_rows: int
     warnings: tuple[str, ...]
     facets: tuple[Mapping[str, object], ...]
+    rate_omitted: tuple[RateOmission, ...]
 
     def as_trace_entry(self) -> dict[str, object]:
-        return {
+        entry: dict[str, object] = {
             "role": self.role,
             "provenance": self.provenance,
             "content_version": self.content_version,
@@ -351,6 +361,13 @@ class ComponentSummary:
             "warnings": list(self.warnings),
             "facets": [dict(facet) for facet in self.facets],
         }
+        if self.rate_omitted:
+            entry["rate_missing"] = {
+                "rows": sum(omission.rows for omission in self.rate_omitted),
+                "years": sorted({omission.year for omission in self.rate_omitted}),
+                "keys": sorted({key for omission in self.rate_omitted for key in omission.keys}),
+            }
+        return entry
 
 
 @dataclass
@@ -412,7 +429,9 @@ def compose_components(
     Raises `MaterialisationUsageError` for no components, two components sharing a member,
     components with different role columns, a zero-filling member that needs zero rows and
     whose method neither its rows nor its component's one method states, or a cell
-    needing zero rows whose rows state more than one unit (`_zero_units`)."""
+    needing zero rows whose rows state more than one unit (`_zero_units`). Raises
+    `RateCoverageGapError` for a year the composite serves in which a component left out a
+    row for a missing exchange rate (`_refuse_rate_gaps`)."""
     if not components:
         raise MaterialisationUsageError("compose_components requires at least one component")
     role_columns = tuple(role_columns)
@@ -704,11 +723,43 @@ def _runs(values: pa.Array) -> list[tuple[str, int, int]]:
     ]
 
 
+def _rate_omissions(component: ComponentResult) -> tuple[RateOmission, ...]:
+    """The rows `component`'s conversions left out for a missing exchange rate, by member and
+    year."""
+    return tuple(
+        omission
+        for record in component.result.member_conversion_records.values()
+        if record is not None
+        for omission in record.rate_omitted
+    )
+
+
+def _refuse_rate_gaps(
+    components: Sequence[ComponentResult], *, kept: Mapping[ComponentRole, frozenset[int]]
+) -> None:
+    """Raise `RateCoverageGapError`, naming each `currency@year` the rate table lacks, when a
+    component left out a row in a year it serves (`kept`), so no served year lacks a row."""
+    keys = {
+        key
+        for component in components
+        for omission in _rate_omissions(component)
+        if omission.year in kept[component.role]
+        for key in omission.keys
+    }
+    if keys:
+        raise RateCoverageGapError(
+            f"conversion refuses: rate_missing for {len(keys)} entity-year key(s)",
+            cause="rate_missing",
+            entities=tuple(sorted(keys)),
+        )
+
+
 def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclaration) -> _Plan:
     """The first pass: each component's years, the composite's years, the cells of those
     years, each zero-filling member's cells and template row, and the units of its zero
-    rows. The rows are read as `_cell_rows` columns and their cells coded, so each
-    per-cell fact is a grouping of codes."""
+    rows. A year whose rows a missing exchange rate left out counts as held, and refuses where
+    the composite serves it (`_refuse_rate_gaps`). The rows are read as `_cell_rows` columns
+    and their cells coded, so each per-cell fact is a grouping of codes."""
     templates: dict[str, pa.Table] = {}
     component_templates: dict[ComponentRole, dict[object, pa.Table]] = {}
     sample: pa.Table | None = None
@@ -746,6 +797,8 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
         strict=True,
     ):
         held[components[index].role].add(year)
+    for component in components:
+        held[component.role].update(omission.year for omission in _rate_omissions(component))
     if composite.kind == "stacked":
         shared = stacked_years(_stacked_component_years(components, held=held))
         kept = {component.role: shared for component in components}
@@ -758,6 +811,7 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
             )
             for component in components
         }
+    _refuse_rate_gaps(components, kept=kept)
     # One row per cell, its cell code its position, then those of the kept years.
     first_rows = (
         rows.group_by(_CELL, use_threads=False)
@@ -1258,6 +1312,7 @@ def _summary(component: ComponentResult, *, plan: _Plan, fold: _Fold) -> Compone
         zero_rows=fold.zero_rows.get(component.role, 0),
         warnings=tuple(dict.fromkeys(warning["code"] for warning in component.result.warnings)),
         facets=facets,
+        rate_omitted=_rate_omissions(component),
     )
 
 

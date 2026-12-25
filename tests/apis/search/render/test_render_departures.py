@@ -15,6 +15,7 @@ from dfo_apis.search.render.parts.departures import (
     departure_text,
     departures_from_facts,
     no_data_limit_text,
+    with_edit_way_back,
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
@@ -1550,6 +1551,21 @@ _ALL_CASES = [
 @pytest.mark.parametrize(("fact", "family", "shows_data", "text"), _ALL_CASES)
 def test_departure_text(fact, family, shows_data, text):
     assert departure_text(fact, family=family, shows_data=shows_data) == text
+
+
+@pytest.mark.parametrize(
+    ("way_back", "offered", "shown"),
+    [
+        ("search again with open_roles ['donor']", True, "use the edit offered with this note"),
+        ("search again with open_roles ['donor'] in place of all donors", False, None),
+        ('add "for each donor" to the question', False, 'add "for each donor" to the question'),
+    ],
+)
+def test_a_way_back_by_an_edit_is_said_only_where_the_answer_offers_one(way_back, offered, shown):
+    lead = "This shows official donors (DAC), the source's total for every official donor."
+    said = with_edit_way_back(f"{lead} To list each donor, {way_back}.", offered=offered)
+
+    assert said == (lead if shown is None else f"{lead} To list each donor, {shown}.")
 
 
 @pytest.mark.parametrize("cases", [_CASES, _NO_DATA_CASES])

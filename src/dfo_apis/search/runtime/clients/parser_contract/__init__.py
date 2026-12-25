@@ -13,16 +13,26 @@ when the models' schema differs from `schema.json`, so a change to the parser's 
 reaches this copy before it reaches production.
 """
 
+import copy
 import hashlib
 import json
+from collections.abc import Iterable, Sequence
 from importlib import resources
 from typing import Annotated, Any, Literal, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from pydantic_core import PydanticCustomError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import ErrorDetails, PydanticCustomError
 
 from dfo_apis.search.models.doors.request import PARSED_MAX_PART_DATES, ParsedInput
-from dfo_apis.search.runtime.errors import SCHEMA_REFUSAL
 
 SCHEMA_FILE = "schema.json"
 PROMPT_FILE = "prompt.md"
@@ -58,9 +68,9 @@ PURPOSE_PATTERN = r"^\d{3}(\d{2})?$"
 
 
 def _refused(reason: str) -> PydanticCustomError:
-    """A reading the contract's rules refuse, as a `SCHEMA_REFUSAL` error: the model's
-    answer, which a live client raises as `LLMOutputRefused` (`llm_clients.parse`)."""
-    return PydanticCustomError(SCHEMA_REFUSAL, "{reason}", {"reason": reason})
+    """A reading the contract's rules refuse. A live client raises it as `LLMOutputInvalid`
+    (`llm_clients.parse`), which no memo stores, so the next read of the query is a new one."""
+    return PydanticCustomError("contract_refusal", "{reason}", {"reason": reason})
 
 
 class TargetEntity(BaseModel):
@@ -490,6 +500,35 @@ class Target(BaseModel):
             return {**data, "analysis": "needed"}
         return data
 
+    # The words of dropped fields that no part has a place for (`_drops_malformed_fields`).
+    _unread: tuple[str, ...] = PrivateAttr(default=())
+
+    @property
+    def unread(self) -> tuple[str, ...]:
+        """The words of the reading that were dropped as malformed and that no part has, for the
+        answer to say it does not apply them."""
+        return self._unread
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _drops_malformed_fields(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """Read `data` without the fields that break a rule (`_without_malformed`), so one bad
+        field does not lose the reading. A malformed place, an unknown key, or a rule on the
+        whole reading still refuses it."""
+        if not isinstance(data, dict):
+            return handler(data)
+        unread: list[str] = []
+        while True:
+            try:
+                target = handler(data)
+            except ValidationError as exc:
+                if (kept := _without_malformed(data, exc.errors(), unread)) is None:
+                    raise
+                data = kept
+            else:
+                target._unread = tuple(dict.fromkeys(unread))  # noqa: SLF001 - the class's own instance
+                return target
+
     @model_validator(mode="after")
     def _analysis_fits_kind(self) -> Self:
         if self.kind == "requires_analysis" and self.analysis != "needed":
@@ -572,6 +611,149 @@ class Target(BaseModel):
             msg = "every part has its own dates, so the top-level ones apply to none"
             raise _refused(msg)
         return self
+
+
+# The lists of a part that narrow it or split it, and what a dropped entry of each reads as
+# among the part's qualifiers.
+_NARROWING_LISTS = {
+    "purpose": "{}",
+    "qualifiers": "{}",
+    "dates": "{}",
+    "sources": "{}",
+    "breakdowns": "by {}",
+    "members": "by {}",
+}
+
+
+def _without_malformed(
+    data: dict[str, Any], errors: Sequence[ErrorDetails], unread: list[str]
+) -> dict[str, Any] | None:
+    """`data`, a reading, without the fields that `errors` name, or None where one of them is no
+    code, date, unit, form, source, qualifier, breakdown, member axis or part.
+
+    The words of a dropped field go to the qualifiers of its part, which the door applies or
+    says it does not: "tourism" as a purpose code is a sector's name, and "120" as a year may be a
+    purpose code. A form keeps what it takes (`_formless`). A code alone in a part is its measure.
+    A part with no measure left is dropped. Its words, and those of a date with no part, join
+    `unread`. None too where the reading's own dates would replace a part's last, or where a
+    source may be one to leave out."""
+    data = copy.deepcopy(data)
+    parts = data.get("parts")
+    parts = parts if isinstance(parts, list) else []
+    dated = {i for i, part in enumerate(parts) if isinstance(part, dict) and part.get("dates")}
+    drops: dict[tuple[int | None, str, int | str | None], None] = {}
+    for error in errors:
+        match error["loc"]:
+            case ("dates", *at):
+                drops[None, "dates", at[0] if at else None] = None
+            case ("parts", int(i)) if isinstance(parts[i], dict):
+                drops[i, "", None] = None
+            case ("parts", int(_), "sources", int(_), "exclude", *_):
+                return None
+            case ("parts", int(i), "measure" | "code" as field, *_):
+                drops[i, field, None] = None
+            case ("parts", int(i), "unit" | "quantity" as field, *at):
+                drops[i, field, str(at[0]) if at else None] = None
+            case ("parts", int(i), str(field), *at) if field in _NARROWING_LISTS:
+                drops[i, field, at[0] if at else None] = None
+            case _:
+                return None
+    said: list[tuple[int, list[str]]] = []
+    # The last entry of a list first, so the positions of the others hold.
+    for i, field, at in sorted(drops, key=lambda drop: str(drop[2]).zfill(6), reverse=True):
+        if i is None:
+            words = _taken(data, field, at)
+            undated = [n for n, part in enumerate(parts) if isinstance(part, dict)]
+            undated = [n for n in undated if not parts[n].get("dates")]
+            said += [(n, words) for n in undated]
+            unread += [] if undated else words
+        elif field == "quantity":
+            said.append((i, _formless(parts[i], None if at is None else str(at))))
+        elif field:
+            part = parts[i]
+            words = _taken(part, field, at)
+            if field == "code" and words and not part.get("measure"):
+                part["measure"] = words[0]
+            else:
+                said.append((i, [_NARROWING_LISTS.get(field, "{}").format(w) for w in words]))
+    # Every dropped value has left its part by now, so what a part holds has the shape it should.
+    for i, words in said:
+        _qualify(parts[i], words)
+    if data.get("dates") and any(not parts[i].get("dates") for i in dated):
+        return None
+    for i in sorted((i for i, field, _ in drops if i is not None and not field), reverse=True):
+        unread += [word for value in parts.pop(i).values() for word in _words(value)]
+    return data
+
+
+def _formless(part: dict[str, Any], at: str | None) -> list[str]:
+    """What the malformed `quantity` of `part` says beside the form it keeps, and that quantity
+    without its member `at`, or without the base or scale its form does not take. With no form
+    left the quantity is dropped, and its words are the form's own: "share of aid"."""
+    quantity = part.get("quantity")
+    if isinstance(quantity, dict) and (form := quantity.get("form")) in get_args(QuantityForm):
+        at = at or ("base" if quantity.get("base") and form not in BASE_FORMS else "scale")
+        match at, quantity.pop(at, None):
+            case "scale", 100 if form == "share":
+                # A share in per cent.
+                return []
+            case "scale", int(scale):
+                return [f"per {scale:,}"]
+            case _, value:
+                return _words(value)
+    part.pop("quantity", None)
+    if not isinstance(quantity, dict):
+        return _words(quantity)
+    form, base = (" ".join(_words(quantity.get(name))) for name in ("form", "base"))
+    form = form.replace("_", " ")
+    if form and base:
+        return [f"{form} of {base}"]
+    return [form or f"relative to {base}"] if form or base else []
+
+
+def _taken(holder: dict[str, Any], field: str, at: int | str | None) -> list[str]:
+    """The words of `field` of `holder`, or of its entry `at`, which is dropped."""
+    held = holder.get(field)
+    if isinstance(held, list) and isinstance(at, int):
+        return _words(held.pop(at))
+    if isinstance(held, dict) and at in held:
+        return _words(held.pop(at))
+    if isinstance(held, list) and any(isinstance(entry, str) and entry for entry in held):
+        # A rule on the list's entries, which an empty one breaks.
+        holder[field] = [entry for entry in held if entry]
+        return []
+    return _words(holder.pop(field, None))
+
+
+def _words(value: Any) -> list[str]:
+    """What a dropped `value` of a reading says, in words."""
+    match value:
+        case None | bool() | "":
+            return []
+        case {"name": str(name), "exclude": True}:
+            return [f"excluding {name}"] if name else []
+        case {"name": str(name)} | {"text": str(name)}:
+            return [name] if name else []
+        case {"kind": kind, **date}:
+            years = [str(year).lstrip("0") for k in ("start", "end") if (year := date.get(k))]
+            return [" to ".join(dict.fromkeys(years)) or str(kind)]
+        case {"form": form, **quantity}:
+            base = quantity.get("base")
+            return [str(form).replace("_", " ") + (f" of {base}" if base else "")]
+        case dict():
+            return [word for held in value.values() for word in _words(held)]
+        case list():
+            return [word for held in value for word in _words(held)]
+    return [str(value)]
+
+
+def _qualify(part: dict[str, Any], words: Iterable[str]) -> None:
+    """Add to the qualifiers of `part` each of `words` that its measure, codes and qualifiers do
+    not have."""
+    held = part.get("qualifiers") or []
+    said = " ".join(map(str, (part.get("measure"), *(part.get("purpose") or ()), *held)))
+    said_words = set(said.casefold().split())
+    part["qualifiers"] = [*held, *(w for w in words if not said_words >= {*w.casefold().split()})]
 
 
 # The entity key that had the members flag in schema version 5.

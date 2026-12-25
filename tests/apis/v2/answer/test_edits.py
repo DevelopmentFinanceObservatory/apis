@@ -278,6 +278,72 @@ def test_role_clearing_edit_leaves_a_stated_role_unstated(
     assert edits.role_clearing_edit(_BASE_ID, projection._FLOW_BASE, role) == expected
 
 
+_RESIDUAL = "DACAfricaUnallocated"
+
+
+@pytest.mark.parametrize(
+    ("narrow_adds", "wide_adds", "start", "widened"),
+    [
+        pytest.param(
+            [],
+            [_RESIDUAL],
+            ["country/GHA", "country/KEN"],
+            ["country/GHA", "country/KEN", _RESIDUAL],
+            id="residuals-added-and-dropped",
+        ),
+        pytest.param(
+            ["country/EGY"],
+            ["country/SDN", _RESIDUAL],
+            ["country/EGY", "country/KEN"],
+            ["country/KEN", "country/SDN", _RESIDUAL],
+            id="members-swapped",
+        ),
+    ],
+)
+def test_a_region_option_and_its_sibling_switch_back_and_forth(
+    monkeypatch: pytest.MonkeyPatch,
+    narrow_adds: list[str],
+    wide_adds: list[str],
+    start: list[str],
+    widened: list[str],
+):
+    """Each option's edit drops what its sibling adds, as the engine's switch does, so
+    switching to the wider option and back gives the recipients the part started with,
+    and the same holds from the wider side."""
+    projection._use_fixture_rules(monkeypatch)
+    narrow, wide = (
+        {"kind": "entities", "role": "destination", "add": adds}
+        for adds in (narrow_adds, wide_adds)
+    )
+
+    def switched(recipients: list[str], binding: dict) -> list[str]:
+        base = projection._FLOW_BASE | {"roles": {"recipient": recipients}}
+        edit = edits.option_edit(_BASE_ID, base, binding, [narrow, wide])
+        assert edit is not None
+        return edit["set"]["roles"]["recipient"]
+
+    assert switched(start, wide) == sorted(widened)
+    assert switched(sorted(widened), narrow) == start
+    assert switched(switched(sorted(widened), narrow), wide) == sorted(widened)
+
+
+def test_a_named_place_a_sibling_option_adds_leaves_with_that_option(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A recipient the part names that only the sibling option adds is dropped, and a role
+    that would hold no recipient gets no edit."""
+    projection._use_fixture_rules(monkeypatch)
+    narrow = {"kind": "entities", "role": "destination", "add": []}
+    wide = {"kind": "entities", "role": "destination", "add": ["country/SDN"]}
+    base = projection._FLOW_BASE | {"roles": {"recipient": ["country/KEN", "country/SDN"]}}
+
+    edit = edits.option_edit(_BASE_ID, base, narrow, [narrow, wide])
+
+    assert edit == {"base": _BASE_ID, "set": {"roles": {"recipient": ["country/KEN"]}}}
+    only_added = base | {"roles": {"recipient": ["country/SDN"]}}
+    assert edits.option_edit(_BASE_ID, only_added, narrow, [narrow, wide]) is None
+
+
 _NOWHERE = "country/NOWHERE"
 """An entity no code index party or membership group names, so the check reads its node."""
 
