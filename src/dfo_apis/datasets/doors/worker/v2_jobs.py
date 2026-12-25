@@ -524,22 +524,26 @@ def resolve_build_requests(
                 stored, code_index=deps.code_index, registry=deps.registry
             )
             requests = rehydrate_stored(served, deps=deps)
-            _refuse_other_amounts(dataset_id, requests, store=store)
+            _refuse_other_amounts(served, requests, store=store)
             return served, requests
         requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
-    _refuse_other_amounts(dataset_id, requests, store=store)
+    _refuse_other_amounts(stored, requests, store=store)
     return stored, scope_to_family(stored, requests)
 
 
 def _refuse_other_amounts(
-    dataset_id: str, requests: Sequence[MaterialisationRequest], *, store: DatasetStore
+    definition: StoredDefinition,
+    requests: Sequence[MaterialisationRequest],
+    *,
+    store: DatasetStore,
 ) -> None:
     """`refuse_other_amounts` for a dataset with no version but withdrawn ones."""
+    shape = definition.identity.get("shape")
     try:
-        refuse_other_amounts(requests)
+        refuse_other_amounts(requests, cast("Mapping[str, object]", shape or {}))
     except RecipeNotDeclaredError:
         with store.transaction() as tx:
-            if v2_versions.has_version(tx, dataset_id):
+            if v2_versions.has_version(tx, definition.spec_id):
                 return
         raise
 

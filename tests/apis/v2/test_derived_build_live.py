@@ -787,6 +787,11 @@ def test_only_a_calculation_that_has_a_version_reads_figures_in_a_wrong_unit(
     again = _build(rig, before)
     assert again.status_code == 201, again.text
     assert _latest(rig, before) != stored
+    if warned:
+        # The definition asks for no unit any more, so a refresh takes the caution away.
+        _sql(_STALE_MARK, base)
+        assert _build(rig, base).is_success
+        assert _build(rig, new).status_code == 201
 
 
 def test_the_request_that_an_expired_version_answers_with_brings_its_figure_back(rig, monkeypatch):

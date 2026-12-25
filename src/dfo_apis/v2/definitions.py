@@ -14,7 +14,8 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
   under the id its bytes hash to. A definition that omits `party_totals` and has an open party
   role is stored with `left_out`, the canonicaliser's default. A definition that omits
   `family` where the taxonomy has its five-tuple answers `400 request_invalid` naming the
-  families to choose from.
+  families to choose from. One that asks for the unit its series is declared in, such as constant
+  2015 US dollars, is stored without it (`edits.without_declared_unit`).
 - `{"id": "spec_...", "definition": {...}}` restores. An old id the id map has, by the rule
   route 6 resolves it with (`known.registered_dataset`), is replaced by its identity version 2
   id first, so a restore under an old id stores, and answers, the dataset the old id moved to.
@@ -148,6 +149,7 @@ from dfo_apis.v2.edit_checks import (
     checked_edit,
     edit_checks,
 )
+from dfo_apis.v2.edits import without_declared_unit
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
@@ -572,9 +574,9 @@ def _canonical(
     rules: IdentityRules | None = None,
 ) -> tuple[str, bytes]:
     """The id and canonical bytes of `definition` under `rules`, `enabled_rules` by default.
-    A new definition (`supplied_id` is `None`) runs the family requirement
-    (`v2.prepare_definition`), and a restore the registry does not hold checks only that its
-    canonical bytes hash to `supplied_id`.
+    A new definition (`supplied_id` is `None`) loses a unit its series is in already
+    (`edits.without_declared_unit`) and runs the family requirement (`v2.prepare_definition`),
+    and a restore the registry does not hold checks only that its canonical bytes hash to `supplied_id`.
 
     Raises:
         ProblemError: `400 request_invalid` at `pointer` for a definition the canonicaliser
@@ -583,7 +585,7 @@ def _canonical(
     rules = enabled_rules() if rules is None else rules
     try:
         if supplied_id is None:
-            return prepare_definition(definition, rules=rules)
+            return prepare_definition(without_declared_unit(definition), rules=rules)
         canonical = canonicalize(definition, rules=rules)
     except IdentityError as exc:
         raise ProblemError("request_invalid", detail=str(exc), pointer=pointer) from None

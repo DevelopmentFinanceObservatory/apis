@@ -729,7 +729,9 @@ def _asked_in_us_dollars(monkeypatch: pytest.MonkeyPatch) -> None:
 
     for module, name in ((v2_jobs, "refuse_other_amounts"), (build, "other_amounts_caution")):
         checks = getattr(price_basis, name)
-        monkeypatch.setattr(module, name, lambda requests, checks=checks: checks(asked(requests)))
+        monkeypatch.setattr(
+            module, name, lambda requests, *shape, checks=checks: checks(asked(requests), *shape)
+        )
 
 
 def test_purchasing_power_dollars_asked_for_as_us_dollars_refuse_at_the_estimate(
@@ -783,7 +785,7 @@ def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_
         _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
         again = rig.post()
         assert again.is_success and again.json()["id"] == stored, again.text
-        warnings = again.json()["warnings"]
+        warnings = again.json().get("warnings") or []
         return [
             each["detail"] for each in warnings if each["code"] == "unit_conversion_unavailable"
         ]
@@ -795,6 +797,8 @@ def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_
         build, "other_amounts_caution", lambda asked: {**(says(asked) or {}), "detail": "Reworded."}
     )
     assert refreshed() == ["Reworded."]
+    monkeypatch.setattr(build, "other_amounts_caution", lambda _asked: None)
+    assert refreshed() == []
     assert _sql("SELECT files FROM datasets.v2_version") == [(before,)]
     assert _sql("SELECT 1 FROM datasets.operation WHERE state = 'failed'") == []
 

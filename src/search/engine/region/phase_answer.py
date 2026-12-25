@@ -174,8 +174,10 @@ from search.engine.region.phase_place_materialise import (
 from search.engine.region.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     _unsupported,
+    asks_for_declared_unit,
     bind_unit_request,
     code_unit_unservable,
+    drop_unit_request,
     national_currency_refusal,
     own_base_year,
     unit_conversion_refusal,
@@ -278,9 +280,12 @@ async def _decide_bound_unit_convertibility(
     missing-facet errors to ``facet_not_available``. A conversion refusal of the raw-text
     door's typed unit phrase withdraws the request instead (`withdraw_typed_unit`), and the
     leg answers unconverted. Missing clients raise
-    ``EngineInfraError``. Ref-form and unbound units are no-ops. Success stores selections
+    ``EngineInfraError``. Ref-form and unbound units are no-ops, and a unit
+    that the series is declared in is dropped (`asks_for_declared_unit`). Success stores selections
     on ``state``. Recipe errors retain their cause.
     """
+    if asks_for_declared_unit(state):
+        drop_unit_request(state)
     if state.unit_request is None:
         return None
     graph, sdmx = state.materialise_graph, state.materialise_sdmx
