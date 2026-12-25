@@ -656,6 +656,32 @@ def place_level_columns(definition: Mapping[str, Any]) -> frozenset[str]:
     )
 
 
+def level_columns_read(
+    definition: Mapping[str, Any], lines: Mapping[str, Lines] | None = None
+) -> dict[str, frozenset[str]]:
+    """The columns of each dataset `definition` reads whose places a `filter` keeps one level of,
+    directly or through the steps under it. The members of a share or a comparison are those of its
+    `input`, so its `of` is not among them. `lines` are those of each input, where they are known,
+    and leave out a column the input lacks."""
+    steps = {step["as"]: step for step in definition["steps"]}
+    found: dict[str, set[str]] = {}
+
+    def follow(name: str, column: str) -> None:
+        if (step := steps.get(name)) is not None:
+            follow(step["input"], column)
+            if step["op"] == "join":
+                follow(step["of"], column)
+        elif lines is None or column in lines[name].names:
+            value = definition["inputs"][name]
+            dataset_id = value["dataset"] if isinstance(value, Mapping) else value
+            found.setdefault(dataset_id, set()).add(column)
+
+    for step in definition["steps"]:
+        if step["op"] == "filter" and "place_level" in step["where"]:
+            follow(step["input"], step["where"]["column"])
+    return {dataset_id: frozenset(columns) for dataset_id, columns in found.items()}
+
+
 def kept_by_filters(
     definition: Mapping[str, Any],
 ) -> dict[str, tuple[tuple[Mapping[str, Any], ...], ...]]:
@@ -767,6 +793,7 @@ __all__ = [
     "input_root",
     "is_difference",
     "kept_by_filters",
+    "level_columns_read",
     "path_to",
     "place_level_columns",
     "reads_two_roots",

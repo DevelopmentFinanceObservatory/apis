@@ -1840,3 +1840,76 @@ def test_a_version_given_again_is_replaced_where_its_check_says_more(
     found = build._recautioned_files(store, again)
 
     assert found == (files if replaced else None)
+
+
+class _Types:
+    """An `EnrichmentLookup` whose first read leaves out the type of every place but Kenya, and
+    whose read of the types alone has those of `alone`."""
+
+    def __init__(self, alone: Mapping[str, str]) -> None:
+        self.alone = alone
+        self.asked: list[list[str]] = []
+
+    def lookup(self, refs: Any, *, deadline: float | None = None) -> dict[str, dict[str, str]]:
+        return {ref: {"type": "Country"} if ref == "country/KEN" else {} for ref in refs}
+
+    def types(self, refs: Any, *, deadline: float | None = None) -> dict[str, str]:
+        self.asked.append(sorted(refs))
+        return {ref: self.alone[ref] for ref in refs if ref in self.alone}
+
+
+_COUNTRIES_ALONE = {"column": "recipient", "place_level": "Country"}
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        [],
+        [_sum("recipient", name="b")],
+        [{"as": "b", "op": "compare", "input": "a", "of": "a", "operation": "sum"}],
+        [{"as": "b", "op": "share", "input": "a", "of": "a", "by": "recipient", "match": "keyed"}],
+    ],
+    ids=["input", "sum", "compare", "share"],
+)
+def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(before):
+    flows = _in_2020(country_KEN=10.0, country_UGA=20.0, country_SSD=30.0, DACAfrica=60.0)
+    types = _Types({"country/UGA": "Country"})
+    steps = [
+        *before,
+        {"as": "k", "op": "filter", "input": "b" if before else "a", "where": _COUNTRIES_ALONE},
+    ]
+    definition = canonical_definition(
+        {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": steps}
+    )
+    source = flow_source(_RECIPIENT, flows)
+    source.enrichment = cast(Any, types)
+    source = source.reading(definition, lines=_lines(_RECIPIENT))
+
+    evaluation = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=_lines(_RECIPIENT)),
+        source=source,
+        memberships=source.memberships,
+    ).evaluation
+
+    kept = evaluation.frame.table.column("financingRecipient").to_pylist()
+    assert sorted(kept) == ["country/KEN", "country/UGA"]
+    # The check of missing codes reads the same types, and asks no third time.
+    assert source._at_level(["country/SSD", "country/UGA"], "Country") == {"country/UGA"}
+    assert types.asked == [["DACAfrica", "country/SSD", "country/UGA"]]
+    [warning] = build.keys_left_out_warnings(
+        build.keys_left_out(
+            evaluation, definition=definition, parties=current_release().views.code_index.parties
+        ),
+        sides=_sides(definition),
+        fields={"country/SSD": {"label": "South Sudan"}},
+    )
+    assert not schema_errors("Warning", warning)
+    # The index has Africa's total as a group.
+    assert warning["params"] == {
+        "members": [{"id": "country/SSD", "label": "South Sudan"}],
+        "count": 1,
+        "kind": "level_unknown",
+        "step": "k",
+        "input": "b" if before else "a",
+    }
+    assert warning["detail"].startswith("South Sudan is left out, because its level of place")

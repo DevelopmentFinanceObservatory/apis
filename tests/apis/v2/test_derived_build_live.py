@@ -1681,6 +1681,10 @@ def test_a_place_of_unknown_level_is_left_out_unless_the_filter_is_strict(rig, s
         return
     assert created.status_code == 201, created.text
     assert _values_of(rig, created.json()["id"]) == [1000, 3000]
+    [warning] = [each for each in created.json()["warnings"] if each["code"] == "members_left_out"]
+    assert not schema_errors("Warning", warning)
+    assert (warning["params"]["kind"], warning["params"]["count"]) == ("level_unknown", 1)
+    assert [node["id"] for node in warning["params"]["members"]] == ["country/ZZZ"]
 
 
 @pytest.mark.parametrize("stored", [False, True], ids=["in-one-step", "over-a-stored-filter"])

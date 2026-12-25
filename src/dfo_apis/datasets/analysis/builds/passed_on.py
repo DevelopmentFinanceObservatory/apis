@@ -161,7 +161,7 @@ def _naming_members(
     at_level: Callable[[Collection[str], str], frozenset[str]],
 ) -> Mapping[str, Any]:
     """`definition` with each `filter` on a level of place as one that names, of the members that
-    `cautions` are about, those at that level."""
+    `cautions` are about, those at that level, and those whose level is not known."""
     if not place_level_columns(definition):
         return definition
     members = {
@@ -172,11 +172,19 @@ def _naming_members(
         for member in caution.get("params", {}).get(listed_as, ())
     }
 
+    unknown = {
+        member["id"]
+        for each in cautions.values()
+        for caution in each
+        if caution.get("params", {}).get("kind") == "level_unknown"
+        for member in caution["params"].get("members", ())
+    }
+
     def naming(step: Mapping[str, Any]) -> Mapping[str, Any]:
         where = step.get("where", {})
         if "place_level" not in where:
             return step
-        kept = sorted(at_level(members, where["place_level"]))
+        kept = sorted(at_level(members, where["place_level"]) | unknown)
         return {**step, "where": {"column": where["column"], "in": kept}}
 
     return {**definition, "steps": [naming(step) for step in definition["steps"]]}

@@ -50,7 +50,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
-from dfo_apis.stores.database.ops_proofs import OpsProof, StoredRecipe
+from dfo_apis.stores.database.ops_proofs import StoredRecipe
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
@@ -143,7 +143,7 @@ class _Reread(_Frames):
 def _stored(source: _Frames) -> StoredVersions:
     """`source` as the prover's versions, which adds no column of its own."""
     stored = cast(Any, source)
-    stored.reading = lambda definition: source
+    stored.reading = lambda definition, *, lines: source
     stored.read_inputs_again = lambda definition, versions: None
     stored.asked_for = lambda root, columns, *, without_party_totals: source.read(root)
     return stored
@@ -280,7 +280,7 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
     assert (legacy == candidate) is agree
 
 
-@pytest.mark.parametrize("unread", [False, True], ids=["read", "types-unread"])
+@pytest.mark.parametrize("unread", [0, 1, 9], ids=["read", "once-unread", "types-unread"])
 def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read(
     monkeypatch, unread
 ):
@@ -338,20 +338,24 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     monkeypatch.setattr(prover, "_head", lambda tx, name: SimpleNamespace(version_id=_HEAD))
     monkeypatch.setattr(prover, "_stored", lambda proof, structure, *, at: proof)
     if unread:
+        reads = build.read_entity_fields
+        failures = iter(range(unread))
 
         def failing(enrichment, refs, *, deadline):
-            raise GraphReadError("the graph answered 503")
+            if next(failures, None) is not None:
+                raise GraphReadError("the graph answered 503")
+            return reads(enrichment, refs, deadline=deadline)
 
         monkeypatch.setattr(build, "read_entity_fields", failing)
+    monkeypatch.setattr(ops_proof.ops_proofs, "recipes_of", lambda tx, ids: [recipe])
 
-    proof = prover.recipe_proof(recipe)
+    [outcome] = prover.prove([recipe.subject_id])
 
-    if unread:
-        assert isinstance(proof, Unproven)
-        assert proof.reason == ProofReason.INPUT_UNREADABLE
+    if unread > 1:
+        assert outcome.unproven is not None
+        assert outcome.unproven.reason == ProofReason.INPUT_UNREADABLE
     else:
-        assert isinstance(proof, OpsProof)
-        assert proof.input_versions == {"in0": _HEAD}
+        assert outcome.dataset_id is not None and outcome.unproven is None
 
 
 def _governed(tree: dict) -> list[object]:
@@ -412,7 +416,7 @@ def test_a_recipe_the_runner_or_the_grouping_refuses_is_unproven_with_its_reason
 
     prover = OpsProver(
         store=cast(Any, None),
-        source=cast(Any, SimpleNamespace(reading=lambda definition: None)),
+        source=cast(Any, SimpleNamespace(reading=lambda definition, *, lines: None)),
         release="rel",
         rules=cast(Any, None),
         compute=refusing,
@@ -435,7 +439,7 @@ def test_any_other_failure_of_check_2_propagates():
 
     prover = OpsProver(
         store=cast(Any, None),
-        source=cast(Any, SimpleNamespace(reading=lambda definition: None)),
+        source=cast(Any, SimpleNamespace(reading=lambda definition, *, lines: None)),
         release="rel",
         rules=cast(Any, None),
         compute=failing,

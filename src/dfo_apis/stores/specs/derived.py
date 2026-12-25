@@ -184,9 +184,9 @@ class CodeSelection(Closed):
 
 class PlaceLevelSelection(Closed):
     """The rows whose place or party in `column` sits at one level of place, by the types that the
-    graph release of the build gives it. An aggregate such as the euro area sits at none. With
+    graph gives it when the version is built. An aggregate such as the euro area sits at none. With
     `strict`, a place whose level is not known refuses the build. Without it, that place is left
-    out."""
+    out, and a `members_left_out` warning names it."""
 
     column: ColumnName
     place_level: PlaceLevel

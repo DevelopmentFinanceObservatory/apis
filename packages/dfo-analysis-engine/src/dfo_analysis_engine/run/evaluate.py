@@ -117,6 +117,7 @@ from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populati
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
 from dfo_analysis_engine.verbs.aggregate import AggregateResult
 from dfo_analysis_engine.verbs.compare import CompareResult
+from dfo_analysis_engine.verbs.filter import FilterResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.verbs.join import JoinResult
 from dfo_analysis_engine.verbs.rank import RankResult
@@ -269,13 +270,15 @@ type DropReason = (
         "some_periods_unmatched",
         "some_zero_denominators",
         "unit_unbound",
+        "level_unknown",
     ]
 )
 """Why a step leaves out a key or some rows of it. A key it has no row for (`GapReason` for a verb
 over one input) the other input lacks in every period (`unmatched_key`), has in other periods only
 (`period_unmatched`), or has as zero in every period both have (`zero_denominator`). A key it keeps
 loses the periods one input alone has (`some_periods_unmatched`) and those with a zero denominator
-(`some_zero_denominators`). `unit_unbound` is rows with no unit beside rows that have one."""
+(`some_zero_denominators`). `unit_unbound` is rows with no unit beside rows that have one. A `filter` on a level of place leaves
+out a place whose level is not known (`level_unknown`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,13 +306,15 @@ def dropped_keys(
     left out of nothing, and nothing of a group total its own call left out of the denominator.
     `sides` maps `data` and `other` to the engine sides, `None` for a verb whose `data` is its left
     side. The rows a predicate or a period leaves out, and those past a limit, were asked for and
-    are no part of this."""
+    are no part of this, save the places whose level a `place_level` predicate cannot tell."""
     found: list[_Dropped] = []
     named = sides or {"data": "left", "other": "right"}
     totals: frozenset[KeyPairs] = frozenset()
     match result:
         case GrowthResult() | RankResult():
             found += [("data", reason, keys, None) for reason, keys in result.keys_left_out.items()]
+        case FilterResult():
+            found.append(("data", "level_unknown", result.keys_of_unknown_level, None))
         case ShareOfResult() | QuotientOfResult():
             totals = frozenset(result.keys_of_totals_left_out)
             found += _ratio_drops(result)

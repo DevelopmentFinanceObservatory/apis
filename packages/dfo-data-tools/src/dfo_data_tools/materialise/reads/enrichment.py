@@ -152,6 +152,25 @@ class EnrichmentLookup:
             and (label := label_or_self_name(node.get(_NAME_PROPERTY, ()), ref))
         }
 
+    def types(self, refs: Iterable[str], *, deadline: float | None = None) -> Mapping[str, str]:
+        """The `type` of each of `refs` the graph has types for, from a read of `typeOf` alone,
+        apart from the cache `lookup` fills, for a reader that a type `lookup` left out would
+        mislead (`names`)."""
+        requested = list(dict.fromkeys(refs))
+        if not requested:
+            return {}
+        fetched = self._graph.node_arcs_many(
+            requested,
+            properties=(_TYPE_PROPERTY,),
+            individual_probe_budget=INDIVIDUAL_PROBE_BUDGET,
+            deadline=deadline,
+        )
+        return {
+            ref: found
+            for ref in requested
+            if (found := _node_fields(ref, fetched.get(ref) or {}).get("type"))
+        }
+
     def containers(
         self, refs: Iterable[str], *, deadline: float | None = None
     ) -> dict[str, tuple[str, ...]]:

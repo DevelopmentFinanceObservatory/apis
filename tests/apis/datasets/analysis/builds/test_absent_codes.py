@@ -21,7 +21,12 @@ from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes, passes
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.shared_series import certain_faults
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request, kept_by_filters
+from dfo_apis.datasets.analysis.builds.tree import (
+    InputVersion,
+    derived_request,
+    kept_by_filters,
+    level_columns_read,
+)
 from dfo_apis.datasets.analysis.counted_twice import series_facts
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -1187,6 +1192,25 @@ def test_the_types_a_filter_on_a_level_reads_are_priced(monkeypatch):
         return held
 
     assert priced({"place_level": "Country"}) - priced({"in": ["country/KEN"]}) == 470_000
+
+
+def test_the_types_are_read_and_priced_for_the_inputs_a_filter_on_a_level_reads_alone():
+    def read(*steps, columns=("recipient",)):
+        definition = _definition(*steps, b=InputVersion("spec_" + "b" * 32, "cv_" + "b" * 32))
+        lines = {"a": _LEVEL_LINES["a"], "b": Lines(keys=frozenset(columns), base=True)}
+        found = level_columns_read(definition, lines)
+        return {dataset_id[-1]: set(found) for dataset_id, found in found.items()}
+
+    kept = {**_AT_COUNTRY, "input": "a"}
+    name = kept["as"]
+    share = {"as": "s", "op": "share", "by": "recipient", "of": "b"}
+    joined = {**share, "op": "join", "input": "a"}
+    assert read(kept, {**share, "input": name}) == {"a": {"recipient"}}
+    assert read({**share, "input": "a"}, {**kept, "input": "s"}) == {"a": {"recipient"}}
+    assert read(joined, {**kept, "input": "s"}) == {"a": {"recipient"}, "b": {"recipient"}}
+    assert read(
+        {**joined, "by": {"recipient": "place"}}, {**kept, "input": "s"}, columns=["place"]
+    ) == {"a": {"recipient"}}
 
 
 @pytest.mark.parametrize(

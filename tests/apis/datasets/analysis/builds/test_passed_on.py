@@ -237,6 +237,23 @@ def test_a_caution_about_members_the_filter_leaves_out_is_left_out(
     assert all(warning["detail"].startswith('In the figures of "measure a": ') for warning in found)
 
 
+@pytest.mark.parametrize(
+    ("kind", "where", "holds"),
+    [
+        ("level_unknown", {"place_level": "Country"}, True),
+        ("level_unknown", {"in": ["country/KEN"]}, False),
+        ("unmatched", {"place_level": "Country"}, False),
+    ],
+)
+def test_a_place_of_unknown_level_stays_named_under_another_filter_on_a_level(kind, where, holds):
+    caution = _step_caution("members_left_out", "country/ZZZ", kind=kind)
+    kept = {**_KENYA, "where": {"column": "place", **where}}
+
+    found = _passed({"a": [caution]}, kept, last_step={"as": "last", "op": "filter"})
+
+    assert len(found) == holds
+
+
 def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label():
     def stated(code: str, **params: Any) -> dict[str, Any]:
         return {"code": code, "severity": "warn", "detail": code, **params}

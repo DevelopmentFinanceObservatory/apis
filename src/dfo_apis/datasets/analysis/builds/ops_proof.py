@@ -212,7 +212,7 @@ _REFUSALS: dict[type[Exception], ProofReason] = {
     CapabilityUnavailable: ProofReason.RESHAPE_REFUSED,
     AnalysisTooLarge: ProofReason.OVER_CEILING,
     OverCeilingError: ProofReason.OVER_CEILING,
-    # A type the graph did not give tells nothing of the recipe, and the next run reads it again.
+    # A type the graph did not give tells nothing of the recipe, so `OpsProver.prove` reads it again.
     GraphReadError: ProofReason.INPUT_UNREADABLE,
 }
 _REFUSED = tuple(_REFUSALS)
@@ -234,6 +234,10 @@ class Unproven:
 
     reason: str
     at: str
+
+
+def _is_unread(proof: object) -> bool:
+    return isinstance(proof, Unproven) and proof.reason == ProofReason.INPUT_UNREADABLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,12 +422,13 @@ def rows_digests(
         name: InputVersion(dataset_id=dataset_id, version_id=inputs.heads[dataset_id])
         for name, dataset_id in definition["inputs"].items()
     }
+    by_name = {name: lines[dataset_id] for name, dataset_id in definition["inputs"].items()}
     request = derived_request(
         definition,
         versions=versions,
-        lines={name: lines[dataset_id] for name, dataset_id in definition["inputs"].items()},
+        lines=by_name,
     )
-    reading = source.reading(definition)
+    reading = source.reading(definition, lines=by_name)
     reading.read_inputs_again(definition, versions)
     return legacy, compute(request, reading)
 
@@ -443,14 +448,20 @@ class OpsProver:
 
     def prove(self, ops_ids: Iterable[str]) -> list[OpsOutcome]:
         """The outcome of each of `ops_ids`, in order, storing a proof per normal form it
-        proves."""
+        proves. One whose inputs could not be read is proven once more after the others, since a
+        read that failed can pass a second time."""
         ids = list(dict.fromkeys(ops_ids))
         with self.store.transaction() as tx:
             recipes = ops_proofs.recipes_of(tx, ids)
         by_id: dict[str, list[StoredRecipe]] = {}
         for recipe in recipes:
             by_id.setdefault(recipe.subject_id, []).append(recipe)
-        return [self._outcome(ops_id, by_id.get(ops_id, [])) for ops_id in ids]
+        found = {ops_id: self._outcome(ops_id, by_id.get(ops_id, [])) for ops_id in ids}
+        self.proven = {key: proof for key, proof in self.proven.items() if not _is_unread(proof)}
+        for ops_id in ids:
+            if _is_unread(found[ops_id].unproven):
+                found[ops_id] = self._outcome(ops_id, by_id[ops_id])
+        return [found[ops_id] for ops_id in ids]
 
     def _outcome(self, ops_id: str, recipes: Sequence[StoredRecipe]) -> OpsOutcome:
         if not recipes:
