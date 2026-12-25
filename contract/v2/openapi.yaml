@@ -7168,8 +7168,7 @@ components:
             - { $ref: "#/components/schemas/SpecId" }
             - { type: "null" }
         content_version: { $ref: "#/components/schemas/VersionId" }
-        label: { type: string }
-        at_mint: { $ref: "#/components/schemas/DescriptionAtMint" }
+        label: { type: string, description: "The name of the dataset. For what a calculation reads, it is the name that the calculation's build gave it, which can differ from the dataset's title today." }
 
     DescriptionStep:
       type: object

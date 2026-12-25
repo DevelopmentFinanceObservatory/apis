@@ -27,6 +27,7 @@ from dfo_apis.datasets.versions.manifests.stored_description import (
     StoredDescription,
     input_record,
 )
+from dfo_apis.presentation.components.card_description import _dataset_names
 from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,
     DimensionFacts,
@@ -313,6 +314,28 @@ def test_the_steps_name_the_datasets_and_their_sources():
     assert {held.ref: held.label for held in stored.record.evidence.labels or ()} == {
         _UK: "United Kingdom"
     }
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["steps", "steps-unknown"])
+def test_a_card_calls_each_dataset_what_the_build_called_it(known):
+    """Its title in today's words can be another, whether or not the steps are known."""
+    stored, _, own = _build(_SUMMED, {"aid": _AID}, _FROM_UK)
+    made = calculation_description(
+        dataset_id=_SUMMED.dataset_id,
+        version_id=_SUMMED.version_id,
+        computed=_DAY,
+        frame=None,
+        continuing=(),
+        steps=own if known else None,
+        inputs={_AID.version_id: _AID.dataset_id},
+        read={_AID.version_id: _BASES[_AID.version_id]},
+        titles={_AID.dataset_id: "Aid to Africa"},
+        labels={_UK: "United Kingdom"},
+    )
+
+    assert (made.record.steps is None) != known
+    assert _dataset_names(made) == {_AID.dataset_id: "Aid to Africa"}
+    assert version_title(stored.inputs[0], _vocabulary()) != "Aid to Africa"
 
 
 def test_the_short_record_of_a_base_keeps_its_title_and_who_its_figures_are_about():

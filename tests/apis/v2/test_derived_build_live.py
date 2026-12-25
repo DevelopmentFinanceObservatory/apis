@@ -5711,19 +5711,25 @@ def test_a_card_of_a_calculation_states_its_steps_down_to_the_data(rig, stored):
 
 
 def test_an_older_calculation_whose_steps_are_unknown_still_names_its_datasets(rig):
-    """Only a build knows the first year of this growth."""
+    """Only a build knows the first year of this growth. The name of a dataset is the stored one, as
+    the contract says of an input, and needs no mark."""
     base = _base(rig)
     grown = {"as": "grown", "op": "growth", "input": "aid"}
     top = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
     created = _build(rig, top)
     assert created.status_code == 201, created.text
     _sql("UPDATE datasets.v2_version SET description = NULL")
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{sentence}', '\"Aid (2)\"') "
+        "WHERE dataset_id = %s",
+        base,
+    )
 
     description = _described(rig, created.json()["id"], kind="key_number")
 
     assert {"steps.version", "caveats"} <= set(description["gaps"]) and description["caveats"] == []
     [read] = description["cite"]["inputs"]
-    assert read["id"] == base and "spec_" not in read["label"]
+    assert (read["id"], read["label"]) == (base, "Aid (2)") and "at_mint" not in read
     assert not any("spec_" in text for text in _said(description | {"steps": []}))
 
 

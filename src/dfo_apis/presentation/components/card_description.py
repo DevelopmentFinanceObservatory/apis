@@ -96,8 +96,8 @@ def _stored_names(held: StoredDescription) -> dict[str, str]:
 
 
 def _dataset_names(held: StoredDescription) -> dict[str, str]:
-    """What the steps call each dataset, by its id."""
-    names: dict[str, str] = {}
+    """What the steps call each dataset, by its id, or, where they are unknown, its stored title."""
+    names = {ref: name for ref, name in _stored_names(held).items() if ref.startswith("spec_")}
     for step in held.record.steps or ():
         read = step.input
         if isinstance(read, VersionRef) and read.label is not MISSING and read.label:
