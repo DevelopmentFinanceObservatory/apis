@@ -150,7 +150,7 @@ def test_the_facts_name_the_unit_with_its_prices(basis, unit):
         files=_FILES,
         release="r",
         resolved=None,
-        basis=basis,
+        price_basis={"dcid:SV": basis}.__getitem__,
     )
 
     assert {each["unit"] for each in facts["series"]} == {unit}
