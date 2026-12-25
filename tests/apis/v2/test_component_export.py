@@ -201,7 +201,8 @@ def test_a_resolved_chart_is_labelled_by_its_series_names_and_never_their_ids(
     chart = {"resolved_payload": {"component": {"series": series}}}
     text = _drawn_text(monkeypatch)
     component_png({"kind": kind, "payload": {"rows": [], "chart": chart}})
-    assert expected <= set(text)
+    # The line under the title joins the one period of the bars to their unit.
+    assert expected <= {part for one in text for part in one.split(" · ")}
     assert not [one for one in text if "s_" in one or "series_id" in one]
     assert text.count("series") <= 1
 
