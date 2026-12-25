@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
 
-from dfo_apis.stores.database import component_live
+from dfo_apis.stores.database import api_heads, component_live
 from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
 
@@ -1088,22 +1088,10 @@ def _clean_latest(column: str) -> str:
     )"""
 
 
-def _api_latest(column: str) -> str:
-    """A SQL expression for the current version behind `/api` of the dataset whose id is in
-    `column`: the one its head names, and without a head the newest stored one that groups or cuts
-    no other. NULL for a dataset with no such version."""
-    return f"""coalesce(
-        (SELECT h.content_version FROM datasets.subject_head h WHERE h.subject_id = {column}),
-        (SELECT v.content_version FROM datasets.version_record v
-          WHERE v.subject_id = {column} AND v.base_content_version IS NULL
-          ORDER BY v.recorded_at DESC, v.content_version DESC LIMIT 1)
-    )"""
-
-
 def api_latest(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, str]:
-    """The current version behind `/api` (`_api_latest`) of each of `dataset_ids` that has one."""
+    """The current version behind `/api` (`api_heads.api_latest`) of each of `dataset_ids` that has one."""
     rows = tx.fetch_all(
-        f"SELECT * FROM (SELECT n.id, {_api_latest('n.id')} AS latest "
+        f"SELECT * FROM (SELECT n.id, {api_heads.api_latest('n.id')} AS latest "
         "FROM unnest(%s::text[]) AS n(id)) AS read WHERE latest IS NOT NULL",
         (sorted(dataset_ids),),
     )
@@ -1115,13 +1103,11 @@ _BLOCKED_DATASETS = f"""
             SELECT b.dataset_id, b.dataset_id FROM datasets.dataset_block b
              WHERE b.lifted_at IS NULL AND NOT {_clean_latest("b.dataset_id")}
             UNION
-            SELECT b.dataset_id, b.dataset_id FROM datasets.dataset_block b
-              JOIN datasets.version_revocation r ON r.subject_id = b.dataset_id
-             WHERE r.content_version = {_api_latest("b.dataset_id")}
+            SELECT dataset_id, dataset_id FROM ({api_heads.REVOKED_BEHIND_API}) AS revoked
 """
 """The datasets a takedown keeps without figures beside those of the `/v2` withdrawals, for
 `read_withdrawn_datasets`: those with a standing block, and those whose current version behind
-`/api` is revoked, whether their block stands or was lifted."""
+`/api` is revoked, whether their block stands or was lifted (`api_heads.REVOKED_BEHIND_API`)."""
 
 
 type WithheldUntil = Literal["lift", "build"]
@@ -1153,10 +1139,11 @@ class WithdrawnDataset(KnownDataset):
 def read_withdrawn_datasets(tx: Transaction) -> tuple[WithdrawnDataset, ...]:
     """Every dataset whose current stored version is withdrawn, or whose block stands
     (`datasets.dataset_block`) with no clean latest version. The current version is
-    `latest_version` for one of `/v2`, and `_api_latest` for one a takedown blocked behind `/api`,
-    whose versions are in no v2 table. It is the one statement of which datasets Search shows no
+    `latest_version` for one of `/v2`, and `api_heads.api_latest` for one a takedown blocked behind
+    `/api`, whose versions are in no v2 table. It is the one statement of which datasets Search shows no
     figure of. A dataset leaves the set when its block is lifted and a clean version becomes its
-    latest, or on `/v2` by that version alone. Search withholds a figure
+    latest, or on `/v2` by that version alone. Behind `/api` the clean version can be that of the id
+    the dataset is served under since, when an export of the code index moved it. Search withholds a figure
     while any dataset of the set has its content (`search.families.dataset_content`), so the figure
     returns when a clean version is the latest of every one taken down.
 

@@ -141,6 +141,10 @@ _OPEN_TWICE = {
     **_OPEN,
     "slots": [*_OPEN["slots"], {"property": "crsSector", "binding": {"state": "unbound"}}],
 }
+_OPEN_THRICE = {
+    **_OPEN_TWICE,
+    "slots": [*_OPEN_TWICE["slots"], {"property": "crsPurpose", "binding": {"state": "unbound"}}],
+}
 _NO_FAMILY = _definition(_FLOWS | {"population_type": "NoFamilyHasThis"})
 _WDI, _CENSUS = "dc/base/WorldDevelopmentIndicators", "dc/base/Kenya_Census"
 # Several datasets publish it, and the code index elects none of them.
@@ -513,14 +517,16 @@ def test_a_takedown_in_v2_withholds_the_content_under_every_id_until_a_build(
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
 
 
-def _head(dataset: str, version: str) -> None:
-    """Make `version` the one the head of `dataset` behind `/api` names."""
+def _head(dataset: str, version: str, *, age: str = "0") -> None:
+    """Make `version` the one the head of `dataset` behind `/api` names, built `age` ago."""
     _sql(
         "INSERT INTO datasets.subject_head (subject_id, content_version, confirmed_at, "
-        "materialised_at) VALUES (%s, %s, now(), now()) "
-        "ON CONFLICT (subject_id) DO UPDATE SET content_version = excluded.content_version",
+        "materialised_at) VALUES (%s, %s, now(), now() - %s::interval) "
+        "ON CONFLICT (subject_id) DO UPDATE SET content_version = excluded.content_version, "
+        "materialised_at = excluded.materialised_at",
         dataset,
         version,
+        age,
     )
 
 
@@ -543,6 +549,50 @@ def test_a_takedown_behind_api_withholds_the_content_under_every_id_until_a_buil
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
     _head(dataset, mint_content_version(frame_sha256=_CORRECTED))
     assert _withheld(store) == set()
+
+
+@pytest.mark.parametrize("bound", ["directly", "by-the-posted-id"])
+def test_a_build_under_the_id_served_now_shows_the_figures_only_while_no_block_stands(
+    store, buckets, command, lift, bound
+):
+    """An export of the code index moved the served id of a dataset, so no build writes the head of
+    the earlier id again."""
+    earlier, now, posted = (_posted(store, each) for each in (_OPEN, _OPEN_TWICE, _OPEN_THRICE))
+    for pair in [(earlier, now)] if bound == "directly" else [(posted, earlier), (posted, now)]:
+        _sql(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            *pair,
+        )
+    corrected = mint_content_version(frame_sha256=_CORRECTED)
+    _recorded(store, earlier)
+    _head(earlier, _V1)
+    assert command(buckets, f"{earlier}@{_V1}")[0] == 0
+    assert lift(earlier, "--apply")[1]["figures_withheld_by"] == {earlier: "build"}
+    every = _under_every_id(_OPEN).keys()
+
+    # The withdrawn rows are refused under the new id too, and a build from before the takedown
+    # says nothing of the corrected source.
+    assert _api_build(store, now, _ROWS).state.revocation is not None
+    assert _api_build(store, now, _CORRECTED).state.revocation is None
+    _head(now, corrected, age="1 day")
+    assert _withheld(store) == every
+    _head(now, corrected)
+    assert _withheld(store) == set()
+
+    unbound = _both_totals(_OPEN)["kept"]
+    for blocked in (earlier, now, posted, unbound):
+        _sql(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            blocked,
+            _CUT,
+        )
+        assert _withheld(store) == every, blocked
+        assert lift(blocked, "--apply")[1]["figures_withheld_by"] == {}
+
+    command(buckets, f"{now}@{corrected}")
+    assert lift(now, "--apply")[1]["figures_withheld_by"] == {earlier: "build", now: "build"}
+    assert _withheld(store) == every
 
 
 @pytest.mark.parametrize("ended_by", ["lift", "source-corrected"])

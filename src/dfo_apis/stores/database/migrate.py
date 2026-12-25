@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal, cast
 
-from dfo_apis.stores.database import connection
+from dfo_apis.stores.database import api_heads, connection
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreError
 from dfo_data_tools.platform.telemetry.job_output import (
@@ -592,7 +592,8 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         # shows and builds a withheld content under another of them. The count is that of the
         # datasets Search withholds (`v2_versions.read_withdrawn_datasets`) or a block refuses:
         # those with a block that stands, and those whose latest version is withdrawn, on `/v2` or,
-        # for a dataset with a block that stands or was lifted, behind `/api`.
+        # for a dataset with a block that stands or was lifted, behind `/api`
+        # (`api_heads.REVOKED_BEHIND_API`).
         StateCheck(
             "withheld_contents_present",
             "withdrawn_contents",
@@ -601,15 +602,8 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "WHERE lifted_at IS NULL UNION ALL SELECT d.dataset_id, 'withdrawn_latest_version' "
             "FROM datasets.withdrawal w JOIN datasets.v2_version v ON v.id = w.version_id "
             "JOIN datasets.v2_dataset d ON d.dataset_id = v.dataset_id AND d.latest_version = v.id "
-            "UNION ALL SELECT b.dataset_id, 'withdrawn_latest_version' "
-            "FROM datasets.dataset_block b "
-            "JOIN datasets.version_revocation r ON r.subject_id = b.dataset_id "
-            "WHERE r.content_version = coalesce("
-            "(SELECT h.content_version FROM datasets.subject_head h "
-            "WHERE h.subject_id = b.dataset_id), "
-            "(SELECT n.content_version FROM datasets.version_record n "
-            "WHERE n.subject_id = b.dataset_id AND n.base_content_version IS NULL "
-            "ORDER BY n.recorded_at DESC, n.content_version DESC LIMIT 1))"
+            "UNION ALL SELECT dataset_id, 'withdrawn_latest_version' "
+            f"FROM ({api_heads.REVOKED_BEHIND_API}) AS revoked"
             ") AS withheld GROUP BY dataset_id ORDER BY dataset_id",
             created_by="1029_v2_dataset_block.sql",
         ),

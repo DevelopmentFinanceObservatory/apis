@@ -698,10 +698,14 @@ def test_a_refusal_names_the_first_withheld_datasets_and_what_ends_each(store):
     assert all("admin lift-block" in each["next"] for each in refusal.datasets)
 
 
-@pytest.mark.parametrize("headed", [True, False], ids=["head", "no-head"])
-def test_a_dataset_behind_api_is_counted_after_the_lift_until_a_clean_version(store, headed):
+@pytest.mark.parametrize(
+    ("headed", "built"),
+    [(True, "spec_x"), (False, "spec_x"), (True, "spec_y")],
+    ids=["head", "no-head", "head-of-the-id-served-now"],
+)
+def test_a_dataset_behind_api_is_counted_after_the_lift_until_a_clean_version(store, headed, built):
     """The count is that of the datasets Search withholds, by the same rule."""
-    clean = ("spec_x", "cv_" + "4" * 32)
+    clean = (built, "cv_" + "4" * 32)
 
     def withheld() -> list[tuple[str, str]]:
         refusals = verify_compatible(connect=connect_live, other=migrate.migration_manifest())
@@ -739,8 +743,22 @@ def test_a_dataset_behind_api_is_counted_after_the_lift_until_a_clean_version(st
         )
         if headed:
             tx.execute(
-                "UPDATE datasets.subject_head SET content_version = %s WHERE subject_id = %s",
-                clean[::-1],
+                "INSERT INTO datasets.subject_head (subject_id, content_version, confirmed_at, "
+                "materialised_at) VALUES (%s, %s, now(), now()) ON CONFLICT (subject_id) "
+                "DO UPDATE SET content_version = excluded.content_version",
+                clean,
+            )
+        if built != "spec_x":
+            for each in ("spec_x", built):
+                tx.execute(
+                    "INSERT INTO datasets.spec_registry (spec_id, identity_version, "
+                    "identity_bytes, identity_digest) VALUES (%s, 'spec1', '{}', '')",
+                    (each,),
+                )
+            tx.execute(
+                "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) "
+                "VALUES ('spec_x', %s)",
+                (built,),
             )
     assert withheld() == []
 
