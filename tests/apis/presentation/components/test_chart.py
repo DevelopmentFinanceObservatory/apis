@@ -698,6 +698,10 @@ def test_charts_and_dimension_pickers_resolve_graph_labels() -> None:
     assert picker["labels"] == {_ETH: "Ethiopia"}
 
 
+_IN_DOLLARS = {"numerator": "USDollar", "denominator": "USDollar"}
+_PER_HEAD = {"numerator": "USDollar", "denominator": "Person"}
+
+
 @pytest.mark.parametrize("kind", ["line", "bar", "table", "key_number"])
 @pytest.mark.parametrize(
     ("unit", "prices", "stated"),
@@ -711,6 +715,9 @@ def test_charts_and_dimension_pickers_resolve_graph_labels() -> None:
         ("USDollar", None, "USDollar"),
         ("Person", "current", "Person"),
         (None, "current", None),
+        (_IN_DOLLARS, "current", "Ratio"),
+        (_IN_DOLLARS, None, _IN_DOLLARS),
+        (_PER_HEAD, "current", _PER_HEAD),
         (None, "declared", {"currency": "USD", "prices": "constant", "base_year": 2015}),
     ],
 )

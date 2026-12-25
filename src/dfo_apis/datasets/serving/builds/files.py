@@ -60,7 +60,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, ComposedUnit, UnitCel
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
 from dfo_apis.datasets.render.unit_labels import composed_prices_label, unit_label
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, native_parts
+from dfo_apis.datasets.serving.builds.native_units import RATIO, NativeBasis, is_ratio, native_parts
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -325,9 +325,11 @@ class _FacetLabels:
     def _unit_label(self, unit: UnitCell | None, basis: NativeBasis | None) -> str | None:
         """The label of a `unit` cell, as v1's long download names it (`unit_label`): a currency
         by its price basis and noun, with the base year its series is declared at, any other native unit by its graph name. A quotient of money
-        has the prices of its sides. Any other composed unit has none, since its cell already states
+        is a ratio where its sides are in one unit (`is_ratio`), else has the prices of its sides. Any other composed unit has none, since its cell already states
         both sides."""
         if isinstance(unit, ComposedUnit):
+            if is_ratio(unit, basis):
+                return RATIO
             return composed_prices_label(unit, native_prices=self._quotient_prices)
         parts = native_parts(unit, basis)
         return None if parts is None else unit_label(parts, self._name(unit)) or None

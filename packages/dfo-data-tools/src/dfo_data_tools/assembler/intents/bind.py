@@ -252,21 +252,22 @@ def _unit(*, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]]
     the frame knows them (`ResolvedFrame.priced_unit`), else a dcid by its label when it has one.
 
     Coordinate groups are non-empty and units are uniform. Empty input returns `None`, and a
-    converted unit passes through unchanged. A composed unit binds each side as a part."""
+    converted unit passes through unchanged. A composed unit is the words the frame has
+    for it, or binds each side as a part."""
     unit = rows[0].get(UNIT_COLUMN) if rows else None
     labels = resolved_frame.labels
-    if sides := composed_unit_sides(unit):
+    sides = composed_unit_sides(unit)
+    native = unit is None or isinstance(unit, str)
+    priced_unit = resolved_frame.priced_unit if rows and (native or sides) else None
+    if priced_unit is not None and (priced := priced_unit(unit)) is not None:
+        return priced
+    if sides:
         numerator, denominator = sides
         return {
             "numerator": _unit_part(part=numerator, labels=labels),
             "denominator": _unit_part(part=denominator, labels=labels),
         }
-    if unit is not None and not isinstance(unit, str):
-        return unit
-    priced_unit = resolved_frame.priced_unit
-    if rows and priced_unit is not None and (priced := priced_unit(unit)) is not None:
-        return priced
-    return None if unit is None else labels.get(unit, unit)[:LABEL_MAX]
+    return labels.get(unit, unit)[:LABEL_MAX] if isinstance(unit, str) else unit
 
 
 def _unit_part(*, part: object, labels: Mapping[str, str]) -> object:

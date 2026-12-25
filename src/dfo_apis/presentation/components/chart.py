@@ -184,7 +184,7 @@ def draw_chart(
     stored_selection: bool = False,
     saved_on: SavedOn | None = None,
     led: bool = True,
-    priced_unit: Callable[[str | None], Mapping[str, object] | None] | None = None,
+    priced_unit: Callable[[object], Mapping[str, object] | str | None] | None = None,
 ) -> ChartDrawing:
     """Resolve and validate a drawing without changing either store. With `saved_on`, a mapped
     card's, the selection binds by v1's rules, which read the version the card was made on only
