@@ -13,6 +13,7 @@ from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import asdict, dataclass, field, fields, replace
+from itertools import pairwise
 from typing import Literal, NamedTuple
 
 from dfo_apis.search.binding.bind import (
@@ -270,9 +271,16 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_axis_for_text,
 )
+from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.events import Event, EventSink, FrameEvent
-from search.engine.purpose_words import purpose_only_words
+from search.engine.purpose_words import (
+    code_name_words,
+    following_words,
+    names_of,
+    other_name_pairs,
+    purpose_only_words,
+)
 from search.engine.region.admissibility import (
     draft_evidence,
     judge_measure_and_roles,
@@ -4225,11 +4233,12 @@ def _purpose_words(
     index: CodeIndex, other_systems: frozenset[str], datasets: frozenset[str]
 ) -> frozenset[str]:
     """The folded words that the names of purpose codes hold, less those that ask for a flow,
-    `FUNCTION_WORDS`, and the words of each code of `other_systems` that a shape of `datasets`
-    can bind (`bindable_codes`)."""
+    `FUNCTION_WORDS`, `CONNECTIVES`, and the words of each code of `other_systems` that a shape
+    of `datasets` can bind (`bindable_codes`)."""
     bindable = bindable_codes(index, datasets=datasets) if other_systems else frozenset()
+    words = code_name_words(index)
     purposes: set[str] = set()
-    others = {fold_word(word) for word in FUNCTION_WORDS | _FLOW_WORDS}
+    others = {fold_word(word) for word in FUNCTION_WORDS | CONNECTIVES | _FLOW_WORDS}
     for row in index.codes:
         if row.code_system == _PURPOSE_SYSTEM:
             held = purposes
@@ -4239,14 +4248,44 @@ def _purpose_words(
             held = others
         else:
             continue
-        held.update(
-            fold_word(word) for text in (row.label, *row.synonyms) for word in words_of(text)
-        )
+        held.update(word for text in names_of(row) for word in words[text])
     return frozenset(purposes - others)
 
 
-def _sector_words(shape: ShapeDraft, index: CodeIndex) -> frozenset[str]:
-    """The folded words that name a sector on `shape` (`_purpose_words`). Only a shape of the
+# The noun of the DAC's terms for all that moves to a country: "total resource flows".
+_FLOW_NOUN = fold_word("flows")
+
+
+def _other_term_words(state: ResolveState, index: CodeIndex) -> frozenset[str]:
+    """The folded words of the variable that belong to a term of another kind than a sector:
+
+    - two words that stand together in a name of another code system (`other_name_pairs`):
+      "budget support", "multilateral organisations". Neither says it alone.
+    - a word a dataset declares for a kind of party (`DatasetDeclaration.stated_words`,
+      `party_words`): "bilateral", and "multilaterals" in "aid to multilaterals".
+    - a noun for a party or a place (`class_noun_axis`): "donors".
+    - a word directly before "flows" that no purpose's name opens with (`following_words`), so
+      that alone it says no sector: "resource" in "total resource flows"."""
+    words = {
+        fold_word(declared.word)
+        for dataset in index.datasets.values()
+        for declared in (*dataset.stated_words, *dataset.party_words)
+    }
+    tokens = word_tokens(state.variable)
+    words |= {fold_word(token.text) for token in tokens if class_noun_axis(token.text)}
+    folded = [fold_word(token.text) for token in tokens]
+    following, together = following_words(index), other_name_pairs(index)
+    for pair in pairwise(folded):
+        if pair in together:
+            words.update(pair)
+        elif pair[1] == _FLOW_NOUN and pair[0] in following:
+            words.add(pair[0])
+    return frozenset(words)
+
+
+def _sector_words(state: ResolveState, shape: ShapeDraft, index: CodeIndex) -> frozenset[str]:
+    """The folded words that name a sector on `shape` (`_purpose_words`), less those the
+    variable says as part of another term (`_other_term_words`). Only a shape of the
     aid tables has any, one with a slot on a code system of the index. A table with no sectors
     states its measure by the names of its own codes, so their words name none there:
     "multilateral organisations" on DAC1."""
@@ -4254,8 +4293,11 @@ def _sector_words(shape: ShapeDraft, index: CodeIndex) -> frozenset[str]:
     if not systems:
         return frozenset()
     if _PURPOSE_SYSTEM in systems:
-        return _purpose_words(index, frozenset(), frozenset())
-    return _purpose_words(index, frozenset(systems), frozenset(shape_datasets(shape, index)))
+        named = _purpose_words(index, frozenset(), frozenset())
+    else:
+        datasets = frozenset(shape_datasets(shape, index))
+        named = _purpose_words(index, frozenset(systems), datasets)
+    return named - _other_term_words(state, index)
 
 
 # The codes a refusal names for the words of a sector.
@@ -4809,7 +4851,7 @@ def _coverage_reading(
     free = _free_readers(state, shape, tokens, spans, index)
     measure_words = _member_measure_words(state)
     served = served_member_names(state).values()
-    sectors = _sector_words(shape, index)
+    sectors = _sector_words(state, shape, index)
     if served and None not in served:
         sectors -= measure_words or frozenset()
     headline = headline_positions(tokens) if waits_for_the_scope(shape) else ()
@@ -5235,7 +5277,7 @@ def _nominated_words(state: ResolveState, shape: ShapeDraft) -> tuple[str, ...]:
             free.base,
         ],
         [free.conversational, ("measure", _measure_reader(words)), free.count, free.role],
-        _sector_words(shape, get_index()),
+        _sector_words(state, shape, get_index()),
     )
     return tuple(
         dict.fromkeys(
