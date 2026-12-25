@@ -83,7 +83,7 @@ topics, and for the topic families that group indicators across agencies
 (`undata/topic/sdgf/...`). No agency segment may shadow one."""
 
 type ExclusionReason = Literal["superseded_by_dfo", "superseded_by_un_system"]
-type SeriesFault = Literal["archive_copies_summed"]
+type SeriesFault = Literal["archive_copies_summed", "wrong_at_source"]
 type SeriesSide = Literal["provider", "recipient"]
 type SeriesMeasurementQualifier = Literal["Nominal", "PurchasingPowerParity", "RealValue"]
 
@@ -105,6 +105,7 @@ _Delimiter = Annotated[str, Field(pattern=r"^[^A-Za-z0-9/\s]+$")]
 type ConstraintKey = tuple[str, frozenset[tuple[str, str]]]
 """A variable id read as its series code and its constraint pairs, order ignored."""
 _Label = Annotated[str, Field(min_length=1)]
+_Sentence = Annotated[str, Field(pattern=r"^\S+ .*\S\.$")]
 _Ref = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*(/[A-Za-z0-9_.-]+)+$")]
 _AliasName = Annotated[str, Field(pattern=r"\S")]
 
@@ -192,11 +193,23 @@ another origin supersedes it."""
 class BaseSeriesExclusion(_Model):
     """Variables whose figures under one admitted base provenance are wrong. The API admits
     none of their facets under it. `reason` says what is wrong: `archive_copies_summed`, the
-    publisher's file adds up one copy of each figure per archived release."""
+    publisher's file adds up one copy of each figure per archived release, or
+    `wrong_at_source`, any other fault, which `cause` then states in a sentence. The sentence
+    is for the registry's readers, and no response has it."""
 
     provenance: _BaseProvenance
     reason: SeriesFault
+    cause: _Sentence | None = None
     series: tuple[_Dcid, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _states_the_cause_of_a_general_fault(self) -> Self:
+        if (self.reason == "wrong_at_source") != (self.cause is not None):
+            raise ValueError(
+                f"{self.provenance!r} excludes series as {self.reason!r}: 'wrong_at_source' "
+                "needs a `cause`, and no other reason takes one"
+            )
+        return self
 
     @model_validator(mode="after")
     def _names_no_un_series(self) -> Self:
