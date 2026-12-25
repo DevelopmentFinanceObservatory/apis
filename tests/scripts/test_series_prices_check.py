@@ -12,6 +12,7 @@ from scripts.series_prices import (
     misstated,
     places_apart,
     renamed,
+    shared_currencies,
     unproven,
 )
 
@@ -174,3 +175,42 @@ def test_a_series_that_the_graph_names_anew_is_no_longer_misnamed():
     assert "two_KD" in problem and "2015" in problem
     [problem] = renamed(misnamed, {"one_KD": misnamed["one_KD"]})
     assert "two_KD" in problem
+
+
+def _currency_values(
+    place: str, official: dict[int, float], converted: dict[int, float]
+) -> dict[tuple[str, str], dict[str, float]]:
+    """The served values that give `place` these exchange rates, and its output these ones."""
+    local, dollars = series_prices._OUTPUT
+    return {
+        (series_prices._IN_USE, place): {str(year): rate for year, rate in official.items()},
+        (local, place): {str(year): 10 * rate for year, rate in converted.items()},
+        (dollars, place): {str(year): 10.0 for year in converted},
+    }
+
+
+@pytest.mark.parametrize(
+    ("official", "converted", "since"),
+    [
+        pytest.param({}, {}, 2018, id="as-the-others"),
+        # A currency given up in 2021, whose amounts are served at one fixed rate.
+        pytest.param({2018: 7.0, 2019: 7.0, 2020: 7.0}, {}, 2021, id="joined"),
+        pytest.param({}, {2018: 0.1, 2019: 0.2, 2020: 0.7}, 2021, id="joined-by-output-alone"),
+        pytest.param({}, {2020: 1.3}, 2018, id="one-year-at-another-rate"),
+        pytest.param({2022: 7.0}, {}, None, id="not-yet-joined"),
+        pytest.param({}, dict.fromkeys(range(2018, 2023), 0.3), None, id="served-in-dollars"),
+    ],
+)
+def test_a_place_shares_a_currency_from_the_year_its_rates_are_those_of_the_others(
+    official, converted, since
+):
+    rate = dict.fromkeys(range(2018, 2023), 1.0)
+    values = {}
+    for place in _PLACES[:2]:
+        values |= _currency_values(place, rate, rate)
+    values |= _currency_values(_KEN, rate | official, rate | converted)
+
+    found = shared_currencies(dict.fromkeys(_PLACES, "CurrencyOne"), values)
+
+    others = dict.fromkeys(_PLACES[:2], 2018)
+    assert found == {"CurrencyOne": others | ({_KEN: since} if since else {})}

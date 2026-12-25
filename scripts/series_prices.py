@@ -27,12 +27,19 @@ at the place are listed too, since a reader is sent to the others. Where too few
 in the base year to tell, the ones that equal their pair in it are listed (`checked`), and one is
 combined with any other than those with a caution.
 
+A country that adopts a currency has its earlier amounts in local currency converted at one fixed
+rate, so they are in the unit of the others and in no currency that was in use with theirs. The
+script lists each place that shares a currency with another, by the graph's `nationalCurrencyOf`,
+from the first year in which its official exchange rate is theirs and its output in local currency is
+at that rate (`shared_currencies`).
+
 `--check` reads the same values. It fails where that list is another one than the file has, so that a
 place whose series can no longer be compared is named, where
 the amounts of a place in dollars do not share the `base_year` that their collection declares, and
 where a series equals its pair in another year at most places, as after the World Bank changes a base
 year for some series and not for others. It also fails where the graph no longer gives a misnamed
-series the name listed for it, so that its entry can go.
+series the name listed for it, so that its entry can go, and where a place shares a currency from
+another year than is listed, as after one more country adopts the euro.
 
 Both need `SEARCH_GRAPH_BASE` and take `SEARCH_GRAPH_TOKEN` as `scripts/record_per_n_units.py` does.
 """
@@ -189,6 +196,17 @@ _RATES: Mapping[str, SeriesCurrency] = {
     "worldBank/PA_NUS_PPP": "international",
     "worldBank/PA_NUS_PRVT_PP": "international",
 }
+# What tells the currency of the amounts of a place in each year: the official exchange rate, and the
+# output in local currency and in dollars.
+_IN_USE = "worldBank/PA_NUS_FCRF"
+_OUTPUT = ("worldBank/NY_GDP_MKTP_CN", "worldBank/NY_GDP_MKTP_CD")
+_SHARED_BY = "World Development Indicators"
+# The most that two exchange rates of one currency differ by in a year.
+_SAME_RATE = 0.01
+# The World Bank converts output at another rate than the official one where that is far from the
+# one in use, and by fiscal years at some places. A place whose output is further than this from the
+# official rate, in two years or more on end, is served in another currency.
+_OTHER_RATE = 0.15
 _COUNTRIES = "Earth<-containedInPlace+{typeOf:Country}"
 # The most two figures of one amount differ by, from rounding.
 _ROUNDING = 1e-4
@@ -283,9 +301,14 @@ def check() -> None:
     """Compare each series at constant prices with its pair at current prices, in served values."""
     pairs = _pairs()
     dollars = _in_constant_dollars()
-    values = _values({series for _, *each in pairs for series in each} | {*dollars.values()})
+    values = _values(
+        {series for _, *each in pairs for series in each} | {*dollars.values(), _IN_USE, *_OUTPUT}
+    )
     problems = unproven(pairs, values, declared=_base_years(), listed=_listed_apart())
     problems += misstated(_listed_places(), found=_stated(pairs, values, dollars=dollars))
+    problems += shared_otherwise(
+        _listed_currencies(), found=shared_currencies(_national_currencies(), values)
+    )
     misnamed = _misnamed()
     problems += renamed(misnamed, _graph_names(misnamed))
     if problems:
@@ -397,6 +420,139 @@ def renamed(misnamed: Mapping[str, str], names: Mapping[str, str]) -> list[str]:
         for series, listed in misnamed.items()
         if names.get(series) != listed
     ]
+
+
+type _Shared = dict[str, dict[str, int]]
+"""The first year of each place that shares a currency, by the unit of that currency."""
+
+
+def shared_currencies(
+    units: Mapping[str, str], values: Mapping[tuple[str, str], Mapping[str, float]]
+) -> _Shared:
+    """The places that share a currency, given the unit of each one's (`units`), with the first year
+    from which its amounts in local currency are in the currency in use there and in the others."""
+    members: dict[str, list[str]] = defaultdict(list)
+    for place, unit in units.items():
+        members[unit].append(place)
+    found: _Shared = {}
+    for unit, places in sorted(members.items()):
+        since = _first_years({place: _rates(place, values) for place in sorted(places)})
+        if len(since) > 1:
+            found[unit] = since
+    return found
+
+
+@dataclass(frozen=True, slots=True)
+class _Rates:
+    """The official exchange rate of a place by year (`official`), and the one that its output is
+    converted at (`converted`)."""
+
+    official: Mapping[str, float]
+    converted: Mapping[str, float]
+
+    def other_currency(self, year: str) -> bool:
+        """Whether output is in another currency than the one in use in `year`."""
+        return self._far(year) and self._far(str(int(year) - 1))
+
+    def _far(self, year: str) -> bool:
+        if not self.official.get(year) or year not in self.converted:
+            return False
+        return abs(self.converted[year] / self.official[year] - 1) > _OTHER_RATE
+
+    def of(self, year: str) -> float | None:
+        return self.official.get(year) or self.converted.get(year)
+
+
+def _rates(place: str, values: Mapping[tuple[str, str], Mapping[str, float]]) -> _Rates:
+    local, dollars = (values.get((series, place), {}) for series in _OUTPUT)
+    return _Rates(
+        official=values.get((_IN_USE, place), {}),
+        converted={year: local[year] / dollars[year] for year in local if dollars.get(year)},
+    )
+
+
+def _first_years(rates: Mapping[str, _Rates]) -> dict[str, int]:
+    """The first year from which each place of `rates` has the exchange rate of the others in every
+    year up to the last. A place that has another one in the last year is in none."""
+    years = {year for each in rates.values() for year in (*each.official, *each.converted)}
+    sharing = dict(rates)
+    since: dict[str, int] = {}
+    for year in sorted(years, reverse=True):
+        sharing = {place: each for place, each in sharing.items() if not each.other_currency(year)}
+        official = Counter(
+            float(f"{rate:.3g}") for each in sharing.values() if (rate := each.official.get(year))
+        )
+        if not official:
+            continue
+        common = official.most_common(1)[0][0]
+        sharing = {
+            place: each
+            for place, each in sharing.items()
+            if (rate := each.of(year)) is None or abs(rate / common - 1) <= _SAME_RATE
+        }
+        in_use = [place for place, each in sharing.items() if each.of(year)]
+        if len(in_use) < 2:
+            break
+        since |= dict.fromkeys(in_use, int(year))
+    return dict(sorted(since.items()))
+
+
+def shared_otherwise(listed: Mapping[str, Mapping[str, int]], *, found: _Shared) -> list[str]:
+    """The places that share a currency from another year in `found` than is `listed`."""
+    return [
+        f"{unit}: {place} is listed from {was}, and shares it from {now}"
+        for unit in sorted(listed.keys() | found.keys())
+        for place in sorted({*listed.get(unit, {}), *found.get(unit, {})})
+        if (was := listed.get(unit, {}).get(place)) != (now := found.get(unit, {}).get(place))
+    ]
+
+
+def _listed_currencies() -> _Shared:
+    listed = tomllib.loads(packaged_series_prices().read_text("utf-8"))
+    return listed["shared_currencies"][_SHARED_BY]
+
+
+def currency_lines(found: _Shared) -> list[str]:
+    """The lines of the file for the places that `shared_currencies` finds."""
+    lines = [
+        "# The places whose amounts of a collection in current local currency are in the currency of",
+        "# others too, each with the first year in which it was the one in use there. The amounts of",
+        "# earlier years are of an older currency, converted at one fixed rate.",
+    ]
+    for unit, places in found.items():
+        lines.append(f'[shared_currencies."{_SHARED_BY}"."{unit}"]')
+        lines += [*(f'"{place}" = {since}' for place, since in places.items()), ""]
+    return lines
+
+
+def _national_currencies() -> dict[str, str]:
+    """The unit of the one national currency of each country, by the graph's `nationalCurrencyOf`."""
+    units: list[str] = []
+    of: dict[str, set[str]] = defaultdict(set)
+    with _graph() as graph:
+
+        def read(nodes: Sequence[str], prop: str, token: str | None = None) -> dict[str, Any]:
+            params = [*(("nodes", each) for each in nodes), ("property", prop)]
+            params += [("nextToken", token)] if token else []
+            return graph.get("/v2/node", params=params).raise_for_status().json()
+
+        token = None
+        while token is not None or not units:
+            page = read(["CurrencyUnit"], "<-typeOf", token)
+            units += [
+                node["dcid"] for node in page["data"]["CurrencyUnit"]["arcs"]["typeOf"]["nodes"]
+            ]
+            token = page.get("nextToken") or None
+        for at in range(0, len(units), 100):
+            data = read(units[at : at + 100], "->[nationalCurrencyOf, typeOf]")["data"]
+            for unit, held in data.items():
+                for node in held.get("arcs", {}).get("nationalCurrencyOf", {}).get("nodes", ()):
+                    of[node["dcid"]].add(unit)
+    return {
+        place: next(iter(named))
+        for place, named in of.items()
+        if len(named) == 1 and place.startswith("country/")
+    }
 
 
 def _pairs() -> list[tuple[tuple[str, str], str, str]]:
@@ -743,7 +899,10 @@ def main(build: Path, world_bank: Path) -> None:
     file.write_text("\n".join(lines).rstrip() + "\n", "utf-8")
     pairs = _pairs()
     dollars = _in_constant_dollars()
-    values = _values({series for _, *each in pairs for series in each} | {*dollars.values()})
+    values = _values(
+        {series for _, *each in pairs for series in each} | {*dollars.values(), _IN_USE, *_OUTPUT}
+    )
+    lines += currency_lines(shared_currencies(_national_currencies(), values))
     lines += local_base_years(_stated(pairs, values, dollars=dollars))
     file.write_text("\n".join(lines).rstrip() + "\n", "utf-8")
     for amount, series in found.items():

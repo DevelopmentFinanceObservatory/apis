@@ -187,7 +187,17 @@ _VARIABLE_MARK = "\x01"
 
 
 # What the engine adds to the two units of a refusal.
-_SAID_OF_SIDES = ("sides", "places_apart", "unlike_at", "alike_elsewhere")
+_MOST_NAMED = 3
+"""The most places that a sentence names. It counts them where there are more."""
+
+_SAID_OF_SIDES = (
+    "sides",
+    "places_apart",
+    "unlike_at",
+    "alike_elsewhere",
+    "shared_from",
+    "places_before",
+)
 
 
 def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
@@ -410,6 +420,21 @@ def _amounts_apart(
             edit = (
                 "Keep one place with a filter step before it" if ranks else "Keep the places apart"
             )
+            if year := refusal.fix.get("shared_from"):
+                before = refusal.fix["places_before"]
+                places = (
+                    f"{len(before)} of them"
+                    if len(before) > _MOST_NAMED
+                    else _listed([f"{_MARK}{place}{_MARK}" for place in before])
+                )
+                own = (
+                    f"in the currency they share, which {places} did not use in every year it reads"
+                )
+                edit = (
+                    f"Give {step} a period that starts in {year} or later"
+                    if ranks
+                    else f"Keep the periods from {year} with a filter step before it"
+                )
             return f"{step} {does}, and {each} is {own}. {edit}{way}."
         two = None not in {about["place"] for about in read.values()}
         edit = "Use figures of one place on both sides" if two else "Pair the two sides by place"

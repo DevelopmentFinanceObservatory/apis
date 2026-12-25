@@ -9,7 +9,8 @@ The prices that the registry declares for a UN series come first.
 The same file lists the series whose name in the graph states another base year than their amounts
 are at, each with its publisher's name (`publisher_name`), and the places whose series in constant
 local currency are not known to have one base year (`local_base_years`), each with the reason: they
-have several (`no_one_base_year`), or it cannot be checked (`base_year_not_checked`).
+have several (`no_one_base_year`), or it cannot be checked (`base_year_not_checked`). It lists the
+places that share a currency too, with the first year of each (`shared_currencies`).
 """
 
 from __future__ import annotations
@@ -141,6 +142,15 @@ def _places_listed(amount: SeriesAmount) -> Mapping[str, Mapping[str, Any]]:
     return _listed()["local_base_years"].get(amount.collection, {})
 
 
+def shared_currencies(amount: SeriesAmount | None) -> Mapping[str, Mapping[str, int]]:
+    """The places whose amounts in the collection of `amount`, in current local currency, are in the
+    same currency as another place's, by the unit of that currency, each with the first year in
+    which it was the currency in use there. Empty for any other `amount`."""
+    if amount is None or (amount.currency, amount.prices) != ("local", "current"):
+        return {}
+    return _listed()["shared_currencies"].get(amount.collection, {})
+
+
 @cache
 def without_constant_dollars(series: str) -> frozenset[str]:
     """The places of `no_one_base_year` at which `series`, in constant US dollars, has no values."""
@@ -190,6 +200,7 @@ __all__ = [
     "packaged_series_prices",
     "publisher_name",
     "rate_currency",
+    "shared_currencies",
     "with_publisher_name",
     "without_constant_dollars",
 ]

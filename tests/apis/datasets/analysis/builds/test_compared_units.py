@@ -151,6 +151,7 @@ def _evaluated(
     places: tuple[str | tuple[str, ...], str | tuple[str, ...]] = ("country/KEN", "country/KEN"),
     populations: tuple[str, str] = ("", ""),
     role: str = _PLACE,
+    years: tuple[str, ...] = ("2020", "2021"),
 ) -> Evaluation:
     """The calculation of `steps` over 10 in the first of `units` and 4 in the second,
     whose statistical variables are `measures` and have the measurement `qualifiers`, each at its one
@@ -166,7 +167,7 @@ def _evaluated(
             [
                 (f"dcid:{measure or name}", each, year, value, unit)
                 for each in _held(place)
-                for year in ("2020", "2021")
+                for year in years
             ],
         )
         for (name, version), value, unit, place, measure in zip(
@@ -840,6 +841,89 @@ def test_local_currency_of_several_places_makes_no_one_figure(
     assert len(built(of_itself)) == 4
     kept = {"column": "place", "in": list(_TWO_PLACES)}
     assert len(built({"as": "l", "op": "filter", "input": "a", "where": kept})) == 4
+
+
+_RANK = {"as": "top", "op": "rank", "input": "a", "by": "value", "order": "desc", "limit": 10}
+
+
+def _of_places(monkeypatch, *steps, places, measure=_LOCAL_GDP, unit=None, years=("2020", "2021")):
+    return _built(
+        monkeypatch,
+        (unit, unit),
+        *steps,
+        qualifiers=("", ""),
+        measures=(measure, measure),
+        places=(places, places),
+        years=years,
+    )
+
+
+@pytest.mark.parametrize(
+    ("places", "unit", "label"),
+    [
+        (("country/DEU", "country/FRA"), "CurrencyEUR", "Current euros"),
+        (("country/BEN", "country/SEN"), "CurrencyXOF", "Current West African CFA francs"),
+        (("country/CMR", "country/GAB"), "CurrencyXAF", "Current Central African CFA francs"),
+    ],
+)
+def test_amounts_of_places_with_one_currency_are_added_up_and_ranked_in_it(
+    monkeypatch, places, unit, label
+):
+    basis = NativeBasis("current", currency="local")
+    for operation, value in (("sum", 20.0), ("mean", 10.0)):
+        rows = _of_places(monkeypatch, {**_TOTALS[0], "operation": operation}, places=places)
+        assert [(row["value"], row["unit"]["ref"]) for row in rows] == [(value, unit)] * 2
+    ranked = _of_places(monkeypatch, {**_RANK, "period": 2021}, places=places)
+    assert [row["unit"]["ref"] for row in ranked] == [unit] * 2
+    assert native_label(unit, basis, None) == label
+    # Two totals in one currency divide.
+    ratio = {**_two(_QUOTIENT), "input": "a_total", "of": "b_total"}
+    assert _of_places(monkeypatch, *_TOTALS, ratio, places=places)[0]["value"] == 2.5
+
+
+@pytest.mark.parametrize(
+    ("places", "measure"),
+    [
+        pytest.param(("country/DEU", "country/SEN"), _LOCAL_GDP, id="two-currencies"),
+        pytest.param(("country/SEN", "country/CMR"), _LOCAL_GDP, id="two-cfa-francs"),
+        pytest.param(("country/ISR", "country/PSE"), _LOCAL_GDP, id="served-in-dollars"),
+        pytest.param(("country/DEU", "country/KEN"), _LOCAL_GDP, id="one-not-known"),
+        pytest.param(("country/DEU", "country/FRA"), "worldBank/NY_GDP_MKTP_KN", id="constant"),
+    ],
+)
+@pytest.mark.parametrize("step", [_TOTALS[0], {**_RANK, "period": 2021}], ids=["sum", "rank"])
+def test_amounts_are_not_put_together_where_one_currency_is_not_shown(
+    monkeypatch, step, places, measure
+):
+    with pytest.raises(AnalysisRefused) as refused:
+        _of_places(monkeypatch, step, places=places, measure=measure)
+
+    assert refused.value.code is RefusalCode.UNIT_HETEROGENEOUS
+    assert "local currency of each place" in str(refused.value)
+    in_dollars = _GDP if measure == _LOCAL_GDP else in_current_dollars(measure)
+    assert f"read {in_dollars} for a" in str(refused.value)
+    assert _of_places(monkeypatch, step, places=places, measure=in_dollars, unit="USDollar")
+
+
+def test_years_before_a_place_had_the_currency_are_refused_with_the_first_that_all_have(
+    monkeypatch,
+):
+    at = {"places": ("country/DEU", "country/HRV"), "years": ("2022", "2023", "2024")}
+    with pytest.raises(AnalysisRefused) as refused:
+        _of_places(monkeypatch, _TOTALS[0], **at)
+    assert "country/HRV did not use" in str(refused.value)
+    assert "Keep the periods from 2023 with a filter step before it" in str(refused.value)
+    assert f"read {_GDP} for a" in str(refused.value)
+    where = {"column": "period", "comparison": ">=", "value": 2023}
+    kept = {"as": "kept", "op": "filter", "input": "a", "where": where}
+    assert len(_of_places(monkeypatch, kept, {**_TOTALS[0], "input": "kept"}, **at)) == 2
+
+    # A ranking reads the years of its period alone.
+    over = {**_RANK, "operation": "mean"}
+    with pytest.raises(AnalysisRefused) as refused:
+        _of_places(monkeypatch, {**over, "period": {"from": 2022, "to": 2024}}, **at)
+    assert "Give the step top a period that starts in 2023 or later" in str(refused.value)
+    assert len(_of_places(monkeypatch, {**over, "period": {"from": 2023, "to": 2024}}, **at)) == 2
 
 
 @pytest.mark.parametrize(
