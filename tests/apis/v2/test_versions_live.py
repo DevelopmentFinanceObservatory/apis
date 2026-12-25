@@ -799,6 +799,25 @@ def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_
     assert _sql("SELECT 1 FROM datasets.operation WHERE state = 'failed'") == []
 
 
+def test_a_dataset_whose_one_version_is_withdrawn_builds_no_figures_in_a_wrong_unit(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    stored = rig.post().json()["id"]
+    _asked_in_us_dollars(monkeypatch)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'operator', 'takedown')",
+        stored,
+    )
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+
+    refused = rig.post()
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "recipe_not_declared")
+    assert _sql("SELECT id FROM datasets.v2_version") == [(stored,)]
+
+
 def test_a_deployment_without_identity_version_2_promotes_no_version_2_row(
     store, tmp_path, v2_identity, monkeypatch
 ):

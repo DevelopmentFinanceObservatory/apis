@@ -535,7 +535,7 @@ def resolve_build_requests(
 def _refuse_other_amounts(
     dataset_id: str, requests: Sequence[MaterialisationRequest], *, store: DatasetStore
 ) -> None:
-    """`refuse_other_amounts` for a dataset that has no version yet."""
+    """`refuse_other_amounts` for a dataset with no version but withdrawn ones."""
     try:
         refuse_other_amounts(requests)
     except RecipeNotDeclaredError:

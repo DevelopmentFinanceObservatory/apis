@@ -1179,9 +1179,11 @@ class Lineage:
 
 
 def has_version(tx: Transaction, dataset_id: str) -> bool:
-    """Whether the dataset has a version of any state."""
+    """Whether the dataset has a version that is not withdrawn, expired ones included."""
     row = tx.fetch_one(
-        "SELECT 1 AS found FROM datasets.v2_version WHERE dataset_id = %s LIMIT 1", (dataset_id,)
+        "SELECT 1 AS found FROM datasets.v2_version v WHERE v.dataset_id = %s "
+        f"AND NOT {withdrawn_condition('v.id')} LIMIT 1",
+        (dataset_id,),
     )
     return row is not None
 
