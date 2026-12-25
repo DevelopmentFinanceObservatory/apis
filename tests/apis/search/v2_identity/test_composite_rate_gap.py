@@ -143,6 +143,7 @@ def _resolved(
 _GAPS = {
     "the-years-of-one-component": ("SAR", (2018, 2019, 2020)),
     "the-last-year": ("SAR", (2020,)),
+    "a-year-in-the-middle": ("SAR", (2019,)),
     "the-first-years": ("KES", (2015, 2016)),
 }
 

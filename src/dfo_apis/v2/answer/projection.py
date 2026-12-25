@@ -1249,10 +1249,12 @@ def _places(res: Mapping[str, Any]) -> int | None:
     """The places the part's rows are about, as a built version counts them
     (`builds.facts.coverage_facts`): the recipients of a flow, or the places of any other
     measure. Known before a build where the part names one, whose rows it serves. Several
-    named, a group or an open role can include places with no row, so there it is None.
+    named, a group of them or an open role can include places with no row, so there it is
+    None. A group of providers leaves the recipient named beside it alone.
     `_entity_axes` counts an open role, its providers included."""
     named = {e["ref"] for e in res.get("entities") or [] if e.get("role") != "origin"}
-    if len(named) != 1 or res.get("entity_groups") or _unsettled(res):
+    grouped = any(role != "origin" for role in res.get("entity_groups") or {})
+    if len(named) != 1 or grouped or _unsettled(res):
         return None
     return 1
 
