@@ -42,7 +42,7 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.render.facts.words import content_words
-from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.render.heading import heading_for, heading_from_parts
 from dfo_apis.search.render.parts.candidates import candidates_sentence_plan
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.parts.no_data import no_data_sentence_plan
@@ -323,6 +323,62 @@ def test_a_role_names_at_most_three_entities(donors, groups, expected: str):
     assert sentence_from_plan(plan) == expected
     origin = next(t for t in plan if t.role == "origin")
     assert origin.entity_refs == [e.ref.ref for e in donors]
+
+
+_AFRICAN = [_entity_to(f"country/{code}", code) for code in ("ETH", "GHA", "KEN", "MWI")]
+_UNALLOCATED = [
+    _entity_to(dcid, f"{dcid}, unallocated by country")
+    for dcid in ("DACAfricaUnallocated", "DACEasternAfricaUnallocated")
+]
+_AFRICA = {"destination": EntityGroup(ref="africa", label="Africa", entity_type="Continent")}
+
+
+@pytest.mark.parametrize(
+    ("recipients", "groups", "counted", "said"),
+    [
+        pytest.param(
+            [*_AFRICAN, *_UNALLOCATED],
+            _AFRICA,
+            True,
+            "the 4 countries in Africa and 2 unallocated amounts",
+            id="region",
+        ),
+        pytest.param(
+            [*_AFRICAN, _UNALLOCATED[0]],
+            None,
+            True,
+            "4 recipients and 1 unallocated amount",
+            id="no-group",
+        ),
+        pytest.param(
+            [*_AFRICAN, *_UNALLOCATED],
+            _AFRICA,
+            False,
+            "the countries in Africa and unallocated amounts",
+            id="uncounted",
+        ),
+        pytest.param(_AFRICAN, _AFRICA, True, "the 4 countries in Africa", id="countries-alone"),
+    ],
+)
+def test_an_unallocated_amount_is_not_counted_as_a_country(recipients, groups, counted, said):
+    """A summed region binds the amounts its source allocates to no country. The heading
+    counts them after the countries, and their token still states every entity it binds."""
+    spec = _aid(entities=[_entity_from("country/DEU", "Germany"), *recipients])
+    plan = heading_tokens(
+        heading_from_parts(
+            spec.resolved.slots,
+            spec.resolved.entities,
+            spec.resolved.shape,
+            None,
+            facts=spec.resolved.sentence_facts,
+            pinned_properties=frozenset(),
+            entity_groups=groups,
+            counted=counted,
+        ).heading
+    )
+    destination = next(t for t in plan if t.role == "destination")
+    assert destination.text == said
+    assert destination.entity_refs == [e.ref.ref for e in recipients]
 
 
 @pytest.mark.parametrize(
