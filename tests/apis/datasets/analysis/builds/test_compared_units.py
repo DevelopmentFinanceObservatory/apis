@@ -22,7 +22,7 @@ from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.render.unit_labels import unit_label
 from dfo_apis.datasets.serving.builds import price_basis
-from dfo_apis.datasets.serving.builds.native_units import native_parts
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis, is_ratio, native_parts
 from dfo_apis.datasets.serving.builds.price_basis import (
     KEEPS_AMOUNTS,
     NativePrices,
@@ -1437,6 +1437,39 @@ def test_a_base_version_with_no_unit_is_in_the_dollars_its_series_is_declared_in
     parts = native_parts(unit, version_price_basis(version, None)(f"dcid:{measure}"))
     label = None if parts is None else unit_label(parts, None)
     assert label == (None if stated is None else "Constant 2015 US dollars")
+
+
+_BASE_2015 = NativeBasis("constant", base_year=2015)
+_REAL_PART = StatVarPart(f"dcid:{_REAL_GDP}")
+
+
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "basis", "ratio"),
+    [
+        ("USDollar", "USDollar", NativeBasis("current"), True),
+        ("dcid:USDollar", "CurrencyUSD", NativeBasis("current"), True),
+        ("USDollar", _CURRENT, NativeBasis("current"), True),
+        ("USDollar", "USDollar", _BASE_2015, True),
+        (_DONOR, _DONOR, None, True),
+        (_REAL_PART, _REAL_PART, None, True),
+        (_REAL_PART, "USDollar", _BASE_2015, True),
+        # Prices, a base year or a deflator that differ.
+        ("USDollar", _CURRENT, _BASE_2015, False),
+        (_DONOR, _DONOR_2023, None, False),
+        (_DONOR, _RECIPIENT, None, False),
+        (_REAL_PART, _CURRENT, None, False),
+        ("USDollar", "CurrencyKES", NativeBasis("current"), False),
+        # Prices, a base year or a currency that nothing states.
+        ("USDollar", "USDollar", None, False),
+        ("USDollar", "USDollar", NativeBasis("constant"), False),
+        (StatVarPart(f"dcid:{_LOCAL_GDP}"), StatVarPart(f"dcid:{_LOCAL_GDP}"), None, False),
+        # No money.
+        ("Person", "Person", NativeBasis("current"), False),
+        ("USDollar", StatVarPart("dcid:Count_Person"), NativeBasis("current"), False),
+    ],
+)
+def test_money_over_money_is_a_ratio_only_in_one_unit(numerator, denominator, basis, ratio):
+    assert is_ratio(ComposedUnit(numerator, denominator), basis) is ratio
 
 
 _AMOUNTS = {"as": "s", "input": "a"}

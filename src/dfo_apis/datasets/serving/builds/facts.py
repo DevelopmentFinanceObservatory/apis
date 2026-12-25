@@ -48,11 +48,12 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import Frame, parse_time_period
+from dfo_frame_grammar import Frame, parse_time_period, unit_cell_from_json
+from dfo_frame_grammar.grammar import ComposedUnit
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.render.unit_labels import unit_label
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, native_parts
+from dfo_apis.datasets.serving.builds.native_units import RATIO, NativeBasis, is_ratio, native_parts
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
     refs_from_resolved_stat_vars,
@@ -448,13 +449,16 @@ def _unit_text(
     basis: NativeBasis | None,
 ) -> str | None:
     """A unit's label: a native unit node's as v1's long download names it (`unit_label`), with
-    what the row's `basis` says of it (`native_parts`), a converted or composed unit's key text
-    (`unit_key_text`)."""
+    what the row's `basis` says of it (`native_parts`), a quotient of money in one unit a ratio
+    (`is_ratio`), and any other converted or composed unit its key text (`unit_key_text`)."""
     if unit is None or isinstance(unit, str):
         parts = native_parts(unit, basis)
         name = None if unit is None else fields.get(unit, {}).get("label")
         return (unit_label(parts, name) if parts is not None else None) or name or unit
     if isinstance(unit, Mapping):
+        cell = unit_cell_from_json(unit)
+        if isinstance(cell, ComposedUnit) and is_ratio(cell, basis):
+            return RATIO
         return unit_key_text(cast("Mapping[str, object]", unit))
     return None
 

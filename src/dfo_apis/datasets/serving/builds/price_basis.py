@@ -7,11 +7,14 @@ from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final, cast
 
+from dfo_frame_grammar import unit_cell_from_json
+from dfo_frame_grammar.grammar import ComposedUnit
+
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.unit_labels import unit_currency
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, native_parts
+from dfo_apis.datasets.serving.builds.native_units import RATIO, NativeBasis, is_ratio, native_parts
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
 from dfo_apis.datasets.versions.manifests.manifest import source_refs_of
 from dfo_apis.stores.database.store import DatasetStore
@@ -242,12 +245,15 @@ def version_prices(
     return prices if keeps else replace(prices, unnamed=False)
 
 
-def priced_unit(unit: str | None, prices: NativePrices) -> dict[str, object] | None:
+def priced_unit(unit: object, prices: NativePrices) -> dict[str, object] | str | None:
     """The native `unit` as a unit request states it, `{currency, prices}` with the `base_year` of
-    constant prices where the unit or its series states one (`native_parts`). `None` for a unit that
-    is no currency, whose prices are not known, or whose amounts are chained, which a unit request
-    cannot state."""
-    parts = native_parts(None if unit is None else bare_dcid(unit), prices.basis)
+    constant prices where the unit or its series states one (`native_parts`). A quotient of money in one
+    unit is a ratio (`is_ratio`). `None` for a unit that is no currency, whose prices are not known,
+    or whose amounts are chained, which a unit request cannot state, and for any other quotient."""
+    if isinstance(unit, Mapping):
+        cell = unit_cell_from_json(unit)
+        return RATIO if isinstance(cell, ComposedUnit) and is_ratio(cell, prices.basis) else None
+    parts = native_parts(bare_dcid(unit) if isinstance(unit, str) else None, prices.basis)
     if parts is None or parts.currency is None or parts.price_basis is None or parts.chained:
         return None
     stated: dict[str, object] = {"currency": parts.currency, "prices": parts.price_basis}

@@ -179,7 +179,8 @@ class ResolvedFrame:
     computed one alike. It is empty for a frame with no reporter column and for a store that
     reads no code index.
     `priced_unit` gives the `{currency, prices, base_year}` a drawing states for a native unit of
-    the frame, or for a cell with none (`None`), and `None` for one whose prices are not known. A drawing on a frame without it
+    the frame, or for a cell with none (`None`), the words for a quotient of money in one unit, and `None`
+    for one whose prices are not known or any other quotient. A drawing on a frame without it
     states every native unit by its label.
     """
 
@@ -201,7 +202,7 @@ class ResolvedFrame:
     rendering: Mapping[str, object] | None = None
     codes_by_label: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     overlapping_reporters: frozenset[str] = frozenset()
-    priced_unit: Callable[[str | None], Mapping[str, object] | None] | None = None
+    priced_unit: Callable[[object], Mapping[str, object] | str | None] | None = None
 
 
 # Why a frame does not load. Publishing an `ops_`/`ocv_` pair can make `ops_unsupported` succeed

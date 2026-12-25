@@ -5059,6 +5059,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     over = _derived(rig, {"inputs": {"stored": joined}, "steps": [kept]})
     expected = {"Share of gross disbursements", "Gross disbursements per gross disbursements"}
 
+    quotients = []
     for dataset in (joined, over):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
@@ -5070,6 +5071,11 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         [(facts,)] = _sql(
             "SELECT facts FROM datasets.v2_version WHERE id = %s", created.json()["id"]
         )
+        # The contract lists each member that a build stores, also those of a quotient.
+        assert not schema_errors("StoredVersionFacts", facts), schema_errors(
+            "StoredVersionFacts", facts
+        )
+        quotients.append(facts.get("quotient_prices"))
         ids = {name: ref for ref, name in _csv_names(rig, created.json()).items()}
         assert ids.keys() == expected
         bare = json.dumps(facts["series"]).replace(first, ids[first]).replace(second, ids[second])
@@ -5099,11 +5105,13 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
         # The two sides of the quotient are in one unit, whose prices only its data state.
-        assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "In current prices"}
+        assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "Ratio"}
+        assert {each["unit"] for each in created.json()["series"]} == {"Percent", "Ratio"}
         in_file = _csv_names(rig, created.json(), column="unit_label")
-        assert set(in_file.values()) == {"Percent", "In current prices"}
+        assert set(in_file.values()) == {"Percent", "Ratio"}
         assert len(by_unit) == 2
 
+    assert quotients == ["current", "current"]
     reads = []
     read = variable_names._read_lineage
     monkeypatch.setattr(

@@ -249,6 +249,17 @@ def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expec
     assert expected in text
 
 
+def test_a_table_names_a_ratio_of_money_as_its_rows_do(monkeypatch):
+    text = _drawn_text(monkeypatch)
+    unit = '{"denominator":"USDollar","numerator":"USDollar"}'
+    row = {"time_period": "2024", "unit": unit, "value": 2.5}
+    component_png({"kind": "table", "payload": {"rows": [{**row, "unit_label": "Ratio"}]}})
+    assert "Ratio" in text
+    text.clear()
+    component_png({"kind": "table", "payload": {"rows": [{**row, "unit_label": None}]}})
+    assert "Ratio" not in text
+
+
 @pytest.mark.parametrize(("kind", "size"), [("bar", 22), ("line", 28)])
 def test_two_series_of_one_long_name_print_different_labels(monkeypatch, kind, size):
     name = "Official development assistance disbursements"
