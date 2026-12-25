@@ -274,7 +274,7 @@ Paste the `command` of the last `datasets_takedown_planned` line. An `--accept-s
 Two options cannot be added later. Most takedowns need neither:
 
 - `--replaced-by cv_...` sends readers of a `cv_...` on to another version. Use it when that one is public, `rows` shows the right figure in it, and it is the same dataset for the same places and periods. A repeat has to give the same one.
-- `--source-corrected` leaves the datasets open for rebuilding. Use it only when the API already serves the graph release with the correction. It also says that the next build may publish again each selection and each version made from yours. The run accepts those, lists them in `not_closed_accepted`, and can end with exit 0. It does not accept one that is public already, one that holds the same rows as yours, or one that a lift freed: those need [your decision](#read-each-version-that-is-not-closed). A repeat without the option asks about all of them.
+- `--source-corrected` leaves the datasets open for rebuilding. Use it only when the API already serves the graph release with the correction. **The figures stay hidden in Search until each dataset is built again**, and nothing starts the `/api` builds: `figures_hidden_until_built` on the `datasets_takedown_planned` and `datasets_version_taken_down` lines names them, so [build each one](#build-the-datasets-again) after the run. It also says that the next build may publish again each selection and each version made from yours. The run accepts those, lists them in `not_closed_accepted`, and can end with exit 0. It does not accept one that is public already, one that holds the same rows as yours, or one that a lift freed: those need [your decision](#read-each-version-that-is-not-closed). A repeat without the option asks about all of them.
 
 The printed `next` tells you to settle the other versions first. When the figure must go now, take this one down first all the same.
 
@@ -655,7 +655,16 @@ A 410 has two possible causes:
 
 When `blocked_by` is empty and a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
 
-When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later.
+When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later. An id of `/api` stays on that line until `/api` has built it, even when `/v2` has a clean version of the same table.
+
+### When `/api` can no longer build a dataset
+
+A build can fail for good, for example when the graph has lost the variable or the place. The answer is then an error other than the 410 and the 409 above, or a 410 each time. No command shows the figures without that build, and a change to the database by hand is no way out. Read `code` and `detail` in the answer, and choose:
+
+- The graph has lost something that it should have: ask a pipeline maintainer to load it again. When the API serves a release that has it, build the dataset.
+- It is gone for good: leave the dataset as it is. Search keeps its figures hidden on `/api` and on `/v2`, under every id with the same content. If `/v2` has a clean version, its own address still gives the table, so send readers that link. Another period or set of places is another dataset, and Search shows the figures of that one.
+
+In the second case, tell the people who deploy the API: the dataset stays in `withheld_contents_present`, so no rollback goes below `HONOURS = "withdrawn_contents"` again.
 
 When the new version has the right figure, [answer the person who reported it](#answer-the-person-who-reported-it).
 

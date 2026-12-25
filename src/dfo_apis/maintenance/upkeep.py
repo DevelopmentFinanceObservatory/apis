@@ -2221,6 +2221,12 @@ _REASON_IS_PUBLIC = (
     "nothing in it that must stay internal"
 )
 
+_FIGURES_HIDDEN = (
+    "Search shows no figure of the datasets in figures_hidden_until_built, on /api or on /v2, until "
+    "a build of each has published a version that is not withdrawn. Nothing starts that build: "
+    'send POST /api/datasets with {"input": {"kind": "spec_id", "spec_id": "<the id>"}} for each'
+)
+
 _BLOCK_LIMITS = (
     "a block stops new versions of the datasets named and of those derived from them. While the "
     "graph still has the figures, a new question can reach them in another dataset, with another "
@@ -2786,6 +2792,23 @@ def _still_closed(pairs: Set[tuple[str, str]], left: Collection[str]) -> set[tup
     return {pair for pair in pairs if "@".join(pair) not in left}
 
 
+def _hidden_until_built(
+    store: DatasetStore, closed: Set[tuple[str, str]], *, source_corrected: bool
+) -> dict[str, object]:
+    """`fields` that name the datasets behind `/api` whose current version is one of the v1 pairs
+    `closed`, for a takedown that leaves them open. Search hides their figures until a build all
+    the same. Empty for a run that blocks them, since the line of the lift names them
+    (`_figures_fields`)."""
+    if not source_corrected:
+        return {}
+    with store.transaction() as tx:
+        latest = v2_versions.api_latest(tx, {dataset for dataset, _ in closed})
+    waiting = sorted(dataset for dataset, version in latest.items() if (dataset, version) in closed)
+    if not waiting:
+        return {}
+    return {"figures_hidden_until_built": waiting, "figures_hidden": _FIGURES_HIDDEN}
+
+
 def _plan_takedown(
     *,
     version: str,
@@ -2846,6 +2869,9 @@ def _plan_takedown(
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed, left)
         files, files_read = _report_api_files(store, version, _still_closed(pairs, left))
+        hidden = _hidden_until_built(
+            store, _still_closed(pairs, left), source_corrected=source_corrected
+        )
         others = _report_other_versions(
             store,
             version,
@@ -2915,6 +2941,7 @@ def _plan_takedown(
         **standing.fields,
         **not_covered.fields,
         block_limits=_BLOCK_LIMITS,
+        **hidden,
         reason_is_public=_REASON_IS_PUBLIC,
         undo=_NO_UNDO,
         **slots,
@@ -3185,6 +3212,11 @@ def _take_down_api(
         files, files_read = _report_api_files(
             store, version, _still_closed(family.reached.pairs, family.left)
         )
+        hidden = _hidden_until_built(
+            store,
+            _still_closed(family.reached.pairs, family.left),
+            source_corrected=source_corrected,
+        )
         others = _report_other_versions(
             store,
             version,
@@ -3238,6 +3270,7 @@ def _take_down_api(
         "reason_is_public": _REASON_IS_PUBLIC,
         "undo": _NO_UNDO,
         "block_limits": _BLOCK_LIMITS,
+        **hidden,
         "refused_in_v2": family.refused_in_v2,
         **not_closed.fields,
         **standing.fields,
@@ -3611,6 +3644,9 @@ def _take_down(
             api = takedown_closure.api_versions(tx, reached, linked=dataset_ids)
         pairs = set().union(*(each.pairs for each in api.values()))
         files, files_read = _report_api_files(store, version, _still_closed(pairs, outcome.left))
+        hidden = _hidden_until_built(
+            store, _still_closed(pairs, outcome.left), source_corrected=source_corrected
+        )
         others = _report_other_versions(
             store,
             version,
@@ -3728,6 +3764,7 @@ def _take_down(
         soft_deleted_pinned=outcome.soft_deleted,
         undo=_NO_UNDO,
         **blocks,
+        **hidden,
         **waiting,
         **cards.fields,
         **shares.fields,

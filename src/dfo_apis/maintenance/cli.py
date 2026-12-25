@@ -153,7 +153,9 @@ change gives the withdrawn figures another `cv_`. Until `admin lift-block` lifts
 rebuild of the dataset, or of one derived from it, publishes, and a request for one
 answers the `410` of the version taken down, through `/api` too. `--source-corrected` states that
 the source no longer has the figures: the datasets stay open, and only a build that began before
-the takedown is refused. `--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`,
+the takedown is refused. Search still hides the figures of a dataset behind `/api` until a build of
+it publishes a clean version: `figures_hidden_until_built` names each, on the dry run too.
+`--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`,
 which have no block of their own that stands, though one on a dataset they are derived from still
 refuses their builds, and `versions_without_dataset`, whose dataset no row names, so nothing was blocked for them and the
 line is a `WARNING`, and says in `block_limits` what a block does not cover. The dry run names the

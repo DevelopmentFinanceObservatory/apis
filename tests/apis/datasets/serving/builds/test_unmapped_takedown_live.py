@@ -513,11 +513,23 @@ def test_a_takedown_in_v2_withholds_the_content_under_every_id_until_a_build(
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
 
 
-def test_a_takedown_behind_api_withholds_the_content_under_every_id_until_the_lift(
+def _head(dataset: str, version: str) -> None:
+    """Make `version` the one the head of `dataset` behind `/api` names."""
+    _sql(
+        "INSERT INTO datasets.subject_head (subject_id, content_version, confirmed_at, "
+        "materialised_at) VALUES (%s, %s, now(), now()) "
+        "ON CONFLICT (subject_id) DO UPDATE SET content_version = excluded.content_version",
+        dataset,
+        version,
+    )
+
+
+def test_a_takedown_behind_api_withholds_the_content_under_every_id_until_a_build(
     store, buckets, command, lift
 ):
     dataset = _posted(store, _OPEN)
     _recorded(store, dataset)
+    _head(dataset, _V1)
     assert _withheld(store) == set()
 
     assert command(buckets, f"{dataset}@{_V1}")[0] == 0
@@ -525,9 +537,36 @@ def test_a_takedown_behind_api_withholds_the_content_under_every_id_until_the_li
     assert _withheld(store) == _under_every_id(_OPEN).keys()
     with pytest.raises(SnapshotRevoked):
         _api_build(store, dataset, _CORRECTED)
-    assert lift(dataset, "--apply")[0] == 0
-    assert _withheld(store) == set()
+    status, line = lift(dataset, "--apply")
+    assert (status, line["figures_withheld_by"]) == (0, {dataset: "build"})
+    assert _withheld(store) == _under_every_id(_OPEN).keys()
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
+    _head(dataset, mint_content_version(frame_sha256=_CORRECTED))
+    assert _withheld(store) == set()
+
+
+@pytest.mark.parametrize("ended_by", ["lift", "source-corrected"])
+def test_a_dataset_without_a_head_behind_api_is_withheld_until_a_newer_version(
+    store, buckets, command, lift, ended_by
+):
+    """The newest version that groups or cuts no other stands in for the head. A takedown whose
+    source is corrected needs no lift, and its lines name the dataset that has to be built."""
+    dataset, corrected = _posted(store, _OPEN), ended_by == "source-corrected"
+    _recorded(store, dataset, cut=True)
+    named = [dataset] if corrected else None
+    for dry_run in (True, False):
+        status, lines = command(
+            buckets, f"{dataset}@{_V1}", dry_run=dry_run, source_corrected=corrected
+        )
+        assert status == 0
+        event = "takedown_planned" if dry_run else "version_taken_down"
+        assert _line(lines, f"datasets_{event}").get("figures_hidden_until_built") == named
+    if not corrected:
+        assert lift(dataset, "--apply")[0] == 0
+
+    assert _withheld(store) == _under_every_id(_OPEN).keys()
+    assert _api_build(store, dataset, _CORRECTED).state.revocation is None
+    assert _withheld(store) == set()
 
 
 def _on_v2(definition: Mapping[str, Any], source: str | None = None) -> tuple[str, BaseIdentity]:

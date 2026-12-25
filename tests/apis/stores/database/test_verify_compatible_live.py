@@ -698,6 +698,53 @@ def test_a_refusal_names_the_first_withheld_datasets_and_what_ends_each(store):
     assert all("admin lift-block" in each["next"] for each in refusal.datasets)
 
 
+@pytest.mark.parametrize("headed", [True, False], ids=["head", "no-head"])
+def test_a_dataset_behind_api_is_counted_after_the_lift_until_a_clean_version(store, headed):
+    """The count is that of the datasets Search withholds, by the same rule."""
+    clean = ("spec_x", "cv_" + "4" * 32)
+
+    def withheld() -> list[tuple[str, str]]:
+        refusals = verify_compatible(connect=connect_live, other=migrate.migration_manifest())
+        named = [
+            (each["dataset"], each["withheld_by"])
+            for refusal in refusals
+            if refusal.code == "withheld_contents_present"
+            for each in refusal.datasets
+        ]
+        with store.transaction() as tx:
+            assert [each.id for each in v2.read_withdrawn_datasets(tx)] == [one for one, _ in named]
+        return named
+
+    with store.transaction() as tx:
+        _revocation(tx)
+        if headed:
+            tx.execute(
+                "INSERT INTO datasets.subject_head (subject_id, content_version, confirmed_at, "
+                "materialised_at) SELECT subject_id, content_version, now(), now() "
+                "FROM datasets.version_record"
+            )
+    assert withheld() == []
+    with store.transaction() as tx:
+        _block(tx)
+        tx.execute(
+            "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+            "lift_reason = 'corrected'"
+        )
+    assert withheld() == [("spec_x", "withdrawn_latest_version")]
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
+            clean,
+        )
+        if headed:
+            tx.execute(
+                "UPDATE datasets.subject_head SET content_version = %s WHERE subject_id = %s",
+                clean[::-1],
+            )
+    assert withheld() == []
+
+
 def test_a_count_that_cannot_be_read_stops_the_deploy(store, tmp_path, capsys):
     """The migrator cannot read the blocks, so the check approves nothing and names the read."""
     with store.transaction() as tx:
