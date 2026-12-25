@@ -398,7 +398,8 @@ def _without_the_place(definition: Mapping[str, Any], read: Iterable[str]) -> li
 def _in_dollars(side: str, about: Mapping[str, Any]) -> str | None:
     """The series to read in place of `side`, for its measure in current US dollars."""
     series = about.get("in_dollars")
-    return f"{_MARK}{series}{_MARK} for {side}" if series else None
+    of = f"the amounts of {side}" if about.get("quotient") else side
+    return f"{_MARK}{series}{_MARK} for {of}" if series else None
 
 
 def _in_words(about: Mapping[str, Any]) -> str:

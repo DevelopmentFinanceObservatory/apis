@@ -82,6 +82,12 @@ def in_current_dollars(series: str) -> str | None:
     return _listed()["in_current_dollars"].get(series)
 
 
+def rate_currency(series: str) -> Literal["USD", "international"] | None:
+    """The currency that the exchange rate `series`, of local currency per unit of it, converts
+    into. `None` for a series that is no such rate."""
+    return _listed()["exchange_rates"].get(series)
+
+
 __all__ = [
     "SeriesAmount",
     "SeriesCurrency",
@@ -89,4 +95,5 @@ __all__ = [
     "declared_amount",
     "in_current_dollars",
     "packaged_series_prices",
+    "rate_currency",
 ]

@@ -72,7 +72,9 @@ _PLAIN_CURRENCY: Final = "USD"
 
 _NATIONAL_CURRENCY: Final = "NationalCurrency"
 _UN_UNITS: Final = "undata/UNIT_MEASURE-"
-_CURRENCY_PART: Final = re.compile(r"(?:^|_)CR_(?P<currency>[A-Z]{3})?(?P<purchasing_power>_PPP)?")
+_CURRENCY_PART: Final = re.compile(
+    r"(?:RATIO_)?CR_(?P<currency>[A-Z]{3})?(?P<purchasing_power>_PPP)?"
+)
 
 type UnnamedCurrency = Literal["USD", "international", "local", "other"]
 """`local` is the currency of each place, `international` purchasing-power dollars, and `other` a
@@ -116,15 +118,15 @@ def is_unnamed_currency(unit: str) -> bool:
 def unnamed_currency(unit: str) -> UnnamedCurrency | None:
     """The currency of a unit of money that the unit registry cannot read, `None` for a unit that
     it reads or that is no money. It is the national currency of each place, or a UN unit whose
-    code has a currency part, alone (`CR_LCU`) or on either side of a ratio
-    (`RATIO_CR_USD_PER_COUNT_POP`)."""
+    code is of a currency (`CR_LCU`) or of a ratio of one (`RATIO_CR_USD_PER_COUNT_POP`). A ratio to
+    a currency, such as a weight per dollar, is no money."""
     if isinstance(parse_unit(unit), Money | UnpricedMoney):
         return None
     if unit == _NATIONAL_CURRENCY:
         return "local"
     if not unit.startswith(_UN_UNITS):
         return None
-    found = _CURRENCY_PART.search(unit.removeprefix(_UN_UNITS))
+    found = _CURRENCY_PART.match(unit.removeprefix(_UN_UNITS))
     if found is None:
         return None
     if found["currency"] == "USD":

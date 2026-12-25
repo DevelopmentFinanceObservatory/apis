@@ -15,19 +15,26 @@ same place.
 from __future__ import annotations
 
 from collections.abc import Hashable
+from dataclasses import replace
 from typing import Final
 
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitPart, UnitRequest
 
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.render.unit_labels import unit_currency
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices
-from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_amount
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    SeriesAmount,
+    declared_amount,
+    rate_currency,
+)
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, unnamed_currency
 from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
 
 _DOLLARS: Final = "USDollar"
+_INTERNATIONAL: Final = "PPPInternationalDollar"
 
 
 def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUnit:
@@ -36,17 +43,13 @@ def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUni
     series state as US dollars, are a currency of their own, and an amount with no unit is money in
     the currency declared for it."""
     if isinstance(unit, ComposedUnit):
-        sides = (unit.numerator, unit.denominator)
-        return ComparedUnit(
-            key=tuple(_part(side, native) for side in sides),
-            # The currency of a place is in a quotient where one side alone is in it.
-            by_place=sum(_varies_by_place(side, native) for side in sides) == 1,
-            place=native.place,
-        )
+        return _quotient(unit, native)
     if isinstance(unit, str):
         unit = bare_dcid(unit)
     declared = None if native.amount is None else native.amount.currency
     nameless = unit is None and native.unnamed
+    if unit == bare_dcid(PERCENT_UNIT) and native.in_percent:
+        unit, nameless = None, True
     kind = unnamed_currency(unit) if isinstance(unit, str) else declared if nameless else None
     if isinstance(unit, str) and is_purchasing_power(unit):
         kind = "international"
@@ -55,10 +58,9 @@ def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUni
         # dollars for them converts nothing.
         kind = "international"
     if kind == "international":
-        named = (
-            isinstance(unit, str) and is_purchasing_power(unit) and native.shared != native.amount
-        )
-        if named and native.one == "current":
+        grouped = native.amount is not None and native.amount.collection is not None
+        named = isinstance(unit, str) and is_purchasing_power(unit)
+        if named and not grouped and native.one == "current":
             return _amount((unit, native.one), native, currency=kind, prices=native.one)
         return _of_what_is_shared(kind, native, currency=kind)
     if kind == "USD":
@@ -85,6 +87,68 @@ def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUni
         base_year=year,
         convertible=kind is None and (prices == "current" or not isinstance(unit, str)),
     )
+
+
+def _quotient(unit: ComposedUnit, native: NativePrices) -> ComparedUnit:
+    """A quotient as it is compared: an amount in the currency of its exchange rate, or its two
+    sides, which are in the currency of each place where one side alone is."""
+    if (converted := _converted(unit, native)) is not None:
+        return converted
+    sides = (unit.numerator, unit.denominator)
+    by_place = sum(_varies_by_place(side, native) for side in sides) == 1
+    about = {
+        "currency": "local",
+        "prices": native.one,
+        "place": native.place,
+        "in_dollars": native.dollars,
+        "quotient": True,
+    }
+    return ComparedUnit(
+        key=tuple(_part(side, native) for side in sides),
+        by_place=by_place,
+        place=native.place,
+        about=about if by_place else {},
+    )
+
+
+def _converted(unit: ComposedUnit, native: NativePrices) -> ComparedUnit | None:
+    """An amount in a national currency divided by an exchange rate (`rate_currency`), `None` for
+    any other quotient. At current prices it is one unit with every amount in the currency of the
+    rate at current prices. A rate of each year turns constant prices into no known ones, so such an
+    amount is one unit with the same quotient alone."""
+    above, below = unit.numerator, unit.denominator
+    currency = rate_currency(bare_dcid(below.stat_var)) if isinstance(below, StatVarPart) else None
+    if currency is None:
+        return None
+    collection = None
+    if isinstance(above, StatVarPart):
+        declared = declared_amount([bare_dcid(above.stat_var)])
+        if declared is None or declared.currency != "local":
+            return None
+        prices, collection = declared.prices, declared.collection
+    else:
+        about = compared_unit(above, native=native).about
+        if about.get("currency") in (None, "USD", "international"):
+            return None
+        prices = about["prices"]
+        if native.amount is not None:
+            collection = native.amount.collection
+    if prices != "current":
+        key = tuple(_part(side, native) for side in (above, below))
+        return _amount(key, native, currency=currency, prices=None)
+    amount = SeriesAmount(currency, prices, None if currency == "USD" else collection)
+    result = compared_unit(
+        _DOLLARS if currency == "USD" else _INTERNATIONAL,
+        native=replace(
+            native,
+            prices=frozenset({prices}),
+            amounts=frozenset({amount}),
+            in_dollars=frozenset(),
+            unnamed=False,
+            in_percent=False,
+        ),
+    )
+    return replace(result, about={**result.about, "convertible": False})
 
 
 def _varies_by_place(part: UnitPart, native: NativePrices) -> bool:

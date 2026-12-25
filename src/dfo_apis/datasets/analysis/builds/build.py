@@ -222,6 +222,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     subtree_request,
     takes_from_a_difference,
     value_filtered_inputs,
+    verb_of,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
     family_name,
@@ -1795,15 +1796,18 @@ class StoredVersions:
     def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:
         """What is known of the native units of every input that `tree` reads (`_native_prices`)."""
         prices = NativePrices()
+        shared = False
         pending = [tree]
         while pending:
             node = pending.pop()
+            shared |= "root" not in node and node["op_spec"]["verb"] == "share_of"
             if "root" in node:
                 content = node["frame"]["content_version"]
                 prices |= self._native_prices(self.root_versions.get(content, content))
             else:
                 pending.extend(node["inputs"].values())
-        return prices
+        # The per cent of a share is no native unit.
+        return replace(prices, in_percent=False) if shared else prices
 
     def _native_prices(self, version_id: str) -> NativePrices:
         """What is known of the native units of money under `version_id` (`native_prices`): those
@@ -1812,6 +1816,7 @@ class StoredVersions:
         names it (`v2_versions.delete_definition`)."""
         if version_id not in self.native_prices:
             prices = NativePrices()
+            computed: set[str] = set()
             read: set[str] = set()
             pending = [version_id]
             while pending:
@@ -1820,9 +1825,16 @@ class StoredVersions:
                 read.add(each)
                 version = self.version(each)
                 if version.inputs:
+                    computed.add(version.dataset_id)
                     pending.extend(version.inputs.values())
                 else:
                     prices |= native_prices(version, self.groupby_index)
+            if prices.in_percent and any(
+                verb_of(step) == "share_of"
+                for dataset in computed
+                for step in self._definition(dataset)["steps"]
+            ):
+                prices = replace(prices, in_percent=False)
             self.native_prices[version_id] = prices
         return self.native_prices[version_id]
 

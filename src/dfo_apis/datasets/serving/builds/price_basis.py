@@ -58,7 +58,7 @@ class NativePrices:
     prices that are not known, the `series` they are of, what is declared for each of those
     (`amounts`), the series of its measure in current US dollars (`in_dollars`, `None` where none is
     served), the one place each holds (`places`, `None` for several), and whether one of them has no
-    unit at all (`unnamed`). `unsaid` are the series of which nothing says that they are
+    unit at all (`unnamed`) or is an amount served in per cent (`in_percent`). `unsaid` are the series of which nothing says that they are
     money or not."""
 
     prices: frozenset[PriceBasis | None] = frozenset()
@@ -67,6 +67,7 @@ class NativePrices:
     in_dollars: frozenset[str | None] = frozenset()
     places: frozenset[str | None] = frozenset()
     unnamed: bool = False
+    in_percent: bool = False
     unsaid: frozenset[Hashable] = frozenset()
 
     def __or__(self, other: NativePrices) -> NativePrices:
@@ -77,6 +78,7 @@ class NativePrices:
             in_dollars=self.in_dollars | other.in_dollars,
             places=self.places | other.places,
             unnamed=self.unnamed or other.unnamed,
+            in_percent=self.in_percent or other.in_percent,
             unsaid=self.unsaid | other.unsaid,
         )
 
@@ -132,12 +134,14 @@ def native_prices(version: Version, code_index: CodeIndex | None) -> NativePrice
         if entry["axis"] == "unit"
     }
     named = {unit for unit in units if unit is not None}
-    if units and units == named and not any(map(_is_money, named)):
-        return NativePrices()
     identity = cast("Mapping[str, object]", definition.get("identity") or {})
     shape = cast("Mapping[str, object]", identity.get("shape") or {})
     named_by = {ref: _names([ref] if ref else [], shape) for ref in refs or [""]}
     series: Hashable = version.dataset_id
+    # The unit of one amount of aid per person is per cent in the graph.
+    in_percent = named == {"Percent"} and all(map(_series, named_by.values()))
+    if units and units == named and not in_percent and not any(map(_is_money, named)):
+        return NativePrices()
     if refs:
         series = (frozenset(_series(names) or ref for ref, names in named_by.items()), sources)
     stated = series_prices(refs, shape=shape, code_index=code_index)
@@ -153,6 +157,7 @@ def native_prices(version: Version, code_index: CodeIndex | None) -> NativePrice
         ),
         places=frozenset({_one_place(identity)}),
         unnamed=None in units and any(amounts),
+        in_percent=in_percent,
     )
 
 

@@ -19,6 +19,7 @@ from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, native_prices
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_amount
 from tests.apis.datasets._frame_chunks import frame_of_rows
 
 _CURRENT = UnitRequest(currency="USD", prices="current")
@@ -121,13 +122,13 @@ def _built(
         version.version_id: frame_of_rows(
             ("stat_var", role, "time_period", "value", "unit"),
             [
-                (f"dcid:{name}", each, year, value, unit)
+                (f"dcid:{measure or name}", each, year, value, unit)
                 for each in _held(place)
                 for year in ("2020", "2021")
             ],
         )
-        for (name, version), value, unit, place in zip(
-            _AT.items(), (10.0, 4.0), units, places, strict=True
+        for (name, version), value, unit, place, measure in zip(
+            _AT.items(), (10.0, 4.0), units, places, measures, strict=True
         )
     }
     monkeypatch.setattr(
@@ -614,6 +615,199 @@ def test_a_currency_that_nothing_states_is_not_called_local(monkeypatch):
     of_two = {"measures": (series, series), "places": _TWO_PLACES, "qualifiers": ("", "")}
 
     assert len(_built(monkeypatch, (None, None), _two(_DIFFERENCE), **of_two)) == 2
+
+
+_TAX = "worldBank/GC_TAX_TOTL_CN"
+_PER_PLACE = {"op": "share", "operation": "quotient", "by": ["place"], "match": "keyed"}
+
+
+def _total_at(name: str, place: str) -> list[dict[str, Any]]:
+    """The total of the input `name` at `place`, as a step named after both, without the place."""
+    where = {"column": "place", "in": [f"country/{place}"]}
+    return [
+        {"as": f"{name}_{place}_rows", "op": "filter", "input": name, "where": where},
+        {**_TOTALS[0], "as": f"{name}_{place}", "input": f"{name}_{place}_rows"},
+    ]
+
+
+@pytest.mark.parametrize("step", [_DIFFERENCE, _SHARE])
+def test_local_currency_per_head_of_two_places_is_refused_with_its_reason(monkeypatch, step):
+    parts = [each for name in "ab" for place in ("KEN", "GHA") for each in _total_at(name, place)]
+    per_head = [
+        {**_QUOTIENT, "as": place, "input": f"a_{place}", "of": f"b_{place}"}
+        for place in ("KEN", "GHA")
+    ]
+
+    def built(*steps, measure=_LOCAL_GDP, unit=None):
+        return _built(
+            monkeypatch,
+            (unit, None),
+            *parts,
+            *per_head,
+            *steps,
+            qualifiers=("", ""),
+            measures=(measure, "Count_Person"),
+            places=(_TWO_PLACES, _TWO_PLACES),
+        )
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built({"as": "r", "input": "KEN", "of": "GHA", **step})
+
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert "KEN and GHA are in the local currency of each place" in str(refused.value)
+    assert f"read {_GDP} for the amounts of KEN" in str(refused.value)
+    ratio = {"as": "r", "input": "KEN", "of": "GHA", **step}
+    assert built(ratio, measure=_GDP, unit="USDollar")
+    rank = {"as": "r", "op": "rank", "by": "value", "period": 2021, "order": "desc", "limit": 10}
+    both = {"as": "both", "input": "a", "of": "b", **_PER_PLACE}
+    with pytest.raises(AnalysisRefused) as refused:
+        built(both, {**rank, "input": "both"})
+    assert "ranks several places together" in str(refused.value)
+    assert len(built(both, {**rank, "input": "both"}, measure=_GDP, unit="USDollar")) == 2
+
+
+@pytest.mark.parametrize(
+    ("rate", "other", "same"),
+    [
+        ("PA_NUS_FCRF", (_GDP, "USDollar"), True),
+        ("PA_NUS_ATLS", (_GDP, "USDollar"), True),
+        ("PA_NUS_FCRF", (_REAL_GDP, None), False),
+        ("PA_NUS_FCRF", (_OUTPUT + "PP_CD", "USDollar"), False),
+        ("PA_NUS_PPP", (_OUTPUT + "PP_CD", "USDollar"), True),
+        ("PA_NUS_PRVT_PP", (_OUTPUT + "PP_CD", "USDollar"), True),
+        ("PA_NUS_PPP", (_GDP, "USDollar"), False),
+        ("PA_NUS_PRVT_PP", (_GDP, "USDollar"), False),
+    ],
+)
+def test_local_currency_over_an_exchange_rate_is_in_the_currency_of_the_rate(rate, other, same):
+    native = NativePrices(
+        prices=frozenset({"current"}),
+        series=frozenset({"tax"}),
+        amounts=frozenset({declared_amount([_TAX])}),
+        in_dollars=frozenset({None}),
+        places=frozenset({None}),
+        unnamed=True,
+    )
+    converted = compared_unit(
+        ComposedUnit(StatVarPart(f"dcid:{_TAX}"), StatVarPart(f"dcid:worldBank/{rate}")),
+        native=native,
+    )
+    series, unit = other
+    amount = declared_amount([series])
+    assert amount is not None
+    beside = compared_unit(
+        unit,
+        native=NativePrices(
+            prices=frozenset({amount.prices}),  # ty: ignore[invalid-argument-type]
+            series=frozenset({series}),
+            amounts=frozenset({amount}),
+            unnamed=unit is None,
+        ),
+    )
+
+    assert converted.money and beside.money
+    assert not converted.by_place
+    assert (converted.key == beside.key) is same
+
+
+@pytest.mark.parametrize("rate", ["PA_NUS_FCRF", "PA_NUS_ATLS", "PA_NUS_PPP", "PA_NUS_PRVT_PP"])
+def test_local_currency_over_an_exchange_rate_ranks_places(monkeypatch, rate):
+    converted = {"as": "c", "input": "a", "of": "b", **_PER_PLACE}
+    rank = {"as": "r", "op": "rank", "input": "c", "by": "value", "period": 2021}
+    rows = _built(
+        monkeypatch,
+        (None, None),
+        converted,
+        {**rank, "order": "desc", "limit": 10},
+        qualifiers=("", ""),
+        measures=(_TAX, f"worldBank/{rate}"),
+        places=(_TWO_PLACES, _TWO_PLACES),
+    )
+
+    assert len(rows) == 2
+
+
+@pytest.mark.parametrize(
+    ("rate", "constant"),
+    [("PA_NUS_FCRF", _REAL_GDP), ("PA_NUS_PPP", _OUTPUT + "PP_KD")],
+)
+def test_constant_local_currency_over_an_exchange_rate_is_in_no_known_dollars(rate, constant):
+    """A rate of each year turns it into neither current nor constant dollars."""
+    series = _OUTPUT + "KN"
+    native = NativePrices(
+        prices=frozenset({"constant"}),
+        series=frozenset({series}),
+        amounts=frozenset({declared_amount([series])}),
+        unnamed=True,
+    )
+    cell = ComposedUnit(StatVarPart(f"dcid:{series}"), StatVarPart(f"dcid:worldBank/{rate}"))
+    real = NativePrices(
+        prices=frozenset({"constant"}),
+        series=frozenset({constant}),
+        amounts=frozenset({declared_amount([constant])}),
+        unnamed=True,
+    )
+    converted = compared_unit(cell, native=native)
+
+    assert converted.money
+    assert converted.key != compared_unit(None, native=real).key
+    assert converted.key == compared_unit(cell, native=native).key
+
+
+_AID_PER_HEAD = "worldBank/DT_ODA_ODAT_PC_ZS"
+
+
+@pytest.mark.parametrize("names", [("a", "b"), ("b", "a")])
+def test_an_amount_served_in_per_cent_is_in_the_currency_declared_for_it(monkeypatch, names):
+    step = {"as": "r", "input": names[0], "of": names[1], **_QUOTIENT}
+    real, current = "worldBank/NY_GDP_PCAP_KD", "worldBank/NY_GDP_PCAP_CD"
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(
+            monkeypatch,
+            ("Percent", None),
+            step,
+            qualifiers=("", ""),
+            measures=(_AID_PER_HEAD, real),
+        )
+
+    assert "a is in US dollars at current prices" in str(refused.value)
+    assert f"Read {current} for b." in str(refused.value)
+    cells, series = ("Percent", "USDollar"), (_AID_PER_HEAD, current)
+    assert _built(monkeypatch, cells, step, qualifiers=("", ""), measures=series)
+
+
+def test_a_share_of_an_amount_served_in_per_cent_is_a_share(monkeypatch):
+    shares = [{**_SHARE, "as": f"{name}_part", "input": name, "of": name} for name in "ab"]
+    points = {"as": "r", "input": "a_part", "of": "b_part", **_DIFFERENCE}
+    series = (_AID_PER_HEAD, "worldBank/NY_GDP_PCAP_KD")
+    cells = ("Percent", None)
+
+    assert _built(monkeypatch, cells, *shares, points, qualifiers=("", ""), measures=series)
+
+
+@pytest.mark.parametrize(("operation", "money"), [("share", False), ("quotient", True)])
+def test_the_per_cent_of_a_stored_share_is_no_native_unit(operation, money):
+    step = {"as": "r", "op": "share", "operation": operation, "input": "a", "of": "a"}
+    source = StoredVersions(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=None,
+        definitions={"ds_top": {"identity_version": 2, "steps": [step]}},
+    )
+    source.versions["cv_top"] = _version("cv_top", dataset_id="ds_top", inputs={"a": "cv_base"})
+    source.versions["cv_base"] = _version("cv_base", measure=_AID_PER_HEAD, unit="Percent")
+    tree = {"frame": {"content_version": "cv_top"}, "root": 0}
+
+    assert source.compared_unit("Percent", tree).money is money
+
+
+def test_two_undeclared_purchasing_power_sources_under_one_side_match_a_third():
+    one, two = (_native("current", series=name) for name in ("one", "two"))
+    of_two = NativePrices(prices=one.prices, series=one.series | two.series)
+    keys = [compared_unit("PPPInternationalDollar", native=each).key for each in (of_two, one)]
+
+    assert keys[0] == keys[1]
 
 
 @pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])

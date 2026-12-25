@@ -25,13 +25,14 @@ as after the World Bank changes a base year for some series and not for others. 
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
 import sys
 import tomllib
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -39,6 +40,7 @@ import httpx
 import pyarrow.parquet as pq
 
 from dfo_apis.stores.specs.runtime import runtime_rules
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import UN_BASE_URL
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
     SeriesCurrency,
@@ -114,12 +116,13 @@ _BY_UNIT: Mapping[tuple[SeriesCurrency, SeriesPrices], tuple[str, ...]] = {
     ),
     ("international", "not_known"): ("undata/undphdro/SERIES-HDI_gnipc",),
 }
-# The World Bank's series at constant prices whose base year no served values prove: they have no
-# pair at current prices, or one that equals them in no year. They are in a collection by its list.
-_NO_PAIR = frozenset(
+# The series at constant prices whose base year no served values prove: they have no pair at current
+# prices, no values at the places the check reads, or a pair that equals them in no year. They are in a collection by their publisher's list.
+_NO_PAIR = frozenset(["undata/unido/SERIES-SDG9_NV_IND_MANFPC"]) | frozenset(
     _WORLD_BANK + code
     for code in (
         "ER_GDP_FWTL_M3_KD",
+        "DT_ODA_OATL_KD",
         "NE_CON_PRVT_PC_KD",
         "NV_AGR_EMPL_KD",
         "NV_FSM_TOTL_KN",
@@ -130,11 +133,29 @@ _NO_PAIR = frozenset(
         "NY_GDY_TOTL_KN",
         "NY_GNP_PCAP_KD",
         "NY_GNP_PCAP_PP_KD",
+        "NY_GSR_NFCY_KN",
         "NY_TRF_NCTR_KN",
         "NY_TTF_GNFS_KN",
     )
 )
+# The UN's series are of several variables. These are of all industry and of the whole economy.
+_UN_PAIRS: Mapping[str, tuple[str, str]] = {
+    "undata/unido/SERIES-NA_COD": (
+        "undata/unido/NA_COD.PRODUCT--AGG_IND",
+        "undata/unido/NA_CUD.PRODUCT--AGG_IND",
+    ),
+    "undata/unido/SERIES-NA_GDPCOD": ("undata/unido/NA_GDPCOD", "undata/unido/NA_GDPCUD"),
+}
+# Exchange rates, of local currency for one unit of the currency they convert into.
+_RATES: Mapping[str, SeriesCurrency] = {
+    "worldBank/PA_NUS_ATLS": "USD",
+    "worldBank/PA_NUS_FCRF": "USD",
+    "worldBank/PA_NUS_PPP": "international",
+    "worldBank/PA_NUS_PRVT_PP": "international",
+}
 _CHECKED_AT = ("country/KEN", "country/IND")
+# Aid given is served for its donors.
+_CHECKED_ELSEWHERE: Mapping[str, tuple[str, ...]] = {"worldBank/DC_ODA_TOTL_KD": ("country/DEU",)}
 _PURCHASING_POWER = re.compile(r"\bPPP\b|purchasing[ -]power|international (\$|dollars)", re.I)
 _LOCAL = re.compile(r"\bLCU\b|local currency|national currency", re.I)
 _AID = re.compile(r"worldBank/D[CT]_ODA_")
@@ -207,71 +228,91 @@ def _measure(title: str) -> str:
 
 def check() -> None:
     """Compare each series at constant prices with its pair at current prices, in served values."""
-    listed = tomllib.loads(packaged_series_prices().read_text("utf-8"))["amounts"]
-    pairs = {
-        (each["collection"], each["currency"], series): re.sub(
-            r"_(K)([DN])$", lambda end: "_CD" if end[2] == "D" else "_CN", series
-        )
-        for each in listed
-        if each["prices"] == "constant" and each.get("collection", "").startswith("World")
-        for series in each["series"]
-        if series not in _NO_PAIR
-    }
-    values = _values({series for _, _, series in pairs} | set(pairs.values()))
-    years: dict[tuple[str, ...], dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
-    compared = 0
-    for (held_in, kind, series), pair in pairs.items():
-        for place in _CHECKED_AT:
-            real, nominal = values.get((series, place), {}), values.get((pair, place), {})
-            if not real or not nominal:
+    pairs = _pairs()
+    values = _values({series for _, *each in pairs for series in each})
+    if problems := unproven(pairs, values):
+        raise SystemExit("\n".join(problems))
+
+
+def _pairs() -> list[tuple[tuple[str, str], str, str]]:
+    """Each variable at constant prices whose base year a pair at current prices proves, by the
+    collection and currency it is declared in."""
+    found = []
+    for each in tomllib.loads(packaged_series_prices().read_text("utf-8"))["amounts"]:
+        if each["prices"] != "constant" or "collection" not in each:
+            continue
+        for series in each["series"]:
+            if series in _NO_PAIR:
                 continue
-            compared += 1
-            alike = [
-                year
-                for year, value in real.items()
-                if nominal.get(year) and abs(value / nominal[year] - 1) < 1e-4
-            ]
-            group = (held_in, kind, place) if kind == "local" else (held_in, kind)
-            for year in alike:
-                years[group][year].append(f"{series} at {place}")
-            years[group]["compared"].append(f"{series} at {place}")
-    failed = False
-    for group, found in sorted(years.items()):
-        every = set(found.pop("compared"))
+            real, pair = _UN_PAIRS.get(series) or (
+                series,
+                re.sub("_K(D|N)$", lambda end: "_CD" if end[1] == "D" else "_CN", series),
+            )
+            found.append(((each["collection"], each["currency"]), real, pair))
+    return found
+
+
+def unproven(
+    pairs: Iterable[tuple[tuple[str, str], str, str]],
+    values: Mapping[tuple[str, str], Mapping[str, float]],
+) -> list[str]:
+    """What keeps `values`, by variable and place, from proving one base year for each collection:
+    the pairs that have none, and the series that equal their pair in another year or in none."""
+    years: dict[tuple[str, ...], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    compared: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    problems = []
+    for (collection, kind), series, pair in pairs:
+        for place in _CHECKED_ELSEWHERE.get(series, _CHECKED_AT):
+            name = f"{series} at {place}"
+            real, nominal = (values.get((each, place), {}) for each in (series, pair))
+            if not real or not nominal:
+                empty = pair if real else series
+                problems.append(f"{collection}, {kind}: no values of {empty} at {place}")
+                continue
+            group = (collection, kind, place) if kind == "local" else (collection, kind)
+            compared[group].add(name)
+            for year, value in real.items():
+                if nominal.get(year) and abs(value / nominal[year] - 1) < 1e-4:
+                    years[group][year].add(name)
+    for group, every in sorted(compared.items()):
+        found = years[group]
         year = max(found, key=lambda each: len(found[each]), default="none")
-        missing = sorted(every - set(found.get(year, [])))
         print(f"{', '.join(group)}: base year {year}, {len(every)} compared")
-        if missing:
-            failed = True
-            print("  at another base year:", *missing, sep="\n    ")
-    if failed or not compared:
-        raise SystemExit("a collection has no one base year, so its series do not match")
+        problems += [
+            f"{', '.join(group)}: {name} has another base year than {year}"
+            for name in sorted(every - found.get(year, set()))
+        ]
+    return problems
 
 
 def _values(series: set[str]) -> dict[tuple[str, str], dict[str, float]]:
-    """The served values of `series` at each of `_CHECKED_AT`, by year."""
-    wanted = sorted(series)
-    found: dict[tuple[str, str], dict[str, float]] = {}
+    """The served values of `series` at each place that the check reads, by year."""
     token = os.environ.get("SEARCH_GRAPH_TOKEN")
-    with httpx.Client(
-        base_url=os.environ["SEARCH_GRAPH_BASE"].rstrip("/"),
+    dfo = httpx.Client(
+        base_url=f"{os.environ['SEARCH_GRAPH_BASE'].rstrip('/')}/core/api",
         headers={"x-graph-token": token} if token else {},
         auth=cloud_run_auth(),
         timeout=100,
-    ) as client:
-        for at in range(0, len(wanted), 75):
-            body = {
-                "date": "",
-                "variable": {"dcids": wanted[at : at + 75]},
-                "entity": {"dcids": list(_CHECKED_AT)},
-                "select": ["variable", "entity", "date", "value"],
-            }
-            answer = client.post("/core/api/v2/observation", json=body).raise_for_status().json()
-            for variable, held in answer["byVariable"].items():
-                for place, served in held.get("byEntity", {}).items():
-                    if facets := served.get("orderedFacets"):
-                        rows = facets[0]["observations"]
-                        found[variable, place] = {row["date"]: row["value"] for row in rows}
+    )
+    places = sorted({*_CHECKED_AT, *itertools.chain(*_CHECKED_ELSEWHERE.values())})
+    found: dict[tuple[str, str], dict[str, float]] = {}
+    with dfo, httpx.Client(base_url=UN_BASE_URL.rstrip("/"), timeout=100) as un:
+        for client, of_un in ((dfo, False), (un, True)):
+            wanted = sorted(each for each in series if each.startswith("undata/") is of_un)
+            for at in range(0, len(wanted), 75):
+                # The UN's deployment answers observations by GET alone.
+                params = [
+                    ("date", ""),
+                    *(("variable.dcids", each) for each in wanted[at : at + 75]),
+                    *(("entity.dcids", each) for each in places),
+                    *(("select", each) for each in ("variable", "entity", "date", "value")),
+                ]
+                response = client.get("/v2/observation", params=params).raise_for_status()
+                for variable, held in response.json()["byVariable"].items():
+                    for place, served in held.get("byEntity", {}).items():
+                        if facets := served.get("orderedFacets"):
+                            rows = facets[0]["observations"]
+                            found[variable, place] = {row["date"]: row["value"] for row in rows}
     return found
 
 
@@ -308,9 +349,13 @@ def main(build: Path, world_bank: Path) -> None:
     lines = [_HEADER, "# Series of no amount, whose titles name a currency.", "not_money = ["]
     lines += [*(f'  "{each}",' for each in sorted(no_amount)), "]", ""]
     lines += [
-        "# In a collection by the World Bank's own list, since no pair at current prices proves their",
+        "# In a collection by their publisher's own list, since no served values prove their",
         "# base year:",
         *(f"#   {each}" for each in sorted(_NO_PAIR)),
+        "",
+        "# Local currency for one unit of each currency.",
+        "[exchange_rates]",
+        *(f'"{series}" = "{into}"' for series, into in _RATES.items()),
         "",
         "# The series of the same measure in current US dollars.",
         "[in_current_dollars]",

@@ -237,15 +237,16 @@ def test_classify_unit(
 @pytest.mark.parametrize(
     ("unit", "currency"),
     [
-        # Every UN unit with a currency part that the index or a recorded answer has.
+        # Every UN unit with a currency part that the index or a recorded answer has. An amount per
+        # person is money, and a weight per dollar is none.
         ("CR_LCU", "local"),
         ("CR_USD_PPP", "international"),
         ("CR_USD_PPP_2021", "international"),
         ("RATIO_CR_USD_PER_COUNT_POP", "USD"),
         ("RATIO_CR_USD_PPP_PER_COUNT_POP", "international"),
-        ("RATIO_ENERGY_MJ_PER_CR_USD_PPP2011", "international"),
-        ("RATIO_WEIGHT_KG_PER_CR_USD_K", "USD"),
-        ("RATIO_COUNT_PER_1_CR_USD_GNI_PER_COUNT_POP", "USD"),
+        ("RATIO_ENERGY_MJ_PER_CR_USD_PPP2011", None),
+        ("RATIO_WEIGHT_KG_PER_CR_USD_K", None),
+        ("RATIO_COUNT_PER_1_CR_USD_GNI_PER_COUNT_POP", None),
         # The unit registry reads these.
         ("CR_USD", None),
         ("CR_USD_K", None),

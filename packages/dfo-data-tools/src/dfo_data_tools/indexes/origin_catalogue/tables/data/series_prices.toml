@@ -27,8 +27,10 @@ not_money = [
   "worldBank/SI_POV_DDAY",
 ]
 
-# In a collection by the World Bank's own list, since no pair at current prices proves their
+# In a collection by their publisher's own list, since no served values prove their
 # base year:
+#   undata/unido/SERIES-SDG9_NV_IND_MANFPC
+#   worldBank/DT_ODA_OATL_KD
 #   worldBank/ER_GDP_FWTL_M3_KD
 #   worldBank/NE_CON_PRVT_PC_KD
 #   worldBank/NV_AGR_EMPL_KD
@@ -40,8 +42,16 @@ not_money = [
 #   worldBank/NY_GDY_TOTL_KN
 #   worldBank/NY_GNP_PCAP_KD
 #   worldBank/NY_GNP_PCAP_PP_KD
+#   worldBank/NY_GSR_NFCY_KN
 #   worldBank/NY_TRF_NCTR_KN
 #   worldBank/NY_TTF_GNFS_KN
+
+# Local currency for one unit of each currency.
+[exchange_rates]
+"worldBank/PA_NUS_ATLS" = "USD"
+"worldBank/PA_NUS_FCRF" = "USD"
+"worldBank/PA_NUS_PPP" = "international"
+"worldBank/PA_NUS_PRVT_PP" = "international"
 
 # The series of the same measure in current US dollars.
 [in_current_dollars]
