@@ -189,7 +189,9 @@ class BuiltVersion:
     sources under `release`, the bound graph release's id, `release_read_at` when that
     release read the graph (its manifest's `read_timestamp`), and `activation` the activation
     of the pointer that named it (`Release.activation`). `window_end` and
-    `resolved_periods` are what a later `rebuild=cv_` reads under. `manifest` is the v1
+    `resolved_periods` are what a later `rebuild=cv_` reads under. `inputs_built_at` has the
+    `built_at` of each version in `inputs`, by its id, as its row had it when the build read it: the
+    facts state when the data were built only while the rows still have it. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
     `scope_unsettled` says whether the build took the countries with data because a read of the
@@ -211,6 +213,7 @@ class BuiltVersion:
     window_end: Mapping[str, object] | None = None
     resolved_periods: Mapping[str, object] | None = None
     inputs: Mapping[str, str] = field(default_factory=dict)
+    inputs_built_at: Mapping[str, datetime] = field(default_factory=dict)
     manifest: Mapping[str, object] | None = None
     scope_unsettled: bool = False
     uncut_versions: tuple[str, ...] = ()
@@ -860,6 +863,12 @@ def _write_version(
         left = None if issued_again else v2_versions.get_withdrawal(tx, built.version_id)
         if left is not None:
             return left
+    facts = built.facts
+    if built.inputs_built_at:
+        dates = v2_versions.oldest_built_at(tx, built.inputs_built_at).values()
+        if None not in dates:
+            data_built_at = min(date for date in dates if date is not None)
+            facts = {**facts, v2_versions.DATA_BUILT_AT: data_built_at.isoformat()}
     version = v2_versions.Version(
         version_id=built.version_id,
         dataset_id=built.dataset_id,
@@ -867,7 +876,7 @@ def _write_version(
         read_at=built.read_at,
         release=built.release,
         release_read_at=built.release_read_at,
-        facts=built.facts,
+        facts=facts,
         files=built.files,
         window_end=built.window_end,
         resolved_periods=built.resolved_periods,

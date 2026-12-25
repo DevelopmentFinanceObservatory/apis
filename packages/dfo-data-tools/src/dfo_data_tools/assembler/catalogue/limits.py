@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, NamedTuple
 from dfo_data_tools.platform.wire.codes import RegisteredLimitName
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from dfo_data_tools.assembler.catalogue import CatalogueRelease
 
 
@@ -98,7 +100,11 @@ def joined_label(*parts: str, joiner: str) -> str:
 
     A join over `LABEL_MAX` shortens its longest parts to one shared length. A shorter part
     keeps its text, and the later of the shortened parts take any code points left over."""
-    room = LABEL_MAX - len(joiner) * (len(parts) - 1)
+    return joiner.join(fitted(parts, room=LABEL_MAX - len(joiner) * (len(parts) - 1)))
+
+
+def fitted(parts: Sequence[str], *, room: int) -> list[str]:
+    """`parts` within `room` characters together, shortened as `joined_label` says."""
     shortened = len(parts)
     for length in sorted(map(len, parts)):
         if length * shortened > room:
@@ -106,7 +112,7 @@ def joined_label(*parts: str, joiner: str) -> str:
         room -= length
         shortened -= 1
     else:
-        return joiner.join(parts)
+        return list(parts)
     share, spare = divmod(room, shortened)
     kept: list[str] = []
     for part in parts:
@@ -114,7 +120,7 @@ def joined_label(*parts: str, joiner: str) -> str:
             shortened -= 1
             part = part[: share + (shortened < spare)]
         kept.append(part)
-    return joiner.join(kept)
+    return kept
 
 
 MAX_INTENT_BYTES = 65_536

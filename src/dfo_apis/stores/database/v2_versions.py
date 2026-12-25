@@ -1197,6 +1197,108 @@ def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Linea
     }
 
 
+DATA_BUILT_AT = "data_built_at"
+"""The member of a derived version's facts that states when its data were built, an ISO 8601 time."""
+
+
+def stated_data_built_at(version: Version) -> datetime | None:
+    """When the data of `version` were built, where its own row says so: `built_at` for a version
+    that read no other, and what a derived one states in its facts (`DATA_BUILT_AT`)."""
+    if not version.inputs:
+        return version.built_at
+    stated = version.facts.get(DATA_BUILT_AT)
+    return datetime.fromisoformat(stated) if isinstance(stated, str) else None
+
+
+def data_built_at(tx: Transaction, version: Version) -> datetime | None:
+    """When the data of `version` were built, as `data_built_ats` gives it."""
+    return data_built_ats(tx, [version])[version.version_id]
+
+
+def data_built_ats(tx: Transaction, versions: Sequence[Version]) -> dict[str, datetime | None]:
+    """When the data of each of `versions` were built, by id: `built_at` for a version that read no
+    other, and for a derived one the oldest `built_at` among the versions under it, through every
+    derived version between. A derived version states it in its facts (`DATA_BUILT_AT`), and only
+    those that do not are read from the rows of their inputs (`oldest_built_at`), where `None` is a
+    date those rows do not give."""
+    dates: dict[str, datetime | None] = {}
+    unstated: dict[str, datetime] = {}
+    for version in versions:
+        if (stated := stated_data_built_at(version)) is None:
+            unstated[version.version_id] = version.built_at
+        else:
+            dates[version.version_id] = stated
+    return dates | oldest_built_at(tx, unstated)
+
+
+def oldest_built_at(tx: Transaction, read: Mapping[str, datetime]) -> dict[str, datetime | None]:
+    """When the data of the versions with the ids of `read` were built, by id, from their rows alone.
+    `read` has the `built_at` each row had when the caller read it. `None` where a row has another
+    now, where a version under one has no row, or where one was built after the version that read
+    it: it was built again since, and the date of the build that was read is not recorded."""
+    if not read:
+        return {}
+    rows = tx.fetch_all(
+        "WITH RECURSIVE under(root, id, built_at, stated, inputs, known) AS ("
+        "SELECT given.id, given.id, v.built_at, v.facts ->> %s, v.inputs, "
+        "COALESCE(v.built_at = given.built_at, false) "
+        "FROM unnest(%s::text[], %s::timestamptz[]) AS given(id, built_at) "
+        "LEFT JOIN datasets.v2_version v ON v.id = given.id "
+        "UNION "
+        "SELECT under.root, input.id, v.built_at, v.facts ->> %s, v.inputs, "
+        "COALESCE(v.built_at <= under.built_at, false) FROM under "
+        "CROSS JOIN LATERAL jsonb_each_text(under.inputs) AS input(name, id) "
+        "LEFT JOIN datasets.v2_version v ON v.id = input.id WHERE under.stated IS NULL) "
+        "SELECT root, bool_and(known) AS known, "
+        "min(COALESCE(stated::timestamptz, built_at)) AS oldest FROM under GROUP BY root",
+        (DATA_BUILT_AT, list(read), list(read.values()), DATA_BUILT_AT),
+    )
+    return {
+        cast(str, row["root"]): cast(datetime, row["oldest"]) if row["known"] else None
+        for row in rows
+    }
+
+
+@dataclass(frozen=True)
+class Naming:
+    """What the names of a version's variables rest on (`builds.variable_names`): the version and
+    its dataset, the versions it read, the title its facts state, the step they record for each
+    variable it wrote, and the `dcid:` variables that the trace of a base version resolved to."""
+
+    version_id: str
+    dataset_id: str
+    inputs: Mapping[str, str]
+    sentence: str | None = None
+    written_by: Mapping[str, str] = field(default_factory=dict)
+    resolved: tuple[str, ...] = ()
+
+
+def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming]:
+    """The naming of each of `version_ids` that has a row, by id, in one read of what it holds."""
+    rows = tx.fetch_all(
+        "SELECT id, dataset_id, inputs, facts -> 'sentence' AS sentence, "
+        "facts -> 'written_by' AS written_by, "
+        "manifest #> '{trace,resolved_stat_vars}' AS resolved "
+        "FROM datasets.v2_version WHERE id = ANY(%s)",
+        (list(version_ids),),
+    )
+    return {
+        cast(str, row["id"]): Naming(
+            version_id=cast(str, row["id"]),
+            dataset_id=cast(str, row["dataset_id"]),
+            inputs=cast("Mapping[str, str]", row["inputs"]),
+            sentence=sentence if isinstance(sentence := row["sentence"], str) else None,
+            written_by=cast("Mapping[str, str]", row["written_by"] or {}),
+            resolved=()
+            if row["inputs"]
+            else tuple(
+                each["ref"] for each in cast("Sequence[Mapping[str, str]]", row["resolved"] or ())
+            ),
+        )
+        for row in rows
+    }
+
+
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
     """The row of `version_id`, a replacing version, while a reader can follow a replaced
     version's `next` to it: stored, with no withdrawal record and not expired on the database

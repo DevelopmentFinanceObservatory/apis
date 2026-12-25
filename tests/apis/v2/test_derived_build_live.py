@@ -13,8 +13,11 @@ import json
 import os
 import threading
 import time
+import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from datetime import timedelta
+from dataclasses import replace
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import cast
 
 import httpx
@@ -31,12 +34,13 @@ from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds import measure_changes
+from dfo_apis.datasets.analysis.builds import measure_changes, variable_names
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.serving.builds import takedown
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -50,6 +54,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_TOTAL_MAX,
     JOB_KINDS,
     JOB_MAX_ATTEMPTS,
+    insert_file_job,
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.store import fail_abandoned_operations
@@ -57,7 +62,9 @@ from dfo_apis.datasets.versions.manifests.contributors import recorded_contribut
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
+from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.version_id import derived_version_id
@@ -69,7 +76,10 @@ from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
+from dfo_apis.v2.citation_links import landing_page
+from dfo_apis.v2.component_render import version_payload
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.versions import wire_time
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -1930,6 +1940,79 @@ def test_a_takedown_while_a_check_runs_leaves_the_version_withdrawn(
     asked = _build(rig, over)
     assert (asked.status_code, asked.json()["code"]) == (410, "version_withdrawn")
     assert _pending(over) == []
+
+
+def test_a_takedown_and_the_sweep_of_an_abandoned_check_and_file_both_end(rig, monkeypatch):
+    over, stored = _due_check(rig)
+    check = _queued(rig, over, "ops", mode=f"rebuild:{stored}")
+    with rig.store.transaction() as tx:
+        file = insert_file_job(tx, dataset=over, version_id=stored, kind="bundle")
+    _sql(
+        "UPDATE datasets.operation SET dispatched_at = now() - interval '2 days', "
+        "submitted_at = now() - interval '2 days' WHERE id = ANY(%s)",
+        [check.id, file.id],
+    )
+
+    # The takedown holds the version when the sweep comes to it, and then ends the file job.
+    _in_order(
+        monkeypatch,
+        lambda: _take_down(rig, stored),
+        lambda: fail_abandoned_operations(
+            store=rig.store, deadline=timedelta(days=1), kinds=JOB_KINDS
+        ),
+        at=(v2_versions, "lock_versions"),
+    )
+
+    ended = [rig.runtime.job_store.get(each.id).status for each in (check, file)]
+    assert ended == ["failed", "failed"]
+    shown = rig.client.get(f"/v2/datasets/{over}/versions/{stored}")
+    assert (shown.status_code, shown.json()["code"]) == (410, "version_withdrawn")
+
+
+def test_the_sweep_passes_over_a_file_job_that_a_takedown_holds(rig, monkeypatch):
+    over, stored = _due_check(rig)
+    [(base, under)] = _sql(
+        "SELECT dataset_id, id FROM datasets.v2_version WHERE id = "
+        "(SELECT inputs ->> 'aid' FROM datasets.v2_version WHERE id = %s)",
+        stored,
+    )
+    _sql("DELETE FROM datasets.operation WHERE state = 'pending'")
+    with rig.store.transaction() as tx:
+        files = [
+            insert_file_job(tx, dataset=dataset, version_id=version, kind="bundle").id
+            for dataset, version in ((over, stored), (base, under))
+        ]
+    _sql(
+        "UPDATE datasets.operation SET dispatched_at = now() - interval '2 days', "
+        "submitted_at = now() - interval '2 days' WHERE id = ANY(%s)",
+        files,
+    )
+    end, held, swept = takedown.fail_live_file_jobs, [], []
+
+    def sweep_once():
+        swept.append(
+            fail_abandoned_operations(store=rig.store, deadline=timedelta(days=1), kinds=JOB_KINDS)
+        )
+
+    def swept_meanwhile(tx, **kwargs):
+        ended = end(tx, **kwargs)
+        held.extend(ended)
+        if ended and not swept:
+            # A thread has one transaction at a time.
+            sweep = threading.Thread(target=sweep_once, daemon=True)
+            sweep.start()
+            sweep.join(5)
+            assert not sweep.is_alive(), "the sweep waits for the takedown"
+        return ended
+
+    monkeypatch.setattr(takedown, "fail_live_file_jobs", swept_meanwhile)
+    _take_down(rig, under)
+
+    # The sweep ended the one that the takedown had not come to.
+    assert (swept, len(held)) == ([1], 1)
+    codes = dict(_sql("SELECT id, refusal_code FROM datasets.operation WHERE id = ANY(%s)", files))
+    [other] = set(files) - set(held)
+    assert (codes[held[0]], codes[other]) == ("version_withdrawn", "internal_error")
 
 
 _NO_COLUMN = v2_jobs.DefinitionNotBuildable("No such column.")
@@ -4850,3 +4933,286 @@ def test_the_plan_counts_heads_without_a_source_and_those_over_the_anonymous_row
 
     assert len(planned.dataset_ids) == 2
     assert (planned.without_source, planned.over_anonymous_rows) == (1, 2)
+
+
+def _csv_names(rig, facts: dict) -> dict[str, str]:
+    """The name of each variable in the CSV of the version of `facts`, by its id."""
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, facts["id"])
+    with rig.runtime.files.open(*file_location(version, "csv")) as source:
+        rows = csv.DictReader(io.StringIO(source.read().decode("utf-8-sig")))
+        return {row["stat_var"]: row["stat_var_label"] for row in rows}
+
+
+def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypatch):
+    """The rows, the axis, the legend and the picker of a drawing give the name of the step, also
+    where a `join` has the rows of two and where a stored calculation wrote them."""
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
+    first = _build(rig, base)
+    assert first.status_code in (200, 201), first.text
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        json.dumps({"sentence": "Gross disbursements"}),
+        first.json()["id"],
+    )
+    ratio = {"as": "ratio", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+    both = {"as": "both", "op": "join", "input": "part", "of": "ratio", "by": "recipient"}
+    steps = [_SUM, _EACH_SHARE, {**ratio, "operation": "quotient"}, both]
+    joined = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    kept = {"as": "kept", "op": "filter", "input": "stored"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA", "country/KEN"]}}
+    over = _derived(rig, {"inputs": {"stored": joined}, "steps": [kept]})
+    expected = {"Share of gross disbursements", "Gross disbursements per gross disbursements"}
+
+    for dataset in (joined, over):
+        created = _build(rig, dataset)
+        assert created.status_code == 201, created.text
+        assert "written_by" not in created.json()
+        # An id is in no label of the facts, also of a version stored with one.
+        first, second = sorted(expected)
+        labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
+        assert labels == expected
+        [(facts,)] = _sql(
+            "SELECT facts FROM datasets.v2_version WHERE id = %s", created.json()["id"]
+        )
+        ids = {name: ref for ref, name in _csv_names(rig, created.json()).items()}
+        assert ids.keys() == expected
+        bare = json.dumps(facts["series"]).replace(first, ids[first]).replace(second, ids[second])
+        _sql(
+            "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+            json.dumps({"series": json.loads(bare)}),
+            created.json()["id"],
+        )
+        again = rig.client.get(f"/v2/datasets/{dataset}/versions/{created.json()['id']}")
+        assert again.json()["series"] == created.json()["series"]
+        with rig.store.transaction() as tx:
+            version = v2_versions.get_version(tx, created.json()["id"])
+        assert version is not None
+        with rig.runtime.request_scope():
+            payload = version_payload(rig.runtime, version, kind="table", state={"select": {}})
+            tier, name = file_location(version, "parquet")
+            with rig.runtime.files.open(tier, name) as stream:
+                view = frame_view(
+                    stream,
+                    version=version,
+                    dimension="stat_var",
+                    datasets=rig.store,
+                    enrichment=rig.runtime.definition_deps().enrichment,
+                )
+        assert {row["stat_var_label"] for row in payload["rows"]} == expected
+        assert set(view["labels"].values()) == expected
+        by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
+        assert ("Percent", "Share of gross disbursements") in by_unit
+        assert len(by_unit) == 2
+
+    reads = []
+    read = variable_names._read_lineage
+    monkeypatch.setattr(
+        variable_names,
+        "_read_lineage",
+        lambda *args, **named: reads.append(args) or read(*args, **named),
+    )
+    state = {"select": {"intent": {"select": {"stat_var": f"dcid:{ids[first]}"}}}}
+    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+    with rig.runtime.request_scope():
+        enrichment = rig.runtime.definition_deps().enrichment
+        runtime = replace(rig.runtime, enrichment=enrichment)
+        drawn = version_payload(runtime, version, kind="bar", state=state, revision=revision)
+    assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
+    assert len(reads) == 1
+    assert "names" not in drawn
+
+
+def _built_ago(version_id: str, days: int) -> datetime:
+    """Have `version_id` as built `days` ago. Return when."""
+    [(at,)] = _sql(
+        "UPDATE datasets.v2_version SET built_at = date_trunc('second', now()) "
+        "- make_interval(days => %s) WHERE id = %s RETURNING built_at",
+        days,
+        version_id,
+    )
+    return at
+
+
+def _data_dates(rig, version: dict) -> list[str | None]:
+    """The `data_built_at` that each route which states `version` gives it."""
+    dataset = f"/v2/datasets/{version['dataset']['id']}"
+    read = rig.client.get(f"{dataset}/versions/{version['id']}")
+    assert read.status_code == 200, read.text
+    assert not schema_errors("VersionFacts", read.json())
+    latest = rig.client.get(dataset).json()["latest_version"]
+    listed = rig.client.get(f"{dataset}/versions").json()["items"][0]
+    assert not schema_errors("VersionRef", listed)
+    return [body.get("data_built_at") for body in (read.json(), latest, listed)]
+
+
+def _drawn(rig, version_id: str) -> Mapping[str, object]:
+    """The provenance of a chart of `version_id`."""
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, version_id)
+    assert version is not None
+    tier, name = file_location(version, "parquet")
+    with rig.runtime.request_scope(), rig.runtime.files.open(tier, name) as stream:
+        drawing = draw_chart(
+            stream, version=version, kind="line", intent={"title": "Aid"}, datasets=rig.store
+        )
+    chart = drawing.at_revision(component_id="comp_" + "3" * 26, revision=1).public()
+    return chart["resolved_payload"]["provenance"]
+
+
+def _two_deep(rig) -> tuple[dict, dict, dict]:
+    """The versions of a dataset read three weeks ago, of a calculation over it, and of one over
+    that calculation."""
+    _, base = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    created = _build(rig, base).json()
+    _built_ago(created["id"], 21)
+    first = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    second = _derived(
+        rig, {"inputs": {"ranked": first}, "steps": [_keeps("ranked", "country/GHA")]}
+    )
+    built = _build(rig, second)
+    assert built.status_code == 201, built.text
+    ranked = rig.client.get(f"/v2/datasets/{first}/versions/{_latest(rig, first)}")
+    return created, ranked.json(), built.json()
+
+
+@pytest.mark.parametrize("stated", [True, False], ids=["stated", "stored-before"])
+def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, monkeypatch, stated):
+    """The version, the lists, the drawing, the bundle and the landing page say so, also of a
+    version whose facts do not state it."""
+    base, first, second = _two_deep(rig)
+    [(at,)] = _sql("SELECT built_at FROM datasets.v2_version WHERE id = %s", base["id"])
+    if not stated:
+        _sql("UPDATE datasets.v2_version SET facts = facts - 'data_built_at'")
+
+    for version in (base, first, second):
+        assert _data_dates(rig, version) == [wire_time(at)] * 3
+    assert second["built_at"] > wire_time(at)
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, second["id"])
+    assert ("data_built_at" in stored.facts) == stated
+    assert second["id"] == derived_version_id(
+        dataset_id=second["dataset"]["id"],
+        rows_sha256=second["rows_sha256"],
+        inputs=second["inputs"],
+        resolved_periods=second.get("resolved_periods"),
+    )
+    sources = _drawn(rig, second["id"])["sources"]
+    assert sources and {source["retrieved"] for source in sources} == {at.date().isoformat()}
+    assert f"from data of {wire_time(at)}" in landing_page(
+        stored, data_built_at=at, site="https://s"
+    )
+    [(job, submitted)] = _sql(
+        "SELECT id, submission_count FROM datasets.operation WHERE kind = 'bundle' AND dataset = %s",
+        second["dataset"]["id"],
+    )
+    if stated:
+        # No connection is borrowed for a date that the facts state.
+        monkeypatch.delattr(v2_versions, "data_built_at")
+    run_file_job(
+        job=rig.runtime.job_store.claim(job, submission_count=submitted),
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, second["id"])
+    tier, name = file_location(stored, "bundle")
+    with rig.runtime.files.open(tier, name) as stream, zipfile.ZipFile(stream) as bundle:
+        package = json.loads(bundle.read("datapackage.json"))
+    assert package["dfo"]["data_built_at"] == wire_time(at)
+
+
+@pytest.mark.parametrize("lost", ["gone", "built-again"])
+def test_a_calculation_gives_no_date_where_that_of_its_data_is_lost(rig, lost):
+    """Its record is gone, or another build took its place. A date the facts state stands."""
+    base, first, second = _two_deep(rig)
+    [(at,)] = _sql("SELECT built_at FROM datasets.v2_version WHERE id = %s", base["id"])
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'data_built_at' WHERE id = %s", second["id"]
+    )
+    if lost == "gone":
+        _sql(
+            "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+            json.dumps({"aid": "cv_" + "0" * 32}),
+            first["id"],
+        )
+    else:
+        _built_ago(base["id"], -1)
+
+    assert _data_dates(rig, second) == [wire_time(at)] * 3
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'data_built_at' WHERE id = %s", first["id"]
+    )
+
+    assert _data_dates(rig, second) == [None] * 3
+    provenance = _drawn(rig, second["id"])
+    assert all("retrieved" not in source for source in provenance["sources"])
+    assert "(20" not in provenance["citation"]
+
+
+def test_no_date_is_stated_where_an_input_was_built_again_during_the_build(rig, monkeypatch):
+    base = _base(rig)
+    created = _build(rig, base).json()
+    _built_ago(created["id"], 21)
+    read = derived_build.read_version_frame
+
+    def built_again(version, *, reads):
+        frame = read(version, reads=reads)
+        _built_ago(version.version_id, 1)
+        return frame
+
+    monkeypatch.setattr(derived_build, "read_version_frame", built_again)
+    ranked = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]}))
+
+    assert ranked.status_code == 201, ranked.text
+    assert "data_built_at" not in _facts_of(ranked.json()["id"])
+
+
+def test_the_migration_dates_the_calculations_whose_data_have_a_known_date(rig):
+    base, first, second = _two_deep(rig)
+    dataset = base["dataset"]["id"]
+    gone, stated = (
+        _build(
+            rig, _derived(rig, {"inputs": {"aid": dataset}, "steps": [_rank("aid", name)]})
+        ).json()["id"]
+        for name in ("gone", "stated")
+    )
+    [(at,)] = _sql("SELECT built_at FROM datasets.v2_version WHERE id = %s", base["id"])
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'data_built_at'")
+    _sql(
+        "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+        json.dumps({"aid": "cv_" + "0" * 32}),
+        gone,
+    )
+    own = "2020-01-02T00:00:00+00:00"
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        json.dumps({"data_built_at": own}),
+        stated,
+    )
+    rows = "SELECT id, files, inputs, built_at, facts - 'data_built_at' FROM datasets.v2_version"
+    before = sorted(_sql(rows), key=lambda row: row[0])
+
+    for _ in range(2):
+        _migrate("1034_v2_version_data_built_at.sql")
+
+        dates = dict(_sql("SELECT id, facts ->> 'data_built_at' FROM datasets.v2_version"))
+        assert dates == {
+            base["id"]: None,
+            first["id"]: at.isoformat(),
+            second["id"]: at.isoformat(),
+            gone: None,
+            stated: own,
+        }
+        assert sorted(_sql(rows), key=lambda row: row[0]) == before
+
+
+def _migrate(name: str) -> None:
+    """Run the migration file `name` in one transaction, as a deploy does."""
+    connection = connect_live()
+    try:
+        connection.cursor().execute((MIGRATIONS_DIR / name).read_text())
+        connection.commit()
+    finally:
+        connection.close()

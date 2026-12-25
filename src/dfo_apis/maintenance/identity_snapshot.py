@@ -617,6 +617,12 @@ UNREAD = _declared(
     ("datasets.v2_dataset", "identity_version", _OWN),
     ("datasets.v2_dataset", "latest_version", _VERSION),
     (
+        "datasets.v2_dataset",
+        "head_refused",
+        "why the build of the next version was refused and the input versions it read, whose "
+        "v2_version rows are read",
+    ),
+    (
         "datasets.v2_version",
         "release facts files window_end resolved_periods manifest",
         _COPY,

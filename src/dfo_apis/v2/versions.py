@@ -5,6 +5,9 @@ and 10 serve one body (`version_facts`): those facts with the row's `id`, `built
 `release` over them, `dataset` as a reference (`dataset_ref`), and the members rendered at
 read:
 
+- `data_built_at`, when the data were built (`v2_versions.data_built_at`): `built_at` on a base
+  version, and on a derived one the oldest `built_at` of the versions under it. Left out where
+  that is not known.
 - `trace`, from the row's manifest, window end and recorded sources (`facts.trace_facts`), on
   a version a release built from a manifest; `inputs`, the input versions by input name, on a
   derived version.
@@ -26,7 +29,7 @@ read:
 
 A version kept from a pinned frame records no release (`release` is `None`), and its bodies
 leave `release` and `trace` out. Route 9 lists `version_ref` items: id, `built_at`,
-`release`, `retention`, `expires_at` and the version's `href`.
+`data_built_at`, `release`, `retention`, `expires_at` and the version's `href`.
 
 `version_problem` names a version's state as its `410`: a withdrawal record answers
 `version_withdrawn`, or `version_replaced` with `next` reading its successor under the
@@ -46,6 +49,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfo_apis.citations import cite_as
+from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
 from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -62,10 +66,10 @@ from dfo_apis.v2.problems import ProblemError
 
 # The members a route takes from the row or renders at read. The writers also store `release`
 # and `files` in the facts (`facts.files_facts`), and the route serves the row's.
-_ROW_MEMBERS = ("id", "dataset", "built_at", "release", "files")
+_ROW_MEMBERS = ("id", "dataset", "built_at", v2_versions.DATA_BUILT_AT, "release", "files")
 
 # The stored facts no route serves.
-_KEPT_BACK = (AMOUNTS_CHECK,)
+_KEPT_BACK = (AMOUNTS_CHECK, WRITTEN_BY)
 
 # Members of a version's body that the stored facts never hold.
 _RENDERED_ONLY = frozenset({"trace", "inputs"})
@@ -199,13 +203,15 @@ def version_facts(
     *,
     sources: Sequence[VersionSource],
     later: Mapping[FileKind, Job],
+    data_built_at: datetime | None,
     site: str,
     series_from: int = 0,
 ) -> dict[str, Any]:
     """The body routes 8 and 10 serve, as the module docstring describes, listing
     `SERIES_PAGE_SIZE` entries of `series` from the entry `series_from`, with the
     `next_page_token` of the next entries when there are more. `sources` are the version's
-    recorded sources (`v2_versions.version_sources`), `later` its file jobs (`later_files`)
+    recorded sources (`v2_versions.version_sources`), `later` its file jobs (`later_files`),
+    `data_built_at` when its data were built (`v2_versions.data_built_at`)
     and `site` the public site origin `cite_as` starts with.
 
     Raises:
@@ -220,6 +226,7 @@ def version_facts(
         "id": version.version_id,
         "dataset": dataset_ref(version.dataset_id),
         "built_at": wire_time(version.built_at),
+        **_data_built_at(data_built_at),
     }
     if version.release is not None:
         body["release"] = version.release
@@ -246,6 +253,10 @@ def version_facts(
     return body
 
 
+def _data_built_at(value: datetime | None) -> dict[str, str]:
+    return {} if value is None else {"data_built_at": wire_time(value)}
+
+
 def is_kept(version: Version) -> bool:
     """Whether something keeps `version`: a citation made it permanent, or it has a live
     `hold` row, `kept_at` set and no `released_at`, since the last `hold` row to end sets
@@ -267,13 +278,17 @@ def retention(version: Version) -> dict[str, Any]:
     return {"retention": "temporary", "expires_at": wire_time(version.expires_at)}
 
 
-def version_ref(version: Version, *, stale: bool | None) -> dict[str, Any]:
-    """One item of route 9, and route 6's `latest_version`. `stale` is whether the version is
+def version_ref(
+    version: Version, *, data_built_at: datetime | None, stale: bool | None
+) -> dict[str, Any]:
+    """One item of route 9, and route 6's `latest_version`. `data_built_at` is when its data were
+    built (`v2_versions.data_built_ats`). `stale` is whether the version is
     the dataset's head and that head is stale (`staleness.dataset_stale_reason`), and is left
     out when `None`: route 6 sets it, route 9 does not."""
     return {
         "id": version.version_id,
         "built_at": wire_time(version.built_at),
+        **_data_built_at(data_built_at),
         **({} if version.release is None else {"release": version.release}),
         **({} if stale is None else {"stale": stale}),
         **retention(version),

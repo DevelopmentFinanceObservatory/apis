@@ -294,7 +294,7 @@ def export_component_data(
     # A rendering on a target frame has that frame's data, so the frame dates the file.
     prepared_at = (
         created_at
-        if target_frame is None
+        if target_frame is None or resolved_frame.retrieved_on is None
         else datetime.combine(resolved_frame.retrieved_on, time.min, tzinfo=UTC)
     )
     prepared = prepared_at.astimezone(UTC).date()

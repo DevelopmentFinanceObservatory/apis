@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import html
 import re
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request, Response
@@ -60,8 +61,9 @@ def prefers_html(accept: str | None) -> bool:
     return best_html > 0 and best_html >= best_other
 
 
-def cited_version(cell: RuntimeCell, version_id: str) -> Version:
-    """The version row of `version_id`.
+def cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetime | None]:
+    """The version row of `version_id`, and when its data were
+    built (`v2_versions.data_built_at`).
 
     Raises:
         ProblemError: `410` for a withdrawn or replaced version, `404 not_found` for an id
@@ -74,7 +76,7 @@ def cited_version(cell: RuntimeCell, version_id: str) -> Version:
         raise
 
 
-def _cited_version(cell: RuntimeCell, version_id: str) -> Version:
+def _cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetime | None]:
     if not _VERSION_ID.fullmatch(version_id):
         raise ProblemError("not_found", detail=f"No version {version_id}.")
     with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -82,17 +84,21 @@ def _cited_version(cell: RuntimeCell, version_id: str) -> Version:
         if withdrawal is not None:
             raise withdrawal_problem(tx, withdrawal)
         version = v2_versions.get_version(tx, version_id)
-    if version is None:
-        raise ProblemError("not_found", detail=f"No version {version_id}.")
-    return version
+        if version is None:
+            raise ProblemError("not_found", detail=f"No version {version_id}.")
+        return version, v2_versions.data_built_at(tx, version)
 
 
-def landing_page(version: Version, *, site: str) -> str:
-    """The HTML landing page of `version`: its sentence, dataset, build time, citation link
+def landing_page(version: Version, *, data_built_at: datetime | None, site: str) -> str:
+    """The HTML landing page of `version`: its sentence, dataset, build time, for a calculation
+    when its data were built (`v2_versions.data_built_at`) where that is known, citation link
     and the links of its CSV and Parquet files."""
     sentence = version.facts.get("sentence")
     title = sentence if isinstance(sentence, str) and sentence else version.version_id
     link = cite_as(version.version_id, site=site)
+    data_of = (
+        f" from data of {wire_time(data_built_at)}" if version.inputs and data_built_at else ""
+    )
     files = "".join(
         f'<li><a href="{html.escape(data_href(version.dataset_id, version.version_id, name))}">'
         f"{name.upper()}</a></li>"
@@ -104,7 +110,7 @@ def landing_page(version: Version, *, site: str) -> str:
         f"<title>{html.escape(title)}</title></head><body>"
         f"<h1>{html.escape(title)}</h1>"
         f"<p>Version {html.escape(version.version_id)} of dataset "
-        f"{html.escape(version.dataset_id)}, built {wire_time(version.built_at)}.</p>"
+        f"{html.escape(version.dataset_id)}, built {wire_time(version.built_at)}{data_of}.</p>"
         f'<p>Cite as <a href="{html.escape(link)}">{html.escape(link)}</a></p>'
         f'<p><a href="{html.escape(version_href(version.dataset_id, version.version_id))}">'
         "Version facts</a></p>"
@@ -124,10 +130,12 @@ def citation_router(cell: RuntimeCell, *, site: str) -> APIRouter:
     @router.get(CITE_PREFIX + "/{version_id}")
     @page_handler
     def cited(version_id: str, request: Request) -> Response:
-        version = cited_version(cell, version_id)
+        version, data_built_at = cited_version(cell, version_id)
         if prefers_html(request.headers.get("accept")):
             return Response(
-                landing_page(version, site=site), media_type="text/html", headers=_headers()
+                landing_page(version, data_built_at=data_built_at, site=site),
+                media_type="text/html",
+                headers=_headers(),
             )
         location = version_href(version.dataset_id, version.version_id)
         return Response(status_code=303, headers=_headers(Location=location))
@@ -135,7 +143,7 @@ def citation_router(cell: RuntimeCell, *, site: str) -> APIRouter:
     @router.get(CITE_PREFIX + "/{version_id}/data")
     @page_handler
     def cited_data(version_id: str, format: Annotated[CitedFormat, Query()] = "csv") -> Response:
-        version = cited_version(cell, version_id)
+        version, _ = cited_version(cell, version_id)
         location = data_href(version.dataset_id, version.version_id, format)
         return Response(status_code=303, headers=_headers(Location=location))
 

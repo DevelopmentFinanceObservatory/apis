@@ -214,6 +214,13 @@ from dfo_apis.datasets.analysis.builds.tree import (
     takes_from_a_difference,
     value_filtered_inputs,
 )
+from dfo_apis.datasets.analysis.builds.variable_names import (
+    family_name,
+    frame_variables,
+    resolved_variables,
+    written_labels,
+)
+from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
 from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
     counted_twice_message,
@@ -338,7 +345,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
     summable_axes,
 )
-from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.frames.statistics import (
@@ -454,15 +460,6 @@ class Measured:
     variable: str | None = None
 
 
-def _family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | None:
-    """What the base `definition` measures, by its family, `None` where that has no name."""
-    return family_label(
-        registry_projection(dict(definition), str(definition["identity_version"])),
-        index=index,
-        measure_index=current_release().views.measure_index,
-    )
-
-
 def dataset_measure(
     dataset_id: str, *, definition_of: Callable[[str], Mapping[str, Any]], index: CodeIndex
 ) -> str | None:
@@ -474,7 +471,7 @@ def dataset_measure(
             return None
         read = definition["inputs"][kept]
         definition = definition_of(read if isinstance(read, str) else read["dataset"])
-    return _family_name(definition, index=index)
+    return family_name(definition, index=index)
 
 
 def measure_names(
@@ -802,7 +799,7 @@ class StoredVersions:
         """The statistical variables, as bare dcids, that the version `version_id` resolved to, and
         those of the versions it was computed from."""
         version = self.version(version_id)
-        return frozenset(map(bare_dcid, _resolved_variables(version))).union(
+        return frozenset(map(bare_dcid, resolved_variables(version))).union(
             *map(self.variables_under, version.inputs.values())
         )
 
@@ -1005,8 +1002,8 @@ class StoredVersions:
             )
         label = None
         if self.groupby_index is not None:
-            label = _family_name(self._definition(stored.dataset_id), index=self.groupby_index)
-        variables = _resolved_variables(stored)
+            label = family_name(self._definition(stored.dataset_id), index=self.groupby_index)
+        variables = resolved_variables(stored)
         alone = None
         if label is None and len(variables) == 1:
             alone = variables[0].removeprefix("dcid:")
@@ -1419,7 +1416,7 @@ class StoredVersions:
     def _may_sum_apart(self, version: Version) -> bool:
         """Whether a summed read of `version` may have two measures to keep apart (`_summed`):
         unless its trace names statistical variables of one alone."""
-        refs = _resolved_variables(self._rows_of(version) or version)
+        refs = resolved_variables(self._rows_of(version) or version)
         return (
             self.groupby_index is None or not refs or len(_measures(refs, self.groupby_index)) > 1
         )
@@ -1452,7 +1449,7 @@ class StoredVersions:
             return None
         if not isinstance(trace.get("resolved_stat_vars"), list):
             return None
-        refs = _resolved_variables(base)
+        refs = resolved_variables(base)
         # A line has a row for each of its measures (`_summed`).
         measures = len(_measures(refs, self.groupby_index))
         groups = recorded_fold_groups(
@@ -1663,7 +1660,7 @@ class StoredVersions:
         `frame` itself where they are of one, and a copy made as each is read where they are not."""
         assert self.groupby_index is not None
         present = _distinct(frame.table, STAT_VAR_WORD)
-        absent = set(_resolved_variables(self._rows_of(version) or version)).difference(present)
+        absent = set(resolved_variables(self._rows_of(version) or version)).difference(present)
         told = {
             ref: (part, measure)
             for ref, part, measure in _measured(
@@ -2325,15 +2322,6 @@ def summed_amounts(
     return summed_from(summed, stored, coded=table, named=_SUMMED_AS)
 
 
-def _resolved_variables(version: Version) -> tuple[str, ...]:
-    """The `dcid:` statistical variables that the trace of a base `version` records its definition
-    resolved to, none for a derived version."""
-    trace = None if version.inputs else (version.manifest or {}).get("trace")
-    if not isinstance(trace, Mapping):
-        return ()
-    return tuple(entry["ref"] for entry in trace.get("resolved_stat_vars") or ())
-
-
 def _distinct(table: Any, column: str) -> tuple[str, ...]:
     if column not in table.column_names:
         return ()
@@ -2572,6 +2560,16 @@ def build_derived(
             list(dict.fromkeys([*frame_refs(chunks), *named])),
             deadline=deps.deadline,
         )
+        of_steps = written_by(definition["steps"], computed.evaluation.tree)
+        variables = {ref: None for chunk in chunks() for ref in frame_variables(chunk.table)}
+        names = written_labels(
+            {ref: fields.get(ref, {}).get("label") for ref in variables},
+            version=v2_versions.Naming(version_id, job.dataset, inputs, written_by=of_steps),
+            datasets=services.store,
+            enrichment=deps.enrichment,
+            deadline=deps.deadline,
+        )
+        row_fields = {**fields, **{ref: {"label": name} for ref, name in names.items()}}
         try:
             files = write_version_files(
                 chunks,
@@ -2580,7 +2578,7 @@ def build_derived(
                 attempt=job.attempt_count,
                 objects=services.objects,
                 grant=grant,
-                enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+                enrichment=CsvEnrichment(fields=row_fields, code_index=deps.code_index),
                 progress=progress,
             )
         except ObjectNameTaken:
@@ -2590,7 +2588,7 @@ def build_derived(
         facts = derived_facts(
             chunks,
             rows_sha256=rows_sha256,
-            fields=fields,
+            fields=row_fields,
             files=files,
             release=release.release_id,
             resolved=resolved,
@@ -2644,6 +2642,8 @@ def build_derived(
             facts["warnings"] = warnings
         with services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
+        if of_steps:
+            facts[WRITTEN_BY] = of_steps
         facts[AMOUNTS_CHECK] = AmountsCheck.after(
             stored,
             settled=not open_again(
@@ -2665,6 +2665,7 @@ def build_derived(
             window_end=None,
             resolved_periods=resolved,
             inputs=inputs,
+            inputs_built_at={each: source.version(each).built_at for each in input_ids},
             manifest=None,
         )
 

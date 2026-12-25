@@ -23,6 +23,7 @@ DOCUMENT = {
                     "200": {
                         "description": "A thing.",
                         "headers": {
+                            "Cache-Control": {"schema": {"type": "string"}},
                             "ETag": {"required": True, "schema": {"type": "string"}},
                             "X-Count": {"$ref": "#/components/headers/Count"},
                             "x-dfo-commit": {"schema": {"type": "string"}},
@@ -122,6 +123,9 @@ def test_the_most_literal_template_wins():
         ),
         pytest.param(
             200, {**THING, "X-Count": "-1"}, {"id": "a1"}, "header_value", id="header-value"
+        ),
+        pytest.param(
+            200, {**THING, "Location": "/x"}, {"id": "a1"}, "undeclared_header", id="more-headers"
         ),
         pytest.param(
             500,

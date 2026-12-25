@@ -27,6 +27,7 @@ from dfo_frame_grammar import (
 )
 from PIL import Image, ImageDraw, ImageFont
 
+from dfo_apis.datasets.analysis.builds.variable_names import CALCULATED, is_calculated
 from dfo_apis.datasets.serving.builds.files import enrichment_requests
 from dfo_apis.v2.component_render import encoded
 from dfo_data_tools.assembler.core.ports import Continuation
@@ -172,6 +173,12 @@ def _unit_cell(unit: object) -> object:
     return unit
 
 
+def _variable_text(ref: str) -> str:
+    """The words for the variable `ref` of a unit that has no label: a general one for the id of a
+    calculation, which says nothing to a reader."""
+    return CALCULATED if is_calculated(ref) else ref.removeprefix("dcid:")
+
+
 def _unit_text(unit: object, *, one: bool = False) -> str:
     """A unit in words, a countable noun in the plural ("Years", "Deaths per Person"), or in the
     singular after the number 1 ("Year", "Death per Person")."""
@@ -181,7 +188,7 @@ def _unit_text(unit: object, *, one: bool = False) -> str:
             numerator = _unit_text(cell["numerator"], one=one)
             return f"{numerator} per {_unit_text(cell['denominator'], one=True)}"
         if isinstance(variable := cell.get("stat_var"), str):
-            return str(cell.get("label") or variable.removeprefix("dcid:"))
+            return str(cell.get("label") or _variable_text(variable))
         if "currency" in cell and "prices" in cell:
             return unit_key_text(cell)
         return ""

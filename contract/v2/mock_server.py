@@ -393,6 +393,11 @@ class Ctx:
                 return Response(status_code=304, headers=self.headers(cache, extra))
         elif etag:
             extra["ETag"] = etag
+            if (
+                self.request.method == "GET"
+                and self.request.headers.get("if-none-match", "").removeprefix("W/") == etag
+            ):
+                return Response(status_code=304, headers=self.headers(cache, extra))
         return Response(
             content,
             status_code=status,
@@ -2115,7 +2120,10 @@ def post_components(ctx: Ctx) -> Response:
             )
         replayed = ctx.world.components[made]
         return ctx.json(
-            component_view(ctx.world, replayed), digest=True, state=owner_state(ctx, replayed)
+            component_view(ctx.world, replayed),
+            headers={"Location": f"/v2/components/{made}"},
+            digest=True,
+            state=owner_state(ctx, replayed),
         )
     if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
@@ -2560,7 +2568,8 @@ def list_components(ctx: Ctx) -> Response:
             for c in ctx.world.components.values()
             if owns(ctx, c) and not c.get("withdrawn")
         ]
-        return ctx.json({"items": items})
+        body = {"items": items}
+        return ctx.json(body, etag=digest_tag(json.dumps(ctx.rewrite(body)).encode()))
     if ctx.query.get("listed") == "true":
         items = [
             component_view(ctx.world, c)

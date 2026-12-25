@@ -461,10 +461,15 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
     )
     parent = "cv_" + "4" * 32
     root = "cv_" + "5" * 32
-    version = replace(version, inputs={"input": parent})
+    version = replace(
+        version, inputs={"input": parent}, facts={"data_built_at": "2020-01-02T00:00:00+00:00"}
+    )
+
+    borrowed = []
 
     class Inputs:
         def transaction(self, *, deadline: float | None = None):
+            borrowed.append(self)
             return nullcontext(self)
 
         def fetch_all(self, query, parameters):
@@ -522,6 +527,9 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
         "https://example.com/aid",
         "CC BY 4.0",
     )
+    assert citation["retrieved"] == "2020-01-02"
+    # The lineage read alone: the facts state the date.
+    assert len(borrowed) == 1
     assert "processed by the Development Finance Observatory" in reply["provenance"]["citation"]
 
 
@@ -688,6 +696,10 @@ def test_drawing_an_existing_selection_uses_the_render_limit(
         (
             {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
             "USDollar per Count_Person",
+        ),
+        (
+            {"numerator": "USDollar", "denominator": {"stat_var": f"dcid:ops_{'a' * 32}"}},
+            "USDollar per Calculated value",
         ),
     ],
 )

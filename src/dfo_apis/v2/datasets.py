@@ -109,6 +109,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.analysis.builds.variable_names import facts_ids, named_facts, variable_labels
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -289,6 +290,7 @@ def _version_response(
         body = _facts_body(tx, version, site=site)
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
+    body = _named_body(runtime, version, body)
     headers["Cache-Tag"] = version.version_id
     headers["Content-Location" if status_code == 200 else "Location"] = location
     return json_response(body, status_code=status_code, headers=headers)
@@ -302,9 +304,27 @@ def _facts_body(
         version,
         sources=v2_versions.version_sources(tx, version.version_id),
         later=later_files(tx, version),
+        data_built_at=v2_versions.data_built_at(tx, version),
         site=site,
         series_from=series_from,
     )
+
+
+def _named_body(runtime: DatasetsRuntime, version: Version, body: dict[str, Any]) -> dict[str, Any]:
+    """`body` with a name for each variable that a calculation wrote
+    (`variable_names.named_facts`), read outside the transaction that read the facts."""
+    ids = facts_ids(body)
+    if not ids:
+        return body
+    with runtime.request_scope():
+        labels = variable_labels(
+            dict.fromkeys(ids),
+            version=version,
+            datasets=runtime.store,
+            enrichment=runtime.definition_deps().enrichment,
+            deadline=bounded_deadline(None),
+        )
+    return named_facts(body, labels)
 
 
 def _refuse_parameters(request: Request, names: tuple[str, ...], *, detail: str) -> None:
@@ -540,7 +560,13 @@ def datasets_router(
                 tx, dataset_id, limit=page_size + 1, after=after, since=floor
             )
             items, more = found[:page_size], len(found) > page_size
-        page: dict[str, Any] = {"items": [version_ref(item, stale=None) for item in items]}
+            data_built = v2_versions.data_built_ats(tx, items)
+        page: dict[str, Any] = {
+            "items": [
+                version_ref(item, data_built_at=data_built[item.version_id], stale=None)
+                for item in items
+            ]
+        }
         headers: dict[str, str] = {}
         if more:
             last = items[-1]
@@ -576,6 +602,7 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             offset = 0 if page_token is None else series_offset(page_token, found)
             body = _facts_body(tx, found, site=site, series_from=offset)
+        body = _named_body(runtime, found, body)
         return cached_response(request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,))
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
@@ -663,6 +690,7 @@ def version_drawing(
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         body = _facts_body(tx, found, site=site)
+    body = _named_body(runtime, found, body)
     body.pop("next_page_token", None)
     body["presentation"] = _frame_view(runtime, found, dimension=dimension, query=query)
     return cached_response(request, _dumps(body), CacheClass.NO_STORE, tags=(found.version_id,))
@@ -758,7 +786,9 @@ def dataset_body(
             serving=serving,
             now=v2_versions.database_now(tx),
         )
-        body["latest_version"] = version_ref(latest, stale=stale is not None)
+        body["latest_version"] = version_ref(
+            latest, data_built_at=v2_versions.data_built_at(tx, latest), stale=stale is not None
+        )
     if dataset is not None and dataset.checked_at is not None:
         body["checked_at"] = wire_time(dataset.checked_at)
     body["links"] = {"versions": f"/v2/datasets/{dataset_id}/versions"}

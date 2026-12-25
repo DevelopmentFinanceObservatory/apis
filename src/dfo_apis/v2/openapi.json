@@ -1028,7 +1028,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1097,7 +1097,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1318,7 +1318,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -1496,7 +1496,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1597,7 +1597,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1703,6 +1703,15 @@
        },
        "Link": {
         "$ref": "#/components/headers/LinkNext"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -1714,7 +1723,7 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "$ref": "#/components/responses/PageNotModified"
      },
      "400": {
       "$ref": "#/components/responses/Problem"
@@ -1743,10 +1752,10 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1988,6 +1997,15 @@
        },
        "Location": {
         "$ref": "#/components/headers/Location"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -2036,13 +2054,13 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "504": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -2125,7 +2143,7 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "$ref": "#/components/responses/PageNotModified"
      },
      "400": {
       "$ref": "#/components/responses/Problem"
@@ -2148,7 +2166,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2261,7 +2279,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2431,7 +2449,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -2517,7 +2535,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2739,7 +2757,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2854,7 +2872,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3010,7 +3028,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3112,8 +3130,20 @@
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
        },
+       "Location": {
+        "$ref": "#/components/headers/Location"
+       },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3144,6 +3174,15 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3182,7 +3221,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ComponentReadRetry"
@@ -3280,8 +3319,20 @@
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
        },
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
        "Link": {
         "$ref": "#/components/headers/LinkNext"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3293,7 +3344,7 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "$ref": "#/components/responses/PageNotModified"
      },
      "400": {
       "$ref": "#/components/responses/Problem"
@@ -3302,7 +3353,7 @@
       "$ref": "#/components/responses/ProblemUnauthenticated"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3428,6 +3479,15 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3452,7 +3512,7 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "$ref": "#/components/responses/ComponentNotModified"
      },
      "308": {
       "description": "A current old alias redirects to its canonical component and maps any requested legacy revision.",
@@ -3478,7 +3538,7 @@
       "$ref": "#/components/responses/ProblemUnauthenticated"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "422": {
       "$ref": "#/components/responses/ComponentReadProblem"
@@ -3587,6 +3647,15 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3614,6 +3683,15 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -3651,7 +3729,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3722,6 +3800,15 @@
        },
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -3747,7 +3834,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3934,7 +4021,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4028,7 +4115,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4115,7 +4202,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4186,7 +4273,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4258,6 +4345,15 @@
        },
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -4298,7 +4394,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4383,6 +4479,15 @@
        },
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -4415,7 +4520,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4529,7 +4634,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4618,7 +4723,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4718,7 +4823,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -5034,6 +5139,48 @@
      }
     }
    },
+   "PageNotModified": {
+    "description": "If-None-Match matched a page.",
+    "headers": {
+     "ETag": {
+      "$ref": "#/components/headers/ETag"
+     },
+     "Cache-Control": {
+      "required": true,
+      "description": "The cache class of the response the request would have had.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     "Link": {
+      "$ref": "#/components/headers/LinkNext"
+     }
+    }
+   },
+   "ComponentNotModified": {
+    "description": "If-None-Match matched a component.",
+    "headers": {
+     "ETag": {
+      "$ref": "#/components/headers/ETag"
+     },
+     "Cache-Control": {
+      "required": true,
+      "description": "The cache class of the response the request would have had.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
+     }
+    }
+   },
    "Problem": {
     "description": "RFC 9457 problem. Always no-store.",
     "headers": {
@@ -5245,6 +5392,15 @@
      },
      "Accept-Post": {
       "$ref": "#/components/headers/AcceptPost"
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
      }
     },
     "content": {
@@ -5272,6 +5428,15 @@
      },
      "Accept-Patch": {
       "$ref": "#/components/headers/AcceptPatch"
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
      }
     },
     "content": {
@@ -5283,7 +5448,7 @@
     }
    },
    "ProblemRetry": {
-    "description": "RFC 9457 problem with Retry-After. Every 429 and 503.",
+    "description": "RFC 9457 problem with Retry-After. Every 429 and 5xx, whose codes all have the action retry.",
     "headers": {
      "Cache-Control": {
       "$ref": "#/components/headers/CacheNoStore"
@@ -9192,6 +9357,11 @@
      }
     }
    },
+   "DataBuiltAt": {
+    "type": "string",
+    "format": "date-time",
+    "description": "The time the data were built, which says how old they are. On a base version it equals built_at. On a derived version it is the oldest built_at of the base versions under it, through every derived version between, while built_at is when the calculation ran. Absent where that is not known, as when a version under it has no record left or was built again since."
+   },
    "VersionRef": {
     "type": "object",
     "required": [
@@ -9208,6 +9378,9 @@
      "built_at": {
       "type": "string",
       "format": "date-time"
+     },
+     "data_built_at": {
+      "$ref": "#/components/schemas/DataBuiltAt"
      },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
@@ -11728,6 +11901,9 @@
      "facts_format": {
       "const": 1
      },
+     "data_built_at": {
+      "$ref": "#/components/schemas/DataBuiltAt"
+     },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
@@ -11780,7 +11956,27 @@
         "type": "integer",
         "minimum": 1,
         "maximum": 3
+       },
+       "tried_under": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "The version of the rules that the tries were made under."
+       },
+       "tried_at": {
+        "type": "string",
+        "format": "date-time",
+        "description": "The time of the last try."
        }
+      }
+     },
+     "written_by": {
+      "type": "object",
+      "description": "Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.",
+      "propertyNames": {
+       "pattern": "^ops_[0-9a-f]{32}$"
+      },
+      "additionalProperties": {
+       "type": "string"
       }
      },
      "resolved_periods": {
@@ -11820,6 +12016,9 @@
      "built_at": {
       "type": "string",
       "format": "date-time"
+     },
+     "data_built_at": {
+      "$ref": "#/components/schemas/DataBuiltAt"
      },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
