@@ -177,11 +177,12 @@ def _snapshot():
 
 
 def asked_part(variable: str, date: dict, entities: Sequence[dict], *recalled: str) -> DefinitePart:
-    """The one part answering "`variable` `entities`" over `date`."""
+    """The one part answering "`variable` `entities`" over `date`, a single year written out."""
     llm = DefaultSeatLLM(variable, date=date, entities=tuple(entities))
     cues = {"origin": "from", "destination": "to"}
     places = " ".join(f"{cues[e['role']]} {e['text']}" for e in entities)
-    response = resolve(f"{variable} {places}", llm, minted_graph(variable, *recalled))
+    year = f" in {date['start']}" if date["kind"] == "point" else ""
+    response = resolve(f"{variable} {places}{year}", llm, minted_graph(variable, *recalled))
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     return part
