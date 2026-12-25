@@ -343,7 +343,8 @@ _ROLLBACK_SAFE = {
         "4364d6df4bff5bdb192b1080521739fd66d15ec0ffe9a7c72f719f58d14c2f64"
     ),
     # One nullable column the prior image never names. A block it sets has no names there, and is
-    # compared by the definition of its dataset.
+    # compared by the definition of its dataset. The prior image compares ids alone, so it shows and
+    # builds a withheld content under another id, which `withheld_contents_present` refuses.
     (_BOOKKEEPING_TABLE, "1036_v2_dataset_block_content.sql"): RollbackApproval(
         "3a732ec3c6565e8748adc070785dd6bbf80dd6c525d45f64ad688b58d5aabd53"
     ),
@@ -575,6 +576,19 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.withdrawal",
             created_by="1002_v2_versions.sql",
         ),
+        # One content has several ids, and no row links them. An image that compares ids alone
+        # shows and builds a withheld content under another of them. The count is that of the
+        # datasets Search withholds (`v2_versions.read_withdrawn_datasets`) or a block refuses:
+        # those with a block that stands, and those whose latest version is withdrawn.
+        StateCheck(
+            "withheld_contents_present",
+            "withdrawn_contents",
+            "SELECT count(*) FROM (SELECT dataset_id FROM datasets.dataset_block "
+            "WHERE lifted_at IS NULL UNION SELECT d.dataset_id FROM datasets.withdrawal w "
+            "JOIN datasets.v2_version v ON v.id = w.version_id JOIN datasets.v2_dataset d "
+            "ON d.dataset_id = v.dataset_id AND d.latest_version = v.id) AS withheld",
+            created_by="1029_v2_dataset_block.sql",
+        ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are
         # in the Presentation database, so any takedown counts, whether or not a share shows it.
@@ -730,6 +744,7 @@ NEVER_OVERRIDE: dict[str, int] = {
     "dataset_blocks_present": 43,
     "dataset_blocks_in_api_present": 44,
     "api_row_withdrawals_present": 45,
+    "withheld_contents_present": 46,
 }
 """Each code no override passes, and `verify-compatible`'s exit status when it refuses."""
 

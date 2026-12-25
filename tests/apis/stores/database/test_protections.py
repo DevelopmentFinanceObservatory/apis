@@ -70,7 +70,6 @@ _BY_MIGRATION = {
         "get_withdrawal",
         "insert_purge",
         "insert_withdrawal",
-        "read_withdrawn_datasets",
         "revoked_unwithdrawn",
         "set_blocks",
         "takedown_ids",
@@ -115,8 +114,7 @@ _BY_MIGRATION = {
 """The names that read a marker, by the module that uses them, which the check knows by the
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
 reads, when it guards a write of its own module alone, which an image without the module does not
-make (`amounts_check.py`), or when it only names what a marker withholds in the line of a command,
-as `read_withdrawn_datasets` does for a lift. Any other new read of an older marker goes in `_BY_STATEMENT`, since an
+make (`amounts_check.py`). Any other new read of an older marker goes in `_BY_STATEMENT`, since an
 image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
@@ -127,6 +125,9 @@ _BY_STATEMENT = {
         "datasets/serving/builds/takedown.py": {"v2_pairs"},
         "datasets/serving/reads/serve.py": {"record_version"},
         "datasets/versions/manifests/manifest.py": {"record_version"},
+    },
+    "withdrawn_contents": {
+        "datasets/serving/builds/takedown.py": {"read_withdrawn_datasets"},
     },
     "withdrawn_rows_in_api": {
         "datasets/serving/builds/build.py": {"uncut_withdrawal"},

@@ -32,6 +32,10 @@ from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 
+# The protection `verify-compatible` asks an image for before a rollback to it: its builds
+# (`build_block`) and its Search answers compare what datasets hold, by content as well as by id.
+HONOURS = "withdrawn_contents"
+
 
 def linked_ids(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, DatasetIds]:
     """The `DatasetIds` of each dataset of `dataset_ids`, computed for every version 1 definition

@@ -430,6 +430,21 @@ def _withdrawal(tx: Transaction) -> None:
     )
 
 
+def _withdrawn_head(tx: Transaction) -> None:
+    """A lifted block and a withdrawn latest version, as after a lift that no build has followed."""
+    _v2_version(tx)
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+        ("cv_" + "1" * 32, _DATASET),
+    )
+    _withdrawal(tx)
+    _block(tx)
+    tx.execute(
+        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+        "lift_reason = 'corrected'"
+    )
+
+
 def _revocation(tx: Transaction) -> None:
     pair = ("spec_x", "cv_" + "2" * 32)
     tx.execute(
@@ -457,6 +472,14 @@ _ADDRESSES = "withdrawn_inputs_at_computed_addresses"
 _INPUTS = "withdrawn_components_and_inputs_in_shares"
 _API = "dataset_blocks_in_api"
 _ROWS = "withdrawn_rows_in_api"
+_CONTENTS = "withdrawn_contents"
+_WITHDRAWAL_CODES = {
+    "api_row_withdrawals_present": _ROWS,
+    "share_withdrawals_present": _SHARES,
+    "component_card_withdrawals_present": _CARDS,
+    "computed_address_withdrawals_present": _ADDRESSES,
+    "share_input_withdrawals_present": _INPUTS,
+}
 
 
 def _block(tx: Transaction) -> None:
@@ -474,13 +497,12 @@ def _block(tx: Transaction) -> None:
         (
             _BOOKKEEPING_TABLE,
             _withdrawal,
-            {
-                "api_row_withdrawals_present": _ROWS,
-                "share_withdrawals_present": _SHARES,
-                "component_card_withdrawals_present": _CARDS,
-                "computed_address_withdrawals_present": _ADDRESSES,
-                "share_input_withdrawals_present": _INPUTS,
-            },
+            _WITHDRAWAL_CODES,
+        ),
+        (
+            _BOOKKEEPING_TABLE,
+            _withdrawn_head,
+            _WITHDRAWAL_CODES | {"withheld_contents_present": _CONTENTS},
         ),
         (
             _BOOKKEEPING_TABLE,
@@ -492,7 +514,11 @@ def _block(tx: Transaction) -> None:
                 "share_input_revocations_present": _INPUTS,
             },
         ),
-        (_BOOKKEEPING_TABLE, _block, {"dataset_blocks_in_api_present": _API}),
+        (
+            _BOOKKEEPING_TABLE,
+            _block,
+            {"dataset_blocks_in_api_present": _API, "withheld_contents_present": _CONTENTS},
+        ),
         *(
             (_PRESENTATION_TABLE, partial(_component_withdrawal, cause=cause), codes)
             for cause, codes in (
@@ -514,6 +540,7 @@ def _block(tx: Transaction) -> None:
     ids=[
         "no-takedown",
         "withdrawal",
+        "withdrawn-head",
         "revocation",
         "block",
         "operator",
@@ -548,10 +575,11 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         )
         return ran, _lines(capsys)
 
+    protections = (_ADDRESSES, _API, _CARDS, _CONTENTS, _INPUTS, _ROWS, _SHARES)
     ran, lines = run(silent)
     if not codes:
         asked = {
-            _BOOKKEEPING_TABLE: [_API, _INPUTS, _ADDRESSES, _ROWS, _CARDS, _SHARES],
+            _BOOKKEEPING_TABLE: [_API, _INPUTS, _CONTENTS, _ADDRESSES, _ROWS, _CARDS, _SHARES],
             _PRESENTATION_TABLE: [_INPUTS, _SHARES],
         }
         assert (ran, lines[0]["unstated"]) == (0, asked[table])
@@ -567,8 +595,8 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
     }
     assert ran == _refusal_exit(codes)
     assert {line.pop("refused"): line for line in lines} == rows
-    assert run(silent | {"honours": [_ADDRESSES, _API, _CARDS, _INPUTS, _ROWS, _SHARES]})[0] == 0
-    for stated in (_ADDRESSES, _API, _CARDS, _INPUTS, _ROWS, _SHARES):
+    assert run(silent | {"honours": [*protections]})[0] == 0
+    for stated in protections:
         left = {code for code, protection in codes.items() if protection != stated}
         ran, lines = run(silent | {"honours": [stated]})
         assert ran == (_refusal_exit(left) if left else 0)
@@ -626,6 +654,7 @@ def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
         else [
             ("dataset_blocks_present", "1029_v2_dataset_block.sql", 1),
             ("dataset_blocks_in_api_present", _API, 1),
+            ("withheld_contents_present", _CONTENTS, 1),
         ]
     )
     assert [(r.code, r.subject, r.count) for r in refusals] == expected

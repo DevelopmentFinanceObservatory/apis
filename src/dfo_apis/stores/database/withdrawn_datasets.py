@@ -12,7 +12,8 @@ A failed read leaves the last set in use until it is `USABLE_S` old, and the nex
 `RETRY_S` and takes up to `COLD_BUDGET_S`, so a dial slower than `READ_BUDGET_S` still brings a
 new set. With no set, or an older one, `current` returns `None`: the caller cannot tell which
 datasets are withdrawn, and each call reads again. Reads that fail for `STALE_S` log
-the event `withdrawn_datasets_stale`, which an operator's alert counts, before the set runs out.
+the event `withdrawn_datasets_stale` before the set runs out. `deploy/takedown.md` gives the alerts
+to set up for it and for the other events that say Search cannot tell what is withdrawn.
 """
 
 from __future__ import annotations

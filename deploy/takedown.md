@@ -224,7 +224,7 @@ Then check the image and the job. The first part looks in the commit that serves
 
 ```sh
 git fetch --quiet origin
-for name in withdrawn_versions_in_shares withdrawn_versions_in_components withdrawn_components_and_inputs_in_shares withdrawn_inputs_at_computed_addresses dataset_blocks_in_api withdrawn_rows_in_api; do
+for name in withdrawn_versions_in_shares withdrawn_versions_in_components withdrawn_components_and_inputs_in_shares withdrawn_inputs_at_computed_addresses dataset_blocks_in_api withdrawn_rows_in_api withdrawn_contents; do
   git grep -q "^HONOURS = \"$name\"\$" "${SERVING:?}" -- src && echo "ok $name" || echo "MISSING $name"
 done
 gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format=json | python3 -I -c '
@@ -235,7 +235,7 @@ for each in job["containers"][0]["env"]:
         print(each["name"], each.get("value"))'
 ```
 
-A good answer is six `ok` lines, `DFO_TAKEDOWN_COMPONENTS true`, and `DFO_EDGE_PURGE_DATASET_FILES` `true` in production and `false` elsewhere.
+A good answer is seven `ok` lines, `DFO_TAKEDOWN_COMPONENTS true`, and `DFO_EDGE_PURGE_DATASET_FILES` `true` in production and `false` elsewhere.
 
 - A `MISSING` line: go to [The serving image lacks a protection](#the-serving-image-lacks-a-protection).
 - `DFO_TAKEDOWN_COMPONENTS false`, or no such line: go on. The run takes the version down and leaves the charts. [Finish it later](#repeat-this-command-after-components-are-on).
@@ -730,13 +730,27 @@ SERVING=3f9d2c7a1b5e8046d2c1a9f7e3b4d5c60718293a
 
 ### The serving image lacks a protection
 
-Deploy the newest commit of the environment's branch first, do step 3 again, and go on when all six lines say `ok`. A build that the old image started can run for 25 more minutes, so look for new versions of the dataset 30 minutes after the deploy.
+Deploy the newest commit of the environment's branch first, do step 3 again, and go on when all seven lines say `ok`. A build that the old image started can run for 25 more minutes, so look for new versions of the dataset 30 minutes after the deploy.
 
 If no deploy can run, take the version down all the same:
 
 1. Set `IMAGE` to the newest image of the branch and run the last two lines of the block in step 3. Leave `SERVING` as it is.
 2. Add `--accept-other-image` to the takedown command. The printed commands then have it too.
 3. Remove each share that the dry run names, with `take-down-share`, since the old image still shows their figures.
+
+### Alerts to set up
+
+Three events in the log of the API say that Search cannot tell which figures are withdrawn. None has an alert until you set one up. Count each with a log-based metric on this filter, with its name for `EVENT`, and alert on any count above 0 in 5 minutes:
+
+```text
+resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICE_APIS" AND severity=ERROR AND jsonPayload.event="EVENT"
+```
+
+| `EVENT` | What it says | What a reader sees |
+| --- | --- | --- |
+| `withdrawn_datasets_stale` | The list of withdrawn datasets has not been read for 2 minutes. `figures_shown` says whether the last list still serves, which it does for 10 minutes | A takedown made since the last read is not applied yet. After the 10 minutes Search shows no figure |
+| `withdrawn_datasets_unnamed` | The list was read, and what the datasets hold could not be worked out | Search shows no figure |
+| `withdrawn_contents_unknown` | The datasets that `datasets` names have neither a definition that can be read nor names on their block | Their figures can show under another id. Look at Search, and take down each other dataset that shows them |
 
 ### Library pages
 
