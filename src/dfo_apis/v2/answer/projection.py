@@ -1248,7 +1248,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     `observation_count` as its rows, exact when the coverage is. Where the place check did not
     settle (`_unsettled`) the dataset has more places and rows than the reading, so neither
     is stated, and `from` and `to` come from a stated window alone, since the served members'
-    dates are the countries' only."""
+    dates are the countries' only. `years_with_data` is left out there for the same reason."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1263,7 +1263,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     if missing := head.get("missing_year"):
         span = _span(missing["start_year"], missing["end_year"])
         held.append(f"{span} (latest year of {missing['series']} series)")
-    gaps = (res.get("years_with_data") or {}).get("gaps_known")
+    years = res.get("years_with_data") or {}
     return _compact(
         {
             "kind": cov.get("kind"),
@@ -1282,9 +1282,20 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
                 }
                 for h in runs
             ],
-            "gaps_known": gaps,
+            "gaps_known": years.get("gaps_known"),
+            "years_with_data": {} if _unsettled(res) else _years_with_data(years),
         }
     )
+
+
+def _years_with_data(years: Mapping[str, Any]) -> dict[str, Any]:
+    """The years the part's series hold data in, whatever window it reads, from the engine's
+    `YearsWithData`. `gap_years` is stated wherever the gaps are known, empty where there are
+    none."""
+    if not years:
+        return {}
+    gaps = {"gap_years": years.get("gap_years") or []} if years.get("gaps_known") else {}
+    return {"from": years["start_year"], "to": years["end_year"], **gaps}
 
 
 def _places(res: Mapping[str, Any]) -> int | None:
