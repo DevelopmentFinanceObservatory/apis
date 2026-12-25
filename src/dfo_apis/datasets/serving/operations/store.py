@@ -1371,6 +1371,8 @@ def fail_abandoned_operations(
 
     Those builds are failed in a transaction of their own, after the other rows: it locks version rows
     while it holds job rows, and a takedown that holds the version rows waits for their file jobs.
+    Neither transaction waits for a job row that another one holds: it passes over that row, and the
+    next run takes it if it is still abandoned.
     """
     abandoned = _abandoned_at(
         _NOW,
@@ -1380,10 +1382,13 @@ def fail_abandoned_operations(
 
     def sql(rebuilds: str) -> str:
         return (
-            "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
-            f"retryable = TRUE, updated_at = {_NOW} FROM {_CLOCK} WHERE {abandoned} "
+            f"WITH due AS (SELECT id AS due_id, {_NOW} AS failed_at "
+            f"FROM datasets.operation, {_CLOCK} WHERE {abandoned} "
             "AND (kind IS NULL OR kind = ANY(%s)) "
             f"AND (kind = 'build' AND starts_with(request_identity ->> 'mode', %s)) {rebuilds} "
+            "FOR UPDATE OF operation SKIP LOCKED) "
+            "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
+            "retryable = TRUE, updated_at = failed_at FROM due WHERE id = due_id "
             "RETURNING request_identity ->> 'mode' AS mode, created_at"
         )
 

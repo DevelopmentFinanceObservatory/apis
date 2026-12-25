@@ -37,6 +37,7 @@ from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.serving.builds import takedown
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -1958,6 +1959,52 @@ def test_a_takedown_and_the_sweep_of_an_abandoned_check_and_file_both_end(rig, m
     assert ended == ["failed", "failed"]
     shown = rig.client.get(f"/v2/datasets/{over}/versions/{stored}")
     assert (shown.status_code, shown.json()["code"]) == (410, "version_withdrawn")
+
+
+def test_the_sweep_passes_over_a_file_job_that_a_takedown_holds(rig, monkeypatch):
+    over, stored = _due_check(rig)
+    [(base, under)] = _sql(
+        "SELECT dataset_id, id FROM datasets.v2_version WHERE id = "
+        "(SELECT inputs ->> 'aid' FROM datasets.v2_version WHERE id = %s)",
+        stored,
+    )
+    _sql("DELETE FROM datasets.operation WHERE state = 'pending'")
+    with rig.store.transaction() as tx:
+        files = [
+            insert_file_job(tx, dataset=dataset, version_id=version, kind="bundle").id
+            for dataset, version in ((over, stored), (base, under))
+        ]
+    _sql(
+        "UPDATE datasets.operation SET dispatched_at = now() - interval '2 days', "
+        "submitted_at = now() - interval '2 days' WHERE id = ANY(%s)",
+        files,
+    )
+    end, held, swept = takedown.fail_live_file_jobs, [], []
+
+    def sweep_once():
+        swept.append(
+            fail_abandoned_operations(store=rig.store, deadline=timedelta(days=1), kinds=JOB_KINDS)
+        )
+
+    def swept_meanwhile(tx, **kwargs):
+        ended = end(tx, **kwargs)
+        held.extend(ended)
+        if ended and not swept:
+            # A thread has one transaction at a time.
+            sweep = threading.Thread(target=sweep_once, daemon=True)
+            sweep.start()
+            sweep.join(5)
+            assert not sweep.is_alive(), "the sweep waits for the takedown"
+        return ended
+
+    monkeypatch.setattr(takedown, "fail_live_file_jobs", swept_meanwhile)
+    _take_down(rig, under)
+
+    # The sweep ended the one that the takedown had not come to.
+    assert (swept, len(held)) == ([1], 1)
+    codes = dict(_sql("SELECT id, refusal_code FROM datasets.operation WHERE id = ANY(%s)", files))
+    [other] = set(files) - set(held)
+    assert (codes[held[0]], codes[other]) == ("version_withdrawn", "internal_error")
 
 
 _NO_COLUMN = v2_jobs.DefinitionNotBuildable("No such column.")
