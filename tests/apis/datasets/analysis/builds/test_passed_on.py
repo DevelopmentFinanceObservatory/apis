@@ -338,6 +338,30 @@ def test_two_faults_of_the_same_two_series_are_both_stated():
     assert _passed({"a": [divides]}, _rank(), own=(divides,)) == []
 
 
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_a_caution_stored_before_it_had_amounts_is_the_one_stated_since(order):
+    debt = {"id": "Debt", "label": "Debt"}
+    base = {"code": "amounts_overlap", "severity": "warn", "detail": "Divides Debt in Kenya."}
+    stored = {**base, "params": {"members": [debt], "check": "share"}}
+    params = {"members": [debt, debt], "amounts": ["Debt in Kenya"], "check": "share"}
+    since = {**base, "params": params}
+    elsewhere = {
+        **base,
+        "detail": "Divides Debt in Nigeria.",
+        "params": {**params, "amounts": ["Debt in Nigeria"]},
+    }
+    old, new = order
+
+    [warning] = _passed({old: [stored], new: [since]}, _pair_of("a", "b"))
+    assert (warning["inputs"], warning["params"]) == (["a", "b"], params)
+    # Another place is another caution, and each keeps its own amounts.
+    both = _passed({old: [stored, elsewhere], new: [since]}, _pair_of("a", "b"))
+    assert [(each["inputs"], each["params"]["amounts"]) for each in both] in (
+        [(["a", "b"], ["Debt in Kenya"]), ([old], ["Debt in Nigeria"])],
+        [([old], ["Debt in Nigeria"]), (["a", "b"], ["Debt in Kenya"])],
+    )
+
+
 def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_input_gave_its_own():
     members = [{"id": "Debt", "label": "Debt"}]
     inner = {
