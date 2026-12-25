@@ -60,7 +60,12 @@ def served_rows(
     deadline = sdmx_deadline(runtime.settings.definition_timeout_seconds)
     try:
         projected = row_projection.projected_rows(
-            deps.enrichment, deps.code_index, rows, version=version, deadline=deadline
+            deps.enrichment,
+            deps.code_index,
+            rows,
+            version=version,
+            deadline=deadline,
+            datasets=runtime.store,
         )
     except GraphReadError:
         raise _labels_unavailable() from None

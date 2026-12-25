@@ -88,6 +88,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
+from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.compose import version_title
 from dfo_data_tools.description.text.steps_text import composed_names, step_output_names
 from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
@@ -401,16 +402,26 @@ def computed_labels(
         }
         if titles:
             vocabulary = indexed_vocabulary(deps, labels=bare_labels | titles)
-        by_step = step_output_names(steps, vocabulary, join=_joined_within_label_max)
-        names.update(
-            (step.stat_var, by_step[step.id])
-            for step in steps
-            if step.stat_var is not MISSING and step.id in by_step
-        )
+        names.update(written_variable_names(steps, vocabulary))
+    return {f"{STAT_VAR_REF_PREFIX}{variable}": as_label(name) for variable, name in names.items()}
+
+
+def written_variable_names(steps: Sequence[Step], vocabulary: Vocabulary) -> dict[str, str]:
+    """The name of the variable each of `steps` writes its rows under, by the step's `stat_var`:
+    that of the step's output, its two sides within `LABEL_MAX` characters. The computed frames of
+    `/api` and the calculations of `/v2` (`dfo_apis.presentation.components.variable_names`) both
+    take their names from here."""
+    by_step = step_output_names(steps, vocabulary, join=_joined_within_label_max)
     return {
-        f"{STAT_VAR_REF_PREFIX}{variable}": (name[:1].upper() + name[1:])[:LABEL_MAX]
-        for variable, name in names.items()
+        step.stat_var: by_step[step.id]
+        for step in steps
+        if step.stat_var is not MISSING and step.id in by_step
     }
+
+
+def as_label(name: str) -> str:
+    """The `name` of a variable as a label of its own: capitalised and within `LABEL_MAX`."""
+    return (name[:1].upper() + name[1:])[:LABEL_MAX]
 
 
 def indexed_vocabulary(deps, *, labels: Mapping[str, str]) -> Vocabulary:

@@ -46,6 +46,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfo_apis.citations import cite_as
+from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
 from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -65,7 +66,7 @@ from dfo_apis.v2.problems import ProblemError
 _ROW_MEMBERS = ("id", "dataset", "built_at", "release", "files")
 
 # The stored facts no route serves.
-_KEPT_BACK = (AMOUNTS_CHECK,)
+_KEPT_BACK = (AMOUNTS_CHECK, WRITTEN_BY)
 
 # Members of a version's body that the stored facts never hold.
 _RENDERED_ONLY = frozenset({"trace", "inputs"})

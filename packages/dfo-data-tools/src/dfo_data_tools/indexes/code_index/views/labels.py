@@ -15,6 +15,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     MeasureIndex,
     MeasureValueRow,
     PartitionLabelMatch,
+    StatVarRow,
     label_for_pairs,
 )
 from dfo_data_tools.indexes.code_index.views.members import (
@@ -207,6 +208,25 @@ def compose_measure_label(match: PartitionLabelMatch, values: Sequence[MeasureVa
     by_dcid = {value.dcid: value for value in values}
     qualifiers = ", ".join(by_dcid[dcid].label for dcid in uncovered)
     return f"{match.label} ({qualifiers})"
+
+
+def variable_measure_label(
+    row: StatVarRow, *, index: CodeIndex, measure_index: MeasureIndex
+) -> str | None:
+    """What the statistical variable `row` measures, without the codes it states, `None` where no
+    partition label covers it."""
+    pairs = [
+        (
+            axis.axis,
+            getattr(row, _SHAPE_AXIS_FIELDS[axis.axis])
+            if axis.kind == "shape"
+            else row.constraint_properties.get(axis.axis),
+        )
+        for axis in measure_index.axes
+    ]
+    held = rows_held_codes(index, [row.constraint_properties])
+    match = label_for_pairs(pairs, measure_index.partition_labels, held_codes=held)
+    return None if match is None else compose_measure_label(match, measure_index.values)
 
 
 def family_label(
