@@ -256,8 +256,11 @@ def _unit(*, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]]
     unit = rows[0].get(UNIT_COLUMN) if rows else None
     labels = resolved_frame.labels
     priced_unit = resolved_frame.priced_unit if rows else None
-    if priced_unit is not None and (priced := priced_unit(unit)) is not None:
-        return priced
+    if priced_unit is not None:
+        priced = priced_unit(unit, rows[0].get(STAT_VAR_COLUMN))
+        if priced is not None and not composed_unit_sides(priced):
+            return priced
+        unit = priced or unit
     if sides := composed_unit_sides(unit):
         numerator, denominator = sides
         return {

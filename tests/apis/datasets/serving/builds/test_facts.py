@@ -306,6 +306,17 @@ class TestBuildFields:
             (("country/NGA", "Org_Unnamed"), ("name",))
         ]
 
+    def test_a_series_the_graph_misnames_has_its_publishers_name_on_v2_alone(self):
+        gdp = "worldBank/NY_GDP_MKTP_KD"
+        graph = _NamesGraph({gdp: ("GDP (constant 2010 US$)",)}, {})
+        enrichment = EnrichmentLookup(graph)  # ty: ignore[invalid-argument-type]
+
+        fields = read_build_fields(enrichment, [gdp], deadline=None)
+
+        assert fields[gdp]["label"] == "GDP (constant 2015 US$)"
+        # `/api` reads the same cache.
+        assert enrichment.lookup([gdp])[gdp]["label"] == "GDP (constant 2010 US$)"
+
     def test_a_graph_that_names_every_node_is_read_once(self):
         graph = _NamesGraph({"country/KEN": ("Kenya",)}, GraphReadError("unread"))
 

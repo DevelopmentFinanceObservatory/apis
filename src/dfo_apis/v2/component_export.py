@@ -30,7 +30,7 @@ from PIL import Image, ImageDraw, ImageFont
 from dfo_apis.datasets.analysis.builds.variable_names import CALCULATED, is_calculated
 from dfo_apis.datasets.render.unit_labels import unit_label
 from dfo_apis.datasets.serving.builds.files import enrichment_requests
-from dfo_apis.datasets.serving.builds.native_units import RATIO
+from dfo_apis.datasets.serving.builds.native_units import PER, RATIO
 from dfo_apis.v2.component_render import encoded
 from dfo_data_tools.assembler.core.ports import Continuation
 from dfo_data_tools.assembler.intents.bind import role_columns
@@ -211,18 +211,20 @@ def _unit_text(unit: object, *, one: bool = False) -> str:
 
 def _cell_text(row: Mapping[str, Any], column: str) -> str:
     """The words of a row's cell: a unit's (`_unit_text`), short for a converted one
-    ("USD/current") so that a table's narrow column has its currency and prices, `RATIO` for a
-    quotient of money in one unit, the label of one that no conversion made, else the label
+    ("USD/current") so that a table's narrow column has its currency and prices, the label of a
+    quotient whose units it names (`quotient_label`), the label of one that no conversion made, else the label
     served beside the cell, else the cell itself, and "" for an empty cell."""
     value = row.get(column)
     if value is None:
         return ""
     if column == UNIT_COLUMN:
-        if row.get(f"{UNIT_COLUMN}_label") == RATIO:
-            return RATIO
+        stated = row.get(f"{UNIT_COLUMN}_label")
         cell = _unit_cell(value)
+        composed = isinstance(cell, Mapping) and "numerator" in cell
+        # The label of any other quotient states its prices alone.
+        if composed and stated and (stated == RATIO or PER in stated):
+            return str(stated)
         if isinstance(cell, Mapping) and "currency" in cell and "prices" in cell:
-            stated = row.get(f"{UNIT_COLUMN}_label")
             return unit_key_text(cell) if stated in (None, _unit_text(cell)) else str(stated)
         return _unit_text(cell)
     return str(row.get(f"{column}_label") or value)

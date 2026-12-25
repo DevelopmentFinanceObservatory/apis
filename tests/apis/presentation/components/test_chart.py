@@ -6,6 +6,7 @@ import hashlib
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from io import BytesIO
 
 import pyarrow as pa
@@ -727,6 +728,11 @@ _PER_HEAD = {"numerator": "USDollar", "denominator": "Person"}
         (_ASKED, "declared", {"currency": "USD", "prices": "constant", "base_year": 2015}),
         ("USDollar", "international", "Current PPP international dollars"),
         (_ASKED, "international", "Current PPP international dollars"),
+        (
+            _PER_HEAD,
+            "international",
+            {"numerator": "Current PPP international dollars", "denominator": "Person"},
+        ),
         (None, "declared", {"currency": "USD", "prices": "constant", "base_year": 2015}),
     ],
 )
@@ -746,9 +752,38 @@ def test_a_card_states_the_prices_it_is_told_and_no_others(kind, unit, prices, s
         told = NativePrices(
             prices=frozenset({amount.prices}), amounts=frozenset({amount}), unnamed=True
         )
-    assert drawn(priced_unit=lambda ref: priced_unit(ref, told)) == stated
+    assert drawn(priced_unit=partial(priced_unit, prices=told)) == stated
     # The doors of /api and the check of a saved card against v1 pass nothing.
     assert drawn() == unit
+
+
+def test_each_line_of_a_card_is_in_the_unit_of_its_own_series() -> None:
+    series = ("worldBank/NY_GDP_MKTP_PP_CD", "worldBank/NY_GDP_MKTP_CD")
+    amounts = {each: declared_amount([each]) for each in series}
+    told = NativePrices(
+        prices=frozenset({"current"}),
+        amounts=frozenset(amounts.values()),
+        by_variable=frozenset(amounts.items()),  # ty: ignore[invalid-argument-type]
+    )
+    stream, version = source(
+        (_ETH, "2020", 10), unit="USDollar", variables=tuple(f"dcid:{each}" for each in series)
+    )
+
+    chart = draw_chart(
+        stream,
+        version=version,
+        kind="line",
+        intent={"select": {"stat_var": [f"dcid:{each}" for each in series]}},
+        priced_unit=partial(priced_unit, prices=told),
+    )
+
+    component = chart.at_revision(component_id=_COMPONENT, revision=1).public()["resolved_payload"][
+        "component"
+    ]
+    units = [each["unit"] for each in component["series"]]
+    assert len(units) == 2
+    assert "Current PPP international dollars" in units
+    assert {"currency": "USD", "prices": "current"} in units
 
 
 def test_drawing_an_existing_selection_uses_the_render_limit(

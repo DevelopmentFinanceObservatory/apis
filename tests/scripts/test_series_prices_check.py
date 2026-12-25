@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from scripts import series_prices
-from scripts.series_prices import unproven
+from scripts.series_prices import renamed, unproven
 
 _KEN, _IND = "country/KEN", "country/IND"
 _DOLLARS, _LOCAL = ("Accounts", "USD"), ("Accounts", "local")
@@ -65,6 +65,17 @@ def test_local_currency_has_a_base_year_for_each_place():
 
 def test_a_graph_that_answers_nothing_fails_the_check(monkeypatch):
     monkeypatch.setattr(series_prices, "_values", lambda _series: {})
+    monkeypatch.setattr(series_prices, "_graph_names", lambda _series: {})
 
-    with pytest.raises(SystemExit, match="NA_COD"):
+    with pytest.raises(SystemExit, match=r"(?s)NA_COD.*NY_GDP_MKTP_KD: listed as misnamed"):
         series_prices.check()
+
+
+def test_a_series_that_the_graph_names_anew_is_no_longer_misnamed():
+    misnamed = {"one_KD": "One (constant 2010 US$)", "two_KD": "Two (constant 2010 US$)"}
+
+    assert renamed(misnamed, misnamed) == []
+    [problem] = renamed(misnamed, {**misnamed, "two_KD": "Two (constant 2015 US$)"})
+    assert "two_KD" in problem and "2015" in problem
+    [problem] = renamed(misnamed, {"one_KD": misnamed["one_KD"]})
+    assert "two_KD" in problem

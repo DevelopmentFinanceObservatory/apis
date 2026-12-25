@@ -273,6 +273,24 @@ def test_a_table_names_a_ratio_of_money_as_its_rows_do(monkeypatch):
     assert "Ratio" not in text
 
 
+@pytest.mark.parametrize(
+    ("label", "shown"),
+    [
+        ("Current PPP dollars per Person", "Current PPP dollars per Person"),
+        # The label of a quotient whose cell names its units states its prices alone.
+        ("In current prices", "USDollar per Person"),
+        (None, "USDollar per Person"),
+    ],
+)
+def test_a_table_names_the_units_of_a_quotient_as_its_rows_do(monkeypatch, label, shown):
+    text = _drawn_text(monkeypatch)
+    unit = '{"denominator":"Person","numerator":"USDollar"}'
+    row = {"time_period": "2024", "unit": unit, "value": 2.5, "unit_label": label}
+    component_png({"kind": "table", "payload": {"rows": [row]}})
+    # A narrow cell is cut short.
+    assert any(shown.startswith(each.rstrip("…")) and len(each) > 10 for each in text)
+
+
 @pytest.mark.parametrize(("kind", "size"), [("bar", 22), ("line", 28)])
 def test_two_series_of_one_long_name_print_different_labels(monkeypatch, kind, size):
     name = "Official development assistance disbursements"

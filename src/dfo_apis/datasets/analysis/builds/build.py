@@ -1835,14 +1835,14 @@ class StoredVersions:
 
     def amounts_basis(
         self, version_ids: Iterable[str], *, keeps_amounts: bool
-    ) -> NativeBasis | None:
-        """What the native units of the rows computed from `version_ids` are at
-        (`NativePrices.basis`), as `price_basis.version_prices` reads it of the version. A value
+    ) -> Callable[[object], NativeBasis | None]:
+        """What the native units of the rows computed from `version_ids` are at, by `stat_var`
+        (`NativePrices.basis_of`), as `price_basis.version_prices` reads it of the version. A value
         with no unit is an amount only where every step `keeps_amounts`."""
         prices = NativePrices()
         for version_id in version_ids:
             prices |= self._native_prices(version_id)
-        return (prices if keeps_amounts else replace(prices, unnamed=False)).basis
+        return (prices if keeps_amounts else replace(prices, unnamed=False)).basis_of
 
     def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:
         """What is known of the native units of every input that `tree` reads (`_native_prices`)."""
@@ -2751,7 +2751,7 @@ def build_derived(
         )
         quotient_at = source.quotient_prices(frame, computed.evaluation.tree)
         keeps_amounts = not source.has_step(definition, versions, such=_gives_no_amounts)
-        basis = source.amounts_basis(input_ids, keeps_amounts=keeps_amounts)
+        price_basis = source.amounts_basis(input_ids, keeps_amounts=keeps_amounts)
         row_fields = {
             **fields,
             **{ref: {**fields.get(ref, {}), "label": name} for ref, name in names.items()},
@@ -2767,7 +2767,7 @@ def build_derived(
                 enrichment=CsvEnrichment(
                     fields=row_fields,
                     code_index=deps.code_index,
-                    price_basis=lambda _stat_var: basis,
+                    price_basis=price_basis,
                     quotient_prices=quotient_at,
                 ),
                 progress=progress,
@@ -2784,7 +2784,7 @@ def build_derived(
             release=release.release_id,
             resolved=resolved,
             continuing=continuing,
-            basis=basis,
+            price_basis=price_basis,
         )
         if keeps_amounts:
             facts[KEEPS_AMOUNTS] = True
@@ -3637,14 +3637,14 @@ def derived_facts(
     release: str,
     resolved: Mapping[str, Any] | None,
     continuing: Sequence[ContinuedSeries] = (),
-    basis: NativeBasis | None = None,
+    price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
 ) -> dict[str, object]:
     """The facts of a derived version, read from its frame. They state the rows, the first,
     latest, lowest and highest values of every line, and the span of its periods. They state
     the preview, the files and the resolved periods, with every `growth` start the
     build chose. A row `continuing` admits folds into the `series` entry it continues and into
-    `series_total` (`facts.folded_series`). `basis` is that of its native units of money
-    (`StoredVersions.amounts_basis`)."""
+    `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
+    by `stat_var` (`StoredVersions.amounts_basis`)."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
@@ -3652,7 +3652,7 @@ def derived_facts(
         statistics.write(compute_series_statistics_table(chunk))
     finished = statistics.finish()
     series = series_entries(
-        finished.data, fields=fields, price_basis=lambda _: basis, continuing=continuing
+        finished.data, fields=fields, price_basis=price_basis, continuing=continuing
     )
     span = finished.figures.span
     facts: dict[str, object] = {

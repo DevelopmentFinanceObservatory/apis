@@ -42,6 +42,8 @@ QUOTIENT_PRICES = "quotient_prices"
 """The member of a derived version's facts with the prices of the native units its quotients
 divide, which no route serves. Its rows state the two units and not their prices."""
 
+_DATASET: Final = "spec_"
+
 KEEPS_AMOUNTS = "keeps_amounts"
 """The member of a derived version's facts that says that every step of it and under it gives
 amounts of what its inputs are amounts of, which no route serves. Without it a value with no unit
@@ -62,17 +64,16 @@ def version_price_basis(
     deadline: float | None = None,
     prices: NativePrices | None = None,
 ) -> Callable[[object], NativeBasis | None]:
-    """The basis a build of `version` gives its native units: that of all its amounts
-    (`version_prices`), from `prices` where the caller has read them. A row of a base version whose
+    """The basis a build of `version` gives the native units of a row, by its `stat_var`
+    (`NativePrices.basis_of`), from `prices` where the caller has read them. A row of a base version whose
     variable states other prices (`native_price_basis`) has those. `None` for a row whose prices are
     not known, for rows of no version (`None`), and for a derived version with no store to read."""
     if version is None or (not version.inputs and version.manifest is None):
         return lambda _stat_var: None
     if prices is None:
         prices = version_prices(version, code_index, datasets=datasets, deadline=deadline)
-    of_all = prices.basis
     if version.inputs or version.manifest is None:
-        return lambda _stat_var: of_all
+        return prices.basis_of
     definition = cast("Mapping[str, object]", version.manifest.get("definition") or {})
     trace = cast("Mapping[str, object]", version.manifest.get("trace") or {})
     of_variable = native_price_basis(
@@ -86,9 +87,9 @@ def version_price_basis(
     )
 
     def of_row(stat_var: object) -> NativeBasis | None:
-        own = of_variable(stat_var)
-        if own is None or (of_all is not None and own == of_all.prices):
-            return of_all
+        own, basis = of_variable(stat_var), prices.basis_of(stat_var)
+        if own is None or (basis is not None and own == basis.prices):
+            return basis
         return NativeBasis(own)
 
     return of_row
@@ -102,7 +103,9 @@ class NativePrices:
     served), the one place each holds (`places`, `None` for several), and whether one of them has no
     unit at all (`unnamed`) or is an amount served in per cent (`in_percent`). `unsaid` are the series of which nothing says
     that they are money or not. `rates` are the native units of no money, each with the currency
-    that the exchange rate in it converts into, `None` for any other series."""
+    that the exchange rate in it converts into, `None` for any other series. `by_variable` has what
+    is declared for the series of each statistical variable, and of each dataset of one series, which
+    its sums are written under."""
 
     prices: frozenset[PriceBasis | None] = frozenset()
     series: frozenset[Hashable] = frozenset()
@@ -113,6 +116,7 @@ class NativePrices:
     in_percent: bool = False
     unsaid: frozenset[Hashable] = frozenset()
     rates: frozenset[tuple[str | None, RateCurrency | None]] = frozenset()
+    by_variable: frozenset[tuple[str, SeriesAmount]] = frozenset()
 
     def __or__(self, other: NativePrices) -> NativePrices:
         return NativePrices(
@@ -125,6 +129,7 @@ class NativePrices:
             in_percent=self.in_percent or other.in_percent,
             unsaid=self.unsaid | other.unsaid,
             rates=self.rates | other.rates,
+            by_variable=self.by_variable | other.by_variable,
         )
 
     @property
@@ -163,6 +168,27 @@ class NativePrices:
             base_year=self.base_year,
             currency=currency,
             unnamed=self.unnamed and every_one and currency in ("USD", "international"),
+        )
+
+    def basis_of(self, stat_var: object) -> NativeBasis | None:
+        """What the native units of a row of `stat_var` are at. Where the series differ, what is
+        declared for the row's own, else `basis`."""
+        if len(self.amounts) < 2 or not isinstance(stat_var, str):
+            return self.basis
+        ref = bare_dcid(stat_var)
+        # A sum of one measure of a dataset is under `spec_....<variable>`.
+        dataset, _, variable = ref.partition(".")
+        if dataset.startswith(_DATASET) and variable:
+            ref = variable
+        own = {amount for each, amount in self.by_variable if each == ref}
+        if len(own) != 1:
+            return self.basis
+        [amount] = own
+        return NativeBasis(
+            None if amount.prices == "not_known" else amount.prices,
+            base_year=amount.base_year,
+            currency=amount.currency,
+            unnamed=self.unnamed and amount.currency in ("USD", "international"),
         )
 
     def rate_in(self, unit: str | None) -> RateCurrency | None:
@@ -218,11 +244,11 @@ def prices_of(
     versions: Iterable[Version | Described | None], code_index: CodeIndex | None
 ) -> NativePrices:
     """What is known of the native units of money of the base versions among `versions`. Nothing is
-    known of the prices of a version that has no row (`None`)."""
+    known of the prices or the currency of a version that has no row (`None`)."""
     prices = NativePrices()
     for version in versions:
         if version is None:
-            prices |= NativePrices(prices=frozenset({None}))
+            prices |= NativePrices(prices=frozenset({None}), amounts=frozenset({None}))
         elif not version.inputs:
             prices |= native_prices(version, code_index)
     return prices
@@ -254,23 +280,29 @@ def version_prices(
     return prices if keeps else replace(prices, unnamed=False)
 
 
-def priced_unit(unit: object, prices: NativePrices) -> dict[str, object] | str | None:
-    """The `unit` of a drawn row, a ref or the JSON form of a cell, as its card states it
+def priced_unit(
+    unit: object, stat_var: object, *, prices: NativePrices
+) -> dict[str, object] | str | None:
+    """The `unit` of a drawn row of `stat_var`, a ref or the JSON form of a cell, as its card states it
     (`stated_unit`). `None` for one that is stated as it is."""
     if isinstance(unit, str):
         unit = bare_dcid(unit)
     elif unit is not None:
         unit = unit_cell_from_json(unit)
-    return stated_unit(unit, prices.basis)
+    return stated_unit(unit, prices.basis_of(stat_var))
 
 
 def native_prices(version: Version | Described, code_index: CodeIndex | None) -> NativePrices:
     """What the facts stored with a base `version` say of its native units of money. A version with
-    no manifest has prices that are not known. A series is the name it is declared by, whose
+    no manifest has prices and a currency that are not known. A series is the name it is declared by, whose
     variables are the breakdowns of one indicator, or else its statistical variables, from their
     sources. Two datasets of one series are at the same prices, whichever they are."""
     if version.manifest is None:
-        return NativePrices(prices=frozenset({None}), series=frozenset({version.dataset_id}))
+        return NativePrices(
+            prices=frozenset({None}),
+            series=frozenset({version.dataset_id}),
+            amounts=frozenset({None}),
+        )
     definition = cast("Mapping[str, object]", version.manifest.get("definition") or {})
     trace = cast("Mapping[str, object]", version.manifest.get("trace") or {})
     refs = refs_from_resolved_stat_vars(
@@ -301,8 +333,23 @@ def native_prices(version: Version | Described, code_index: CodeIndex | None) ->
         return NativePrices(rates=rates, places=places if into != {None} else frozenset())
     if refs:
         series = (frozenset(_series(names) or ref for ref, names in named_by.items()), sources)
-    stated = series_prices(refs, shape=shape, code_index=code_index)
-    amounts = {declared_amount(names) for names in named_by.values()}
+    of_ref = {
+        bare_dcid(ref): series_prices(
+            [ref] if ref else [], shape=shape, code_index=code_index
+        ).pop()
+        for ref in named_by
+    }
+    stated = set(of_ref.values())
+    of_each = {bare_dcid(ref): declared_amount(names) for ref, names in named_by.items()}
+    amounts = set(of_each.values())
+    # A variable can state other prices than are declared for its series.
+    by_variable = {
+        ref: amount
+        for ref, amount in of_each.items()
+        if amount is not None and amount.prices == of_ref[ref]
+    }
+    if len(amounts) == 1 and by_variable.keys() == of_each.keys():
+        by_variable[version.dataset_id] = next(iter(by_variable.values()))
     if units == {None} and stated == {None}:
         return NativePrices(
             unsaid=frozenset({series}),
@@ -319,6 +366,7 @@ def native_prices(version: Version | Described, code_index: CodeIndex | None) ->
         places=places,
         unnamed=None in units and any(amounts),
         in_percent=in_percent,
+        by_variable=frozenset(by_variable.items()),
     )
 
 
