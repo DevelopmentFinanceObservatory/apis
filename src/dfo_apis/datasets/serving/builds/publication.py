@@ -67,7 +67,8 @@ it or after it:
    files are copied there first (`copy_to_pinned`). A transaction that finds such a row before they
    are copied rolls back, copies them and runs again. The pinned copies are registered first
    (`write_grants.register`), and a registration or a copy refused for a withdrawal leaves the
-   refusal to the transaction that follows. Any other unexpired row stays as it was. So publishing
+   refusal to the transaction that follows. Any other unexpired row stays as it was, but for a
+   description it lacks (`v2_versions.fill_description`). So publishing
    is idempotent on the `cv_`. A refresh and a repair fail the version's live file jobs, which read
    the replaced CSV, with `jobs.FILES_REPLACED` in the same transaction
    (`jobs.fail_live_file_jobs`), so a running attempt records nothing and step 8 inserts fresh ones.
@@ -147,6 +148,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     insert_pass_job,
 )
 from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
+from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
 from dfo_apis.stores.database import (
     component_live,
@@ -194,6 +196,8 @@ class BuiltVersion:
     facts state when the data were built only while the rows still have it. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
+    `description` is the record of how the version was made, which cards drawn from it are described
+    from, and sits outside both too. It is `None` where none could be made.
     `scope_unsettled` says whether the build took the countries with data because a read of the
     full list of places timed out or failed (`Dependencies.scope_unsettled`). `uncut_versions` are
     the ids the rows had before a definition that leaves party totals out cut them, under the
@@ -215,6 +219,7 @@ class BuiltVersion:
     inputs: Mapping[str, str] = field(default_factory=dict)
     inputs_built_at: Mapping[str, datetime] = field(default_factory=dict)
     manifest: Mapping[str, object] | None = None
+    description: StoredDescription | None = None
     scope_unsettled: bool = False
     uncut_versions: tuple[str, ...] = ()
     cut: bool = False
@@ -853,6 +858,11 @@ def _write_version(
     version's withdrawal when a takedown committed while this waited on the row lock. A
     refresh or a repair fails the version's live file jobs in the same transaction.
 
+    Each of the four writes stores the build's description. A rewrite with none leaves the one the
+    row has, since the equal `cv_` proves equal rows, but a version issued again after its
+    withdrawal keeps nothing stored before it. A row that stays as it was takes the build's
+    description where it has none, which counts as no write.
+
     Raises:
         _PinnedCopyNeeded: The row to repair is kept and `copied` is false.
     """
@@ -884,7 +894,10 @@ def _write_version(
         manifest=built.manifest,
         expires_at=_working_expiry(tx, built=built, now=now),
     )
+    description = None if built.description is None else built.description.document()
     if v2_versions.insert_version(tx, version):
+        if description is not None:
+            v2_versions.put_description(tx, built.version_id, description)
         return _Written(inserted=True)
     row, withdrawal = v2_versions.lock_version(tx, built.version_id)
     if withdrawal is not None:
@@ -905,6 +918,11 @@ def _write_version(
         written = _Written(refreshed=v2_versions.refresh_expired_version(tx, version))
     if written.files_written:
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
+    if not any(written):
+        if description is not None:
+            v2_versions.fill_description(tx, built.version_id, description)
+    elif description is not None or issued_again:
+        v2_versions.put_description(tx, built.version_id, description)
     return written
 
 

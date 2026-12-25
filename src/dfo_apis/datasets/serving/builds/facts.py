@@ -76,10 +76,12 @@ from dfo_apis.datasets.wire.models.manifest import (
     PartyTotalsLeftOutModel,
     WarningModel,
 )
+from dfo_apis.datasets.wire.records.versions import log_description_build_failure
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
@@ -266,14 +268,16 @@ class Described:
     """What v1's describe stage gives a version not on record: its manifest, with no
     artefacts, the facts v1's version record stores for it (`manifest.definition_version_record`),
     whether its rows were judged against the catalogue, the title its description record
-    composes, `None` when the composer could not word it, and whether a definition that names no
-    place was served the countries with data alone."""
+    composes, `None` when the composer could not word it, whether a definition that names no
+    place was served the countries with data alone, and that description record, `None` when it
+    could not be made. The record names the version by v1's `content_version`."""
 
     manifest: Manifest
     facts: ManifestFacts
     judged: bool
     title: str | None
     countries_fallback: bool
+    record: DescriptionRecord | None
 
 
 def describe_build(
@@ -390,7 +394,15 @@ def describe_build(
         enrichment=deps.enrichment,
         deadline=deps.deadline,
     )
-    title = describers.version.title if describers.version is not None else None
+    title = None
+    description = None
+    if describers.version is not None:
+        title = describers.version.title
+        try:
+            description = describers.version.describe(record, base=None)
+        except Exception:
+            # A defect in the record leaves the version without one and never fails its build.
+            log_description_build_failure(record)
     facts = record.facts
     assert isinstance(facts, ManifestFacts)
     return Described(
@@ -399,6 +411,7 @@ def describe_build(
         judged=judged is not None,
         title=title,
         countries_fallback=result.countries_fallback,
+        record=description,
     )
 
 
