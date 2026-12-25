@@ -6,6 +6,7 @@ from types import MappingProxyType
 
 import pytest
 
+from dfo_apis.search.models.doors.request import ParsedPart, ParsedUnit
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
@@ -39,6 +40,16 @@ def _read(query: str, *parts: dict) -> tuple[list[tuple[str | None, str | None]]
         for part in request.parts
     ]
     return units, [warning.message for warning in warnings]
+
+
+def _parts(query: str, *parts: dict) -> list[ParsedPart]:
+    target = Target.model_validate({"kind": "resolution", "parts": list(parts)})
+    return _request(target, query=query, routing=False, route_record=None)[0].parts
+
+
+def _units(query: str, *parts: dict) -> list[ParsedUnit]:
+    units = [part.unit for part in _parts(query, *parts)]
+    return [unit for unit in units if unit is not None]
 
 
 def _written() -> dict[str, str]:
@@ -173,3 +184,54 @@ def test_the_unit_of_the_answer_is_no_qualifier_of_its_measure(
     ((part,), _) = normalise_read(reading.parts, reader=reader)
     assert (part.unit.currency if part.unit is not None else None) == code
     assert part.qualifiers == qualifiers
+
+
+@pytest.mark.parametrize("unit", [{"currency": "THB"}, {"prices": "current"}, None])
+@pytest.mark.parametrize(
+    ("words", "prices", "base_year"),
+    [
+        ("in constant Thai baht", "constant", None),
+        ("in inflation-adjusted Thai baht", "constant", None),
+        ("in 2015 Thai baht", "constant", 2015),
+        ("in Thai baht, constant 2015 prices", "constant", 2015),
+        ("at constant prices in Thai baht", "constant", None),
+        ("in Thai baht in real terms", "constant", None),
+        ("in nominal Thai baht", "current", None),
+    ],
+)
+def test_the_prices_written_beside_a_currency_are_asked_for_with_it(
+    unit, words, prices, base_year
+) -> None:
+    [read] = _units(f"GDP of Kenya {words}", _gdp("Kenya", unit))
+    assert (read.currency, read.prices, read.base_year) == ("THB", prices, base_year)
+
+
+@pytest.mark.parametrize(
+    ("words", "unit", "start", "read"),
+    [
+        ("2015 Thai baht", {"currency": "KES"}, 2015, ((None, None), 2015)),
+        ("in 2015 Thai baht", {"currency": "KES"}, 2015, (("constant", 2015), None)),
+        (
+            "in 2020 in 2015 Thai baht",
+            {"prices": "constant", "base_year": 2020},
+            2015,
+            (("constant", 2015), 2020),
+        ),
+    ],
+)
+def test_a_year_beside_a_currency_is_its_base_year_or_the_year_of_the_data(
+    words, unit, start, read
+) -> None:
+    part = _gdp("Kenya", unit) | {
+        "dates": [{"kind": "point", "start": str(start), "end": str(start)}]
+    }
+    [found] = _parts(f"GDP of Kenya {words}", part)
+    year = found.dates[0].start if found.dates else None
+    assert ((found.unit.prices, found.unit.base_year), year) == read
+
+
+def test_constant_local_currency_keeps_both() -> None:
+    [read] = _units(
+        "GDP of Kenya in constant local currency", _gdp("Kenya", {"prices": "constant"})
+    )
+    assert (read.currency, read.prices) == ("local", "constant")

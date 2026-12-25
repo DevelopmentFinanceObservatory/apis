@@ -1,7 +1,7 @@
 """Take each part's currency from the question's words.
 
 A reader writes a currency as an ISO code, and can write the wrong one: "Saudi riyals" as SRD,
-the Surinamese dollar. `with_written_currencies` reads the currencies the question names
+the Surinamese dollar. It can also lose the prices beside it: "constant Thai baht" as THB alone. `with_written_currencies` reads the currencies the question names
 (`currency_mentions`) and keeps a reader's code only where the words can mean it.
 """
 
@@ -12,6 +12,7 @@ from collections import defaultdict
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
+from itertools import pairwise
 
 from rapidfuzz.distance import OSA
 
@@ -31,6 +32,7 @@ from dfo_data_tools.indexes.unit_words.currency_nouns import (
     CURRENCY_NOUNS,
     CURRENCY_SINGULAR_NOUNS,
 )
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from search.engine.entry.entity_guard import country_names
 from search.engine.entry.parser_parts import claimed_words
 
@@ -60,6 +62,8 @@ _SAME_WORD = {"rial": "riyal", "rials": "riyal", "riyals": "riyal"}
 _CURRENCY_WORDS = frozenset({"currency", "currencies", "monnaie", "moneda", "moeda"})
 # Before "currency", these name no place's own.
 _NO_PLACE_S = frozenset({"foreign", "hard", "reserve", "common", "single"})
+# Before "currency", these name each place's own.
+_EACH_PLACE_S = frozenset({"local", "national", "own"})
 _INTERNATIONAL = frozenset({"international", "intl"})
 _UNIT_LEAD = frozenset({"in", "into", "en", "em", "as"})
 # Between the lead and the currency: "in current", "in millions of", "in constant 2015".
@@ -68,6 +72,11 @@ _BETWEEN = frozenset({*PRICE_BASIS_PHRASES, "the", "of", "prices", "de"}) | {
 }
 # A currency after one of these and "in" is what the measure is held in, not what it is shown in.
 _HELD = frozenset({"denominated", "held", "invoiced", "issued", "payable", "repayable"})
+# Words that stand with a price basis: "at constant 2015 prices", "in real terms".
+_WITH_PRICES = frozenset({"price", "prices", "terms"})
+_PRICE_WORDS = _BETWEEN | _WITH_PRICES | {"inflation", "adjusted", "base", "year"}
+_PRICE_NAMES = _WITH_PRICES | {word for name in PRICE_BASIS_PHRASES for word in name.split()}
+_BESIDE = frozenset({"in", "at", "the", ",", "(", ")"})
 _AREA = frozenset({"area", "zone", "countries", "bloc"})
 
 _TOKEN = re.compile(
@@ -75,12 +84,16 @@ _TOKEN = re.compile(
 )
 
 
+_YEAR = re.compile(r"(?:19|20)\d\d")
+
+
 @dataclass(frozen=True, slots=True)
 class CurrencyMention:
     """A currency `text` that a question writes from `start` to `end`. `codes` are the ones it
     can mean, `usual` the one it means where nothing says which ("dollars" is USD), None for a
     word with no such reading ("dinars"). `unit` is whether it says what the answer is shown in
-    ("in Saudi riyals"), and `last` whether the question ends with it."""
+    ("in Saudi riyals"), and `last` whether the question ends with it. `prices` and `base_year` are
+    those the words beside it state (`_prices_beside`)."""
 
     text: str
     start: int
@@ -89,6 +102,8 @@ class CurrencyMention:
     usual: str | None
     unit: bool
     last: bool
+    prices: PricesKind | None = None
+    base_year: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,10 +248,14 @@ def _own_currency_at(
     words: Sequence[_Word], at: int
 ) -> tuple[int, int, frozenset[str], str | None] | None:
     """The currency of the country written beside the word "currency" at `at`: "Kenya's
-    currency", "the currency of Kenya"."""
+    currency", "the currency of Kenya", or each place's own in "local currency"."""
     if words[at].key not in _CURRENCY_WORDS:
         return None
-    if (place := _place_before(words, at)) is not None:
+    first = at - 1 if at > 0 and words[at - 1].key in _EACH_PLACE_S else at
+    place = _place_before(words, first)
+    if place is None and first < at:
+        return first, at + 1, frozenset({_LOCAL}), _LOCAL
+    if place is not None:
         start, codes = place
         return (start, at + 1, codes, next(iter(codes))) if len(codes) == 1 else None
     if at + 2 < len(words) and words[at + 1].key == "of":
@@ -249,7 +268,8 @@ def _own_currency_at(
 
 def currency_mentions(query: str) -> list[CurrencyMention]:
     """The currencies `query` names, in order: by their noun, an ISO code, a sign, or as a
-    country's own ("Kenya's currency"). The euro area names no currency."""
+    country's or each place's own ("Kenya's currency", "local currency"). The euro area names no
+    currency."""
     words = _words(query)
     shouted = query == query.upper()
     mentions: list[CurrencyMention] = []
@@ -264,6 +284,7 @@ def currency_mentions(query: str) -> list[CurrencyMention]:
         if codes == {"EUR"} and following in _AREA:
             at = end
             continue
+        prices, base_year = _prices_beside(words, start, end)
         mentions.append(
             CurrencyMention(
                 text=query[words[start].start : words[end - 1].end],
@@ -271,8 +292,10 @@ def currency_mentions(query: str) -> list[CurrencyMention]:
                 end=words[end - 1].end,
                 codes=codes,
                 usual=usual,
-                unit=_is_unit(words, start, end),
+                unit=_is_unit(words, start, end) or prices is not None,
                 last=not any(word.key[0].isalpha() for word in words[end:]),
+                prices=prices,
+                base_year=base_year,
             )
         )
         at = end
@@ -285,7 +308,7 @@ def _is_unit(words: Sequence[_Word], start: int, end: int) -> bool:
     if end < len(words) and words[end].text[0].isdigit() and words[end - 1].text[-1] in "$€£¥":
         return False
     at = start - 1
-    while at >= 0 and (words[at].key in _BETWEEN or re.fullmatch(r"(19|20)\d\d", words[at].text)):
+    while at >= 0 and (words[at].key in _BETWEEN | _PRICE_WORDS or _YEAR.fullmatch(words[at].text)):
         at -= 1
     if at < 0:
         return False
@@ -297,6 +320,59 @@ def _is_unit(words: Sequence[_Word], start: int, end: int) -> bool:
         # "in dollars and euros": the second is shown too.
         return any(_named_at(words, back, shouted=False) for back in range(max(0, at - 3), at))
     return words[at].key in _UNIT_LEAD and not (at > 0 and words[at - 1].key in _HELD)
+
+
+def _prices_beside(
+    words: Sequence[_Word], start: int, end: int
+) -> tuple[PricesKind | None, int | None]:
+    """The prices, and their base year, that the words beside the currency from `start` to `end`
+    state: those directly before it ("constant 2015 Saudi riyals"), else a phrase of its own on
+    either side ("at constant prices in Saudi riyals", "Saudi riyals, 2015 prices"). A year alone
+    is a base year only in "in 2015 Saudi riyals": that of "GDP 2015 Saudi riyals" and of "2010 to
+    2020 euros" is the year of the data."""
+
+    def price_word(word: _Word) -> bool:
+        return word.key in _PRICE_WORDS or _YEAR.fullmatch(word.text) is not None
+
+    at = start
+    while at > 0 and price_word(words[at - 1]):
+        at -= 1
+    stated = _prices_in(words[at:start])
+    led = at > 0 and words[at - 1].key in _UNIT_LEAD
+    if stated[0] is not None and (led or any(word.key in _PRICE_NAMES for word in words[at:start])):
+        return stated
+    while at > 0 and words[at - 1].key in _BESIDE:
+        at -= 1
+    first = at
+    while first > 0 and price_word(words[first - 1]):
+        first -= 1
+    last = end
+    while last < len(words) and words[last].key in _BESIDE:
+        last += 1
+    final = last
+    while final < len(words) and price_word(words[final]):
+        final += 1
+    for phrase in (words[first:at], words[last:final]):
+        keys = {word.key for word in phrase}
+        # "Real" of "GDP, real" and "current" of "current account" may be the measure's.
+        if keys & (_WITH_PRICES | {"constant", "adjusted"}):
+            return _prices_in(phrase)
+    return None, None
+
+
+def _prices_in(words: Sequence[_Word]) -> tuple[PricesKind | None, int | None]:
+    """The prices that `words` name and their base year. A year alone is of constant prices, and
+    words for both kinds of prices name none."""
+    keys = [word.key for word in words]
+    pairs = [" ".join(pair) for pair in pairwise(keys)]
+    named = {PRICE_BASIS_PHRASES[name] for name in (*keys, *pairs) if name in PRICE_BASIS_PHRASES}
+    years = {int(word.text) for word in words if _YEAR.fullmatch(word.text)}
+    year = next(iter(years)) if len(years) == 1 else None
+    if named == {"current"}:
+        return "current", None
+    if named == {"constant"} or (not named and year is not None):
+        return "constant", year
+    return None, None
 
 
 def with_written_currencies(
@@ -311,7 +387,7 @@ def with_written_currencies(
     A part without a currency takes one where the reader gave none to any part, or where the
     question ends with it. A word for several currencies with no usual one ("dinars") is the
     currency of the country the question names, else the part's unit text, which refuses with each
-    as a choice (`_in_currency`).
+    as a choice (`_in_currency`). The prices written beside a currency go with it (`_at_prices`).
 
     Where the question names no currency, a code stays only beside a word that misspells its
     noun ("Kenyan shilings"), beside "currency" as each place's own, and for "PPP"."""
@@ -355,7 +431,7 @@ def with_written_currencies(
     for i, part in enumerate(kept):
         kept[i] = _with_currency(part, None)
         if i in taken and (read := _in_currency(part, mentions[taken[i]], own=own)) is not None:
-            kept[i] = read
+            kept[i] = _without_base_year_date(read, part, mentions[taken[i]], query=query)
             used.add(mentions[taken[i]].codes)
     unread = [
         mention.text
@@ -383,6 +459,7 @@ def _in_currency(
     come the US dollar for "dollars", the currency of the part's country, the usual reading, and
     for a word that several currencies share, that word as unit text, which refuses with each as a
     choice. None where the unit grammar would read that word as another country's."""
+    part = _at_prices(part, mention)
     code = part.unit.currency if part.unit is not None else None
     if code == _LOCAL and not mention.codes.isdisjoint(own):
         return part
@@ -405,6 +482,37 @@ def _in_currency(
     elif unit is not None and unit.prices is not None:
         prices = f"{unit.prices} "
     return part.model_copy(update={"unit": None, "unit_text": f"{prices}{word}"})
+
+
+def _at_prices(part: ParsedPart, mention: CurrencyMention) -> ParsedPart:
+    """`part` at the prices written beside `mention`, with the reader's base year for constant
+    prices whose words give none. `part` itself where the words name no prices."""
+    if mention.prices is None:
+        return part
+    unit = part.unit or ParsedUnit(prices=mention.prices)
+    base_year = mention.base_year or unit.base_year if mention.prices == "constant" else None
+    return part.model_copy(
+        update={"unit": unit.model_copy(update={"prices": mention.prices, "base_year": base_year})}
+    )
+
+
+def _without_base_year_date(
+    part: ParsedPart, given: ParsedPart, mention: CurrencyMention, *, query: str
+) -> ParsedPart:
+    """`part` without the date that a reader made of the base year of `mention`: 2015 of "in 2015
+    Saudi riyals", where `query` writes that year once. Where the reader (`given`) took the year of
+    the data for the base year instead, "in 2020 in 2015 Saudi riyals", that one is the date."""
+    year = mention.base_year
+    if year is None or not part.dates or len(re.findall(rf"\b{year}\b", query)) > 1:
+        return part
+    swapped = given.unit.base_year if given.unit is not None else None
+    dates = []
+    for date in part.dates:
+        if date.kind != "point" or date.start != year:
+            dates.append(date)
+        elif swapped not in (None, year) and re.search(rf"\b{swapped}\b", query):
+            dates.append(date.model_copy(update={"start": swapped}))
+    return part.model_copy(update={"dates": dates or None})
 
 
 def _with_currency(part: ParsedPart, code: str | None) -> ParsedPart:
