@@ -478,8 +478,9 @@ def read_qualifiers(
     entity of the part binds that side through role text, as `open_roles` may not. A
     negated phrase is none of these (`QualifierReading.negated`), nor is one that asks for
     givers (`QualifierReading.givers`). Each posted purpose code
-    reads as its `crsPurpose` code (`purpose_qualifier`), and one crsPurpose lacks
-    as the dropped phrase "purpose code <number>", which warns."""
+    reads as its `crsPurpose` code (`purpose_qualifier`), shown by its name where `query` does not
+    write it, and one crsPurpose lacks as the dropped phrase "purpose code <number>", which
+    warns."""
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
     coded: list[CodedQualifier] = []
     dropped: list[str] = []
@@ -504,7 +505,8 @@ def read_qualifiers(
             dropped.append(phrase)
     for code in dict.fromkeys(part.purpose_codes):
         if (qualifier := purpose_qualifier(code, index)) is not None:
-            coded.append(qualifier)
+            shown = qualifier.matches[0].label if query and code not in query else None
+            coded.append(dataclasses.replace(qualifier, shown=shown))
         else:
             dropped.append(f"{PURPOSE_PHRASE} {code}")
     return QualifierReading(

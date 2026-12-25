@@ -1211,6 +1211,7 @@ async def read_request(
             reader,
             unclaimed=tuple(query_reading.unclaimed),
             every_place=query_reading.every_place,
+            unapplied=query_reading.unapplied,
         )
         # Two independent resolver reads. Gather raises a fault in either as itself. A part
         # whose posted sources leave it none answers before any step (`fanout`

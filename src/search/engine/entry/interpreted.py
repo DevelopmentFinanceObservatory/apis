@@ -76,13 +76,15 @@ class ReaderContext:
     name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
     reading claims (`parser_parts.ParserQueryReading.unclaimed`). `every_place` are the positions
     of the parts that named every place as an entity they no longer hold
-    (`ParserQueryReading.every_place`). A client's post, a dataset resubmit and a replay have no
+    (`ParserQueryReading.every_place`), and `unapplied` the words each part does not apply
+    (`ParserQueryReading.unapplied`), empty for none. A client's post, a dataset resubmit and a replay have no
     reader, and every rule that reads a reader's parts apart from a client's tests for it."""
 
     query: str
     reader: str
     unclaimed: tuple[str, ...] = ()
     every_place: frozenset[int] = frozenset()
+    unapplied: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -319,7 +321,8 @@ def finished_region(
         warning_key(warning): exclusion_fact(stretch)
         for warning, stretch in zip(unmet_warnings, unmet, strict=True)
     }
-    unapplied = _unapplied_phrases(region, part)
+    shown = {coded.phrase: coded.shown for coded in part.coded_qualifiers if coded.shown}
+    unapplied = [shown.get(phrase, phrase) for phrase in _unapplied_phrases(region, part)]
     unapplied_warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
     for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
         if (fact := dropped_phrase_fact(phrase)) is not None:
@@ -328,11 +331,11 @@ def finished_region(
     stated = [
         exclusion for exclusion in part.organisation_exclusions if exclusion.stretch not in unmet
     ]
-    shown = shown_specs(region, max_candidates=max_candidates)
+    specs = shown_specs(region, max_candidates=max_candidates)
     organisation_warnings = [
         warning
         for exclusion in stated
-        for warning in exclusion.warnings(shown, scope=region.source_scope)
+        for warning in exclusion.warnings(specs, scope=region.source_scope)
     ]
     asked = tuple(read for exclusion in stated if (read := exclusion.asked(region.source_scope)))
     return dataclasses.replace(

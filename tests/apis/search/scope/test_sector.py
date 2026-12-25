@@ -369,8 +369,7 @@ def test_a_sector_phrase_binds_and_states_its_sector_choice(variable: str, searc
 
 def _purpose_part(codes: list[str], *, recalled: str) -> DefinitePart:
     """The answer to "aid to Kenya" posted with the purpose codes `codes`, where recall
-    reads `recalled`: the measure, then each code read, as it reads a coded qualifier's
-    phrase."""
+    reads `recalled`: the measure, then the label of each code read."""
     response = offline_resolve(
         ResolveRequest(
             input=ParsedInput(
@@ -393,11 +392,13 @@ def _purpose_part(codes: list[str], *, recalled: str) -> DefinitePart:
     return part
 
 
-@pytest.mark.parametrize("code", ["120", "122"], ids=["sector", "purpose"])
-def test_a_posted_purpose_code_binds_its_crs_purpose_without_a_warning(code):
+@pytest.mark.parametrize(
+    ("code", "label"), [("120", "health"), ("122", "basic health")], ids=["sector", "purpose"]
+)
+def test_a_posted_purpose_code_binds_its_crs_purpose_without_a_warning(code, label):
     """A posted purpose code reads as the crsPurpose code with that number, binds as the
     text's code, and leaves no qualifier unapplied."""
-    part = _purpose_part([code], recalled=f"aid {code}")
+    part = _purpose_part([code], recalled=f"aid {label}")
 
     assert _purpose(part.spec) == ([f"CRSPurposeCode{code}"], "text_recognized")
     assert not [w for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED]

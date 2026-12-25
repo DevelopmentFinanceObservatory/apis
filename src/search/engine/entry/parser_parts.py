@@ -268,27 +268,34 @@ class ParserQueryReading:
     that side as "recipient" (`_with_receiving_side`). `unclaimed` are the stretches of
     the query with a word no part's field claims, less the comparison connectives that
     marked a part (`source_spans.unclaimed_stretches`). `every_place` are the positions in
-    `parts` of those that named every place as an entity, which reading the open sides left out."""
+    `parts` of those that named every place as an entity, which reading the open sides left out.
+    `unapplied` are the words each part that lost a purpose code says it did not apply
+    (`sector_words.with_sector_words`)."""
 
     parts: list[ParsedPart]
     unclaimed: tuple[str, ...]
     every_place: frozenset[int]
+    unapplied: tuple[tuple[str, ...], ...]
 
 
 def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
     """`parts`, which the parser service read from `query`, read against its words
-    (`ParserQueryReading`). A part posted `separate` stays so. A sector the reader left out,
-    or wrote as a number the query does not have, is back in the query's words first, in the
-    measure or as a qualifier (`sector_words.with_sector_words`)."""
-    parts = with_sector_words(parts, query=query, claimed=_claimed(parts), index=get_index())
-    reading = read_sources(query, [part.variable_text for part in parts])
+    (`ParserQueryReading`). A part posted `separate` stays so. A sector the reader left out
+    or wrote as a number is first put in words, in the measure or as a qualifier
+    (`sector_words.with_sector_words`). The parts are placed in the query by the measures
+    posted."""
+    measures, posted = [part.variable_text for part in parts], _claimed(parts)
+    parts, unapplied = with_sector_words(
+        parts, query=query, claimed=[_claimed([part]) for part in parts], index=get_index()
+    )
+    reading = read_sources(query, measures)
     role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
     read = [
         part.model_copy(update={"separate": True}) if marked and not part.separate else part
         for part, marked in zip(parts, reading.separate, strict=True)
     ]
     unclaimed = unclaimed_stretches(
-        query, claimed=_claimed(parts), read_connectives=reading.read_connectives
+        query, claimed=[*posted, *_claimed(parts)], read_connectives=reading.read_connectives
     )
     opened = [_with_open_sides(part) for part in read]
     read = [part for part, _ in opened]
@@ -296,7 +303,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     if role is not None:
         read = [_with_side_word(part, axis="origin", word=role) for part in read]
     word = role if len(read) == 1 else None
-    places = measure_places(query, [part.variable_text for part in read])
+    places = measure_places(query, measures)
     read = [
         _with_giving_side(part, query=query, place=place, lone_role=word)
         for part, place in zip(read, places, strict=True)
@@ -305,7 +312,12 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
         _with_receiving_side(part, query=query, place=place, lone=len(read) == 1)
         for part, place in zip(read, places, strict=True)
     ]
-    return ParserQueryReading(parts=read, unclaimed=unclaimed, every_place=every_place)
+    return ParserQueryReading(
+        parts=read,
+        unclaimed=unclaimed,
+        every_place=every_place,
+        unapplied=tuple(map(tuple, unapplied)),
+    )
 
 
 def _shared_giving_role(query: str) -> GivingRole | None:

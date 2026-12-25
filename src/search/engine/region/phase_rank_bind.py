@@ -233,6 +233,7 @@ from dfo_apis.search.runtime.errors import (
     graph_read_cut,
 )
 from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.axes.sector import concept_grouping
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, fold_word
@@ -3744,12 +3745,28 @@ def _log_admitted_qualifiers(matches: tuple[QualifierMatch, ...]) -> None:
         )
 
 
-def _admitted_qualifier_phrases(matches: tuple[QualifierMatch, ...]) -> frozenset[str]:
+def _admitted_qualifier_phrases(
+    matches: tuple[QualifierMatch, ...], qualifiers: Sequence[CodedQualifier] | None = None
+) -> frozenset[str]:
     """Normalise admitted phrases with strip and casefold for exact warning comparisons.
 
-    Substring matching could hide a warning for a broader dropped phrase.
+    Substring matching could hide a warning for a broader dropped phrase. A phrase of
+    `qualifiers` is admitted too where words of the query stand for its one code alone, so
+    the match is of those words ("Conflict, Peace & Security" beside the posted code 152).
+    "Health" stands for 120 and 130 (`concept_grouping`), so it does not admit a posted 120.
     """
-    return frozenset(normalize(m.matched_text) for m in matches)
+    alone = {
+        (match.code_system, match.code_dcid)
+        for match in matches
+        if concept_grouping(match.code_system, match.matched_text) is None
+    }
+    coded = {
+        normalize(qualifier.phrase)
+        for qualifier in qualifiers or ()
+        if len(qualifier.matches) == 1
+        and (qualifier.matches[0].code_system, qualifier.matches[0].code_dcid) in alone
+    }
+    return frozenset(normalize(match.matched_text) for match in matches) | coded
 
 
 def _qualifier_disposition(
@@ -6086,13 +6103,24 @@ def _asked_breakdown_properties(
     sector", "aid to Uganda by purpose", "aid per sector" and "ODA to Kenya by CRS
     purpose" name the CRS purpose codes, the last by "CRS" and "purpose" against the
     "CRS" alone of each other CRS property; "by CRS" names a dataset, every CRS property
-    alike, so none. `query_text` is the raw query (`ResolveState.query_text`)."""
+    alike, so none. `query_text` is the raw query (`ResolveState.query_text`).
+
+    The system of a code the part posts by its number (`ParsedPart.purpose_codes`) counts
+    alike, so "aid" with purpose 230 is a sector question though no name of a series has the
+    code. A word that reads as a code ("humanitarian") does not count here."""
     names = {prop: _property_name_words(prop) for prop in properties}
-    return frozenset(
+    asked = {
         prop
         for words in _asked_breakdown_words(state, query_text=query_text)
         if (prop := _breakdown_property(words, names)) is not None
-    )
+    }
+    coded = {
+        match.code_system
+        for qualifier in state.qualifiers or ()
+        for match in qualifier.matches
+        if match.source == "code"
+    }
+    return frozenset(asked | (coded & names.keys()))
 
 
 def _breakdown_property(

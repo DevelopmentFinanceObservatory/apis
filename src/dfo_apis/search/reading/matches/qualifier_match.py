@@ -152,11 +152,14 @@ class CodedQualifier:
 
     Span offsets refer to `phrase`, not the consumer's variable text. The
     extraction stage builds this sidecar once so later stages need not rescan.
+    `shown` is the text the answer names it by where the question does not write `phrase`,
+    a purpose code a reader posted for its name.
     """
 
     phrase: str
     spans: tuple[QualifierSpan, ...]
     matches: tuple[QualifierMatch, ...]
+    shown: str | None = field(default=None, compare=False)
 
 
 def recall_text(variable: str, qualifiers: tuple[CodedQualifier, ...] | None) -> str:
@@ -166,15 +169,17 @@ def recall_text(variable: str, qualifiers: tuple[CodedQualifier, ...] | None) ->
     consumers use `variable` unchanged. Each phrase is checked against the
     running text, so duplicates within the variable or sidecar are skipped.
     Order affects the result and its response-cache key. Empty input returns
-    `variable` unchanged.
+    `variable` unchanged. A qualifier the question does not write by its phrase
+    stands by its name (`CodedQualifier.shown`).
     """
     if not qualifiers:
         return variable
     composed = variable
     for qualifier in qualifiers:
-        if normalize(qualifier.phrase) in normalize(composed):
+        phrase = qualifier.shown or qualifier.phrase
+        if normalize(phrase) in normalize(composed):
             continue
-        composed = f"{composed} {qualifier.phrase}"
+        composed = f"{composed} {phrase}"
     return composed
 
 

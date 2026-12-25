@@ -308,8 +308,16 @@ async def _stream_one_variable(
 
     def detect_text(reading: LegReading) -> str:
         """The text the pass of `reading` recalls on: its recall text less the words a
-        scope phrase states, or the whole text where the phrases fill it."""
-        variable_text = texts(reading)[1]
+        scope phrase states, or the whole text where the phrases fill it. It has a code
+        posted by its number by its label, since no name of a series has the number."""
+        coded = tuple(
+            dataclasses.replace(
+                coded,
+                phrase=next((m.label for m in coded.matches if m.source == "code"), coded.phrase),
+            )
+            for coded in part.coded_qualifiers
+        )
+        variable_text = recall_text(texts(reading)[0], coded)
         return without_scope_phrases(variable_text, scope_intake) or variable_text
 
     async def to_queue(event: Event) -> None:

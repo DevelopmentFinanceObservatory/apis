@@ -32,6 +32,7 @@ from search.engine.entry.parsed_fields import (
     without_unmatched_sources,
 )
 from search.engine.entry.part_caps import within_caps
+from search.engine.region.state import qualifier_dropped_warning
 
 
 def normalise_read(
@@ -55,8 +56,9 @@ def normalise_read(
 
     Each step leaves a part in the normal form as it is. A part the steps grow past one of
     the door's caps keeps the first entries of that list (`part_caps.within_caps`), so it
-    and its restatement stay within them, and warns for the rest; each part's warnings
-    come back beside the parts."""
+    and its restatement stay within them, and warns for the rest, as a part does for the words of
+    the query it does not apply (`ReaderContext.unapplied`). Each part's warnings come back
+    beside the parts."""
     year = current_year()
     normal = []
     for part in parts:
@@ -76,7 +78,11 @@ def normalise_read(
         )
         for part, read in zip(normal, derived, strict=True)
     ]
-    return [part for part, _ in capped], [warnings for _, warnings in capped]
+    unapplied = reader.unapplied or [()] * len(parts)
+    return [part for part, _ in capped], [
+        [*map(qualifier_dropped_warning, words), *warnings]
+        for words, (_, warnings) in zip(unapplied, capped, strict=True)
+    ]
 
 
 def _dates(part: ParsedPart, *, year: int) -> list[ExtractedDate]:

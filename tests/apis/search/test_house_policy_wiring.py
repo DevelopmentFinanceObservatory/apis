@@ -56,7 +56,11 @@ from dfo_apis.search.families.values.slot_drafts import (
 )
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.frame import Frame, door_frame
-from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, declared_measures_named
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    QualifierMatch,
+    declared_measures_named,
+)
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
@@ -709,6 +713,45 @@ _HUMANITARIAN = QualifierMatch(
     source="label",
     matched_text="humanitarian",
 )
+
+
+@pytest.mark.parametrize(
+    ("source", "properties", "asked"),
+    [
+        ("code", {"crsPurpose", "crsChannel"}, {"crsPurpose"}),
+        # A table with no purpose slot cannot hold the code.
+        ("code", {"dac2aAidType"}, set()),
+        # A word that reads as a code is the binder's to place.
+        ("label", {"crsPurpose", "crsChannel"}, set()),
+    ],
+)
+def test_a_posted_code_asks_for_the_property_that_holds_it(
+    source: str, properties: set[str], asked: set[str]
+):
+    state = _state([], llm=_StubLLM(None), frame=_TO_UGANDA)
+    match = replace(_HUMANITARIAN, source=source, matched_text="700")
+    state.qualifiers = (CodedQualifier(phrase="700", spans=(), matches=(match,)),)
+
+    read = phase_rank_bind._asked_breakdown_properties(state, properties, query_text=None)
+
+    assert read == asked
+
+
+@pytest.mark.parametrize(("posted", "admits"), [("120", False), ("230", True)])
+def test_a_code_its_words_read_alone_is_admitted(posted: str, admits: bool):
+    """ "Energy" stands for 230 alone, so it admits a posted 230. "Health" stands for 120 and
+    130, so an answer over both still warns for a posted 120."""
+
+    def read(code: str, text: str) -> QualifierMatch:
+        dcid = f"CRSPurposeCode{code}"
+        return replace(_HUMANITARIAN, code_dcid=dcid, matched_text=text)
+
+    matches = (read("120", "Health"), read("230", "Energy"))
+    coded = CodedQualifier(phrase=posted, spans=(), matches=(read(posted, posted),))
+
+    phrases = phase_rank_bind._admitted_qualifier_phrases(matches, (coded,))
+
+    assert (posted in phrases) is admits
 
 
 def test_a_shape_s_own_codes_cannot_recast_the_question_that_admits_it():
