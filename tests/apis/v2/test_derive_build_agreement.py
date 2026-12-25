@@ -345,6 +345,7 @@ _UNCHECKED = Memberships(
 class _Asked(_Frames):
     """The frames of a build whose variables are in no code index, so no two are two measures."""
 
+    units_as_stated = False
     is_ratio = StoredVersions.is_ratio
 
     def input_refused(self, *_: object) -> None:
