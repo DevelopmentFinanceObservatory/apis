@@ -316,6 +316,7 @@ def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(named, monkeypatch)
             "inputs": calculation.inputs,
             "dataset_id": _OVER,
             "version_id": _cv(_OVER),
+            "facts": {**version.facts, "data_built_at": "2025-01-02T00:00:00Z"},
         }
     )
     lineage = {**lineage, version.version_id: variable_names._naming(version)}
