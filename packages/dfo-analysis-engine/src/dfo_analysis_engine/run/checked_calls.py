@@ -354,7 +354,7 @@ def _at_one_place(
     """Whether `op_spec` takes its two sides together at one place: it pairs them by place, or the
     rows of both are of one and the same. `first_place` and `second_place` are the place of a side
     whose rows no longer name it."""
-    sides = _places_of_sides(op_spec, first, second, first_place, second_place)
+    sides = places_of_sides(op_spec, first, second, first_place, second_place)
     if sides is None:
         return False
     paired, one, other = sides
@@ -370,7 +370,7 @@ def shared_places(
 ) -> frozenset[str]:
     """The places at which `op_spec` takes its two sides together (`_at_one_place`): those that the
     rows of both have where it pairs them by place, else the one place of both."""
-    sides = _places_of_sides(op_spec, first, second, first_place, second_place)
+    sides = places_of_sides(op_spec, first, second, first_place, second_place)
     if sides is None:
         return frozenset()
     paired, one, other = sides
@@ -379,7 +379,7 @@ def shared_places(
     return frozenset(place for place in one & other if place is not None)
 
 
-def _places_of_sides(
+def places_of_sides(
     op_spec: OpSpecVariant,
     first: Input,
     second: Input,

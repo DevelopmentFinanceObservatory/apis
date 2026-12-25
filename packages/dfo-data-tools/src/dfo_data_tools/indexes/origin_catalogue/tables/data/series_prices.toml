@@ -857,6 +857,13 @@ source = "https://api.worldbank.org/v2/indicator/NY.GNP.PCAP.PP.KD"
 "country/NCL" = 1960
 "country/PYF" = 1960
 
+# The International Monetary Fund serves the places of the euro above in euros for every year, and
+# Bulgaria too, which the World Bank serves in the lev. Its other currencies need no list: as read
+# on 2026-12-25, its amounts of Guinea-Bissau and Equatorial Guinea before they took the CFA franc
+# are at the rate of each year, so they compare with those of the others.
+[shared_currencies."World Economic Outlook"."CurrencyEUR"]
+"country/BGR" = 2026
+
 # The places whose series of a collection in constant local currency are not shown to have one
 # base year by their served values. Where they differ, a series matches itself alone, and the
 # series in constant US dollars with no values there are listed. Where that is not checked, for

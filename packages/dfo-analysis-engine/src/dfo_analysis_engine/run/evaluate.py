@@ -119,6 +119,7 @@ from dfo_analysis_engine.run.calls import (
     refused_parameter,
 )
 from dfo_analysis_engine.run.checked_calls import ADDING, call_verb, shared_places
+from dfo_analysis_engine.run.currency_years import PlaceYear, place_years, years_before
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -498,7 +499,9 @@ class EvaluatedStep:
     much of the years behind its values its rows have, where it makes one value of several years
     (`kernel.keys.YearsHeld`). `cells_short` is the grid of a step served below the coverage floor
     (`calls.VerbCall.cells_short`). `unsure_at` are the places at which it takes two amounts together
-    that may be in two units (`kernel.compared_units.places_unsure`)."""
+    that may be in two units (`kernel.compared_units.places_unsure`). `until` has each place whose
+    amounts of years before its currency it takes together with another's, with the last such year
+    (`run.currency_years`)."""
 
     node: int
     verb: str
@@ -514,6 +517,7 @@ class EvaluatedStep:
     keys_at_zero: Mapping[str, tuple[KeyPairs, ...]] = field(default_factory=dict, repr=False)
     cells_short: FloorGrid | None = None
     unsure_at: frozenset[str] = frozenset()
+    until: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1094,7 +1098,25 @@ class _Walk:
     policy: Policy
     steps: list[EvaluatedStep] = field(default_factory=list)
     amounts: list[tuple[int, Amounts | None]] = field(default_factory=list)
+    place_years: dict[str, frozenset[PlaceYear]] = field(default_factory=dict)
     reached: int = 0
+
+    def _years_before(
+        self, op_spec: OpSpecVariant, inputs: Mapping[str, Input], trees: Mapping[str, Any], cv: str
+    ) -> dict[str, int]:
+        """`EvaluatedStep.until` of `op_spec`, whose `inputs` `trees` computed and whose result is of
+        the content version `cv`."""
+        if (compared := self.policy.compared_unit) is None:
+            return {}
+        rows = frozenset[PlaceYear]()
+        for slot, side in inputs.items():
+            tree = trees[slot]
+            under = self.place_years.get(tree["frame"]["content_version"], ())
+            rows |= place_years(
+                side.frame, under, read=lambda unit, tree=tree: compared(unit, tree)
+            )
+        self.place_years[cv] = rows
+        return years_before(op_spec, inputs, rows)
 
     def root_adds(self, root: int, taken: bool) -> bool:
         """Whether a value of `root` may add two amounts: the root states several for a value, or
@@ -1299,6 +1321,7 @@ class _Walk:
                 else at_zero,
                 cells_short=call.cells_short,
                 unsure_at=frozenset() if (sides := two_sides()) is None else places_unsure(*sides),
+                until=self._years_before(built, inputs, trees, call.ref.content_version),
             )
         )
         rule = call.carry_rule

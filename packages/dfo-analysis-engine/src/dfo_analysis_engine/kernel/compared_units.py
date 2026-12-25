@@ -36,7 +36,8 @@ class ComparedUnit:
     `apart_at` it is one unit only with an amount of the same `series`, whatever their `key`s. At the
     places `unsure_at` it is not known whether it is one with an amount of any other. `currencies`
     has the currency of each place that shares one with another, for amounts `by_place` that are one
-    unit wherever that currency is.
+    unit wherever that currency is, or of each whose earlier years are in an older one, for amounts
+    in that currency.
     `about` is what a caller tells a reader of the unit, which a refusal states in its `fix` for each
     side."""
 

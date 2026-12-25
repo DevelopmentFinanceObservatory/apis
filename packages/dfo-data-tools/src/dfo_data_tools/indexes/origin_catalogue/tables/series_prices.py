@@ -152,6 +152,17 @@ def shared_currencies(amount: SeriesAmount | None) -> Mapping[str, Mapping[str, 
 
 
 @cache
+def euro_since() -> Mapping[str, int]:
+    """The places whose amounts the World Economic Outlook has in euros, each with its first year of
+    the euro: those of the World Development Indicators and its own."""
+    listed = _listed()["shared_currencies"]
+    sources = ("World Development Indicators", "World Economic Outlook")
+    return {
+        place: since for each in sources for place, since in listed[each]["CurrencyEUR"].items()
+    }
+
+
+@cache
 def without_constant_dollars(series: str) -> frozenset[str]:
     """The places of `no_one_base_year` at which `series`, in constant US dollars, has no values."""
     return frozenset(
@@ -194,6 +205,7 @@ __all__ = [
     "base_year_not_checked",
     "declared_amount",
     "declared_unit",
+    "euro_since",
     "in_constant_dollars",
     "in_current_dollars",
     "no_one_base_year",

@@ -151,6 +151,23 @@ def stored_fault_caution(fault: str) -> dict[str, object]:
     }
 
 
+CURRENCY_NOT_YET_SHARED = "currency_not_yet_shared"
+"""The warning of a calculation that takes together amounts of several places in one currency, of
+years before a place used it, which the publisher converted at one fixed rate."""
+
+CURRENCY_NOT_YET_SHARED_SEVERITY = "degraded"
+
+
+def currency_not_yet_shared_message(until: str) -> str:
+    """The `CURRENCY_NOT_YET_SHARED` message for the places `until` names, each with the last year
+    before its euro."""
+    return (
+        f"Some euro figures here are of years in which {until} did not use the euro yet. Each was "
+        "converted at one fixed rate, so for those years the amounts do not compare the countries "
+        "correctly. Amounts in US dollars do."
+    )
+
+
 PLACES_OR_DONORS_OVERLAP = "places_or_donors_overlap"
 """The warning an Analysis run raises when a sum or a mean adds two places or parties that include
 the same amounts, such as Kenya and the World, or when it could not be checked whether they do."""

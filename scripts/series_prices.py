@@ -201,6 +201,15 @@ _RATES: Mapping[str, SeriesCurrency] = {
 _IN_USE = "worldBank/PA_NUS_FCRF"
 _OUTPUT = ("worldBank/NY_GDP_MKTP_CN", "worldBank/NY_GDP_MKTP_CD")
 _SHARED_BY = "World Development Indicators"
+_OUTLOOK_CURRENCIES = (
+    "# The International Monetary Fund serves the places of the euro above in euros for every year, and",
+    "# Bulgaria too, which the World Bank serves in the lev. Its other currencies need no list: as read",
+    "# on 2026-12-25, its amounts of Guinea-Bissau and Equatorial Guinea before they took the CFA franc",
+    "# are at the rate of each year, so they compare with those of the others.",
+    '[shared_currencies."World Economic Outlook"."CurrencyEUR"]',
+    '"country/BGR" = 2026',
+)
+"""The lines of the file for the places whose first year counts for the World Economic Outlook alone."""
 # The most that two exchange rates of one currency differ by in a year.
 _SAME_RATE = 0.01
 # The World Bank converts output at another rate than the official one where that is far from the
@@ -522,7 +531,7 @@ def currency_lines(found: _Shared) -> list[str]:
     for unit, places in found.items():
         lines.append(f'[shared_currencies."{_SHARED_BY}"."{unit}"]')
         lines += [*(f'"{place}" = {since}' for place, since in places.items()), ""]
-    return lines
+    return [*lines, *_OUTLOOK_CURRENCIES, ""]
 
 
 def _national_currencies() -> dict[str, str]:

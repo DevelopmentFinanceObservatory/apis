@@ -188,6 +188,7 @@ from dfo_apis.datasets.analysis.builds.base_years import (
     places_unchecked,
 )
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
+from dfo_apis.datasets.analysis.builds.currency_years import currency_caution, last_years_before
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MEASURES_MIXED,
@@ -358,6 +359,7 @@ from dfo_apis.datasets.versions.manifests.description_facts import CONVERSION_GA
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP, STORED_FAULTS
 from dfo_apis.datasets.wire.warnings import (
+    CURRENCY_NOT_YET_SHARED,
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_SUMMED,
@@ -1257,6 +1259,8 @@ class StoredVersions:
         """Whether the check of the calculation itself covered what `warning` of the input
         `version_id` says, so that its `own` cautions alone count."""
         if is_base_year_caution(warning, self.version(version_id)):
+            return True
+        if warning["code"] == CURRENCY_NOT_YET_SHARED:
             return True
         if warning["code"] == MEASURES_MIXED:
             return self._measures_known(version_id, own=own)
@@ -2982,7 +2986,10 @@ def build_derived(
             inputs=[source.version(each) for each in input_ids],
             each_place_alone=not source.has_step(definition, versions, such=reads_others),
         )
-        named += unchecked_at
+        early = last_years_before(
+            computed.evaluation, inputs=[source.version(each) for each in input_ids]
+        )
+        named += [*unchecked_at, *early]
         newer = cast("Mapping[str, Any]", (resolved or {}).get("newer") or {})
         named += [member for key in newer.get("without", ()) for member in key]
         fields = read_build_fields(
@@ -3076,6 +3083,8 @@ def build_derived(
             caution = base_year_caution(unchecked_at, fields=fields, two_series=two_series)
             facts[BASE_YEAR_UNCHECKED] = {"places": unchecked_at, "detail": caution["detail"]}
             of_units.append(caution)
+        if early:
+            of_units.append(currency_caution(early, fields=fields))
         warnings = [*of_units, *of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
@@ -3213,7 +3222,12 @@ def _recautioned_files(
 
     def said(facts: Mapping[str, object]) -> list[Mapping[str, object]]:
         warnings = cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ())
-        about = {AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP, *UNIT_NOT_AS_STATED_CODES}
+        about = {
+            AMOUNTS_OVERLAP,
+            CURRENCY_NOT_YET_SHARED,
+            PLACES_OR_DONORS_OVERLAP,
+            *UNIT_NOT_AS_STATED_CODES,
+        }
         return [each for each in warnings if each["code"] in about]
 
     return None if before == now and said(row.facts) == said(built.facts) else row.files

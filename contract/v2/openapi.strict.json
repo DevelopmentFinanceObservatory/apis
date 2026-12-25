@@ -204,6 +204,13 @@
    "x-amounts": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, and in a version built before amounts was stated.",
    "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
   },
+  "currency_not_yet_shared": {
+   "severity": "degraded",
+   "params": [
+    "places"
+   ],
+   "x-places": "The figure combines or compares several places in one currency for years before a place used it. The publisher converted those years at one fixed rate, so they do not compare the places correctly. Each of these places has in until its last year before the currency."
+  },
   "measures_mixed": {
    "severity": "warn",
    "params": [
@@ -8139,6 +8146,59 @@
           "count": {
            "type": "integer",
            "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "currency_not_yet_shared"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset names every place whose amounts are of years before it used their currency.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "places"
+         ],
+         "properties": {
+          "places": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "id",
+             "label",
+             "until"
+            ],
+            "properties": {
+             "id": {
+              "$ref": "#/components/schemas/NodeId"
+             },
+             "label": {
+              "type": "string"
+             },
+             "until": {
+              "type": "integer"
+             }
+            }
+           }
           }
          }
         }
