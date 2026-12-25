@@ -4226,6 +4226,22 @@ _PURPOSE_SYSTEM = "crsPurpose"
 # do beside them: "food aid", "budget support", and "public aid" for official aid.
 _FLOW_SYSTEM = "crsTypeOfFlow"
 _FLOW_WORDS = frozenset({"aid", "support", "public"})
+_SECTOR_NOUN = fold_word("sector")
+
+# Words in the names of purposes that people say of any aid ("international aid", "the aid
+# budget", "aid levels"). Alone they name no sector, so the binder's rating decides them. Directly
+# before "sector" they name one: "aid to the financial sector".
+_GENERAL_WORDS = frozenset(
+    fold_word(word)
+    for word in (
+        "activities", "allocable", "analysis", "budget", "combined", "cost", "countries",
+        "delivery", "developing", "developmental", "distribution", "equivalent", "financial",
+        "fund", "geographical", "government", "growth", "implementation", "international",
+        "large", "level", "measure", "net", "operation", "payment", "profile", "program",
+        "programme", "project", "provision", "purpose", "reduction", "relating", "resource",
+        "scheme", "small", "source", "state", "transfer", "use", "world",
+    )
+)  # fmt: skip
 
 
 @functools.lru_cache(maxsize=64)
@@ -4285,7 +4301,8 @@ def _other_term_words(state: ResolveState, index: CodeIndex) -> frozenset[str]:
 
 def _sector_words(state: ResolveState, shape: ShapeDraft, index: CodeIndex) -> frozenset[str]:
     """The folded words that name a sector on `shape` (`_purpose_words`), less those the
-    variable says as part of another term (`_other_term_words`). Only a shape of the
+    variable says as part of another term (`_other_term_words`) or of any aid
+    (`_GENERAL_WORDS`). Only a shape of the
     aid tables has any, one with a slot on a code system of the index. A table with no sectors
     states its measure by the names of its own codes, so their words name none there:
     "multilateral organisations" on DAC1."""
@@ -4297,7 +4314,9 @@ def _sector_words(state: ResolveState, shape: ShapeDraft, index: CodeIndex) -> f
     else:
         datasets = frozenset(shape_datasets(shape, index))
         named = _purpose_words(index, frozenset(systems), datasets)
-    return named - _other_term_words(state, index)
+    folded = [fold_word(token.text) for token in word_tokens(state.variable)]
+    before_sector = {word for word, after in pairwise(folded) if after == _SECTOR_NOUN}
+    return named - _other_term_words(state, index) - (_GENERAL_WORDS - before_sector)
 
 
 # The codes a refusal names for the words of a sector.

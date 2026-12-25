@@ -879,6 +879,12 @@ def test_the_code_of_a_party_the_reader_leaves_out_is_a_place(query, parts, enti
             {"Germany": "origin", "Kenya": "destination"},
             "recipient code 236",
         ),
+        # A second code, after the one the reader states.
+        (
+            "Aid from donor code 5 to recipient code 236",
+            {"donor code 5": "origin"},
+            "recipient code 236",
+        ),
         # The code of the place beside it, one the reader states, and no party's.
         (
             "Aid from Germany to Kenya (recipient code 248)",

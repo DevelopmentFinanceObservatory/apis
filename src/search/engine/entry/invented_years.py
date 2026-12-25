@@ -19,6 +19,7 @@ from dfo_apis.search.reading.words.function_words import (
 )
 from dfo_apis.search.reading.words.word_runs import folded_words
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
+from search.engine.entry.currency_words import currency_mentions
 from search.engine.entry.parser_parts import claimed_words
 
 # Words that say when beside `TIME_WORDS`, or that ask for years to come.
@@ -38,12 +39,14 @@ def without_invented_years(parts: Sequence[ParsedPart], *, query: str) -> list[P
     """`parts`, a reader's of `query`, without each single year that `query` neither writes nor
     hints at.
 
-    A word that no field of the parts holds may be the hint ("independence" for 1963), as may
+    A word that no field of the parts holds, and that names no currency, may be the hint
+    ("independence" for 1963), as may
     one that says when, so with either every year stays. So does a year whose last two digits
     `query` writes ("FY19"), and a range, which can come from an event."""
     if not any(_year(date) for part in parts for date in part.dates or ()):
         return list(parts)
-    held = {word for text in claimed_words(parts) for word in folded_words(text)}
+    claimed = [*claimed_words(parts), *(mention.text for mention in currency_mentions(query))]
+    held = {word for text in claimed for word in folded_words(text)}
     if any(
         word in _WHEN_WORDS
         or not (

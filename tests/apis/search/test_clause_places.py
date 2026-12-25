@@ -14,6 +14,7 @@ from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.clients.parser_fallback import FallbackRead
+from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputInvalid, QuestionUnread
 from search.engine.entry import parser_read
 from search.engine.entry.clause_places import lost_places
 from tests.fixtures import FakeLLM
@@ -149,21 +150,32 @@ def test_a_right_reading_stays(monkeypatch, query, target) -> None:
 def _reason(monkeypatch, query: str, target: Target):
     """Why the second reader reads `query` after the parser read `target`, or None, and what is
     stated as wrong when it reads the same."""
+    read = _query_read(monkeypatch, query, target, second=target)
+    return read.fallback_reason, [w for w in read.by.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+
+
+def _query_read(
+    monkeypatch, query: str, target: Target, *, second: Target | Exception, left_s: float = 30
+) -> parser_read.QueryRead:
+    """How `query` is read, with `left_s` seconds left, when the parser reads `target` and the
+    second reader reads or raises `second`."""
 
     async def parse(*_args, **_kwargs) -> parser_service.ParserReply:
         return parser_service.ParserReply(target, model="test", route="fast", service_ms=1.0)
 
     async def gemini(*_args, **_kwargs) -> FallbackRead:
-        return FallbackRead(target=target, reader="test", usage=None)
+        if isinstance(second, Exception):
+            raise second
+        return FallbackRead(target=second, reader="test", usage={"input_tokens": 7})
 
     update = {"parser_service_url": "http://parser.test"}
     monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
     monkeypatch.setattr(parser_service, "parse", parse)
     monkeypatch.setattr(parser_read, "read_with_gemini", gemini)
-    read = asyncio.run(
-        parser_read.read_query(query, llm=FakeLLM(), deadline=time.monotonic() + 30, routing=False)
+    deadline = time.monotonic() + left_s
+    return asyncio.run(
+        parser_read.read_query(query, llm=FakeLLM(), deadline=deadline, routing=False)
     )
-    return read.fallback_reason, [w for w in read.by.warnings if w.code == QUERY_QUALIFIER_DROPPED]
 
 
 @pytest.mark.parametrize(
@@ -297,6 +309,43 @@ def test_a_place_neither_reader_has_is_stated(monkeypatch, query, part) -> None:
     reason, warnings = _reason(monkeypatch, query, _target(part))
     assert reason == "entity_dropped"
     assert ["Uganda" in warning.message for warning in warnings] == [True]
+
+
+# Past the door's 128-character cap on an entity's text.
+_REFUSED = _target(("aid", "to " + "Kenya " * 30))
+
+
+@pytest.mark.parametrize(
+    ("second", "usage"),
+    [
+        (LLMInfraError("down"), None),
+        (LLMOutputInvalid("broken"), None),
+        (TimeoutError(), None),
+        (_REFUSED, {"input_tokens": 7}),
+    ],
+    ids=["failed", "broken-twice", "timed-out", "refused"],
+)
+def test_a_misreading_stands_in_for_a_second_reading_that_is_not_there(
+    monkeypatch, second, usage
+) -> None:
+    """It names the place it lost, under a reader of its own, which no cache takes for the
+    parser's."""
+    query, lost = "aid to Kenya, also aid to Uganda", _target(("aid", "to Kenya"))
+    read = _query_read(monkeypatch, query, lost, second=second)
+    assert read.request is not None
+    assert [e.text for part in read.request.parts for e in part.entities or ()] == ["Kenya"]
+    (warning,) = read.by.warnings
+    assert "Uganda" in warning.message
+    assert read.by.reader not in {parser_read.parser_reader(), parser_read.fallback_reader_id()}
+    assert (read.fallback_reason, read.by.usage) == ("entity_dropped", usage)
+
+    # Without a warning for what is wrong, or without time to answer, the question is unread.
+    merged = _target(("aid", "to Kenya"), ("aid", "to Uganda"))
+    merged.parts[0].purpose, merged.parts[1].purpose = ["230"], ["151"]
+    unstated = "Aid to Kenya for energy and aid to Uganda for government & civil society"
+    for asked, target, left_s in ((unstated, merged, 30), (query, lost, 0)):
+        with pytest.raises(QuestionUnread):
+            _query_read(monkeypatch, asked, target, second=second, left_s=left_s)
 
 
 def test_clauses_neither_reader_has_are_stated_once(monkeypatch) -> None:

@@ -1011,6 +1011,21 @@ def test_a_word_beside_no_code_is_unread_only_when_rated_below_the_bar(
         ),
         # A flow's words, and those of a table's own codes where it has no sectors, name none.
         ("public aid", (_DAC2A_SLOT,), "Net aid", {"public": 0.9}, []),
+        ("international aid", (_DAC2A_SLOT,), "Net aid", {"international": 0.9}, []),
+        ("aid budgets", _CRS_SLOTS, "Net aid", {"budgets": 0.9}, []),
+        ("financial aid levels", _CRS_SLOTS, "Net aid", {"financial": 0.9, "levels": 0.9}, []),
+        ("aid programmes", (_DAC2A_SLOT,), "Net aid", {"programmes": 0.9}, []),
+        # Before "sector" such a word names one, and "public" asks for a flow there too.
+        (
+            "financial sector aid",
+            (_DAC2A_SLOT,),
+            "Net aid",
+            {"financial": 0.9},
+            [("financial", ["CRSPurposeCode240"])],
+        ),
+        ("public sector aid", (_DAC2A_SLOT,), "Net aid", {"public": 0.9, "sector": 0.9}, []),
+        # The binder still leaves such a word unread.
+        ("aid programme", _CRS_SLOTS, "Net aid", {"programme": 0.1}, [("programme", [])]),
         ("multilateral aid", (_DAC1_SLOT,), "Net aid", {"multilateral": 0.9}, []),
         # On a table of sectors, a word said as part of a term of another kind names none.
         (

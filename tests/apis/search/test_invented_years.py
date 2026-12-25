@@ -54,6 +54,11 @@ def _dates(query: str, parts: list[dict]) -> list[list[tuple]]:
                 _gdp(dates=_POINT_2026),
             ],
         ),
+        # A reader writes the currency as a code, so no field holds "euros".
+        (
+            "Aid to Kenya for 120 in euros",
+            [_aid(purpose=["120"], unit={"currency": "EUR"}, dates=_POINT_2026)],
+        ),
         ("Aid in 120 countries", [{"measure": "aid", "dates": _POINT_2026}]),
         (
             "ODA commitments of Japan for 210 to Vietnam",

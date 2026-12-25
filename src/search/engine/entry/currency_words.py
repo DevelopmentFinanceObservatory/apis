@@ -115,7 +115,8 @@ class CurrencyMention:
     """A currency `text` that a question writes from `start` to `end`. `codes` are the ones it
     can mean, `usual` the one it means where nothing says which ("dollars" is USD), None for a
     word with no such reading ("dinars"). `unit` is whether it says what the answer is shown in
-    ("in Saudi riyals"), `last` whether the question ends with it, and `trails` whether it ends with
+    ("in Saudi riyals"), `held` whether it says what the measure is held in ("denominated in
+    euros"), `last` whether the question ends with it, and `trails` whether it ends with
     it as a unit without "in" ("Kenya GDP Saudi riyals"). `open` words leave to the reader which of
     `codes` they mean ("CFA francs", or a noun before a word that is not known). `aside` words
     name no currency ("the CFA franc zone", "Brazilian real GDP"). `prices` and `base_year` are
@@ -130,6 +131,7 @@ class CurrencyMention:
     last: bool
     trails: bool = False
     open: bool = False
+    held: bool = False
     aside: bool = False
     prices: PricesKind | None = None
     base_year: int | None = None
@@ -347,6 +349,7 @@ def currency_mentions(query: str) -> list[CurrencyMention]:
                 last=not any(word.key[0].isalpha() for word in words[end:]),
                 trails=unit and _trails(words, start, end),
                 open=len(codes) > 1 and _is_open(words, start, end),
+                held=_is_held(words, start),
                 aside=aside,
                 prices=prices,
                 base_year=base_year,
@@ -445,7 +448,13 @@ def _is_unit(words: Sequence[_Word], start: int, end: int) -> bool:
     if words[at].key == "and" and at > 0:
         # "in dollars and euros": the second is shown too.
         return any(_named_at(words, back, shouted=False) for back in range(max(0, at - 3), at))
-    return words[at].key in _UNIT_LEAD and not (at > 0 and words[at - 1].key in _HELD)
+    return words[at].key in _UNIT_LEAD and not _is_held(words, start)
+
+
+def _is_held(words: Sequence[_Word], start: int) -> bool:
+    """Whether the currency at `start` is the one that the measure is held in, as `_HELD` says."""
+    at = _before_prices(words, start)
+    return at > 0 and words[at].key in _UNIT_LEAD and words[at - 1].key in _HELD
 
 
 def _prices_beside(

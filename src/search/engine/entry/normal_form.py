@@ -44,7 +44,8 @@ def normalise_read(
     """`parts`, read by `reader`, in the normal form.
 
     - A local currency that the query names and the reading leaves out is the parts' unit
-      (`parsed_fields.with_local_currency`).
+      (`parsed_fields.with_local_currency`), unless it is what the measure is held in ("debt
+      denominated in local currency").
     - A currency the query writes as the measure's qualifier joins the qualifiers
       (`parsed_fields.with_currency_qualifier`), and constant prices alone name the price
       basis "real" (`parsed_fields.with_price_basis`). A currency that the answer is shown in
@@ -70,7 +71,9 @@ def normalise_read(
     year = current_year()
     mentions = currency_mentions(reader.query)
     shown = {code for mention in mentions if mention.unit for code in mention.codes}
-    parts = with_local_currency(parts, query=reader.query)
+    held = [mention.held for mention in mentions if "local" in mention.codes]
+    if not held or not all(held):
+        parts = with_local_currency(parts, query=reader.query)
     normal = []
     for part in parts:
         # "In Saudi Arabian riyals" says the unit, also where a place holds a word of it.

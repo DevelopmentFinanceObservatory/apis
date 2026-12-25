@@ -197,7 +197,7 @@ def with_written_codes(
     qualifier loses it where the query writes it once and not for both ("exports and aid for
     agriculture").
 
-    The code of a party that `query` writes (`_QueryWords.party_code`) is an entity of the parts it
+    Each code of a party that `query` writes (`_QueryWords.party_codes`) is an entity of the parts it
     stands with, unless one there is the party (`_QueryWords.has_party`). Nothing resolves it, so
     they are refused by its words and do not answer for every party."""
     words = _QueryWords(query, claimed, parts, index)
@@ -245,8 +245,7 @@ def with_written_codes(
     for code, place in words.unread_codes(parts).items():
         if code in words.stated_codes and len(owners := words.owners(place, parts)) == 1:
             post(owners[0], code)
-    if party := words.party_code():
-        place, side = party
+    for place, side in words.party_codes():
         entity = ParsedEntity(text=query[place.start : place.end], role_text=side)
         for i in words.owners(place, parts):
             if words.has_party(parts, i, place, side):
@@ -897,10 +896,10 @@ class _QueryWords:
             return None
         return self.query[self.tokens[noun].start : end]
 
-    def party_code(self) -> tuple[_Place, str | None] | None:
-        """Where the query first writes the code of a party, "recipient code 236" or "donor with
-        code 5", and the side of a flow that the party's word is. The number need be no purpose
-        code. A year is none, and neither is a count."""
+    def party_codes(self) -> Iterator[tuple[_Place, str | None]]:
+        """Each place where the query writes the code of a party, "recipient code 236" or "donor
+        with code 5", and the side of a flow that the party's word is. The number need be no
+        purpose code. A year is none, and neither is a count."""
         for run in re.finditer(r"(?<![\d.,])\d+(?![.,]?\d)", self.query):
             last = sum(token.end <= run.start() for token in self.tokens) - 1
             if last < 1 or self.folded[last] not in {"code", "codes"}:
@@ -913,8 +912,7 @@ class _QueryWords:
             if axis is None and noun not in _PARTNERS:
                 continue
             place = _Place(run.end() - len(words), run.end(), frozenset())
-            return place, None if axis == "place" else axis
-        return None
+            yield place, None if axis == "place" else axis
 
     def has_party(
         self, parts: Sequence[ParsedPart], i: int, place: _Place, side: str | None

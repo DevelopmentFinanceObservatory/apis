@@ -860,6 +860,13 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
             [None, {"currency": "USD"}],
             ["local currency", "USD"],
         ),
+        # The currency that the debt is held in converts nothing.
+        ("Kenya's debt denominated in local currency", [None], [None]),
+        (
+            "Debt denominated in local currency, Kenya, in national currency",
+            [None],
+            ["local currency"],
+        ),
         ("GDP of Kenya in current prices", [{"prices": "current"}], ["current prices"]),
         ("GDP of Kenya in Saudi riyals", [{"currency": "SRD"}], ["SAR"]),
     ],
@@ -871,6 +878,8 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
         "two-parts",
         "one-named",
         "one-named-last",
+        "held-in",
+        "held-in-and-shown-in",
         "none",
         "wrong-code",
     ],
