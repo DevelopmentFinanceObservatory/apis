@@ -231,7 +231,23 @@ def _amount(
 
 
 def _part(part: UnitPart, native: NativePrices) -> object:
-    return part if isinstance(part, StatVarPart) else compared_unit(part, native=native).key
+    """A side of a quotient as it is compared. One with no unit is named by its variable, and is an
+    amount of the collection of that series where it is declared in one."""
+    if not isinstance(part, StatVarPart):
+        return compared_unit(part, native=native).key
+    series = bare_dcid(part.stat_var)
+    declared = declared_amount([series])
+    if declared is None or declared.collection is None:
+        return part
+    return compared_unit(
+        None,
+        native=NativePrices(
+            prices=frozenset({None if declared.prices == "not_known" else declared.prices}),
+            series=frozenset({series}),
+            amounts=frozenset({declared}),
+            unnamed=True,
+        ),
+    ).key
 
 
 __all__ = ["compared_unit"]

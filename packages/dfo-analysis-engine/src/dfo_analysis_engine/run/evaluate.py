@@ -1054,7 +1054,7 @@ class _Walk:
             )
         except AnalysisRefused as refused:
             if refused.code is RefusalCode.CROSS_FRAME_UNIT_UNBOUND and self.policy.compared_unit:
-                # The verb refuses a side with no unit before it compares the two.
+                # The refusal names the unbound side first, and each side is read by its slot.
                 stated = refused.refusal.fix
                 first = "frame_ref"
                 second = next((slot for slot in inputs if slot != first), first)
@@ -1062,8 +1062,6 @@ class _Walk:
                     first, second = second, first
                 compared(None, first)
                 compared(unit_cell_from_json(stated["bound_unit"]), second)
-                if len({each.key for each in units.values()}) == 1:
-                    units.clear()
             if units and refused.code in _UNIT_REFUSALS:
                 apart = any(each.by_place for each in units.values()) and (
                     len({each.key for each in units.values()}) == 1

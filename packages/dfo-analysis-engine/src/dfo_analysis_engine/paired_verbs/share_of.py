@@ -550,15 +550,15 @@ def run_share_of(
     denominator_has_rows = len(denominator_cells) > 0
     cross_side_facet_warnings: tuple[str, ...] = ()
     if numerator_has_rows and denominator_has_rows:
-        if numerator_unit is None and denominator_unit is not None:
-            raise ShareOfUnitUnboundError(
-                unbound_side="numerator", bound_side="denominator", bound_unit=denominator_unit
-            )
-        if denominator_unit is None and numerator_unit is not None:
-            raise ShareOfUnitUnboundError(
-                unbound_side="denominator", bound_side="numerator", bound_unit=numerator_unit
-            )
         if units_differ(numerator_unit, denominator_unit):
+            if numerator_unit is None and denominator_unit is not None:
+                raise ShareOfUnitUnboundError(
+                    unbound_side="numerator", bound_side="denominator", bound_unit=denominator_unit
+                )
+            if denominator_unit is None and numerator_unit is not None:
+                raise ShareOfUnitUnboundError(
+                    unbound_side="denominator", bound_side="numerator", bound_unit=numerator_unit
+                )
             raise ShareOfUnitMismatchError(
                 numerator_unit=numerator_unit, denominator_unit=denominator_unit
             )

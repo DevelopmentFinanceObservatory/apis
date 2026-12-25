@@ -3,7 +3,7 @@ the version, so every reader that names its units gives them the words its build
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -27,6 +27,8 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
 )
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
 from dfo_data_tools.materialise.output.projection import PriceBasis
+from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 QUOTIENT_PRICES = "quotient_prices"
 """The member of a derived version's facts with the prices of the native units its quotients
@@ -202,6 +204,32 @@ def series_prices(
     return found
 
 
+def refuse_other_amounts(requests: Iterable[MaterialisationRequest]) -> None:
+    """Refuse a unit asked for of a series that is declared in purchasing-power dollars or at
+    constant prices. No recipe converts either, and the graph serves some of them in the unit of
+    current US dollars, so the request would only rename their figures.
+
+    Raises:
+        RecipeNotDeclaredError: `nominal_undeclared`, for the first such series.
+    """
+    for request in requests:
+        series = bare_dcid(request.stat_var)
+        binding = request.facet_bindings.get("unit")
+        declared = declared_amount([series])
+        if binding is None or binding.request is None or declared is None:
+            continue
+        if declared.currency != "international" and declared.prices != "constant":
+            continue
+        kind = "purchasing-power dollars" if declared.currency == "international" else "amounts"
+        prices = "constant" if declared.prices == "constant" else "current"
+        other = in_current_dollars(series)
+        raise RecipeNotDeclaredError(
+            f"{series} is in {kind} at {prices} prices, which no definition converts. Leave out "
+            f"the unit{f', or read {other} for current US dollars' if other else ''}.",
+            cause="nominal_undeclared",
+        )
+
+
 def _is_money(unit: str) -> bool:
     return unit_currency(unit) is not None or is_purchasing_power(unit) or is_unnamed_currency(unit)
 
@@ -246,6 +274,7 @@ __all__ = [
     "NativePrices",
     "native_prices",
     "quotient_prices",
+    "refuse_other_amounts",
     "series_prices",
     "version_price_basis",
 ]
