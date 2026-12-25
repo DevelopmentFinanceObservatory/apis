@@ -1205,6 +1205,51 @@ def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Linea
     }
 
 
+@dataclass(frozen=True)
+class Described:
+    """What a version row records of what its rows are: its dataset, its manifest, `None` for a
+    derived one, and the versions it read."""
+
+    version_id: str
+    dataset_id: str
+    inputs: Mapping[str, str]
+    manifest: Mapping[str, object] | None
+
+
+def described_under(
+    tx: Transaction, version_ids: Sequence[str], *, levels: int
+) -> dict[str, Described]:
+    """The description of each of `version_ids` and of the versions under them, `levels` deep, by
+    id, in one read that leaves their facts and files out. A version that has no row or is withdrawn
+    has none, and none under it is read by way of it. An expired one has its own, which states its
+    rows as it did."""
+    readable = f"NOT {withdrawn_condition('v.id')}"
+    rows = tx.fetch_all(
+        f"""
+        WITH RECURSIVE under(id, level) AS (
+            SELECT unnest(%s::text[]), 1
+            UNION
+            SELECT i.value, under.level + 1
+            FROM under JOIN datasets.v2_version v ON v.id = under.id AND {readable}
+            CROSS JOIN LATERAL jsonb_each_text(v.inputs) i
+            WHERE under.level < %s
+        )
+        SELECT v.id, v.dataset_id, v.inputs, v.manifest FROM datasets.v2_version v
+         WHERE v.id IN (SELECT id FROM under) AND {readable}
+        """,
+        (list(version_ids), levels),
+    )
+    return {
+        cast(str, row["id"]): Described(
+            version_id=cast(str, row["id"]),
+            dataset_id=cast(str, row["dataset_id"]),
+            inputs=cast("Mapping[str, str]", row["inputs"]),
+            manifest=cast("Mapping[str, object] | None", row["manifest"]),
+        )
+        for row in rows
+    }
+
+
 DATA_BUILT_AT = "data_built_at"
 """The member of a derived version's facts that states when its data were built, an ISO 8601 time."""
 

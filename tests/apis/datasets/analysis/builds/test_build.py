@@ -31,6 +31,7 @@ from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
@@ -131,6 +132,28 @@ def test_the_facts_state_every_resolved_period_with_the_growth_starts(resolved):
     )
 
     assert facts["resolved_periods"] == resolved
+
+
+@pytest.mark.parametrize(
+    ("basis", "unit"),
+    [
+        (NativeBasis("current"), "Current US dollars"),
+        (NativeBasis("constant", base_year=2015), "Constant 2015 US dollars"),
+        (None, "US dollars"),
+    ],
+)
+def test_the_facts_name_the_unit_with_its_prices(basis, unit):
+    facts = derived_facts(
+        lambda: iter([_filtered_frame()]),
+        rows_sha256="0" * 64,
+        fields={},
+        files=_FILES,
+        release="r",
+        resolved=None,
+        basis=basis,
+    )
+
+    assert {each["unit"] for each in facts["series"]} == {unit}
 
 
 def test_the_continuations_come_from_every_base_version_under_the_inputs():

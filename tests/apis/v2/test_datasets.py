@@ -22,6 +22,7 @@ from starlette.requests import Request
 from dfo_apis.datasets.serving.builds import files
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment
 from dfo_apis.datasets.serving.builds.later_files import write_xlsx
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.presentation.components.row_projection import page_rows, read_enrichment
 from dfo_apis.presentation.components.selection import read_rows
 from dfo_apis.v2.datasets import page_table
@@ -111,6 +112,37 @@ def _stored(table: pa.Table, enrichment: CsvEnrichment) -> dict:
     )
 
 
+@pytest.mark.parametrize("dollars", [True, False])
+def test_the_rows_of_declared_dollars_state_their_base_year(dollars) -> None:
+    """A cell with no unit is named only where its series is known to be in US dollars."""
+    units = ["USDollar", None, {"currency": "USD", "prices": "constant", "base_year": 2023}]
+    table = pa.table(
+        {
+            "stat_var": ["dcid:SV_A"] * 3,
+            "financingRecipient": ["country/KEN"] * 3,
+            "time_period": ["2020", "2021", "2022"],
+            "value": [1.5, 2.5, 3.0],
+            "unit": pa.concat_arrays(
+                [unit_cell_array(unit_cell_from_json(unit), 1) for unit in units]
+            ),
+            "status": pa.array([None] * 3, pa.string()),
+            "measurementMethod": pa.array([None] * 3, pa.string()),
+            "provenance": ["p1"] * 3,
+        }
+    )
+    basis = NativeBasis("constant", base_year=2015, dollars_unnamed=dollars)
+    enrichment = CsvEnrichment(fields={}, code_index=None, price_basis=lambda _stat_var: basis)
+
+    rows = pq.read_table(io.BytesIO(_stored(table, enrichment)["data"])).to_pylist()
+
+    stated = "Constant 2015 US dollars"
+    assert [row["unit_label"] for row in rows] == [
+        stated,
+        stated if dollars else None,
+        "Constant 2023 US dollars",
+    ]
+
+
 def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
     """The named Parquet, the JSON page, the CSV and the xlsx of one version, over a native, a
     converted and a composed unit, a variable no graph names and a label a spreadsheet would run
@@ -144,7 +176,7 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
             "p1": {"label": "OECD DAC2a"},
         },
         code_index=None,
-        price_basis=lambda stat_var: "current" if stat_var == "dcid:SV_A" else None,
+        price_basis=lambda stat_var: NativeBasis("current") if stat_var == "dcid:SV_A" else None,
     )
     stored = _stored(table, enrichment)
     named = pq.read_table(io.BytesIO(stored["data"]))
@@ -235,7 +267,9 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     assert isinstance(selected[0]["unit"], dict)
     assert served == page_rows(
         table,
-        CsvEnrichment(fields=fields, code_index=None, price_basis=lambda _stat_var: "current"),
+        CsvEnrichment(
+            fields=fields, code_index=None, price_basis=lambda _stat_var: NativeBasis("current")
+        ),
     )
     assert {row["unit_label"] for row in served} == {"Current US dollars"}
     assert (served[0]["unit"], served[0]["financingRecipient_label"]) == ("USDollar", "Kenya")

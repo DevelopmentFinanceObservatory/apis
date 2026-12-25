@@ -25,7 +25,11 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
 )
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
 from dfo_apis.datasets.serving.builds.files import LABEL_FIELD, CsvEnrichment, enriched_chunks
-from dfo_apis.datasets.serving.builds.price_basis import quotient_prices, version_price_basis
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    quotient_prices,
+    version_price_basis,
+)
 from dfo_apis.presentation.components.selection import bounded_rows, encoded
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
@@ -59,6 +63,7 @@ def read_enrichment(
     deadline: float | None,
     datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
+    prices: NativePrices | None = None,
 ) -> CsvEnrichment:
     """The enrichment of the rows of `table`, read from the graph when they are served: the
     fields of the nodes the rows name (`facts.frame_refs`, `facts.read_entity_fields`), read
@@ -66,8 +71,10 @@ def read_enrichment(
     and a node read once is cached across reads; `code_index`; and the price basis the build of
     `version`, the version the rows are of, gave its native units (`version_price_basis`), none
     for a saved v1 card's rows of no v2 version. `datasets` holds the definitions that name the
-    variables a calculation wrote (`variable_names.variable_labels`), which have no name without
-    it, and `names` the labels of the variables where a drawing of the rows has read them. The read stops at `deadline`, an absolute `time.monotonic()` value, or at the graph
+    variables a calculation wrote (`variable_names.variable_labels`) and the versions that state
+    its prices, so without it those variables have no name and those units no prices. `names` are
+    the labels of the variables, and `prices` those of the native units, where the caller has read
+    them. The read stops at `deadline`, an absolute `time.monotonic()` value, or at the graph
     transport's timeout when it is `None`.
 
     Raises:
@@ -92,7 +99,9 @@ def read_enrichment(
     return CsvEnrichment(
         fields=fields,
         code_index=code_index,
-        price_basis=version_price_basis(version, code_index),
+        price_basis=version_price_basis(
+            version, code_index, datasets=datasets, deadline=deadline, prices=prices
+        ),
         quotient_prices=quotient_prices(version),
     )
 
@@ -134,6 +143,7 @@ def served_rows(
     deadline: float | None,
     datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
+    prices: NativePrices | None = None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of a version's canonical Parquet as read (`selection.read_rows`,
     `stored_rows`), as route 11's JSON pages state them (`page_rows`), within the component
@@ -154,6 +164,7 @@ def served_rows(
             deadline=deadline,
             datasets=datasets,
             names=names,
+            prices=prices,
         )
     )
 
@@ -167,6 +178,7 @@ def projected_rows(
     deadline: float | None,
     datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
+    prices: NativePrices | None = None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of `version`, as route 11's JSON pages state them (`page_rows`), before the
     component bound `served_rows` applies.
@@ -187,6 +199,7 @@ def projected_rows(
             deadline=deadline,
             datasets=datasets,
             names=names,
+            prices=prices,
         ),
     )
 

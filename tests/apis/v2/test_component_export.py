@@ -234,6 +234,12 @@ def test_served_rows_are_labelled_by_the_names_beside_their_ids(monkeypatch, kin
         ("Year", 1, "2024 · Year"),
         ({"numerator": "Death", "denominator": "Person"}, 3, "2024 · Deaths per Person"),
         ({"numerator": "Death", "denominator": "Person"}, 1, "2024 · Death per Person"),
+        (
+            {"currency": "USD", "prices": "constant", "base_year": 2015},
+            1,
+            "2024 · Constant 2015 US dollars",
+        ),
+        ({"currency": "KES", "prices": "constant"}, 3, "2024 · Constant Kenyan shillings"),
     ],
 )
 def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expected):

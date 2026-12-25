@@ -139,6 +139,7 @@ not_money = [
 currency = "USD"
 prices = "constant"
 collection = "UNIDO national accounts"
+base_year = 2020
 series = [
   "undata/unido/SERIES-NA_COD",
   "undata/unido/SERIES-NA_GDPCOD",
@@ -149,6 +150,7 @@ series = [
 currency = "USD"
 prices = "constant"
 collection = "World Bank aid"
+base_year = 2023
 series = [
   "worldBank/DC_ODA_TOTL_KD",
   "worldBank/DT_ODA_ALLD_KD",
@@ -160,6 +162,7 @@ series = [
 currency = "USD"
 prices = "constant"
 collection = "World Development Indicators"
+base_year = 2015
 series = [
   "worldBank/ER_GDP_FWTL_M3_KD",
   "worldBank/NE_CON_GOVT_KD",
@@ -460,6 +463,7 @@ series = [
 currency = "international"
 prices = "constant"
 collection = "World Development Indicators"
+base_year = 2021
 series = [
   "worldBank/NE_CON_PCAP_PP_KD",
   "worldBank/NE_CON_PRVT_PP_KD",

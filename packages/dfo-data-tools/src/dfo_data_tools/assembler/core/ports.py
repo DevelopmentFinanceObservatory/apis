@@ -6,7 +6,7 @@ The baked release registry is in `dfo_data_tools.assembler.catalogue`."""
 from __future__ import annotations
 
 import datetime
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -178,6 +178,9 @@ class ResolvedFrame:
     (`dfo_apis.datasets.render.reporter_counts.overlapping_reporters`), the policy of a dataset frame and a
     computed one alike. It is empty for a frame with no reporter column and for a store that
     reads no code index.
+    `priced_unit` gives the `{currency, prices, base_year}` a drawing states for a native unit of
+    the frame, or for a cell with none (`None`), and `None` for one whose prices are not known. A drawing on a frame without it
+    states every native unit by its label.
     """
 
     frame_ref: FrameRef
@@ -198,6 +201,7 @@ class ResolvedFrame:
     rendering: Mapping[str, object] | None = None
     codes_by_label: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     overlapping_reporters: frozenset[str] = frozenset()
+    priced_unit: Callable[[str | None], Mapping[str, object] | None] | None = None
 
 
 # Why a frame does not load. Publishing an `ops_`/`ocv_` pair can make `ops_unsupported` succeed
