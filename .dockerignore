@@ -27,6 +27,7 @@
 !packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/query_aliases.json
 !packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/region_ids.json
 !packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/tables/data/registry.toml
+!packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/tables/data/series_prices.toml
 !packages/dfo-data-tools/src/dfo_data_tools/indexes/source_facts/data/method_status.json
 !src/**/*.py
 !src/**/*.sql

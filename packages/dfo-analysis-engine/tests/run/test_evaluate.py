@@ -1734,3 +1734,70 @@ def test_the_policy_reads_the_units_a_two_sided_step_compares(
         assert evaluate(tree, roots, policy=policy).frame.num_rows == 1
     # Each side's unit is read with the tree that made its rows.
     assert set(read) == (set() if one_unit is None else {("CurrencyUSD", 0), ("USDollar", 1)})
+
+
+_KENYA, _GHANA = "country/KEN", "country/GHA"
+
+
+@pytest.mark.parametrize("verb", ["quotient_of", "share_of", "compare", "sum_of"])
+@pytest.mark.parametrize(
+    ("places", "keyed", "entities", "same"),
+    [
+        pytest.param(((_KENYA, _GHANA), (_KENYA, _GHANA)), True, None, True, id="paired"),
+        pytest.param(((_KENYA,), (_KENYA,)), False, None, True, id="one-place"),
+        pytest.param(((_KENYA,), (_GHANA,)), False, None, False, id="two-places"),
+        pytest.param(((_KENYA, _GHANA), (_KENYA, _GHANA)), False, (0, 0), True, id="one-bound"),
+        pytest.param(((_KENYA, _GHANA), (_KENYA, _GHANA)), False, (0, 1), False, id="two-bound"),
+    ],
+)
+def test_amounts_in_the_currency_of_a_place_are_taken_together_at_one_place(
+    verb: str,
+    places: tuple[tuple[str, ...], ...],
+    keyed: bool,
+    entities: tuple[int, int] | None,
+    same: bool,
+) -> None:
+    roots = {
+        index: RootFrame(
+            ref=ref,
+            frame=Frame.build(
+                role_keys=["observationAbout"],
+                rows=[
+                    {
+                        "stat_var": f"dcid:{index}",
+                        "observationAbout": place,
+                        "time_period": "2020",
+                        "value": 2.0,
+                    }
+                    for place in places[index]
+                ],
+            ),
+        )
+        for index, ref in enumerate((_ROOT, _OTHER_ROOT))
+    }
+    ratio = verb in ("quotient_of", "share_of")
+    parameters: dict[str, Any] = {}
+    if keyed and ratio:
+        parameters = {
+            "numerator_by": ["observationAbout"],
+            "denominator_by": {"observationAbout": "observationAbout"},
+        }
+    elif keyed:
+        parameters = {"on": {"observationAbout": "observationAbout"}}
+    if entities is not None:
+        sides = ("numerator", "denominator") if ratio else ("left", "right")
+        parameters |= {
+            f"{side}_entity": {"observationAbout": (_KENYA, _GHANA)[at]}
+            for side, at in zip(sides, entities, strict=True)
+        }
+    other = "denominator_frame_ref" if ratio else "right_frame_ref"
+    tree = _node(verb, {"frame_ref": _root(0), other: _root(1)}, **parameters)
+    policy = Policy(compared_unit=lambda *_: ComparedUnit(key="local", money=True, by_place=True))
+
+    if same:
+        assert evaluate(tree, roots, policy=policy).frame.num_rows
+        return
+    with pytest.raises(AnalysisRefused) as caught:
+        evaluate(tree, roots, policy=policy)
+    assert caught.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert caught.value.refusal.fix["places_apart"] is True

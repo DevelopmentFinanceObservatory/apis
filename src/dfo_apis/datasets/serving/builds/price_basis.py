@@ -18,8 +18,10 @@ from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    SeriesAmount,
     SeriesPrices,
-    declared_prices,
+    declared_amount,
+    in_current_dollars,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
 from dfo_data_tools.materialise.output.projection import PriceBasis
@@ -53,11 +55,17 @@ def version_price_basis(
 @dataclass(frozen=True, slots=True)
 class NativePrices:
     """What is known of the native units of money under a frame: the `prices` they are at, `None` for
-    prices that are not known, the `series` they are of, and whether one of those has no unit at
-    all (`unnamed`). `unsaid` are the series of which nothing says that they are money or not."""
+    prices that are not known, the `series` they are of, what is declared for each of those
+    (`amounts`), the series of its measure in current US dollars (`in_dollars`, `None` where none is
+    served), the one place each holds (`places`, `None` for several), and whether one of them has no
+    unit at all (`unnamed`). `unsaid` are the series of which nothing says that they are
+    money or not."""
 
     prices: frozenset[PriceBasis | None] = frozenset()
     series: frozenset[Hashable] = frozenset()
+    amounts: frozenset[SeriesAmount | None] = frozenset()
+    in_dollars: frozenset[str | None] = frozenset()
+    places: frozenset[str | None] = frozenset()
     unnamed: bool = False
     unsaid: frozenset[Hashable] = frozenset()
 
@@ -65,6 +73,9 @@ class NativePrices:
         return NativePrices(
             prices=self.prices | other.prices,
             series=self.series | other.series,
+            amounts=self.amounts | other.amounts,
+            in_dollars=self.in_dollars | other.in_dollars,
+            places=self.places | other.places,
             unnamed=self.unnamed or other.unnamed,
             unsaid=self.unsaid | other.unsaid,
         )
@@ -75,17 +86,38 @@ class NativePrices:
         return next(iter(self.prices)) if len(self.prices) == 1 else None
 
     @property
-    def one_series(self) -> Hashable | None:
-        """The series that every native unit is of, `None` where they are of several, or of one
-        at several prices."""
+    def amount(self) -> SeriesAmount | None:
+        """What is declared for every series, `None` where they differ in it or one has nothing."""
+        return next(iter(self.amounts)) if len(self.amounts) == 1 else None
+
+    @property
+    def dollars(self) -> str | None:
+        """The one series in current US dollars of every series' measure."""
+        return next(iter(self.in_dollars)) if len(self.in_dollars) == 1 else None
+
+    @property
+    def place(self) -> str | None:
+        """The one place of every series, `None` where they are of several."""
+        return next(iter(self.places)) if len(self.places) == 1 else None
+
+    @property
+    def shared(self) -> Hashable | None:
+        """What two amounts of one currency have in common where a part of their unit is not known:
+        the collection of every series, else the series itself. `None` where they are of several,
+        or at several prices."""
+        if len(self.prices) > 1:
+            return None
+        if self.amount is not None and self.amount.collection is not None:
+            return self.amount
         series = self.series or self.unsaid
-        return next(iter(series)) if len(series) == 1 and len(self.prices) < 2 else None
+        return next(iter(series)) if len(series) == 1 else None
 
 
 def native_prices(version: Version, code_index: CodeIndex | None) -> NativePrices:
     """What the facts stored with a base `version` say of its native units of money. A version with
-    no manifest has prices that are not known. A series is its statistical variables from their
-    sources, so two datasets of one series are at the same prices, whichever they are."""
+    no manifest has prices that are not known. A series is the name it is declared by, whose
+    variables are the breakdowns of one indicator, or else its statistical variables, from their
+    sources. Two datasets of one series are at the same prices, whichever they are."""
     if version.manifest is None:
         return NativePrices(prices=frozenset({None}), series=frozenset({version.dataset_id}))
     definition = cast("Mapping[str, object]", version.manifest.get("definition") or {})
@@ -94,7 +126,6 @@ def native_prices(version: Version, code_index: CodeIndex | None) -> NativePrice
         cast("list[Mapping[str, object]]", trace.get("resolved_stat_vars") or [])
     )
     sources = frozenset(source_refs_of(trace))
-    series: Hashable = (frozenset(refs), sources) if refs else version.dataset_id
     units = {
         cast("str | None", entry["ref"])
         for entry in cast("list[Mapping[str, object]]", trace.get("facets") or [])
@@ -105,13 +136,23 @@ def native_prices(version: Version, code_index: CodeIndex | None) -> NativePrice
         return NativePrices()
     identity = cast("Mapping[str, object]", definition.get("identity") or {})
     shape = cast("Mapping[str, object]", identity.get("shape") or {})
+    named_by = {ref: _names([ref] if ref else [], shape) for ref in refs or [""]}
+    series: Hashable = version.dataset_id
+    if refs:
+        series = (frozenset(_series(names) or ref for ref, names in named_by.items()), sources)
     stated = series_prices(refs, shape=shape, code_index=code_index)
+    amounts = {declared_amount(names) for names in named_by.values()}
     if units == {None} and stated == {None}:
         return NativePrices(unsaid=frozenset({series}))
     return NativePrices(
         prices=frozenset(None if each == "not_known" else each for each in stated),
         series=frozenset({series}),
-        unnamed=None in units and declared_prices(_names(refs, shape)) is not None,
+        amounts=frozenset(amounts),
+        in_dollars=frozenset(
+            in_current_dollars(_series(names) or "") for names in named_by.values()
+        ),
+        places=frozenset({_one_place(identity)}),
+        unnamed=None in units and any(amounts),
     )
 
 
@@ -120,14 +161,16 @@ def series_prices(
 ) -> set[SeriesPrices | None]:
     """The prices of the statistical variables `refs` of a definition with `shape`: those that each
     variable states, else those the shape states, else those declared for the series
-    (`declared_prices`). `None` for a variable of which none of them says anything."""
-    declared = declared_prices(_names(refs, shape))
-    of_shape = PRICES_BY_QUALIFIER.get(_member(shape, "measurement_qualifier"), declared)
+    (`declared_amount`). `None` for a variable of which none of them says anything."""
+    of_shape = PRICES_BY_QUALIFIER.get(_member(shape, "measurement_qualifier"))
     found: set[SeriesPrices | None] = set()
     for ref in refs or [""]:
         row = None if code_index is None else code_index.statvar_by_dcid(bare_dcid(ref))
         qualifier = "" if row is None else row.measurement_qualifier or ""
-        found.add(PRICES_BY_QUALIFIER.get(qualifier, of_shape))
+        prices: SeriesPrices | None = PRICES_BY_QUALIFIER.get(qualifier, of_shape)
+        if prices is None and (declared := declared_amount(_names([ref] if ref else [], shape))):
+            prices = declared.prices
+        found.add(prices)
     return found
 
 
@@ -136,10 +179,23 @@ def _is_money(unit: str) -> bool:
 
 
 def _names(refs: Sequence[str], shape: Mapping[str, object]) -> list[str]:
-    """The names a series can be declared by (`declared_prices`)."""
+    """The names a series can be declared by (`declared_amount`)."""
     five_tuple = [_member(shape, name) for name in FIVE_TUPLE_FIELDS]
     population, measure, *_ = five_tuple
     return [*map(bare_dcid, refs), population, measure, "|".join(five_tuple)]
+
+
+def _series(names: Sequence[str]) -> str | None:
+    """The indicator that a series is declared as, by its variable, its population type or its
+    measure. `None` for one that is declared by a five-tuple, which holds unlike series."""
+    return next((name for name in names if "|" not in name and declared_amount([name])), None)
+
+
+def _one_place(identity: Mapping[str, object]) -> str | None:
+    """The one place that the definition with `identity` holds, `None` for several or for all."""
+    bound = cast("Mapping[str, object]", identity.get("entities") or identity.get("roles") or {})
+    places = cast("Sequence[str]", bound.get("observationAbout") or bound.get("place") or ())
+    return bare_dcid(places[0]) if len(places) == 1 else None
 
 
 def _member(shape: Mapping[str, object], name: str) -> str:

@@ -1,9 +1,10 @@
-"""The prices of amounts of money whose variables state none in the graph.
+"""What the amounts of a series of money are in, where its variables do not state it in the graph.
 
 A variable states its prices in its `measurementQualifier`. The World Bank's and many UN variables
-have none, and some of the World Bank's have no unit either, so nothing in the graph says that they
-are money. `data/series_prices.toml` lists such series by their prices, and those whose publisher
-states none as `not_known`. The declarations of the registry for UN series come first.
+have none, some of the World Bank's have no unit either, and its purchasing-power amounts are served
+in US dollars. `data/series_prices.toml` declares the currency and the prices of each such series
+(`SeriesAmount`), and names the series that are of no amount though their titles name a currency.
+The prices that the registry declares for a UN series come first.
 """
 
 from __future__ import annotations
@@ -11,16 +12,35 @@ from __future__ import annotations
 import importlib.resources
 import tomllib
 from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from functools import cache
 from importlib.resources.abc import Traversable
-from typing import Final, Literal, cast
+from typing import Any, Final, Literal
 
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 
 type SeriesPrices = Literal["current", "constant", "not_known"]
+type SeriesCurrency = Literal["USD", "international", "local", "not_known"]
+"""`international` is purchasing-power dollars, and `local` the currency of each row's place."""
 
 _FILENAME: Final = "series_prices.toml"
 _BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValue": "constant"}
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesAmount:
+    """The `currency` and `prices` of a series. Series of one `collection` in one currency at
+    constant prices have one base year, which is not stated here, and those in local currency are
+    in one currency at each place. `None` for a series that no other is known to share it with."""
+
+    currency: SeriesCurrency
+    prices: SeriesPrices
+    collection: str | None = None
+
+    @property
+    def varies_by_place(self) -> bool:
+        """Whether two places can have two currencies."""
+        return self.currency not in ("USD", "international")
 
 
 def packaged_series_prices() -> Traversable:
@@ -29,24 +49,44 @@ def packaged_series_prices() -> Traversable:
 
 
 @cache
-def _series_prices() -> dict[str, SeriesPrices]:
-    listed = cast(
-        "dict[SeriesPrices, list[str]]",
-        tomllib.loads(packaged_series_prices().read_text("utf-8")),
-    )
-    found = {series: prices for prices, every in listed.items() for series in every}
+def _listed() -> dict[str, Any]:
+    return tomllib.loads(packaged_series_prices().read_text("utf-8"))
+
+
+@cache
+def _series_amounts() -> dict[str, SeriesAmount]:
+    listed = _listed()
+    found = {
+        series: SeriesAmount(each["currency"], each["prices"], each.get("collection"))
+        for each in listed["amounts"]
+        for series in each["series"]
+    }
     for series, declared in load_registry().series_declarations().items():
-        if prices := _BY_QUALIFIER.get(declared.measurement_qualifier or ""):
-            found[series] = prices
+        prices = _BY_QUALIFIER.get(declared.measurement_qualifier or "")
+        # A share of output has the prices of the output, and is no amount.
+        if prices and series not in listed["not_money"]:
+            of_series = found.get(series, SeriesAmount("not_known", prices))
+            found[series] = replace(of_series, prices=prices)
     return found
 
 
-def declared_prices(names: Iterable[str]) -> SeriesPrices | None:
-    """The prices declared for a series by any of the `names` it goes by: its variable, its
-    population type, its measure or its family's five-tuple. `not_known` for an amount of money
-    whose prices no one states, and `None` for a series that is not listed."""
-    declared = _series_prices()
+def declared_amount(names: Iterable[str]) -> SeriesAmount | None:
+    """What is declared for a series by any of the `names` it goes by: its variable, its population
+    type, its measure or its family's five-tuple. `None` for a series that is not listed."""
+    declared = _series_amounts()
     return next((declared[name] for name in names if name in declared), None)
 
 
-__all__ = ["SeriesPrices", "declared_prices", "packaged_series_prices"]
+def in_current_dollars(series: str) -> str | None:
+    """The series of the same measure in current US dollars, `None` where none is served."""
+    return _listed()["in_current_dollars"].get(series)
+
+
+__all__ = [
+    "SeriesAmount",
+    "SeriesCurrency",
+    "SeriesPrices",
+    "declared_amount",
+    "in_current_dollars",
+    "packaged_series_prices",
+]

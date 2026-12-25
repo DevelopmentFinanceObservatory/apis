@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -8,7 +9,7 @@ from time import monotonic
 from typing import Any, assert_never, overload
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, array_kernel
+from dfo_frame_grammar import Frame, array_kernel, unit_cells, unit_codes
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -128,6 +129,7 @@ from dfo_analysis_engine.verbs.rank import (
     reduce_rank,
 )
 from dfo_analysis_engine.verbs.sum_of import SumOfResult, run_sum_of
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 from dfo_analysis_engine.vocabulary.unit_refs import is_relative_change
 
 __all__ = [
@@ -187,7 +189,13 @@ def call_verb(
         require_measured([(f"the {slot}", frame) for slot, frame in inputs.items()])
     # A step that names no second slot reads both sides from the first.
     second = next((slot for slot in inputs if slot != "frame_ref"), "frame_ref")
-    units = SideUnits(compared_unit, second)
+    units = SideUnits(
+        compared_unit,
+        second,
+        at_one_place=functools.partial(_at_one_place, op_spec, first, inputs[second]),
+    )
+    if compared_unit is not None and isinstance(op_spec, AggregateOpSpec | RankOpSpec):
+        _refuse_unlike_places(op_spec, first, compared_unit)
     match op_spec:
         case AggregateOpSpec():
             outcome = _aggregate(
@@ -254,6 +262,74 @@ def call_verb(
         with_amounts=with_amounts,
         most_amounts=most_amounts,
     )
+
+
+def _refuse_unlike_places(
+    op_spec: AggregateOpSpec | RankOpSpec, frame: Input, compared_unit: ReadsUnit
+) -> None:
+    """Refuse a step that puts the rows of several places into one figure, or ranks them against
+    each other, where each is in the currency of its own place."""
+    grouped = isinstance(op_spec, AggregateOpSpec)
+    keys = (op_spec.group_by if grouped else op_spec.partition_by) or ()
+    columns = frame.frame.columns
+    if PLACE_ROLE in keys or PLACE_ROLE not in columns or UNIT_COLUMN not in columns:
+        return
+    if len(frame.frame.table.column(PLACE_ROLE).unique()) < 2:
+        return
+    column = frame.frame.table.column(UNIT_COLUMN)
+    units = [
+        cell
+        for cell in set(unit_cells(column, unit_codes(column)))
+        if compared_unit(cell, "frame_ref").by_place
+    ]
+    if units:
+        raise AnalysisRefused(
+            Refusal.unit_heterogeneous(
+                parameter="unit", units=[cell for cell in units if cell is not None]
+            )
+        )
+
+
+def _at_one_place(
+    op_spec: OpSpecVariant,
+    first: Input,
+    second: Input,
+    first_place: str | None,
+    second_place: str | None,
+) -> bool:
+    """Whether `op_spec` takes its two sides together at one place: it pairs them by place, or the
+    rows of both are of one and the same. `first_place` and `second_place` are the place of a side
+    whose rows no longer name it."""
+    match op_spec:
+        case CompareOpSpec() | SumOfOpSpec():
+            pairs, entities = op_spec.on, (op_spec.left_entity, op_spec.right_entity)
+        case ShareOfOpSpec() | QuotientOfOpSpec():
+            pairs = op_spec.denominator_by
+            entities = (op_spec.numerator_entity, op_spec.denominator_entity)
+        case _:
+            return False
+    if binding(pairs).get(PLACE_ROLE) == PLACE_ROLE:
+        return True
+    one, other = (
+        _one_place(side.frame, binding(entity), stated=stated)
+        for side, entity, stated in zip(
+            (first, second), entities, (first_place, second_place), strict=True
+        )
+    )
+    return one is not None and one == other
+
+
+def _one_place(frame: Frame, entity: Mapping[str, str], *, stated: str | None) -> str | None:
+    """The place of the rows of `frame` that `entity` names, `None` where they are of several, and
+    `stated` where they name none."""
+    if PLACE_ROLE in entity:
+        found = {entity[PLACE_ROLE]}
+    elif PLACE_ROLE in frame.columns:
+        found = set(frame.table.column(PLACE_ROLE).unique().to_pylist())
+    else:
+        found = {stated}
+    place = found.pop() if len(found) == 1 else None
+    return None if place is None else place.removeprefix("dcid:")
 
 
 def _finished(
