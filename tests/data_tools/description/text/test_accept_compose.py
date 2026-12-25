@@ -15,6 +15,7 @@ the quotient chain of gross ODA disbursements per gross national income. Reason 
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
@@ -1954,6 +1955,42 @@ def test_a_card_drawn_from_a_computed_version_names_no_measure_or_fixed_values()
 
     assert "measure" not in served["about"]
     assert "fixed" not in served["about"]
+
+
+@pytest.mark.parametrize(
+    ("record", "data"),
+    [
+        (_worked_example(), f"/v2/datasets/{_SPEC_ID}/versions/{_CV}"),
+        (quotient_record(), None),
+    ],
+    ids=["dataset", "computed"],
+)
+def test_a_card_of_v2_links_the_routes_of_v2_and_is_the_same_otherwise(record, data):
+    from dfo_data_tools.description.text.compose import describe_card
+
+    def links(value: Any) -> list[str]:
+        if isinstance(value, dict):
+            return [link for each in value.values() for link in links(each)]
+        if isinstance(value, list):
+            return [link for each in value for link in links(each)]
+        return [value] if isinstance(value, str) and value.startswith("/") else []
+
+    def words(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: words(each) for key, each in value.items()}
+        if isinstance(value, list):
+            return [words(each) for each in value]
+        return "" if isinstance(value, str) and value.startswith("/") else value
+
+    selection = selection_facts(drawn_series("ratio", {}))
+    card = functools.partial(
+        describe_card, record, selection, todays_words(), component_id="cmp_12345678", revision=1
+    )
+    served, legacy = card(v2=True), card()
+
+    assert links(served) and all(link.startswith("/v2/") for link in links(served))
+    assert data is None or served["cite"]["data"] == data
+    assert words(served) == words(legacy)
 
 
 _WDI = "worldBank/NY_GDP_MKTP_CD"

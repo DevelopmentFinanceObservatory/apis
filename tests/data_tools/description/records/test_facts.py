@@ -405,6 +405,20 @@ def test_only_unknown_steps_leave_what_derives_from_them_unknown(unknown, accept
             DescriptionRecord.model_validate(payload)
 
 
+def test_a_stored_calculation_is_a_spec_that_holds_computed():
+    payload = json.loads(_quotient_record().model_dump_json()) | {
+        "id": _SPEC_ID,
+        "content_version": _CV,
+    }
+
+    assert DescriptionRecord.model_validate(payload).variables is None
+    with pytest.raises(ValidationError):
+        DescriptionRecord.model_validate(payload | {"computed": None})
+    variables = json.loads(_worked_example().model_dump_json())
+    with pytest.raises(ValidationError):
+        DescriptionRecord.model_validate(variables | {"computed": payload["computed"]})
+
+
 def test_a_late_field_is_noted_once():
     late = LateField(field="steps", arrived="2026-10-11T09:30:00Z", basis="publish")
     with pytest.raises(ValidationError, match="filled once"):

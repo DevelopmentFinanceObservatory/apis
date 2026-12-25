@@ -88,21 +88,26 @@ class Words:
 
     A label is today's, from `vocabulary`; else the one stored with the fact or as evidence,
     marked `at_mint`; else the dcid itself, with a gap naming the label. `family` words the
-    two parties of a flow.
+    two parties of a flow. With `v2` the description links the routes of `/v2`, which serve the
+    versions stored there.
     """
 
     vocabulary: Vocabulary
     evidence: Mapping[str, str]
     family: FlowFamily | None = None
     gaps: list[str] = field(default_factory=list)
+    v2: bool = False
 
     @classmethod
-    def for_record(cls, record: DescriptionRecord, vocabulary: Vocabulary) -> Words:
+    def for_record(
+        cls, record: DescriptionRecord, vocabulary: Vocabulary, *, v2: bool = False
+    ) -> Words:
         """The words of `record`'s description: its evidence labels and flow family."""
         return cls(
             vocabulary=vocabulary,
             evidence={label.ref: label.label for label in record.evidence.labels or []},
             family=record.variables.family if record.variables is not None else None,
+            v2=v2,
         )
 
     def gap(self, path: str) -> None:
@@ -877,8 +882,8 @@ def _read_inputs(record: DescriptionRecord, variable: str | None) -> set[str]:
 
 def input_source(version: InputVersion, words: Words, *, path: str) -> Wire:
     """A computed version's input as a source at `path`: its id as `ref`, its label, its
-    content version and the link to its description. An input whose id is unknown has
-    `ref: null` with a gap and no link."""
+    content version and the link to its description, which on `/v2` is the version itself. An input
+    whose id is unknown has `ref: null` with a gap and no link."""
     source: Wire = {
         "ref": version.id,
         **words.input_label(version, path),
@@ -887,7 +892,8 @@ def input_source(version: InputVersion, words: Words, *, path: str) -> Wire:
     if version.id is None:
         words.gap(f"{path}.ref")
     else:
-        source["description"] = f"{version_link(version.id, version.content_version)}/description"
+        link = version_link(version.id, version.content_version, v2=words.v2)
+        source["description"] = link if words.v2 else f"{link}/description"
     return source
 
 
@@ -999,13 +1005,13 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
         "publisher": words.known(_publisher(source.ref, words.vocabulary), f"{path}.publisher"),
         "licence": words.known(source.licence, f"{path}.licence"),
         "series": words.known(series, f"{path}.series"),
-        "documentation": documentation_link(source.ref),
+        "documentation": documentation_link(source.ref, v2=words.v2),
     }
 
 
-def documentation_link(ref: str) -> str:
+def documentation_link(ref: str, *, v2: bool = False) -> str:
     """The Graph API route of the document of the source `ref` names."""
-    return source_documentation_path(ref, v2=emits_v2_paths())
+    return source_documentation_path(ref, v2=v2 or emits_v2_paths())
 
 
 def source_name(source: SourceEvidence, words: Words) -> str:
@@ -1248,16 +1254,19 @@ def caveats(
 # Links
 
 
-def version_link(id: str, content_version: str) -> str:
-    """The route of a version's data."""
+def version_link(id: str, content_version: str, *, v2: bool = False) -> str:
+    """The route of a version's data, that of `/v2` with `v2`."""
+    if v2:
+        return f"/v2/datasets/{id}/versions/{content_version}"
     return f"/api/datasets/{id}/{content_version}"
 
 
-def data_link(record: DescriptionRecord) -> str:
+def data_link(record: DescriptionRecord, *, v2: bool = False) -> str:
     """The route of a version's data: the Datasets snapshot for a dataset version, the
-    Presentation frame for a computed version, which no Datasets route serves."""
-    if record.computed is None:
-        return version_link(record.id, record.content_version)
+    Presentation frame for a computed version, which no Datasets route of `/api` serves. With `v2`
+    both are versions of `/v2`."""
+    if v2 or record.computed is None:
+        return version_link(record.id, record.content_version, v2=v2)
     return f"/api/presentation/frames/{record.id}/{record.content_version}"
 
 

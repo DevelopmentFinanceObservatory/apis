@@ -172,6 +172,7 @@ def describe_card(
     warnings: Sequence[Wire] = (),
     inputs: Sequence[DescriptionRecord] = (),
     marked: Sequence[Mapping[str, object]] | None = None,
+    v2: bool = False,
 ) -> dict[str, Any]:
     """The description of a card revision drawn from `record`'s version.
 
@@ -209,6 +210,7 @@ def describe_card(
             (`dfo_data_tools.assembler.mint.provenance.drawn_partial_entries`), `None` when the version
             stores no record, which `freshness.partial_periods` states
             (`blocks.partial_periods`).
+        v2: whether its links are to the routes of `/v2`.
 
     Returns:
         The description as JSON-ready wire data.
@@ -218,7 +220,7 @@ def describe_card(
     """
     if 1 + len(steps or ()) > MAX_CARD_STEPS:
         raise ValueError(f"a card serves at most {MAX_CARD_STEPS} steps after its version's")
-    words = Words.for_record(record, vocabulary)
+    words = Words.for_record(record, vocabulary, v2=v2)
     version_title, composed = _version_title(record, words)
     title = clipped(f"{version_title}, {_window(selection.window)}")
     selected = _selection_step(record, selection, label=version_title)

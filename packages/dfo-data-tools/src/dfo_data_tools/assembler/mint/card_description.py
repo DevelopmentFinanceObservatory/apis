@@ -49,7 +49,8 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping, Sequence, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
@@ -93,12 +94,17 @@ class DescribedRevision:
     """The card revision a description describes, and where its words come from.
 
     `live` marks a render, whose description includes `rendering: "live"` and the frame it drew
-    on, and is stored nowhere."""
+    on, and is stored nowhere. `v2` marks a card of `/v2`, whose description links the routes
+    there. `names` are the words the version's build gave what its steps name, by id or dcid, which
+    a calculation's steps read in place of any other: two datasets of one title are told apart in
+    them."""
 
     vocabulary_source: VocabularySource
     component_id: str
     revision: int
     live: bool = False
+    v2: bool = False
+    names: Mapping[str, str] = field(default_factory=dict)
 
 
 def with_card_description(
@@ -150,7 +156,9 @@ def with_card_description(
         return minted
     component = cast("Mapping[str, object]", renamed_source_refs(minted.component, names))
     vocabulary = _card_vocabulary(
-        vocabulary=described.vocabulary_source.current(), resolved_frame=resolved_frame
+        vocabulary=described.vocabulary_source.current(),
+        resolved_frame=resolved_frame,
+        names=described.names,
     )
     frame_ref = resolved_frame.frame_ref
     frame = (
@@ -200,6 +208,7 @@ def with_card_description(
             warnings=warning_caveats(minted.provenance),
             inputs=resolved_frame.input_records,
             marked=marked,
+            v2=described.v2,
         )
     else:
         return minted
@@ -284,7 +293,12 @@ def _change_left_out_caveats(minted: MintedComponent) -> list[CaveatFact]:
     return [CaveatFact(kind="change_left_out", periods=list(change.periods), reason=change.reason)]
 
 
-def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -> Vocabulary:
+def _card_vocabulary(
+    *,
+    vocabulary: Vocabulary,
+    resolved_frame: ResolvedFrame,
+    names: Mapping[str, str] = MappingProxyType({}),
+) -> Vocabulary:
     """`vocabulary` with the frame's labels, its variables' descriptions
     (`ResolvedFrame.descriptions`) and its cited sources' document facts added where it names
     none, built through `build_vocabulary` under the graph generation and catalogue build the
@@ -294,7 +308,7 @@ def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -
     frame has (`ResolvedFrame.input_records`) is labelled by its title in those words
     (`version_title`), as the Datasets description door labels it. Where the frame labels a
     variable under its `dcid:` ref and its bare dcid, the bare one is the variable's own name, and
-    the other says what the rows have of it, such as ranks."""
+    the other says what the rows have of it, such as ranks. `names` go before every other label."""
     given = resolved_frame.labels
     labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in given.items()} | {
         ref: label for ref, label in given.items() if not ref.startswith(STAT_VAR_REF_PREFIX)
@@ -333,4 +347,4 @@ def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -
         for held in resolved_frame.input_records
         if (title := version_title(held, described)) is not None
     }
-    return built(labels | titles) if titles else described
+    return built(labels | titles | dict(names)) if titles or names else described
