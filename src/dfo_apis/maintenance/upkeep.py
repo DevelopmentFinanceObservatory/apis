@@ -111,6 +111,7 @@ from dfo_apis.maintenance.edge import (
     purge_dataset_files,
 )
 from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.maintenance.way_back import stating_the_way_back
 from dfo_apis.presentation.components.mapped_card import LiveCardCheck
 from dfo_apis.presentation.components.mapping import (
     Mapped,
@@ -4058,8 +4059,9 @@ def load_id_map_command(
     target first (`load_id_map`). The report and the snapshot are the objects `report` and
     `snapshot` of `bucket`, each verified against its SHA-256
     (`conversation_export.read_pinned_object`). Writes one `datasets_id_map_loaded` line with
-    the counts. Exits 1, before the database opens, for an object absent or of other bytes
-    (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, or other aliases than the image serves, and after the load
+    the counts, and a `datasets_way_back_ended` line once the store holds a version 2 definition
+    (`way_back.stating_the_way_back`). Exits 1, before the database opens, for an object absent or
+    of other bytes (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, or other aliases than the image serves, and after the load
     for any refused mapping, among them an `ops_` id the report publishes and the map has no
     redirect for. An `ops_` id the rehearsal holds is set aside, which refuses nothing."""
     try:
@@ -4102,7 +4104,9 @@ def load_id_map_command(
         )
         return 1
     try:
-        outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
+        store = LiveDatasetStore(connections=shared_pool())
+        with stating_the_way_back(store, task="load-id-map"):
+            outcome = load_id_map(store, rehearsal)
     finally:
         close_shared_pool()
     for ids in batched(sorted(rehearsal.reduction.no_bare_reference), _LOGGED_IDS):

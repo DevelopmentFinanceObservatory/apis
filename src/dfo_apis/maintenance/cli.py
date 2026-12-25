@@ -278,7 +278,9 @@ import hashes to the target, registers the target and writes its dataset row
 (`registry.store_v2_definition`), then writes the mapping to `datasets.id_map` with kind
 `spec_v1` and its support. A refused mapping writes nothing, so every redirect reaches a stored
 dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
-`IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
+`IdMapLoad` counts, and a `datasets_way_back_ended` warning once the store holds a version 2
+definition. The load registers them whatever `DFO_V2_IDENTITY` says, and beside one no rollback to
+an image from before `/v2` is possible. It exits 1 for a report or snapshot it cannot read, a report naming
 another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, a snapshot whose cutover taxonomy or aliases differ from those the image
 serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. It lists the old ids that
 get no mapping because every reference to them has a rendering option or unknown options on
@@ -320,7 +322,8 @@ must compile to the recipe's normal form (check 1), and the two trees, computed 
 head versions, must give one output digest (check 2). It registers each proven definition and
 writes one `datasets.ops_proof` row per normal form, building and publishing nothing, prints
 the outcomes as a rehearsal report for `scripts/identity_pilot.py --ops-outcomes`, and writes
-one `datasets_ops_proved` line with the count of each outcome. No proof is reused from an
+one `datasets_ops_proved` line with the count of each outcome, and the `datasets_way_back_ended`
+warning `admin load-id-map` writes. No proof is reused from an
 earlier run. `--map` also writes the `ops` mapping of each proven `ops_` id whose every reference
 has no option or a rendering, kind `ops` and support
 `rows_equal`, in a transaction that locks its recipes and confirms they are the ones the run
@@ -1647,7 +1650,8 @@ def build_parser() -> argparse.ArgumentParser:
         "load-id-map",
         help="load an identity rehearsal's publishable spec_ mappings into the id map; an "
         "ops_ id counts as already_present when prove-ops --map wrote its redirect, else "
-        "unproven, and the load writes no ops_ mapping",
+        "unproven, and the load writes no ops_ mapping; registers version 2 definitions whatever "
+        "DFO_V2_IDENTITY says, after which no image from before /v2 can be rolled back to",
     )
     _pinned_inputs(load_id_map, "report", "snapshot")
     load_id_map.set_defaults(run=load_id_map_command)
@@ -1665,7 +1669,8 @@ def build_parser() -> argparse.ArgumentParser:
         "prove-ops",
         help="prove that the legacy ops_ recipes a rehearsal snapshot references compute "
         "version 2 datasets, storing a proof per normal form; with --map, write each proven "
-        "ops_ id's redirect in the same run; builds and publishes nothing",
+        "ops_ id's redirect in the same run; builds and publishes nothing; registers version 2 "
+        "definitions as load-id-map does, except with --dry-run",
     )
     _pinned_inputs(prove_ops, "snapshot")
     prove_mode = prove_ops.add_mutually_exclusive_group()

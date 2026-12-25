@@ -17,8 +17,9 @@ import pytest
 
 from dfo_apis.datasets.analysis.builds.ops_proof import OpsOutcome, Unproven
 from dfo_apis.datasets.identities.import_v1 import Reference
-from dfo_apis.maintenance import conversation_export, prove_ops
+from dfo_apis.maintenance import conversation_export, prove_ops, way_back
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
+from tests.apis.maintenance._way_back import store_of_version_2_definitions
 
 
 def _bucket(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
@@ -121,7 +122,9 @@ def test_a_mapping_run_that_leaves_an_id_unproven_exits_1(
     monkeypatch.setattr(prove_ops, "MaintenanceSettings", lambda: None)
     monkeypatch.setattr(prove_ops, "shared_pool", object)
     monkeypatch.setattr(prove_ops, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(prove_ops, "LiveDatasetStore", lambda **_: object())
+    monkeypatch.setattr(
+        prove_ops, "LiveDatasetStore", lambda **_: store_of_version_2_definitions(2)
+    )
     prover = SimpleNamespace(
         release="rel",
         prove=lambda ids: [OpsOutcome(ops_id=ops_id, unproven=Unproven("rows_differ", "r"))],
@@ -135,7 +138,8 @@ def test_a_mapping_run_that_leaves_an_id_unproven_exits_1(
     monkeypatch.setattr(prove_ops, "write_redirects", lambda store, outcomes: {})
     monkeypatch.setattr(prove_ops, "held_redirects", lambda store, held: {})
     lines: list[tuple[str, dict]] = []
-    monkeypatch.setattr(prove_ops, "emit", lambda event, **fields: lines.append((event, fields)))
+    for module in (prove_ops, way_back):
+        monkeypatch.setattr(module, "emit", lambda event, **fields: lines.append((event, fields)))
 
     status = prove_ops.prove_ops_command(
         bucket="inputs",
@@ -146,7 +150,8 @@ def test_a_mapping_run_that_leaves_an_id_unproven_exits_1(
     )
 
     assert status == 1
-    [(event, fields)] = lines
+    [(ended, stated), (event, fields)] = lines
+    assert (ended, stated["definitions"]) == ("datasets_way_back_ended", 2)
     assert (event, fields["redirects"], fields["found"], fields["completed"]) == (
         "datasets_ops_proved",
         {},

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.spec.scope import SlotBinding
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -19,6 +20,16 @@ from search.engine.dataset_forms import FormUnknown, dataset_forms
 from search.engine.envelope import iter_response_specs
 from search.engine.withheld_figures import withhold
 from search.engine.withheld_options import Content
+from tests.apis.search.scope.test_described_scope import (
+    IMPUTED,
+    UNBOUND,
+    _described,
+    bound_to,
+    imputed_world,
+    stored_version_1,
+    with_slots,
+)
+from tests.apis.search.support._picks import stated_picks
 from tests.apis.search.test_withheld_figures import RECORDED, _recorded
 
 _UNRELATED = "spec_" + "f" * 32
@@ -88,6 +99,61 @@ def test_an_answer_shows_no_figure_while_it_is_withdrawn_under_any_id_it_has(
 
     assert {omitted(each) for each in forms} == {"observations_withdrawn"}
     assert omitted(_UNRELATED) not in ("observations_withdrawn", "withdrawal_check_failed")
+
+
+@pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+@pytest.mark.parametrize("slot", ["dac2aAidType", "crsTypeOfFlow"])
+def test_a_definition_with_a_slot_open_that_its_dataset_fixes_is_withdrawn_under_both_spellings(
+    monkeypatch: pytest.MonkeyPatch, slot: str
+) -> None:
+    """A stored version 1 definition can leave open a slot that every row of the dataset it names
+    has one value of. It is described under its stored id, and an answer to a question reads the
+    same rows under its canonical id, which states the value."""
+    spellings = with_slots(IMPUTED, **{slot: UNBOUND}), IMPUTED
+    stored, canonical = (stored_version_1(document) for document in spellings)
+    part = _described(stored, imputed_world(monkeypatch))
+    spec = part.spec
+    assert spec.spec_id == stored.spec_id != canonical.spec_id
+    scope = spec.resolved.scope_choices
+    assert scope is not None
+    (choice,) = scope.choices
+    (active,) = choice.options
+    switch = active.model_copy(
+        update={
+            "option_id": "sector:111",
+            "binding": SlotBinding(slot="crsPurpose", state="value", refs=["CRSPurposeCode111"]),
+            "availability": active.availability.model_copy(update={"years": [(2018, 2020)]}),
+        }
+    )
+    choice = choice.model_copy(update={"options": [active, switch]})
+    scope = scope.model_copy(update={"choices": [choice]})
+    spec = spec.model_copy(
+        update={"resolved": spec.resolved.model_copy(update={"scope_choices": scope})}
+    )
+    part = part.model_copy(update={"spec": spec})
+    response = _recorded("crs-001").model_copy(update={"parts": [part]})
+
+    def shown(withdrawn: str) -> tuple[bool, bool, bool]:
+        """Whether the answer goes out whole, and whether the option of CRS purpose 111 states its
+        rows in the slot menu and its years in the switch menu."""
+        (held,) = withhold(response, frozenset({withdrawn})).shown.parts
+        assert isinstance(held, DefinitePart)
+        picks = stated_picks(held.spec)
+        whole = "observations_withdrawn" not in {warning.code for warning in held.warnings}
+        return whole, ("crsPurpose", "CRSPurposeCode111") in picks, ("scope", "sector:111") in picks
+
+    assert shown(_UNRELATED) == (True, True, True)
+    for spelling in spellings:
+        whole, *_ = shown(stored_version_1(spelling).spec_id)
+        assert not whole
+        picked = with_slots(spelling, crsPurpose=bound_to("CRSPurposeCode111"))
+        assert shown(stored_version_1(picked).spec_id) == (True, False, False)
 
 
 def test_a_measure_with_no_family_needs_the_slots_its_answer_leaves_unbound() -> None:

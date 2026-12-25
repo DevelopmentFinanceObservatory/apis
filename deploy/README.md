@@ -207,7 +207,7 @@ Once a store holds v2 state, the check refuses every target without the v2 migra
 
 - The first v2 build or job. Its job stays a `datasets.operation` row with a `kind` after it finishes, which `v2_jobs_present` counts in any state.
 - The first v2 version, a `datasets.v2_version` row, which `v2_versions_present` counts.
-- The first definition registered with identity version 2, which `v2_definitions_present` counts.
+- The first definition registered with identity version 2, which `v2_definitions_present` counts. `admin load-id-map` and `admin prove-ops` register them with `DFO_V2_IDENTITY` off too, and `admin prove-ops --dry-run` registers none.
 - The first `account:` pin, which `account_pin_principals` counts.
 - The first live v2 answer share, which `answer_shares_present` counts.
 - The first v2 component, which the components mount writes and `v2_components_present` counts. Component writes, subjects and withdrawals follow it.
@@ -707,7 +707,7 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
   --wait --args=admin,prove-ops,--bucket=$DATASETS_ARTIFACT_BUCKET_WORKING,--snapshot=$PREFIX/snapshot.json,--snapshot-sha256=$SNAPSHOT_SHA256,--map
 ```
 
-`prove-ops` prints its report to the execution's logs. Both commands run whatever `DFO_V2_IDENTITY` says. They run in three steps:
+`prove-ops` prints its report to the execution's logs. Both commands run whatever `DFO_V2_IDENTITY` says, and both register version 2 definitions, with the setting off too. The first one registered ends the way back to an image from before `/v2` for good (`v2_definitions_present`, under [Roll back](#roll-back)), so take that decision before `admin load-id-map`. Neither command refuses for it. Each ends with a `datasets_way_back_ended` warning, with the count under `definitions`, while the store holds any. They run in three steps:
 
 1. `admin load-id-map` maps the `spec_` ids and exits 0 when it refuses none. A rehearsal run without `prove-ops` outcomes sets every `ops_` id aside as `placement_error`, so this pass counts each under `held_loaded` and none under `unproven`. An exit of 1 here means a refused mapping: read `conflicting` and `source_missing`.
 1. Build the root heads of the `ops_` recipes under the serving release.
