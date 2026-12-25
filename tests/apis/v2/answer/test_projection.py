@@ -806,6 +806,25 @@ def test_a_flagged_no_data_part_marks_what_its_question_did_not_name_as_assumed(
     assert {n["about"]: n["origin"] for n in part["names"] if "about" in n} == stated
 
 
+@pytest.mark.parametrize(
+    ("case", "period", "unit"),
+    [
+        ("crs-001", "assumed", "assumed"),  # aid from Germany to Kenya
+        ("crs-004", "asked", "assumed"),  # ... was given worldwide in 2022
+        ("crs-038", "assumed", "asked"),  # ... in constant 2022 dollars
+    ],
+)
+def test_a_period_and_a_unit_the_question_leaves_open_are_assumed(
+    case: str, period: str, unit: str
+) -> None:
+    (response,) = [r for name, r in PANEL if name == case]
+    (part,) = project(response, context=CONTEXT)["parts"]
+    stated = {"when:": period, "unit:": unit}
+    for rows in (part["tokens"], part["names"]):
+        origins = {r["about"]: r["origin"] for r in rows if r.get("about") in stated}
+        assert origins == stated
+
+
 def test_a_part_that_elected_nothing_states_its_refusal() -> None:
     """A reading flagged as the nearest one, with none elected, is not the part's: the
     sentence is the refusal's and the part names no dataset."""

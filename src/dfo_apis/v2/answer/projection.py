@@ -451,7 +451,7 @@ def _part(
         out["dataset"] = dataset_ref(base_id)
         # The answer's guides that apply to this part's dataset, most specific first.
         _put(out, "guides", res.get("skills"))
-    assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
+    assumed = {a["binding_ref"] for a in p.get("assumptions") or []} | _left_open(res)
     if flagged:
         assumed |= _unasked(p, res)
     measure_asked = words_named_measure(res, (p.get("asked") or {}).get("measure"))
@@ -727,21 +727,29 @@ def _unasked(p: Mapping[str, Any], res: Mapping[str, Any]) -> set[str]:
     """The `binding_ref` of each choice in the reading a refused part states (`res`) that its
     question did not name. A refused part lists no assumptions, so these are read from the
     reading itself: each slot value no word of the question names ("social infrastructure and
-    services" for "aid for schools"), each side a `role_scope_defaulted` warning reads whole, and
-    the period where the question limits none."""
+    services" for "aid for schools"), and each side a `role_scope_defaulted` warning reads
+    whole."""
     filters = (res.get("trace") or {}).get("slot_filters") or []
     unasked = {
         _slot_key(f)
         for f in filters
         if f["key"]["axis"] == "how" and f.get("refs") and f["provenance"] not in _NAMED_BY_WORDS
     }
-    unasked |= {
+    return unasked | {
         f"{axis}:"
         for w in p.get("warnings") or []
         if w["code"] == ROLE_SCOPE_DEFAULTED and (axis := (w.get("params") or {}).get("axis"))
     }
+
+
+def _left_open(res: Mapping[str, Any]) -> set[str]:
+    """The `binding_ref` of the period and of the unit where the request limits neither. Such a
+    period is every year with data and such a unit the one DFO chose, and the engine lists no
+    assumption for them."""
     slots = [s for s in res.get("slots") or [] if s["key"]["axis"] == "when"]
-    return unasked | {_slot_key(s) for s in slots if s["binding"]["kind"] == "unbound"}
+    left = {_slot_key(s) for s in slots if s["binding"]["kind"] == "unbound"}
+    unit = (res.get("facets") or {}).get("unit")
+    return left | {"unit:"} if unit and unit["basis"] != "bound" else left
 
 
 def _unnamed_wholes(p: Mapping[str, Any]) -> frozenset[str]:
