@@ -710,6 +710,17 @@ class CompositeMint:
         """The years some component serves, in order."""
         return sorted({year for item in self.served for year in item.served})
 
+    def served_in_every_year(self) -> Sequence[ServedComponent]:
+        """The components with the years each serves once the window is removed, read from the
+        coverage snapshot in memory. `served` where the identity asks for every year."""
+        if self.identity.requested_window.kind == "all":
+            return self.served
+        document = self.identity.model_dump(mode="json", exclude_none=True)
+        with self._reading():
+            return served_components(
+                {**document, "requested_window": {"kind": "all"}}, facts=self.facts
+            )
+
     @cached_property
     def window(self) -> TimeWindow | None:
         """The window the served years span, None where no component serves a year."""

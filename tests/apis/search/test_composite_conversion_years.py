@@ -5,13 +5,20 @@ left once each component's missing deflators leave theirs out
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import MappingProxyType
 
 import pytest
 
+from dfo_apis.search.models.spec.coverage import YearsWithData
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
-from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.retrieval.download import composite_facts
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest
+from dfo_apis.search.retrieval.download import composite_facts, composite_years
+from dfo_apis.search.retrieval.units.conversion import (
+    UNDECIDED,
+    CountedConversion,
+    recipe_conversion,
+)
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue, RecipeTables
 from dfo_apis.search.scope.composite import CompositeMint, served_components
 from search.engine.region.convertibility import composite_omission_departure
@@ -132,3 +139,55 @@ def test_an_entity_left_no_row_names_the_years_its_deflators_lack():
     ((name, lost, covered),) = departure[1].omitted_years
     assert (name, lost) == ("Taiwan", (2022,))
     assert {2021, 2023} <= set(covered)
+
+
+def _constant_dollars(mint: CompositeMint) -> CountedConversion:
+    """The conversion of `mint`'s unit request over the table identity's roles."""
+    unit = (mint.identity.facets or {})["unit"]
+    assert isinstance(unit, IdentityFacetValueRequest)
+    recipe = _CATALOGUE.recipe(provider._DAC1)
+    assert recipe is not None
+    conversion = recipe_conversion(
+        unit.request,
+        recipe,
+        roles=("financingProvider",),
+        natives=frozenset({"USD"}),
+        catalogue=_CATALOGUE,
+    )
+    assert isinstance(conversion, CountedConversion)
+    return conversion
+
+
+@pytest.mark.parametrize(
+    ("donors", "last", "gaps"),
+    [
+        pytest.param((_TAIWAN,), 2024, [2022], id="taiwan-gap"),
+        pytest.param((_AZERBAIJAN,), 2020, None, id="azerbaijan-ends"),
+        pytest.param((_GERMANY, _TAIWAN), 2024, None, id="one-of-two"),
+    ],
+)
+def test_a_composite_states_the_years_a_build_has_rows_for_outside_its_window(donors, last, gaps):
+    mint = _headline(*donors, window=(2019, 2019))
+    conversion = _constant_dollars(mint)
+    whole = _headline(*donors, window=(1960, 2025))
+
+    stated = composite_years(mint, conversion=conversion, rates=None)
+
+    # Net flows end in 2017 and grant equivalents follow, so a window of 2019 names one table's.
+    assert stated == YearsWithData(start_year=2015, end_year=last, gap_years=gaps)
+    assert set(range(2015, last + 1)) - set(gaps or ()) == set(whole.years)
+
+
+def test_a_composite_states_no_year_its_conversion_does_not_settle():
+    mint = _headline(_TAIWAN)
+    conversion = _constant_dollars(mint)
+    rated = frozenset(range(2016, 2024))
+
+    assert composite_years(mint, conversion=conversion, rates=rated) == YearsWithData(
+        start_year=2016, end_year=2023, gap_years=[2022]
+    )
+    assert composite_years(mint, conversion=UNDECIDED, rates=None) is None
+    assert composite_years(mint, conversion=conversion, rates=UNDECIDED) is None
+    assert composite_years(mint, conversion=conversion, rates=frozenset()) is None
+    unread = replace(mint, facts=replace(mint.facts, kept_years=None))
+    assert composite_years(unread, conversion=conversion, rates=None) is None

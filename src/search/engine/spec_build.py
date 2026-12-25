@@ -138,6 +138,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.download import (
     answer_years,
+    composite_years,
     converted_headline,
     download_facts,
     download_years,
@@ -1800,10 +1801,21 @@ def build_spec(
     provenance = (facets or {}).get("provenance")
     download: DownloadFacts | None = None
     years_with_data: YearsWithData | None = None
+    conversion_catalogue = current_conversion_catalogue()
+    free = window_free(plan) if plan is not None else None
     if composite is not None:
         download = composite.download()
+        asked = composite.identity.facets
+        converts = isinstance((asked or {}).get("unit"), IdentityFacetValueRequest)
+        if scope_settled and (free is not None or not converts):
+            years_with_data = composite_years(
+                composite,
+                conversion=counted_conversion(free, asked, catalogue=conversion_catalogue),
+                rates=None
+                if free is None
+                else request_rate_years(free, asked, catalogue=conversion_catalogue),
+            )
     elif plan is not None:
-        conversion_catalogue = current_conversion_catalogue()
         conversion = counted_conversion(plan, identity_doc.facets, catalogue=conversion_catalogue)
         if coverage_index is not None:
             headline = converted_headline(
@@ -1832,7 +1844,6 @@ def build_spec(
                 ),
                 scope_settled=scope_settled,
             )
-        free = window_free(plan)
         if free is not None and scope_settled:
             years_with_data = answer_years(
                 free,
