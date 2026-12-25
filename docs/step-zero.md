@@ -114,7 +114,7 @@ A service that issues identity version 2 ids answers `409 spec_not_exportable` w
 v1 mint is given one. There, take the `datasets` entries from a service that still issues
 version 1 definitions, such as dev.
 
-The v2 leg is anonymous. Each v2 dataset must have at most 100,000 rows and 40
+The v2 leg is anonymous. Each v2 dataset must have at most 300,000 rows and 150
 source requests. A larger build is reported as `BuildOverAnonymousLimit`, with its
 estimate and the limit.
 

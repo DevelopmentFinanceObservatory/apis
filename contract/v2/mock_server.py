@@ -94,7 +94,8 @@ PROBLEM_TYPE = "application/problem+json"
 # WWW-Authenticate of a guest or a caller without a token over what it may do (RFC 6750).
 BUILDS_CHALLENGE = 'Bearer realm="dfo", error="insufficient_scope", scope="builds"'
 COMPONENTS_CHALLENGE = 'Bearer realm="dfo", error="insufficient_scope", scope="components"'
-ANON_ROWS, ANY_ROWS, XLSX_ROWS = 100_000, 2_000_000, 1_048_576
+ANON_ROWS, ANY_ROWS, XLSX_ROWS = 300_000, 2_000_000, 1_048_576
+ANON_REQUESTS = 150
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 CAPTURE = False
 
@@ -1671,14 +1672,20 @@ def post_versions(ctx: Ctx, id: str) -> Response:
             f"This build is about {rows:,} rows. Every build stops at 2,000,000 "
             "rows or 800 source requests.",
         )
-    if rows > ANON_ROWS and not ctx.token:
+    requests = ds.get("requests_estimated", 0)
+    over: dict[str, int] = {}
+    if rows > ANON_ROWS:
+        over |= {"rows_estimated": rows, "cap": ANON_ROWS}
+    if requests > ANON_REQUESTS:
+        over |= {"requests_estimated": requests, "requests_cap": ANON_REQUESTS}
+    if over and not ctx.token:
         return ctx.problem(
             "unauthenticated",
-            f"This build is about {rows:,} rows. A build without a token stops at "
-            "100,000 rows or 40 source requests. Sign in on developmentfinance.org and send its token.",
+            f"This build is about {rows:,} rows and {requests:,} source requests. A build without a token stops at "
+            "300,000 rows or 150 source requests. Sign in on developmentfinance.org and send its token.",
             challenge=BUILDS_CHALLENGE,
             cause="build_over_anonymous_cap",
-            params={"rows_estimated": rows, "cap": ANON_ROWS},
+            params=over,
             next=[STORE_DEFINITION],
         )
     if data.get("priority") == "background":

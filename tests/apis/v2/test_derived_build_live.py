@@ -3044,6 +3044,79 @@ def test_a_signed_in_caller_joining_an_anonymous_callers_job_gets_its_result(
     assert rig.runtime.job_store.get(run.job.id).status == "succeeded"
 
 
+@pytest.mark.parametrize(
+    ("headers", "rows", "ended"),
+    [
+        pytest.param({}, 200, None, id="guest-at-the-cap"),
+        pytest.param({}, 201, "service_unavailable", id="guest-past-the-cap"),
+        pytest.param(_SIGNED_IN, 201, None, id="signed-in"),
+    ],
+)
+def test_a_worker_build_started_for_a_guest_keeps_to_the_guests_cap(
+    rig, monkeypatch: pytest.MonkeyPatch, headers, rows, ended
+):
+    """The input grows after route 8 priced it. The guest's next request reads the new price
+    and is refused by it."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, 150)
+    fixed = _fixed_derive(rig, (base, first))
+    monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
+    _with_budget(rig, 100)
+
+    def ask() -> Response:
+        return rig.client.post(
+            f"/v2/datasets/{fixed}/versions",
+            content="{}",
+            headers={**_JSON, **headers, "Prefer": "wait=1"},
+        )
+
+    queued = ask()
+    assert queued.status_code == 202, queued.text
+    _stored_rows(first, rows)
+    _deliver(rig, queued.json()["id"])
+
+    job = rig.runtime.job_store.get(queued.json()["id"])
+    assert (job.problem or {}).get("code") == ended
+    assert job.status == ("failed" if ended else "succeeded")
+    if ended:
+        refused = ask()
+        assert (refused.status_code, refused.json()["params"]) == (
+            401,
+            {"rows_estimated": 201, "cap": 200},
+        )
+
+
+def test_a_signed_in_caller_whose_joined_guest_build_outgrew_the_guests_cap_builds_it_by_asking_again(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, 150)
+    fixed = _fixed_derive(rig, (base, first))
+    monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
+    _with_budget(rig, 100)
+
+    def ask(headers: dict[str, str]) -> str:
+        answer = rig.client.post(
+            f"/v2/datasets/{fixed}/versions", content="{}", headers={**_JSON, **headers}
+        )
+        assert answer.status_code == 202, answer.text
+        return answer.json()["id"]
+
+    shared = ask({"Prefer": "wait=1"})
+    assert ask({**_NO_WAIT, **_SIGNED_IN}) == shared
+    _stored_rows(first, 201)
+    failed = _deliver(rig, shared)
+    again = ask({**_NO_WAIT, **_SIGNED_IN})
+
+    assert (failed.status, failed.problem["action"]) == ("failed", "retry")
+    assert again != shared
+    assert _deliver(rig, again).status == "succeeded"
+
+
 def test_an_inline_attempt_grown_past_the_sync_budget_fails_for_a_retry(
     rig, monkeypatch: pytest.MonkeyPatch
 ):
@@ -3919,7 +3992,7 @@ def test_the_plan_counts_heads_without_a_source_and_those_over_the_anonymous_row
     base = _base(rig)
     ranked = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     assert _build(rig, ranked).status_code == 201
-    _stored_rows(_latest(rig, base), 100_001)
+    _stored_rows(_latest(rig, base), 300_001)
     _sql("DELETE FROM datasets.head_source WHERE dataset_id = %s", base)
 
     planned = mark_stale.plan(rig.store, selection=Selection(), before=_clock())
