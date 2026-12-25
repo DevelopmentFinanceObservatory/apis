@@ -249,6 +249,20 @@ def test_each_side_has_its_own_resolvekit_cache_with_no_fallback_key():
     assert len(launches) == 2 and launches[0] != launches[1]
 
 
+def test_each_side_checks_and_replays_its_readings_under_its_own_release():
+    """`reader_bank` judges a reading against `GRAPH_RELEASE_URI`, which the staging sets for
+    head; each command of the base tree names base's."""
+    run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
+    checks = re.findall(r"^.*\n.*coverage --queries.*$", run, re.M)
+    base_replay = run[: run.index('replay "$BASE_PARSER_PORT" base')].rsplit("(cd ", 1)[1]
+    base_release = 'GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI"'
+
+    assert len(checks) == 2
+    assert run.index('export "$name=$uri"') < run.index("coverage --queries")
+    assert [base_release in check for check in checks] == [False, True]
+    assert base_release in base_replay
+
+
 def test_each_side_serves_datasets_from_a_database_its_own_tree_migrated():
     """The members door the checks read is on the Datasets surface, so both apps mount it,
     each on its own database, and neither counts as started until it serves."""
