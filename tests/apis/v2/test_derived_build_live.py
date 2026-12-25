@@ -734,6 +734,60 @@ def test_no_new_calculation_reads_a_stored_version_that_counts_twice(rig, monkey
         assert (job.status, job.result_version) == ("succeeded", stored), job.problem
 
 
+def _in_a_wrong_unit(version: str, *, warned: bool) -> None:
+    """Have the stored `version` be one of a definition that asks for purchasing-power dollars as
+    current US dollars, with the warning of a build that says so or from before one did."""
+    [(manifest, warnings)] = _sql(
+        "SELECT manifest, facts->'warnings' FROM datasets.v2_version WHERE id = %s", version
+    )
+    identity = manifest["definition"]["identity"]
+    unit = {"state": "value", "request": {"currency": "USD", "prices": "current"}}
+    identity["facets"] = {**(identity.get("facets") or {}), "unit": unit}
+    caution = {
+        "code": "unit_conversion_unavailable",
+        "severity": "degraded",
+        "detail": "The figures are in another unit. Read worldBank/NY_GDP_MKTP_CD.",
+    }
+    if warned:
+        # The definition of a rebuilt version can be recorded in another form.
+        del identity["facets"]
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = %s::jsonb, "
+        "facts = facts || jsonb_build_object('warnings', %s::jsonb) WHERE id = %s",
+        json.dumps(manifest),
+        json.dumps([*(warnings or []), *([caution] if warned else [])]),
+        version,
+    )
+
+
+@pytest.mark.parametrize("warned", [True, False], ids=["warned", "from-before-the-warning"])
+def test_only_a_calculation_that_has_a_version_reads_figures_in_a_wrong_unit(
+    rig, monkeypatch, warned
+):
+    base = _of_series(rig, monkeypatch, "worldBank/NY_GDP_MKTP_PP_CD")
+    before = _derived(rig, {"inputs": {"gdp": base}, "steps": [_rank("gdp")]})
+    assert _build(rig, before).status_code == 201
+    stored = _latest(rig, before)
+    _in_a_wrong_unit(_latest(rig, base), warned=warned)
+
+    for name, read in (("gdp", base), ("ranked", before)):
+        new = _derived(rig, {"inputs": {name: read}, "steps": [_rank(name, "again")]})
+        refused = _build(rig, new)
+        assert refused.status_code == 422, refused.text
+        problem = refused.json()
+        assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
+        assert problem["pointer"] == f"/derive/inputs/{name}"
+        assert problem["params"]["dataset"] == base
+        assert "worldBank/NY_GDP_MKTP_CD" in problem["detail"]
+        assert "derive that calculation again" not in problem["detail"]
+
+    _with_other_figures(monkeypatch)
+    _sql(_STALE_MARK, before)
+    again = _build(rig, before)
+    assert again.status_code == 201, again.text
+    assert _latest(rig, before) != stored
+
+
 def test_the_request_that_an_expired_version_answers_with_brings_its_figure_back(rig, monkeypatch):
     """The version that a pinned chart draws is a ranking of a sum that counts twice, and that sum
     and its base have expired as well, with their files gone."""

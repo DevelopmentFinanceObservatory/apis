@@ -400,6 +400,20 @@ def other_amounts_caution(
     return _caution(_other_amounts(_asked_in_a_unit(requests)))
 
 
+def stored_amounts_caution(version: Version) -> dict[str, object] | None:
+    """`other_amounts_caution` of a stored base `version`, by the definition and the statistical
+    variables that its manifest records. A version built before the warning existed states none."""
+    manifest = version.manifest or {}
+    definition = cast("Mapping[str, Any]", manifest.get("definition") or {})
+    facets = (definition.get("identity") or {}).get("facets") or {}
+    if version.inputs or not (facets.get("unit") or {}).get("request"):
+        return None
+    trace = cast("Mapping[str, Any]", manifest.get("trace") or {})
+    return _caution(
+        _other_amounts(refs_from_resolved_stat_vars(trace.get("resolved_stat_vars") or []) or ())
+    )
+
+
 def _caution(found: _OtherAmounts | None) -> dict[str, object] | None:
     if found is None:
         return None
@@ -463,6 +477,7 @@ __all__ = [
     "quotient_prices",
     "refuse_other_amounts",
     "series_prices",
+    "stored_amounts_caution",
     "version_price_basis",
     "version_prices",
     "versions_under",
