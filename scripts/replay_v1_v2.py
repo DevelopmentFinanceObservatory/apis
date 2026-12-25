@@ -2986,6 +2986,8 @@ def main() -> None:
     parser.add_argument("--out", type=Path, help="write the report as JSON")
     parser.add_argument("--pairs", type=Path, help="write every pair as JSON")
     args = parser.parse_args()
+    # The `/v2` search group mounts in a process that may store identity version 2 alone.
+    os.environ["DFO_V2_IDENTITY"] = "true"
     if args.top_up:
         added = top_up(
             args.staged, case_ids=tuple(args.case_id), observations=not args.recorded_options

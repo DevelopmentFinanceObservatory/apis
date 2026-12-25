@@ -303,12 +303,11 @@ class RoleListing:
 
 
 def _edited_identity(base: Mapping[str, Any] | None, identity: BaseIdentity) -> BaseIdentity:
-    """The identity an edit of the dataset whose own is `identity` applies to: at identity
-    version 2 its public definition `base`, in the engine's form, as route 5 edits it. The import
+    """The identity an edit of the dataset whose own is `identity` applies to: its public
+    definition `base`, in the engine's form, as route 5 edits it. The import
     of a version 1 definition keeps the totals on an open side, which a question read afresh
-    leaves out. With no `base`, and at identity version 1, where route 5 is not served, the
-    search door takes the pick, so it is the identity an answer to `identity` states."""
-    if base is None or runtime.mint_version() != 2:
+    leaves out. With no `base` it is the identity an answer to `identity` states."""
+    if base is None:
         return minted_form(identity)
     return BaseIdentity.model_validate(runtime.registry_projection(dict(base), "2"))
 

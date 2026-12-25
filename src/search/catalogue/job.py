@@ -90,6 +90,7 @@ from pydantic_settings import SettingsConfigDict
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.clients.spend import unmetered
+from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -713,15 +714,17 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
         rate_cache = RateTableCache()
 
         async def resolve(request: ResolveRequest) -> ResolveResponse:
-            return await resolve_async(
-                request,
-                graph=graph,
-                resolver=resolver,
-                sdmx=sdmx,
-                materialise_graph=graph,
-                materialise_sdmx=materialise_sdmx,
-                rate_cache=rate_cache,
-            )
+            # The examples are offered on `/api`.
+            with issuing("spec1"):
+                return await resolve_async(
+                    request,
+                    graph=graph,
+                    resolver=resolver,
+                    sdmx=sdmx,
+                    materialise_graph=graph,
+                    materialise_sdmx=materialise_sdmx,
+                    rate_cache=rate_cache,
+                )
 
         def place_names(dcids: Sequence[str]) -> Mapping[str, str]:
             return graph.node_labels_batch(list(dcids))

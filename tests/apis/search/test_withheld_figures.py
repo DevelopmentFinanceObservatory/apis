@@ -57,7 +57,6 @@ from dfo_apis.search.scope.compile import compile as compile_scope
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.search.scope.rules import CONFLICTS
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
@@ -855,15 +854,12 @@ def test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling() -> None:
             if name not in row.emptied
             for inner in models_in(info.annotation)
         ]
-    # The identity takes these from its version when it is imported, and
-    # `v2_identity/test_withheld_answers.py` runs this test at version 2.
-    at_2 = {"BaseIdentity.family", "BaseIdentity.party_totals"}
     # A withheld Spec's preview is built new, from the reason alone.
-    legacy = mint_version() != 2
-    assert unruled == {SpecObservations.__name__} | (at_2 if legacy else set())
+    assert unruled == {SpecObservations.__name__}
     # A row for a model nothing holds rules on nothing.
     held_models = {m.__pydantic_generic_metadata__["origin"] or m for m in seen}
-    assert FIELDS.keys() - held_models == ({IdentityBindingAbsent} if legacy else set())
+    # `IdentitySlot.binding` holds one at version 2, which its annotation leaves out.
+    assert FIELDS.keys() - held_models == {IdentityBindingAbsent}
 
 
 def test_a_figure_of_two_datasets_or_of_an_unknown_one_goes() -> None:

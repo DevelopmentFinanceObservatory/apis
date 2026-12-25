@@ -31,7 +31,7 @@ from tests.apis.search.test_v2_dataset_options import (
     _no_kept_parts,  # noqa: F401  (autouse fixture: clears the shared described parts)
     _options,
     _page,
-    identity_version_2,  # noqa: F401  (fixture)
+    no_families,  # noqa: F401  (fixture)
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import (
@@ -207,9 +207,7 @@ def test_route_6_and_route_7_serve_a_definition_row_and_register_nothing(rig: Ri
     assert rig.datasets.registered == {}
 
 
-def test_a_derived_base_is_refused_and_its_refusal_writes_the_bases_row(
-    rig: Rig, identity_version_2
-):
+def test_a_derived_base_is_refused_and_its_refusal_writes_the_bases_row(rig: Rig, no_families):
     definitions = Definitions()
     buffered, streamed = _both(_app(rig, definitions, Ledger()), _base(DERIVED.spec_id))
 

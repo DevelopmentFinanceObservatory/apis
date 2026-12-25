@@ -39,7 +39,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version, registry_projection
+from dfo_apis.stores.specs.issued import issued_version
+from dfo_apis.stores.specs.runtime import enabled_rules, registry_projection
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.problems import ProblemError
 from search.engine.events import EntityOptionsEvent, PlaceOptionsEvent, SlotOptionsEvent
@@ -252,10 +253,11 @@ class Picks:
 
 
 def _edit_bases(identity: BaseIdentity) -> tuple[BaseIdentity, ...]:
-    """The identities a pick beside a dataset of `identity` is applied to: `identity`, and at
-    identity version 2 the import of a version 1 one, which `/v2/datasets` edits. Where the importer
+    """The identities a pick beside a dataset of `identity` is applied to: `identity`, and where
+    the request issues identity version 2 the import of a version 1 one, which `/v2/datasets`
+    edits. Where the importer
     refuses it, `/v2/datasets` refuses every edit of the dataset."""
-    if mint_version() != 2 or identity.identity_version == 2:
+    if issued_version() != 2 or identity.identity_version == 2:
         return (identity,)
     # The importer loads the Datasets package, which a process with that surface off leaves out.
     from dfo_apis.v2.edits import public_base

@@ -60,7 +60,8 @@ class IdentitySettings(BaseSettings):
 
 @cache
 def mint_version() -> Literal["spec1", 2]:
-    """The setting is fixed for the lifetime of a service process."""
+    """2 while `DFO_V2_IDENTITY` is on, which is fixed for the lifetime of the process. The
+    version an answer issues is its surface's (`stores.specs.issued.issued_version`)."""
     return 2 if IdentitySettings().v2_identity else identity.IDENTITY_VERSION
 
 
@@ -119,24 +120,6 @@ def enabled_rules() -> IdentityRules:
             "unsupported_identity_version", "Identity version 2 is disabled"
         )
     return runtime_rules()
-
-
-def public_identity_schema() -> dict:
-    """Inline the grammar's local references when embedding it in Search's schema."""
-    schema = json.loads(Path(__file__).with_name("definition.schema.json").read_bytes())
-    definitions = schema.pop("$defs")
-    schema.pop("$schema")
-
-    def inline(value: Any) -> Any:
-        if isinstance(value, dict):
-            if "$ref" in value:
-                return inline(definitions[value["$ref"].removeprefix("#/$defs/")])
-            return {key: inline(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [inline(item) for item in value]
-        return value
-
-    return inline(schema)
 
 
 def unread_members(document: Mapping[str, Any]) -> tuple[str, ...]:

@@ -50,6 +50,7 @@ from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.statvar import SentenceFacts
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document
 from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.stores.specs.issued import IdentityVersion
 from search.engine.envelope import iter_response_specs, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
 from search.engine.region.result import RegionResult
@@ -105,6 +106,7 @@ def scope_document(
     counts_bound_options: bool = False,
     row_identities: bool = False,
     unread_base_warned: bool = False,
+    identity_version: IdentityVersion,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -152,6 +154,9 @@ def scope_document(
     `unread_base_warned` is whether the request warns of a posted base it reads no base from
     (`unread_base.warns_unread_bases`), as route 4's do, so a warned answer never serves a
     version 1 request. The member appears only when it is true.
+    `identity_version` is the version the request issues its ids at
+    (`stores.specs.issued.issued_version`), so an answer issued at one version never serves the
+    other. The member appears only when it is 2.
     """
     document = {
         "schema_version": schema_version,
@@ -186,6 +191,8 @@ def scope_document(
         document["row_identities"] = True
     if unread_base_warned:
         document["unread_base_warned"] = True
+    if identity_version == 2:
+        document["identity_version"] = 2
     return document
 
 
@@ -321,6 +328,7 @@ def part_memo_key(
     unshown_left_out: bool = False,
     slot_menus_left_out: bool = False,
     counts_bound_options: bool = False,
+    identity_version: IdentityVersion,
 ) -> str:
     """Key one resubmitted identity's region in the part memo.
 
@@ -347,7 +355,8 @@ def part_memo_key(
     show (`region.unshown_reads.leaves_unshown_out`), or else `slot_menus_left_out`, whether
     they list no slot menu (`region.unshown_reads.leaves_slot_menus_out`), and
     `counts_bound_options`, whether its answers count the other values of a bound slot
-    (`bound_options.counts_bound_options`)."""
+    (`bound_options.counts_bound_options`). `identity_version`, the version the request issues
+    its ids at (`stores.specs.issued.issued_version`), enters only when it is 2."""
     document: dict[str, object] = {
         "payload": payload.model_dump(mode="json"),
         "engine_flags": dict(engine_flags),
@@ -378,6 +387,8 @@ def part_memo_key(
         document["slot_menus_left_out"] = True
     if counts_bound_options:
         document["counts_bound_options"] = True
+    if identity_version == 2:
+        document["identity_version"] = 2
     return _digest("m", document)
 
 

@@ -12,6 +12,7 @@ import pytest
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.projection import project
@@ -157,10 +158,10 @@ def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
     part does not name it. The part is `partial`, asked or described, and the next describe
     checks the places again."""
     city = "wikidataId/Q64"
+    with issuing("spec1"):
+        answered = run(**_two_members(city, fell_back=False))
     minted = recompute_identity(
-        run(**_two_members(city, fell_back=False)).spec.definition.identity.model_dump(
-            mode="json", exclude_none=True
-        )
+        answered.spec.definition.identity.model_dump(mode="json", exclude_none=True)
     )
     stored = StoredDefinition(
         spec_id=minted.spec_id,

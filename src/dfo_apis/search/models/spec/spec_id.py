@@ -85,10 +85,10 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.stores.specs.issued import issued_version
 from dfo_apis.stores.specs.runtime import (
     engine_bytes,
     import_search_query,
-    mint_version,
     search_projection,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -264,13 +264,14 @@ def build_identity_projection(
     measurementMethod/unit bindings beside source-slot provenance. Each slot an invariant of
     the dataset the identity names fixes, left unbound, binds the invariant's value
     (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`). The
-    caller validates the completed projection when it becomes a document. An identity
+    caller validates the completed projection when it becomes a document. The document has the
+    identity version the request issues (`dfo_apis.stores.specs.issued`). An identity
     version 2 document states the family of the variables read from ``sources``, the
     datasets the engine elected, where the five-tuple has several
     (`dfo_apis.stores.specs.runtime.import_search_query`).
     """
     projection: dict = {
-        "identity_version": mint_version(),
+        "identity_version": issued_version(),
         "shape": dict(shape),
         "slots": _slots_member(slots),
         "entities": _entities_member(entities),
@@ -418,7 +419,7 @@ def minted_form(definition: BaseIdentity) -> BaseIdentity:
     states it (``build_identity_projection``), so that an edit of it has the id of the dataset the
     edit reads."""
     document = definition.model_dump(mode="json", exclude_none=True)
-    if mint_version() != 2:
+    if issued_version() != 2:
         document = identity.build_projection(canonical_identity(get_index(), document))
     elif definition.identity_version == 2:
         document = search_projection(document)

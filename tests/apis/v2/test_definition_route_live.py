@@ -1830,7 +1830,10 @@ def test_an_import_is_admitted_as_a_write(client: TestClient, monkeypatch: pytes
     assert classes == ["write"]
 
 
-def test_route_5_is_undeclared_with_identity_version_2_off(store: LiveDatasetStore, tmp_path):
+def test_route_5_is_undeclared_with_identity_version_2_off(
+    store: LiveDatasetStore, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(identity_runtime, "mint_version", lambda: "spec1")
     rig = _rig(store, tmp_path)
 
     response = rig.client.post("/v2/datasets", json={"definition": _V2_DEFINITION})

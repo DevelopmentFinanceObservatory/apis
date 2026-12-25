@@ -25,11 +25,13 @@ collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers 
 Every 401 it answers carries a `WWW-Authenticate` challenge,
 `access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.
 
-The datasets group declares route 5 (`definitions.definitions_router`) only while identity
-version 2 is on (`DFO_V2_IDENTITY`), a setting fixed per process: with it off, the group serves
-routes 6 and 8 to 11 and `POST /v2/datasets` is not a route. With it on, the app's startup
-fails when the packaged identity taxonomy (`stores.specs.runtime.runtime_rules`) does not load,
-naming the missing file, so a revision without it never serves.
+Every `/v2` request issues identity version 2 (`stores.specs.issued`). So the datasets group
+declares route 5 (`definitions.definitions_router`), and the search group routes 4 and 7, only
+while identity version 2 is on (`DFO_V2_IDENTITY`), a setting fixed per process. With it off,
+the datasets group serves routes 6 and 8 to 11, and `POST /v2/datasets`,
+`POST /v2/search/resolve` and `GET /v2/datasets/{id}/options` are not routes. With it on, the
+app's startup fails when the packaged identity taxonomy (`stores.specs.runtime.runtime_rules`)
+does not load, naming the missing file, so a revision without it never serves.
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.issued import Issuing
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.callers import resolved_caller
 from dfo_apis.v2.contract import served_openapi_bytes
@@ -377,6 +380,8 @@ def build_v2_app(
             yield
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.state.offered_routes = ()
+    app.add_middleware(Issuing, version=2)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
     if not shared_class_admission:
         install_class_admission(app)
@@ -391,7 +396,7 @@ def build_v2_app(
             include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
-    if search_deps is not None and searches:
+    if search_deps is not None and searches and identity_runtime.mint_version() == 2:
 
         def store() -> DatasetStore:
             return _dataset_store(cell)

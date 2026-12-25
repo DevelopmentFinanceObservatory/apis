@@ -114,6 +114,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
@@ -1749,7 +1750,7 @@ async def _run_first_search(
     failure: BaseException | None = None
     try:
         # The request deadline stops the reads of worker threads the timeout cannot cancel.
-        with request_scope(), request_deadline(limit):
+        with issuing("spec1"), request_scope(), request_deadline(limit):
             async with asyncio.timeout(limit - started):
                 await refresh_generation(deps)
                 await resolve_async(body, **pipeline_deps(deps, uncached=True))
@@ -1835,6 +1836,12 @@ def search_surface(
 
     def request_scope() -> AbstractContextManager[None]:
         return _request_scope(catalogue, release, conversions, variable_breadth)
+
+    @contextmanager
+    def api_request_scope() -> Generator[None]:
+        # The platform runs the whole request in this block, a streamed answer to its last byte.
+        with issuing("spec1"), request_scope():
+            yield
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -1977,7 +1984,7 @@ def search_surface(
         )
         if with_doors
         else {},
-        request_scope=request_scope,
+        request_scope=api_request_scope,
     )
 
 

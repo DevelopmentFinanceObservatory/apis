@@ -43,6 +43,7 @@ from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.durable_memo import MemoRequest
 from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
 from dfo_apis.search.scope.state import ScopeIntake
+from dfo_apis.stores.specs.issued import issued_version
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
@@ -335,6 +336,7 @@ class CacheScope:
                 counts_bound_options=counts_bound_options(),
                 row_identities=self._row_identities,
                 unread_base_warned=warns_unread_bases(),
+                identity_version=issued_version(),
             )
             if self.active or durable is not None
             else None
@@ -1029,6 +1031,7 @@ class PartMemoScope:
             unshown_left_out=leaves_unshown_out(),
             slot_menus_left_out=leaves_slot_menus_out(),
             counts_bound_options=counts_bound_options(),
+            identity_version=issued_version(),
         )
 
     def lookup(self, key: str) -> RegionResult | None:

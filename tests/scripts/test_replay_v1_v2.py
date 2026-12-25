@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterator
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
@@ -39,6 +40,7 @@ from scripts.replay_v1_v2 import (
 from scripts.replay_v1_v2 import _route_7_pages as route_7_pages
 from search.eval.bank import Bank, BankError
 from tests.scripts.replay_v2_app_probe import offline_app
+from tests.version_2 import version_2
 
 _ENTRY = Entry(
     id="example",
@@ -1203,6 +1205,13 @@ _LONG_QUESTION = "GDP India " + "for each year " * 160
 """A raw-text query past 2000 characters, which route 4's schema refuses."""
 
 
+@pytest.fixture
+def _version_2() -> Iterator[None]:
+    with version_2():
+        yield
+
+
+@pytest.mark.usefixtures("_version_2")
 def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
