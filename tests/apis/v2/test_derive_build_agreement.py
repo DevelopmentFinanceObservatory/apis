@@ -19,7 +19,6 @@ from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker import step_refusals
-from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.edit_checks import check_buildable
@@ -327,14 +326,20 @@ def _route_5(
 
 # A derived build gives memberships. No frame here has a group of parties or overlapping places.
 _UNCHECKED = Memberships(
-    parties=lambda _ref: None, places=lambda _refs: (), party=lambda *_: PartyCells(), check=False
+    parties=lambda _ref: None,
+    places=lambda _refs: (),
+    party=lambda *_: PartyCells(),
+    series=None,
+    single=lambda _role, _ref: False,
+    inside=lambda _role, _ref, _total: False,
+    check=False,
 )
 
 
 class _Asked(_Frames):
     """The frames of a build whose variables are in no code index, so no two are two measures."""
 
-    def input_refused(self, _: object) -> None:
+    def input_refused(self, *_: object) -> None:
         return None
 
 
@@ -745,8 +750,8 @@ def test_a_code_column_whose_codes_some_variables_lack_is_a_line_for_each_code_o
     assert len(codes) == 2 and found == pytest.approx(expected)
 
 
-def test_a_code_column_whose_codes_overlap_is_read_from_a_dataset_for_each_code():
-    """A set of such codes is refused by every step, since a sum over them counts amounts twice."""
+def test_a_code_column_not_declared_summable_is_read_from_a_set_of_its_codes():
+    """A dataset that leaves the column out has no line for each code, and one of a set has."""
     definition = {
         **_KENYA,
         "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
@@ -762,7 +767,7 @@ def test_a_code_column_whose_codes_overlap_is_read_from_a_dataset_for_each_code(
     )
 
     assert problem is not None
-    assert "Make one dataset for each code" in str(problem.detail)
+    assert "Set shape.slots.dac2aAidType" in str(problem.detail)
     ref = "dcid:Amount_FinancialFlow_{}_Disbursement_DAC2aAidType206_Nominal"
     frame = Frame.build(
         role_keys=["financingProvider"],
@@ -783,8 +788,11 @@ def test_a_code_column_whose_codes_overlap_is_read_from_a_dataset_for_each_code(
     [row] = _over_base(frame, index, *document["steps"], lines=one)
     assert row["value"] == 3.0
     several = lines_with({"set": ["DAC2aAidType206", "DAC2aAidType106"]})
-    with pytest.raises(DefinitionNotBuildable, match="one dataset for each code"):
-        _over_base(frame, index, *document["steps"], lines=several)
+    by_code = [_of("each", "aggregate", "a", by=["dac2aAidType", "period"])]
+    problem, document = _route_5(by_code, {**_LINES, "a": several})
+    assert problem is None
+    [row] = _over_base(frame, index, *document["steps"], lines=several)
+    assert (row["stat_var_dac2aAidType"], row["value"]) == ("DAC2aAidType206", 3.0)
 
 
 def test_a_column_a_definition_states_as_open_is_one_it_leaves_out():

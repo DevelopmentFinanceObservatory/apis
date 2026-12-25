@@ -115,15 +115,14 @@ def test_range_window_narrows_to_the_bound_years():
     [
         pytest.param(["Amount_Crs_A"], "country/DEU", 1, id="both-roles-bound"),
         pytest.param(["Amount_Crs_A"], None, 1, id="every-donor-to-one-recipient"),
-        pytest.param(["Amount_Crs_A", "Amount_Uncovered"], "country/DEU", 1, id="one-uncovered"),
+        pytest.param(["Amount_Crs_A", "Amount_Uncovered"], "country/DEU", 0, id="one-uncovered"),
     ],
 )
 def test_latest_window_prices_all_years_and_one_more_read_of_a_member_ending_in_several_years(
     stat_vars: list[str], donor: str | None, second_reads: int
 ):
-    """A `latest` member with a series ending after the year it elects is read once more at
-    that year, so a member holding coverage rows that end in different years is priced a
-    second read."""
+    """A `latest` member that is alone and has a series ending after the year it elects is read
+    once more at that year. A group reads its one chunk at the year it elects."""
 
     def _estimate(window: RequestedWindow) -> Estimate:
         return sync_estimate(
@@ -181,8 +180,9 @@ def _latest_estimates(
         pytest.param([_ONE_YEAR], None, 2, 0, 1, id="two-facets-ending-in-one-year"),
         pytest.param([_NEWER_PARTIAL_YEAR], 2026, 1, 1, 2, id="a-newer-partial-year"),
         pytest.param(
-            [*([_ONE_YEAR] * 37), *([_NEWER_PARTIAL_YEAR] * 3)], 2026, 1, 3, 7, id="mixed-group"
+            [*([_ONE_YEAR] * 37), *([_NEWER_PARTIAL_YEAR] * 3)], 2026, 1, 0, 4, id="mixed-group"
         ),
+        pytest.param([_ONE_YEAR] * 40, 2014, 1, 4, 8, id="a-group-that-elects-no-year"),
         pytest.param([_NEWEST_YEAR_THIN], 2026, 1, 1, 2, id="newest-year-thin"),
         pytest.param([_ONE_YEAR], 2022, 1, 1, 2, id="one-year-after-the-build-year"),
     ],
@@ -195,8 +195,9 @@ def test_latest_window_prices_a_second_read_only_for_a_member_that_can_make_it(
     requests: int,
 ):
     """A member whose series all end in one year, at or before the build year, elects that
-    year and reads once, so it is priced as an `all` window is. Any other covered member
-    can hold a row after the year it elects and is priced one more read."""
+    year and reads once, so it is priced as an `all` window is. Any other member that is
+    alone can hold a row after the year it elects and is priced one more read. A group reads
+    each chunk once at the year it elects, and twice when the index elects none."""
     every_year, latest = _latest_estimates(members, build_year=build_year, facets=facets)
 
     assert latest == dataclasses.replace(every_year, requests=every_year.requests + second_reads)

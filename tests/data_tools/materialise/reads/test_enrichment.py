@@ -688,6 +688,16 @@ def test_an_entry_lives_for_its_generation_stamp_s_lifetime(known: bool):
     assert graph.calls["node_arcs_many"] == (2 if known else 3)
 
 
+def test_the_types_of_a_place_are_read_alone_apart_from_the_cache():
+    arcs = {"country/KEN": {"name": ("Kenya",)}}
+    graph = FakeGraphReader(arcs=arcs)
+    lookup = EnrichmentLookup(graph)
+    assert lookup.lookup(["country/KEN"]) == {"country/KEN": {"label": "Kenya"}}
+    arcs["country/KEN"] = {"typeOf": ("Place", "Country")}
+
+    assert lookup.types(["country/KEN", "country/ZZZ"]) == {"country/KEN": "Country,Place"}
+
+
 def test_lookup_larger_than_the_ceiling_returns_every_requested_ref(monkeypatch):
     monkeypatch.setattr(enrichment_module, "CACHE_CEILING", 2)
     graph = FakeGraphReader(

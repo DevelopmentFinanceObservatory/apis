@@ -1985,12 +1985,15 @@
         "rolling_anchor_unresolved",
         "rolling_grain_unsupported",
         "rolling_populations_differ",
+        "series_counted_twice",
         "several_members",
         "share_of_grain_mismatch",
         "share_of_key_unknown",
         "share_of_key_unmatched",
         "share_of_zero_denominator",
+        "share_part_outside",
         "stat_var_unresolved",
+        "stock_added_over_years",
         "sum_of_no_key_matched",
         "unit_heterogeneous"
       ]
@@ -11707,7 +11710,8 @@
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
-            "POST /v2/components"
+            "POST /v2/components",
+            "POST /v2/datasets/{id}/versions"
           ],
           "channel": "problem_details",
           "http_status": 410

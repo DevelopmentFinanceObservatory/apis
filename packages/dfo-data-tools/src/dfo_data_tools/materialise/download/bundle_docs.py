@@ -195,11 +195,15 @@ def build_readme(
 
 def _readme_heading(context: BundleContext, export: ComponentExport | None) -> str:
     heading = _inline(context.heading)
+    data_of = ""
+    if context.data_built_at is not None:
+        data_date = _long_date(context.data_built_at.astimezone(UTC).date())
+        data_of = f", calculated from data prepared on {data_date}"
     lines = [
         f"# {heading}",
         "",
         "Data downloaded from the Development Finance Observatory (DFO), prepared on "
-        f"{_long_date(_prepared(context))}.",
+        f"{_long_date(_prepared(context))}{data_of}.",
     ]
     if export is not None:
         lines += [

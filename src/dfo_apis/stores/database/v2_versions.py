@@ -124,7 +124,8 @@ class Dataset:
     `head_scope_unsettled_read_at` is the `head_read_at` of an observation whose build took the
     countries with data for the full list of places (`scope_unsettled`), and `head_kept_at` when
     a build last left the head in place because it failed or fell short, or when a request last
-    queued a repair of it (`keep_head`)."""
+    queued a repair of it (`keep_head`). `head_refused` is why the build of the next version was
+    refused for good (`refuse_head`)."""
 
     dataset_id: str
     identity_version: str
@@ -140,6 +141,7 @@ class Dataset:
     head_activation_read_at: datetime | None = None
     head_scope_unsettled_read_at: datetime | None = None
     head_kept_at: datetime | None = None
+    head_refused: Mapping[str, object] | None = None
 
     @property
     def scope_unsettled(self) -> bool:
@@ -300,7 +302,7 @@ class IdMapping:
 _DATASET_COLUMNS = (
     "dataset_id, identity_version, latest_version, head_release_read_at, head_read_at, "
     "checked_at, last_used_at, stale_at, created_at, head_sources_read_at, head_activation, "
-    "head_activation_read_at, head_scope_unsettled_read_at, head_kept_at"
+    "head_activation_read_at, head_scope_unsettled_read_at, head_kept_at, head_refused"
 )
 # The columns one build writes. An insert writes them, and the refresh of an expired version
 # rewrites all of them, so a row is always one build's output.
@@ -397,7 +399,8 @@ def observe_head(
     moved = tx.fetch_one(
         "UPDATE datasets.v2_dataset SET latest_version = %s, head_release_read_at = %s, "
         "head_read_at = %s, head_sources_read_at = %s, checked_at = %s, head_activation = %s, "
-        "head_activation_read_at = %s, head_scope_unsettled_read_at = %s, head_kept_at = NULL "
+        "head_activation_read_at = %s, head_scope_unsettled_read_at = %s, head_kept_at = NULL, "
+        "head_refused = NULL "
         "WHERE dataset_id = %s RETURNING dataset_id",
         (
             version_id,
@@ -474,6 +477,25 @@ def keep_head(tx: Transaction, *, dataset_id: str) -> None:
     )
 
 
+def refuse_head(tx: Transaction, *, dataset_id: str, refusal: Mapping[str, object]) -> None:
+    """Record why the build of the next version was refused (`Dataset.head_refused`) beside the head
+    of the dataset, which stays in place. A dataset with no latest version records nothing. A move
+    of the head and a stale mark clear it, and one written after a mark set during its build does not
+    stand (`refusals.Refusal.stands`). The caller fails the refused job in the same transaction."""
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET head_refused = %s "
+        "WHERE dataset_id = %s AND latest_version IS NOT NULL",
+        (dict(refusal), dataset_id),
+    )
+
+
+def newest_activation(tx: Transaction) -> int | None:
+    """The latest release activation that a build of any head recorded (`Dataset.head_activation`),
+    for a process that serves no release itself. It reads every dataset."""
+    row = tx.fetch_one("SELECT max(head_activation) AS newest FROM datasets.v2_dataset")
+    return None if row is None else cast("int | None", row["newest"])
+
+
 def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
     """Clear the dataset's stale mark when it was set at or before `read_at`, the moment a
     build of its latest version began reading. A mark set after that read stays. Return
@@ -486,12 +508,20 @@ def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
     return row is not None
 
 
+_MARKED = "stale_at = clock_timestamp(), head_kept_at = NULL, head_refused = NULL"
+"""What every stale mark sets. It moves the time of an earlier mark, so that neither a build that
+began reading before it (`clear_stale`) nor the refusal of one (`refusals.Refusal.stands`) outlasts it,
+and ends a hold of the head (`Dataset.head_kept_at`) and its refusal (`Dataset.head_refused`). The
+clock is read once the caller holds the dataset row. A build of the latest version takes that lock
+before it reads anything, so one that began after the mark's time reads what the mark's transaction
+committed."""
+
+
 def mark_stale(tx: Transaction, dataset_id: str) -> bool:
-    """Mark the dataset stale now, keeping an earlier mark, and end a hold of its head
-    (`Dataset.head_kept_at`). Return whether the dataset exists."""
+    """Mark the dataset stale now (`_MARKED`). Return whether the dataset exists."""
+    lock_dataset(tx, dataset_id)
     row = tx.fetch_one(
-        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), "
-        "head_kept_at = NULL WHERE dataset_id = %s RETURNING dataset_id",
+        f"UPDATE datasets.v2_dataset SET {_MARKED} WHERE dataset_id = %s RETURNING dataset_id",
         (dataset_id,),
     )
     return row is not None
@@ -591,7 +621,7 @@ def mark_heads_stale(tx: Transaction, dataset_ids: Sequence[str], *, before: dat
         (sorted(dataset_ids), before, before, held),
     )
     marked = tx.fetch_all(
-        f"UPDATE datasets.v2_dataset SET stale_at = now() WHERE {due} RETURNING dataset_id",
+        f"UPDATE datasets.v2_dataset SET {_MARKED} WHERE {due} RETURNING dataset_id",
         (held, before, before),
     )
     return Marks(marked=len(marked), locked=len(left))
@@ -784,6 +814,15 @@ def replace_files(
         "UPDATE datasets.v2_version SET files = %s, "
         "facts = jsonb_set(facts, '{files}', %s::jsonb) WHERE id = %s",
         (_files_json(files), dict(facts), version_id),
+    )
+
+
+def state_facts(tx: Transaction, version_id: str, stated: Mapping[str, object]) -> None:
+    """Write the members `stated` over those of the version's `facts`. Every other member and column
+    stays. The caller locks the row first (`lock_version`)."""
+    tx.execute(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        (dict(stated), version_id),
     )
 
 
@@ -1012,9 +1051,9 @@ def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
 
 
 def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
-    """Mark stale now, keeping an earlier mark and ending a hold of its head, every dataset whose `latest_version` is one of
-    `version_ids`, its row locked in `dataset_id` order first, the order route 5's input locks
-    and the daily delete take dataset rows, and return their ids, sorted."""
+    """Mark stale now (`_MARKED`) every dataset whose `latest_version` is one of `version_ids`, and
+    return their ids, sorted. Their rows are locked first, in the `dataset_id` order in which route
+    5's input locks and the daily delete take dataset rows."""
     if not version_ids:
         return []
     rows = tx.fetch_all(
@@ -1025,8 +1064,7 @@ def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list
     dataset_ids = [cast(str, row["dataset_id"]) for row in rows]
     if dataset_ids:
         tx.execute(
-            "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), "
-            "head_kept_at = NULL WHERE dataset_id = ANY(%s)",
+            f"UPDATE datasets.v2_dataset SET {_MARKED} WHERE dataset_id = ANY(%s)",
             (dataset_ids,),
         )
     return dataset_ids
@@ -1154,6 +1192,108 @@ def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Linea
             has_manifest=cast(bool, row["has_manifest"]),
             trace=row["trace"],
             inputs=cast("Mapping[str, str]", row["inputs"]),
+        )
+        for row in rows
+    }
+
+
+DATA_BUILT_AT = "data_built_at"
+"""The member of a derived version's facts that states when its data were built, an ISO 8601 time."""
+
+
+def stated_data_built_at(version: Version) -> datetime | None:
+    """When the data of `version` were built, where its own row says so: `built_at` for a version
+    that read no other, and what a derived one states in its facts (`DATA_BUILT_AT`)."""
+    if not version.inputs:
+        return version.built_at
+    stated = version.facts.get(DATA_BUILT_AT)
+    return datetime.fromisoformat(stated) if isinstance(stated, str) else None
+
+
+def data_built_at(tx: Transaction, version: Version) -> datetime | None:
+    """When the data of `version` were built, as `data_built_ats` gives it."""
+    return data_built_ats(tx, [version])[version.version_id]
+
+
+def data_built_ats(tx: Transaction, versions: Sequence[Version]) -> dict[str, datetime | None]:
+    """When the data of each of `versions` were built, by id: `built_at` for a version that read no
+    other, and for a derived one the oldest `built_at` among the versions under it, through every
+    derived version between. A derived version states it in its facts (`DATA_BUILT_AT`), and only
+    those that do not are read from the rows of their inputs (`oldest_built_at`), where `None` is a
+    date those rows do not give."""
+    dates: dict[str, datetime | None] = {}
+    unstated: dict[str, datetime] = {}
+    for version in versions:
+        if (stated := stated_data_built_at(version)) is None:
+            unstated[version.version_id] = version.built_at
+        else:
+            dates[version.version_id] = stated
+    return dates | oldest_built_at(tx, unstated)
+
+
+def oldest_built_at(tx: Transaction, read: Mapping[str, datetime]) -> dict[str, datetime | None]:
+    """When the data of the versions with the ids of `read` were built, by id, from their rows alone.
+    `read` has the `built_at` each row had when the caller read it. `None` where a row has another
+    now, where a version under one has no row, or where one was built after the version that read
+    it: it was built again since, and the date of the build that was read is not recorded."""
+    if not read:
+        return {}
+    rows = tx.fetch_all(
+        "WITH RECURSIVE under(root, id, built_at, stated, inputs, known) AS ("
+        "SELECT given.id, given.id, v.built_at, v.facts ->> %s, v.inputs, "
+        "COALESCE(v.built_at = given.built_at, false) "
+        "FROM unnest(%s::text[], %s::timestamptz[]) AS given(id, built_at) "
+        "LEFT JOIN datasets.v2_version v ON v.id = given.id "
+        "UNION "
+        "SELECT under.root, input.id, v.built_at, v.facts ->> %s, v.inputs, "
+        "COALESCE(v.built_at <= under.built_at, false) FROM under "
+        "CROSS JOIN LATERAL jsonb_each_text(under.inputs) AS input(name, id) "
+        "LEFT JOIN datasets.v2_version v ON v.id = input.id WHERE under.stated IS NULL) "
+        "SELECT root, bool_and(known) AS known, "
+        "min(COALESCE(stated::timestamptz, built_at)) AS oldest FROM under GROUP BY root",
+        (DATA_BUILT_AT, list(read), list(read.values()), DATA_BUILT_AT),
+    )
+    return {
+        cast(str, row["root"]): cast(datetime, row["oldest"]) if row["known"] else None
+        for row in rows
+    }
+
+
+@dataclass(frozen=True)
+class Naming:
+    """What the names of a version's variables rest on (`builds.variable_names`): the version and
+    its dataset, the versions it read, the title its facts state, the step they record for each
+    variable it wrote, and the `dcid:` variables that the trace of a base version resolved to."""
+
+    version_id: str
+    dataset_id: str
+    inputs: Mapping[str, str]
+    sentence: str | None = None
+    written_by: Mapping[str, str] = field(default_factory=dict)
+    resolved: tuple[str, ...] = ()
+
+
+def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming]:
+    """The naming of each of `version_ids` that has a row, by id, in one read of what it holds."""
+    rows = tx.fetch_all(
+        "SELECT id, dataset_id, inputs, facts -> 'sentence' AS sentence, "
+        "facts -> 'written_by' AS written_by, "
+        "manifest #> '{trace,resolved_stat_vars}' AS resolved "
+        "FROM datasets.v2_version WHERE id = ANY(%s)",
+        (list(version_ids),),
+    )
+    return {
+        cast(str, row["id"]): Naming(
+            version_id=cast(str, row["id"]),
+            dataset_id=cast(str, row["dataset_id"]),
+            inputs=cast("Mapping[str, str]", row["inputs"]),
+            sentence=sentence if isinstance(sentence := row["sentence"], str) else None,
+            written_by=cast("Mapping[str, str]", row["written_by"] or {}),
+            resolved=()
+            if row["inputs"]
+            else tuple(
+                each["ref"] for each in cast("Sequence[Mapping[str, str]]", row["resolved"] or ())
+            ),
         )
         for row in rows
     }

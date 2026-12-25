@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 
 from pyarrow import ArrowInvalid
 
+from dfo_apis.datasets.analysis.builds.variable_names import is_change_of, variable_labels
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.versions.manifests.description_facts import WARNING_DESTINATIONS
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
@@ -149,7 +150,8 @@ def drawing_difference(
     Five differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
     drawing records, since an old card predates it (a new member of a unit, a point or a label is
     a difference); a label or unit that v1 stored as a bare
-    graph id where `/v2` shows the graph's name of that same id (`name_of`); and, unless the card
+    graph id where `/v2` shows the graph's name of that same id (`name_of`), or as the name of a
+    variable where `/v2` says that the values are changes of it (`is_change_of`); and, unless the card
     is `titled`, the text of its title, which the drawing makes up when the card's intent holds
     none; and a key number's saved title that states the drawn one twice, as "X — X" cut to
     `LABEL_MAX`, which v1 made up for a series named by its measure."""
@@ -188,7 +190,10 @@ def drawing_difference(
             code in {"labels_differ", "units_differ"}
             and isinstance(old, str)
             and isinstance(new, str)
-            and name_of(old.removeprefix("dcid:")) == new
+            and (
+                (name := name_of(old.removeprefix("dcid:"))) == new
+                or is_change_of(new, name or old)
+            )
         ):
             return None
         return code, place
@@ -371,7 +376,16 @@ class LiveCardCheck:
             difference = drawing_difference(
                 cast("Mapping[str, object]", saved["component"]),
                 cast("Mapping[str, object]", drawn["component"]),
-                name_of=lambda ref: live.labels.lookup([ref]).get(ref, {}).get("label"),
+                name_of=lambda ref: (
+                    live.labels.lookup([ref]).get(ref, {}).get("label")
+                    or variable_labels(
+                        {ref: None},
+                        version=version,
+                        datasets=self._datasets,
+                        enrichment=cast("EnrichmentLookup", live.labels),
+                        deadline=None,
+                    ).get(ref)
+                ),
                 # A key number names its measure in its title alone.
                 titled=kind == "key_number" or isinstance(record.stored_intent.get("title"), str),
             )
@@ -423,7 +437,13 @@ class LiveCardCheck:
                     ),
                 )
             served_rows(
-                labels, live.code_index, stored_rows(chart.rows), version=version, deadline=None
+                labels,
+                live.code_index,
+                stored_rows(chart.rows),
+                version=version,
+                deadline=None,
+                datasets=self._datasets,
+                names=chart.names or None,
             )
         except SelectionRejected as exc:
             raise MappingDeferred(

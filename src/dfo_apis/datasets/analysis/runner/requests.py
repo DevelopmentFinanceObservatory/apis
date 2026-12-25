@@ -212,7 +212,7 @@ from dfo_analysis_engine.kernel.columnar import (
     distinct_sets,
     no_sets,
 )
-from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.kernel.memberships import Checked, CountedTwice
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
 from dfo_analysis_engine.run.anchor import ResolvedPeriods
@@ -1170,10 +1170,13 @@ class LocatedRoot(ResolvedRoot):
     from the location the source found (`pricing.root_read_bytes`), `None` where the source
     located no stored frame and the root is priced by its rows. `amount_rows` is how many rows
     state what its own rows add up (`dfo_analysis_engine.kernel.memberships.Amounts`), `None`
-    where each row is an amount of its own."""
+    where each row is an amount of its own. `optional_bytes` is what its read takes beside
+    `read_bytes` where the run has room for it, `0` where it has none
+    (`computing.with_room`)."""
 
     read_bytes: int | None = field(default=None, compare=False)
     amount_rows: int | None = field(default=None, compare=False)
+    optional_bytes: int = field(default=0, compare=False)
 
     @classmethod
     def of(cls, root: ResolvedRoot, *, read_bytes: int | None = None) -> LocatedRoot:
@@ -1250,8 +1253,9 @@ class RootSource(Protocol):
 class RefusesInputs(Protocol):
     """A root source that says which rows no step may put under one key."""
 
-    def input_refused(self, frame: Frame) -> EngineRefusal | None:
-        """The refusal of a step that reads `frame`, `None` where it may (`evaluate.Policy`)."""
+    def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> EngineRefusal | None:
+        """The refusal of a step that reads `frame`, which `tree` computed, `None` where it may
+        (`evaluate.Policy`)."""
         ...
 
 
@@ -1305,7 +1309,7 @@ class EvaluationFacts:
     execution_identity: ExecutionIdentity
     resolved_periods: ResolvedPeriods | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
-    counted_twice: CountedTwice | None = None
+    counted_twice: Checked[CountedTwice] = field(default_factory=Checked)
 
     @classmethod
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
@@ -1609,15 +1613,16 @@ def _reporter_warnings(
 
 def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
     """One `places_or_donors_overlap` warning for what the values of `evaluation` count twice
-    (`Evaluation.counted_twice`), none where they count no amount twice."""
-    if (found := evaluation.counted_twice) is None:
+    (`Evaluation.counted_twice`) or for a check that could not be made, none where they count no
+    amount twice."""
+    if (checked := evaluation.counted_twice) == Checked():
         return []
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP]
     return [
         WarningModel(
             code=PLACES_OR_DONORS_OVERLAP,
             severity=severity,
-            message=counted_twice_message(found),
+            message=counted_twice_message(checked.found),
         )
     ]
 

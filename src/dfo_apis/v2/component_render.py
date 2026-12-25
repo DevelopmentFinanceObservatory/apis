@@ -120,7 +120,8 @@ def version_payload(
         revision=revision,
     )
     component = revision.id if revision is not None else None
-    rows = served_rows(runtime, payload["rows"], version=version, component=component)
+    names = payload.pop("names", None)
+    rows = served_rows(runtime, payload["rows"], version=version, component=component, names=names)
     return {**payload, "rows": rows}
 
 
@@ -133,7 +134,8 @@ def stored_payload(
     revision: ComponentRevision | None = None,
 ) -> dict[str, Any]:
     """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
-    included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to check that the selection draws a value."""
+    included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to check that the selection draws a value,
+    and the `names` the drawing gave their variables."""
     select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
@@ -166,6 +168,8 @@ def stored_payload(
                 result["chart"] = chart.at_revision(
                     component_id=revision.id, revision=revision.revision
                 ).public()
+                # A drawing made without the graph has read no name.
+                result["names"] = chart.names or None
             return result
     except SelectionRejected as exc:
         raise _selection_problem(exc) from None

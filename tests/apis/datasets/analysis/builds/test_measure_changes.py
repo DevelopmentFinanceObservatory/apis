@@ -367,7 +367,15 @@ def test_a_value_counts_the_years_of_the_sum_it_is_divided_by():
     both = pa.array([0, 1], pa.int32())
     amounts = Amounts(
         parts=(counted("2017", "2017"),),
-        divisors=(Divisors(parts=(counted("2016", "2018"),), sums=both, values=both),),
+        divisors=(
+            Divisors(
+                parts=(counted("2016", "2018"),),
+                sums=both,
+                values=both,
+                counted=(counted("2017", "2017"),),
+                quotients=both,
+            ),
+        ),
     )
 
     assert _spans(_warned(_mixed(amounts))) == [(2017, 2018)]
@@ -394,7 +402,9 @@ def test_the_rows_of_another_dataset_are_not_read_for_the_years(monkeypatch):
         return CountedRows(source=source, rows=rows, values=values, sides=values)
 
     zero = pa.array([0], pa.int32())
-    divisor = Divisors(parts=(counted(other), counted(both)), sums=zero, values=zero)
+    divisor = Divisors(
+        parts=(counted(other), counted(both)), sums=zero, values=zero, counted=(), quotients=zero
+    )
     amounts = Amounts(parts=(counted(own),), divisors=(divisor,))
 
     assert _spans(_warned(_mixed(amounts))) == [(2010, 2025)]

@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.serving.builds import staleness
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
@@ -16,6 +17,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     dataset_stale_reason,
     stale_reason,
 )
+from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -243,6 +245,118 @@ def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypat
     assert staleness.serves_excluded_head(tx, dataset)
 
 
+_RULES = {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES}}
+
+
+def _open(tries: int) -> dict[str, Any]:
+    return {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES, "tries": tries}}
+
+
+def _tried(tries: int) -> dict[str, Any]:
+    """A check under earlier rules, with tries under today's of which the last failed at `_RETRY`."""
+    before = AmountsCheck(rules=SHARED_AMOUNTS_RULES - 1, tries=tries, tried_at=_READ + _RETRY)
+    return {AMOUNTS_CHECK: before.document}
+
+
+@pytest.mark.parametrize(
+    ("facts", "kept", "after", "stale", "due"),
+    [
+        (_tried(1), None, 2 * _RETRY - _SECOND, None, None),
+        (_tried(1), None, 2 * _RETRY, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
+        (_open(1), None, _RETRY - _SECOND, None, None),
+        (_open(1), None, _RETRY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
+        (_open(2), None, _RETRY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
+        (_open(1), _READ + _RETRY, _RETRY + _SECOND, None, None),
+        (_open(3), None, _DAY - _SECOND, None, None),
+        (_open(3), None, _DAY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
+        (_open(3), _READ + _DAY, _DAY + _RETRY, None, None),
+        (_RULES, None, _DAY, None, None),
+        ({}, None, _SECOND, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
+        (
+            {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES - 1, "tries": 1}},
+            None,
+            _SECOND,
+            StaleReason.AMOUNTS_RULES,
+            StaleReason.AMOUNTS_RULES,
+        ),
+    ],
+    ids=[
+        "tried-under-todays",
+        "tried-under-todays-a-while-ago",
+        "within-retry",
+        "at-retry",
+        "second-try",
+        "tried-a-second-ago",
+        "tried-enough",
+        "tried-enough-a-day-ago",
+        "tried-again-lately",
+        "settled",
+        "no-rules",
+        "earlier-rules",
+    ],
+)
+def test_a_calculation_is_due_a_build_by_how_its_amounts_were_checked(
+    monkeypatch, facts, kept, after, stale, due
+):
+    dataset = _dataset(kept_at=kept)
+    latest = dataset.latest_version
+    assert latest is not None
+    version = replace(_version(latest, inputs={"a": "cv_input"}), facts=facts)
+    versions = {latest: version, "cv_input": _version("cv_input")}
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
+    monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {})
+    monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
+    tx, head, now = cast(Any, None), Head(dataset=dataset, sources=()), _READ + after
+
+    assert dataset_stale_reason(tx, head, serving=None, now=now) is stale
+    assert dataset_build_reason(tx, head, serving=None, now=now) is due
+
+
+@pytest.mark.parametrize(
+    ("facts", "of_input", "moved", "reason", "mode"),
+    [
+        (_RULES, {}, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
+        (_RULES, _open(1), False, StaleReason.AMOUNTS_OPEN, "rebuild:"),
+        ({}, _RULES, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
+        ({}, _RULES, True, StaleReason.INPUT, "latest"),
+    ],
+    ids=["input-of-earlier-rules", "input-left-open", "its-own-rules", "its-own-and-input-moved"],
+)
+def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_current_inputs(
+    monkeypatch, facts, of_input, moved, reason, mode
+):
+    dataset = _dataset()
+    latest = dataset.latest_version
+    assert latest is not None
+    input_dataset = replace(dataset, dataset_id="spec_in", latest_version="cv_input")
+    versions = {
+        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts=facts),
+        "cv_input": replace(
+            _version("cv_input", inputs={"b": "cv_base"}), dataset_id="spec_in", facts=of_input
+        ),
+        "cv_base": _version("cv_base"),
+        "cv_newer": replace(_version("cv_newer"), facts=_RULES),
+    }
+    if moved:
+        input_dataset = replace(input_dataset, latest_version="cv_newer")
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
+    monkeypatch.setattr(
+        v2_versions, "get_head", lambda _tx, _id: Head(dataset=input_dataset, sources=(_DFO,))
+    )
+    monkeypatch.setattr(
+        staleness,
+        "_followed_inputs",
+        lambda _tx, dataset_id: {} if dataset_id == "spec_in" else {"a": "spec_in"},
+    )
+    monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
+    head = Head(dataset=dataset, sources=())
+
+    found = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + _RETRY)
+
+    assert found is reason
+    assert staleness.due_mode(found, dataset).startswith(mode)
+
+
 @pytest.mark.parametrize(
     ("facts", "definition", "reason"),
     [
@@ -263,7 +377,7 @@ def test_a_derived_head_computed_over_the_totals_of_an_unstated_party_is_due_a_b
     base = "spec_" + "c" * 32
     dimensions = [{"name": "financingProvider", "count": 2}]
     versions = {
-        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts=facts),
+        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts={**_RULES, **facts}),
         "cv_input": replace(
             _version("cv_input"), dataset_id=base, facts={"dimensions": dimensions}
         ),

@@ -63,6 +63,11 @@ from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 from pydantic import MISSING
 
+from dfo_apis.datasets.analysis.builds.variable_names import (
+    as_label,
+    joined_within_label_max,
+    step_names,
+)
 from dfo_apis.datasets.versions.manifests.description_steps import (
     graph_named_refs,
     step_named_refs,
@@ -83,13 +88,13 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
-from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, joined_label
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
 from dfo_data_tools.description.text.compose import version_title
-from dfo_data_tools.description.text.steps_text import composed_names, step_output_names
+from dfo_data_tools.description.text.steps_text import composed_names, names_apart
 from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
 from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -194,12 +199,6 @@ def _description_deadline(deadline: float) -> float:
     now = time.monotonic()
     share = max(0.0, deadline - now) * _DESCRIPTION_READ_SHARE
     return min(deadline, now + min(_DESCRIPTION_READ_SECONDS, share))
-
-
-def _joined_within_label_max(first: str, joiner: str, second: str) -> str:
-    """Two sides of a variable's name joined within `LABEL_MAX` (`joined_label`), so both
-    sides and the joiner stay in the name."""
-    return joined_label(first, second, joiner=f" {joiner} ")
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,13 +384,13 @@ def computed_labels(
     vocabulary of `labels` and this store's indexes (`indexed_vocabulary`), in which each of
     `inputs` is named by its title (`dfo_data_tools.description.text.compose.version_title`), as a card's
     description names it. A name of two sides fits them within `LABEL_MAX` characters
-    (`_joined_within_label_max`), and each name is capitalised and cut to `LABEL_MAX`
-    characters. A dataset version names nothing."""
+    (`joined_within_label_max`), and each name is capitalised and cut to `LABEL_MAX`
+    characters. Names that are alike are told apart (`names_apart`). A dataset version names nothing."""
     steps = record.steps if record is not None and record.computed is not None else None
     if not composed and not steps:
         return {}
     bare_labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in labels.items()}
-    names = composed_names(composed, bare_labels, join=_joined_within_label_max)
+    names = composed_names(composed, bare_labels, join=joined_within_label_max)
     if steps:
         vocabulary = indexed_vocabulary(deps, labels=bare_labels)
         titles = {
@@ -401,16 +400,20 @@ def computed_labels(
         }
         if titles:
             vocabulary = indexed_vocabulary(deps, labels=bare_labels | titles)
-        by_step = step_output_names(steps, vocabulary, join=_joined_within_label_max)
+        by_step = step_names(steps, vocabulary)
         names.update(
             (step.stat_var, by_step[step.id])
             for step in steps
             if step.stat_var is not MISSING and step.id in by_step
         )
-    return {
-        f"{STAT_VAR_REF_PREFIX}{variable}": (name[:1].upper() + name[1:])[:LABEL_MAX]
-        for variable, name in names.items()
-    }
+    labelled = {variable: as_label(name) for variable, name in names.items()}
+    if steps:
+        written = {step.stat_var: step.id for step in steps if step.stat_var is not MISSING}
+        by_a_step = {ref: label for ref, label in labelled.items() if ref in written}
+        labelled |= names_apart(
+            by_a_step, steps=steps, written=written, vocabulary=vocabulary, limit=LABEL_MAX
+        )
+    return {f"{STAT_VAR_REF_PREFIX}{variable}": label for variable, label in labelled.items()}
 
 
 def indexed_vocabulary(deps, *, labels: Mapping[str, str]) -> Vocabulary:

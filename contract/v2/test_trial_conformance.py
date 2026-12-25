@@ -1842,6 +1842,21 @@ def test_an_overlap_names_its_members_or_carries_no_params():
         assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
 
 
+def test_an_amounts_overlap_names_its_series_or_carries_no_params():
+    bare = {"code": "amounts_overlap", "severity": "warn"}
+    aid, grants = ({"id": "dc/aid", "label": "Total aid"}, {"id": "dc/grants", "label": "Grants"})
+    for params in (None, {"members": [aid]}, {"members": [aid, grants], "period": "2020"}):
+        warning = bare if params is None else {**bare, "params": params}
+        assert schema_errors(warning, "Warning") == [], params
+    for wrong in (
+        {"period": "2020"},
+        {"members": []},
+        {"members": [aid, grants, aid]},
+        {"members": [aid, "dc/grants"]},
+    ):
+        assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
+
+
 def test_mixed_measures_name_each_measure_and_count_their_spans():
     bare = {"code": "measures_mixed", "severity": "warn"}
     measures = [{"label": "net disbursements", "to": 2017}, {"label": "grants", "from": 2018}]

@@ -227,6 +227,9 @@ def _why(kind: str, *, mine: str, other: str, one: bool, period: str) -> str:
             return f"{they} {have} no figure for the {period}s ranked"
         case "unit_missing":
             return f"{they} {'states' if one else 'state'} no unit, and other figures do"
+        case "level_unknown":
+            whose = "its" if one else "their"
+            return f"{whose} level of place, such as country or state, is not known"
     raise ValueError(f"no words for the kind {kind}")
 
 

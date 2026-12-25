@@ -27,6 +27,7 @@ from dfo_frame_grammar import (
 )
 from PIL import Image, ImageDraw, ImageFont
 
+from dfo_apis.datasets.analysis.builds.variable_names import CALCULATED, is_calculated
 from dfo_apis.datasets.serving.builds.files import enrichment_requests
 from dfo_apis.v2.component_render import encoded
 from dfo_data_tools.assembler.core.ports import Continuation
@@ -172,6 +173,12 @@ def _unit_cell(unit: object) -> object:
     return unit
 
 
+def _variable_text(ref: str) -> str:
+    """The words for the variable `ref` of a unit that has no label: a general one for the id of a
+    calculation, which says nothing to a reader."""
+    return CALCULATED if is_calculated(ref) else ref.removeprefix("dcid:")
+
+
 def _unit_text(unit: object, *, one: bool = False) -> str:
     """A unit in words, a countable noun in the plural ("Years", "Deaths per Person"), or in the
     singular after the number 1 ("Year", "Death per Person")."""
@@ -181,7 +188,7 @@ def _unit_text(unit: object, *, one: bool = False) -> str:
             numerator = _unit_text(cell["numerator"], one=one)
             return f"{numerator} per {_unit_text(cell['denominator'], one=True)}"
         if isinstance(variable := cell.get("stat_var"), str):
-            return str(cell.get("label") or variable.removeprefix("dcid:"))
+            return str(cell.get("label") or _variable_text(variable))
         if "currency" in cell and "prices" in cell:
             return unit_key_text(cell)
         return ""
@@ -514,12 +521,11 @@ def _bars(
 
 
 def _resolved_chart_rows(chart: Mapping[str, Any]) -> list[dict[str, Any]]:
-    entity_bars = (chart.get("category_axis") or {}).get("mode") == "entity"
     return [
         {
             _SERIES_ID_COLUMN: series["id"],
             _SERIES_COLUMN: series["label"],
-            TIME_PERIOD_COLUMN: point["period"] if not entity_bars else None,
+            TIME_PERIOD_COLUMN: point["period"],
             VALUE_COLUMN: point.get("value"),
             UNIT_COLUMN: series.get("unit"),
         }
@@ -596,7 +602,11 @@ def component_png(
                 for role in roles
                 if role not in varying_roles and (text := _cell_text(rows[0], role))
             ]
-            detail = " · ".join(part for part in (unit, *constants) if part)
+            # A line names its periods on its axis. Bars at one period name it here, since the
+            # title may say "latest year" and the image outlives the data it was drawn from.
+            periods = {_cell_text(row, TIME_PERIOD_COLUMN) for row in rows}
+            period = periods.pop() if kind == "bar" and len(periods) == 1 else ""
+            detail = " · ".join(part for part in (period, unit, *constants) if part)
             if detail:
                 draw.text((82, 76), _clip(detail, 60), fill=_DARK, font=small_font)
             footer = (

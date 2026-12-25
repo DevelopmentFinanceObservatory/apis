@@ -60,11 +60,11 @@ unstated, and leave every value as published."""
 
 
 def citation_line(
-    *, retrieved: datetime.date, sources: Sequence[str], processed: bool = False
+    *, retrieved: datetime.date | None, sources: Sequence[str], processed: bool = False
 ) -> str:
     """The citation line of a version, in the short form of the site's citation guide: the
     organisations that first published the data and the year of `retrieved`, then the DFO as
-    the route.
+    the route. With no `retrieved` the line states no year.
 
     A version whose numbers the DFO passes through unchanged reads "OECD Creditor Reporting
     System (2026), via the Development Finance Observatory". A version whose numbers the DFO
@@ -73,11 +73,12 @@ def citation_line(
     by the Development Finance Observatory". With no sources the line reads "Development Finance Observatory
     (2026)". A line longer than `MAX_CITE_TEXT_LENGTH` is clipped to it, ending in "…".
     """
+    year = "" if retrieved is None else f" ({retrieved.year})"
     if not sources:
-        line = f"{DFO_NAME} ({retrieved.year})"
+        line = f"{DFO_NAME}{year}"
     else:
         route = "processed by" if processed else "via"
-        line = f"{join_sources(sources)} ({retrieved.year}), {route} the {DFO_NAME}"
+        line = f"{join_sources(sources)}{year}, {route} the {DFO_NAME}"
     return clipped(line, limit=MAX_CITE_TEXT_LENGTH)
 
 

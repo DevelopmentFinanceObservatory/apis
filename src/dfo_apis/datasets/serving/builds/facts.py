@@ -115,8 +115,10 @@ COUNTRIES_WITH_DATA = "countries_with_data"
 YEARS_WITHOUT_DATA = "years_without_data"
 PLACES_WITHOUT_DATA = "places_without_data"
 SERIES_WITHOUT_DATA = "series_without_data"
+CODES_WITHOUT_DATA = "codes_without_data"
 """The `reasons` a stored `coverage_below_scope` states: the definition names no place and the rows
-are of the countries with data alone, or the rows lack years, places or series it asks for."""
+are of the countries with data alone, or the rows lack years, places or series it asks for, or a
+sum over codes lacks one for some of its parties."""
 
 # v1's warning severities the contract keeps. Every other one, `warning` and `error`, reads as
 # `warn`.
@@ -184,6 +186,22 @@ def read_entity_fields(
         return enrichment.lookup(requested, deadline=deadline)
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
+
+
+def read_place_types(
+    enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
+) -> Mapping[str, str]:
+    """The types of each of `refs`, comma-joined, from a read of them alone
+    (`EnrichmentLookup.types`). A ref the graph gives none has no entry.
+
+    Raises:
+        GraphReadError: the read failed, as `read_entity_fields` raises it.
+    """
+    requested = list(refs)
+    try:
+        return enrichment.types(requested, deadline=deadline)
+    except GraphCapExceededError as exc:
+        raise GraphReadError(f"the type read of {len(requested)} refs: {exc}") from exc
 
 
 def read_build_fields(
@@ -817,6 +835,7 @@ def version_facts(
 
 
 __all__ = [
+    "CODES_WITHOUT_DATA",
     "COUNTRIES_WITH_DATA",
     "FACTS_FORMAT",
     "PLACES_WITHOUT_DATA",

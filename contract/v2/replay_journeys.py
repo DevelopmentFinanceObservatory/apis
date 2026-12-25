@@ -256,7 +256,7 @@ def journey_d(r: Replay) -> str | None:
     anon = r.call("POST", f"/v2/datasets/{sid}/versions", params={"format": "parquet"})
     r.check(
         anon.status_code == 401 and anon.json()["code"] == "unauthenticated",
-        "the same without a token -> 401 unauthenticated (over 100,000 rows)",
+        "the same without a token -> 401 unauthenticated (over 300,000 rows)",
     )
     j = r.call("GET", v.headers["location"], headers={"Prefer": "wait=60"})
     body = j.json()

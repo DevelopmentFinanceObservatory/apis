@@ -648,6 +648,134 @@ class Quantity:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class PartitionPart:
+    """One part of a `DeclaredPartition`: a value of its property and the name a sentence
+    gives it. `states` has the values of other properties that say what the part is by its own
+    definition, as DAC2a's line of ODA grants states that its amounts are grants."""
+
+    value: str
+    name: str
+    states: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredPartition:
+    """A published total and parts of it that share no amount.
+
+    `total` is the total's value of `property`, or `None` where the total is the variable that
+    leaves the property out, as a DAC line does that states no type of finance. Each part is
+    inside the total. The parts need not add up to it: net ODA includes more than grants and
+    loans. `source` is the publisher's definition that the total includes the parts.
+
+    `refuses_in` lists the datasets whose published figures agree with that definition. There a
+    sum of the total and a part is refused. Elsewhere, and where `source` is empty, it is served
+    with a caution. That two parts are apart holds in every dataset. `refuses_on` limits a partition
+    whose `total` is `None` to the measures the definition is of, each a `BasisMeasure.basis`, and
+    is empty for every measure."""
+
+    property: str
+    total: str | None
+    total_name: str
+    parts: tuple[PartitionPart, ...]
+    source: str = ""
+    refuses_in: tuple[str, ...] = ()
+    refuses_on: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredNesting:
+    """The publisher's definition, `source`, that puts the line `part` of `property` inside the
+    line `total`. With `summed` the definition gives the total as the sum of the parts it names, so
+    that two parts with one total and one `source` share no amount. Others may count the same. A sum
+    of a line and its part is refused only where a row cites this, and
+    with `bilateral` only for the aid of a country or of a group of countries, as the definition
+    speaks of bilateral aid alone. With `one_basis` a row holds only where the two are measured
+    alike, both net for example, as the definition adds up each column of its table."""
+
+    property: str
+    part: str
+    total: str
+    source: str = ""
+    bilateral: bool = False
+    one_basis: bool = False
+    summed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredSeparate:
+    """Values of `property` that share no amount, by the publisher's definition `source`. It says
+    nothing of a total that includes them. What the graph puts under one of the values is apart
+    from what it puts under another."""
+
+    property: str
+    values: tuple[str, ...]
+    source: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredTiming:
+    """What an amount or a count of `population_type` is at one date: `money` held or owed, or
+    `people`, so that a sum of its years counts them again, and `nothing` for what happens in a
+    period. `stating` is the property and value a variable must have for it, `None` where the
+    population type tells alone, and `measured` the property it must measure, `None` for any."""
+
+    population_type: str
+    held: Literal["money", "people", "nothing"]
+    stating: tuple[str, str] | None = None
+    measured: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CodedTiming:
+    """What the World Bank series whose codes start with one of `codes` are at one date, as
+    `DeclaredTiming.held`. The graph's definition of such a variable names its code alone. A code
+    has a topic, a subject and a unit, such as `NE_EXP_GNFS_CD`, and `units` are those of an
+    amount, one of which it must have. It is empty for a count."""
+
+    codes: tuple[str, ...]
+    held: Literal["money", "people", "nothing"]
+    units: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredScale:
+    """A measure that other figures are divided by, so that a share of it is a ratio, whatever is
+    divided: "as a percentage of GDP". It is that of the World Bank series whose codes start with
+    one of `codes` and have one of its `units`, or are one of `codes` where it is no amount and has
+    no `units`, and of the variables that have the population type and measured property `measure`
+    and state `stating` and no more. A scale no
+    variable defines so has no `measure`."""
+
+    codes: tuple[str, ...]
+    units: frozenset[str] = frozenset()
+    measure: tuple[str, str] | None = None
+    stating: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredWhole:
+    """The variable of a dataset that is the total of others which add only properties among
+    `parts` to its own, `stated`, by the publisher's definition `source`. One that states any
+    other property is not known to be inside."""
+
+    dataset: str
+    stated: Mapping[str, str]
+    parts: frozenset[str]
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredForms:
+    """Values of `property` that give one flow in several forms, each with the name a sentence
+    gives it. Two forms of one flow count the same money, and neither includes the other. `source`
+    is the publisher's definition of it, without which a sum of two forms gives a caution."""
+
+    property: str
+    forms: tuple[PartitionPart, ...]
+    source: str = ""
+
+
 ConceptRelation = Literal["exact", "narrower", "broader"]
 """How a `ConceptMember`'s codes compare with the concept: the same scope, a part of it, or
 a scope holding it and more."""
@@ -718,6 +846,21 @@ class ConceptMember:
 
 
 @dataclass(frozen=True, slots=True)
+class LimitedCodes:
+    """The code `parent` of one code system and those under it, which a concept counts by rules of
+    their own, as total ODA counts debt relief.
+
+    `counted` gives the bases (`BasisMeasure.basis`) on which a publisher's definition puts all of a
+    code's amounts in the concept, and `left_out` those on which one says that the concept has none
+    of them. On any other basis, and for a code with neither, it is not known how much it has."""
+
+    code_system: str
+    parent: str
+    counted: tuple[tuple[str, tuple[str, ...]], ...]
+    left_out: tuple[tuple[str, tuple[str, ...]], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Concept:
     """One concept stated in several tables' codes, each code system stated once.
 
@@ -727,11 +870,21 @@ class Concept:
     assistance, so `oda` lists `dac2bAidType`. A code system neither a member binds nor
     `absent` names is undeclared for the concept. The export gives the codes of the members
     binding one code with relation `exact` each other's labels and synonyms as synonyms
-    (`dfo_data_tools.indexes.code_index.exchange.export_codes.apply_concept_groups`)."""
+    (`dfo_data_tools.indexes.code_index.exchange.export_codes.apply_concept_groups`).
+
+    `source` is the publisher's definition that makes the `exact` members one concept. A sum of
+    two tables' series is refused only through a concept that has one, and gives a caution through
+    any other. `limited` has the codes that a table files under the concept and that the concept
+    counts by rules of their own. `figures_differ` lists the code systems
+    whose tables name one concept and publish different figures for it, so that no relation of the
+    amounts is declared between them."""
 
     id: str
     members: tuple[ConceptMember, ...]
     absent: tuple[str, ...] = ()
+    source: str = ""
+    limited: tuple[LimitedCodes, ...] = ()
+    figures_differ: tuple[str, ...] = ()
 
 
 CounterpartStatus = Literal["counterpart", "absent", "undeclared"]

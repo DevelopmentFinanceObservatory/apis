@@ -980,17 +980,13 @@ def _reduced(
 ) -> tuple[Feed, ...]:
     """The `rows` of `frame` that the values of an aggregation `by` count, a largest or smallest
     value the row it is taken from (`picked`)."""
-    feed = _feed(frame, rows, on=on, in_part=by == "mean", totals_beside=totals_beside)
+    feed = replace(
+        _feed(frame, rows, on=on, in_part=by == "mean", totals_beside=totals_beside),
+        averages=by == "mean"
+        and TIME_PERIOD_COLUMN not in on
+        and len(distinct(rows, TIME_PERIOD_COLUMN)) > 1,
+    )
     return picked(feed, largest=by == "max") if by in ("max", "min") else (feed,)
-
-
-def _bound_rows(frame: Input, entity: Mapping[str, str]) -> pa.Table:
-    """The rows of `frame` one side of a call reads, those of its `entity` binding."""
-    rows = frame.frame.table
-    for column, value in entity.items():
-        held = rows.column(column).cast(pa.string()).combine_chunks()
-        rows = rows.filter(array_kernel("equal", held, pa.scalar(value, pa.string())))
-    return rows
 
 
 def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> Outcome:
@@ -1138,8 +1134,10 @@ def _slice_pair(
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     compare = isinstance(op_spec, CompareOpSpec)
     data = DATA_SIDE[op_spec.verb]
+    read: list[pa.Table] = []
     arguments: dict[str, Any] = {
         "stat_var": stat_var,
+        "read": lambda *slices: read.extend(each.table for each in slices),
         "left_entity": binding(op_spec.left_entity),
         "right_entity": binding(op_spec.right_entity),
         "left_pinned_unit": op_spec.left_unit,
@@ -1162,13 +1160,14 @@ def _slice_pair(
         dropped = (0, 0)
     on = binding(op_spec.on)
     # A `compare` gives its right side less its left.
+    left_rows, right_rows = read
     left_feed = _feed(
         left,
-        _bound_rows(left, op_spec.left_entity),
+        left_rows,
         on={**{key: key for key in on}, **_PERIOD},
         taken=compare,
     )
-    right_feed = _feed(right, _bound_rows(right, op_spec.right_entity), on={**on, **_PERIOD})
+    right_feed = _feed(right, right_rows, on={**on, **_PERIOD})
     return Outcome(
         result=result,
         feeds=(left_feed, replace(right_feed, adds=not compare)),
@@ -1212,12 +1211,13 @@ def _refuse_ratio_sides(
 class _SummedSides:
     """The rows the two sides of a share or a quotient sum, as `run_share_of` or `run_quotient_of`
     reads them (`two_sided.SummedRows`): `feeds` has the numerator's, whose amounts the result's
-    values count, and `divisor` the denominator's."""
+    values count, and `divisor` the denominator's, the `whole` of a share."""
 
     numerator: Input
     denominator: Input
     by: Sequence[str]
     totals_beside: bool
+    whole: bool = False
     feeds: tuple[Feed, ...] = field(default=(), init=False)
     divisor: Feed | None = field(default=None, init=False)
 
@@ -1230,7 +1230,6 @@ class _SummedSides:
                 self.numerator,
                 rows,
                 on=(*self.by, TIME_PERIOD_COLUMN),
-                in_part=True,
                 totals_beside=self.totals_beside,
             )
             self.feeds = (feed,)
@@ -1241,7 +1240,8 @@ class _SummedSides:
             if len(keys) > 1
             else _PERIOD
         )
-        self.divisor = _feed(self.denominator, rows, on=paired, totals_beside=self.totals_beside)
+        divisor = _feed(self.denominator, rows, on=paired, totals_beside=self.totals_beside)
+        self.divisor = replace(divisor, whole=self.whole)
 
 
 def _share_of(
@@ -1263,6 +1263,7 @@ def _share_of(
         denominator=denominator,
         by=numerator_by,
         totals_beside=memberships is not None,
+        whole=True,
     )
     result = run_with_refusals(
         "share_of",

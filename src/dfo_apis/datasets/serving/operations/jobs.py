@@ -53,7 +53,10 @@ count leaves out none. Only an insert meets the caps: a request that joins a liv
 refused by them, and a worker request reads its key again once it has the lock, so one that
 lost the race to a same-key insert joins that job. The hand-off of an inline job to the worker
 (`hand_off`) meets the same caps by the same counts, and fails the job at its attempt when it
-is over one. The caller's limits are the starting caller's, so a job failed at it reads as that
+is over one. Jobs started for anonymous callers (`guest_options`) share half of the backlog, counted in builds alone: an
+insert or a hand-off of one is refused unless `1 / GUEST_HEADROOM_SHARE` of the places stay
+free. Such a caller's queued jobs also count by its address, whichever subjects they were
+asked under. The caller's limits are the starting caller's, so a job failed at it reads as that
 caller's `429` to that caller alone, and as a retryable `503` to any caller that joined it
 (`problem_for`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
 `foreground` priority.
@@ -122,11 +125,13 @@ from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol, cast
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.amounts_check import record_unmade_check
 from dfo_apis.datasets.serving.operations.store import (
     _BACKLOG_LOCK_KEY,
     _CLAIM_INSTANT,
     _CLOCK,
     _NOW,
+    REBUILD_MODE_PREFIX,
     UNTRACKED_LEASE,
     OperationBacklogFull,
     OperationState,
@@ -203,6 +208,26 @@ DERIVE_INPUTS_MAX = 8
 CALLER_QUEUED_TOTAL_MAX = DERIVE_INPUTS_MAX + 1
 
 
+# A worker job for an anonymous caller leaves `1 / GUEST_HEADROOM_SHARE` of the backlog free, so
+# the builds of other callers and the repairs of stored versions still find a place.
+GUEST_HEADROOM_SHARE = 2
+
+GUEST_TIER = "anonymous"
+
+
+def guest_options(address: str | None) -> Mapping[str, object]:
+    """The options (`Job.options`) of a build job inserted for an anonymous caller, and of the
+    input jobs its build inserts. `address` is the key of the caller's address where its caller
+    key is a token's subject. Each worker attempt of a derived one is held to that caller's
+    limits (`v2_jobs`), and an inline attempt to the synchronous budget."""
+    return {"tier": GUEST_TIER} | ({} if address is None else {"address": address})
+
+
+def started_for_guest(options: Mapping[str, object]) -> bool:
+    """Whether `options` are those of a job inserted for an anonymous caller."""
+    return options.get("tier") == GUEST_TIER
+
+
 class CallerQueueFull(Exception):
     """Raised when a worker job would be inserted for a caller at `CALLER_QUEUED_MAX` or
     `CALLER_QUEUED_TOTAL_MAX`, `limit` being the one met by `queued` jobs. A request that joins
@@ -246,6 +271,11 @@ BACKLOG_FULL: Mapping[str, object] = {
     "detail": "The build queue is full.",
     "retry_after": 30,
 }
+GUEST_BACKLOG_FULL: Mapping[str, object] = {
+    **BACKLOG_FULL,
+    "detail": "Many builds are waiting. Ask again in a minute, or sign in.",
+    "retry_after": 60,
+}
 CALLER_QUEUE_FULL: Mapping[str, object] = {
     "status": 429,
     "code": "rate_limited",
@@ -255,9 +285,15 @@ CALLER_QUEUE_FULL: Mapping[str, object] = {
     f"waits on, and {CALLER_QUEUED_TOTAL_MAX} in all. Ask again once one has started.",
     "retry_after": 60,
 }
-# The problem of a job failed with `CALLER_QUEUE_FULL` as any caller other than the job's own
-# reads it (`problem_for`): the cap was the starting caller's, and a retry by another caller
-# inserts a build of its own.
+# `CALLER_QUEUE_FULL` as an anonymous caller reads it, whose queued jobs count by its address.
+GUEST_QUEUE_FULL: Mapping[str, object] = {
+    **CALLER_QUEUE_FULL,
+    "detail": f"{CALLER_QUEUE_FULL['detail']} Builds asked for from the same network without "
+    "signing in count together.",
+}
+# The problem of a job failed at a cap of its own caller (`CALLER_QUEUE_FULL`,
+# `GUEST_QUEUE_FULL`, `GUEST_BACKLOG_FULL`) as any other caller reads it (`problem_for`): a retry
+# by another caller inserts a build of its own.
 JOINED_QUEUE_FULL: Mapping[str, object] = {
     "status": 503,
     "code": "capacity_exhausted",
@@ -355,7 +391,7 @@ def new_job_id() -> str:
 
 def rebuild_mode(version_id: str) -> str:
     """The mode of a `rebuild=cv_...` request."""
-    return f"rebuild:{version_id}"
+    return f"{REBUILD_MODE_PREFIX}{version_id}"
 
 
 def job_fingerprint(*, kind: JobKind, dataset: str, mode: str, build_rule: str) -> str:
@@ -405,9 +441,9 @@ class Job:
     the inline attempts route 8 handed to the worker (`LiveJobStore.hand_off`), and
     `waiting_on` is the job a deferred job waits on, kept through the next claim so the resumed
     attempt can read that job's outcome, and cleared when the attempt records its inputs
-    (`record_inputs`). `options` is the JSON object the insert stored. Route 8 stores an empty
-    one, since callers of every tier share a job and each is admitted at the door
-    (`dfo_apis.v2.builds`). `swap_deferrals` counts the deferrals for a release swap alone, and
+    (`record_inputs`). `options` is the JSON object the insert stored: for a build started for
+    an anonymous caller, `guest_options`, and empty for any other. A later joiner of any tier
+    leaves it as it is. `swap_deferrals` counts the deferrals for a release swap alone, and
     `swap_deferred_since` is when the first of them was (`defer_job`). `read_at` is the store's clock at the statement that returned the
     row."""
 
@@ -555,13 +591,30 @@ def complete_job(
     caller's transaction, so the publication transaction fences on the attempt. Returns `None`
     when the attempt is stale or the job left `running`. `at` replaces the database clock in
     tests."""
-    return _update(
+    return _check_ended(
         tx,
-        set_sql="state = 'done', result_version = %s",
-        where_sql="id = %s AND state = 'running' AND attempt_count = %s",
-        params=(version_id, _STATEMENT_CLOCK, job_id, attempt),
-        clock=at,
+        _update(
+            tx,
+            set_sql="state = 'done', result_version = %s",
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            params=(version_id, _STATEMENT_CLOCK, job_id, attempt),
+            clock=at,
+        ),
     )
+
+
+def _check_ended(tx: Transaction, job: Job | None) -> Job | None:
+    """Record how `job` ended on the stored version it was to give again
+    (`amounts_check.record_unmade_check`), and return it. Every statement that ends a build passes
+    its job here, in its own transaction, and the sweep past the operation deadline writes the same record
+    (`store.fail_abandoned_operations`). One that gave the version again published its record."""
+    if job is None or job.kind != "build" or not job.mode.startswith(REBUILD_MODE_PREFIX):
+        return job
+    version_id = job.mode.removeprefix(REBUILD_MODE_PREFIX)
+    if job.status == "failed" or (job.status == "succeeded" and job.result_version != version_id):
+        retryable = job.status == "failed" and (job.problem or {}).get("action") == "retry"
+        record_unmade_check(tx, version_id, retryable=retryable, began=job.created_at)
+    return job
 
 
 def fence_job(tx: Transaction, *, job_id: str, attempt: int) -> Job | None:
@@ -590,7 +643,7 @@ def fail_job(
     """Fails a running job of this attempt with the problem body the synchronous call would
     answer, inside the caller's transaction. Returns `None` when the attempt is stale or the
     job left `running`. `at` replaces the database clock in tests."""
-    return _update(
+    ended = _update(
         tx,
         set_sql="state = 'failed', problem = %s, refusal_code = %s, retryable = %s",
         where_sql="id = %s AND state = 'running' AND attempt_count = %s",
@@ -604,6 +657,7 @@ def fail_job(
         ),
         clock=at,
     )
+    return _check_ended(tx, ended)
 
 
 def defer_job(
@@ -1071,8 +1125,8 @@ class LiveJobStore:
         attempt 1 under this call's lease. A `foreground` call that finds a queued build at
         `background` priority raises it to `foreground` (`_raise_to_foreground`) and counts as
         a write. A worker job starts `pending` with no dispatch, and its insert raises
-        `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
-        when `caller` is at a limit of `_caller_queue_full`. `needs` is the dataset and mode of
+        `OperationBacklogFull` when the live rows reach the backlog cap, or a guest's share of
+        it (`guest_options`), and `CallerQueueFull` when `caller` is at a limit of `_caller_queue_full`. `needs` is the dataset and mode of
         each input build the new one may wait on. A key whose last job failed out of memory
         within `OOM_REPEAT_WINDOW` returns that job. A new row stores `options`. A joined row keeps the `options` it has."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
@@ -1093,10 +1147,12 @@ class LiveJobStore:
                     if found is not None:
                         return self._joined(tx, clock, found, priority=priority)
                     if not inline:
-                        self._check_backlog(tx, clock)
+                        self._check_backlog(tx, clock, options=options or {})
                         needed = _live_job_ids(tx, needs, kind=kind, build_rule=build_rule)
                         if caller is not None and (
-                            full := _caller_queue_full(tx, caller, needed=needed)
+                            full := _caller_queue_full(
+                                tx, caller, options=options or {}, needed=needed
+                            )
                         ):
                             return full
                     inserted = self._insert(
@@ -1163,21 +1219,35 @@ class LiveJobStore:
         return found, False
 
     def _check_backlog(
-        self, tx: Transaction, clock: datetime | None, *, already_counted: int = 0
+        self,
+        tx: Transaction,
+        clock: datetime | None,
+        *,
+        options: Mapping[str, object],
+        already_counted: int = 0,
     ) -> None:
         """Raises `OperationBacklogFull` at the cap, under the backlog lock (`_lock_backlog`),
         which the caller has already taken. `already_counted` live rows are the caller's own
-        and are left out of the count."""
+        and are left out of the count, each a build. A job of `options` started for an anonymous
+        caller also leaves `1 / GUEST_HEADROOM_SHARE` of the places free of builds. Other live
+        rows, such as the checks v1 queues itself, do not count towards that share."""
         live = live_at(
             _NOW,
             now_minus(UNTRACKED_LEASE.total_seconds()),
             now_minus(self._deadline_seconds),
         )
         row = tx.fetch_one(
-            f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE {live}", (clock,)
+            "SELECT count(*) AS n, count(*) FILTER (WHERE kind = 'build') AS builds "
+            f"FROM datasets.operation, {_CLOCK} WHERE {live}",
+            (clock,),
         )
-        in_flight = (cast(int, row["n"]) if row is not None else 0) - already_counted
-        if in_flight >= self._backlog_max:
+        assert row is not None
+        in_flight = cast(int, row["n"]) - already_counted
+        builds = cast(int, row["builds"]) - already_counted
+        headroom = self._backlog_max // GUEST_HEADROOM_SHARE
+        if in_flight >= self._backlog_max or (
+            started_for_guest(options) and builds + headroom >= self._backlog_max
+        ):
             raise OperationBacklogFull(in_flight=in_flight, limit=self._backlog_max)
 
     def _insert(
@@ -1393,7 +1463,7 @@ class LiveJobStore:
 
         The job meets the caps a worker insert meets (`create_or_join`), under the same backlog
         lock: with the live rows other than itself at the backlog cap it fails at this attempt
-        with `BACKLOG_FULL`, and with its caller at a limit of `_caller_queue_full` with
+        with `BACKLOG_FULL`, or a guest's job at its share with `GUEST_BACKLOG_FULL`, and with its caller at a limit of `_caller_queue_full` with
         `CALLER_QUEUE_FULL`, the problems route 8 answers for those caps. `needs` is as
         `create_or_join` takes it, and `waiting_on` counts as one of its jobs. Returns the job as
         the statement left it, or `None` when the attempt is stale or the job left `running`."""
@@ -1411,14 +1481,18 @@ class LiveJobStore:
                 return None
             try:
                 # The running job is one of the live rows the cap counts.
-                self._check_backlog(tx, clock, already_counted=1)
+                self._check_backlog(tx, clock, options=current.options, already_counted=1)
             except OperationBacklogFull:
-                return fail_job(tx, job_id=id, attempt=attempt, problem=BACKLOG_FULL, at=clock)
+                full = GUEST_BACKLOG_FULL if started_for_guest(current.options) else BACKLOG_FULL
+                return fail_job(tx, job_id=id, attempt=attempt, problem=full, at=clock)
             needed = _live_job_ids(tx, needs, kind=current.kind, build_rule=current.build_rule)
             if waiting_on is not None:
                 needed.append(waiting_on)
-            if current.caller is not None and _caller_queue_full(tx, current.caller, needed=needed):
-                return fail_job(tx, job_id=id, attempt=attempt, problem=CALLER_QUEUE_FULL, at=clock)
+            if current.caller is not None and _caller_queue_full(
+                tx, current.caller, options=current.options, needed=needed
+            ):
+                full = GUEST_QUEUE_FULL if started_for_guest(current.options) else CALLER_QUEUE_FULL
+                return fail_job(tx, job_id=id, attempt=attempt, problem=full, at=clock)
             return self._settle(
                 tx,
                 clock,
@@ -1467,7 +1541,7 @@ class LiveJobStore:
             )
             held, uncounted = _LAPSED, 0
         moves = f"({retries} AND %s)"
-        return _update(
+        settled = _update(
             tx,
             set_sql=(
                 f"oom_attempts = {oom_counted}, "
@@ -1501,6 +1575,7 @@ class LiveJobStore:
             ),
             clock=clock,
         )
+        return _check_ended(tx, settled)
 
     def claim_dispatch_retry(
         self,
@@ -1769,16 +1844,17 @@ def _live_job_ids(
 
 def _queued_jobs(tx: Transaction, caller: str, *, needed: Collection[str] = ()) -> int:
     """How many queued jobs `caller` has, leaving out the jobs `needed` and every job they
-    wait on, directly or through others."""
+    wait on, directly or through others. For an address key, those started for an anonymous
+    caller at that address count too (`guest_options`)."""
     row = tx.fetch_one(
         "WITH RECURSIVE needed AS ("
         "SELECT id, waiting_on FROM datasets.operation WHERE id = ANY(%s) "
         "UNION SELECT o.id, o.waiting_on FROM datasets.operation o "
         "JOIN needed n ON o.id = n.waiting_on) "
         "SELECT count(*) AS n FROM datasets.operation "
-        f"WHERE {_V2} AND state = 'pending' AND caller = %s "
+        f"WHERE {_V2} AND state = 'pending' AND (caller = %s OR options->>'address' = %s) "
         "AND id NOT IN (SELECT id FROM needed)",
-        (list(needed), caller),
+        (list(needed), caller, caller),
     )
     return cast(int, row["n"]) if row is not None else 0
 
@@ -1786,12 +1862,13 @@ def _queued_jobs(tx: Transaction, caller: str, *, needed: Collection[str] = ()) 
 def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
     """The problem of the failed `job` as `caller`, a caller key, reads it: the stored problem,
     or `JOINED_QUEUE_FULL` for a job failed at its own caller's queue cap
-    (`CALLER_QUEUE_FULL`) read by any other caller. Every reader of a job's problem other
-    than the job's own caller passes its key, so the cap's `429` reaches only that caller."""
+    (`CALLER_QUEUE_FULL`) or at the guests' share of the backlog (`GUEST_BACKLOG_FULL`) read by
+    any other caller. Every reader of a job's problem other
+    than the job's own caller passes its key, so the cap's own problem reaches only that caller."""
     problem = job.problem
     if (
         problem is not None
-        and problem.get("cause") == CALLER_QUEUE_FULL["cause"]
+        and (problem.get("cause") == CALLER_QUEUE_FULL["cause"] or problem == GUEST_BACKLOG_FULL)
         and caller != job.caller
     ):
         return JOINED_QUEUE_FULL
@@ -1799,15 +1876,18 @@ def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
 
 
 def _caller_queue_full(
-    tx: Transaction, caller: str, *, needed: Collection[str]
+    tx: Transaction, caller: str, *, options: Mapping[str, object], needed: Collection[str]
 ) -> CallerQueueFull | None:
     """The refusal of a new worker job for `caller` that waits on the jobs `needed`: at
     `CALLER_QUEUED_MAX` queued jobs besides `needed` and the jobs those wait on, or at
-    `CALLER_QUEUED_TOTAL_MAX` with them. A job being handed off is `running`, so neither count
+    `CALLER_QUEUED_TOTAL_MAX` with them. A job whose `options` name an address meets both limits
+    by the address too. A job being handed off is `running`, so neither count
     takes it in. Runs under the backlog lock (`_lock_backlog`), so
     concurrent inserts for one caller cannot pass a limit together."""
+    address = options.get("address")
+    keys = [caller] if address is None or address == caller else [caller, str(address)]
     for limit, left_out in ((CALLER_QUEUED_MAX, needed), (CALLER_QUEUED_TOTAL_MAX, ())):
-        queued = _queued_jobs(tx, caller, needed=left_out)
+        queued = max(_queued_jobs(tx, key, needed=left_out) for key in keys)
         if queued >= limit:
             return CallerQueueFull(queued=queued, limit=limit)
     return None
@@ -1823,6 +1903,10 @@ __all__ = [
     "FILE_KINDS",
     "FILE_MODE_PREFIX",
     "FILE_RESTART_BACKOFF",
+    "GUEST_BACKLOG_FULL",
+    "GUEST_HEADROOM_SHARE",
+    "GUEST_QUEUE_FULL",
+    "GUEST_TIER",
     "INTERNAL_ERROR",
     "JOB_ID_PREFIX",
     "JOB_KINDS",
@@ -1849,6 +1933,7 @@ __all__ = [
     "file_fingerprint",
     "file_jobs_of",
     "file_restart_at",
+    "guest_options",
     "insert_file_job",
     "insert_file_jobs",
     "insert_missing_file_jobs",
@@ -1862,4 +1947,5 @@ __all__ = [
     "rebuild_mode",
     "recover_retries",
     "retry_failed_file_jobs",
+    "started_for_guest",
 ]

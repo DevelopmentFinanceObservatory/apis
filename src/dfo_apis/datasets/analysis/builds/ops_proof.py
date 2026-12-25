@@ -80,7 +80,7 @@ from dfo_analysis_engine.spec.recipe import (
     normal_form_hash,
     rolling_places,
 )
-from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, type_column
 from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
     StoredVersions,
@@ -127,10 +127,11 @@ from dfo_apis.stores.database.v2_versions import IdMapping
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "13"
+PROOF_CHECKS = "14"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -145,7 +146,7 @@ reads a rank that states no aggregation as the sum or mean of each line's one va
 legacy root without its group totals only where the root asked for that, and the definition's as the
 derived build does; "11" reads a rank that states no window and no aggregation as the rank of the one
 year its input has, and holds it where that is not known; "13" reads a root that states the sum of
-its statistical variables as one that states none."""
+its statistical variables as one that states none; "14" reads a filter on a level of place."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -211,6 +212,8 @@ _REFUSALS: dict[type[Exception], ProofReason] = {
     CapabilityUnavailable: ProofReason.RESHAPE_REFUSED,
     AnalysisTooLarge: ProofReason.OVER_CEILING,
     OverCeilingError: ProofReason.OVER_CEILING,
+    # A type the graph did not give tells nothing of the recipe, so `OpsProver.prove` reads it again.
+    GraphReadError: ProofReason.INPUT_UNREADABLE,
 }
 _REFUSED = tuple(_REFUSALS)
 
@@ -231,6 +234,10 @@ class Unproven:
 
     reason: str
     at: str
+
+
+def _is_unread(proof: object) -> bool:
+    return isinstance(proof, Unproven) and proof.reason == ProofReason.INPUT_UNREADABLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,12 +422,13 @@ def rows_digests(
         name: InputVersion(dataset_id=dataset_id, version_id=inputs.heads[dataset_id])
         for name, dataset_id in definition["inputs"].items()
     }
+    by_name = {name: lines[dataset_id] for name, dataset_id in definition["inputs"].items()}
     request = derived_request(
         definition,
         versions=versions,
-        lines={name: lines[dataset_id] for name, dataset_id in definition["inputs"].items()},
+        lines=by_name,
     )
-    reading = source.reading(definition)
+    reading = source.reading(definition, lines=by_name)
     reading.read_inputs_again(definition, versions)
     return legacy, compute(request, reading)
 
@@ -440,14 +448,20 @@ class OpsProver:
 
     def prove(self, ops_ids: Iterable[str]) -> list[OpsOutcome]:
         """The outcome of each of `ops_ids`, in order, storing a proof per normal form it
-        proves."""
+        proves. One whose inputs could not be read is proven once more after the others, since a
+        read that failed can pass a second time."""
         ids = list(dict.fromkeys(ops_ids))
         with self.store.transaction() as tx:
             recipes = ops_proofs.recipes_of(tx, ids)
         by_id: dict[str, list[StoredRecipe]] = {}
         for recipe in recipes:
             by_id.setdefault(recipe.subject_id, []).append(recipe)
-        return [self._outcome(ops_id, by_id.get(ops_id, [])) for ops_id in ids]
+        found = {ops_id: self._outcome(ops_id, by_id.get(ops_id, [])) for ops_id in ids}
+        self.proven = {key: proof for key, proof in self.proven.items() if not _is_unread(proof)}
+        for ops_id in ids:
+            if _is_unread(found[ops_id].unproven):
+                found[ops_id] = self._outcome(ops_id, by_id[ops_id])
+        return [found[ops_id] for ops_id in ids]
 
     def _outcome(self, ops_id: str, recipes: Sequence[StoredRecipe]) -> OpsOutcome:
         if not recipes:
@@ -595,7 +609,9 @@ class OpsProver:
                     return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
                 except _REFUSED as exc:
                     return Unproven(_refusal_reason(exc), at=at)
-                read = (tuple(role_columns(frame)), tuple(frame.columns))
+                # The build supplies the types of the places that a filter keeps a level of.
+                types = [type_column(role) for role in TYPED_ROLES if role in frame.columns]
+                read = (tuple(role_columns(frame)), (*frame.columns, *types))
                 self.read_columns[head.version_id] = read
             roots[old] = MappedRoot(
                 dataset_id=dataset_id,

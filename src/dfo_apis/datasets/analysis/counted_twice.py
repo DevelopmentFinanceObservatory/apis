@@ -30,10 +30,12 @@ from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
 
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import (
+    Checked,
     CountedTwice,
     Memberships,
     PlaceOverlap,
     PlacesNotTold,
+    SeriesFacts,
 )
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.run.evaluate import Evaluation, RootFrame
@@ -43,18 +45,32 @@ from dfo_apis.datasets.analysis.place_overlaps import (
     PlaceOverlaps,
     first_day,
     in_all_from,
+    is_country,
     overlap_from,
 )
 from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
-from dfo_data_tools.indexes.code_index.model.declarations import PARTIES_COUNTED_IN_TOTALS
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    MEMBERS_FUND,
+    PARTIES_COUNTED_IN_TOTALS,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.series_relations import (
+    SeriesDefinition,
+    SeriesRelations,
+    at_one_date,
+    gives_bilaterally,
+    party_inside,
+    passes_on,
+    receives_core,
+)
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
     EnrichmentLookup,
     row_party_cell,
 )
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +165,8 @@ class BuildReads(OverlapReads):
     """The check of a run that starts again where the graph fails. Each read has until `deadline`,
     the run's own, and takes none of `CHECK_BUDGET_S`, so that a slow graph is no reason to leave an
     overlap unknown. `unread` is the first error of a read, one past its byte cap included, after
-    which the run reads no more."""
+    which the run reads no more. Whether another run may settle a check is for each of them to say
+    (`dfo_analysis_engine.kernel.memberships.Checked.cut`), and `failed` is not read for it."""
 
     deadline: float | None = None
     unread: GraphReadError | None = None
@@ -188,7 +205,10 @@ def run_memberships(
 ) -> Memberships:
     """The members of each party total `codes` declares, the places that overlap by the declared
     lists and the graph `reads`, the kind and class of each party, and the variables each
-    of `roots`, by its index in `frames`, summed when it was read."""
+    of `roots`, by its index in `frames`, summed when it was read.
+
+    `Memberships.series` is `None`, so that no two series are compared, no years and no shares. A
+    caller that has words for each fault puts `series_facts` there."""
     summed = _summed_variables(roots, frames)
     overlaps = PlaceOverlaps(reads=reads)
     parties = _Parties(codes=codes)
@@ -205,16 +225,48 @@ def run_memberships(
         may_meet=lambda _role, one, other: parties.may_meet(one, other),
         party=functools.partial(_party, codes),
         variables=lambda stat_var: summed.get(stat_var) or frozenset({stat_var}),
+        single=lambda role, ref: is_country(ref) if role == PLACE_ROLE else parties.is_party(ref),
+        inside=functools.partial(_inside, codes),
+        series=None,
         failed=reads.fail,
         spent=reads.spent,
+    )
+
+
+def series_facts(codes: CodeIndex, *, unlisted: Mapping[str, SeriesDefinition]) -> SeriesFacts:
+    """What `codes` and the declared definitions tell of the series of a run, with those of the
+    variables it does not list, by the bare dcid of each, from the graph. One in neither is not
+    known to be a flow, a stock or a part of any other."""
+    relations = SeriesRelations(codes, unlisted)
+    return SeriesFacts(
+        relate=relations,
+        relate_sums=relations.of_sums,
+        passes_on=functools.partial(passes_on, index=codes),
+        receives_core=functools.partial(receives_core, index=codes),
+        gives_bilaterally=functools.partial(gives_bilaterally, index=codes),
+        funds=funds,
+        at_one_date=functools.partial(at_one_date, unlisted=unlisted, index=codes),
+    )
+
+
+def funds(donor: str, passer: str, period: str) -> bool:
+    """`dfo_analysis_engine.kernel.memberships.Funds` by the groups whose members pay for a donor
+    (`MEMBERS_FUND`), given those that are members today and had joined when `period` began."""
+    from dfo_data_tools.indexes.entity_resolution.pack.place_members import join_days
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    if (group := MEMBERS_FUND.get(passer)) is None:
+        return False
+    return bool(
+        in_all_from(first_day(period), [donor], join_days(shared_membership_policy(), group))
     )
 
 
 def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapReads) -> Evaluation:
     """`evaluation` with the names of the places and parties its values count twice, from `codes`
     and then the graph. One whose name is not known or cannot be read is given as its ref."""
-    found = evaluation.counted_twice
-    if found is None:
+    checked = evaluation.counted_twice
+    if (found := checked.found) is None:
         return evaluation
     refs = sorted({ref for ref in (*found.refs, found.member) if ref})
     names = {
@@ -223,13 +275,19 @@ def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapRe
         if (party := codes.parties.get(ref)) is not None and party.label
     }
     names |= reads.names([ref for ref in refs if ref not in names])
-    return replace(evaluation, counted_twice=replace(found, names=names)) if names else evaluation
+    if not names:
+        return evaluation
+    return replace(evaluation, counted_twice=Checked(replace(found, names=names), checked.cut))
 
 
-def counted_twice_message(found: CountedTwice, *, with_refs: bool = True) -> str:
-    """The words of the `places_or_donors_overlap` warning for `found`, each place or donor by its
+def counted_twice_message(found: CountedTwice | None, *, with_refs: bool = True) -> str:
+    """The words of the `places_or_donors_overlap` warning for `found`, or for a check that could not
+    be made where it is `None`, each place or donor by its
     name with its ref, or without where not `with_refs`, and by its ref alone where `found` has no
     name for it."""
+
+    if found is None:
+        return places_or_donors_overlap_message([], shared=None, in_some_years=None, period="")
 
     def shown(ref: str) -> str:
         name = found.names.get(ref, ref)
@@ -334,7 +392,8 @@ class _Parties:
 
     def _join_days(self, ref: str) -> JoinDays:
         """The day each member of `ref` joined it. What a total counts beside its group's members
-        is in it in every year. A member of a donor total whose day no source gives has
+        is in it in every year, and so are those that began the group, since a total with a figure
+        from before that has them or nobody. A member of a donor total whose day no source gives has
         `_DAY_NOT_KNOWN`, since a total such as non-DAC countries may lack it in any year."""
         from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
             countries_of,
@@ -351,7 +410,9 @@ class _Parties:
                 of_group = countries_of(policy, group) or frozenset()
                 more = {*(total_members(self.codes, ref) or ()), ref} - of_group
                 unknown = dict.fromkeys(of_group if of_donors else (), _DAY_NOT_KNOWN)
-                days = {**unknown, **(days or {}), **dict.fromkeys(more, "")}
+                began = min((days or {}).values(), default="")
+                joined = {each: "" if day == began else day for each, day in (days or {}).items()}
+                days = {**unknown, **joined, **dict.fromkeys(more, "")}
             self._days[ref] = days
         return self._days[ref]
 
@@ -363,8 +424,8 @@ class _Parties:
     def _members(self, ref: str) -> frozenset[str]:
         """The parties in `ref` today, none of them a total."""
         if ref not in self._inside:
-            held = {ref} if self._is_party(ref) else total_members(self.codes, ref)
-            self._inside[ref] = frozenset(filter(self._is_party, held or ()))
+            held = {ref} if self.is_party(ref) else total_members(self.codes, ref)
+            self._inside[ref] = frozenset(filter(self.is_party, held or ()))
         return self._inside[ref]
 
     def _reach(self, ref: str) -> frozenset[str] | None:
@@ -381,7 +442,7 @@ class _Parties:
         )
         from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
-        if self._is_party(ref):
+        if self.is_party(ref):
             return frozenset({*self.codes.party_ancestors(ref), *self.codes.party_descendants(ref)})
         row, members = self.codes.parties.get(ref), total_members(self.codes, ref)
         if row is None or row.totals is None or members is None:
@@ -390,10 +451,15 @@ class _Parties:
             return None
         return members | past_countries(shared_membership_policy(), row.totals) | {ref}
 
-    def _is_party(self, ref: str) -> bool:
+    def is_party(self, ref: str) -> bool:
         """Whether `ref` is one party in every dataset."""
         row = self.codes.parties.get(ref)
         return row is not None and {row.kind, *(kind for _, kind in row.dataset_kinds)} == {"party"}
+
+
+def _inside(codes: CodeIndex, role: str, ref: str, total: str) -> bool:
+    axis = role_key_axis(role)
+    return axis is not None and party_inside(ref, total, axis=axis, index=codes)
 
 
 def _party(

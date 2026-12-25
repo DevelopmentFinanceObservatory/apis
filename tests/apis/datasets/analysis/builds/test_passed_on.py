@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
 from tests.apis.v2.support import schema_errors
 
 _PLACES = Lines(keys=frozenset({"place"}), base=True)
+_AT_LEVEL = {"Country": {"country/KEN", "country/SOM"}, "City": {"wikidataId/Q3870"}}
 _COUNTRIES = {
     "code": "coverage_below_scope",
     "severity": "warn",
@@ -44,11 +46,16 @@ def _growth(source: str = "a") -> dict[str, Any]:
     return {"as": "change", "op": "growth", "input": source, "period": period}
 
 
+def _pair_of(left: str, right: str) -> dict[str, Any]:
+    return {"as": "t", "op": "compare", "input": left, "of": right, "operation": "sum"}
+
+
 def _passed(
     cautions: dict[str, list[dict[str, Any]]],
     *steps: dict[str, Any],
     own: tuple[dict[str, Any], ...] = (),
     last_step: dict[str, Any] | None = None,
+    several: Collection[str] = (),
 ) -> list[dict[str, Any]]:
     inputs = {name: "spec_" + name * 32 for name in cautions}
     definition = canonical_definition(
@@ -61,6 +68,8 @@ def _passed(
         own=own,
         steps_of=lambda _: () if last_step is None else (last_step,),
         sides=Sides(definition["steps"], {name: f"measure {name}" for name in inputs}),
+        several=dict.fromkeys(inputs, several),
+        at_level=lambda places, level: frozenset(places) & _AT_LEVEL[level],
     )
     for warning in found:
         assert not schema_errors("Warning", warning)
@@ -150,6 +159,24 @@ def test_a_filter_clears_only_the_caution_of_places_it_leaves_out(caution, place
     assert bool(_passed({"a": [caution]}, kept)) == holds
 
 
+@pytest.mark.parametrize(
+    ("caution", "level", "holds"),
+    [
+        (_SOMALIA, "Country", True),
+        (_SOMALIA, "City", False),
+        # Every country with data is still not every country.
+        (_COUNTRIES, "Country", True),
+    ],
+    ids=["at-the-level", "at-another", "countries-with-data"],
+)
+def test_a_filter_on_a_level_clears_the_caution_of_places_at_no_such_level(caution, level, holds):
+    kept = {**_KENYA, "where": {"column": "place", "place_level": level}}
+
+    assert bool(_passed({"a": [caution]}, kept, _rank("kenya"))) == holds
+    # A rank before the filter read every place.
+    assert _passed({"a": [caution]}, _rank(), {**kept, "input": "top"})
+
+
 def _step_caution(code: str, *members: str, count: int | None = None, **params: Any) -> dict:
     return {
         "code": code,
@@ -210,6 +237,23 @@ def test_a_caution_about_members_the_filter_leaves_out_is_left_out(
     assert all(warning["detail"].startswith('In the figures of "measure a": ') for warning in found)
 
 
+@pytest.mark.parametrize(
+    ("kind", "where", "holds"),
+    [
+        ("level_unknown", {"place_level": "Country"}, True),
+        ("level_unknown", {"in": ["country/KEN"]}, False),
+        ("unmatched", {"place_level": "Country"}, False),
+    ],
+)
+def test_a_place_of_unknown_level_stays_named_under_another_filter_on_a_level(kind, where, holds):
+    caution = _step_caution("members_left_out", "country/ZZZ", kind=kind)
+    kept = {**_KENYA, "where": {"column": "place", **where}}
+
+    found = _passed({"a": [caution]}, kept, last_step={"as": "last", "op": "filter"})
+
+    assert len(found) == holds
+
+
 def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label():
     def stated(code: str, **params: Any) -> dict[str, Any]:
         return {"code": code, "severity": "warn", "detail": code, **params}
@@ -218,12 +262,97 @@ def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label()
     overlap = stated("places_or_donors_overlap", params=pair)
     summed = {**stated("reporters_summed"), "detail": reporters_summed_message()}
     cautions = [overlap, stated("reporters_combined"), stated("enrichment_unavailable")]
+    lacking = {
+        "reasons": ["codes_without_data"],
+        "codes": [{"id": "DAC1AidType1010", "label": "Grants"}],
+        "code_count": 1,
+        "places": [{"id": "country/KEN", "label": "Kenya"}],
+        "count": 1,
+    }
+    absent = {**stated("coverage_below_scope", params=lacking), "detail": "It lacks Grants."}
 
-    assert _passed({"a": [summed, *cautions]}, _rank(), own=(overlap, summed)) == []
+    assert _passed({"a": [summed, absent, *cautions]}, _rank(), own=(overlap, summed, absent)) == []
+    [passed] = _passed({"a": [absent]}, _KENYA)
+    assert passed["params"] == lacking and not schema_errors("Warning", passed)
+    assert absent["detail"] in passed["detail"]
     assert [
         warning["code"] for warning in _passed({"a": [summed], "b": cautions}, _pair_of("a", "b"))
     ] == ["reporters_summed", "places_or_donors_overlap"]
 
 
-def _pair_of(left: str, right: str) -> dict[str, Any]:
-    return {"as": "t", "op": "compare", "input": left, "of": right, "operation": "sum"}
+_GHANA = {**_KENYA, "where": {"column": "place", "in": ["country/GHA"]}}
+
+
+@pytest.mark.parametrize(
+    ("step", "last_step", "several", "count", "holds"),
+    [
+        (_GHANA, None, {"place"}, 1, False),
+        (_KENYA, None, {"place"}, 1, True),
+        # The parties named are of a column the rows no longer have.
+        (_GHANA, None, set(), 1, True),
+        # Some of the parties are not named.
+        (_GHANA, None, {"place"}, 6, True),
+        (_GHANA, _pair_of("a", "b"), {"place"}, 1, True),
+        # Ghana's position was taken among the others.
+        (_GHANA, _rank(), {"place"}, 1, True),
+        (_rank(), None, {"place"}, 1, True),
+    ],
+    ids=[
+        "another",
+        "the-one",
+        "one-party",
+        "not-all-named",
+        "of-two-sides",
+        "of-a-rank",
+        "not-filtered",
+    ],
+)
+def test_a_filter_clears_the_codes_a_sum_lacks_for_the_parties_it_leaves_out(
+    step, last_step, several, count, holds
+):
+    lacking = {
+        "code": "coverage_below_scope",
+        "severity": "warn",
+        "detail": "It lacks Grants.",
+        "params": {
+            "reasons": ["codes_without_data"],
+            "codes": [{"id": "DAC1AidType1010", "label": "Grants"}],
+            "code_count": 1,
+            "places": [{"id": "country/KEN", "label": "Kenya"}],
+            "count": count,
+        },
+    }
+
+    found = _passed({"a": [lacking]}, step, last_step=last_step, several=several)
+
+    assert len(found) == holds
+
+
+def test_two_faults_of_the_same_two_series_are_both_stated():
+    members = [{"id": "Aid", "label": "Aid"}, {"id": "Grants", "label": "Grants"}]
+    base = {"code": "amounts_overlap", "severity": "warn"}
+    adds = {**base, "detail": "Adds.", "params": {"members": members, "check": "series"}}
+    divides = {**base, "detail": "Divides.", "params": {"members": members, "check": "share"}}
+
+    assert len(_passed({"a": [divides]}, _rank(), own=(adds,))) == 1
+    assert _passed({"a": [divides]}, _rank(), own=(divides,)) == []
+
+
+def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_input_gave_its_own():
+    members = [{"id": "Debt", "label": "Debt"}]
+    inner = {
+        "code": "amounts_overlap",
+        "severity": "warn",
+        "detail": "A figure here adds up Debt.",
+        "params": {"members": members, "inputs": ["x"]},
+    }
+    own = {**inner, "params": {"members": members, "inputs": ["a"]}}
+    named = [{"id": "Debt", "label": "Debt stocks"}]
+    in_another_year = {**own, "params": {"members": named, "period": "2015"}}
+    of_another = {**own, "params": {"members": [{"id": "Aid", "label": "Aid"}]}}
+
+    assert _passed({"a": [inner]}, _rank(), own=(own,)) == []
+    assert _passed({"a": [inner]}, _rank(), own=(in_another_year,)) == []
+    assert len(_passed({"a": [inner]}, _rank(), own=(of_another,))) == 1
+    [warning] = _passed({"a": [inner]}, _rank())
+    assert (warning["inputs"], warning["params"]) == (["a"], {"members": members})

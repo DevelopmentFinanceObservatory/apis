@@ -33,6 +33,7 @@ reason the templates cannot describe. Neither raises.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -477,7 +478,9 @@ class _Words:
         """The labels of the entities that tell the step's inputs in two roles apart. They are
         the entities in the one role column of the two sides (`_sides`) that differs, such as
         `donor` in `{"donor": GBR, "recipient": KEN}` against `{"donor": FRA, "recipient":
-        KEN}`. `None` when no column, or more than one, differs, or a value has no label."""
+        KEN}`. `None` when no column, or more than one, differs, a value has no label, or the
+        steps under the two inputs differ in anything else (`_same_but`), such as a filter on
+        another code or year, which the entities alone would hide."""
         sides = _sides(self.step)
         first, second = sides.get(role, {}), sides.get(other, {})
         differing = {
@@ -490,11 +493,45 @@ class _Words:
         (column,) = differing
         if column not in first or column not in second:
             return None
+        if not self._same_but(column, {role: first[column], other: second[column]}):
+            return None
         first_label = self.vocabulary.label(first[column])
         second_label = self.vocabulary.label(second[column])
         if first_label is None or second_label is None:
             return None
         return first_label, second_label
+
+    def _same_but(self, column: str, entities: Mapping[str, str]) -> bool:
+        """Whether the steps under the inputs in the roles of `entities` are the same but for the
+        entity that each keeps in `column`. Stored inputs are the same where they read alike."""
+
+        def under(step_input: StepInput | None, entity: str) -> object:
+            if isinstance(step_input, VersionRef):
+                return version_label(step_input, self.vocabulary)
+            step = self.steps.get(step_input) if isinstance(step_input, str) else None
+            if step is None:
+                return step_input
+            read = step.input if step.input is not MISSING else None
+            below = (
+                {name: under(each, entity) for name, each in sorted(_inputs(step).items())}
+                if _inputs(step)
+                else under(read, entity)
+            )
+            if step.op == "retrieve":
+                return below
+            if (kept := _predicates(step)) is None:
+                return [step.op, _params(step), below]
+            texts = {
+                _json_text("own" if _kept_entity(each, column) == entity else each) for each in kept
+            }
+            # Filters in a row keep the same rows in any order.
+            if isinstance(below, _Kept):
+                return _Kept(below.predicates | texts, below.of)
+            return _Kept(frozenset(texts), below)
+
+        inputs = _inputs(self.step)
+        texts = {repr(under(inputs.get(role), entity)) for role, entity in entities.items()}
+        return len(texts) == 1
 
     def narrowed_to(self, role: str, name: str) -> str | None:
         """The labels of the entities the step itself narrowed its input in `role` to that
@@ -502,15 +539,15 @@ class _Words:
         `<role>_entity` parameter (`left_entity: {"donor": "dcid:FRA"}`) in column order, each
         as a bracket has it (`_entity_words`), joined by ", ". `None` when the parameter is
         absent or empty, a value has no label, or `name` states every value. An input
-        retrieved for one entity has it in `sides` but binds none here.
+        retrieved for one entity has it in `sides` but binds none here. What the filters under
+        the side keep follows, whatever `name` says, where the two sides differ in it
+        (`side_filters`).
 
         Whether the input's version already binds an entity is not recorded with the step, so
         the words decide: a version's label is composed from the entities it binds ("net
         disbursements from United Kingdom to Ghana"), and the step's narrowing to one of them
         adds nothing."""
-        binding = _bindings(self.step).get(role)
-        if binding is None:
-            return None
+        binding = _bindings(self.step).get(role, {})
         labels = [self.vocabulary.label(dcid) for dcid in binding.values()]
         if any(label is None for label in labels):
             return None
@@ -519,7 +556,30 @@ class _Words:
             for label in labels
             if label is not None and not _states(name, label)
         ]
+        # A name can have the text of a filter and not mean it: "constant 2020 prices" is no year.
+        filters = dict.fromkeys(self.side_filters().get(role, ()))
+        unstated += [_entity_words(word) for word in filters if word not in labels]
         return ", ".join(unstated) or None
+
+    def side_filters(self) -> dict[str, list[str]]:
+        """What the filters under each of the step's two inputs keep, in words. Empty where both
+        keep the same, or where one filter has no words, so that both sides are stated or
+        neither. A comparison of two inputs that read alike states none: its name is the
+        entities' (`entities_apart`), since the inputs can differ in more than their filters."""
+        inputs = _inputs(self.step)
+        if len(inputs) != 2 or (
+            self.step.op == "compare" and self.input_name("left") == self.input_name("right")
+        ):
+            return {}
+        kept = {role: _kept_under(each, self.steps, through=False) for role, each in inputs.items()}
+        if len({frozenset(each) for each in kept.values()}) == 1:
+            return {}
+        found: dict[str, list[str]] = {}
+        for role, each in kept.items():
+            if (words := _all_words(each, self.vocabulary)) is None:
+                return {}
+            found[role] = words
+        return found
 
     def side(self, role: str, name: str) -> str:
         """`name`, the words for the step's input in `role`, followed by the entities the step
@@ -532,9 +592,13 @@ class _Words:
 
     def same_series(self, role: str, other: str) -> bool:
         """Whether the step's inputs in two roles are one observation group: one variable (`same_variable`)
-        that the step narrows alike on both sides, or on neither."""
+        that the step and the filters under it narrow alike on both sides, or on neither."""
         bindings = _bindings(self.step)
-        return self.same_variable(role, other) and bindings.get(role) == bindings.get(other)
+        return (
+            self.same_variable(role, other)
+            and bindings.get(role) == bindings.get(other)
+            and not self.side_filters()
+        )
 
     def input_words(self, role: str | None = None) -> str:
         """The input's name, else the id it is stored under."""
@@ -579,6 +643,37 @@ class _Words:
         "party"."""
         noun = self.role_noun(role)
         return (noun.singular, noun.plural) if noun is not None else ("party", "parties")
+
+
+@dataclass(frozen=True, slots=True)
+class _Kept:
+    """The `predicates` of the filters in a row over `of`."""
+
+    predicates: frozenset[str]
+    of: object
+
+    def __repr__(self) -> str:
+        return repr((sorted(self.predicates), self.of))
+
+
+def _json_text(value: object) -> str:
+    return json.dumps(value, sort_keys=True)
+
+
+def _predicates(step: Step) -> list[object] | None:
+    """The predicates of a `filter`, `None` for any other step and for one that lists none."""
+    held = _params(step).get("predicates") if step.op == "filter" else None
+    return held if isinstance(held, list) else None
+
+
+def _kept_entity(predicate: object, column: str) -> str | None:
+    """The bare dcid of the one entity that `predicate` keeps in `column`, `None` for any other."""
+    if not isinstance(predicate, dict) or predicate.get("column") != column:
+        return None
+    values = predicate.get("values")
+    if isinstance(values, list) and len(values) == 1 and isinstance(values[0], str):
+        return values[0].removeprefix(_DCID_PREFIX)
+    return None
 
 
 def _states(words: str, label: str) -> bool:
@@ -1347,6 +1442,183 @@ def step_output_names(
         if (name := _output_name(words)) is not None:
             names[words.step.id] = name
     return names
+
+
+_NAMED_MEMBERS: Final = 3
+"""The most members of a filter that a name states."""
+
+_TIME_WORDS: Final = {"eq": "", "ge": "from ", "le": "to ", "gt": "after ", "lt": "before "}
+
+
+def names_apart(
+    names: Mapping[str, str],
+    *,
+    steps: Sequence[Step],
+    written: Mapping[str, str],
+    vocabulary: Vocabulary,
+    limit: int,
+) -> dict[str, str]:
+    """`names`, the names of variables that one frame can hold, with words in brackets after each
+    of those that are alike, within `limit` characters: "share of gross ODA (Health)". The words
+    are the members and the years that the filters under one variable keep and those under the
+    others do not, on the side its name states first, else on the other side, else its place
+    among them. `written` is the id of the step that names each variable, where one does."""
+    by_id = {step.id: step for step in steps}
+    apart = dict(names)
+    alike: dict[str, list[str]] = {}
+    for ref, name in names.items():
+        alike.setdefault(name, []).append(ref)
+    for name, refs in alike.items():
+        if len(refs) < 2:
+            continue
+        others = {each for ref, each in apart.items() if ref not in refs}
+        of = [_two_sided(written.get(ref), by_id) for ref in refs]
+        for second in (False, True):
+            words = _filter_words(of, by_id, vocabulary, second=second)
+            made = _bracketed(name, words, limit=limit)
+            if made is not None and not others & set(made):
+                break
+        else:
+            made = []
+            place = 0
+            while len(made) < len(refs):
+                place += 1
+                [one] = _bracketed(name, [str(place)], limit=limit) or [name]
+                if one not in others:
+                    made.append(one)
+        apart.update(zip(refs, made, strict=True))
+    return apart
+
+
+_ENDING: Final = re.compile(r" \([^()]*\)$|, [^,]* minus .*$")
+"""What a name says at its end of the members it is narrowed to: "(France, 2020)", or ", France
+minus Germany"."""
+
+
+def split_name(name: str) -> tuple[str, str]:
+    """`name` without the members at its end (`_ENDING`), and those, empty where it has none."""
+    found = _ENDING.search(name)
+    return (name, "") if found is None else (name[: found.start()], name[found.start() :])
+
+
+def closed_name(name: str) -> str:
+    """`name`, the start of a longer one, without the words of a bracket that the cut left open."""
+    is_open = name.count("(") > name.count(")")
+    return (name[: name.rindex("(")] if is_open else name).rstrip()
+
+
+def cut_name(name: str, limit: int) -> str:
+    """`name` within `limit` characters, shortened before the members at its end, so no member is
+    cut. Members that leave less than a quarter of `limit` to the name are left out."""
+    if len(name) <= limit:
+        return name
+    start, ending = split_name(name)
+    if len(ending) > limit * 3 // 4:
+        ending = ""
+    return closed_name(start[: limit - len(ending)]) + ending
+
+
+def _bracketed(name: str, words: Sequence[str | None], *, limit: int) -> list[str] | None:
+    """`name` with each of `words` in brackets, and alone for an empty one. `None` where one is
+    unknown or too long, or two are the same."""
+    made: list[str] = []
+    for word in words:
+        if word is None or len(word) > limit // 2:
+            return None
+        end = f" ({_entity_words(word)})" if word else ""
+        made.append(cut_name(name, limit - len(end)) + end)
+    return made if len(set(made)) == len(made) else None
+
+
+_SIDES: Final = {
+    "share": ("numerator", "denominator"),
+    "quotient": ("numerator", "denominator"),
+    "compare": ("right", "left"),
+    "sum": ("left", "right"),
+}
+"""The two sides of a step, the one that its name states first in front."""
+
+_OTHER_SIDE_WORDS: Final = {"share": "of", "quotient": "per", "sum": "plus"}
+
+
+def _two_sided(step_id: str | None, steps: Mapping[str, Step]) -> Step | None:
+    """The step of two sides that `step_id` is, or has its values from."""
+    step = steps.get(step_id or "")
+    while step is not None and step.op not in _SIDES:
+        step = steps.get(step.input) if isinstance(step.input, str) else None
+    return step
+
+
+def _filter_words(
+    of: Sequence[Step | None], steps: Mapping[str, Step], vocabulary: Vocabulary, *, second: bool
+) -> list[str | None]:
+    """The words of the filters under one side of each step of `of`, the `second` or the first,
+    that are not under them all. A difference has those of both its sides, or none."""
+    held = [
+        {} if step is None else _kept_under(_inputs(step).get(_SIDES[step.op][second]), steps)
+        for step in of
+    ]
+    in_all = set.intersection(*(set(each) for each in held))
+    words: list[str | None] = []
+    for step, each in zip(of, held, strict=True):
+        if step is not None and step.op == "compare":
+            sides = [
+                _all_words(_kept_under(_inputs(step).get(role), steps), vocabulary)
+                for role in _SIDES[step.op]
+            ]
+            words.append(
+                " minus ".join(", ".join(side or ()) for side in sides) if all(sides) else None
+            )
+            continue
+        own = _all_words(
+            {text: kept for text, kept in each.items() if text not in in_all}, vocabulary
+        )
+        lead = f"{_OTHER_SIDE_WORDS[step.op]} " if step is not None and second and own else ""
+        words.append(None if own is None else lead + ", ".join(own))
+    return words
+
+
+def _kept_under(
+    step_input: StepInput | None, steps: Mapping[str, Step], *, through: bool = True
+) -> dict[str, object]:
+    """The predicates of the filters under a step, by their text. Those of a step of two sides are
+    the ones under the side that its name states first, or none unless `through`."""
+    step = steps.get(step_input) if isinstance(step_input, str) else None
+    if step is None:
+        return {}
+    if inputs := _inputs(step):
+        first = inputs.get(_SIDES[step.op][0]) if through and step.op in _SIDES else None
+        return _kept_under(first, steps)
+    below = _kept_under(step.input if step.input is not MISSING else None, steps, through=through)
+    return {**below, **{_json_text(each): each for each in _predicates(step) or ()}}
+
+
+def _all_words(kept: Mapping[str, object], vocabulary: Vocabulary) -> list[str] | None:
+    """The words of each predicate of `kept`, `None` where one has none."""
+    worded = [_kept_words(each, vocabulary) for each in kept.values()]
+    known = [word for word in worded if word is not None]
+    return known if len(known) == len(worded) else None
+
+
+def _kept_words(predicate: object, vocabulary: Vocabulary) -> str | None:
+    """What `predicate` keeps, as a name states it: "Health", "France and Germany", "from 2015"."""
+    if not isinstance(predicate, dict):
+        return None
+    values = predicate.get("values")
+    if isinstance(values, list):
+        labels = [
+            vocabulary.label(value.removeprefix(_DCID_PREFIX)) if isinstance(value, str) else None
+            for value in values
+        ]
+        named = [label for label in labels if label is not None]
+        whole = len(named) == len(labels) and 0 < len(named) <= _NAMED_MEMBERS
+        return series_text(named) if whole else None
+    op, operand = predicate.get("op"), predicate.get("operand", predicate.get("value"))
+    if predicate.get("column") not in ("period", "time_period") or not isinstance(op, str):
+        return None
+    if op not in _TIME_WORDS or not isinstance(operand, (str, int)):
+        return None
+    return f"{_TIME_WORDS[op]}{operand}"
 
 
 _COMPOSED_JOINERS: Final = {

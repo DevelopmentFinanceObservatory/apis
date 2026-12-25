@@ -48,6 +48,7 @@ def _body(version: Version) -> dict[str, object]:
         version,
         sources=[VersionSource(source="crs", revision="r9", known_by="release")],
         later={},
+        data_built_at=None,
         site=_SITE,
     )
 
@@ -106,10 +107,10 @@ def test_stored_facts_in_a_shape_no_writer_stores_fail_the_read(facts):
 def test_expires_at_is_stated_exactly_when_the_version_is_temporary(changes, expected):
     version = _version(**changes)
 
-    for body in (_body(version), version_ref(version, stale=None)):
+    for body in (_body(version), version_ref(version, data_built_at=None, stale=None)):
         assert {k: body[k] for k in ("retention", "expires_at") if k in body} == expected
         assert not {"kept", "permanent"} & set(body)
-    assert version_ref(version, stale=None)["id"] == _CV
+    assert version_ref(version, data_built_at=None, stale=None)["id"] == _CV
 
 
 def test_the_rebuild_request_names_the_version_in_its_body():

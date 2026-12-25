@@ -102,6 +102,7 @@ from dfo_data_tools.materialise.run.group_generation import (
 )
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import (
+    family_latest_year,
     time_period_for_window,
 )
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
@@ -662,6 +663,31 @@ def _members_read_twice(
     )
 
 
+def _elects_a_year(members: Sequence[MaterialisationRequest], *, index: CoverageIndex) -> bool:
+    """Whether a `latest` read of `members` as one group elects a year before it reads
+    (`family_latest_year`), counted over every facet the index has for each member."""
+    facets: dict[str, set[str]] = {}
+    by_batch: dict[tuple[object, ...], list[MaterialisationRequest]] = {}
+    for member in members:
+        by_batch.setdefault(request_batch_key(member), []).append(member)
+    for batch in by_batch.values():
+        variables = sorted(_bare_dcid(member.stat_var) for member in batch)
+        for variable, facet_id in index.facet_spans(
+            variables=variables, bound=bound_roles(batch[0], index=index)
+        ):
+            facets.setdefault(variable, set()).add(facet_id)
+    return (
+        family_latest_year(
+            [
+                (member, sorted(facets.get(_bare_dcid(member.stat_var), ())), ())
+                for member in members
+            ],
+            coverage=index,
+        )
+        is not None
+    )
+
+
 def sync_estimate(
     requests: Sequence[MaterialisationRequest],
     *,
@@ -685,9 +711,13 @@ def sync_estimate(
     member without a dispatch facet (`generation.plan_collection_chunks`). Estimate each
     chunk with `lanes=1`, using the first member's roles and window. The `latest` window keeps
     `LATEST` in request-size estimates while coverage prices all years, and
-    adds the requests of one read alone at one year of each member that can
-    make it (`_members_read_twice`): a member with an observation group ending after the
-    year it elects is read again at that year.
+    adds the second reads. A component of one member reads it again at the year it elects
+    when it has an observation group ending after that year (`_members_read_twice`). A
+    component of several members elects one year for them all before it reads
+    (`dfo_data_tools.materialise.run.group_generation.GroupRowStreamer`), so each chunk is one
+    read at that year. When the index elects none, each chunk is read at `LATEST` and again at
+    the newest period found. A year SDMX has no row of adds two more reads of each chunk,
+    which are not priced.
 
     `composite` is the declaration `requests` compose under, or `None`. Its composed frame
     adds a zero row for each member of a zero-filling component (`ComponentRecipe.zero_absent`)
@@ -727,6 +757,14 @@ def sync_estimate(
         )
         fetched[key] = [variable for variable in variables if variable in with_rows]
         fetching_members[key[0]] = fetching_members.get(key[0], 0) + len(fetched[key])
+    members_of: dict[str | None, list[MaterialisationRequest]] = {}
+    for request in requests:
+        members_of.setdefault(request.component, []).append(request)
+    electing = {
+        component: _elects_a_year(members, index=index)
+        for component, members in members_of.items()
+        if len(members) > 1 and members[0].window.kind == "latest"
+    }
     total_rows = 0
     total_requests = 0
     for key, members in groups.items():
@@ -737,9 +775,13 @@ def sync_estimate(
         time_period = time_period_for_window(members[0].window)
         # Every year is asked for by four digits, so any year prices the read of one.
         elected_period = time_period_for_window(members[0].window, year=index.horizon.max_year)
+        latest = members[0].window.kind == "latest"
+        grouped = latest and len(members_of[component]) > 1
+        if grouped and electing.get(component):
+            time_period = elected_period
         read_twice = (
             _members_read_twice(variables, bound=bound, index=index)
-            if members[0].window.kind == "latest"
+            if latest and not grouped
             else frozenset()
         )
         for position_group in stat_var_chunk_positions(variables, lanes=lanes):
@@ -754,6 +796,10 @@ def sync_estimate(
             )
             total_rows += chunk_estimate.rows
             total_requests += chunk_estimate.requests
+            if grouped and time_period != elected_period:
+                total_requests += index.estimate(
+                    variables=chunk_variables, bound=bound, lanes=1, time_period=elected_period
+                ).requests
             total_requests += sum(
                 index.estimate(
                     variables=[variable], bound=bound, lanes=1, time_period=elected_period

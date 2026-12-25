@@ -44,6 +44,11 @@ from tests.apis.datasets.serving.reads.test_serve_bounds import (
 )
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.data_tools.materialise.run.test_latest_window_sdmx import (
+    _BOUND_FACETS,
+    _facet,
+    _family_sdmx,
+)
 
 _LATEST_BUDGET_DONOR = "country/USA"
 _LATEST_BUDGET_RECIPIENT = "country/KEN"
@@ -588,3 +593,69 @@ def test_a_bound_role_group_prices_every_request_its_fetch_sends_outside_the_win
     assert len(sent) == estimate_requests == 4
     for request in sent:
         assert request.url.params["c[financingRecipient]"] == "country/KEN"
+
+
+@pytest.mark.parametrize(
+    ("build_year", "sent_per_chunk"),
+    [pytest.param(2030, 1, id="elects-a-year"), pytest.param(2010, 2, id="elects-none")],
+)
+def test_a_latest_group_whose_members_end_in_different_years_matches_its_estimate(
+    build_year: int, sent_per_chunk: int
+):
+    """Forty members each hold a series ending after the year the group elects. The build reads
+    them by the chunk, never one by one, and reads each chunk again only when the index elects
+    no year."""
+    years = {"country/R1": [2017, 2018], **{f"country/R{i}": [2016, 2017] for i in range(2, 6)}}
+    members = [f"EstimateProofLatest{i:02d}" for i in range(40)]
+    held = {
+        bare: {place: {str(year): "1" for year in found} for place, found in years.items()}
+        for bare in members
+    }
+    coverage = build_coverage_index(
+        [
+            (bare, "facet1", "country/DONOR", place, found)
+            for bare in members
+            for place, found in years.items()
+        ],
+        role_names=dict.fromkeys(members, RoleNames(donor="donor", recipient="recipient")),
+        facet_metadata={
+            "facet1": FacetMetadata(
+                provenance_id="OECD_DAC2A",
+                measurement_method="GrantEquivalent",
+                unit="USD",
+                observation_period="P1Y",
+            )
+        },
+        build_year=build_year,
+    )
+    requests = [
+        MaterialisationRequest(
+            stat_var=f"dcid:{bare}",
+            role_bindings={"recipient": sorted(years)},
+            declared_roles=("recipient",),
+            facet_bindings=_BOUND_FACETS,
+            window=RequestedWindow(kind="latest"),
+        )
+        for bare in members
+    ]
+    sdmx, reads = _family_sdmx(held)
+
+    estimate = sync_estimate(
+        requests, index=coverage, member_concurrency=_SETTINGS.mint_member_max_concurrency
+    )
+    materialise_group(
+        requests,
+        sdmx=sdmx,
+        graph=FakeGraphReader(
+            facets={(bare, place): [_facet("facet1")] for bare in members for place in years}
+        ),
+        parties={},
+        materialiser_build="test-build",
+        capability_version="cap-v1",
+        member_concurrency=_SETTINGS.mint_member_max_concurrency,
+        coverage=coverage,
+    )
+
+    chunks = len({variables for variables, _period in reads})
+    assert 1 < chunks < len(members)
+    assert estimate.requests == len(reads) == chunks * sent_per_chunk

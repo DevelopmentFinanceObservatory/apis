@@ -134,7 +134,8 @@ class ResolvedFrame:
     """`manifest` is the stored Datasets version document the frame was minted under
     (`dfo_apis.datasets.versions.manifests.manifest.version_document`). `retrieved_on` is the UTC date the platform first
     stored this frame's canonical frame, which is when its values were read from their
-    sources. A minted component's `provenance.sources[]` states it as `retrieved`. `anchor` is the
+    sources, or for a v2 calculation the oldest such date of the versions it read, and `None` where
+    that is not known. A minted component's `provenance.sources[]` states it as `retrieved`. `anchor` is the
     rolling anchor a derived frame's recipe records, and `None` for a dataset frame or a recipe
     without one. An intent's relative periods count from `anchor.period` when it is set, and from
     the newest period half of the component's observation groups have otherwise (`dfo_data_tools.assembler.intents.rolling`).
@@ -182,7 +183,7 @@ class ResolvedFrame:
     structural_view: StructuralView
     manifest: Mapping[str, object]
     labels: Mapping[str, str]
-    retrieved_on: datetime.date
+    retrieved_on: datetime.date | None
     anchor: RollingAnchor | None = None
     description_record: DescriptionRecord | None = None
     replay_key: str | None = None

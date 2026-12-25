@@ -74,6 +74,7 @@ from dfo_analysis_engine.verbs.aggregate import ComposedUnitSumError
 from dfo_analysis_engine.verbs.compare import (
     CompareNonFiniteResultError,
     SideSlice,
+    SlicesRead,
     align_periods,
     held_entities,
     slice_pair,
@@ -149,6 +150,7 @@ def run_sum_of(
     left_pinned_unit: UnitCell | None = None,
     right_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    read: SlicesRead | None = None,
 ) -> SumOfResult:
     """Add `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
     (narrowed by `right_entity`) single-entity observations over their
@@ -157,7 +159,8 @@ def run_sum_of(
     for the refusals the pairing raises. A side whose resolved unit is
     composed raises `ComposedUnitSumError`, after the pairing's unit
     rules. `overlapping_reporters` names the member provenances whose accounts
-    overlap, which `SumOfResult.reporters_summed` counts.
+    overlap, which `SumOfResult.reporters_summed` counts. `read` is told the
+    rows of each side.
     """
     left, right = slice_pair(
         left_frame,
@@ -166,6 +169,7 @@ def run_sum_of(
         right_entity=right_entity,
         left_pinned_unit=left_pinned_unit,
         right_pinned_unit=right_pinned_unit,
+        read=read,
     )
     for side, side_slice in (("left", left), ("right", right)):
         if isinstance(side_slice.unit, ComposedUnit):

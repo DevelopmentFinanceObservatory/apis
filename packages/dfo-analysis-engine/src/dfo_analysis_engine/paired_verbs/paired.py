@@ -95,6 +95,7 @@ from dfo_analysis_engine.verbs.compare import (
     CompareNonFiniteResultError,
     ComparisonPeriodsDisjointError,
     SideSlice,
+    SlicesRead,
     compare_facets,
     held_entities,
     slice_pair,
@@ -313,13 +314,14 @@ def run_paired_compare(
     left_pinned_unit: UnitCell | None = None,
     right_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    read: SlicesRead | None = None,
 ) -> PairedResult:
     """`right_frame` minus `left_frame` for each member and period present on both sides.
     `on` maps each member column of `right_frame`, the call's `data`, to the
     column of `left_frame` with the same entities. See the module docstring.
     `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
     reporter cell continues those the left side's row read, the value compared
-    (`columnar.row_members`). A difference adds none."""
+    (`columnar.row_members`). A difference adds none. `read` is told the rows of each side."""
     return _run_paired(
         "compare",
         left_frame,
@@ -331,6 +333,7 @@ def run_paired_compare(
         left_pinned_unit=left_pinned_unit,
         right_pinned_unit=right_pinned_unit,
         overlapping=overlapping_reporters,
+        read=read,
     )
 
 
@@ -345,12 +348,13 @@ def run_paired_sum_of(
     left_pinned_unit: UnitCell | None = None,
     right_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    read: SlicesRead | None = None,
 ) -> PairedResult:
     """`left_frame` plus `right_frame` for each member and period present on both sides.
     `on` maps each member column of `left_frame`, the call's `data`, to the
     column of `right_frame` with the same entities. See the module docstring.
     `overlapping_reporters` names the member provenances whose accounts overlap,
-    which `PairedResult.reporters_summed` counts."""
+    which `PairedResult.reporters_summed` counts. `read` is told the rows of each side."""
     return _run_paired(
         "sum_of",
         left_frame,
@@ -362,6 +366,7 @@ def run_paired_sum_of(
         left_pinned_unit=left_pinned_unit,
         right_pinned_unit=right_pinned_unit,
         overlapping=overlapping_reporters,
+        read=read,
     )
 
 
@@ -392,6 +397,7 @@ def _run_paired(
     left_pinned_unit: UnitCell | None,
     right_pinned_unit: UnitCell | None,
     overlapping: frozenset[str],
+    read: SlicesRead | None,
 ) -> PairedResult:
     data_side = DATA_SIDE[verb]
     data_columns, other_columns = tuple(on), tuple(on.values())
@@ -411,6 +417,7 @@ def _run_paired(
         right_pinned_unit=right_pinned_unit,
         left_by=left_by,
         right_by=right_by,
+        read=read,
     )
     refuse_untyped_code_groups(left_frame, dict.fromkeys(left_by, "on"), table=left_slice.table)
     refuse_untyped_code_groups(right_frame, dict.fromkeys(right_by, "on"), table=right_slice.table)

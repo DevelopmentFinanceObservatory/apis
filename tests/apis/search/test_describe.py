@@ -24,6 +24,7 @@ from search.engine.deps import search_deps
 from search.engine.entry import dataset_resubmit
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.engine.region import promote_validate
+from search.engine.region.unshown_reads import leaving_slot_menus_out
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
@@ -93,7 +94,9 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
 
     part = asyncio.run(describe(stored, context=context))
 
-    (described,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
+    # A describe without option coverage lists no slot menu.
+    with leaving_slot_menus_out():
+        (described,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
     assert part.status == "definite"
     assert part.spec.spec_id == stored.spec_id
     assert part.variable_text is None

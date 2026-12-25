@@ -9,21 +9,26 @@ import re
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from datetime import UTC
+from datetime import UTC, datetime
 from io import BytesIO
 from itertools import zip_longest
-from typing import TYPE_CHECKING, BinaryIO, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 import pyarrow.parquet as pq
 from dfo_frame_grammar import (
     STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
     VALUE_COLUMN,
     Frame,
+    unit_cells,
+    unit_codes,
 )
 
+from dfo_apis.datasets.analysis.builds.variable_names import frame_variables, variable_labels
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.presentation.components.saved_on import OriginalUnread, SavedOn
 from dfo_apis.presentation.components.selection import (
@@ -79,6 +84,8 @@ class ChartDrawing:
 
     rows: list[dict[str, object]]
     _chart: Mapping[str, object]
+    names: Mapping[str, str] = field(default_factory=dict)
+    """The label of each variable that `rows` are of, by its bare id."""
     _identity: tuple[str, int] | None = None
 
     def at_revision(self, *, component_id: str, revision: int) -> ChartDrawing:
@@ -210,7 +217,7 @@ def draw_chart(
             clock=lambda: version.built_at,
             stored_selection=stored_selection,
         )
-        _validate_drawing(candidate.minted, release=release)
+        _validate_drawing(candidate.minted, release=release, dated=frame.retrieved_on is not None)
         rows = _drawn_rows(frame, series=candidate.series, minted=candidate.minted)
         chart = {
             "catalog_version": release.catalog_version,
@@ -235,7 +242,10 @@ def draw_chart(
                 "limit_exceeded",
                 "The resolved chart and its rows must fit in the component response.",
             )
-        return ChartDrawing(rows=rows, _chart=chart)
+        # A reader of the rows names their variables as the drawing does.
+        drawn = {str(row["stat_var"]).removeprefix("dcid:") for row in rows if row.get("stat_var")}
+        names = {ref: frame.labels[ref] for ref in sorted(drawn) if ref in frame.labels}
+        return ChartDrawing(rows=rows, _chart=chart, names=names)
 
 
 def frame_view(
@@ -397,10 +407,16 @@ def _read_frame(
     document = canonical_frame_document(table)
     # The lineage read keeps the bound request deadline, as the label read below does.
     manifest = chart_manifest(version, datasets=datasets, deadline=bounded_deadline(None))
+    data_built_at = _data_built_at(version, datasets=datasets)
     continuation = frame_continuation(manifest=manifest)
     resolved = version.resolved_periods or {}
     period, rule = resolved.get("period"), resolved.get("rule")
-    labels = _labels(Frame(columns=tuple(table.column_names), table=table), enrichment=enrichment)
+    labels = _labels(
+        Frame(columns=tuple(table.column_names), table=table),
+        version=version,
+        datasets=datasets,
+        enrichment=enrichment,
+    )
     labels.update(
         (ref, label)
         for ref, source in citation_sources_by_ref(manifest).items()
@@ -412,7 +428,7 @@ def _read_frame(
         structural_view=compute_structural_view(frame=document, continuation=continuation),
         manifest=manifest,
         labels=labels,
-        retrieved_on=version.built_at.astimezone(UTC).date(),
+        retrieved_on=None if data_built_at is None else data_built_at.astimezone(UTC).date(),
         anchor=RollingAnchor(period=period, rule=rule, left_out=None)
         if isinstance(period, str) and isinstance(rule, str)
         else None,
@@ -420,7 +436,15 @@ def _read_frame(
     )
 
 
-def _labels(frame: Frame, *, enrichment: EnrichmentLookup | None) -> dict[str, str]:
+def _labels(
+    frame: Frame,
+    *,
+    version: Version,
+    datasets: DatasetStore | None,
+    enrichment: EnrichmentLookup | None,
+) -> dict[str, str]:
+    """The graph's label of each node `frame` names, and the name of each variable that a step of
+    `version` wrote (`variable_names.variable_labels`), under its id with `dcid:` and without."""
     if enrichment is None:
         return {}
     from dfo_apis.datasets.serving.builds.facts import frame_refs
@@ -432,9 +456,40 @@ def _labels(frame: Frame, *, enrichment: EnrichmentLookup | None) -> dict[str, s
         logger.warning(
             "Component labels unavailable for %d references: %s", len(refs), type(exc).__name__
         )
-        return {}
+        facts = {}
     bare = {ref: values["label"] for ref, values in facts.items() if values.get("label")}
+    bare |= variable_labels(
+        {ref: bare.get(ref) for ref in frame_variables(frame.table)},
+        version=version,
+        datasets=datasets,
+        enrichment=enrichment,
+        deadline=bounded_deadline(None),
+        units=unit_texts(frame),
+    )
     return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
+
+
+def _data_built_at(version: Version, *, datasets: DatasetStore | None) -> datetime | None:
+    """When the data of `version` were built (`v2_versions.data_built_at`), `None` for a derived
+    version with no store to read."""
+    from dfo_apis.stores.database import v2_versions
+
+    stated = v2_versions.stated_data_built_at(version)
+    if stated is not None or datasets is None:
+        return stated
+    with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+        return v2_versions.data_built_at(tx, version)
+
+
+def unit_texts(frame: Frame) -> list[str]:
+    """The text of each distinct unit of `frame`. That of a composed unit names the variables whose
+    amounts have no unit."""
+    from dfo_apis.datasets.serving.builds.files import served_unit_text
+
+    column = frame.table.column(UNIT_COLUMN)
+    return [
+        text for cell in unit_cells(column, unit_codes(column)) if (text := served_unit_text(cell))
+    ]
 
 
 def chart_manifest(
@@ -515,10 +570,13 @@ def _payload(minted: MintedComponent, *, release: CatalogueRelease) -> dict[str,
     }
 
 
-def _validate_drawing(minted: MintedComponent, *, release: CatalogueRelease) -> None:
-    """Validate the baked fields before an ID and revision exist."""
+def _validate_drawing(
+    minted: MintedComponent, *, release: CatalogueRelease, dated: bool = True
+) -> None:
+    """Validate the baked fields before an ID and revision exist. Not `dated`, the sources need no
+    `retrieved`, which a drawing leaves out where the date of its data is not known."""
     payload = _payload(minted, release=release)
-    schema = release.envelope_schema
+    schema = release.envelope_schema if dated else _undated_schema(release.envelope_schema)
     required = cast("Sequence[str]", schema["required"])
     validate(
         schema={
@@ -531,6 +589,14 @@ def _validate_drawing(minted: MintedComponent, *, release: CatalogueRelease) -> 
         registry=component_registry(release),
     )
     check_source_refs(payload)
+
+
+def _undated_schema(schema: Mapping[str, object]) -> dict[str, object]:
+    """The envelope `schema` with `retrieved` optional on a source."""
+    undated = deepcopy(dict(schema))
+    defs = cast("dict[str, Any]", undated["$defs"])
+    defs["provenance"]["properties"]["sources"]["items"]["required"].remove("retrieved")
+    return undated
 
 
 def _drawn_rows(

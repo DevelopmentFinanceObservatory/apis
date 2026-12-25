@@ -45,7 +45,13 @@ from dfo_apis.datasets.serving.builds.engine_query import (
 from dfo_apis.datasets.serving.heads.kinds import spec_id
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
-from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import (
+    GUEST_BACKLOG_FULL,
+    GUEST_QUEUE_FULL,
+    CallerQueueFull,
+    Job,
+    LiveJobStore,
+)
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import (
     ENQUEUE_TIMEOUT_SECONDS,
@@ -108,7 +114,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import schema_errors
-from tests.apis.v2.token_support import install_signer
+from tests.apis.v2.token_support import ADDRESS, install_signer
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -1056,7 +1062,7 @@ def test_the_ceiling_refuses_every_caller_before_the_anonymous_cap(store, tmp_pa
         response = rig.post(headers=headers)
         assert (response.status_code, response.json()["code"]) == (422, "too_many_rows")
 
-    _estimate(monkeypatch, rows=100_001)
+    _estimate(monkeypatch, rows=300_001)
     anonymous = rig.post()
     assert (anonymous.status_code, anonymous.json()["code"]) == (401, "unauthenticated")
     assert anonymous.json()["next"] == [
@@ -1064,7 +1070,7 @@ def test_the_ceiling_refuses_every_caller_before_the_anonymous_cap(store, tmp_pa
     ]
     assert (anonymous.json()["cause"], anonymous.json()["params"]) == (
         "build_over_anonymous_cap",
-        {"rows_estimated": 100_001, "cap": 100_000},
+        {"rows_estimated": 300_001, "cap": 300_000},
     )
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
 
@@ -1180,7 +1186,7 @@ def test_an_anonymous_request_with_no_slot_joins_the_inline_build_in_flight(
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
-def test_an_anonymous_build_past_a_lowered_sync_budget_joins_or_is_refused_and_queues_nothing(
+def test_an_anonymous_build_past_the_sync_budget_that_does_not_wait_joins_or_is_refused(
     store, tmp_path
 ):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
@@ -1196,6 +1202,117 @@ def test_an_anonymous_build_past_a_lowered_sync_budget_joins_or_is_refused_and_q
     assert (queued.status_code, joined.status_code) == (202, 202), joined.text
     assert joined.json()["id"] == queued.json()["id"]
     assert _sql("SELECT count(*) FROM datasets.operation") == [(1,)]
+
+
+@pytest.mark.parametrize(
+    ("headers", "queue", "options"),
+    [
+        pytest.param({}, "background", {"tier": "anonymous"}, id="guest"),
+        pytest.param(_SIGNED_IN, "default", {}, id="signed-in"),
+    ],
+)
+def test_a_waiting_build_past_the_sync_budget_goes_to_the_worker_and_is_joined_when_asked_again(
+    store, tmp_path, monkeypatch, headers, queue, options
+):
+    """300,000 rows and 150 source requests are the most a guest may build."""
+    rig = _rig(store, tmp_path)
+    _estimate(monkeypatch, rows=300_000, requests=150)
+    waiting = {**headers, "Prefer": "wait=1"}
+
+    queued, again = rig.post(headers=waiting), rig.post(headers=waiting)
+
+    assert (queued.status_code, queued.json()["status"]) == (202, "queued"), queued.text
+    assert (again.status_code, again.json()["id"]) == (202, queued.json()["id"])
+    assert rig.tasks.queues == [queue]
+    assert _sql("SELECT options FROM datasets.operation WHERE kind = 'build'") == [(options,)]
+
+
+def _copies_of_the_queued_build(rig: _Rig, count: int) -> None:
+    """Replace the one queued build with `count` of other datasets, alike in every other way."""
+    _sql(
+        "INSERT INTO datasets.operation SELECT (jsonb_populate_record(o, jsonb_build_object("
+        "'id', o.id || n, 'dataset', o.dataset || n))).* "
+        "FROM datasets.operation AS o, generate_series(1, %s) AS n WHERE state = 'pending'",
+        count,
+    )
+    _sql("DELETE FROM datasets.operation WHERE dataset = %s AND state = 'pending'", rig.dataset)
+
+
+_GUEST_WAITS = {"Prefer": "wait=1"}
+
+
+@pytest.mark.parametrize("first", ["token", "address"])
+@pytest.mark.parametrize("second", ["token", "address"])
+def test_a_fifth_queued_build_from_one_address_is_refused_whoever_asked_for_the_others(
+    store, tmp_path, monkeypatch, first, second
+):
+    """A guest token counts by its own subject and by the address it comes from."""
+    signed = install_signer(tmp_path, monkeypatch)
+    rig = _rig(store, tmp_path)
+    _estimate(monkeypatch, rows=300_000, requests=150)
+
+    def guest(kind: str, letter: str) -> dict[str, str]:
+        if kind == "address":
+            return _GUEST_WAITS
+        return _GUEST_WAITS | signed(
+            tier="guest", sub="guest_" + letter * 26, scope="components", adr=ADDRESS
+        )
+
+    assert rig.post(headers=guest(first, "a")).status_code == 202
+    _copies_of_the_queued_build(rig, 4)
+
+    refused = rig.post(headers=guest(second, "b"))
+
+    assert (refused.status_code, refused.json()["code"]) == (429, "rate_limited"), refused.text
+    assert refused.json()["detail"] == GUEST_QUEUE_FULL["detail"]
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(4,)]
+
+
+def _guests_at_their_share(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two builds of two other guests, in a backlog of four."""
+    monkeypatch.setattr(rig.runtime.job_store, "_backlog_max", 4)
+    with monkeypatch.context() as patched:
+        _estimate(patched, rows=300_000, requests=150)
+        assert rig.post(headers=_GUEST_WAITS).status_code == 202
+    _copies_of_the_queued_build(rig, 2)
+    _sql("UPDATE datasets.operation SET caller = 'ip:' || id WHERE state = 'pending'")
+
+
+def test_guests_at_their_share_of_the_backlog_leave_places_for_a_signed_in_build(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    _guests_at_their_share(rig, monkeypatch)
+    _estimate(monkeypatch, rows=300_000, requests=150)
+
+    refused = rig.post(headers=_GUEST_WAITS)
+    signed_in = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+
+    assert (refused.status_code, refused.json()["code"]) == (503, "capacity_exhausted")
+    assert refused.headers["retry-after"] == "60"
+    assert refused.json()["detail"] == GUEST_BACKLOG_FULL["detail"]
+    assert signed_in.status_code == 202, signed_in.text
+
+
+def test_guests_at_their_share_of_the_backlog_leave_a_place_for_a_repair(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", rig.dataset)
+    _guests_at_their_share(rig, monkeypatch)
+    _sql(
+        "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s", cv, rig.dataset
+    )
+    _shorten(rig.dataset)
+
+    served = rig.post()
+
+    assert (served.status_code, served.json()["id"]) == (200, cv), served.text
+    assert _sql(
+        "SELECT caller FROM datasets.operation WHERE state = 'pending' AND dataset = %s",
+        rig.dataset,
+    ) == [(None,)]
 
 
 def test_an_anonymous_join_with_every_slot_busy_moves_a_queued_background_build_forward(
@@ -2933,7 +3050,7 @@ def test_an_anonymous_caller_is_refused_before_joining_a_signed_in_visitors_work
 ):
     headers = install_signer(tmp_path, monkeypatch)
     rig = _rig(store, tmp_path)
-    _estimate(monkeypatch, rows=150_000)
+    _estimate(monkeypatch, rows=300_001)
     queued = rig.post(headers={**headers(), "Prefer": "wait=0"})
     assert queued.status_code == 202, queued.text
 

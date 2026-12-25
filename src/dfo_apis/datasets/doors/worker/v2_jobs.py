@@ -60,15 +60,31 @@ every caller, starting no input build when it fails them. Over the contract's ce
 started in its process (`run_build_job`'s `inline`), past the synchronous budget or with a
 row of its tree uncounted fails it with a retryable `503 service_unavailable`
 (`OVER_SYNC_BUDGET`), so each caller comes back through route 8 and is admitted, or refused,
-under its tier. A job has no tier: callers of different tiers share it, and each is
-checked against the tier limits at route 8 alone. A job resumed while it waits
+under its tier. Callers of different tiers share a job, and each is checked against its own
+limits at route 8. A worker attempt of a job inserted for an anonymous caller (`jobs.guest_options`)
+whose tree has since grown past that caller's limits fails the same way (`OVER_GUEST_CAP`). A job resumed while it waits
 on an input's job (`waiting_on`) reads that job first: a failed one fails the job with its
 problem, a live one defers the job again, and any other outcome lets the attempt go on. The
 build then takes the version of every input (`input_versions`). A fixed input is its version,
 rebuilt from its recorded window when it has expired; a withdrawn one fails the job with its
 `410` (`publication.job_withdrawal_problem`), and so does one withdrawn while the build reads it
-(`InputUnreadable`). A rebuild that returns another `cv_` fails the job with
-`410 version_expired` for that input, its `next` naming the rebuilt version. A `rebuild:cv_...` job takes each input
+(`InputUnreadable`). A rebuild of an expired one that returns another `cv_` fails the job with
+`410 version_expired` for that input, its `next` naming the rebuilt version. An unexpired input whose
+amounts are to be checked again for a double count (`_check_due`) is rebuilt by its id first, from
+its recorded inputs. That check is a debt of the service: its job names no caller, no cost of the
+tree counts it, and an inline attempt runs it only within the synchronous budget, and leaves it to
+the worker past that. However the rebuild ends, the calculation reads the version as it stands: its
+facts then state how the check ended (`amounts_check.record_unmade_check`). Where it failed for a
+passing cause, or its next try waits, the version still has its earlier rules, which the new version
+states, leaving its own check open so that a later build settles it (`InputVersion.unchecked`).
+
+A build of the next version that is refused because a step, or one of an input, surely counts amounts
+twice records that beside the head (`_fail_refused`), and one that finds the refusal standing for
+the input versions it took fails with it and computes nothing (`refusals.Refusal`). A refusal over a
+version whose amounts are to be checked queues the rebuild that checks it, so that version says why as
+well.
+
+A `rebuild:cv_...` job takes each input
 version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
 dataset's latest version while no build of it is due (`staleness.dataset_build_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
@@ -87,9 +103,9 @@ before it computes. A `rebuild:cv_...` job reads the inputs, the latest period a
 dataset's estimate (`admission.sync_estimate`), or for a derived dataset the sum over its
 inputs, through nested derived inputs. A followed input counts its `tree_estimate`. A fixed
 input counts the rows its stored facts record (`facts["coverage"]["rows"]`) and no requests,
-or, once expired, the larger of those rows and its dataset's `tree_estimate`, with that
-estimate's requests, since the build rebuilds it. A fixed input with no row, or whose unexpired
-facts record no row count, leaves the tree `uncounted`, which route 8 never runs inline.
+or, where it has expired, the larger of those rows and its dataset's `tree_estimate`, with
+that estimate's requests. A fixed input with no row, or an unexpired one whose facts record no
+row count, leaves the tree `uncounted`, which route 8 never runs inline.
 
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from the
 version's recorded files alone, with the same progress writes, so the lease renews while it renders.
@@ -113,12 +129,14 @@ other failure leaves the lease to lapse, and the recovery runs the file again.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass
-from datetime import timedelta
-from typing import Any, BinaryIO, Protocol
+from datetime import datetime, timedelta
+from functools import partial
+from typing import Any, BinaryIO, Protocol, cast
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.admission import pricing
@@ -132,10 +150,12 @@ from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
     Recorded,
     build_derived,
+    dataset_measure,
     derived_definition,
     input_lines,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, ends_before_it_starts
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
@@ -175,32 +195,44 @@ from dfo_apis.datasets.serving.builds.publication import (
     Published,
     Refused,
     Superseded,
+    began_reading_at,
     blocked_build_problem,
     job_withdrawal_problem,
     keep_after_failure,
 )
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_build_reason
+from dfo_apis.datasets.serving.builds.refusals import Refusal, is_certain_fault
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    check_due,
+    dataset_build_reason,
+    due_mode,
+)
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
+from dfo_apis.datasets.serving.operations.amounts_check import checked_before
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_waiters
 from dfo_apis.datasets.serving.operations.jobs import (
+    GUEST_TIER,
     INTERNAL_ERROR,
+    REBUILD_MODE_PREFIX,
     FileKind,
     Job,
     JobKind,
     JobStore,
+    fail_job,
     problem_for,
     rebuild_mode,
+    started_for_guest,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.specs.inputs import resolved_inputs
-from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -231,7 +263,6 @@ SWAP_WAIT_LIMIT = timedelta(hours=1)
 """How long after its first deferral for a swap a job is deferred again, and past it until it has
 `SWAP_DEFERRALS_FLAGGED` of them, since two swaps far apart refuse a job that ran well between."""
 
-REBUILD_MODE_PREFIX = "rebuild:"
 
 # The problem a rebuild job of a version whose row is gone fails with.
 VERSION_GONE: Mapping[str, object] = {
@@ -254,12 +285,24 @@ FILE_VERSION_GONE: Mapping[str, object] = {
 # The contract's build limits (`x-limits`): every build, then an anonymous caller's.
 CEILING_ROWS = 2_000_000
 CEILING_REQUESTS = 800
-ANONYMOUS_ROWS = 100_000
-ANONYMOUS_REQUESTS = 40
+ANONYMOUS_ROWS = 300_000
+ANONYMOUS_REQUESTS = 150
 
-ANONYMOUS_TIER = "anonymous"
+ANONYMOUS_TIER = GUEST_TIER
 """The tier (`V2Caller.tier`) of an anonymous caller, whom `limit_problem` holds to
 `ANONYMOUS_ROWS` and `ANONYMOUS_REQUESTS`."""
+
+# The problem a derived build started for an anonymous caller fails with once its inputs cost
+# more than that caller may build. Any caller may have joined the job, so each one asks route 8
+# again, which refuses an anonymous caller by the new cost and builds for any other.
+OVER_GUEST_CAP: Mapping[str, object] = {
+    "status": 503,
+    "code": "service_unavailable",
+    "action": "retry",
+    "detail": "The build grew past what an anonymous caller may build. Ask again to have it "
+    "priced again.",
+    "retry_after": 1,
+}
 
 # The problem an inline derived attempt past the synchronous budget fails with: each caller
 # retries through route 8, which sends the build to the worker or refuses it.
@@ -319,24 +362,33 @@ def limit_problem(estimate: Estimate, *, tier: str) -> Mapping[str, object] | No
     """The problem route 8 refuses a build of `estimate` with under the caller's `tier`, or
     `None` within its limits: `ceiling_problem` for every tier, then for `ANONYMOUS_TIER`,
     over `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS`, `401 unauthenticated` with cause
-    `build_over_anonymous_cap`, params `{rows_estimated, cap}` (the estimated rows and
-    `ANONYMOUS_ROWS`), and a `next` template for `POST /v2/datasets`, where a caller stores a
-    narrower definition."""
+    `build_over_anonymous_cap` and a `next` template for `POST /v2/datasets`, where a caller
+    stores a narrower definition. Its detail and params name each limit the build is over:
+    `rows_estimated` and `cap` for the rows, `requests_estimated` and `requests_cap` for the
+    source requests."""
     if (refused := ceiling_problem(estimate)) is not None:
         return refused
-    if tier == ANONYMOUS_TIER and (
-        estimate.rows > ANONYMOUS_ROWS or estimate.requests > ANONYMOUS_REQUESTS
-    ):
+    if tier != ANONYMOUS_TIER:
+        return None
+    over: list[str] = []
+    params: dict[str, int] = {}
+    if estimate.rows > ANONYMOUS_ROWS:
+        over.append(f"{estimate.rows:,} rows, over the {ANONYMOUS_ROWS:,}")
+        params |= {"rows_estimated": estimate.rows, "cap": ANONYMOUS_ROWS}
+    if estimate.requests > ANONYMOUS_REQUESTS:
+        over.append(f"{estimate.requests:,} source requests, over the {ANONYMOUS_REQUESTS:,}")
+        params |= {"requests_estimated": estimate.requests, "requests_cap": ANONYMOUS_REQUESTS}
+    if over:
         return {
             "status": 401,
             "code": "unauthenticated",
             "action": "fix",
             "detail": (
-                f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
-                "needs a signed-in caller. Sign in, or post a narrower definition."
+                f"The build needs about {', and '.join(over)} that a caller who is not signed "
+                "in may build. Sign in, or post a narrower definition."
             ),
             "cause": "build_over_anonymous_cap",
-            "params": {"rows_estimated": estimate.rows, "cap": ANONYMOUS_ROWS},
+            "params": params,
             "next": [
                 {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
             ],
@@ -423,8 +475,8 @@ def _input_named_for(
     """The name of the input whose build `waited` is. A rebuild of `recorded` binds each
     input name to the version `recorded` names, and a `rebuild:cv_...` job is the input
     bound to that `cv_`. Otherwise the derived `definition` binds them: a `rebuild:cv_...`
-    job is the fixed input on its dataset and that version, any other job the input that
-    follows its dataset. The version match separates two inputs that fix versions of one
+    job is the fixed input on its dataset and that version, else the input that follows its dataset, as
+    any other job is. The version match separates two inputs that fix versions of one
     dataset. None when no input matches."""
     version = (
         waited.mode.removeprefix(REBUILD_MODE_PREFIX)
@@ -434,13 +486,12 @@ def _input_named_for(
     if recorded is not None:
         bound = {name: cv for name, cv in recorded.inputs.items() if cv == version}
         return min(bound, default=None)
-    for name, value in sorted(definition.get("inputs", {}).items()):
-        if isinstance(value, str):
-            if version is None and value == waited.dataset:
-                return name
-        elif (value.get("dataset"), value.get("version")) == (waited.dataset, version):
-            return name
-    return None
+    inputs = sorted(definition.get("inputs", {}).items())
+    follows = [name for name, value in inputs if value == waited.dataset]
+    fixed = [
+        name for name, value in inputs if value == {"dataset": waited.dataset, "version": version}
+    ]
+    return next(iter(fixed + follows), None)
 
 
 def is_period_gone(problem: Mapping[str, object]) -> bool:
@@ -505,6 +556,74 @@ def run_build_job(
         _dispatch_waiters(job.id, job_store=job_store, services=services)
 
 
+def _fail_refused(
+    job: Job,
+    problem: Mapping[str, object],
+    *,
+    inputs: Mapping[str, str | None],
+    input_read_at: datetime | None = None,
+    job_store: JobStore,
+    services: BuildServices,
+) -> None:
+    """Fail `job` with the `problem` that a build over the `inputs` was refused with. Where that is a
+    certain fault and `job` builds the `latest` version, the same transaction records the refusal
+    beside the head, as of when `job` began to read, or the build of the input that it fails for,
+    `input_read_at`, where that was earlier. An attempt that has lost the job records nothing. The
+    check of the head's amounts is queued where one is due (`staleness.check_due`), and a failure to
+    queue it is logged, since the next request or daily run queues it."""
+    if not is_certain_fault(problem) or job.mode != "latest":
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+        return
+    began = began_reading_at(services.store, job)
+    refusal = Refusal(
+        problem=problem,
+        inputs=inputs,
+        activation=current_release().activation,
+        read_at=began if input_read_at is None else min(began, input_read_at),
+    )
+    with services.store.transaction() as tx:
+        if fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem) is None:
+            return
+        v2_versions.refuse_head(tx, dataset_id=job.dataset, refusal=refusal.document)
+        dataset = v2_versions.get_dataset(tx, job.dataset)
+        latest = None if dataset is None else dataset.latest_version
+        version = None if latest is None else v2_versions.get_version(tx, latest)
+        now = v2_versions.database_now(tx)
+    if dataset is None or version is None or not check_due(dataset, version, now=now):
+        return
+    try:
+        check, inserted = job_store.create_or_join(
+            kind="build",
+            dataset=job.dataset,
+            mode=rebuild_mode(version.version_id),
+            build_rule=job.build_rule,
+            estimate=Estimate(rows=0, requests=0),
+            inline=False,
+            priority="background",
+        )
+        if inserted:
+            _dispatch(check, services=services)
+    except Exception:
+        logger.exception("Datasets job %r: queueing the check of %s raised", job.id, latest)
+
+
+def _refused_before(
+    job: Job, *, inputs: Mapping[str, str], services: BuildServices
+) -> Mapping[str, object] | None:
+    """The problem that the build of `job` over `inputs` fails with as an earlier one did, and `None`
+    where no refusal stands for them."""
+    with services.store.transaction() as tx:
+        dataset = v2_versions.get_dataset(tx, job.dataset)
+    refusal = None if dataset is None else Refusal.of(dataset)
+    if (
+        dataset is None
+        or refusal is None
+        or not refusal.stands(dataset, activation=current_release().activation)
+    ):
+        return None
+    return refusal.problem if refusal.inputs == inputs else None
+
+
 def _run_build(
     *,
     job: Job,
@@ -515,6 +634,9 @@ def _run_build(
     stop: InlineStop | None,
 ) -> None:
     with services.store.transaction() as tx:
+        if job.mode == "latest":
+            # Waits for a mark that is not committed yet, whose time can be before this claim.
+            v2_versions.lock_dataset(tx, job.dataset)
         blocked = blocked_build_problem(tx, job.dataset, read_at=job.claimed_at)
     if blocked is not None:
         job_store.fail(job.id, attempt=job.attempt_count, problem=blocked)
@@ -693,12 +815,22 @@ def _base_outcome(
 
 class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
-    problem the derived job fails with."""
+    problem the derived job fails with. `dataset_id` is the dataset whose job failed with it, and
+    `read_at` when that job began to read, both `None` where no job of the input did."""
 
-    def __init__(self, problem: Mapping[str, object], *, input_name: str | None = None) -> None:
+    def __init__(
+        self,
+        problem: Mapping[str, object],
+        *,
+        input_name: str | None = None,
+        dataset_id: str | None = None,
+        read_at: datetime | None = None,
+    ) -> None:
         super().__init__(problem.get("detail"))
         self.problem = problem
         self.input_name = input_name
+        self.dataset_id = dataset_id
+        self.read_at = read_at
 
 
 class InputBuilding(Exception):
@@ -732,6 +864,7 @@ def _derived_outcome(
         definition=definition,
         recorded=recorded,
         job_store=job_store,
+        deps=deps,
         services=services,
         stop=stop,
     ):
@@ -742,13 +875,21 @@ def _derived_outcome(
     refused = ceiling_problem(cost.estimate)
     if refused is None and inline and not _within_sync_budget(cost, deps=deps):
         refused = OVER_SYNC_BUDGET
+    elif refused is None and not inline and _past_guest_cap(job, cost):
+        refused = OVER_GUEST_CAP
     if refused is not None:
         job_store.fail(job.id, attempt=job.attempt_count, problem=refused)
         return None
     try:
         if recorded is not None:
             versions = _recorded_versions(
-                recorded, job=job, job_store=job_store, deps=deps, services=services, stop=stop
+                definition,
+                recorded,
+                job=job,
+                job_store=job_store,
+                deps=deps,
+                services=services,
+                stop=stop,
             )
         else:
             versions = input_versions(
@@ -763,7 +904,25 @@ def _derived_outcome(
         problem = failed.problem
         if is_period_gone(problem):
             problem = derived_period_gone_problem(problem, input_name=failed.input_name)
-        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+        if failed.dataset_id is not None:
+            problem = _of_the_input(
+                problem,
+                input_name=failed.input_name,
+                dataset_id=failed.dataset_id,
+                deps=deps,
+                services=services,
+            )
+        if failed.input_name is None:
+            job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+            return None
+        _fail_refused(
+            job,
+            problem,
+            inputs={failed.input_name: None},
+            input_read_at=failed.read_at,
+            job_store=job_store,
+            services=services,
+        )
         return None
     except InputBuilding as building:
         if stop is None:
@@ -773,6 +932,11 @@ def _derived_outcome(
     inputs_recorded = {name: version.version_id for name, version in versions.items()}
     if job_store.record_inputs(job.id, attempt=job.attempt_count, inputs=inputs_recorded) is None:
         return None
+    if recorded is None:
+        problem = _refused_before(job, inputs=inputs_recorded, services=services)
+        if problem is not None:
+            job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+            return None
     try:
         return build_derived(
             job=job,
@@ -783,6 +947,18 @@ def _derived_outcome(
             services=services,
             progress=progress,
         )
+    except SharedAmountsRefused as refused:
+        logger.warning(
+            "Datasets job %r of %s: a step counts amounts twice: %s", job.id, job.dataset, refused
+        )
+        _fail_refused(
+            job,
+            refused.problem,
+            inputs=inputs_recorded,
+            job_store=job_store,
+            services=services,
+        )
+        return None
     except AnalysisRefused as refused:
         backwards = ends_before_it_starts(definition, refused)
         if refused.code is RefusalCode.OP_SPEC_INVALID and not backwards:
@@ -816,6 +992,15 @@ def _derived_outcome(
         return None
 
 
+def _past_guest_cap(job: Job, cost: TreeEstimate) -> bool:
+    """Whether `job` was started for an anonymous caller (`jobs.guest_options`) and its inputs now cost
+    more than that caller may build, or an amount not known: an input that went stale or
+    expired after route 8 read the price is built again here."""
+    return started_for_guest(job.options) and (
+        cost.uncounted or limit_problem(cost.estimate, tier=ANONYMOUS_TIER) is not None
+    )
+
+
 def _within_sync_budget(cost: TreeEstimate, *, deps: DefinitionDeps) -> bool:
     """Whether a tree of `cost` runs inline: every row counted and within the synchronous
     budget of the settings the run reads."""
@@ -830,10 +1015,58 @@ def _estimated_inputs(
     definition: Mapping[str, Any], recorded: v2_versions.Version | None
 ) -> Mapping[str, Any]:
     """The inputs a derived build's cost is counted over: the definition's, or for a
-    `rebuild:cv_...` job each input version `recorded` names, as a fixed input."""
+    `rebuild:cv_...` job each input version `recorded` names, as a fixed input that says whether the
+    definition `follows` its dataset."""
     if recorded is None:
         return definition["inputs"]
-    return {name: {"version": cv} for name, cv in recorded.inputs.items()}
+    return {
+        name: {"version": cv, "follows": isinstance(definition["inputs"].get(name), str)}
+        for name, cv in recorded.inputs.items()
+    }
+
+
+def _of_the_input(
+    problem: Mapping[str, object],
+    *,
+    input_name: str | None,
+    dataset_id: str,
+    deps: DefinitionDeps,
+    services: BuildServices,
+) -> Mapping[str, object]:
+    """`problem` of the job that built `dataset_id`, the input `input_name`, for the job that reads
+    it. One that points into the input's definition points at the input here, or nowhere where it has
+    no one name. One about a step of the input names the dataset of that step, in `params` by its id
+    and in the detail by what it measures, and each reader above passes that on as it is."""
+    pointer = str(problem.get("pointer") or "")
+    if not pointer.startswith("/derive/"):
+        return problem
+    at = {} if input_name is None else {"pointer": f"/derive/inputs/{input_name}"}
+    told = {key: value for key, value in problem.items() if key != "pointer"} | at
+    params = dict(cast("Mapping[str, Any]", problem.get("params") or {}))
+    if others := params.get("others"):
+        params["others"] = [
+            {key: value for key, value in each.items() if key != "pointer"} | at for each in others
+        ]
+    if pointer.startswith("/derive/steps/"):
+        params["dataset"] = dataset_id
+        measure = _measure_name(dataset_id, deps=deps, services=services)
+        told["detail"] = of_an_input(str(problem["detail"]), measure)
+    return {**told, "params": params} if params else told
+
+
+def _measure_name(dataset_id: str, *, deps: DefinitionDeps, services: BuildServices) -> str | None:
+    """What the dataset measures by its definition, `None` where that cannot be read."""
+
+    def definition_of(each: str) -> Mapping[str, Any]:
+        with services.store.transaction() as tx:
+            _, stored = read_stored_definitions(tx, [each])
+        return json.loads(stored[each].identity_bytes)
+
+    try:
+        return dataset_measure(dataset_id, definition_of=definition_of, index=deps.code_index)
+    except Exception:
+        logger.warning("Datasets: no name for what %s measures", dataset_id, exc_info=True)
+        return None
 
 
 def _waited_job_settled(
@@ -842,24 +1075,45 @@ def _waited_job_settled(
     definition: Mapping[str, Any],
     recorded: v2_versions.Version | None,
     job_store: JobStore,
+    deps: DefinitionDeps,
     services: BuildServices,
     stop: InlineStop | None,
 ) -> bool:
     """Whether the attempt of `job`, resumed while it waits on `job.waiting_on`, goes on. A
     failed waited job fails `job` with its problem, naming the input it built
     (`_input_named_for`), and a live one defers `job` again, and both answer `False`. A
-    succeeded or absent one answers `True`."""
+    succeeded or absent one answers `True`, and so does one that failed to check the amounts of
+    an unexpired version again, which `job` reads as it stands."""
     assert job.waiting_on is not None
     waited = job_store.get(job.waiting_on)
     if waited is None or waited.status == "succeeded":
         return True
     if waited.status == "failed":
         problem = problem_for(waited, job.caller) or INTERNAL_ERROR
+        if waited.mode.startswith(REBUILD_MODE_PREFIX):
+            with services.store.transaction() as tx:
+                row = v2_versions.get_version(tx, waited.mode.removeprefix(REBUILD_MODE_PREFIX))
+                if row is not None and not _expired(row, now=v2_versions.database_now(tx)):
+                    return True
         if is_period_gone(problem):
             problem = derived_period_gone_problem(
                 problem, input_name=_input_named_for(definition, waited, recorded)
             )
-        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+        name = _input_named_for(definition, waited, recorded)
+        problem = _of_the_input(
+            problem, input_name=name, dataset_id=waited.dataset, deps=deps, services=services
+        )
+        if name is None:
+            job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
+            return False
+        _fail_refused(
+            job,
+            problem,
+            inputs={name: None},
+            input_read_at=waited.claimed_at,
+            job_store=job_store,
+            services=services,
+        )
         return False
     _defer(job, waited.id, job_store=job_store, services=services, stop=stop)
     return False
@@ -959,6 +1213,7 @@ def _withdrawn_input(
 
 
 def _recorded_versions(
+    definition: Mapping[str, Any],
     recorded: v2_versions.Version,
     *,
     job: Job,
@@ -967,8 +1222,9 @@ def _recorded_versions(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> dict[str, InputVersion]:
-    """The input versions `recorded` names, each taken as a fixed input of the dataset its row
-    records (`_fixed_version`), so an expired one is rebuilt under `stop`.
+    """The input versions that `recorded`, a version of the derived `definition`, names, each taken as
+    a fixed input of the dataset its row records (`_fixed_version`), so an expired one is rebuilt
+    under `stop`.
 
     Raises:
         InputBuildFailed: An input's row is gone, its rebuild failed or returned another
@@ -977,6 +1233,7 @@ def _recorded_versions(
     """
     with services.store.transaction() as tx:
         rows = {name: v2_versions.get_version(tx, cv) for name, cv in recorded.inputs.items()}
+    inputs = _estimated_inputs(definition, recorded)
     versions: dict[str, InputVersion] = {}
     for name, row in sorted(rows.items()):
         if row is None:
@@ -984,7 +1241,7 @@ def _recorded_versions(
         try:
             versions[name] = _fixed_version(
                 name,
-                {"dataset": row.dataset_id, "version": row.version_id},
+                {**inputs[name], "dataset": row.dataset_id},
                 job=job,
                 job_store=job_store,
                 deps=deps,
@@ -1035,24 +1292,47 @@ def input_versions(
     return versions
 
 
-def _fresh_latest(dataset_id: str, *, store: DatasetStore) -> v2_versions.Version | None:
-    """The latest version of `dataset_id` while a build that follows the dataset reads it as it
-    stands: unexpired, not withdrawn, and with no build of it due. `None` when that build asks for a
-    new one."""
+def _expired(row: v2_versions.Version, *, now: datetime) -> bool:
+    return row.expires_at is not None and row.expires_at <= now
+
+
+def _check_due(tx: Transaction, row: v2_versions.Version, *, follows: bool, now: datetime) -> bool:
+    """Whether the amounts of `row`, an input fixed to that version, are checked again before a
+    calculation reads it (`staleness.check_due`). One checked under today's rules is only where the
+    calculation `follows` its dataset."""
+    dataset = v2_versions.get_dataset(tx, row.dataset_id)
+    return (
+        dataset is not None
+        and (follows or checked_before(row))
+        and check_due(dataset, row, now=now)
+    )
+
+
+def _latest_to_read(
+    dataset_id: str, *, store: DatasetStore
+) -> tuple[v2_versions.Version | None, str | None]:
+    """The latest version of `dataset_id`, and the mode of the build that a calculation following
+    the dataset runs first. The mode is `None` for a version read as it stands, unexpired, not
+    withdrawn, and with no build of it due, and `latest` when it asks for a new one."""
     serving = ServingRelease.of(current_release())
     with store.transaction() as tx:
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
-            return None
+            return None, "latest"
         now = v2_versions.database_now(tx)
         latest = v2_versions.get_version(tx, head.dataset.latest_version)
-        fresh = (
-            latest is not None
-            and (latest.expires_at is None or latest.expires_at > now)
-            and v2_versions.get_withdrawal(tx, latest.version_id) is None
-            and dataset_build_reason(tx, head, serving=serving, now=now) is None
-        )
-    return latest if fresh else None
+        if (
+            latest is None
+            or _expired(latest, now=now)
+            or v2_versions.get_withdrawal(tx, latest.version_id) is not None
+        ):
+            return latest, "latest"
+        due = dataset_build_reason(tx, head, serving=serving, now=now)
+        # A first check that is queued makes no build due, and a calculation waits for it.
+        first = checked_before(latest) and check_due(head.dataset, latest, now=now)
+    if due is None:
+        return latest, rebuild_mode(latest.version_id) if first else None
+    return latest, due_mode(due, head.dataset)
 
 
 def _followed_version(
@@ -1064,24 +1344,44 @@ def _followed_version(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> InputVersion:
-    latest = _fresh_latest(dataset_id, store=services.store)
-    if latest is not None:
-        return InputVersion(dataset_id=dataset_id, version_id=latest.version_id)
-    built = _input_build(
+    latest, mode = _latest_to_read(dataset_id, store=services.store)
+    build = partial(
+        _input_build,
         dataset_id,
-        mode="latest",
         job=job,
         job_store=job_store,
         deps=deps,
         services=services,
         stop=stop,
     )
-    return InputVersion(dataset_id=dataset_id, version_id=built)
+    if latest is not None and mode != "latest":
+        return _as_it_stands(latest, check=mode is not None, build=build, store=services.store)
+    return InputVersion(dataset_id=dataset_id, version_id=build(mode="latest"))
+
+
+def _as_it_stands(
+    row: v2_versions.Version, *, check: bool, build: Callable[..., str], store: DatasetStore
+) -> InputVersion:
+    """The unexpired `row` as an input, after the rebuild that checks its amounts again where `check`
+    asks for one. `build` is `_input_build` for its dataset. The rebuild records how it ended on the
+    version itself, so nothing else of its end matters here.
+
+    Raises:
+        InputBuilding: As `_input_build`.
+    """
+    if check:
+        with suppress(InputBuildFailed):
+            build(mode=rebuild_mode(row.version_id), recorded=row, uncharged=True)
+        with store.transaction() as tx:
+            row = v2_versions.get_version(tx, row.version_id) or row
+    return InputVersion(
+        dataset_id=row.dataset_id, version_id=row.version_id, unchecked=checked_before(row)
+    )
 
 
 def _fixed_version(
     name: str,
-    value: Mapping[str, str],
+    value: Mapping[str, Any],
     *,
     job: Job,
     job_store: JobStore,
@@ -1097,21 +1397,23 @@ def _fixed_version(
                 or job_withdrawal_problem(tx, withdrawal, subject=version_id)
             )
         row = v2_versions.get_version(tx, version_id)
+        if row is None or row.dataset_id != dataset_id:
+            raise InputBuildFailed(VERSION_GONE)
         now = v2_versions.database_now(tx)
-    if row is None or row.dataset_id != dataset_id:
-        raise InputBuildFailed(VERSION_GONE)
-    if row.expires_at is None or row.expires_at > now:
-        return InputVersion(dataset_id=dataset_id, version_id=version_id)
-    rebuilt = _input_build(
+        expired = _expired(row, now=now)
+        due = _check_due(tx, row, follows=value.get("follows", False), now=now)
+    build = partial(
+        _input_build,
         dataset_id,
-        mode=f"{REBUILD_MODE_PREFIX}{version_id}",
-        recorded=row,
         job=job,
         job_store=job_store,
         deps=deps,
         services=services,
         stop=stop,
     )
+    if not expired:
+        return _as_it_stands(row, check=due, build=build, store=services.store)
+    rebuilt = build(mode=rebuild_mode(version_id), recorded=row)
     if rebuilt != version_id:
         raise InputBuildFailed(
             {
@@ -1143,29 +1445,34 @@ def _input_build(
     services: BuildServices,
     stop: InlineStop | None,
     recorded: v2_versions.Version | None = None,
+    uncharged: bool = False,
 ) -> str:
     """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
     in the derived job's slot, under the derived attempt's `stop`, so it hands its own job off
-    when that stops it.
+    when that stops it. An `uncharged` one names no caller, and since no cost the attempt was admitted
+    by counts it, an inline attempt hands it off at once past the synchronous budget.
 
     Raises:
         InputBuildFailed: The build failed.
         InputBuilding: Another caller's build of the input is live, or the input's build
             waits on one.
     """
+    cost = tree_estimate(dataset_id, deps=deps, store=services.store, recorded=recorded)
     input_job, inserted = job_store.create_or_join(
         kind="build",
         dataset=dataset_id,
         mode=mode,
         build_rule=job.build_rule,
-        estimate=tree_estimate(
-            dataset_id, deps=deps, store=services.store, recorded=recorded
-        ).estimate,
+        estimate=cost.estimate,
         inline=True,
         priority=job.priority,
-        caller=job.caller,
+        caller=None if uncharged else job.caller,
+        options={} if uncharged else job.options,
     )
     if inserted and input_job.state == "running":
+        if uncharged and stop is not None and not _within_sync_budget(cost, deps=deps):
+            stop.hand_off(input_job)
+            raise InputBuilding(input_job.id)
         run_build_job(job=input_job, job_store=job_store, deps=deps, services=services, stop=stop)
         current = job_store.get(input_job.id)
         assert current is not None
@@ -1174,7 +1481,11 @@ def _input_build(
     if current.status == "succeeded" and current.result_version is not None:
         return current.result_version
     if current.status == "failed":
-        raise InputBuildFailed(problem_for(current, job.caller) or INTERNAL_ERROR)
+        raise InputBuildFailed(
+            problem_for(current, job.caller) or INTERNAL_ERROR,
+            dataset_id=current.dataset,
+            read_at=current.claimed_at,
+        )
     if inserted and input_job.state == "pending" and services.dispatch is not None:
         # A foreground join that raised a queued background build dispatches it.
         services.dispatch(current)
@@ -1226,10 +1537,10 @@ def input_builds(
     dataset_id: str, *, mode: str, deps: DefinitionDeps, store: DatasetStore
 ) -> set[tuple[str, str]]:
     """The dataset and mode of each build that the job of `dataset_id` in `mode` may wait on,
-    through nested derived inputs: the `latest` of a followed input with no fresh version
-    (`_fresh_latest`), and the rebuild of a fixed input that has expired. An input read as it
-    stands adds nothing. Empty for a base dataset, and for the rebuild of a version with no
-    row."""
+    through nested derived inputs: that of a followed input (`_latest_to_read`), and the rebuild of a
+    fixed input that has expired or whose amounts are to be checked again (`_check_due`). An input
+    read as it stands adds nothing. Empty for a base dataset, and for
+    the rebuild of a version with no row."""
     recorded: v2_versions.Version | None = None
     if mode.startswith(REBUILD_MODE_PREFIX):
         with store.transaction() as tx:
@@ -1248,15 +1559,21 @@ def input_builds(
                 if value in followed:
                     continue
                 followed.add(value)
-                if _fresh_latest(value, store=store) is not None:
+                latest, mode = _latest_to_read(value, store=store)
+                if mode is None:
                     continue
-                build, row = (value, "latest"), None
+                build, row = (value, mode), None if mode == "latest" else latest
             else:
                 with store.transaction() as tx:
                     row = v2_versions.get_version(tx, value["version"])
+                    if row is None:
+                        continue
                     now = v2_versions.database_now(tx)
-                if row is None or row.expires_at is None or row.expires_at > now:
-                    continue
+                    follows = value.get("follows", False)
+                    if not (
+                        _expired(row, now=now) or _check_due(tx, row, follows=follows, now=now)
+                    ):
+                        continue
                 build = (row.dataset_id, rebuild_mode(row.version_id))
             if build not in found:
                 found.add(build)
@@ -1297,7 +1614,8 @@ def _inputs_estimate(
             uncounted = True
             continue
         stored_rows = _stored_rows(row)
-        if row.expires_at is None or row.expires_at > now:
+        if not _expired(row, now=now):
+            # Another check of its amounts is not the caller's to pay for (`_input_build`).
             if stored_rows is None:
                 uncounted = True
             else:
@@ -1474,9 +1792,13 @@ def _run_file(
             if definition is None:
                 job_store.fail(job.id, attempt=job.attempt_count, problem=FILE_VERSION_GONE)
                 return
+            if (data_built_at := v2_versions.stated_data_built_at(version)) is None:
+                with services.store.transaction() as tx:
+                    data_built_at = v2_versions.data_built_at(tx, version)
             inputs = BundleInputs(
                 definition=definition,
                 site_url=services.site_url or PublicSiteSettings().public_site_url,
+                data_built_at=data_built_at,
                 emit_v2_paths=deps.settings.site.emit_v2_paths,
             )
         try:
@@ -1697,6 +2019,7 @@ __all__ = [
     "CEILING_ROWS",
     "FILE_VERSION_GONE",
     "JOB_RUNNERS",
+    "OVER_GUEST_CAP",
     "OVER_SYNC_BUDGET",
     "REBUILD_MODE_PREFIX",
     "VERSION_GONE",

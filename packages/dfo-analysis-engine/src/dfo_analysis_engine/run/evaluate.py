@@ -37,10 +37,11 @@ Every refusal is raised as `refusal.AnalysisRefused`.
 from __future__ import annotations
 
 import copy
+import functools
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
@@ -58,12 +59,27 @@ from dfo_analysis_engine.kernel.common import (
     entity_roles,
 )
 from dfo_analysis_engine.kernel.keys import YearsHeld
-from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
+from dfo_analysis_engine.kernel.memberships import (
+    AddedOverYears,
+    Amounts,
+    Checked,
+    CountedTwice,
+    Cut,
+    Memberships,
+    PartOfNoWhole,
+    surer_cut,
+)
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
 from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_analysis_engine.run.amounts import FAILED, counted_twice
+from dfo_analysis_engine.run.amounts import (
+    FAILED,
+    added_over_years,
+    certain_below,
+    counted_twice,
+    part_of_no_whole,
+)
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
 from dfo_analysis_engine.run.calls import (
@@ -101,6 +117,7 @@ from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populati
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
 from dfo_analysis_engine.verbs.aggregate import AggregateResult
 from dfo_analysis_engine.verbs.compare import CompareResult
+from dfo_analysis_engine.verbs.filter import FilterResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.verbs.join import JoinResult
 from dfo_analysis_engine.verbs.rank import RankResult
@@ -141,8 +158,9 @@ class RootFrame:
     carried: CarriedFacts = field(default_factory=CarriedFacts)
 
 
-type InputRefused = Callable[[Frame], Refusal | None]
-"""The refusal of a step that puts the rows of a frame under one key, `None` where it may."""
+type InputRefused = Callable[[Frame, Mapping[str, Any]], Refusal | None]
+"""The refusal of a step that puts the rows of a frame under one key, `None` where it may. The frame
+is given with its node of the computed tree (`Evaluation.tree`), which says what made it."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -252,13 +270,15 @@ type DropReason = (
         "some_periods_unmatched",
         "some_zero_denominators",
         "unit_unbound",
+        "level_unknown",
     ]
 )
 """Why a step leaves out a key or some rows of it. A key it has no row for (`GapReason` for a verb
 over one input) the other input lacks in every period (`unmatched_key`), has in other periods only
 (`period_unmatched`), or has as zero in every period both have (`zero_denominator`). A key it keeps
 loses the periods one input alone has (`some_periods_unmatched`) and those with a zero denominator
-(`some_zero_denominators`). `unit_unbound` is rows with no unit beside rows that have one."""
+(`some_zero_denominators`). `unit_unbound` is rows with no unit beside rows that have one. A `filter` on a level of place leaves
+out a place whose level is not known (`level_unknown`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,13 +306,15 @@ def dropped_keys(
     left out of nothing, and nothing of a group total its own call left out of the denominator.
     `sides` maps `data` and `other` to the engine sides, `None` for a verb whose `data` is its left
     side. The rows a predicate or a period leaves out, and those past a limit, were asked for and
-    are no part of this."""
+    are no part of this, save the places whose level a `place_level` predicate cannot tell."""
     found: list[_Dropped] = []
     named = sides or {"data": "left", "other": "right"}
     totals: frozenset[KeyPairs] = frozenset()
     match result:
         case GrowthResult() | RankResult():
             found += [("data", reason, keys, None) for reason, keys in result.keys_left_out.items()]
+        case FilterResult():
+            found.append(("data", "level_unknown", result.keys_of_unknown_level, None))
         case ShareOfResult() | QuotientOfResult():
             totals = frozenset(result.keys_of_totals_left_out)
             found += _ratio_drops(result)
@@ -450,12 +472,15 @@ class Evaluation:
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
     `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
-    order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places or
-    parties that a value of the frame adds up although both include the same amounts, or may
-    (`run.amounts.counted_twice`), and names none where that could not be checked. `amounts` is
+    order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places,
+    two parties or two series that a value of the frame adds up although both include the same
+    amounts, or may (`run.amounts.counted_twice`). One that is `certain` is for the caller to refuse
+    the figure on. `added_over_years` is a series
+    held at one date that a value adds over its periods, and `part_of_no_whole` a share whose whole
+    does not have its part, each a fault of its own (`run.amounts`). `amounts` is
     what each row of `frame` adds up, where the policy's `Memberships.with_result` or
-    `states_result` asks and a row does not name it itself. `counted_twice` is `None` under the
-    first."""
+    `states_result` asks and a row does not name it itself. Each of the three is `Checked`: what was
+    found, and why the check was cut short where it was. Under the first of the two nothing is."""
 
     ref: FrameRef
     frame: Frame
@@ -465,9 +490,11 @@ class Evaluation:
     shape: VerbResult = field(repr=False)
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
+    counted_twice: Checked[CountedTwice]
+    added_over_years: Checked[AddedOverYears]
+    part_of_no_whole: Checked[PartOfNoWhole]
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
-    counted_twice: CountedTwice | None = None
     amounts: Amounts | None = field(default=None, repr=False)
 
 
@@ -505,6 +532,15 @@ def evaluate(
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
     call, tree, carried = walk.derived(recipe)
+    checking = (
+        replace(memberships, failed=functools.cache(memberships.failed))
+        if memberships is not None
+        and memberships.check
+        and not memberships.with_result
+        and may_add(recipe, root_adds=walk.root_adds)
+        else None
+    )
+    twice = _checked(counted_twice, walk.amounts, memberships=checking)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -516,12 +552,9 @@ def evaluate(
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
-        counted_twice=None
-        if memberships is None
-        or memberships.with_result
-        or not memberships.check
-        or not may_add(recipe, root_adds=walk.root_adds)
-        else _counted_twice(call.amounts, memberships=memberships),
+        counted_twice=_of_a_doubled_sum(twice, walk.amounts, memberships=checking),
+        added_over_years=_checked(added_over_years, walk.amounts, memberships=checking),
+        part_of_no_whole=_checked(part_of_no_whole, walk.amounts, memberships=checking),
         amounts=call.amounts
         if memberships is not None and (memberships.with_result or memberships.states_result)
         else None,
@@ -537,18 +570,83 @@ def _stated_amounts(root: _Root, *, memberships: Memberships) -> Amounts | None:
         return FAILED
 
 
-def _counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
-    """`run.amounts.counted_twice`, or a finding that names nothing, logged, where it could not be
-    read: it warns of a result and never refuses one, so no error of it leaves here."""
-    if amounts is not None and amounts.failed:
-        memberships.failed()
-        return CountedTwice()
+class _Check[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](Protocol):
+    def __call__(self, amounts: Amounts | None, *, memberships: Memberships) -> Checked[T]: ...
+
+
+def _checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
+    check: _Check[T],
+    held: Sequence[tuple[int, Amounts | None]],
+    *,
+    memberships: Memberships | None,
+) -> Checked[T]:
+    """What a `check` of `run.amounts` finds in the last of `held`, which has what the result of
+    each step adds up beside its node, inputs before the steps that read them. Nothing without
+    `memberships`. A caller may refuse a result for a finding that is certain, and for no error, so
+    none leaves here: it is logged, and the check is one to make again. The checks of one evaluation
+    report one failure."""
+    if memberships is None:
+        return Checked()
+    amounts = held[-1][1]
     try:
-        return counted_twice(amounts, memberships=memberships)
+        checked = check(amounts, memberships=memberships)
+        if checked.found is not None and checked.certain:
+            checked = Checked(_at_its_step(check, checked.found, held, memberships=memberships))
     except Exception:
-        logger.warning("What a result counts twice could not be checked", exc_info=True)
+        logger.warning("What a result adds up could not be checked", exc_info=True)
         memberships.failed()
-        return CountedTwice()
+        return Checked(cut=Cut.AGAIN)
+    if checked.cut is Cut.AGAIN:
+        memberships.failed()
+    return checked
+
+
+def _at_its_step[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
+    check: _Check[T],
+    found: T,
+    held: Sequence[tuple[int, Amounts | None]],
+    *,
+    memberships: Memberships,
+) -> T:
+    """The first certain fault of the steps in `held`, with the `node` of its step, where the last
+    has the certain fault `found`: that one, or another that a step below it has of its own.
+    `found` without a node where the time is over, or a read fails, before it is known."""
+    for node, amounts in held[:-1]:
+        each = check(amounts, memberships=memberships)
+        if each.cut is Cut.AGAIN or memberships.spent():
+            return found
+        if each.found is not None and each.certain:
+            return replace(each.found, node=node)
+    return replace(found, node=held[-1][0])
+
+
+def _of_a_doubled_sum(
+    checked: Checked[CountedTwice],
+    held: Sequence[tuple[int, Amounts | None]],
+    *,
+    memberships: Memberships | None,
+) -> Checked[CountedTwice]:
+    """`checked`, what the last of `held` counts twice, or where that is possible alone and its
+    values are a mean, or the largest or smallest, of sums that surely count an amount twice, the
+    fault of the step that adds them (`run.amounts.certain_below`)."""
+    if memberships is None or checked.found is None or checked.certain:
+        return checked
+    cut = checked.cut
+    try:
+        for node, amounts in held[:-1]:
+            if memberships.spent():
+                cut = Cut.AGAIN
+                break
+            below = certain_below(held[-1][1], amounts, memberships=memberships)
+            if below.found is not None:
+                return Checked(replace(below.found, node=node))
+            cut = surer_cut(cut, below.cut)
+    except Exception:
+        logger.warning("What the steps of a result add up could not be checked", exc_info=True)
+        cut = Cut.AGAIN
+    if cut is Cut.AGAIN:
+        memberships.failed()
+    return Checked(checked.found, cut)
 
 
 def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:
@@ -860,6 +958,7 @@ class _Walk:
     periods: ResolvedPeriods | None
     policy: Policy
     steps: list[EvaluatedStep] = field(default_factory=list)
+    amounts: list[tuple[int, Amounts | None]] = field(default_factory=list)
     reached: int = 0
 
     def root_adds(self, root: int, taken: bool) -> bool:
@@ -908,7 +1007,7 @@ class _Walk:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
             if (refused_by := self.policy.input_refused) and not _keeps_variables(built):
                 for slot, each in inputs.items():
-                    if (refusal := refused_by(each.frame)) is not None:
+                    if (refusal := refused_by(each.frame, trees[slot])) is not None:
                         raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
             call = call_verb(
                 built,
@@ -938,6 +1037,7 @@ class _Walk:
                 {"frame": pair(self.roots[anchor["root"]].ref), "root": anchor["root"]}
                 for anchor in anchors
             ]
+        self.amounts.append((index, call.amounts))
         self.steps.append(
             EvaluatedStep(
                 node=index,

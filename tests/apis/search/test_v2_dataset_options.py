@@ -406,7 +406,7 @@ def test_each_role_class_lists_its_options(rig: Rig):
     assert all("rows" in p and "rows_exact" in p for p in purposes)
     assert any("parent" in p for p in purposes)
     assert all(items == [] for items in empty.values())
-    # One describe serves every role of a dataset.
+    # The code index lists the family, so one describe serves every role of the dataset.
     assert rig.describes == [True]
     assert rig.llm.calls == []
 
@@ -904,11 +904,11 @@ def test_parts_are_kept_per_generation_and_a_coverage_part_serves_an_ask_without
         rig.generation.advance("g2")
         _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
         assert rig.describes == [True, True]
-        # A part described without coverage serves no ask with it.
+        # The code index lists the family, so an ask without coverage describes with it.
         rig.generation.advance("g3")
-        assert v2.portal.call(ask, False).coverage is False
+        assert v2.portal.call(ask, False).coverage is True
         assert v2.portal.call(ask, True).coverage is True
-    assert rig.describes == [True, True, False, True]
+    assert rig.describes == [True, True, True]
 
 
 def test_a_part_kept_under_one_release_is_described_again_under_another_of_one_generation(

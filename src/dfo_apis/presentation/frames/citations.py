@@ -87,11 +87,17 @@ def cited_manifest(
     covers the first `CITATION_READ_CAP` of those. A source beyond the cap stands as
     stored and documents nothing. A root frame with no source to read reads nothing. With no
     graph, or no stored citation on a root frame, the stored manifest stands, documents
-    nothing and is complete."""
+    nothing and is complete.
+
+    Raises:
+        ValueError: a derived frame has no `retrieved_on`, which the frame store always sets.
+    """
     frame_ref = frame.frame_ref
     if frame_ref.spec_id.startswith(DERIVED_SPEC_PREFIX):
         cited = roots_citation(deps, frame_ref)
         if cited is None:
+            if frame.retrieved_on is None:
+                raise ValueError(f"{frame_ref.spec_id} has no date to cite its sources by")
             return derived_citation(
                 deps,
                 frame.frame,

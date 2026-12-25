@@ -13,14 +13,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.code_index.model.types import (
+    CodedTiming,
     ComponentRecipe,
     CompositeDeclaration,
     DatasetDeclaration,
     DeclaredDefault,
+    DeclaredForms,
+    DeclaredNesting,
+    DeclaredPartition,
+    DeclaredScale,
+    DeclaredSeparate,
+    DeclaredTiming,
+    DeclaredWhole,
     HouseDefaultCase,
     MeasureAxis,
     NationalCurrency,
     NotedWord,
+    PartitionPart,
     PartyClass,
     PartyKind,
     PartyWord,
@@ -654,6 +663,492 @@ QUANTITIES: tuple[Quantity, ...] = (
         datasets=(CRS, DAC1, DAC2A, _DAC2B, IATI),
         caveats={IATI: ("overlapping_reporters",)},
         scopes={DAC2A: "oda", _DAC2B: "official_non_concessional_flows"},
+    ),
+)
+
+
+# The published totals and their parts (`DeclaredPartition`), which decide whether a sum of two
+# series counts an amount twice (`dfo_data_tools.indexes.code_index.model.series_relations`). A
+# `refuses_in` dataset is one whose published figures show each part inside its total. A row
+# refuses only where its `source` cites the publisher's definition. A new partition is a row here.
+PARTITIONS: tuple[DeclaredPartition, ...] = (
+    # Net loans are negative where repayments exceed new lending, so a part may be larger in size
+    # than the total that includes it. The total has capital subscriptions and recoveries too, so
+    # the two parts are not all of it.
+    DeclaredPartition(
+        property="dac2aAidType",
+        total=DAC2A_TOTAL_ODA,
+        total_name="total ODA",
+        parts=(
+            PartitionPart(
+                "DAC2aAidType201",
+                "ODA grants",
+                states=(("dacTypeOfFinance", "DACTypeOfFinanceGrants"),),
+            ),
+            PartitionPart(
+                "DAC2aAidType218",
+                "ODA loans and other long-term capital",
+                states=(("dacTypeOfFinance", "DACTypeOfFinanceNonGrants"),),
+            ),
+        ),
+        source=(
+            "OECD Converged Directives, paragraph 550: DAC2a total net ODA is grants, capital"
+            " subscriptions, recoveries and net loans."
+        ),
+        refuses_in=(DAC2A,),
+    ),
+    DeclaredPartition(
+        property="dac1AidType",
+        total=DAC1_TOTAL_ODA,
+        total_name="total ODA",
+        parts=(
+            PartitionPart(DAC1_BILATERAL_ODA, "bilateral ODA"),
+            PartitionPart(DAC1_MULTILATERAL_ODA, "multilateral ODA"),
+        ),
+        source=(
+            "OECD Converged Directives, paragraph 275: DAC1 ODA (1010) is the sum of bilateral"
+            " (1015) and multilateral (2000) ODA."
+        ),
+        refuses_in=(DAC1,),
+    ),
+    # A DAC table's line that states no type of finance is the line's total. The directives say so of
+    # DAC1's gross disbursements and commitments alone, so its net amounts and the lines of DAC2a
+    # and DAC2b give a caution.
+    DeclaredPartition(
+        property="dacTypeOfFinance",
+        total=None,
+        total_name="grants and non-grants",
+        parts=(
+            PartitionPart("DACTypeOfFinanceGrants", "grants"),
+            PartitionPart("DACTypeOfFinanceNonGrants", "non-grants"),
+        ),
+        source=(
+            "OECD Converged Directives, paragraph 270: DAC1 gross disbursements and commitments are"
+            " broken down into grants and non-grants."
+        ),
+        refuses_in=(DAC1,),
+        refuses_on=("gross", "commitments"),
+    ),
+    DeclaredPartition(
+        property="financialFlowType",
+        total="ServicingPayment",
+        total_name="debt service",
+        parts=(
+            PartitionPart("PrincipalRepayment", "principal repayments"),
+            PartitionPart("InterestPayment", "interest payments"),
+        ),
+        source=(
+            "World Bank IDS, DT.TDS.DLXF.CD definition: debt service is the sum of principal"
+            " repayments and interest payments actually made."
+        ),
+        refuses_in=(IDS,),
+    ),
+    # The OECD's climate-related development finance publishes the total and the first three parts.
+    # The figures of the UNFCCC reports have no split by objective.
+    DeclaredPartition(
+        property="climatePolicyObjective",
+        total=CLIMATE_FINANCE,
+        total_name="climate finance",
+        parts=(
+            PartitionPart("AdaptationOnlyClimateChangePolicyObjective", "adaptation finance"),
+            PartitionPart("MitigationOnlyClimateChangePolicyObjective", "mitigation finance"),
+            PartitionPart("CrossCuttingClimateChangePolicyObjective", "cross-cutting finance"),
+            PartitionPart(
+                "UnspecifiedClimateChangePolicyObjective",
+                "climate finance of an unspecified objective",
+            ),
+        ),
+        source=(
+            "DevelopmentFinanceObservatory/pipelines"
+            " docs/one/climate_finance/one_climate_finance/transformations.md: each figure is"
+            " published as a total and in four parts that add up to it, adaptation only,"
+            " mitigation only, cross-cutting and unspecified."
+            " docs/one/climate_finance/oecd_crdf/transformations.md: each figure is published as a"
+            " total and in three parts that add up to it, adaptation only, mitigation only and"
+            " cross-cutting."
+        ),
+        refuses_in=(_ONE_CLIMATE_FINANCE, _OECD_CRDF),
+    ),
+)
+
+
+# What the publisher puts under bilateral ODA (1015) in DAC1, by the code of the line that holds it.
+# The paragraphs are those of DCD/DAC(2026)14. The first field says that the definition gives the
+# line as the sum of the codes. It adds up each column, and a column of net amounts has recoveries,
+# repayments and offsetting entries as negative amounts, so a row holds on one basis alone.
+#
+# In the net figures the lines add up to 1015 in 346 of 423 cases of a donor and year for 2010 to
+# 2017, and 51 of the rest publish no line. From 2018 they nearly always do with private sector
+# instruments, as flows (11030) or, from 2023, as grant equivalents (11040). With the unassigned aid
+# (99999) the gross lines do in most cases for 1995 to 2009 and in few before, where the definitions
+# alone put a line inside the total. No gross line exceeds it. The committed cost of donor experts
+# (1301) does twice, and a net line can, since repayments on other lines lower the total.
+_DAC1_LINES: tuple[tuple[bool, int, tuple[int, ...], str], ...] = (
+    (
+        True,
+        1015,
+        (1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 1910, 1999, 11040),
+        "OECD Converged Directives, paragraph 276: DAC1 bilateral ODA (1015) is the sum of codes"
+        " 1100 to 1900 and 1999. OECD rules for compiling aggregates from CRS++ reporting, May 2024,"
+        " sheet DAC1b: it is the sum of items 1 to 12, which are those codes, in-kind donations of"
+        " goods (1910) and the grant equivalents of private sector instruments (11040).",
+    ),
+    (
+        False,
+        1015,
+        (1901, 1902, 1903, 1904, 1905, 1906),
+        "OECD Converged Directives, paragraph 329: the memo items for bilateral ODA give"
+        " information on items already included under its co-operation modalities.",
+    ),
+    (
+        True,
+        1015,
+        (11016, 11017, 1600, 11040),
+        "OECD Converged Directives, paragraph 254: DAC1a bilateral ODA is the sum of bilateral"
+        " grants (11016) and the grant equivalents of bilateral loans (11017), debt relief (1600)"
+        " and private sector instruments (11040).",
+    ),
+    (
+        True,
+        1100,
+        (1110, 1120),
+        "OECD Converged Directives, paragraph 277: budget support is the sum of general (1110) and"
+        " sector (1120) budget support.",
+    ),
+    (
+        True,
+        1200,
+        (1210, 1220, 1230),
+        "OECD Converged Directives, paragraph 281: bilateral core support and pooled programmes"
+        " and funds (1200) are the sum of codes 1210, 1220 and 1230.",
+    ),
+    (
+        True,
+        1210,
+        (1211, 1212, 1213, 1214),
+        "OECD Converged Directives, paragraph 282: core support to NGOs, partnerships and research"
+        " institutes (1210) is the sum of codes 1211, 1212, 1213 and 1214.",
+    ),
+    (
+        True,
+        1300,
+        (1310, 1320),
+        "OECD Converged Directives, paragraph 292: project-type interventions (1300) are the sum of"
+        " investment (1310) and other projects (1320).",
+    ),
+    (
+        False,
+        1300,
+        (1301, 1330),
+        "OECD Converged Directives, paragraphs 298 and 299: programme-based projects (1330) and the"
+        " cost of donor experts (1301) are identified within project-type interventions (1300).",
+    ),
+    (
+        True,
+        1400,
+        (1410, 1420),
+        "OECD Converged Directives, paragraph 300: experts and other technical assistance (1400)"
+        " are the sum of donor country personnel (1410) and other technical assistance (1420).",
+    ),
+    (
+        True,
+        1500,
+        (1510, 1520),
+        "OECD Converged Directives, paragraph 306: scholarships and student costs in donor"
+        " countries (1500) are the sum of codes 1510 and 1520.",
+    ),
+    (
+        True,
+        1600,
+        (1610, 1620, 1630),
+        "OECD Converged Directives, paragraph 309: debt relief (1600) is the sum of debt"
+        " forgiveness and rescheduling (1610), other action on debt (1620), and offsetting entries"
+        " (1630).",
+    ),
+    (
+        True,
+        1610,
+        (1611, 1615, 1616, 1617),
+        "OECD Converged Directives, paragraph 311: debt forgiveness and rescheduling (1610) is the"
+        " sum of ODA (1611), other official flow (1615), export credit (1616) and private (1617)"
+        " claims.",
+    ),
+    (
+        True,
+        1620,
+        (1621, 1622, 1623, 1624),
+        "OECD Converged Directives, paragraph 316: other action on debt (1620) is the sum of codes"
+        " 1621, 1622, 1623 and 1624.",
+    ),
+    (
+        True,
+        1800,
+        (1810, 1820),
+        "OECD Converged Directives, paragraph 320: other in-donor expenditures (1800) are the sum"
+        " of development awareness (1810) and refugees in donor countries (1820).",
+    ),
+    (
+        True,
+        11017,
+        (11019, 11020, 11021, 11022),
+        "OECD Converged Directives, paragraph 256: the grant equivalents of bilateral loans (11017)"
+        " are the sum of codes 11019, 11020, 11021 and 11022.",
+    ),
+    (
+        True,
+        11040,
+        (11041, 11042, 11044),
+        "OECD Converged Directives, paragraph 262: the grant equivalents of private sector"
+        " instruments (11040) are the sum of codes 11041, 11042 and 11044.",
+    ),
+)
+
+# The lines whose definition puts them in another line, though they may overlap one another. That of
+# the DAC2a lines speaks of bilateral aid only, so for another donor they give a caution. Net debt
+# relief (255) has no row, as no definition says where it lies: DAC2a publishes it net of offsetting
+# entries, so it need not lie in gross ODA. Nor have the DAC1 lines that no definition puts in a sum:
+# the memo items 1614, 1640 and 1826, private sector instruments as flows (11018, 11023, 11024 and
+# 11030), 11026, and the unassigned aid of earlier years (99999).
+NESTINGS: tuple[DeclaredNesting, ...] = (
+    DeclaredNesting(
+        property="dac2aAidType",
+        part="DAC2aAidType207",
+        total=DAC2A_TOTAL_ODA,
+        source=(
+            "OECD Converged Directives, paragraph 551: DAC2a free-standing technical co-operation"
+            " is included in bilateral grants and gross loans."
+        ),
+        bilateral=True,
+    ),
+    DeclaredNesting(
+        property="dac2aAidType",
+        part="DAC2aAidType213",
+        total=DAC2A_TOTAL_ODA,
+        source=(
+            "OECD Converged Directives, paragraph 552: DAC2a developmental food aid is included in"
+            " bilateral grants and gross loans."
+        ),
+        bilateral=True,
+    ),
+    DeclaredNesting(
+        property="dac2aAidType",
+        part="DAC2aAidType216",
+        total=DAC2A_TOTAL_ODA,
+        source=(
+            "OECD Converged Directives, paragraph 553: DAC2a humanitarian aid is included in"
+            " bilateral grants and gross loans."
+        ),
+        bilateral=True,
+    ),
+    *(
+        DeclaredNesting(
+            property="dac1AidType",
+            part=f"DAC1AidType{part}",
+            total=f"DAC1AidType{total}",
+            source=source,
+            one_basis=True,
+            summed=summed,
+        )
+        for summed, total, parts, source in _DAC1_LINES
+        for part in parts
+    ),
+)
+
+
+# What the years of a series add up to (`DeclaredTiming`). A measure with no row here is not known to
+# be a flow, so a sum of its years gives a caution, and money at one date refuses it.
+TIMINGS: tuple[DeclaredTiming, ...] = (
+    DeclaredTiming("FinancialFlow", "nothing"),
+    DeclaredTiming("FinancialObligation", "nothing", ("financialObligationType", "Commitment")),
+    DeclaredTiming("EconomicProduction", "nothing"),
+    DeclaredTiming("EconomicActivity", "nothing", measured="amount"),
+    DeclaredTiming("Remittance", "nothing", measured="amount"),
+    DeclaredTiming("BirthEvent", "nothing", measured="count"),
+    DeclaredTiming("MortalityEvent", "nothing", measured="count"),
+    DeclaredTiming("FinancialPosition", "money"),
+    DeclaredTiming("Debt", "money", measured="amount"),
+    DeclaredTiming("Person", "people", measured="count"),
+)
+
+_WORLD_BANK_AMOUNTS = frozenset({"CD", "CN", "KD", "KN"})
+"""The units of an amount of money in a World Bank code: current and constant US dollars, and
+current and constant local currency."""
+
+WORLD_BANK_RATES = frozenset({"EMPL", "FM", "PC", "PCAP", "PCD", "XD", "ZG", "ZS"})
+"""What a World Bank code has where the series is a share, a rate, an index or an amount for each
+person or worker, whatever else it has."""
+
+# The World Bank's codes by what their topic and subject count (`CodedTiming`): the national
+# accounts (NE, NV, NY), the balance of payments (BM, BN, BX), trade (TM, TX), aid, taxes,
+# spending and debt service in a period, and debt and reserves at the end of one.
+CODED_TIMINGS: tuple[CodedTiming, ...] = (
+    CodedTiming(
+        (
+            *("BM", "BN", "BX", "DC", "NE", "NV", "NY"),
+            *("DT_NFL", "DT_ODA", "DT_TDS", "GC_REV", "GC_TAX", "GC_XPN"),
+            *("MS_MIL_XPND", "TM_VAL", "TX_VAL"),
+        ),
+        "nothing",
+        _WORLD_BANK_AMOUNTS,
+    ),
+    CodedTiming(("DT_DOD", "FI_RES_TOTL", "FI_RES_XGLD", "GC_DOD"), "money", _WORLD_BANK_AMOUNTS),
+    CodedTiming(("SL_TLF_TOTL", "SM_POP_REFG", "SP_POP_TOTL", "VC_IDP_TOCV"), "people"),
+)
+
+SCALES: tuple[DeclaredScale, ...] = (
+    DeclaredScale(
+        ("NY_GDP_MKTP",),
+        _WORLD_BANK_AMOUNTS,
+        ("EconomicActivity", "amount"),
+        {"activitySource": "GrossDomesticProduction"},
+    ),
+    DeclaredScale(
+        ("NY_GNP_MKTP",),
+        _WORLD_BANK_AMOUNTS,
+        ("EconomicActivity", "amount"),
+        {"activitySource": "GrossNationalIncome"},
+    ),
+    DeclaredScale(("SP_POP_TOTL",), measure=("Person", "count")),
+    DeclaredScale(("BX_GSR_GNFS", "BX_GSR_TOTL", "NE_EXP_GNFS"), _WORLD_BANK_AMOUNTS),
+)
+"""The gross domestic product, the gross national income, the population, and the exports of goods
+and services. The exports are those of the balance of payments, without and with the primary income
+that debt service is divided by, and those of the national accounts."""
+
+MEMBERS_FUND: Mapping[str, str] = {"EuropeanUnionInstitutions": "EuropeanUnion"}
+"""The group whose members pay for the aid of a donor, by the donor. The budget of the European Union
+is paid by its member states, whose payments for its aid are multilateral aid of their own."""
+
+_DEBT_PARTS = frozenset(
+    {
+        "guaranteeStatus",
+        "idsConcessionality",
+        "idsCreditorType",
+        "idsDebtorType",
+        "includesIMFCredit",
+        "maturityBand",
+    }
+)
+
+# The totals of external debt and of its service, by any debtor and creditor, maturity, guarantee
+# and terms. Arrears and undisbursed amounts are of other position types, and in neither.
+WHOLES: tuple[DeclaredWhole, ...] = (
+    DeclaredWhole(
+        dataset=IDS,
+        stated={"financialPositionType": "AmountOutstanding"},
+        parts=_DEBT_PARTS,
+        source=(
+            "World Bank IDS, DT.DOD.DECT.CD definition: total external debt is the sum of public,"
+            " publicly guaranteed, and private nonguaranteed long-term debt, use of IMF credit, and"
+            " short-term debt."
+        ),
+    ),
+    DeclaredWhole(
+        dataset=IDS,
+        stated={"financialFlowType": "ServicingPayment"},
+        parts=_DEBT_PARTS,
+        source=(
+            "World Bank IDS, DT.TDS.DECT.CD definition: total debt service is the sum of principal"
+            " repayments and interest paid on long-term debt, interest paid on short-term debt, and"
+            " repayments to the IMF."
+        ),
+    ),
+)
+
+
+# The debt codes that share no amount (`DeclaredSeparate`). Two of the World Bank's codes for other
+# creditors have no row beside their siblings: "commercial banks and other creditors" (PNGC) may
+# include banks and suppliers, and "other multilateral" (MOTH) may include regional banks.
+SEPARATES: tuple[DeclaredSeparate, ...] = (
+    DeclaredSeparate(
+        property="idsCreditorType",
+        values=("IDSCreditorTypeOFFT", "IDSCreditorTypePRVT"),
+        source=(
+            "World Bank IDS 2025 methodology, pages 7 and 8: official creditors are multilateral"
+            " and bilateral lenders, and private creditors are bondholders, commercial banks and"
+            " others."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsCreditorType",
+        values=("IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT"),
+        source=(
+            "World Bank IDS 2025 methodology, page 7: official creditors are multilateral and"
+            " bilateral lenders."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsCreditorType",
+        values=("IDSCreditorTypePBND", "IDSCreditorTypePCBK", "IDSCreditorTypePROP"),
+        source=(
+            "World Bank IDS 2025 methodology, page 8: private creditors are commercial banks,"
+            " bondholders and other private creditors."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsCreditorType",
+        values=("IDSCreditorTypePBND", "IDSCreditorTypePNGC"),
+        source=(
+            "World Bank IDS 2025 methodology, page 6 figure: private nonguaranteed debt is owed to"
+            " bondholders or to commercial banks and other creditors."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsDebtorType",
+        values=("IDSDebtorTypePS", "IDSDebtorTypePrivateSector"),
+        source=(
+            "World Bank IDS 2025 methodology, page 38: a debtor of external debt is a public debtor"
+            " or a private debtor."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsDebtorType",
+        values=("IDSDebtorTypeCB", "IDSDebtorTypeGG", "IDSDebtorTypeOPS"),
+        source=(
+            "World Bank IDS 2025 methodology, page 6 figure: public sector debtors are the general"
+            " government, the central bank and other public sector bodies."
+        ),
+    ),
+    DeclaredSeparate(
+        property="guaranteeStatus",
+        values=("PublicOrPubliclyGuaranteed", "NotPubliclyGuaranteed"),
+        source=(
+            "World Bank IDS 2025 methodology, page 38: private nonguaranteed debt has no public"
+            " sector guarantee by the debtor country."
+        ),
+    ),
+    DeclaredSeparate(
+        property="guaranteeStatus",
+        values=("PubliclyGuaranteedClaim", "NotPubliclyGuaranteed"),
+        source=(
+            "World Bank IDS 2025 methodology, page 38: publicly guaranteed debt is a private"
+            " debtor's obligation that a public entity guarantees."
+        ),
+    ),
+    DeclaredSeparate(
+        property="idsConcessionality",
+        values=("IDSConcessional", "IDSNonConcessional"),
+        source=(
+            "World Bank IDS 2025 methodology, page 34: concessional debt is official lending with"
+            " an original grant element of 35 percent or more, or classed as concessional by the"
+            " World Bank."
+        ),
+    ),
+)
+
+
+# The properties whose values give one flow in several forms (`DeclaredForms`).
+FLOW_FORMS: tuple[DeclaredForms, ...] = (
+    DeclaredForms(
+        property="nettingBasis",
+        forms=(
+            PartitionPart("Gross", "gross disbursements"),
+            PartitionPart("Net", "net disbursements"),
+        ),
+        source=(
+            "OECD Converged Directives, paragraph 163: net flows are gross disbursements less"
+            " amounts received."
+        ),
     ),
 )
 

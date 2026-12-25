@@ -48,7 +48,7 @@ members paired by `on`.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, cast
 
@@ -375,6 +375,10 @@ def _slice(
     )
 
 
+type SlicesRead = Callable[[SideSlice, SideSlice], None]
+"""Told the rows a call reads of its left side and of its right."""
+
+
 def slice_pair(
     left_frame: Frame,
     right_frame: Frame,
@@ -385,11 +389,13 @@ def slice_pair(
     right_pinned_unit: UnitCell | None,
     left_by: Sequence[str] = (),
     right_by: Sequence[str] = (),
+    read: SlicesRead | None = None,
 ) -> tuple[SideSlice, SideSlice]:
     """Both sides' slices, refused (`CompareUnitUnboundError`,
     `CompareUnitMismatchError`) unless their resolved units agree. `left_by`
     and `right_by` name each side's member columns for a call that pairs
-    members by role, each slice with one row per member and period.
+    members by role, each slice with one row per member and period. `read` is
+    told both slices.
 
     The unit check runs only when both sides have rows. An empty slice
     resolves to `unit=None` with no facet selections
@@ -404,6 +410,8 @@ def slice_pair(
     right = _slice(
         right_frame, side="right", entity=right_entity, pinned_unit=right_pinned_unit, by=right_by
     )
+    if read is not None:
+        read(left, right)
     if not (left.populated and right.populated):
         return left, right
     left_unit, right_unit = left.unit, right.unit
@@ -544,6 +552,7 @@ def run_compare(
     left_pinned_unit: UnitCell | None = None,
     right_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    read: SlicesRead | None = None,
 ) -> CompareResult:
     """Compare `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
     (narrowed by `right_entity`) single-entity observations over their
@@ -552,7 +561,7 @@ def run_compare(
     raised exception's docstring for its refusal condition.
     `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
     reporter cell continues those the left side's row read, the value compared
-    (`columnar.agreed_cells`). A difference adds none.
+    (`columnar.agreed_cells`). A difference adds none. `read` is told the rows of each side.
     """
     left, right = slice_pair(
         left_frame,
@@ -561,6 +570,7 @@ def run_compare(
         right_entity=right_entity,
         left_pinned_unit=left_pinned_unit,
         right_pinned_unit=right_pinned_unit,
+        read=read,
     )
 
     alignment = align_periods(left, right, left_frame=left_frame, right_frame=right_frame)

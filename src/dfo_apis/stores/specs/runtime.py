@@ -180,13 +180,6 @@ def holds_every_place(
     )
 
 
-def codes_overlap(column: str) -> bool:
-    """Whether an amount may stand under several codes of the code column `column`, so a sum over
-    them counts it more than once."""
-    system = _CODE_SYSTEMS.get(column)
-    return system is not None and not system.summable
-
-
 def left_out_codes(document: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
     """The code columns the public base definition `document` leaves out, whose every code its rows
     therefore hold: those whose codes add up to its total, and the rest.

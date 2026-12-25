@@ -175,6 +175,8 @@ _REF_KEYS = (
 )
 # Encloses an id in a detail until its name is put beside it.
 _MARK = "\x00"
+# Encloses the id of a statistical variable, which gives way to its name.
+_VARIABLE_MARK = "\x01"
 
 
 def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
@@ -223,7 +225,17 @@ def _marked(refusal: Refusal) -> Refusal:
 
 
 def _named(detail: str, labels: Labels) -> str:
-    """`detail` with a name for each marked id that has one."""
+    """`detail` with a name for each marked id that has one. Statistical variables are one and
+    another where their names do not tell them apart."""
+    parts = detail.split(_VARIABLE_MARK)
+    if variables := list(dict.fromkeys(parts[1::2])):
+        named = labels(sorted(variables))
+        told = [name for ref in variables if (name := named.get(ref)) and name != ref]
+        apart = len(set(told)) == len(variables)
+        words = [f'"{name}"' for name in told] if apart else ["one variable", "another"]
+        called = dict(zip(variables, words, strict=False))
+        parts[1::2] = [called[ref] for ref in parts[1::2]]
+        detail = "".join(parts)
     pieces = detail.split(_MARK)
     refs = set(pieces[1::2])
     names = labels(sorted(refs)) if refs else {}
@@ -252,6 +264,11 @@ def _step_detail(
         refusal, name, definition
     ):
         return why
+    if refusal.fix.get("predicate_kind") == "place_level":
+        return _sentence(
+            f"{step} keeps the places of one level, and the level of one it reads is not known. "
+            "Leave strict out to drop such a place, or name the places to keep with in."
+        )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
     if (apart := _sides_apart(refusal)) is not None:
@@ -473,9 +490,9 @@ def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, A
                 continue
             column = why["column"]
             return (
-                f"The step {step_name} reads several codes of {column} from {source}, and those "
-                "codes overlap, so they do not add up. Make one dataset for each code to read, "
-                f"with shape.slots.{column} set to that code."
+                f"The step {step_name} reads several codes of {column} from {source}, which "
+                f"are not declared to add up. Set shape.slots.{column} of that dataset to one "
+                "code, or to a set of codes for a line for each."
             )
     return None
 
@@ -501,7 +518,7 @@ def _two_measures(
             return None
         source = str(steps[source]["input"])
     stated = " and ".join(
-        f"{value or 'not stated'} in {variable}"
+        f"{value or 'not stated'} in {_VARIABLE_MARK}{variable}{_VARIABLE_MARK}"
         for value, variable in zip(why["values"], why["variables"], strict=True)
     )
     member = SHAPE_FIELDS.get(why["property"], f"slots.{why['property']}")
@@ -572,7 +589,7 @@ def _levels_mixed(refusal: Refusal, *, verb: str | None, lines: Mapping[str, Lin
     detail = (
         f"The {word} column has members that may include one another, so they cannot be "
         f"ranked or summed together. {_sentence(f'{first}add a filter step on {word}')} that "
-        "keeps members of one level"
+        f"keeps members of one level{'' if is_party else ', such as place_level Country'}"
     )
     return f"{detail}, or keep {word} in the step's by." if verb == _AGGREGATE else f"{detail}."
 

@@ -393,7 +393,12 @@ async def _record(response: httpx.Response) -> None:
                 sample[f"error_{name}"] = problem[name]
         if sample.get("error_cause") == _OVER_CAP:
             for name, value in problem.get("params", {}).items():
-                if name in {"rows_estimated", "cap"} and isinstance(value, int):
+                if name in {
+                    "rows_estimated",
+                    "cap",
+                    "requests_estimated",
+                    "requests_cap",
+                } and isinstance(value, int):
                     sample[name] = value
         return
     coverage = body.get("manifest", body).get("coverage")

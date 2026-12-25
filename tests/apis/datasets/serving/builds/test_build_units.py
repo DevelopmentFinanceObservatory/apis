@@ -9,7 +9,7 @@ import io
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pyarrow.parquet as pq
@@ -404,7 +404,6 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
 
     row = SimpleNamespace(dataset_id="ds_input", version_id="cv_1")
     store = SimpleNamespace(transaction=lambda **_: nullcontext(None))
-    monkeypatch.setattr(v2_jobs, "_estimated_inputs", lambda *_: {})
     monkeypatch.setattr(
         v2_jobs, "_inputs_estimate", lambda *_args, **_kwargs: SimpleNamespace(estimate=None)
     )
@@ -412,7 +411,9 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
     monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
     monkeypatch.setattr(v2_jobs, "_fixed_version", input_gone)
     jobs = _RecordingJobs()
-    job = SimpleNamespace(id="job_d", dataset="ds_derived", attempt_count=1, waiting_on=None)
+    job = SimpleNamespace(
+        id="job_d", dataset="ds_derived", attempt_count=1, waiting_on=None, options={}
+    )
 
     outcome = v2_jobs._derived_outcome(
         job,  # ty: ignore[invalid-argument-type]
@@ -449,6 +450,7 @@ def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_inp
     assert "'a'" in str(problem["detail"])
 
 
+@pytest.mark.parametrize("stored", ["expired", "unexpired"])
 @pytest.mark.parametrize(
     ("inputs", "recorded", "mode", "named"),
     [
@@ -486,16 +488,26 @@ def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_inp
     ],
 )
 def test_a_deferred_failure_names_the_alias_of_the_failed_version(
-    inputs, recorded, mode, named
+    monkeypatch, inputs, recorded, mode, named, stored
 ) -> None:
     """The input's job, which the derived job waited on, failed with the input's own problem
     (`next` naming the input dataset); the resumed derived job stores it with no `next`,
     naming the input whose version that job built, by dataset and version where two inputs
-    bind one dataset."""
+    bind one dataset. A rebuild that was to check the amounts of an unexpired version again fails
+    nothing: the job goes on with that version."""
+    from contextlib import nullcontext
+
     from dfo_apis.datasets.doors.worker import v2_jobs
 
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    expires_at = now + timedelta(days=1 if stored == "unexpired" else -1)
+    row = SimpleNamespace(expires_at=expires_at)
+    monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
+    monkeypatch.setattr(v2_jobs.v2_versions, "database_now", lambda _tx: now)
+    services = SimpleNamespace(store=SimpleNamespace(transaction=lambda: nullcontext(None)))
     waited = SimpleNamespace(
         status="failed",
+        claimed_at=None,
         dataset="ds_input",
         mode=mode,
         problem=_gone_problem("ds_input"),
@@ -514,14 +526,65 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
         definition={"inputs": inputs},
         recorded=None if recorded is None else SimpleNamespace(inputs=recorded),  # ty: ignore[invalid-argument-type]
         job_store=jobs,  # ty: ignore[invalid-argument-type]
+        deps=None,  # ty: ignore[invalid-argument-type]
+        services=services,  # ty: ignore[invalid-argument-type]
+        stop=None,
+    )
+
+    if stored == "unexpired" and mode != "latest":
+        assert (settled, jobs.problems) == (True, [])
+        return
+    (problem,) = jobs.problems
+    assert settled is False
+    assert (problem["code"], "next" in problem) == ("version_replaced", False)
+    assert f"'{named}'" in str(problem["detail"])
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["one-name", "no-one-name"])
+def test_every_fault_of_an_input_points_at_that_input_or_nowhere(named) -> None:
+    from dfo_apis.datasets.doors.worker import v2_jobs
+
+    other = {"cause": "b", "detail": "B.", "pointer": "/derive/steps/1", "params": {"step": "t"}}
+    waited = SimpleNamespace(
+        status="failed",
+        claimed_at=None,
+        dataset="ds_input",
+        mode="latest",
+        problem={
+            "code": "derive_step_invalid",
+            "detail": "A.",
+            "pointer": "/derive/steps/0",
+            "params": {"step": "s", "others": [other]},
+        },
+        caller=None,
+    )
+
+    class _Store(_RecordingJobs):
+        def get(self, _job_id):
+            return waited
+
+    jobs = _Store()
+    job = SimpleNamespace(id="job_d", attempt_count=1, waiting_on="job_in", caller=None)
+
+    v2_jobs._waited_job_settled(
+        job,  # ty: ignore[invalid-argument-type]
+        definition={"inputs": {"aid": "ds_input" if named else "ds_other"}},
+        recorded=None,
+        job_store=jobs,  # ty: ignore[invalid-argument-type]
+        deps=None,  # ty: ignore[invalid-argument-type]
         services=None,  # ty: ignore[invalid-argument-type]
         stop=None,
     )
 
     (problem,) = jobs.problems
-    assert settled is False
-    assert (problem["code"], "next" in problem) == ("version_replaced", False)
-    assert f"'{named}'" in str(problem["detail"])
+    [told] = problem["params"]["others"]
+    at = "/derive/inputs/aid" if named else None
+    assert (problem.get("pointer"), told.get("pointer")) == (at, at)
+    assert problem["params"]["dataset"] == "ds_input"
+    # What is wrong stands between where it is and what to send in its place.
+    opening, _, advice = problem["detail"].partition(" A. ")
+    assert opening.startswith("An input of this calculation")
+    assert advice.startswith("Read another dataset at this input")
 
 
 @pytest.mark.parametrize(
@@ -540,6 +603,7 @@ def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as
 
     waited = SimpleNamespace(
         status="failed",
+        claimed_at=None,
         dataset="ds_input",
         mode="latest",
         problem=CALLER_QUEUE_FULL,
@@ -558,6 +622,7 @@ def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as
         definition={"inputs": {}},
         recorded=None,
         job_store=jobs,  # ty: ignore[invalid-argument-type]
+        deps=None,  # ty: ignore[invalid-argument-type]
         services=None,  # ty: ignore[invalid-argument-type]
         stop=None,
     )
@@ -582,7 +647,12 @@ def test_a_joined_input_failed_at_its_callers_queue_cap_raises_the_problem_its_c
     from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUE_FULL
 
     joined = SimpleNamespace(
-        status="failed", state="failed", problem=CALLER_QUEUE_FULL, caller="user:" + "a" * 32
+        status="failed",
+        claimed_at=None,
+        state="failed",
+        dataset="ds_input",
+        problem=CALLER_QUEUE_FULL,
+        caller="user:" + "a" * 32,
     )
 
     class _Store:
@@ -590,7 +660,7 @@ def test_a_joined_input_failed_at_its_callers_queue_cap_raises_the_problem_its_c
             return joined, False
 
     monkeypatch.setattr(v2_jobs, "tree_estimate", lambda *_, **__: SimpleNamespace(estimate=None))
-    job = SimpleNamespace(build_rule="r1", priority="foreground", caller=derived_caller)
+    job = SimpleNamespace(build_rule="r1", priority="foreground", caller=derived_caller, options={})
 
     with pytest.raises(v2_jobs.InputBuildFailed) as failed:
         v2_jobs._input_build(

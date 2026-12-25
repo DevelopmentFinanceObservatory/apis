@@ -18,6 +18,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     ConceptMember,
     ConceptRelation,
     ImpliedValue,
+    LimitedCodes,
     MeasureClassDeclaration,
     MeasurePartitionLabel,
     MemberCodes,
@@ -248,6 +249,26 @@ CONCEPTS: tuple[Concept, ...] = (
             _one("dac2aAidType", DAC2A_TOTAL_ODA),
         ),
         absent=("dac2bAidType",),
+        source=(
+            "OECD DAC: official development assistance is a concessional official flow with"
+            " development as its main objective, reported as DAC1 line 1010, DAC2a aid type 206"
+            " and CRS type of flow 10."
+        ),
+        # OECD Converged Directives, paragraphs 312, 317, 318 and 548, on disbursements: forgiven
+        # principal (610) is a grant that net ODA offsets, and forgiven interest (611) and
+        # capitalised interest (621) are not offset. Rescheduled principal (620) is no ODA.
+        limited=(
+            LimitedCodes(
+                code_system="crsTypeOfFinance",
+                parent="CRSTypeOfFinance600",
+                counted=(
+                    ("CRSTypeOfFinance610", ("gross",)),
+                    ("CRSTypeOfFinance611", ("gross", "net")),
+                    ("CRSTypeOfFinance621", ("gross", "net")),
+                ),
+                left_out=(("CRSTypeOfFinance620", ("gross", "net")),),
+            ),
+        ),
     ),
     # DAC2a's grants (201) have its debt forgiveness grants (212), which the CRS files under
     # the debt-relief finance types, so the CRS's ODA grants are narrower. Its loans and other
@@ -319,7 +340,8 @@ CONCEPTS: tuple[Concept, ...] = (
             _one("dac1AidType", "DAC1AidType1820"),
         ),
     ),
-    # DAC2a publishes official development assistance alone.
+    # DAC2a publishes official development assistance alone. DAC1 and DAC2b publish different figures
+    # for some donors and years.
     Concept(
         id="non_export_credit_oof",
         members=(
@@ -328,6 +350,7 @@ CONCEPTS: tuple[Concept, ...] = (
             _one("dac2bAidType", "DAC2bAidType972"),
         ),
         absent=("dac2aAidType",),
+        figures_differ=("dac1AidType", "dac2bAidType"),
     ),
     Concept(
         id="export_credits",

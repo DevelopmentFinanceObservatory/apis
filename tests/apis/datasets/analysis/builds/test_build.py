@@ -13,6 +13,7 @@ from typing import Any, cast
 import pyarrow.compute as pc
 import pytest
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES, Checked
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds import build
@@ -30,6 +31,7 @@ from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.v2.contract import warning_params
@@ -167,7 +169,14 @@ _RECORDED = {
 
 def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_id():
     recorded = Recorded.of(
-        cast(Any, SimpleNamespace(facts={"party_totals_left_out": []}, resolved_periods=_RECORDED))
+        cast(
+            Any,
+            SimpleNamespace(
+                version_id="cv_" + "b" * 32,
+                facts={"party_totals_left_out": []},
+                resolved_periods=_RECORDED,
+            ),
+        )
     )
     # A rebuild reads under the recorded period, so its run resolves no latest period.
     rebuilt = resolution(None, recorded=recorded, growth_from=recorded.growth_from, left_out=[])
@@ -430,7 +439,8 @@ def _evaluated(
 def _counted_twice(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> set[str] | None:
     """The parties the values of `steps` count twice, `None` where they count none."""
     evaluation, _ = _evaluated(roles, flows, *steps)
-    return None if (found := evaluation.counted_twice) is None else set(found.refs)
+    assert evaluation.counted_twice.cut is None
+    return (found := evaluation.counted_twice.found) and set(found.refs)
 
 
 def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dict, list[dict]]:
@@ -1471,7 +1481,7 @@ def test_a_step_adds_a_total_beside_other_parties_and_names_one_it_includes(
     roles, flows, steps, values, named
 ):
     evaluation, _ = _evaluated(roles, flows, *steps)
-    found = evaluation.counted_twice
+    found = evaluation.counted_twice.found
 
     assert sorted(evaluation.frame.table.column("value").to_pylist()) == pytest.approx(values)
     assert (found and set(found.refs)) == named
@@ -1538,7 +1548,7 @@ def test_a_regional_body_beside_the_total_that_counts_it_is_named(total, body):
     flows = [(total, "1990", 10.0), (body, "1990", 4.0)]
 
     evaluation, _ = _evaluated(_RECIPIENT, flows, _sum())
-    found = evaluation.counted_twice
+    found = evaluation.counted_twice.found
 
     assert evaluation.frame.table.column("value").to_pylist() == [14]
     assert found is not None and set(found.refs) == {total, body}
@@ -1581,13 +1591,17 @@ def test_two_sums_that_share_a_party_name_it():
     both = {"as": "t", "op": "compare", "operation": "sum", "input": "one", "of": "other"}
     german, british = kept("one", "country/DEU"), kept("other", "country/GBR")
     apart, _ = _evaluated(_PROVIDER, flows, *german, *british, both)
-    assert (apart.frame.table.column("value").to_pylist(), apart.counted_twice) == ([5.0], None)
+    assert (apart.frame.table.column("value").to_pylist(), apart.counted_twice) == (
+        [5.0],
+        Checked(),
+    )
     total = kept("other", "DACCountriesTotal")
     shared, _ = _evaluated(_PROVIDER, flows, *german, *total, both)
     assert shared.frame.table.column("value").to_pylist() == [13.0]
-    assert shared.counted_twice is not None
-    assert set(shared.counted_twice.refs) == {"DACCountriesTotal", "country/DEU"}
-    assert shared.counted_twice.member == "country/DEU"
+    found = shared.counted_twice.found
+    assert found is not None
+    assert set(found.refs) == {"DACCountriesTotal", "country/DEU"}
+    assert found.member == "country/DEU"
 
 
 def test_a_total_beside_the_sum_of_members_that_equals_it_is_named():
@@ -1782,3 +1796,120 @@ def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
         **({"periods_without_rows": list(periods)} if periods else {}),
     }
     assert ("1968 and 1969" in str(warning["detail"])) == bool(periods)
+
+
+def _checked(*, rules: int = SHARED_AMOUNTS_RULES, tries: int = 0, codes: tuple[str, ...] = ()):
+    warnings = {"warnings": [{"code": code} for code in codes]} if codes else {}
+    return {AMOUNTS_CHECK: AmountsCheck(rules=rules, tries=tries).document, **warnings}
+
+
+@pytest.mark.parametrize(
+    ("stored", "given", "replaced"),
+    [
+        (_checked(), _checked(), False),
+        (_checked(), _checked(codes=("amounts_overlap",)), True),
+        (_checked(codes=("places_or_donors_overlap",)), _checked(), True),
+        (_checked(), _checked(codes=("reporters_summed",)), False),
+        (_checked(), _checked(tries=1, codes=("amounts_overlap",)), False),
+        (_checked(tries=1), _checked(tries=2), True),
+        (_checked(tries=3), _checked(tries=3), False),
+        ({}, _checked(), True),
+        ({}, _checked(tries=1), True),
+    ],
+    ids=[
+        "same",
+        "series",
+        "places",
+        "another-caution",
+        "settled-then-cut",
+        "tried-again",
+        "tried-enough",
+        "no-rules",
+        "no-rules-then-cut",
+    ],
+)
+def test_a_version_given_again_is_replaced_where_its_check_says_more(
+    monkeypatch, stored, given, replaced
+):
+    files = {"parquet": object()}
+    row = SimpleNamespace(facts=stored, files=files)
+    monkeypatch.setattr(build.v2_versions, "get_version", lambda _tx, _version_id: row)
+    store = cast(Any, SimpleNamespace(transaction=nullcontext))
+    again = cast(Any, SimpleNamespace(version_id="cv_a", facts=given))
+
+    found = build._recautioned_files(store, again)
+
+    assert found == (files if replaced else None)
+
+
+class _Types:
+    """An `EnrichmentLookup` whose first read leaves out the type of every place but Kenya, and
+    whose read of the types alone has those of `alone`."""
+
+    def __init__(self, alone: Mapping[str, str]) -> None:
+        self.alone = alone
+        self.asked: list[list[str]] = []
+
+    def lookup(self, refs: Any, *, deadline: float | None = None) -> dict[str, dict[str, str]]:
+        return {ref: {"type": "Country"} if ref == "country/KEN" else {} for ref in refs}
+
+    def types(self, refs: Any, *, deadline: float | None = None) -> dict[str, str]:
+        self.asked.append(sorted(refs))
+        return {ref: self.alone[ref] for ref in refs if ref in self.alone}
+
+
+_COUNTRIES_ALONE = {"column": "recipient", "place_level": "Country"}
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        [],
+        [_sum("recipient", name="b")],
+        [{"as": "b", "op": "compare", "input": "a", "of": "a", "operation": "sum"}],
+        [{"as": "b", "op": "share", "input": "a", "of": "a", "by": "recipient", "match": "keyed"}],
+    ],
+    ids=["input", "sum", "compare", "share"],
+)
+def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(before):
+    flows = _in_2020(country_KEN=10.0, country_UGA=20.0, country_SSD=30.0, DACAfrica=60.0)
+    types = _Types({"country/UGA": "Country"})
+    steps = [
+        *before,
+        {"as": "k", "op": "filter", "input": "b" if before else "a", "where": _COUNTRIES_ALONE},
+    ]
+    definition = canonical_definition(
+        {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": steps}
+    )
+    source = flow_source(_RECIPIENT, flows)
+    source.enrichment = cast(Any, types)
+    source = source.reading(definition, lines=_lines(_RECIPIENT))
+
+    evaluation = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=_lines(_RECIPIENT)),
+        source=source,
+        memberships=source.memberships,
+    ).evaluation
+
+    kept = evaluation.frame.table.column("financingRecipient").to_pylist()
+    assert sorted(kept) == ["country/KEN", "country/UGA"]
+    # The check of missing codes reads the same types, and asks no third time.
+    assert source._at_level(["country/SSD", "country/UGA"], "Country") == {"country/UGA"}
+    assert types.asked == [["DACAfrica", "country/SSD", "country/UGA"]]
+    [warning] = build.keys_left_out_warnings(
+        build.keys_left_out(
+            evaluation, definition=definition, parties=current_release().views.code_index.parties
+        ),
+        sides=_sides(definition),
+        fields={"country/SSD": {"label": "South Sudan"}},
+    )
+    assert not schema_errors("Warning", warning)
+    # The index has Africa's total as a group.
+    assert warning["params"] == {
+        "members": [{"id": "country/SSD", "label": "South Sudan"}],
+        "count": 1,
+        "kind": "level_unknown",
+        "step": "k",
+        "input": "b" if before else "a",
+    }
+    assert warning["detail"].startswith("South Sudan is left out, because its level of place")

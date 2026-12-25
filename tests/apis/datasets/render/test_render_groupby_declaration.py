@@ -243,17 +243,23 @@ _SOUTH = "provenance/LedgerSouth"
 
 
 def _ledger_index(
-    *, absent_zero: bool = False, reporters: bool = True, dataset: str = _LEDGER
+    *,
+    absent_zero: bool = False,
+    reporters: bool = True,
+    dataset: str = _LEDGER,
+    flows: bool = False,
 ) -> CodeIndex:
     """`_index`'s members under `dataset`, whose series two member provenances hold,
     reading an absent observation as zero when `absent_zero`, and declaring its members
-    reporting organisations unless `reporters` is false."""
+    reporting organisations unless `reporters` is false. With `flows` the series count money that
+    was given in a year."""
     base = _index(declares_crs_zero=False)
+    measure = {"population_type": "FinancialFlow", "stat_type": "measuredValue"} if flows else {}
     return CodeIndex(
         stamp=_STAMP,
         declarations=_DECLARATIONS,
         codes=(_PURPOSE_HEALTH, _PURPOSE_MALARIA),
-        statvars=tuple(replace(row, datasets=(dataset,)) for row in base.statvars),
+        statvars=tuple(replace(row, datasets=(dataset,), **measure) for row in base.statvars),
         datasets=(
             DatasetDeclaration(
                 id=dataset,

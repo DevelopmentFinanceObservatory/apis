@@ -15,7 +15,7 @@ decompiler writes the live form. The definition it returns is in the canonical f
 Anything the compiler never writes answers `Held` with a reason code (`HeldReason`) and the
 place it was found: a rank of a line's years with no window and no aggregation whose input is not
 known to have one year, a unit or entity pin, a filter with several predicates or a predicate kind
-other than `category_match` and `ordered_threshold` (`place_level` among them), a rolling entry
+other than `category_match`, `ordered_threshold` and `place_level`, a rolling entry
 the compiler does not write, a join that states no keys, a period that is no four-digit year or
 relative window the compiler writes, a rank of each period that also states an aggregation or
 reads one year, which takes a filter step before it, a root read with a rendering other
@@ -90,6 +90,7 @@ from dfo_analysis_engine.spec.rolling import (
     anchor_populations,
     canonical_populations,
 )
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, type_column
 from dfo_apis.datasets.analysis.builds.lines import (
     PERIOD,
     VALUE,
@@ -693,7 +694,14 @@ def _where(parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
                 "value": value,
             }
         case "place_level":
-            raise _Hold(HeldReason.PLACE_LEVEL, at)
+            role = enrichment_role(predicate["column"], roles=TYPED_ROLES)
+            # A definition names a place or party, and the build reads its type column.
+            if stated - {"strict"} != {"kind", "column", "level"} or (
+                role is None or predicate["column"] != type_column(role)
+            ):
+                raise _Hold(HeldReason.PLACE_LEVEL, at)
+            where = {"column": _word(role), "place_level": predicate["level"]}
+            return {**where, "strict": True} if predicate.get("strict") else where
     raise _Hold(HeldReason.PREDICATE_KIND, at)
 
 

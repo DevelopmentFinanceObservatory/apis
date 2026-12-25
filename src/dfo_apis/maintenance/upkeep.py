@@ -37,12 +37,19 @@ from dfo_apis.datasets.serving.builds.expiry import (
     mark_expired,
 )
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
+from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
     slot_digest,
 )
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_build_reason
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    StaleReason,
+    check_due,
+    dataset_build_reason,
+    due_mode,
+)
 from dfo_apis.datasets.serving.builds.takedown import (
     API_VERSION,
     RELIST_AFTER_PURGE,
@@ -71,7 +78,12 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     dispatch_job_if_due,
     recover_jobs,
 )
-from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS, KEEP_RETRY_AFTER, LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import (
+    JOB_KINDS,
+    KEEP_RETRY_AFTER,
+    LiveJobStore,
+    rebuild_mode,
+)
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
@@ -778,41 +790,63 @@ def map_components_command(
 
 def stale_live_datasets(
     store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
-) -> list[str]:
-    """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first,
-    regardless of holder kind. A dataset a block refuses (`dataset_blocks.refusing_block`) is
-    left out, since no build of it publishes."""
-    stale: list[v2_versions.Dataset] = []
+) -> list[tuple[str, str]]:
+    """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first, each
+    with the mode of that build (`staleness.due_mode`), regardless of holder kind. A dataset a block refuses (`dataset_blocks.refusing_block`) is
+    left out, since no build of it publishes, and so is one whose next version would be refused again
+    (`staleness.StaleReason.REFUSED`), unless a build has recorded a later release since
+    (`v2_versions.newest_activation`). Of that one the check of the version it keeps is due
+    (`staleness.check_due`). A `datasets_live_versions_refused` line counts and names every
+    dataset whose charts keep an earlier version while the refusal of the next one stands."""
+    stale: list[tuple[v2_versions.Dataset, str]] = []
+    refused: list[str] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
         for dataset_id in discover(tx):
             head = v2_versions.get_head(tx, dataset_id)
             if head is None or head.dataset.latest_version is None:
                 continue
+            reason = dataset_build_reason(tx, head, serving=None, now=now)
+            if reason is None or dataset_blocks.refusing_block(tx, dataset_id) is not None:
+                continue
+            refusal = Refusal.of(head.dataset)
             if (
-                dataset_build_reason(tx, head, serving=None, now=now) is not None
-                and dataset_blocks.refusing_block(tx, dataset_id) is None
+                reason is not StaleReason.REFUSED
+                or refusal is None
+                or not refusal.stands(head.dataset, activation=v2_versions.newest_activation(tx))
             ):
-                stale.append(head.dataset)
-    stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
-    return [dataset.dataset_id for dataset in stale]
+                stale.append((head.dataset, due_mode(reason, head.dataset)))
+                continue
+            refused.append(dataset_id)
+            latest = v2_versions.get_version(tx, head.dataset.latest_version)
+            if latest is not None and check_due(head.dataset, latest, now=now):
+                stale.append((head.dataset, rebuild_mode(latest.version_id)))
+    if refused:
+        emit(
+            "datasets_live_versions_refused",
+            severity="WARNING",
+            count=len(refused),
+            datasets=sorted(refused),
+        )
+    stale.sort(key=lambda d: (d[0].head_read_at is not None, d[0].head_read_at, d[0].dataset_id))
+    return [(dataset.dataset_id, mode) for dataset, mode in stale]
 
 
 def enqueue_live_refresh(
-    dataset_ids: Sequence[str],
+    due: Sequence[tuple[str, str]],
     *,
     jobs: LiveJobStore,
     task_client: TaskClient,
     refusal_event: str = "datasets_live_build_refused",
 ) -> tuple[int, int]:
-    """Join or enqueue background latest jobs. Stop when the background backlog is full."""
+    """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the background backlog is full."""
     builds = failed = 0
-    for index, dataset_id in enumerate(dataset_ids):
+    for index, (dataset_id, mode) in enumerate(due):
         try:
             job, _ = jobs.create_or_join(
                 kind="build",
                 dataset=dataset_id,
-                mode="latest",
+                mode=mode,
                 build_rule=DATASETS_CAPABILITY_VERSION,
                 estimate=Estimate(rows=0, requests=0),
                 inline=False,
@@ -824,7 +858,7 @@ def enqueue_live_refresh(
                 severity="WARNING",
                 dataset=dataset_id,
                 error=failure_text(exc),
-                left=len(dataset_ids) - index,
+                left=len(due) - index,
             )
             return builds, failed + 1
         builds += 1

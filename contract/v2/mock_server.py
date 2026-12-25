@@ -94,7 +94,8 @@ PROBLEM_TYPE = "application/problem+json"
 # WWW-Authenticate of a guest or a caller without a token over what it may do (RFC 6750).
 BUILDS_CHALLENGE = 'Bearer realm="dfo", error="insufficient_scope", scope="builds"'
 COMPONENTS_CHALLENGE = 'Bearer realm="dfo", error="insufficient_scope", scope="components"'
-ANON_ROWS, ANY_ROWS, XLSX_ROWS = 100_000, 2_000_000, 1_048_576
+ANON_ROWS, ANY_ROWS, XLSX_ROWS = 300_000, 2_000_000, 1_048_576
+ANON_REQUESTS = 150
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 CAPTURE = False
 
@@ -392,6 +393,11 @@ class Ctx:
                 return Response(status_code=304, headers=self.headers(cache, extra))
         elif etag:
             extra["ETag"] = etag
+            if (
+                self.request.method == "GET"
+                and self.request.headers.get("if-none-match", "").removeprefix("W/") == etag
+            ):
+                return Response(status_code=304, headers=self.headers(cache, extra))
         return Response(
             content,
             status_code=status,
@@ -1237,6 +1243,12 @@ def check_derive(ctx: Ctx, derive: dict) -> Response | None:
                     "Choose series, period or value.",
                     pointer=f"/derive/steps/{i}/where/column",
                 )
+            if "place_level" in where:
+                return ctx.problem(
+                    "filter_predicate_type_mismatch",
+                    "Keep a level of place, provider or recipient.",
+                    pointer=f"/derive/steps/{i}/where",
+                )
             numeric = isinstance(where.get("value"), (float, int))
             if numeric != (column == "value"):
                 return ctx.problem(
@@ -1671,14 +1683,20 @@ def post_versions(ctx: Ctx, id: str) -> Response:
             f"This build is about {rows:,} rows. Every build stops at 2,000,000 "
             "rows or 800 source requests.",
         )
-    if rows > ANON_ROWS and not ctx.token:
+    requests = ds.get("requests_estimated", 0)
+    over: dict[str, int] = {}
+    if rows > ANON_ROWS:
+        over |= {"rows_estimated": rows, "cap": ANON_ROWS}
+    if requests > ANON_REQUESTS:
+        over |= {"requests_estimated": requests, "requests_cap": ANON_REQUESTS}
+    if over and not ctx.token:
         return ctx.problem(
             "unauthenticated",
-            f"This build is about {rows:,} rows. A build without a token stops at "
-            "100,000 rows or 40 source requests. Sign in on developmentfinance.org and send its token.",
+            f"This build is about {rows:,} rows and {requests:,} source requests. A build without a token stops at "
+            "300,000 rows or 150 source requests. Sign in on developmentfinance.org and send its token.",
             challenge=BUILDS_CHALLENGE,
             cause="build_over_anonymous_cap",
-            params={"rows_estimated": rows, "cap": ANON_ROWS},
+            params=over,
             next=[STORE_DEFINITION],
         )
     if data.get("priority") == "background":
@@ -2102,7 +2120,10 @@ def post_components(ctx: Ctx) -> Response:
             )
         replayed = ctx.world.components[made]
         return ctx.json(
-            component_view(ctx.world, replayed), digest=True, state=owner_state(ctx, replayed)
+            component_view(ctx.world, replayed),
+            headers={"Location": f"/v2/components/{made}"},
+            digest=True,
+            state=owner_state(ctx, replayed),
         )
     if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
@@ -2547,7 +2568,8 @@ def list_components(ctx: Ctx) -> Response:
             for c in ctx.world.components.values()
             if owns(ctx, c) and not c.get("withdrawn")
         ]
-        return ctx.json({"items": items})
+        body = {"items": items}
+        return ctx.json(body, etag=digest_tag(json.dumps(ctx.rewrite(body)).encode()))
     if ctx.query.get("listed") == "true":
         items = [
             component_view(ctx.world, c)

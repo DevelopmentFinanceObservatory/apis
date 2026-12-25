@@ -35,9 +35,9 @@ The steps become these verbs, every column named in the engine's words (`engine_
 - `compare`: `compare` (`input` less `of`), or `sum_of` for `operation: "sum"`, on the columns
   of `by`, else the key columns both sides share (`lines.compare_pairs`).
 - `join`: `join` on `by`.
-- `filter`: `category_match` for `in`, `ordered_threshold` for a comparison, a whole number
-  compared with `period` sent as the year it names, and a value counted from the latest
-  period as a relative period.
+- `filter`: `category_match` for `in`, `place_level` on the type column of a party or place for
+  `place_level`, `ordered_threshold` for a comparison, a whole number compared with `period` sent
+  as the year it names, and a value counted from the latest period as a relative period.
 
 A relative period counts from one latest period over every input a step with a relative period
 reads, directly or through the steps under it (`anchor_roots`), as a `RelativeYear` the runner
@@ -59,7 +59,8 @@ raising `StepRefused` with an engine refusal. Each verb's arguments must parse a
 op-spec request (`dfo_analysis_engine.spec.op_spec.OpSpecRequest`), so a period offset past
 `MIN_ROLLING_OFFSET` or a threshold string past the engine's length refuses `op_spec_invalid`.
 A `filter` comparison reads an ordered column, since the engine orders no role column's codes:
-a role column, or `value` against text, refuses `filter_predicate_type_mismatch`. `period` is
+a role column, or `value` against text, refuses `filter_predicate_type_mismatch`, and so does a
+`place_level` of a column that is no party or place. `period` is
 compared with a period string or a number, which names the year of its whole part, so `2018.5`
 compares as 2018, which the engine computes, so route 5 stores it.
 
@@ -83,6 +84,7 @@ from pydantic import ValidationError
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
+from dfo_analysis_engine.vocabulary.place_type import type_column
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines, engine_column
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -131,10 +133,12 @@ class StepRefused(AnalysisRefused):
 
 @dataclass(frozen=True, slots=True)
 class InputVersion:
-    """The version of one input a derived build reads."""
+    """The version of one input a derived build reads. `unchecked` says that its amounts were checked
+    for a double count under earlier rules, and that no check under today's has ended yet."""
 
     dataset_id: str
     version_id: str
+    unchecked: bool = False
 
 
 def derived_request(
@@ -292,7 +296,7 @@ class _Builder:
                 arguments: dict[str, Any] = {}
                 if on:
                     arguments["on"] = on if _renames(on) else sorted(on)
-                return self._step(_verb(step), arguments, step["input"], step["of"], step=name)
+                return self._step(verb_of(step), arguments, step["input"], step["of"], step=name)
             case "join":
                 keys = self._pairs(step, line_rules.pairs_of(step["by"]))
                 arguments = {"join_keys": sorted(keys)}
@@ -425,13 +429,28 @@ class _Builder:
             arguments["numerator_by"] = sorted(keys)
             if step["match"] == "keyed":
                 arguments["denominator_by"] = keys
-        return self._step(_verb(step), arguments, step["input"], step["of"], step=step["as"])
+        return self._step(verb_of(step), arguments, step["input"], step["of"], step=step["as"])
 
     def _predicate(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
         where = step["where"]
         column = self._column(where["column"], source)
         if "in" in where:
             return {"kind": "category_match", "column": column, "values": list(where["in"])}
+        if "place_level" in where:
+            if where["column"] not in line_rules.PARTY_WORDS:
+                raise StepRefused(
+                    Refusal.filter_predicate_type_mismatch(
+                        column=column, predicate_kind="place_level", actual_type="no place or party"
+                    ),
+                    step=step["as"],
+                    member="where",
+                )
+            return {
+                "kind": "place_level",
+                "column": type_column(column),
+                "level": where["place_level"],
+                **({"strict": True} if where.get("strict") else {}),
+            }
         value = where["value"]
         if where["column"] == PERIOD and bound_offset(value) is not None:
             value = self._bound(value, step=step["as"])
@@ -510,7 +529,7 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
 
 def side_of(step: Mapping[str, Any], slot: str) -> str:
     """The member of `step` that names what its verb reads in the engine's `slot`."""
-    return "input" if slot == SLOTS[_verb(step)][0] else "of"
+    return "input" if slot == SLOTS[verb_of(step)][0] else "of"
 
 
 def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:
@@ -551,7 +570,7 @@ def path_to(definition: Mapping[str, Any], name: str) -> tuple[str, ...] | None:
     def below(step: Mapping[str, Any]) -> tuple[str, ...] | None:
         if step["as"] == name:
             return ()
-        for side, slot in zip(("input", "of"), SLOTS[_verb(step)], strict=True):
+        for side, slot in zip(("input", "of"), SLOTS[verb_of(step)], strict=True):
             child = steps.get(step.get(side, ""))
             if child is not None and slot is not None and (rest := below(child)) is not None:
                 return (slot, *rest)
@@ -630,6 +649,91 @@ def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
     return read - one_variable_inputs(definition)
 
 
+def place_level_columns(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The columns, `place` or a party, that a `filter` of `definition` keeps one level of."""
+    return frozenset(
+        step["where"]["column"]
+        for step in definition["steps"]
+        if step["op"] == "filter" and "place_level" in step["where"]
+    )
+
+
+def level_columns_read(
+    definition: Mapping[str, Any], lines: Mapping[str, Lines] | None = None
+) -> dict[str, frozenset[str]]:
+    """The columns of each dataset `definition` reads whose places a `filter` keeps one level of,
+    directly or through the steps under it. The members of a share or a comparison are those of its
+    `input`, so its `of` is not among them. `lines` are those of each input, where they are known,
+    and leave out a column the input lacks."""
+    steps = {step["as"]: step for step in definition["steps"]}
+    found: dict[str, set[str]] = {}
+
+    def follow(name: str, column: str) -> None:
+        if (step := steps.get(name)) is not None:
+            follow(step["input"], column)
+            if step["op"] == "join":
+                follow(step["of"], column)
+        elif lines is None or column in lines[name].names:
+            value = definition["inputs"][name]
+            dataset_id = value["dataset"] if isinstance(value, Mapping) else value
+            found.setdefault(dataset_id, set()).add(column)
+
+    for step in definition["steps"]:
+        if step["op"] == "filter" and "place_level" in step["where"]:
+            follow(step["input"], step["where"]["column"])
+    return {dataset_id: frozenset(columns) for dataset_id, columns in found.items()}
+
+
+def kept_by_filters(
+    definition: Mapping[str, Any],
+) -> dict[str, tuple[tuple[Mapping[str, Any], ...], ...]]:
+    """The rows that the `filter` steps of `definition` leave of the dataset of each input that every
+    step reads through one: the engine's predicates of each way to it, all of which a row passes to
+    be read that way. A dataset that a step reads whole is left out. The columns are in the engine's
+    words, and a `place_level` predicate names the column of the places (`absent_codes.of_members`).
+    A `filter` on `value`, on a code, or on a period counted from the latest leaves every
+    row, as it is not known before the rows are summed."""
+    ways: dict[str, list[tuple[Mapping[str, Any], ...]]] = {}
+
+    def follow(name: str, dataset_id: str, passed: tuple[Mapping[str, Any], ...]) -> None:
+        above = [
+            step for step in definition["steps"] if name in (step.get("input"), step.get("of"))
+        ]
+        for step in above:
+            if step["op"] != "filter":
+                ways[dataset_id].append(passed)
+                continue
+            where = step["where"]
+            known = where["column"] in {PERIOD, *line_rules.PARTY_WORDS} and (
+                "value" not in where or bound_offset(where["value"]) is None
+            )
+            follow(step["as"], dataset_id, (*passed, _literal(where)) if known else passed)
+        if not above:
+            ways[dataset_id].append(passed)
+
+    for name, value in definition["inputs"].items():
+        dataset_id = value["dataset"] if isinstance(value, Mapping) else value
+        ways.setdefault(dataset_id, [])
+        follow(name, dataset_id, ())
+    return {dataset_id: tuple(found) for dataset_id, found in ways.items() if all(found)}
+
+
+def _literal(where: Mapping[str, Any]) -> dict[str, Any]:
+    """The engine's predicate of a `filter` on a party or a stated period (`_Builder._predicate`)."""
+    column = engine_column(where["column"])
+    if "in" in where:
+        return {"kind": "category_match", "column": column, "values": list(where["in"])}
+    if "place_level" in where:
+        return {"kind": "place_level", "column": column, "level": where["place_level"]}
+    value = where["value"]
+    return {
+        "kind": "ordered_threshold",
+        "column": column,
+        "op": _THRESHOLDS[where["comparison"]],
+        "value": str(int(value)) if isinstance(value, int | float) else value,
+    }
+
+
 def _read_through_filters(
     definition: Mapping[str, Any], ops: Collection[str], *, of: Sequence[Mapping[str, Any]] = ()
 ) -> set[str]:
@@ -658,10 +762,10 @@ def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
 
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:
     """The names of the steps of `definition` that become the engine's `verb`, in step order."""
-    return [step["as"] for step in definition["steps"] if _verb(step) == verb]
+    return [step["as"] for step in definition["steps"] if verb_of(step) == verb]
 
 
-def _verb(step: Mapping[str, Any]) -> str:
+def verb_of(step: Mapping[str, Any]) -> str:
     """The engine's verb for `step`."""
     match step["op"]:
         case "share":
@@ -690,11 +794,15 @@ __all__ = [
     "growth_inputs",
     "input_root",
     "is_difference",
+    "kept_by_filters",
+    "level_columns_read",
     "path_to",
+    "place_level_columns",
     "reads_two_roots",
     "step_at",
     "step_names",
     "steps_running",
     "subtree_request",
     "takes_from_a_difference",
+    "verb_of",
 ]

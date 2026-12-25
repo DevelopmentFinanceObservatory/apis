@@ -32,7 +32,7 @@ from dfo_apis.search.models.terms.role_kinds import (
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.definition import PARTIES
-from dfo_apis.stores.specs.runtime import codes_overlap, left_out_codes, unread_members
+from dfo_apis.stores.specs.runtime import left_out_codes, unread_members
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.edits import edited_definition
@@ -282,12 +282,6 @@ def _named_instead(role: str, *, adding_up: Collection[str]) -> str:
             f"open_roles takes provider and recipient, not {role}. Leave {role} out, and for a line "
             "for each code derive from the dataset with an aggregate step directly over it, whose "
             f'by names {role} and each other column to keep, such as "by": ["{role}"].'
-        )
-    if codes_overlap(role):
-        return (
-            f"open_roles takes provider and recipient, not {role}. For a line for each code, set "
-            f"shape.slots.{role} to a set of codes. Those codes overlap, so for a derive make one "
-            f"dataset for each code, with shape.slots.{role} set to that code."
         )
     return (
         f"open_roles takes provider and recipient, not {role}. For a line for each code, set "

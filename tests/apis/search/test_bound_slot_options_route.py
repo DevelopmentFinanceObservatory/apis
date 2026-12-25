@@ -13,14 +13,18 @@ import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.spec.spec import Slot
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.describe import describe_resolution
+from dfo_apis.v2.options import _role_listing
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_documents
-from search.engine.deps import search_deps
+from search.engine.deps import SearchDeps, search_deps
+from search.engine.region import option_coverage, phase_answer, promote_finalize
 from search.engine.region.bound_options import counts_bound_options
 from tests.apis.search.support._base_identity import make_base, subject_entity
-from tests.apis.search.support._builders import value_slot
+from tests.apis.search.support._builders import unbound_slot, value_slot
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs
@@ -38,7 +42,11 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pytest.MonkeyPatch):
+def _graph_walked_dataset(
+    monkeypatch: pytest.MonkeyPatch, *slots: Slot
+) -> tuple[StoredDefinition, SearchDeps, _Reader]:
+    """A dataset of Kenya whose family the code index does not list, its `gender` bound to
+    `Female` beside `slots`, with the search dependencies that serve it and the reader its walks go through."""
     arcs = {
         name: {
             "typeOf": _nodes("StatisticalVariable"),
@@ -85,7 +93,7 @@ def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pyte
             meas_qual_dcid="Nominal",
             meas_denom_dcid=None,
         ),
-        [value_slot("how", "gender", "gender", "Female")],
+        [value_slot("how", "gender", "gender", "Female"), *slots],
         entities=[subject_entity(_KEN)],
     )
     document = identity.model_dump(mode="json")
@@ -97,6 +105,7 @@ def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pyte
         identity_digest="sha256:test",
         identity_version="spec1",
     )
+    reader = _Reader(family_arcs=arcs, inner=inner, graph=graph)
     deps = search_deps(
         graph=graph,
         resolver=make_resolver(graph),
@@ -104,10 +113,16 @@ def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pyte
         sdmx=FakeSdmxClient(observations={}, availability={}),
         documents=search_documents(),
         generation=FakeGeneration(token="g1"),
-        materialise_graph=cast(Any, _Reader(family_arcs=arcs, inner=inner, graph=graph)),
+        materialise_graph=cast(Any, reader),
         materialise_sdmx=materialise_sdmx,
         skills_index=cast(Any, SimpleNamespace(index=_SKILLS)),
     )
+
+    return stored, deps, reader
+
+
+def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pytest.MonkeyPatch):
+    stored, deps, _ = _graph_walked_dataset(monkeypatch)
 
     assert not counts_bound_options()
     resolution = asyncio.run(describe_resolution(stored, context=deps, option_coverage=True))
@@ -122,3 +137,43 @@ def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pyte
         if so.key.property is not None
     }
     assert menus == {"gender": {"Female": 5, "Male": 3}}
+
+
+@pytest.mark.parametrize(
+    ("role", "asked"),
+    [("gender", True), ("currency", False), ("unit", False), ("source", False), ("method", False)],
+)
+def test_a_role_asks_the_graph_for_a_slots_other_values_only_where_it_lists_them(
+    monkeypatch: pytest.MonkeyPatch, role: str, asked: bool
+):
+    """The dataset leaves `age` open, which its members do not declare, so a menu of it lists
+    what a sample of the family has. The reader records each read of the family's values as it
+    is asked for."""
+    stored, deps, reader = _graph_walked_dataset(monkeypatch, unbound_slot("how", "age", "age"))
+    probed: list[str] = []
+    probe = option_coverage._maybe_enrich_slot_options
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        probed.append(role)
+        return probe(*args, **kwargs)
+
+    for module in (phase_answer, promote_finalize):
+        monkeypatch.setattr(module, "_maybe_enrich_slot_options", recorded)
+    monkeypatch.setattr(described, "_stored_definition", lambda _store, _id, *, deadline: stored)
+
+    listing = asyncio.run(
+        _role_listing(
+            stored.spec_id,
+            role,
+            currency=None,
+            deps=deps,
+            store=cast(Any, None),
+            parts=described.DescribedParts(),
+        )
+    )
+
+    # The sample of `age`, and the other values of `gender`.
+    assert len(reader.samples) == (2 if asked else 0)
+    assert bool(probed) is asked
+    if asked:
+        assert {o.value.ref.ref for o in listing.options} == {"Female", "Male"}

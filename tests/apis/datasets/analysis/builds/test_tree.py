@@ -26,6 +26,7 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
+    InputUnreadable,
     StoredVersions,
     grouped_frame,
     parties_left_out,
@@ -710,6 +711,8 @@ class _Stored(StoredVersions):
         # A stored version's facts record its rows, which price its read: the frame's, or
         # those `rows` states. Its manifest, `None` as a derived version's, may bound the
         # groups a sum of it keeps.
+        if version_id not in self.frames:
+            raise InputUnreadable(f"version {version_id} has no row")
         rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
         return SimpleNamespace(
             dataset_id=(_B if version_id == _B.version_id else _A).dataset_id,
@@ -721,6 +724,14 @@ class _Stored(StoredVersions):
 
     def stored_frame(self, version) -> Frame:
         return self.frames[version.version_id]
+
+    def _definition(self, dataset_id: str):
+        if dataset_id not in self.definitions:
+            raise InputUnreadable(f"dataset {dataset_id} has no stored definition")
+        return self.definitions[dataset_id]
+
+    def recorded_definition(self, version, versions):
+        raise InputUnreadable("no store")
 
 
 class _Counted(_Stored):
@@ -1160,14 +1171,13 @@ _GROSS_AND_NET = (f"FinancialFlow_Gross_{_SAME_PURPOSE}", f"FinancialFlow_Net_{_
                 "FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal",
                 "FinancialFlow_Net_Disbursement_DAC1AidType1015_Nominal",
             ),
-            "reads several codes of dac1AidType from a, and those codes overlap, so they do not add "
-            "up. Make one dataset for each code to read, with shape.slots.dac1AidType set to that",
+            "reads several codes of dac1AidType from a, which are not declared to add up. Set "
+            "shape.slots.dac1AidType of that dataset to one code, or to a set of codes for a line",
         ),
         (
             _GROSS_AND_NET,
-            f"nettingBasis is Gross in Amount_{_GROSS_AND_NET[0]} and Net in "
-            f"Amount_{_GROSS_AND_NET[1]}. Make one dataset for each measure, told apart by "
-            "shape.slots.nettingBasis.",
+            "nettingBasis is Gross in one variable and Net in another. Make one dataset for each "
+            "measure, told apart by shape.slots.nettingBasis.",
         ),
         (
             (
@@ -1324,12 +1334,17 @@ def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stor
 
     definition = {"inputs": {"a": _A.dataset_id}, "steps": [step]}
     detail = step_refusal_detail(refused.value, definition, lines={"a": lines})
-    first, second = (
-        f"Amount_FinancialFlow_{basis}_Disbursement_{_GRANT}A01_CRSPurposeCode15110_Nominal"
-        for basis in ("Gross", "Net")
+    names = {
+        f"Amount_FinancialFlow_{basis}_Disbursement_{_GRANT}A01_CRSPurposeCode15110_Nominal": name
+        for basis, name in (("Gross", "Aid paid"), ("Net", "Aid less repayments"))
+    }
+    named = step_refusal_detail(
+        refused.value, definition, lines={"a": lines}, labels=lambda _refs: names
     )
     assert detail.startswith("The step t reads two measures from a, ")
-    assert f"nettingBasis is Gross in {first} and Net in {second}" in detail
+    # Without names to tell them apart, no id of a variable is shown.
+    assert "nettingBasis is Gross in one variable and Net in another." in detail
+    assert 'Gross in "Aid paid" and Net in "Aid less repayments"' in named
     assert detail.endswith(
         "Read one dataset for each measure in place of a."
         if stored
@@ -1451,7 +1466,10 @@ def test_a_result_counts_as_a_measure_of_its_own(names, refused):
     ]
     frame = Frame.build(role_keys=["financingRecipient"], rows=rows)
 
-    refusal = _Stored({}, load_index(INDEX_FIXTURE)).input_refused(frame)
+    source = _Stored({_A.version_id: frame}, load_index(INDEX_FIXTURE))
+    root = {"spec_id": _A.dataset_id, "content_version": _A.version_id}
+
+    refusal = source.input_refused(frame, {"frame": root, "root": 0})
 
     assert (refusal is not None) is refused
 
@@ -1755,7 +1773,7 @@ def test_a_sector_two_datasets_have_is_named_where_their_sums_differ(a, b, named
     """Two sums of the same amounts are one figure added to itself, as its definition asks."""
     summed, _ = _summed({"a": _sectors(*a), "b": _sectors(*b)}, _total("a"), _total("b"), _ADDED)
 
-    found = summed.counted_twice
+    found = summed.counted_twice.found
     assert (found and found.refs) == named
 
 
@@ -1784,8 +1802,9 @@ def test_a_sector_added_to_the_one_it_is_part_of_is_counted_twice():
         compares=None,
     )
 
-    assert summed.counted_twice is not None
-    assert summed.counted_twice.refs == ("country/FRA", "country/FRA")
+    found = summed.counted_twice.found
+    assert found is not None
+    assert found.refs == ("country/FRA", "country/FRA")
 
 
 def test_a_sector_is_added_to_the_parent_of_others_in_one_input():
@@ -1949,7 +1968,7 @@ def test_a_summed_input_less_a_stored_difference_names_what_both_add():
 
     found = compute_analysis(
         request, source=reading, memberships=reading.memberships
-    ).evaluation.counted_twice
+    ).evaluation.counted_twice.found
 
     assert found is not None and set(found.refs) == {_FRANCE}
 
@@ -2046,7 +2065,7 @@ def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_
 
     found = compute_analysis(
         request, source=reading, memberships=reading.memberships
-    ).evaluation.counted_twice
+    ).evaluation.counted_twice.found
 
     assert found is not None and set(found.refs) == {_FRANCE}
 

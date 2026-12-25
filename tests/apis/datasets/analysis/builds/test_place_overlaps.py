@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.kernel.memberships import CountedTwice, Cut
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run import shared_amounts
 from dfo_apis.datasets.admission.pricing import Price
@@ -233,8 +233,8 @@ def _built(
     lines: Lines,
     variables: dict[str, str] | None = None,
     derived: dict[str, tuple[str, list[dict[str, Any]] | None]] | None = None,
-) -> tuple[list[float], CountedTwice | None]:
-    """The values `steps` give, and what they count twice, over `inputs`, named `a` and `b` and each with `lines`, as a
+) -> tuple[list[float], CountedTwice | Cut | None]:
+    """The values `steps` give, and what they count twice or why that is not known, over `inputs`, named `a` and `b` and each with `lines`, as a
     derived build computes them. `derived` names inputs computed from another by steps, each
     with one line, and `variables` gives an input's variable."""
     held = dict(zip("ab", inputs, strict=False))
@@ -272,7 +272,8 @@ def _built(
     source.read_inputs_again(definition, versions)
     computed = compute_analysis(request, source=source, memberships=source.memberships)
     values = sorted(row["value"] for row in computed.evaluation.frame.table.to_pylist())
-    return values, computed.evaluation.counted_twice
+    checked = computed.evaluation.counted_twice
+    return values, checked.found or checked.cut
 
 
 def _sum(*by: str, operation: str = "sum") -> dict[str, Any]:
@@ -316,9 +317,9 @@ def test_a_step_adds_up_places_that_share_nothing(rows, steps, values):
     assert _built(rows, steps=steps, lines=_BY_PLACE) == (pytest.approx(values), None)
 
 
-def _refs(found: CountedTwice | None) -> set[str] | None:
+def _refs(found: CountedTwice | Cut | None) -> set[str] | None:
     """The places `found` names, empty where the check could not be made."""
-    return None if found is None else set(found.refs)
+    return set() if isinstance(found, Cut) else found and set(found.refs)
 
 
 @pytest.mark.parametrize(
@@ -705,7 +706,7 @@ def test_a_sum_with_a_stored_result_that_cannot_be_read_could_not_be_checked(sid
 
     values, found = _built(_THREE, steps=steps, lines=_BY_PLACE, derived={"c": ("a", None)})
 
-    assert (values, found) == ([104], CountedTwice())
+    assert (values, found) == ([104], Cut.LASTING)
 
 
 @pytest.mark.parametrize(("spare", "named"), [(1, {"country/KEN"}), (0, set())])

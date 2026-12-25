@@ -85,7 +85,8 @@ it or after it:
    `checked_at` becomes the observation's `read_at`. So A, then B, then A again returns the
    head to A, and a slower attempt that read earlier and publishes late leaves it. A
    `rebuild:cv_...` job observes nothing, so it leaves the head, `checked_at` and the stale
-   mark as they were.
+   mark as they were. One that leaves the check of the head's amounts open again records that the
+   head was kept (`v2_versions.keep_head`), from when the next check counts its wait.
 7. When the observation moved the head: the stale mark cleared when it was set at or before
    the build's `read_at`. A new stale mark follows when a source the build knew by the release
    has another revision in the release the service now serves, and that release read the
@@ -133,8 +134,10 @@ from dfo_apis.datasets.serving.builds.staleness import (
     release_moved,
     serves_excluded_head,
 )
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
+    REBUILD_MODE_PREFIX,
     Job,
     complete_job,
     fail_job,
@@ -186,7 +189,9 @@ class BuiltVersion:
     sources under `release`, the bound graph release's id, `release_read_at` when that
     release read the graph (its manifest's `read_timestamp`), and `activation` the activation
     of the pointer that named it (`Release.activation`). `window_end` and
-    `resolved_periods` are what a later `rebuild=cv_` reads under. `manifest` is the v1
+    `resolved_periods` are what a later `rebuild=cv_` reads under. `inputs_built_at` has the
+    `built_at` of each version in `inputs`, by its id, as its row had it when the build read it: the
+    facts state when the data were built only while the rows still have it. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
     `scope_unsettled` says whether the build took the countries with data because a read of the
@@ -208,6 +213,7 @@ class BuiltVersion:
     window_end: Mapping[str, object] | None = None
     resolved_periods: Mapping[str, object] | None = None
     inputs: Mapping[str, str] = field(default_factory=dict)
+    inputs_built_at: Mapping[str, datetime] = field(default_factory=dict)
     manifest: Mapping[str, object] | None = None
     scope_unsettled: bool = False
     uncut_versions: tuple[str, ...] = ()
@@ -512,6 +518,13 @@ def _publish(
         head = v2_versions.get_head(tx, built.dataset_id)
         # The dataset row was inserted above when there was none.
         assert head is not None
+        if (
+            not observed
+            and head.dataset.latest_version == built.version_id
+            and AmountsCheck.of(built.facts).tries
+        ):
+            # The wait for the next check of its amounts starts again (`staleness.check_due`).
+            v2_versions.keep_head(tx, dataset_id=built.dataset_id)
         succeeded = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
         )
@@ -645,9 +658,12 @@ def _space_withdrawn_head(tx: Transaction, dataset_id: str) -> bool:
 def _keepable(
     tx: Transaction, *, job: Job, observation: v2_versions.Observation
 ) -> tuple[str, ...]:
-    """The head version `_keep_full_head` can complete `job` with, for the caller to lock with
-    its other version rows: the job names it through a foreign key, and every transaction locks
-    version rows before the dataset row."""
+    """The head version `_keep_full_head` can complete `job` with, or the version a rebuild was to
+    give again, whose row the end of the job can write (`amounts_check.record_unmade_check`), for the
+    caller to lock with its other version rows: the job names the first through a foreign key, and every
+    transaction locks version rows in id order, before the dataset row."""
+    if job.mode.startswith(REBUILD_MODE_PREFIX):
+        return (job.mode.removeprefix(REBUILD_MODE_PREFIX),)
     if job.mode != "latest" or not observation.scope_unsettled:
         return ()
     return _head_version(tx, job.dataset)
@@ -847,6 +863,12 @@ def _write_version(
         left = None if issued_again else v2_versions.get_withdrawal(tx, built.version_id)
         if left is not None:
             return left
+    facts = built.facts
+    if built.inputs_built_at:
+        dates = v2_versions.oldest_built_at(tx, built.inputs_built_at).values()
+        if None not in dates:
+            data_built_at = min(date for date in dates if date is not None)
+            facts = {**facts, v2_versions.DATA_BUILT_AT: data_built_at.isoformat()}
     version = v2_versions.Version(
         version_id=built.version_id,
         dataset_id=built.dataset_id,
@@ -854,7 +876,7 @@ def _write_version(
         read_at=built.read_at,
         release=built.release,
         release_read_at=built.release_read_at,
-        facts=built.facts,
+        facts=facts,
         files=built.files,
         window_end=built.window_end,
         resolved_periods=built.resolved_periods,

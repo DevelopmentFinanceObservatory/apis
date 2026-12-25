@@ -28,6 +28,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from dfo_apis.datasets.wire.shared_amounts import SharedAmountsCause
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError, check_next_request, next_request, problem_body
 
@@ -41,10 +42,12 @@ DERIVE_STEP = "derive_step_invalid"
 
 # The refusals of a derive step: the analysis engine's refusal codes
 # (`dfo_analysis_engine.refusal.RefusalCode`) except `op_spec_invalid`, a request fault, and
-# `frame_too_large`, a size ceiling, plus the runner's `several_members`. Each answers
-# `derive_step_invalid` with itself as the cause.
+# `frame_too_large`, a size ceiling, plus the runner's `several_members` and the causes of a step
+# that counts the same amounts twice (`SharedAmountsCause`), which `/v2` alone checks for. Each
+# answers `derive_step_invalid` with itself as the cause.
 DERIVE_STEP_CODES: frozenset[str] = frozenset(
     {
+        *SharedAmountsCause,
         "breakdown_label_ambiguous",
         "compare_no_key_matched",
         "comparison_periods_disjoint",

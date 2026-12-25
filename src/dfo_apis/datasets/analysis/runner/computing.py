@@ -457,6 +457,22 @@ def run_price(
     )
 
 
+def with_room(
+    located: Sequence[LocatedRoot], price: Price, *, ledger: ByteLedger | None
+) -> list[LocatedRoot]:
+    """The roots `located`, each with the optional share of its read (`LocatedRoot.optional_bytes`)
+    if it fits beside `price` and the shares before it (`pricing.has_room`), else with none."""
+    roots = []
+    taken = 0
+    for root in located:
+        if pricing.has_room(price, taken + root.optional_bytes, ledger=ledger):
+            taken += root.optional_bytes
+            roots.append(root)
+        else:
+            roots.append(replace(root, optional_bytes=0))
+    return roots
+
+
 type Permit = Callable[[Price], AbstractContextManager[object]]
 """What holds a run's ledger reservation of the price it is given while it reads, computes
 and stores (`doors.analysis.analysis_permit`); `nullcontext` where no ledger bounds it."""
@@ -968,6 +984,8 @@ def compute_analysis(
     price = run_price(
         working, located, bounds=bounds, ledger=ledger, amount_rows=held, beside=beside
     )
+    located = with_room(located, price, ledger=ledger)
+    price = pricing.with_shares(price, sum(root.optional_bytes for root in located))
     with permit(price):
         computed = evaluated(
             working,

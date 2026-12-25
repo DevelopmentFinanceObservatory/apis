@@ -174,6 +174,18 @@ def own_class_cap(ledger: ByteLedger | None) -> int | None:
     return ledger.cap(caller_class())
 
 
+def has_room(price: Price, share: int, *, ledger: ByteLedger | None) -> bool:
+    """Whether an optional `share` of bytes beside `price` is within the cap of the caller in
+    context (`own_class_cap`). A holder with no room does without what the share is for."""
+    cap = own_class_cap(ledger)
+    return cap is None or price.bytes + share <= cap
+
+
+def with_shares(price: Price, shares: int) -> Price:
+    """`price` with the optional `shares` that it has room for (`has_room`)."""
+    return Price(price.bytes + shares, price.kind)
+
+
 def _over_cap(*, what: str, held: int, cap: int) -> CapacityOverCeiling:
     detail = (
         f"{what} holds {held} bytes, more than the {cap} this caller may hold on this instance."
@@ -274,6 +286,12 @@ def stored_render_charge(
 # least 1.25 times those, and the one a row covers the 333 bytes that a row of that frame has.
 MEASURE_COPY_BYTES_PER_ROW = 350
 MEASURE_STACK_BYTES_PER_GROUP = 600
+
+# Bytes a row that a run has for the types of the places in one column a `filter` keeps a level of
+# (`builds.build.StoredVersions.locate`): the lookup of each place, the column, and the frame made
+# with it. 200,000 rows had 373 a row with a place a row, and 305 with 200 places. The share is
+# 1.25 times the most.
+PLACE_TYPE_BYTES_PER_ROW = 470
 
 
 def grouped_read_bytes(rows: int, *, groups: int | None, apart: bool) -> int:
@@ -902,6 +920,7 @@ def serial(ledger: ByteLedger) -> Price:
 
 __all__ = [
     "PARTY_TOTALS_CUT_BYTES_PER_ROW",
+    "PLACE_TYPE_BYTES_PER_ROW",
     "XLSX_BYTES_PER_FILE_BYTE",
     "Price",
     "PriceKind",
@@ -915,6 +934,7 @@ __all__ = [
     "export_shape",
     "facts_fold_bytes",
     "facts_refill",
+    "has_room",
     "observations",
     "own_class_cap",
     "party_totals_cut_build",
@@ -925,5 +945,6 @@ __all__ = [
     "serial",
     "stat_var_read",
     "stored_frame_compare",
+    "with_shares",
     "xlsx_file",
 ]
