@@ -15,7 +15,8 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_axis_for_text,
 )
 
-_QUANTIFIERS: frozenset[str] = frozenset({"all", "every", "each", "any"})
+# Words that ask for each member of a set.
+QUANTIFIERS: frozenset[str] = frozenset({"all", "every", "each", "any"})
 # Words between a quantifier and its noun: "all of the providers".
 _FILLERS: frozenset[str] = frozenset({"the", "of"})
 # Words that narrow a set to some of its members: "all countries in Africa".
@@ -54,7 +55,7 @@ def whole_set(text: str) -> WholeSet | None:
         words = words[1:]
     if not words:
         return None
-    if words[0] not in _QUANTIFIERS:
+    if words[0] not in QUANTIFIERS:
         roles = [_role_word(word) for word in words if word not in PLACE_NOUNS]
         if None in roles or not _NARROWING_PREPOSITIONS.isdisjoint(words):
             return None

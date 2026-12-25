@@ -785,6 +785,50 @@ def test_a_recipient_s_code_is_refused_by_its_words(
     assert "query_qualifier_dropped" not in {warning.code for warning in part.warnings}
 
 
+@pytest.mark.parametrize(
+    ("measure", "words", "read"),
+    [
+        ("aid for education", "54 countries in Africa", True),
+        ("aid for health", "every country in Africa", True),
+        # Not the members of Africa.
+        ("aid for health", "10 countries in Africa", False),
+        ("aid for health", "every landlocked country in Africa", False),
+    ],
+)
+def test_words_that_ask_for_each_member_are_no_words_of_the_measure(
+    monkeypatch, measure, words, read
+) -> None:
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": measure, "members": ["destination"]}],
+        "entities": [
+            {"text": "Germany", "role": "origin"},
+            {"text": words, "role": "destination"},
+        ],
+    }
+    response, _ = _resolve_query(monkeypatch, f"{measure} from Germany to {words}", reply)
+    (part,) = response.parts
+    assert part.variable_text == (measure if read else f"{measure} {words}")
+
+
+def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) -> None:
+    """A recorded reading, with the sector and the place in no field of their own."""
+    query = "Aid from Germany for education to each of the 54 countries in Africa"
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "aid", "members": ["destination"]}],
+        "entities": [
+            {"text": "Germany", "role": "origin"},
+            {"text": "education"},
+            {"text": "54 countries in Africa"},
+        ],
+    }
+    response, _ = _resolve_query(monkeypatch, query, reply)
+    (part,) = response.parts
+    refs = {row.text: row.refs for row in part.entity_refs}
+    assert refs == {"Germany": ["country/DEU"], "54 countries in Africa": ["africa"]}
+
+
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:
     """A one-part parser read hands the fan-out the query's stretches no field claims, as
     the raw-text door does, so a code-pinned part with such words keeps the bind read
