@@ -21,7 +21,12 @@ from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes, passes
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.shared_series import certain_faults
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request, kept_by_filters
+from dfo_apis.datasets.analysis.builds.tree import (
+    InputVersion,
+    derived_request,
+    kept_by_filters,
+    level_columns_read,
+)
 from dfo_apis.datasets.analysis.counted_twice import series_facts
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -542,6 +547,25 @@ def test_the_rows_held_for_the_check_of_codes_are_counted_once_a_frame(monkeypat
     assert source.held_bytes == 2 * frame.table.nbytes
 
 
+def test_the_rows_held_for_the_check_of_totals_are_counted_once_a_frame(monkeypatch):
+    definition = _definition(_LESS)
+    source = _source(monkeypatch, first_year=2024, absent_zero=False, summable=False)
+    source = source.reading(definition)
+    compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+        source=source,
+        memberships=source.memberships,
+    )
+
+    [totals] = source.total_rows.values()
+    frame = source.stored_frame(source.version(_A.version_id))
+    assert source.held_bytes == frame.table.nbytes
+    [first] = totals
+    copied = Frame.from_table(columns=frame.columns, table=frame.table.slice(0))
+    totals[("SV_other",)] = replace(totals[first], frame=copied)
+    assert source.held_bytes == 2 * frame.table.nbytes
+
+
 def test_a_total_over_unnamed_codes_that_adds_two_reporting_organisations_is_known(monkeypatch):
     definition = _definition(_sum("provider"))
     source = _source(monkeypatch, last_year=2023).reading(definition)
@@ -655,6 +679,119 @@ def test_a_total_of_one_row_a_year_of_codes_not_declared_to_add_up_names_the_one
     absent = source.check_added_codes(computed)
     assert absent.codes == expected
     assert absent.parties == {("country/KEN",): sum(lacking)}
+
+
+_LEVEL_LINES = {
+    "a": replace(
+        _UNNAMED["a"],
+        keys=frozenset({"recipient"}),
+        columns=frozenset({"provider"}),
+        codes=frozenset({"crsPurpose"}),
+    )
+}
+_EACH = {"as": "t", "op": "compare", "input": "a", "of": "a", "operation": "sum"}
+_IN_2023 = {"period": 2023, "limit": 5}
+_POSITIONS = {"period": "all", "per_period": True, "limit": "all", "output": "position"}
+_UGANDA_ALONE = {"column": "recipient", "in": [_UGANDA]}
+_AT_COUNTRY_ALONE = {"column": "recipient", "place_level": "Country"}
+_SHARE = {"as": "r", "op": "share", "input": "t", "of": "t", "by": "recipient"}
+
+
+def _ranked(**stated: Any) -> dict[str, Any]:
+    return {"as": "r", "op": "rank", "input": "t", "by": "value", **stated}
+
+
+def _then(where: dict[str, Any], *, source: str = "r") -> dict[str, Any]:
+    return {"as": "kept", "op": "filter", "input": source, "where": where}
+
+
+def _in_year(year: int) -> dict[str, Any]:
+    return {"column": "period", "comparison": "=", "value": year}
+
+
+@pytest.mark.parametrize(
+    ("steps", "kenya", "uganda"),
+    [
+        ([_then(_UGANDA_ALONE, source="t"), {**_ranked(**_IN_2023), "input": "kept"}], 0, 1),
+        ([_ranked(**_IN_2023), _then(_UGANDA_ALONE)], 1, 1),
+        ([_ranked(**{**_IN_2023, "limit": "all"}), _then(_UGANDA_ALONE)], 1, 1),
+        ([_ranked(**_POSITIONS), _then(_UGANDA_ALONE)], 3, 3),
+        # Each year is ranked apart.
+        ([_ranked(**_POSITIONS), _then(_in_year(2022))], 1, 1),
+        ([_ranked(**_IN_2023, partition_by=["recipient"]), _then(_UGANDA_ALONE)], 0, 1),
+        ([_ranked(**_IN_2023), _then(_AT_COUNTRY_ALONE)], 1, 1),
+        ([_ranked(**_IN_2023, partition_by=["recipient"]), _then(_AT_COUNTRY_ALONE)], 0, 1),
+        # The year of a peak rests on the other years.
+        (
+            [
+                {**_sum("recipient", source="t"), "as": "r", "operation": "max", "period": "all"},
+                _then(_in_year(2021)),
+            ],
+            3,
+            3,
+        ),
+        # The denominator is the total of both.
+        ([{**_SHARE, "match": "pooled"}, _then(_UGANDA_ALONE)], 3, 3),
+        ([{**_SHARE, "match": "keyed"}, _then(_UGANDA_ALONE)], 0, 3),
+    ],
+    ids=[
+        *("filter-first", "limit", "no-limit", "positions", "one-year", "partition"),
+        *("level", "level-of-a-partition", "peak", "share-of-all", "keyed-share"),
+    ],
+)
+def test_a_total_that_a_step_rests_on_is_checked_though_a_later_filter_drops_it(
+    monkeypatch, steps, kenya, uganda
+):
+    """Kenya and Uganda have malaria alone in each year from 2021 to 2023."""
+    typed = {"country/KEN": "City", _UGANDA: "Country"}
+
+    def fields(enrichment, refs, *, deadline):
+        return {ref: {"type": typed[ref]} for ref in refs}
+
+    def kinds(field, ref, **_):
+        return "party" if field == "party_kind" else None
+
+    monkeypatch.setattr(build, "read_entity_fields", fields)
+    monkeypatch.setattr(build, "row_party_cell", kinds)
+    definition = _definition(_EACH, *steps)
+    source = _source(
+        monkeypatch, last_year=2023, health=(), uganda=_EARLY, absent_zero=False, summable=False
+    ).reading(definition)
+    lines = replace(_LEVEL_LINES["a"], keys=frozenset({"provider", "recipient"}))
+
+    computed = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines={"a": lines}),
+        source=source,
+        memberships=source.memberships,
+    )
+
+    absent = source.check_added_codes(computed)
+    expected = {("country/KEN",): kenya, (_UGANDA,): uganda}
+    assert absent.parties == {party: years for party, years in expected.items() if years}
+
+
+def test_an_average_position_rests_on_the_codes_of_every_party_ranked(monkeypatch):
+    """Kenya and Uganda have malaria alone in each year from 2021 to 2023."""
+    monkeypatch.setattr(
+        build, "row_party_cell", lambda field, ref, **_: "party" if field == "party_kind" else None
+    )
+    definition = _definition(
+        {**_ranked(**_POSITIONS), "input": "a"},
+        _then(_UGANDA_ALONE),
+        {**_sum("recipient", "period", source="kept"), "operation": "mean"},
+    )
+    source = _source(
+        monkeypatch, last_year=2023, health=(), uganda=_EARLY, absent_zero=False, summable=False
+    ).reading(definition)
+
+    computed = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=_LINES),
+        source=source,
+        memberships=source.memberships,
+    )
+
+    absent = source.check_added_codes(computed)
+    assert absent.parties == {("country/KEN",): 3, (_UGANDA,): 3}
 
 
 def test_a_group_total_that_a_sum_leaves_out_lacks_no_code(monkeypatch):
@@ -961,6 +1098,119 @@ def test_a_copy_of_the_rows_a_filter_keeps_is_priced_where_a_total_can_lack_a_co
     # A step that reads every row refuses a total that lacks a code, with no copy.
     assert priced(_KENYA, {**_KENYA_LESS, "of": "a", "by": ["provider"]}) == 0
     assert priced(_KENYA, _sum("provider", source="ken")) == copied * 630_000_000
+
+
+_AT_COUNTRY = {
+    "as": "kept",
+    "op": "filter",
+    "input": "a",
+    "where": {"column": "recipient", "place_level": "Country"},
+}
+
+
+@pytest.mark.parametrize(
+    ("types", "refused"),
+    [("Country,Place", True), ("ProvisionalNode", False)],
+    ids=["country", "group"],
+)
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [
+            _AT_COUNTRY,
+            {"as": "g", "op": "growth", "input": "kept", "operation": "difference"}
+            | {"period": {"from": 2022, "to": 2023}},
+        ],
+        [
+            _sum("crsPurpose", "recipient"),
+            {**_AT_COUNTRY, "input": "t"},
+            {**_sum("recipient", source="kept"), "as": "u", "period": "all"},
+        ],
+    ],
+    ids=["totals", "codes"],
+)
+def test_a_code_that_only_a_place_at_no_kept_level_lacks_refuses_nothing(
+    monkeypatch, steps, types, refused
+):
+    """Kenya has every code. Uganda, of the graph's `types`, has no health row."""
+    typed = {"country/KEN": "Country,Place", _UGANDA: types}
+
+    def fields(enrichment, refs, *, deadline):
+        return {ref: {"type": typed[ref]} for ref in refs}
+
+    monkeypatch.setattr(build, "read_entity_fields", fields)
+    definition = _definition(*steps)
+    source = _source(
+        monkeypatch,
+        last_year=2023,
+        health=("2021", "2022", "2023"),
+        absent_zero=False,
+        uganda=("2022", "2023"),
+    ).reading(definition)
+
+    def run():
+        computed = compute_analysis(
+            derived_request(definition, versions={"a": _A}, lines=_LEVEL_LINES),
+            source=source,
+            memberships=source.memberships,
+        )
+        assert isinstance(computed, Computed)
+        assert not source.check_added_codes(computed)
+        return computed.evaluation.frame.table.column("value").to_pylist()
+
+    if refused:
+        with pytest.raises(RollupNotSummableError) as missing:
+            run()
+        assert missing.value.precondition == "missing_members"
+    else:
+        assert run() == ([0.0] if steps[0] is _AT_COUNTRY else [42.0])
+
+
+def test_the_types_a_filter_on_a_level_reads_are_priced(monkeypatch):
+    def fields(enrichment, refs, *, deadline):
+        return {ref: {"type": "Country"} for ref in refs}
+
+    monkeypatch.setattr(build, "read_entity_fields", fields)
+
+    def priced(where):
+        definition = _definition({**_AT_COUNTRY, "where": {"column": "recipient", **where}})
+        source = _source(monkeypatch).reading(definition)
+        monkeypatch.setattr(StoredVersions, "rows", lambda *_: 1_000)
+        reserved = []
+
+        def permit(price):
+            reserved.append(price.bytes)
+            return nullcontext()
+
+        compute_analysis(
+            derived_request(definition, versions={"a": _A}, lines=_LEVEL_LINES),
+            source=source,
+            memberships=source.memberships,
+            permit=permit,
+        )
+        [held] = reserved
+        return held
+
+    assert priced({"place_level": "Country"}) - priced({"in": ["country/KEN"]}) == 470_000
+
+
+def test_the_types_are_read_and_priced_for_the_inputs_a_filter_on_a_level_reads_alone():
+    def read(*steps, columns=("recipient",)):
+        definition = _definition(*steps, b=InputVersion("spec_" + "b" * 32, "cv_" + "b" * 32))
+        lines = {"a": _LEVEL_LINES["a"], "b": Lines(keys=frozenset(columns), base=True)}
+        found = level_columns_read(definition, lines)
+        return {dataset_id[-1]: set(found) for dataset_id, found in found.items()}
+
+    kept = {**_AT_COUNTRY, "input": "a"}
+    name = kept["as"]
+    share = {"as": "s", "op": "share", "by": "recipient", "of": "b"}
+    joined = {**share, "op": "join", "input": "a"}
+    assert read(kept, {**share, "input": name}) == {"a": {"recipient"}}
+    assert read({**share, "input": "a"}, {**kept, "input": "s"}) == {"a": {"recipient"}}
+    assert read(joined, {**kept, "input": "s"}) == {"a": {"recipient"}, "b": {"recipient"}}
+    assert read(
+        {**joined, "by": {"recipient": "place"}}, {**kept, "input": "s"}, columns=["place"]
+    ) == {"a": {"recipient"}}
 
 
 @pytest.mark.parametrize(

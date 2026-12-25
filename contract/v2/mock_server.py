@@ -1237,6 +1237,12 @@ def check_derive(ctx: Ctx, derive: dict) -> Response | None:
                     "Choose series, period or value.",
                     pointer=f"/derive/steps/{i}/where/column",
                 )
+            if "place_level" in where:
+                return ctx.problem(
+                    "filter_predicate_type_mismatch",
+                    "Keep a level of place, provider or recipient.",
+                    pointer=f"/derive/steps/{i}/where",
+                )
             numeric = isinstance(where.get("value"), (float, int))
             if numeric != (column == "value"):
                 return ctx.problem(

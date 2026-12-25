@@ -90,6 +90,12 @@ def test_ordered_steps():
         {"op": "filter", "where": {"column": "n", "in": []}},
         {"op": "filter", "where": {"column": "n", "comparison": "=", "value": float("inf")}},
         {"op": "filter", "where": {"column": "n", "comparison": "=", "value": {"latest": -1}}},
+        {"op": "filter", "where": {"column": "place", "place_level": "Region"}},
+        {"op": "filter", "where": {"column": "place", "place_level": "City", "in": ["a"]}},
+        {
+            "op": "filter",
+            "where": {"column": "place", "place_level": "City", "comparison": "=", "value": 1},
+        },
         {"op": "rank", "by": "value", "limit": "every"},
         {"op": "rank", "by": "value", "period": {"from": 2015}},
         {"op": "rank", "by": "value", "period": {"from": 2016, "to": 2015}},
@@ -171,6 +177,10 @@ def test_bounds_and_names():
         (
             {"op": "filter", "where": {"column": "period", "comparison": "=", "value": "latest"}},
             {"where": {"column": "period", "comparison": "=", "value": {"latest": 0}}},
+        ),
+        (
+            {"op": "filter", "where": {"column": "place", "place_level": "Country"}},
+            {"where": {"column": "place", "place_level": "Country", "strict": False}},
         ),
         ({"op": "growth"}, {"operation": "difference", "period": {"to": "latest"}}),
         ({"op": "share", "of": "base", "by": {"a": "b"}}, {"match": "keyed"}),
@@ -277,3 +287,14 @@ def test_symbolic_latest_has_one_identity():
     assert restore(document(dict(growth, period={"from": {"latest": 0}}))) == restore(
         document(dict(growth, period={"from": "latest"}))
     )
+
+
+def test_a_filter_that_refuses_a_place_of_unknown_level_is_a_definition_of_its_own():
+    where = {"column": "place", "place_level": "Country"}
+    lenient, strict = (
+        restore(document({"op": "filter", "where": stated}))
+        for stated in (where, {**where, "strict": True})
+    )
+
+    assert lenient != strict
+    assert json.loads(strict)["steps"][0]["where"] == {**where, "strict": True}

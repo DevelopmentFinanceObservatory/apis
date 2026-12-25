@@ -188,6 +188,22 @@ def read_entity_fields(
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
 
 
+def read_place_types(
+    enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
+) -> Mapping[str, str]:
+    """The types of each of `refs`, comma-joined, from a read of them alone
+    (`EnrichmentLookup.types`). A ref the graph gives none has no entry.
+
+    Raises:
+        GraphReadError: the read failed, as `read_entity_fields` raises it.
+    """
+    requested = list(refs)
+    try:
+        return enrichment.types(requested, deadline=deadline)
+    except GraphCapExceededError as exc:
+        raise GraphReadError(f"the type read of {len(requested)} refs: {exc}") from exc
+
+
 def read_build_fields(
     enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
 ) -> EntityFields:

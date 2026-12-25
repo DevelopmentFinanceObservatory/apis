@@ -5,8 +5,8 @@ calculation's facts state it with the names of the inputs it comes from (`passed
 an input that is itself a calculation already state what it passed on, so a caution reaches every
 calculation above it.
 
-A caution about members holds for the rows a calculation reads. A `filter` that names members
-before any step reads the others leaves the rest out (`readings`), so a caution about only those is
+A caution about members holds for the rows a calculation reads. A `filter` that names members, or
+keeps a level of place, before any step reads the others leaves the rest out (`readings`), so a caution about only those is
 left out too.
 """
 
@@ -20,6 +20,7 @@ from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, Lines
 from dfo_apis.datasets.analysis.builds.measure_changes import MEASURES_MIXED
 from dfo_apis.datasets.analysis.builds.reader_words import DATA, Sides, listed, sentence
+from dfo_apis.datasets.analysis.builds.tree import place_level_columns
 from dfo_apis.datasets.serving.builds.facts import (
     CODES_WITHOUT_DATA,
     COUNTRIES_WITH_DATA,
@@ -97,13 +98,16 @@ def passed_on(
     steps_of: Callable[[str], Sequence[Mapping[str, Any]]],
     sides: Sides,
     several: Mapping[str, Collection[str]],
+    at_level: Callable[[Collection[str], str], frozenset[str]],
 ) -> list[dict[str, object]]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
     each sentence once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
     `own` the cautions of the calculation itself, which none here repeats, and `steps_of` gives
     the steps of an input that is a calculation, and none for any other. `sides` words the inputs,
-    and `several` are the party columns each has several members of."""
+    `several` are the party columns each has several members of, and `at_level` gives those of some
+    places that sit at a level of place."""
     read = readings(definition, lines)
+    of_members = readings(_naming_members(definition, cautions, at_level=at_level), lines)
     found: dict[str, dict[str, Any]] = {}
     noun = _noun(definition["steps"][-1])
     # The inputs of each caution, by the sentence it has, `None` for one worded from its reason,
@@ -114,10 +118,12 @@ def passed_on(
         paired = any("of" in step for step in steps)
         for caution in cautions[name]:
             for each in _apart(caution):
+                # A level of place names no members, so the data of all countries stays all of them.
+                countries = each.get("params", {}).get("reasons") == [COUNTRIES_WITH_DATA]
                 if not _holds(
                     each,
                     lines=lines[name],
-                    read=read[name],
+                    read=(read if countries else of_members)[name],
                     steps=steps,
                     several=several.get(name, ()),
                 ):
@@ -146,6 +152,42 @@ def passed_on(
         # A value that adds reporters says already that the rows have several.
         and not (found[key]["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in codes)
     ]
+
+
+def _naming_members(
+    definition: Mapping[str, Any],
+    cautions: Mapping[str, Sequence[Caution]],
+    *,
+    at_level: Callable[[Collection[str], str], frozenset[str]],
+) -> Mapping[str, Any]:
+    """`definition` with each `filter` on a level of place as one that names, of the members that
+    `cautions` are about, those at that level, and those whose level is not known."""
+    if not place_level_columns(definition):
+        return definition
+    members = {
+        member["id"]
+        for each in cautions.values()
+        for caution in each
+        for listed_as in ("members", "places")
+        for member in caution.get("params", {}).get(listed_as, ())
+    }
+
+    unknown = {
+        member["id"]
+        for each in cautions.values()
+        for caution in each
+        if caution.get("params", {}).get("kind") == "level_unknown"
+        for member in caution["params"].get("members", ())
+    }
+
+    def naming(step: Mapping[str, Any]) -> Mapping[str, Any]:
+        where = step.get("where", {})
+        if "place_level" not in where:
+            return step
+        kept = sorted(at_level(members, where["place_level"]) | unknown)
+        return {**step, "where": {"column": where["column"], "in": kept}}
+
+    return {**definition, "steps": [naming(step) for step in definition["steps"]]}
 
 
 def _apart(caution: Caution) -> list[Caution]:

@@ -100,12 +100,13 @@ from dfo_analysis_engine.kernel.common import (
     FACT_WHEN_SET,
     NOT_A_FACT,
     Exclusions,
+    KeyPairs,
     Units,
     record_exclusion,
     role_columns,
     smallest_distinct,
 )
-from dfo_analysis_engine.vocabulary.place_type import levels_of
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, levels_of
 from dfo_analysis_engine.vocabulary.time_grain import is_interval
 
 if TYPE_CHECKING:
@@ -240,7 +241,8 @@ class FilterResult:
     predicate on a breakdown column that matched no row, a fact only when there
     is one (`FACT_WHEN_SET`). `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows."""
+    None when no cell names any beside the member it shows. `keys_of_unknown_level` names each place
+    that a `place_level` predicate alone dropped because its type cell names no level."""
 
     frame: Frame
     total_row_count: int
@@ -253,6 +255,9 @@ class FilterResult:
         default=(), metadata={FACT_WHEN_SET: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    keys_of_unknown_level: tuple[KeyPairs, ...] = field(
+        default=(), repr=False, metadata={NOT_A_FACT: True}
+    )
 
 
 def _predicate_columns(predicates: Sequence[Predicate]) -> tuple[str, ...]:
@@ -483,6 +488,24 @@ def _keep_mask(table: pa.Table, predicates: Sequence[Predicate]) -> pa.Array:
     return keep
 
 
+def _keys_of_unknown_level(
+    table: pa.Table, predicates: Sequence[Predicate]
+) -> tuple[KeyPairs, ...]:
+    """The places whose type cell names no level, in the rows of `table` that every predicate but
+    the `place_level` one on that cell keeps."""
+    found: dict[KeyPairs, None] = {}
+    for index, predicate in enumerate(predicates):
+        role = enrichment_role(predicate.column, roles=TYPED_ROLES)
+        if predicate.kind != "place_level" or role not in table.column_names:
+            continue
+        unknown = _level_mask(table.column(predicate.column).combine_chunks(), None)
+        for other in (*predicates[:index], *predicates[index + 1 :]):
+            unknown = array_kernel("and", unknown, _predicate_mask(table, other))
+        places = table.column(role).filter(unknown).unique().to_pylist()
+        found.update({((role, place),): None for place in sorted(places)})
+    return tuple(found)
+
+
 def _key_pairs(table: pa.Table, column: str) -> list[tuple[str, str]]:
     """`(column, cell)` for each row of `table`, one tuple per distinct cell,
     shared by every row that has it. The column has no null."""
@@ -564,4 +587,5 @@ def run_filter(
         units=tuple(units.cells),
         unmatched_breakdown_values=unmatched,
         reporter_cells=reporter_cells,
+        keys_of_unknown_level=_keys_of_unknown_level(table, predicates),
     )

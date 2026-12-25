@@ -264,6 +264,11 @@ def _step_detail(
         refusal, name, definition
     ):
         return why
+    if refusal.fix.get("predicate_kind") == "place_level":
+        return _sentence(
+            f"{step} keeps the places of one level, and the level of one it reads is not known. "
+            "Leave strict out to drop such a place, or name the places to keep with in."
+        )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
     if (apart := _sides_apart(refusal)) is not None:
@@ -584,7 +589,7 @@ def _levels_mixed(refusal: Refusal, *, verb: str | None, lines: Mapping[str, Lin
     detail = (
         f"The {word} column has members that may include one another, so they cannot be "
         f"ranked or summed together. {_sentence(f'{first}add a filter step on {word}')} that "
-        "keeps members of one level"
+        f"keeps members of one level{'' if is_party else ', such as place_level Country'}"
     )
     return f"{detail}, or keep {word} in the step's by." if verb == _AGGREGATE else f"{detail}."
 

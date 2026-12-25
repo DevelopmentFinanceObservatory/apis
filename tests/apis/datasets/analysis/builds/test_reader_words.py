@@ -136,6 +136,7 @@ def _passed(sides: Sides, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     steps_of=lambda _: (),
                     sides=Sides([last], sides.measures),
                     several={},
+                    at_level=lambda places, _: frozenset(places),
                 )
             )
             cautions = {"in0": passed, "in1": []}
@@ -255,6 +256,7 @@ def _of_inputs(
         steps_of=lambda _: steps,
         sides=sides,
         several={},
+        at_level=lambda places, _: frozenset(places),
     )
 
 

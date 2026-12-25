@@ -31,6 +31,7 @@ from dfo_analysis_engine.spec.rolling import (
     anchor_populations,
     anchor_roots_of,
 )
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, is_type_column, type_column
 from dfo_apis.datasets.analysis.recipes.forms import (
     RENDERING_SHARED,
     canonical_recipe,
@@ -592,7 +593,8 @@ def column_for(word: str, columns: Sequence[str], *, parameter: str) -> str:
     """The column of `columns` that `word` names: itself when a column is so named, else
     `stat_var_<word>` when a groupby kept the summable axis `word` as that column, else
     `observationAbout` for `place`, else the one column on the flow axis `origin` or
-    `destination` names. Any other word passes through for the engine to judge.
+    `destination` names. The type column of any of these is that of the column it names
+    (`destination_type`). Any other word passes through for the engine to judge.
 
     Raises:
         AnalysisRefused: `role_ambiguous`, when several columns sit on the axis.
@@ -603,6 +605,9 @@ def column_for(word: str, columns: Sequence[str], *, parameter: str) -> str:
         return kept
     if word == PLACE_ROLE_WORD:
         return PLACE_COLUMN
+    if is_type_column(word):
+        role = column_for(word.removesuffix(type_column("")), columns, parameter=parameter)
+        return type_column(role) if role in TYPED_ROLES else word
     on_axis = [column for column in columns if role_key_axis(column) == word]
     if len(on_axis) > 1:
         raise AnalysisRefused(

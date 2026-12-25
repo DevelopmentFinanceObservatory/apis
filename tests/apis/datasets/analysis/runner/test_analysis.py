@@ -1619,6 +1619,10 @@ def test_a_join_past_its_row_bound_refuses() -> None:
             "destination", ["financingRecipient", "origin"], "financingRecipient", id="flow-axis"
         ),
         pytest.param("origin", ["financingRecipient", "origin"], "origin", id="column-itself"),
+        pytest.param(
+            "destination_type", ["financingRecipient"], "financingRecipient_type", id="types"
+        ),
+        pytest.param("place_type", ["observationAbout"], "observationAbout_type", id="place-types"),
         pytest.param("sector", ["financingRecipient"], "sector", id="other-words-pass"),
     ],
 )

@@ -17,6 +17,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
 from tests.apis.v2.support import schema_errors
 
 _PLACES = Lines(keys=frozenset({"place"}), base=True)
+_AT_LEVEL = {"Country": {"country/KEN", "country/SOM"}, "City": {"wikidataId/Q3870"}}
 _COUNTRIES = {
     "code": "coverage_below_scope",
     "severity": "warn",
@@ -68,6 +69,7 @@ def _passed(
         steps_of=lambda _: () if last_step is None else (last_step,),
         sides=Sides(definition["steps"], {name: f"measure {name}" for name in inputs}),
         several=dict.fromkeys(inputs, several),
+        at_level=lambda places, level: frozenset(places) & _AT_LEVEL[level],
     )
     for warning in found:
         assert not schema_errors("Warning", warning)
@@ -157,6 +159,24 @@ def test_a_filter_clears_only_the_caution_of_places_it_leaves_out(caution, place
     assert bool(_passed({"a": [caution]}, kept)) == holds
 
 
+@pytest.mark.parametrize(
+    ("caution", "level", "holds"),
+    [
+        (_SOMALIA, "Country", True),
+        (_SOMALIA, "City", False),
+        # Every country with data is still not every country.
+        (_COUNTRIES, "Country", True),
+    ],
+    ids=["at-the-level", "at-another", "countries-with-data"],
+)
+def test_a_filter_on_a_level_clears_the_caution_of_places_at_no_such_level(caution, level, holds):
+    kept = {**_KENYA, "where": {"column": "place", "place_level": level}}
+
+    assert bool(_passed({"a": [caution]}, kept, _rank("kenya"))) == holds
+    # A rank before the filter read every place.
+    assert _passed({"a": [caution]}, _rank(), {**kept, "input": "top"})
+
+
 def _step_caution(code: str, *members: str, count: int | None = None, **params: Any) -> dict:
     return {
         "code": code,
@@ -215,6 +235,23 @@ def test_a_caution_about_members_the_filter_leaves_out_is_left_out(
 
     assert len(found) == (holds or not alone)
     assert all(warning["detail"].startswith('In the figures of "measure a": ') for warning in found)
+
+
+@pytest.mark.parametrize(
+    ("kind", "where", "holds"),
+    [
+        ("level_unknown", {"place_level": "Country"}, True),
+        ("level_unknown", {"in": ["country/KEN"]}, False),
+        ("unmatched", {"place_level": "Country"}, False),
+    ],
+)
+def test_a_place_of_unknown_level_stays_named_under_another_filter_on_a_level(kind, where, holds):
+    caution = _step_caution("members_left_out", "country/ZZZ", kind=kind)
+    kept = {**_KENYA, "where": {"column": "place", **where}}
+
+    found = _passed({"a": [caution]}, kept, last_step={"as": "last", "op": "filter"})
+
+    assert len(found) == holds
 
 
 def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label():

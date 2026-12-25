@@ -847,10 +847,12 @@ def _recipients(
     *,
     named: tuple[str, ...] | None = None,
     years: Mapping[str, int] | None = None,
+    types: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[str, str]:
     """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016, or
     in its year of `years`, and its version 2 equivalent, both served by `rig`. Return their ids. Their definitions name the
-    recipients `named`, of which those outside `values` have no row."""
+    recipients `named`, of which those outside `values` have no row. The graph gives each recipient
+    its `types`."""
     donor = "country/DEU"
     given = years or {}
     graph = FakeMintGraphReader(
@@ -863,6 +865,7 @@ def _recipients(
             "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
             "USD": {"typeOf": ("UnitOfMeasure",)},
             "GrantEquivalent": {"typeOf": ("MeasurementMethod",)},
+            **{place: {"typeOf": of} for place, of in (types or {}).items()},
         },
         facets={(_STAT_VAR, recipient): [_FACET] for recipient in values},
     )
@@ -1639,6 +1642,219 @@ def test_a_share_of_a_total_over_places_of_several_levels_is_refused_until_they_
     assert "filter step on place" in problem["detail"]
     assert created.status_code == 201, created.text
     assert _values_of(rig, created.json()["id"]) == [25, 75]
+
+
+_GDP = {
+    "country/USA": 26_000,
+    "country/CHN": 18_300,
+    "country/JPN": 4_300,
+    "country/DEU": 4_200,
+    "country/IND": 3_400,
+    "country/GBR": 3_100,
+    "Earth": 102_000,
+    "worldBank/EMU": 14_600,
+    "worldBank/HIC": 63_000,
+}
+_LARGEST = ["country/USA", "country/CHN", "country/JPN", "country/DEU", "country/IND"]
+
+
+def _gdp(rig) -> str:
+    """The GDP in 2016 of six countries, the world and two groups of the World Bank."""
+    types = {"Earth": ("Place",)}
+    places = {
+        place: {
+            "typeOf": types.get(
+                place, ("Country", "Place") if "country/" in place else ("ProvisionalNode",)
+            )
+        }
+        for place in _GDP
+    }
+    return _population(rig, _GDP, places)
+
+
+def _rows_of(rig, version_id: str) -> list[dict]:
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, version_id)
+    assert record is not None
+    return read_version_frame(record, reads=rig.runtime.build_services.reads).table.to_pylist()
+
+
+def _at_level(column: str, source: str, level: str = "Country", **stated: object) -> dict:
+    where = {"column": column, "place_level": level, **stated}
+    return {"as": "kept", "op": "filter", "input": source, "where": where}
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["in-one-step", "over-a-stored-filter"])
+def test_the_largest_economies_are_countries_alone(rig, stored):
+    countries, top = _at_level("place", "gdp"), {**_rank("kept"), "limit": 5}
+    if stored:
+        inner = _derived(rig, {"inputs": {"gdp": _gdp(rig)}, "steps": [countries]})
+        kept = _build(rig, inner)
+        assert kept.status_code == 201, kept.text
+        rows = _rows_of(rig, kept.json()["id"])
+        assert {row["observationAbout"] for row in rows} == {
+            place for place in _GDP if "country/" in place
+        }
+        assert "observationAbout_type" not in rows[0]
+        derive = {"inputs": {"kept": inner}, "steps": [top]}
+    else:
+        derive = {"inputs": {"gdp": _gdp(rig)}, "steps": [countries, top]}
+    derived = _derived(rig, derive)
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    rows = _rows_of(rig, facts["id"])
+    assert {row["observationAbout"]: row["value"] for row in rows} == {
+        place: _GDP[place] for place in _LARGEST
+    }
+    assert "observationAbout_type" not in rows[0]
+    rebuilt = _build(rig, derived, facts["id"])
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text
+
+
+def test_every_country_is_ranked_and_a_share_divides_by_the_countries_alone(rig):
+    gdp, countries = _gdp(rig), _at_level("place", "gdp")
+    every = {"period": "all", "per_period": True, "limit": "all", "output": "position"}
+    share = {"as": "part", "op": "share", "input": "kept", "of": "kept", "by": "place"}
+    built = [
+        _build(rig, _derived(rig, {"inputs": {"gdp": gdp}, "steps": [countries, step]}))
+        for step in ({**_rank("kept"), **every}, {**share, "match": "pooled"})
+    ]
+
+    for created in built:
+        assert created.status_code == 201, created.text
+    placed, shares = (_rows_of(rig, created.json()["id"]) for created in built)
+    assert {row["observationAbout"]: row["value"] for row in placed} == {
+        place: position for position, place in enumerate([*_LARGEST, "country/GBR"], start=1)
+    }
+    assert sum(row["value"] for row in shares) == pytest.approx(100)
+
+
+def test_a_total_over_a_stored_level_adds_its_places_and_counts_none_twice(rig):
+    """The groups that the stored step leaves out include the countries."""
+    inner = _derived(
+        rig, {"inputs": {"gdp": _gdp(rig)}, "steps": [_at_level("place", "gdp", strict=True)]}
+    )
+    total = {**_SUM, "input": "kept"}
+
+    created = _build(rig, _derived(rig, {"inputs": {"kept": inner}, "steps": [total]}))
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert _values_of(rig, facts["id"]) == [
+        sum(value for place, value in _GDP.items() if "country/" in place)
+    ]
+    assert not {"places_or_donors_overlap", "amounts_overlap"} & {
+        warning["code"] for warning in facts.get("warnings", ())
+    }
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_a_place_of_unknown_level_is_left_out_unless_the_filter_is_strict(rig, strict):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/ZZZ": 9000}
+    types = {"country/GHA": ("Country",), "country/KEN": ("Country",)}
+    places = {place: {"typeOf": types.get(place, ())} for place in values}
+    people = _population(rig, values, places)
+    derived = _derived(
+        rig,
+        {"inputs": {"people": people}, "steps": [_at_level("place", "people", strict=strict)]},
+    )
+
+    created = _build(rig, derived)
+
+    if strict:
+        assert created.status_code == 422, created.text
+        problem = created.json()
+        assert (problem["code"], problem["cause"]) == (
+            "derive_step_invalid",
+            "filter_predicate_type_mismatch",
+        )
+        assert "Leave strict out" in problem["detail"]
+        return
+    assert created.status_code == 201, created.text
+    assert _values_of(rig, created.json()["id"]) == [1000, 3000]
+    [warning] = [each for each in created.json()["warnings"] if each["code"] == "members_left_out"]
+    assert not schema_errors("Warning", warning)
+    assert (warning["params"]["kind"], warning["params"]["count"]) == ("level_unknown", 1)
+    assert [node["id"] for node in warning["params"]["members"]] == ["country/ZZZ"]
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["in-one-step", "over-a-stored-filter"])
+def test_the_latest_year_is_counted_over_the_recipients_at_the_level(rig, stored):
+    """The groups have a later year than the countries, and there are more of them."""
+    countries = {"country/GHA": 1000, "country/KEN": 3000}
+    groups = {f"africa{at}": 9000 for at in range(3)}
+    _, aid = _recipients(
+        rig,
+        {**countries, **groups},
+        years=dict.fromkeys(groups, 2017),
+        types=dict.fromkeys(countries, ("Country", "Place"))
+        | dict.fromkeys(groups, ("ProvisionalNode",)),
+    )
+    kept, top = _at_level("recipient", "aid"), _rank("kept")
+    if stored:
+        inner = _derived(rig, {"inputs": {"aid": aid}, "steps": [kept]})
+        derive = {"inputs": {"kept": inner}, "steps": [top]}
+    else:
+        derive = {"inputs": {"aid": aid}, "steps": [kept, top]}
+
+    created = _build(rig, _derived(rig, derive))
+
+    assert created.status_code == 201, created.text
+    assert created.json()["resolved_periods"]["period"] == "2016"
+    assert _values_of(rig, created.json()["id"]) == [1000, 3000]
+
+
+def test_a_filter_on_a_level_reads_the_type_of_one_place_too(rig):
+    people = _population(rig, {"Earth": 9000}, {"Earth": {"typeOf": ("Place",)}})
+    steps = [_at_level("place", "people"), {**_rank("kept"), "period": 2016}]
+
+    refused = _build(rig, _derived(rig, {"inputs": {"people": people}, "steps": steps}))
+
+    assert refused.status_code == 422, refused.text
+    assert "keeps none" in refused.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("where", "status", "code", "pointer"),
+    [
+        ({"column": "place", "place_level": "Region"}, 400, "request_invalid", "/where"),
+        (
+            {"column": "place", "place_level": "City", "in": ["country/GHA"]},
+            400,
+            "request_invalid",
+            "/where",
+        ),
+        (
+            {"column": "period", "place_level": "Country"},
+            422,
+            "filter_predicate_type_mismatch",
+            "/where",
+        ),
+        (
+            {"column": "recipient", "place_level": "Country"},
+            422,
+            "role_ambiguous",
+            "/where/column",
+        ),
+    ],
+    ids=["unknown-level", "level-and-codes", "no-place", "no-such-column"],
+)
+def test_a_filter_on_a_level_that_no_build_can_make_is_refused(rig, where, status, code, pointer):
+    people = _population(rig, {"country/GHA": 1000}, {"country/GHA": {"typeOf": ("Country",)}})
+    step = {"as": "kept", "op": "filter", "input": "people", "where": where}
+
+    refused = rig.client.post(
+        "/v2/datasets", json={"derive": {"inputs": {"people": people}, "steps": [step]}}
+    )
+
+    assert refused.status_code == status, refused.text
+    problem = refused.json()
+    assert code in (problem["code"], problem.get("cause"))
+    assert problem["pointer"] == f"/derive/steps/0{pointer}"
 
 
 # The base has one line of 1,000 in 2015 and 2,000 in 2016.

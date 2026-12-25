@@ -80,8 +80,8 @@ in this order:
    version read (`tree.check_steps`), so a step every build would refuse is refused here with
    the engine's refusal as its `/v2` code at the step's member: arguments past the engine's
    bounds, a `filter` comparing `period` with a fraction, and a `join` of a step with itself
-   (`400 request_invalid`), and a `filter` comparison on a role column or of `value` with text
-   (`422 filter_predicate_type_mismatch`). A request the compiled steps make that the analysis
+   (`400 request_invalid`), and a `filter` comparison on a role column or of `value` with text,
+   or a `place_level` of a column that is no party or place (`422 filter_predicate_type_mismatch`). A request the compiled steps make that the analysis
    request schema refuses answers `400 request_invalid` at the steps. A refusal that depends on the data,
    such as a `join` whose sides are keyed by a column beyond `by`, which the engine refuses
    only where that column holds two members in one period, is the build's. So is a sum, a share
@@ -711,8 +711,10 @@ def _check_steps(
     except StepRefused as refused:
         index = next(i for i, step in enumerate(steps) if step["as"] == refused.step)
         at = f"{pointer}/steps/{index}"
+        code = v2_code(refused.code.value)
         raise ProblemError(
-            v2_code(refused.code.value),
+            code,
+            cause=refused.code.value if code == "derive_step_invalid" else None,
             detail=refused.refusal.message,
             pointer=at if refused.member is None else f"{at}/{refused.member}",
         ) from None
