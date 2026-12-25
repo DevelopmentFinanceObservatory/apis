@@ -48,6 +48,7 @@ from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.entry.parsed_fields import (
     PURPOSE_PHRASE,
     PURPOSE_SYSTEM,
+    SCALE,
     code_numbers,
     writes_code,
 )
@@ -87,6 +88,9 @@ _CODE_WORDS = frozenset({"code", "codes", "purpose", "sector", "sectors", "crs"}
 
 # Words that may stand before "code" for a purpose's: "OECD code 120", "project code 12220".
 _PURPOSE_CODE_NOUNS = frozenset({"dac", "oecd", "aid", "oda"})
+
+# A word for a party on either side of a flow, which `class_noun_axis` does not read.
+_PARTNERS = frozenset({"partner", "partners"})
 
 # Words that say what kind of thing a sector's name is of, beside the index's own noun
 # ("the education sector"): "education projects".
@@ -186,9 +190,13 @@ def with_written_codes(
 
     Such a part's qualifier that is a code, or a sector's whole name in the query, is posted as
     the code (`_QueryWords.stated_code`). A code that the reader posts for a number of another
-    system leaves its part (`_QueryWords.of_another_system`). A part of another kind with the same qualifier
-    loses it where the query writes it once and not for both ("exports and aid for
-    agriculture")."""
+    system leaves its part (`_QueryWords.of_another_system`). A part of another kind with the same
+    qualifier loses it where the query writes it once and not for both ("exports and aid for
+    agriculture").
+
+    Where no part has an entity, the code of a party that `query` writes (`_QueryWords.party_code`)
+    is one of the parts it stands with. Nothing resolves it, so they are refused by its words and
+    do not answer for every party."""
     words = _QueryWords(query, claimed, parts, index)
     parts = [
         part.model_copy(
@@ -234,6 +242,12 @@ def with_written_codes(
     for code, place in words.unread_codes(parts).items():
         if code in words.stated_codes and len(owners := words.owners(place, parts)) == 1:
             post(owners[0], code)
+    if not any(part.entities for part in parts) and (party := words.party_code()):
+        place, side = party
+        entity = ParsedEntity(text=query[place.start : place.end], role_text=side)
+        for i in words.owners(place, parts):
+            still_open = [axis for axis in read[i].open_roles or () if axis != side] or None
+            read[i] = read[i].model_copy(update={"entities": [entity], "open_roles": still_open})
     return read
 
 
@@ -812,12 +826,33 @@ class _QueryWords:
             if noun < 0 or self._names_a_code(last) or self._between(last):
                 return None
             own = _PURPOSE_CODE_NOUNS | _KIND_WORDS | _PLAIN_WORDS
-            held = [*self._entity_places, *self.measures, *((a, b) for a, b, _ in self._written)]
+            # An entity with the number in it, "recipient code 236", is what the number names.
+            entities = [(a, b) for a, b in self._entity_places if b <= last + 1]
+            held = [*entities, *self.measures, *((a, b) for a, b, _ in self._written)]
             if self.folded[noun] in own or any(a <= noun < b for a, b in held):
                 return None
         elif class_noun_axis(self.folded[noun]) is None:
             return None
         return self.query[self.tokens[noun].start : end]
+
+    def party_code(self) -> tuple[_Place, str | None] | None:
+        """Where the query first writes the code of a party, "recipient code 236" or "donor with
+        code 5", and the side of a flow that the party's word is. The number need be no purpose
+        code. A year is none, and neither is a count."""
+        for run in re.finditer(r"(?<![\d.,])\d+(?![.,]?\d)", self.query):
+            last = sum(token.end <= run.start() for token in self.tokens) - 1
+            if last < 1 or self.folded[last] not in {"code", "codes"}:
+                continue
+            words = self._system_words(*run.span())
+            if words is None or _YEAR.fullmatch(run[0]) or SCALE.match(self.query, run.end()):
+                continue
+            noun = self.folded[last - (2 if self._noun_with_code(last) else 1)]
+            axis = class_noun_axis(noun)
+            if axis is None and noun not in _PARTNERS:
+                continue
+            place = _Place(run.end() - len(words), run.end(), frozenset())
+            return place, None if axis == "place" else axis
+        return None
 
     def _names_a_code(self, at: int) -> bool:
         """Whether the word at `at` says that a purpose code follows: "purpose", "CRS", or "code"
