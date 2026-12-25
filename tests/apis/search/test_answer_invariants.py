@@ -55,7 +55,6 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import to_materialisation_request
 from dfo_apis.datasets.identities.shape import StatVarShape
-from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_TIMED_OUT,
@@ -78,7 +77,6 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.region.observations import dispatch, fetch
 from search.engine.region.result import RegionResult
 from search.engine.response_cache_keys import is_region_storable
-from search.eval.bank_cli import JOINED_READS
 from tests._covering_array import Grid, uncovered
 from tests.apis.search.support import _answer_invariants_record, _grid_cells
 from tests.apis.search.support import _answer_invariants_world as fixture_world
@@ -114,7 +112,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _CLOCK_YEAR = 2026
-_DAY_S = 86400
 PREVIEWS = (True, False)
 PINS = ("none", "provenance", "unit")
 ORDERS = ("dcid_order", "reversed")
@@ -1847,24 +1844,20 @@ def door_loop() -> Iterator[None]:
 
 
 @pytest.fixture
-def recorded_engine(monkeypatch, search_settings, door_loop) -> Callable[[str], None]:
+def recorded_engine(
+    monkeypatch, search_settings, day_long_reads, door_loop
+) -> Callable[[str], None]:
     """The engine as the grid runs it: its hand-offs carry the recorder's logical clock,
     its unit decisions are logged, and the pair cap sends a bulk route to its bulk read.
-    Its reads have the eval bank's time budgets (`JOINED_READS`), and its member walk and its
-    wait for a preview permit have a day too, so a loaded machine cuts no read of one door that
-    another door makes.
+    Under `day_long_reads`, a loaded machine cuts no read of one door that another door makes.
     Returns the function that sets the cap for a route."""
-    budgets = {**JOINED_READS, "graph_timeout_s": _DAY_S}
-    monkeypatch.setattr(bound_values, "ROLE_CLASS_WALK_BUDGET_S", _DAY_S)
     fixture_world.carry_logical_clock(monkeypatch)
     fixture_world.log_unit_decisions(monkeypatch)
     fixture_world.log_phases(monkeypatch)
     fixture_world.log_relaxation_walks(monkeypatch)
     fixture_world.log_alternate_walks(monkeypatch)
     fixture_world.log_facet_options(monkeypatch)
-    return lambda route: search_settings(
-        **budgets, obs_preview_max_pairs=1 if route.endswith("bulk") else 120
-    )
+    return lambda route: search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
 
 
 @pytest.mark.parametrize(

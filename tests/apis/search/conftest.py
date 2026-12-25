@@ -15,13 +15,15 @@ from unittest.mock import patch
 import pytest
 import uvloop
 
-from dfo_apis.search.families.values import walked_members
+from dfo_apis.search.families.values import bound_values, walked_members
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
+from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding
+from search.eval.bank_cli import JOINED_READS
 from tests import fixtures
 from tests.apis._inline_reads import settled
 from tests.apis.search.support._held_loop import HeldLoop
@@ -67,6 +69,18 @@ def _reset_trace_id():
         yield
     finally:
         _trace_mod.current.reset(token)
+
+
+@pytest.fixture
+def day_long_reads(monkeypatch: pytest.MonkeyPatch, search_settings: Callable[..., Any]) -> None:
+    """Give the engine's reads the eval bank's time budgets (`JOINED_READS`), and its member walk,
+    its reads of default place scopes and its wait for a preview permit a day too, so a loaded
+    machine cuts no read of a test that is about what the reads answer."""
+    day = 86400
+    search_settings(**JOINED_READS, graph_timeout_s=day)
+    monkeypatch.setattr(bound_values, "ROLE_CLASS_WALK_BUDGET_S", day)
+    monkeypatch.setattr(default_presence, "SETTLE_DEADLINE_SECONDS", day)
+    monkeypatch.setattr(place_scope, "PLACE_CHECK_SECONDS", day)
 
 
 @pytest.fixture

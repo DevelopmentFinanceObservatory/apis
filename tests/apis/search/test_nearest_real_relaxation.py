@@ -63,6 +63,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
+    "day_long_reads",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
