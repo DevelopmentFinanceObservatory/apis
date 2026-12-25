@@ -12,8 +12,8 @@ from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.unit_labels import unit_currency
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
-from dfo_apis.datasets.versions.manifests.manifest import source_refs_of
 from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER

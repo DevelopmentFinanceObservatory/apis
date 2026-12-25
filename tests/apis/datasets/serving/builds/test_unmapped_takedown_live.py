@@ -20,6 +20,7 @@ from dfo_apis.datasets.identities.import_v1 import Held, Reference, V2Ids, impor
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionWrite
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import upkeep
 from dfo_apis.search.families.dataset_content import (
     lookup_names,
@@ -43,6 +44,7 @@ from dfo_apis.stores.specs.runtime import (
     registry_projection,
     runtime_rules,
 )
+from dfo_data_tools.indexes.binding.release import bound_release
 from tests.apis.datasets.serving.builds._support import build_deps, publish_registered
 from tests.apis.datasets.serving.builds.test_build_live import (
     _built,
@@ -139,6 +141,16 @@ _OPEN_TWICE = {
     "slots": [*_OPEN["slots"], {"property": "crsSector", "binding": {"state": "unbound"}}],
 }
 _NO_FAMILY = _definition(_FLOWS | {"population_type": "NoFamilyHasThis"})
+_WDI, _CENSUS = "dc/base/WorldDevelopmentIndicators", "dc/base/Kenya_Census"
+# Several datasets publish it, and the code index elects none of them.
+_GROWTH = _definition(
+    {"kind": "statvar_schema", "population_type": "EconomicActivity"}
+    | {"measured_property": "amount", "stat_type": "growthRate"},
+    ("activitySource", "GrossDomesticProduction"),
+    ("economicSector", None),
+    ("schoolGradeLevel", None),
+    entities={"observationAbout": ["country/KEN"]},
+)
 _PINNED = _definition({"kind": "stat_var", "id": "Count_Person"})
 # A graph role and a public axis cannot share a wire key, so it has no version 2 form.
 _NOT_IMPORTED = _definition(_FLOWS, entities={"provider": ["country/KEN"]})
@@ -205,9 +217,19 @@ def _both_totals(definition: Mapping[str, Any]) -> dict[str, str]:
     return datasets
 
 
-def _v2_build(store, jobs, dataset: str, rows: str):
+def _read_from(source: str) -> dict[str, Any]:
+    """What a version records when its rows are those of `source`."""
+    return {"trace": {"facets": [{"axis": "provenance", "ref": source}]}}
+
+
+def _v2_build(store, jobs, dataset: str, rows: str, *, source: str | None = None):
     _v2_dataset(dataset)
-    built = _built(dataset, version_id=_cv(dataset, rows), read_at=datetime.now(UTC))
+    built = _built(
+        dataset,
+        version_id=_cv(dataset, rows),
+        read_at=datetime.now(UTC),
+        manifest=None if source is None else _read_from(source),
+    )
     return publish_registered(
         store,
         job=_claimed(jobs, dataset),
@@ -410,6 +432,8 @@ def test_a_lift_names_every_id_that_still_withholds_the_figures(
             dataset,
         )
         _publish(store, jobs, buckets, dataset, _cv(dataset))
+    # The block of either refuses a build of the other, so both are up before the first goes.
+    for dataset in (kept, left_out):
         command(buckets, _cv(dataset))
     shown_as = lookup_names(BaseIdentity.model_validate(_OPEN))
 
@@ -505,24 +529,86 @@ def test_a_takedown_behind_api_withholds_the_content_under_every_id_until_the_li
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
 
 
+def _on_v2(definition: Mapping[str, Any], source: str | None = None) -> tuple[str, BaseIdentity]:
+    """The version 2 dataset of the version 1 `definition`, registered, with `source` named or its
+    source left open."""
+    stated = import_search_query(dict(definition))
+    if source is not None:
+        stated = {**stated, "facets": {"provenance": {"state": "value", "ref": source}}}
+    canonical = registry_bytes(stated)
+    dataset = identity.mint_spec_id(canonical)
+    _v2_dataset(dataset, canonical)
+    with issuing(2):
+        return dataset, BaseIdentity.model_validate(registry_projection(json.loads(canonical), "2"))
+
+
+@pytest.mark.parametrize("definition", [_GROWTH, _PINNED], ids=["several-sources", "pinned"])
+def test_a_dataset_that_names_no_source_is_taken_down_as_the_source_it_read(
+    store, jobs, buckets, command, definition
+):
+    """The definition does not say which source it reads, and its version does. The dataset that
+    names that source goes with it on every surface, and the one of another source stays."""
+    dataset = _posted(store, definition)
+    _recorded(store, dataset)
+    _sql(
+        "UPDATE datasets.version_record SET trace = %s::jsonb",
+        json.dumps(_read_from(_WDI)["trace"]),
+    )
+    (same, stated), (other, elsewhere) = (_on_v2(definition, each) for each in (_WDI, _CENSUS))
+
+    assert command(buckets, f"{dataset}@{_V1}")[0] == 0
+
+    with store.transaction() as tx:
+        withdrawn = withdrawn_names(read_withdrawn_datasets(tx))
+    assert not withdrawn.isdisjoint(lookup_names(stated))
+    assert withdrawn.isdisjoint(lookup_names(elsewhere))
+    refused = _v2_build(store, jobs, same, _CORRECTED, source=_WDI)
+    assert isinstance(refused, Refused)
+    assert refused.problem["code"] == "version_withdrawn"
+    assert isinstance(_v2_build(store, jobs, other, _CORRECTED, source=_CENSUS), Published)
+
+
+def test_a_build_that_names_no_source_is_refused_by_the_block_of_the_source_it_read(
+    store, jobs, buckets, command
+):
+    named, _ = _on_v2(_GROWTH, _WDI)
+    plain, _ = _on_v2(_GROWTH)
+    _publish(store, jobs, buckets, named, _cv(named), manifest=_read_from(_WDI))
+
+    command(buckets, _cv(named))
+
+    assert isinstance(_v2_build(store, jobs, plain, _CORRECTED, source=_WDI), Refused)
+    assert isinstance(_v2_build(store, jobs, plain, _CORRECTED, source=_CENSUS), Published)
+
+
 @pytest.mark.unbound_release
 @pytest.mark.parametrize("served", [True, False])
 def test_a_takedown_reads_the_served_release_or_says_that_it_could_not(
-    store, buckets, command, monkeypatch, served
+    store, buckets, command, monkeypatch, _fixture_index_release, served
 ):
     """The job binds no release of its own, and without one a content has no names to keep."""
-    if not served:
-        monkeypatch.setattr(upkeep, "get_release_service", lambda: SimpleNamespace())
-    dataset = _posted(store, _OPEN)
-    _recorded(store, dataset)
-
-    _, planned = command(buckets, f"{dataset}@{_V1}", dry_run=True)
-    _, lines = command(buckets, f"{dataset}@{_V1}")
+    with bound_release(_fixture_index_release):
+        dataset, other = _posted(store, _OPEN), _posted(store, _NO_FAMILY)
+        _recorded(store, dataset)
+    with monkeypatch.context() as patched:
+        if not served:
+            patched.setattr(upkeep, "get_release_service", lambda: SimpleNamespace())
+        _, planned = command(buckets, f"{dataset}@{_V1}", dry_run=True)
+        _, lines = command(buckets, f"{dataset}@{_V1}")
 
     taken = _line(lines, "datasets_version_taken_down")
     assert ["release_unread" in each for each in (planned[-1], taken)] == [not served] * 2
     kept = _sql("SELECT cardinality(content_names) > 0 FROM datasets.dataset_block")
     assert {each for (each,) in kept} == {served}
+    # A build cannot compare its content either, so it fails as one to try again.
+    with pytest.raises(DatasetsStoreUnavailable):
+        _api_build(store, other, _CORRECTED)
+
+    # A repeated takedown completes the blocks that lack names, and says which.
+    _, lines = command(buckets, f"{dataset}@{_V1}")
+    again = _line(lines, "datasets_version_taken_down")
+    assert again["names_added"] == ([] if served else taken["blocked_datasets"])
+    assert _sql("SELECT 1 FROM datasets.dataset_block WHERE cardinality(content_names) = 0") == []
 
 
 @pytest.mark.parametrize("definition", [_NO_FAMILY, _PINNED], ids=["no-family", "pinned"])

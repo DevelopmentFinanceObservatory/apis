@@ -41,8 +41,8 @@ from datetime import datetime
 from typing import cast
 
 from dfo_apis.datasets.versions.manifests.coverage import JudgedIncompleteAfter
-from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, SnapshotReader, StoredVersion
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
 from dfo_data_tools.description.records.facts import InputVersion
 from dfo_data_tools.indexes.source_facts.partial_period import start_of
 from dfo_data_tools.materialise.run.served_rows import bare_stat_var_ref

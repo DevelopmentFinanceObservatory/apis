@@ -87,9 +87,12 @@ def lookup_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> fr
         return frozenset({unrecorded_spec_id(identity), *_names(identity, sources)})
 
 
-def stored_names(definition: bytes, version: str) -> frozenset[str]:
-    """`content_names` of the canonical bytes of a stored definition at identity `version`. None
-    for a dataset made from others, which is known by its own id.
+def stored_names(
+    definition: bytes, version: str, *, sources: Collection[str] = ()
+) -> frozenset[str]:
+    """`content_names` of the canonical bytes of a stored definition at identity `version`, whose
+    rows were read from `sources`. None for a dataset made from others, which is known by its own
+    id.
 
     Raises:
         IdentityError, ValueError: `definition` is no definition the rules read (`UNNAMED`).
@@ -99,26 +102,28 @@ def stored_names(definition: bytes, version: str) -> frozenset[str]:
     if "inputs" in document:
         return frozenset()
     with issuing(2):
-        return content_names(BaseIdentity.model_validate(registry_projection(document, version)))
+        stated = BaseIdentity.model_validate(registry_projection(document, version))
+        return content_names(stated, sources=sources)
 
 
-def known_names(dataset: KnownDataset) -> frozenset[str]:
+def known_names(dataset: KnownDataset, *, sources: Iterable[str] = ()) -> frozenset[str]:
     """The names of the content of `dataset`: those stored when it was taken down, and those its
     definitions have under the graph release bound, since a release can move a content to another
-    family. None where nothing of it can be read, and for a dataset made from others.
+    family. `sources` are those a version of it was read from. None where nothing of it can be
+    read, and for a dataset made from others.
 
     Raises:
         ReleaseNotBound: no graph release is bound.
     """
-    return _known_names(dataset, served_content_key())
+    return _known_names(dataset, frozenset(sources), served_content_key())
 
 
 @lru_cache(maxsize=4096)
-def _known_names(dataset: KnownDataset, _release: str) -> frozenset[str]:
+def _known_names(dataset: KnownDataset, sources: frozenset[str], _release: str) -> frozenset[str]:
     names = set(dataset.names)
     for version, definition in dataset.definitions:
         with suppress(*UNNAMED):
-            names |= stored_names(definition, version)
+            names |= stored_names(definition, version, sources=sources)
     return frozenset(names)
 
 
@@ -199,11 +204,15 @@ def _names(identity: BaseIdentity, sources: Collection[str]) -> Iterator[str]:
     query = project_v1(_document(first), rules)
     read = _dataset_read(first, sources)
     chosen, families = _families_of(query, (read,) if read is not None else sources)
+    # A family has one id in the working taxonomy and in the frozen one of the import.
+    reads = {family.id for family in families if family is not None}
+    if len(reads) > 1:
+        reads = set() if chosen is None else {chosen.id}
     named = False
     for family in families:
         draft = _drafted(query, family)
         try:
-            names = list(_named(draft, family, read, reads=len(families) == 1 or family is chosen))
+            names = list(_named(draft, family, read, reads=family is None or family.id in reads))
         except identity_core.IdentityError:
             # The content binds a property the family lacks, so `/v2` stores no such dataset.
             continue
@@ -282,7 +291,7 @@ def _families_of(
     """The family `/v2` reads the version 1 `query` in, None where that is not decided, and every
     one it can place it in, None alone where its measure has none. The import, which knows no
     `sources`, adds its family where it can choose one, and all of them only where a fresh read
-    cannot choose either."""
+    cannot choose either. One that changed since the import is there as each has it."""
     rules = enabled_rules()
     # A named provenance places the content by itself.
     if provenance_refs(query):
@@ -295,7 +304,7 @@ def _families_of(
         chosen.append(imported)
     elif read is None:
         chosen += frozen
-    return read, list({family.id: family for family in chosen}.values()) or [None]
+    return read, [each for at, each in enumerate(chosen) if each not in chosen[:at]] or [None]
 
 
 def _dataset_read(first: BaseIdentity, sources: Collection[str]) -> str | None:

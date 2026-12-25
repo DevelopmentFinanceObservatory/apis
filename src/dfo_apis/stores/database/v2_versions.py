@@ -20,7 +20,7 @@ them.
 from __future__ import annotations
 
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
@@ -1194,6 +1194,52 @@ def known_datasets(
             definitions=tuple(definitions[name] for name in sorted(its) if name in definitions),
         )
         for each, its in ids.items()
+    ]
+
+
+def recorded_traces(
+    tx: Transaction, versions: Iterable[tuple[str, str]]
+) -> list[tuple[str, Mapping[str, object]]]:
+    """The recorded `trace` of each (dataset, version) pair of `versions`, v2 or v1, with its
+    dataset. None for a version with no row or no trace."""
+    named = sorted(set(versions))
+    return _traces(
+        tx,
+        "SELECT * FROM unnest(%s::text[], %s::text[]) AS n(dataset_id, version_id)",
+        ([dataset for dataset, _ in named], [version for _, version in named]),
+    )
+
+
+def latest_traces(
+    tx: Transaction, dataset_ids: Collection[str]
+) -> list[tuple[str, Mapping[str, object]]]:
+    """`recorded_traces` of the latest version of each dataset of `dataset_ids`."""
+    every = sorted(dataset_ids)
+    return _traces(
+        tx,
+        "SELECT dataset_id, latest_version AS version_id FROM datasets.v2_dataset "
+        "WHERE dataset_id = ANY(%s) UNION ALL SELECT subject_id, content_version "
+        "FROM datasets.subject_head WHERE subject_id = ANY(%s)",
+        (every, every),
+    )
+
+
+def _traces(
+    tx: Transaction, versions: str, params: Sequence[object]
+) -> list[tuple[str, Mapping[str, object]]]:
+    rows = tx.fetch_all(
+        f"WITH read_as(dataset_id, version_id) AS ({versions}) "
+        "SELECT v.dataset_id, v.manifest -> 'trace' AS trace FROM read_as "
+        "JOIN datasets.v2_version v ON v.id = read_as.version_id "
+        "AND v.dataset_id = read_as.dataset_id "
+        "UNION ALL SELECT r.subject_id, r.trace FROM read_as JOIN datasets.version_record r "
+        "ON r.subject_id = read_as.dataset_id AND r.content_version = read_as.version_id",
+        params,
+    )
+    return [
+        (cast(str, row["dataset_id"]), cast("Mapping[str, object]", row["trace"]))
+        for row in rows
+        if row["trace"] is not None
     ]
 
 

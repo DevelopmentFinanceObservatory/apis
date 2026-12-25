@@ -26,8 +26,9 @@ from dfo_apis.search.families.dataset_content import (
     version_2_ids,
 )
 from dfo_apis.stores.database import dataset_blocks, v2_versions
-from dfo_apis.stores.database.dataset_blocks import DatasetIds
+from dfo_apis.stores.database.dataset_blocks import DatasetBlock, DatasetIds
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 
@@ -52,27 +53,71 @@ def dataset_ids(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, Data
     return {each: replace(ids, names=names[each]) for each, ids in linked.items()}
 
 
+def build_block(
+    tx: Transaction,
+    dataset_id: str,
+    *,
+    read_at: datetime | None = None,
+    sources: Collection[str] | None = None,
+) -> DatasetBlock | None:
+    """The block that refuses a build of `dataset_id` on either surface, `None` when none does: the
+    one rule of every door that builds or publishes. It is `dataset_blocks.refusing_block` under
+    each id of the dataset (`linked_ids`), and under each blocked dataset that reads the same
+    content (`blocked_alike`) as it, or as one it is derived from. `sources` are the datasets the
+    build read, where it has read them, else those its latest version records. While nothing is
+    blocked it is one read.
+
+    Raises:
+        ReleaseNotBound: a block stands and no graph release is bound, so the contents cannot be
+            compared. No build runs without one either.
+    """
+    if not dataset_blocks.blocked_since(tx, read_at):
+        return None
+    linked = linked_ids(tx, dataset_blocks.built_from(tx, dataset_id))
+    own = frozenset().union(*(ids.own for ids in linked.values()))
+    read = {} if sources is None else dict.fromkeys(linked[dataset_id].own, sources)
+    alike = blocked_alike(tx, own, read_at=read_at, sources=read)
+    return dataset_blocks.refusing_block(tx, dataset_id, read_at=read_at, also=own | alike)
+
+
 def blocked_alike(
-    tx: Transaction, own: Collection[str], *, read_at: datetime | None = None
+    tx: Transaction,
+    own: Collection[str],
+    *,
+    read_at: datetime | None = None,
+    sources: Mapping[str, Collection[str]] | None = None,
 ) -> set[str]:
-    """The blocked datasets that read what the dataset with the ids `own` reads, from the same source,
+    """The blocked datasets that read what one of the datasets `own` reads, from the same source,
     under whatever id: those whose block refuses a build that began reading at `read_at`, or that
     has yet to begin. A dataset that can be of several families shares only the content it reads
     with one (`dataset_content.read_names`), so it builds while another source of its measure is
-    blocked. Without a block it is one read. With no graph release bound there is none."""
+    blocked. `sources` has what a build read, by dataset, in place of what its latest version
+    records.
+
+    Raises:
+        ReleaseNotBound: a block stands and no graph release is bound.
+    """
     if not (blocked := dataset_blocks.blocked_since(tx, read_at)):
         return set()
-    try:
-        reads = read_names(_names(tx, {"": own})[""])
-        names = _names(tx, {each: {each} for each in blocked})
-    except ReleaseNotBound:
-        return set()
-    return {each for each, its in names.items() if not reads.isdisjoint(its)}
+    known = _names(tx, {each: {each} for each in {*own, *blocked}}, sources=sources)
+    reads = read_names(frozenset().union(*(known[each] for each in own)))
+    return {each for each in blocked if not reads.isdisjoint(known[each])}
 
 
-def _names(tx: Transaction, ids: Mapping[str, Collection[str]]) -> dict[str, frozenset[str]]:
-    """The names of the content of each dataset of `ids`, which has its ids."""
-    return {each.id: known_names(each) for each in v2_versions.known_datasets(tx, ids)}
+def _names(
+    tx: Transaction,
+    ids: Mapping[str, Collection[str]],
+    *,
+    sources: Mapping[str, Collection[str]] | None = None,
+) -> dict[str, frozenset[str]]:
+    """The names of the content of each dataset of `ids`, which has its ids, read from `sources` or
+    else from what the latest version under each id records."""
+    every = frozenset().union(*ids.values())
+    latest = v2_versions.latest_traces(tx, every)
+    read = {**{each: source_refs_of(trace) for each, trace in latest}, **(sources or {})}
+    each_id = v2_versions.known_datasets(tx, {each: {each} for each in every})
+    names = {each.id: known_names(each, sources=read.get(each.id, ())) for each in each_id}
+    return {each: frozenset().union(*(names[own] for own in its)) for each, its in ids.items()}
 
 
 def _linked(tx: Transaction, bound: Collection[str]) -> DatasetIds:
@@ -144,4 +189,4 @@ def _computed(spec_id: str, definition: str) -> V2Ids:
     return v2_ids(spec_id, value, runtime_rules())
 
 
-__all__ = ["blocked_alike", "dataset_ids", "linked_ids"]
+__all__ = ["blocked_alike", "build_block", "dataset_ids", "linked_ids"]

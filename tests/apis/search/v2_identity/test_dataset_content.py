@@ -4,6 +4,7 @@ surface (`dfo_apis.search.families.dataset_content`)."""
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from itertools import combinations, product
 from typing import Any
 
@@ -63,29 +64,48 @@ def _issued_on_v2(spec: Spec) -> dict[str, BaseIdentity]:
     return {way: BaseIdentity.model_validate(each) for way, each in documents.items()}
 
 
+def _naming_its_source(identity: BaseIdentity, source: str) -> BaseIdentity:
+    """`identity` with the dataset `source` it reads named, as a user who picks it gets."""
+    document = _document(identity)
+    named = {"provenance": {"state": "value", "ref": source}}
+    document = {**document, "facets": {**document.get("facets", {}), **named}}
+    if document["identity_version"] == 2:
+        document = runtime.registry_projection(json.loads(runtime.registry_bytes(document)), "2")
+    with issuing(2):
+        return BaseIdentity.model_validate(document)
+
+
 def _ids_of(spec: Spec) -> dict[str, BaseIdentity]:
     """Every id the content of the recorded version 1 `spec` has on either surface, with its
-    identity: the two of `/v2` with party totals kept and left out, and that of `/api`."""
+    identity: the two of `/v2` with party totals kept and left out, and that of `/api`, each with
+    its source left open and, where it read one, with that source named."""
     identities = [spec.definition.identity]
     for identity in _issued_on_v2(spec).values():
         totals = (None,) if identity.party_totals is None else ("kept", "left_out")
         identities += (identity.model_copy(update={"party_totals": each}) for each in totals)
+    sources = Content.of(spec).sources
+    if len(sources) == 1:
+        identities += [
+            _naming_its_source(each, sources[0])
+            for each in identities
+            if "provenance" not in _document(each).get("facets", {})
+        ]
     with issuing(2):
         return {unrecorded_spec_id(each): each for each in identities}
 
 
-def _stored(identity: BaseIdentity) -> frozenset[str]:
-    """The names of `identity` as a takedown reads it, from the bytes in the registry alone."""
+def _stored(identity: BaseIdentity, sources: Collection[str] = ()) -> frozenset[str]:
+    """The names of `identity` as a takedown reads it, from the bytes in the registry and the
+    `sources` its version records."""
     document = _document(identity)
     version = str(document["identity_version"])
     stored = runtime.registry_bytes(document) if version == "2" else json.dumps(document).encode()
-    return stored_names(stored, version)
+    return stored_names(stored, version, sources=sources)
 
 
 def test_a_recorded_answer_is_withheld_from_either_side_and_with_no_other_content() -> None:
-    """Whichever id of a content is taken down, an answer with any other one finds it: with the
-    sources the engine read, and with the definition alone. Two contents that neither surface
-    gives one id share no name."""
+    """Whichever id of a content is taken down, an answer with any other one finds it, and a build
+    under any other one is refused. Two contents that neither surface gives one id share no name."""
     specs = {spec.spec_id: spec for _, a in RECORDED for spec in iter_response_specs(a.parts)}
     assert len(specs) > 100
     issued = {spec_id: _ids_of(spec) for spec_id, spec in specs.items()}
@@ -94,12 +114,11 @@ def test_a_recorded_answer_is_withheld_from_either_side_and_with_no_other_conten
         sources = Content.of(spec).sources
         for each, identity in issued[spec_id].items():
             asked[each] = asked.get(each, frozenset()) | content_names(identity, sources=sources)
-            taken[each] = _stored(identity)
+            taken[each] = taken.get(each, frozenset()) | _stored(identity, sources)
     for ids in issued.values():
         for one, other in product(ids, repeat=2):
             assert asked[one] & taken[other]
-            assert taken[one] & asked[other]
-            assert taken[one] & taken[other]
+            assert read_names(taken[one]) & read_names(taken[other])
     for one, other in combinations(specs, 2):
         if _question(specs[one]) != _question(specs[other]):
             assert not asked[one] & taken[other]
@@ -305,6 +324,44 @@ def test_a_content_reads_the_source_that_the_engine_read() -> None:
     assert alone & of(crs)
     assert alone & of(dac1)
     assert not read_names(alone)
+
+
+def test_a_family_that_gained_a_dataset_since_the_import_is_read_as_it_is_now() -> None:
+    """DAC1 publishes `Person|count` in the working taxonomy and not in that of the import."""
+    source = "provenance/OECDDAC1"
+    rules = runtime.enabled_rules()
+    changed = {
+        family.id
+        for family in rules.working.families
+        if source in family.datasets
+        and any(e.id == family.id and e != family for e in rules.baseline.families)
+    }
+    assert changed
+    document = {
+        "identity_version": "spec1",
+        "shape": {
+            "kind": "statvar_schema",
+            "population_type": "Person",
+            "measured_property": "count",
+            "stat_type": "measuredValue",
+        },
+        "slots": [],
+        "entities": {"observationAbout": ["country/KEN"]},
+        "requested_window": {"kind": "all"},
+    }
+    plain = BaseIdentity.model_validate(document)
+    named = _naming_its_source(plain, source)
+    second = BaseIdentity.model_validate(
+        runtime.registry_projection(
+            json.loads(
+                runtime.registry_bytes(runtime.import_search_query(document, sources=[source]))
+            ),
+            "2",
+        )
+    )
+    every = [plain, named, second, _naming_its_source(second, source)]
+    for one, other in product(every, repeat=2):
+        assert read_names(_stored(one, [source])) & read_names(_stored(other, [source]))
 
 
 def test_a_measure_with_no_family_is_found_without_the_slots_left_unbound() -> None:

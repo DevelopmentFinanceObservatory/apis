@@ -116,9 +116,7 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     coverage_facts_of,
     definition_version_record,
     persisted_manifest,
-    provenance_refs_of,
     recorded_output_options,
-    source_refs_of,
     with_stat_vars_within_trace,
 )
 from dfo_apis.datasets.versions.manifests.origin import (
@@ -159,6 +157,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     VersionState,
 )
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
@@ -903,7 +902,7 @@ def describe_version(
     labels (`_labelled`), a failed read giving a profile without them and its reason, so the
     version is recorded all the same, then read the stored version when
     the caller's head names it (`head_content_version`, `persisted_state`), the citation of
-    the sources its numbers come from (`manifest.source_refs_of`), with each source's
+    the sources its numbers come from (`trace_sources.source_refs_of`), with each source's
     documentation only when `documented` and the version is not on record, and the origin
     findings of its reads when it is not on record (`origin_findings`, `component_findings`).
     Then judge its rows (`manifest.judged_record`), count its year coverage

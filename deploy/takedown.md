@@ -547,7 +547,7 @@ If a freed version must stay closed, or one that came back must go again, add `-
 
 ## Correct the source and lift the block
 
-A takedown blocks the dataset of each version it closes, named in `blocked_datasets` on the `datasets_version_taken_down` line. Requests that need a build answer 410 until you lift the block. If the takedown was a mistake, go to [the section above](#if-the-takedown-was-a-mistake).
+A takedown blocks the dataset of each version it closes, named in `blocked_datasets` on the `datasets_version_taken_down` line. Requests that need a build answer 410 until you lift the block, and so does a build of the same content from the same source under another id. If `release_unread` is on that line, the run could not read the graph release, so the block does not say what the dataset holds. Run the same command again when the API answers: `names_added` then names each dataset whose block it completed. Until then the block of a dataset that names no source can miss the one that names it. If the takedown was a mistake, go to [the section above](#if-the-takedown-was-a-mistake).
 
 ### Have the source corrected
 
@@ -599,9 +599,9 @@ Write down the ids in `blocked_datasets` of all your takedowns, and work through
 
 If `figures_not_told` names an id, the run could not work out its other ids. The others may still keep the figures away, so check Search after the builds. `release_unread` on the line means that the run could not read the graph release, and compared the datasets by their ids alone: run it again when the API answers.
 
-Search compares what two datasets say, and this comparison has two limits:
+Search and the builds of both APIs compare what two datasets say, and this comparison has two limits:
 
-- It does not tell party totals kept from party totals left out, since a wrong total can come from a wrong figure in either. So Search also hides a sound dataset without the totals while the one with a wrong total is taken down, and shows it again with it.
+- It does not tell party totals kept from party totals left out, since a wrong total can come from a wrong figure in either. So Search also hides a sound dataset without the totals while the one with a wrong total is taken down, and shows it again with it. A build of the sound one answers 410 until the other's block is lifted.
 - It sees two definitions that say the same thing in different words as two datasets: a region beside the list of its members, or a stated unit beside the same unit left to the source. Only the search of the rows in the takedown finds such a dataset, so take down each version that it names.
 
 `REASON` is stored and not public. The first command changes nothing:
@@ -620,7 +620,7 @@ You need the right to run the maintenance job. On the `datasets_block_lift_plann
 | `same_withdrawn_version` | The source has not changed. A build makes the withdrawn rows again and is refused, unless `--reissue` names the version. Wait for the correction |
 | `not_known` | The run cannot tell. [Print the figure from the graph](#print-the-figure-from-the-graph), and lift if it is right |
 
-If `still_refused_by` names a dataset, yours is made from that one, or an `/api` build of yours reads the same rows. Lift that one first. Exit 1 with `has no block` or `was lifted at` means that there is nothing left to lift. Then apply it:
+If `still_refused_by` names a dataset, yours is made from that one, or reads the same rows. Lift that one first. Exit 1 with `has no block` or `was lifted at` means that there is nothing left to lift. Then apply it:
 
 ```sh
 JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --apply

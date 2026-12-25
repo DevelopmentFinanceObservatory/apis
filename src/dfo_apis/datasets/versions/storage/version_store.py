@@ -109,7 +109,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from dfo_apis.datasets.frames.frame_name import link_name
-from dfo_apis.datasets.identities.dataset_ids import blocked_alike, linked_ids
+from dfo_apis.datasets.identities.dataset_ids import build_block, linked_ids
 from dfo_apis.datasets.versions.manifests.coverage import (
     with_held_back,
 )
@@ -158,6 +158,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     BuildBlocked,
     ManifestFacts,
     SnapshotRevoked,
+    VersionFacts,
     VersionState,
     own_column_coverage,
     stored_coverage,
@@ -165,6 +166,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     version_state_in,
     with_inputs_judged,
 )
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
@@ -493,16 +495,19 @@ def lock_for_write(tx: Transaction) -> None:
     v2_versions.lock_retention(tx)
 
 
-def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime | None) -> None:
+def refuse_blocked_build(
+    tx: Transaction,
+    subject_id: str,
+    *,
+    read_at: datetime | None,
+    facts: VersionFacts | None = None,
+) -> None:
     """Raise `BuildBlocked`, naming the version taken down, when a block refuses a build of
     `subject_id` that began reading at `read_at`, or that has yet to begin when it is `None`
-    (`dataset_blocks.refusing_block`). A block on a v2 id that the definition of `subject_id`
-    imports to refuses it too, whether or not a row binds the two (`linked_ids`), and so does one on
-    a dataset that reads the same content from the same source (`blocked_alike`). A write calls it
-    under the retention lock."""
-    own = linked_ids(tx, [subject_id])[subject_id].own
-    also = own | blocked_alike(tx, own, read_at=read_at)
-    block = dataset_blocks.refusing_block(tx, subject_id, read_at=read_at, also=also)
+    (`dataset_ids.build_block`). `facts` are those of the version built, which say what it read. A
+    write calls it under the retention lock."""
+    sources = source_refs_of(facts.trace) if isinstance(facts, ManifestFacts) else None
+    block = build_block(tx, subject_id, read_at=read_at, sources=sources)
     if block is not None:
         raise BuildBlocked(
             id=block.dataset_id,
@@ -1108,7 +1113,7 @@ class LiveVersionRecordWriter:
                 if (created or issued_again) and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 elif created:
-                    refuse_blocked_build(tx, record.subject_id, read_at=None)
+                    refuse_blocked_build(tx, record.subject_id, read_at=None, facts=record.facts)
         except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise
         except Exception as exc:
@@ -1168,7 +1173,9 @@ class LiveVersionRecordWriter:
         try:
             with self._store.transaction() as tx:
                 lock_for_write(tx)
-                refuse_blocked_build(tx, record.subject_id, read_at=write.read_at)
+                refuse_blocked_build(
+                    tx, record.subject_id, read_at=write.read_at, facts=record.facts
+                )
                 issued_again = _revoked(tx, record) and _end_revocation(
                     tx, record, read_at=write.read_at
                 )

@@ -19,7 +19,7 @@ the ids that `datasets.id_map` and `datasets.spec_alias` bind to one another, in
 as one dataset. `import_blocks` is the rule for an import of an old frame, which a lifted block
 refuses too. `blocked_datasets` reads the block of many datasets at once and follows no
 input: a takedown blocks the datasets of the derived versions it withdraws in rows of their own.
-The v1 writes behind `/api` read the same rule (`version_store.refuse_blocked_build`).
+The doors that build ask by content too (`datasets.identities.dataset_ids.build_block`).
 
 Every function runs inside a caller's `Transaction`.
 """
@@ -169,6 +169,31 @@ def set_blocks(
     return [_block(row) for row in rows]
 
 
+def add_names(
+    tx: Transaction, versions: Iterable[tuple[str, str]], names: Mapping[str, Collection[str]]
+) -> list[str]:
+    """Add to the block of each (dataset, version) pair of `versions` those of the `names` of its
+    dataset that it lacks, and return the datasets that got one. A takedown that could not read the
+    graph release stores none, so a repeated one completes its blocks, lifted ones too."""
+    datasets, version_ids = _columns(versions)
+    rows = tx.fetch_all(
+        "UPDATE datasets.dataset_block b SET content_names = ARRAY("
+        "SELECT unnest(b.content_names) UNION SELECT unnest(given.names) ORDER BY 1) "
+        "FROM (SELECT n.dataset_id, n.version_id, "
+        "ARRAY(SELECT jsonb_array_elements_text(%s::jsonb -> n.dataset_id)) AS names "
+        f"FROM {_NAMED}) given "
+        "WHERE b.dataset_id = given.dataset_id AND b.version_id = given.version_id "
+        "AND NOT given.names <@ COALESCE(b.content_names, ARRAY[]::text[]) "
+        "RETURNING b.dataset_id",
+        (
+            json.dumps({each: sorted(names.get(each, ())) for each in set(datasets)}),
+            datasets,
+            version_ids,
+        ),
+    )
+    return sorted({cast(str, row["dataset_id"]) for row in rows})
+
+
 def would_block(
     tx: Transaction, versions: Iterable[tuple[str, str]], *, closed_now: Collection[str] = ()
 ) -> list[str]:
@@ -295,6 +320,13 @@ def blocked_since(tx: Transaction, read_at: datetime | None) -> list[str]:
     return [cast(str, row["dataset_id"]) for row in rows]
 
 
+def built_from(tx: Transaction, dataset_id: str) -> set[str]:
+    """`dataset_id`, every dataset it is derived from, through others too, and every other id of
+    each: those whose block refuses its builds (`refusing_block`)."""
+    rows = tx.fetch_all(f"{_TREE}SELECT DISTINCT dataset_id FROM tree", ([dataset_id],))
+    return {dataset_id, *(cast(str, row["dataset_id"]) for row in rows)}
+
+
 def refused_among(tx: Transaction, dataset_ids: Collection[str]) -> frozenset[str]:
     """Those of `dataset_ids` whose builds a block that stands refuses (`refusing_block`)."""
     rows = tx.fetch_all(
@@ -394,9 +426,11 @@ __all__ = [
     "DatasetBlock",
     "DatasetIds",
     "IdsOf",
+    "add_names",
     "blocked_datasets",
     "blocked_since",
     "blocks_of",
+    "built_from",
     "ids_of",
     "import_blocks",
     "lift",

@@ -325,7 +325,6 @@ from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, Am
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
-from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
@@ -346,6 +345,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions

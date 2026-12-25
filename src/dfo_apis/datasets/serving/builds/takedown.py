@@ -127,6 +127,7 @@ from dfo_apis.stores.database import (
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import Cause, IdState, pair_name
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -206,7 +207,8 @@ class Takedown:
     `refused_in_v2`, that have no purge row. The rest are `purged`. `blocks` has the block of each version
     of the closure as it stands after the run, one from an earlier run or one lifted since
     included, and `blocked_datasets` those of their datasets that a standing block refuses, under
-    whichever of the dataset's ids it was set. `ids` are all that the takedown closes, and `left`
+    whichever of the dataset's ids it was set. `names_added` are the datasets whose earlier block
+    lacked a name of their content, which this run stored (`dataset_blocks.add_names`). `ids` are all that the takedown closes, and `left`
     those of them that a repeated one leaves public (`left_public`). `takedown_causes.takedown_ids`
     says where each stands."""
 
@@ -225,6 +227,7 @@ class Takedown:
     withdrawing: list[str] = field(default_factory=list)
     blocks: list[DatasetBlock] = field(default_factory=list)
     blocked_datasets: frozenset[str] = frozenset()
+    names_added: Sequence[str] = ()
     ids: Set[str] = frozenset()
     left: Set[str] = frozenset()
 
@@ -379,7 +382,7 @@ class ApiTakedown:
     """What a takedown of a v1 version did. `revoked` are the pairs of the `family` this run
     revoked, `already` those revoked before, `withdrawn` the v2 ids of the rows it withdrew,
     `withdrawing` those of the family's with no purge row yet, `failed` each listing or write
-    of theirs that failed, and `blocks` and `blocked_datasets` are `Takedown`'s."""
+    of theirs that failed, and `blocks`, `blocked_datasets` and `names_added` are `Takedown`'s."""
 
     family: takedown_closure.ApiFamily
     revoked: Sequence[tuple[str, str]]
@@ -389,6 +392,7 @@ class ApiTakedown:
     failed: Sequence[str]
     blocks: Sequence[DatasetBlock]
     blocked_datasets: frozenset[str]
+    names_added: Sequence[str]
 
 
 def _api_family(
@@ -481,14 +485,16 @@ def take_down_api(
             closed_now |= {version for _, version in revoked}
             if again:
                 closed_now |= set(family.refused_in_v2)
+            content = _names_of(tx, family.blocked)
             blocks = dataset_blocks.set_blocks(
                 tx,
                 family.blocked,
                 set_by=withdrawn_by,
                 source_corrected=source_corrected,
                 closed_now=closed_now,
-                names=_names_of(tx, family.blocked),
+                names=content,
             )
+            names_added = dataset_blocks.add_names(tx, family.blocked, content)
             _record_causes(
                 tx,
                 family.causes,
@@ -516,6 +522,7 @@ def take_down_api(
         already=sorted(pairs - revoked),
         blocks=blocks,
         blocked_datasets=blocked,
+        names_added=names_added,
     )
 
 
@@ -680,14 +687,16 @@ def _withdraw_closure(
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
     closed_now = closure if again else outcome.withdrawn
     pairs = blocked_pairs(tx, closure, found, closed_now=closed_now)
+    content = _names_of(tx, pairs)
     outcome.blocks = dataset_blocks.set_blocks(
         tx,
         pairs,
         set_by=withdrawn_by,
         source_corrected=source_corrected,
         closed_now=closed_now,
-        names=_names_of(tx, pairs),
+        names=content,
     )
+    outcome.names_added = dataset_blocks.add_names(tx, pairs, content)
     outcome.blocked_datasets = dataset_blocks.blocked_datasets(
         tx, [block.dataset_id for block in outcome.blocks]
     )
@@ -840,7 +849,7 @@ class LiftedBlock:
     datasets that a takedown of one of its versions set, and `next_build` by withdrawn version
     of its own. `still_refused_by` is a block that refuses the dataset's builds all the same,
     on a dataset it is derived from, or on one that reads the same content from the same source
-    (`blocked_alike`), which refuses those of `/api` alone. Of the ids that the dataset's takedowns closed, `freed` are
+    (`blocked_alike`). Of the ids that the dataset's takedowns closed, `freed` are
     those a build may issue again, which answer `410` until one does, and `stays_closed` has the
     causes that keep each of the others. `blocked_by` has, for each freed id that a block still
     keeps closed, the datasets blocked, such as that of another version that closed it.
@@ -925,7 +934,11 @@ def lift_block(
                     else f"the block of {dataset_id} was lifted at {every[-1].lifted_at}",
                     figures=figures,
                 )
-            alike = blocked_alike(tx, {dataset_id, *also})
+            try:
+                alike = blocked_alike(tx, also | dataset_blocks.built_from(tx, dataset_id))
+            except ReleaseNotBound:
+                # The line of the command says that the release was not read.
+                alike = set[str]()
             versions = {*(block.version_id for block in (*own, *derived)), *reissue}
             v2_versions.mark_stale_where_latest(tx, sorted(versions))
             lifted = LiftedBlock(
@@ -977,19 +990,29 @@ def _figures_withheld(tx: Transaction, dataset_ids: Collection[str]) -> FiguresW
 
 
 def _names_of(tx: Transaction, pairs: Iterable[tuple[str, str]]) -> dict[str, frozenset[str]]:
-    """The names a block keeps of the content of each dataset of `pairs` (`set_blocks`), none with no
-    graph release bound. An id that a definition imports to and that nothing was stored under has
-    those of the definition, which is blocked with it."""
+    """The names a block keeps of the content of each dataset of `pairs` (`set_blocks`), with the
+    sources that each version was read from, and none with no graph release bound. An id that a
+    definition imports to and that nothing was stored under has those of the definition, which is
+    blocked with it."""
+    pairs = set(pairs)
     datasets = {dataset for dataset, _ in pairs}
     known = v2_versions.known_datasets(tx, {each: {each} for each in datasets})
+    read: dict[str, set[frozenset[str]]] = {each: {frozenset()} for each in datasets}
+    for dataset, trace in v2_versions.recorded_traces(tx, pairs):
+        read[dataset].add(frozenset(source_refs_of(trace)))
     try:
-        names = {each.id: known_names(each) for each in known}
+        names = {
+            each.id: frozenset().union(*(known_names(each, sources=its) for its in read[each.id]))
+            for each in known
+        }
     except ReleaseNotBound:
         return {}
     undefined = {each.id for each in known if not each.definitions}
     its = dataset_ids(tx, datasets - undefined) if undefined else {}
     for each in undefined:
-        names[each] = names[each].union(*(ids.names for ids in its.values() if each in ids.own))
+        names[each] = names[each].union(
+            *(ids.names | names[dataset] for dataset, ids in its.items() if each in ids.own)
+        )
     return names
 
 

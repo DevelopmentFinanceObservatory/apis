@@ -2934,13 +2934,15 @@ def _plan_takedown(
 def _block_fields(outcome: Takedown) -> dict[str, object]:
     """`fields` for the takedown's own line: the datasets of the versions it reached that are
     blocked now, under any of their ids, those open because a block was lifted or never needed,
-    and the versions whose dataset no row names, for which no block could be set."""
+    the versions whose dataset no row names, for which no block could be set, and the datasets whose
+    earlier block got the names of their content from this run."""
     blocks, blocked = outcome.blocks, outcome.blocked_datasets
     versions = {*outcome.withdrawn, *outcome.already}
     return {
         "blocked_datasets": sorted(blocked),
         "open_datasets": sorted({block.dataset_id for block in blocks} - blocked),
         "versions_without_dataset": sorted(versions - {block.version_id for block in blocks}),
+        "names_added": list(outcome.names_added),
         "block_limits": _BLOCK_LIMITS,
     }
 
@@ -3295,6 +3297,7 @@ def _take_down_api(
         open_datasets=sorted(
             {block.dataset_id for block in outcome.blocks} - outcome.blocked_datasets
         ),
+        names_added=list(outcome.names_added),
         dataset_tags_purged=purged,
         **fields,
     )
