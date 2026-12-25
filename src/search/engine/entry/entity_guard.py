@@ -47,6 +47,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
+from typing import NamedTuple
 
 from rapidfuzz import process
 from rapidfuzz.distance import OSA
@@ -344,6 +345,37 @@ def _places_in(query: str) -> list[_Written]:
             typed = " ".join(word.casefold() for word, _, _ in words[start:end])
             found.append(_Written(key, typed, words[start][1], words[end - 1][2]))
     return sorted(found, key=lambda name: name.start)
+
+
+class WrittenPlace(NamedTuple):
+    """A country or region where a query writes it: its English name, the words that name it as
+    `_fold` gives them, the characters they span, and whether they are an adjective ("Kenyan")."""
+
+    name: str
+    key: str
+    start: int
+    end: int
+    adjective: bool
+
+
+def written_places(query: str) -> list[WrittenPlace]:
+    """The countries and regions `query` writes, in order. One whose words name two places
+    ("Congo") has its words as its name."""
+    written = []
+    for found in _places_in(query):
+        places = place_names()[found.key]
+        name = places[0].name if len(places) == 1 else query[found.start : found.end]
+        adjective = found.key in _adjectives()
+        written.append(WrittenPlace(name, found.key, found.start, found.end, adjective))
+    return written
+
+
+def same_place(written: WrittenPlace, text: str) -> bool:
+    """Whether `text`, an entity a reader gave, may name the place `written`."""
+    key = _fold(text)
+    if key == _fold(written.key) or key == _fold(written.name):
+        return True
+    return any(written.key in place.names for place in place_names().get(key, ()))
 
 
 def with_english_names(query: str) -> str:
