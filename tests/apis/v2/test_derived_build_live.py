@@ -68,6 +68,7 @@ from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -857,6 +858,46 @@ def test_a_stale_version_2_dataset_is_rebuilt_in_the_process_whose_api_issues_ve
     identity, rebuilt = with_no_version_stated(search_then_rebuild)
 
     assert (identity["identity_version"], rebuilt) == ("spec1", "succeeded")
+    for dataset in (base, derived):
+        assert not _stale(rig, dataset)
+
+
+def test_a_worker_with_identity_version_2_off_builds_and_bundles_version_2_datasets(
+    rig, monkeypatch
+):
+    """The bundle was queued with it on. The build is of a stale calculation, whose base is a
+    stale version 2 dataset too."""
+    base = _base(rig)
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    version = _build(rig, derived).json()["id"]
+    for dataset in (base, derived):
+        _age(dataset, "2 days")
+    [(bundle, submitted)] = _sql(
+        "SELECT id, submission_count FROM datasets.operation "
+        "WHERE kind = 'bundle' AND dataset = %s AND state = 'pending'",
+        derived,
+    )
+    monkeypatch.delenv("DFO_V2_IDENTITY")
+    identity_runtime.mint_version.cache_clear()
+
+    run_file_job(
+        job=rig.runtime.job_store.claim(bundle, submission_count=submitted),
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    built = _deliver(rig, _queued(rig, derived, "ops").id)
+
+    bundled = rig.runtime.job_store.get(bundle)
+    assert (bundled.status, built.status) == ("succeeded", "succeeded"), (
+        bundled.problem,
+        built.problem,
+    )
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, version)
+    tier, name = file_location(stored, "bundle")
+    with rig.runtime.files.open(tier, name) as stream, zipfile.ZipFile(stream) as archive:
+        assert "datapackage.json" in archive.namelist()
     for dataset in (base, derived):
         assert not _stale(rig, dataset)
 

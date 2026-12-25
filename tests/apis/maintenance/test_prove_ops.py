@@ -79,7 +79,6 @@ def test_a_run_that_raises_exits_1_with_one_failure_line_and_no_report(
         "MaintenanceSettings",
         lambda: SimpleNamespace(artifact_bucket_working="w", artifact_bucket_pinned="p"),
     )
-    monkeypatch.setattr(prove_ops, "mint_version", lambda: 2)
     monkeypatch.setattr(prove_ops, "shared_pool", object)
     closed: list[bool] = []
     monkeypatch.setattr(prove_ops, "close_shared_pool", lambda: closed.append(True))
@@ -120,7 +119,6 @@ def test_a_mapping_run_that_leaves_an_id_unproven_exits_1(
     reference = Reference(key="r", spec_id=ops_id, definition=None)
     monkeypatch.setattr(prove_ops, "ops_references", lambda data: ("rel", [reference]))
     monkeypatch.setattr(prove_ops, "MaintenanceSettings", lambda: None)
-    monkeypatch.setattr(prove_ops, "mint_version", lambda: 2)
     monkeypatch.setattr(prove_ops, "shared_pool", object)
     monkeypatch.setattr(prove_ops, "close_shared_pool", lambda: None)
     monkeypatch.setattr(prove_ops, "LiveDatasetStore", lambda **_: object())

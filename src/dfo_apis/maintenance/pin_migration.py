@@ -169,7 +169,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredVersion,
     manifest_facts_document,
 )
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
@@ -177,7 +176,7 @@ from dfo_data_tools.materialise.frames.statistics import (
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 logger = logging.getLogger(__name__)
 
@@ -1147,7 +1146,7 @@ def migrate_pins_command(
     (`BlockAccepts`), the
     accepted and refused lines of its `RunOutcome` (`RunOutcome.emit_shortfalls`), then one
     `datasets_pins_migrated` line with the counts, `dry_run` and the outcome's fields. Exits 1
-    for unreadable settings, identity version 2 off, an `accept_shortfalls` code outside
+    for unreadable settings, an `accept_shortfalls` code outside
     `run_outcome.ACCEPTABLE_SHORTFALLS`, no graph release to open
     (`served_release.RELEASE_UNAVAILABLE`), or a migration that raised, with one
     `datasets_maintenance_failed` line, and, after the summary line, for any failure
@@ -1161,8 +1160,6 @@ def migrate_pins_command(
 
     try:
         settings = MaintenanceSettings()
-        if mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no pin has a v2 dataset")
         accepted = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError) as exc:
         emit(

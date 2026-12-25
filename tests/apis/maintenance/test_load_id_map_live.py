@@ -879,7 +879,6 @@ def _prove_ops_command(
 
     monkeypatch.setattr(prove_ops_module, "_live_prover", live_prover)
     monkeypatch.setattr(prove_ops_module, "MaintenanceSettings", lambda: None)
-    monkeypatch.setattr(prove_ops_module, "mint_version", lambda: 2)
     monkeypatch.setattr(prove_ops_module, "shared_pool", object)
     monkeypatch.setattr(prove_ops_module, "close_shared_pool", lambda: None)
     monkeypatch.setattr(prove_ops_module, "LiveDatasetStore", lambda connections: store)

@@ -60,8 +60,12 @@ class IdentitySettings(BaseSettings):
 
 @cache
 def mint_version() -> Literal["spec1", 2]:
-    """2 while `DFO_V2_IDENTITY` is on, which is fixed for the lifetime of the process. The
-    version an answer issues is its surface's (`stores.specs.issued.issued_version`)."""
+    """2 while `DFO_V2_IDENTITY` is on, which is fixed for the lifetime of the process. It opens
+    the doors that store new version 2 definitions: `/v2` routes 4, 5 and 7
+    (`dfo_apis.v2.mount.build_v2_app`) and a definition posted to `/api`
+    (`registry.LiveSpecRegistry.register_definition`). A stored one is read, built and refreshed
+    whatever it says. The version an answer issues is its surface's
+    (`stores.specs.issued.issued_version`)."""
     return 2 if IdentitySettings().v2_identity else identity.IDENTITY_VERSION
 
 
@@ -115,10 +119,7 @@ def load_rules(directory: Path) -> IdentityRules:
 
 
 def enabled_rules() -> IdentityRules:
-    if mint_version() != 2:
-        raise identity.IdentityError(
-            "unsupported_identity_version", "Identity version 2 is disabled"
-        )
+    """The identity rules in force, the packaged ones (`runtime_rules`)."""
     return runtime_rules()
 
 
@@ -312,7 +313,6 @@ def _check_roles(projection: dict) -> None:
 @cache
 def rules_digest() -> str:
     """Scope durable answers to the packaged taxonomy and node names."""
-    enabled_rules()
     digest = hashlib.sha256()
     for name in (*TAXONOMY_FILES, "aliases.json"):
         digest.update(
@@ -378,8 +378,8 @@ def registry_projection(document: dict, version: str) -> dict:
     recipient, and a null provenance facet keep the public document.
 
     Raises:
-        IdentityError: the versions disagree, version 2 is disabled, or the engine projection
-            does not write `document` back.
+        IdentityError: the versions disagree, or the engine projection does not write
+            `document` back.
     """
     if version != str(document.get("identity_version")):
         raise identity.IdentityError(
@@ -389,7 +389,6 @@ def registry_projection(document: dict, version: str) -> dict:
         return document
     if version != "2":
         raise identity.IdentityError("unsupported_identity_version", "Unknown registry version")
-    enabled_rules()  # Refuses while identity version 2 is disabled.
     if "inputs" in document or "steps" in document or unread_members(document):
         return document
     projection = engine_definition(document)

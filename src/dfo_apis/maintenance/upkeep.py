@@ -190,7 +190,7 @@ from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
-from dfo_apis.stores.specs.runtime import enabled_rules, import_digest, mint_version
+from dfo_apis.stores.specs.runtime import enabled_rules, import_digest
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.memo import normalise_query
@@ -4059,8 +4059,7 @@ def load_id_map_command(
     `snapshot` of `bucket`, each verified against its SHA-256
     (`conversation_export.read_pinned_object`). Writes one `datasets_id_map_loaded` line with
     the counts. Exits 1, before the database opens, for an object absent or of other bytes
-    (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, a deployment
-    with identity version 2 off, or other aliases than the image serves, and after the load
+    (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, or other aliases than the image serves, and after the load
     for any refused mapping, among them an `ops_` id the report publishes and the map has no
     redirect for. An `ops_` id the rehearsal holds is set aside, which refuses nothing."""
     try:
@@ -4082,8 +4081,6 @@ def load_id_map_command(
         return 1
     try:
         rehearsal = read_rehearsal(report_bytes, snapshot_bytes)
-        if mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no target can be stored")
     except ValueError as exc:
         emit(
             "datasets_maintenance_failed",

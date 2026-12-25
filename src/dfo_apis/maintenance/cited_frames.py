@@ -222,9 +222,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     working_tier_expired,
 )
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
@@ -958,7 +957,7 @@ def backfill_cited_frames_command(
     `RunOutcome` (`RunOutcome.emit_shortfalls`), then one `datasets_cited_frames_backfilled`
     line with the count of each final class, the count of each action under `actions`, the
     `passed`, `excluded`, `accepted`, `accepts_unmatched` and `failed` totals, `dry_run` and
-    the outcome's fields. Exits 1 for unreadable settings, identity version 2 off, a
+    the outcome's fields. Exits 1 for unreadable settings, a
     pair accepted twice, an `accept_shortfalls` code outside
     `run_outcome.ACCEPTABLE_SHORTFALLS`, no graph release to open
     (`served_release.RELEASE_UNAVAILABLE`), a refused export, or a failed read of pins or
@@ -977,8 +976,6 @@ def backfill_cited_frames_command(
         accepted = accept_map(accepts or ())
         settings = MaintenanceSettings()
         tasks = TaskClientSettings.from_env()
-        if mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no cited frame has a v2 dataset")
         shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError, DatasetsConfigError) as exc:
         emit(

@@ -292,7 +292,6 @@ def seeded(
         # The buckets the seeded location rows name.
         "DATASETS_ARTIFACT_BUCKET_WORKING": "working",
         "DATASETS_ARTIFACT_BUCKET_PINNED": "pinned",
-        "DFO_V2_IDENTITY": "true",
         "DFO_TAKEDOWN_COMPONENTS": "true",
         "DFO_BUILD_COMMIT": _COMMIT,
         "DFO_EDGE_PURGE_DATASET_FILES": "false",

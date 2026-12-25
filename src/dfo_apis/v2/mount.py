@@ -29,9 +29,10 @@ Every `/v2` request issues identity version 2 (`stores.specs.issued`). So the da
 declares route 5 (`definitions.definitions_router`), and the search group routes 4 and 7, only
 while identity version 2 is on (`DFO_V2_IDENTITY`), a setting fixed per process. With it off,
 the datasets group serves routes 6 and 8 to 11, and `POST /v2/datasets`,
-`POST /v2/search/resolve` and `GET /v2/datasets/{id}/options` are not routes. With it on, the
-app's startup fails when the packaged identity taxonomy (`stores.specs.runtime.runtime_rules`)
-does not load, naming the missing file, so a revision without it never serves.
+`POST /v2/search/resolve` and `GET /v2/datasets/{id}/options` are not routes. Stored version 2
+datasets are read and built either way, so the app's startup fails when the packaged identity
+taxonomy (`stores.specs.runtime.runtime_rules`) does not load, naming the missing file, and a
+revision without it never serves.
 """
 
 from __future__ import annotations
@@ -366,8 +367,7 @@ def build_v2_app(
                 stack.callback(graph.close)
             if searches:
                 stack.callback(close_live_ledger)
-            if identity_runtime.mint_version() == 2:
-                _check_identity_rules()
+            _check_identity_rules()
             if served is not None:
                 await stack.enter_async_context(served.lifespan(app))
             if live:
@@ -521,9 +521,7 @@ def _check_identity_rules() -> None:
     try:
         identity_runtime.runtime_rules()
     except FileNotFoundError as exc:
-        raise RuntimeError(
-            f"DFO_V2_IDENTITY is on and the identity taxonomy file {exc.filename} is missing"
-        ) from exc
+        raise RuntimeError(f"the identity taxonomy file {exc.filename} is missing") from exc
 
 
 _PROBLEM_BYTES = 16_384

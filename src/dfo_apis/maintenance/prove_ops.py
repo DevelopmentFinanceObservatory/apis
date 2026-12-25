@@ -43,7 +43,7 @@ from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import get_id_mapping
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release, current_release
@@ -203,7 +203,7 @@ def prove_ops_command(
     The snapshot is the object `snapshot` of `bucket`, verified against `snapshot_sha256`
     (`conversation_export.read_pinned_object`). Exits 1, before the database opens, for an
     object absent or of other bytes (`reason` `unreadable` or `digest_mismatch`), a snapshot it
-    cannot read or identity version 2 off, and for any other failure of the run, each with one
+    cannot read, and for any other failure of the run, each with one
     `datasets_maintenance_failed` line and no report."""
     try:
         with conversation_export.bucket_reads(bucket) as reads:
@@ -225,8 +225,6 @@ def prove_ops_command(
             if not reference.options and not reference.options_unknown
         ]
         settings = MaintenanceSettings()
-        if not dry_run and mint_version() != 2:
-            raise JobRefusal("identity version 2 is off, so no proven dataset can be stored")
     except (ValueError, ValidationError) as exc:
         emit(
             "datasets_maintenance_failed",

@@ -51,7 +51,7 @@ from dfo_apis.stores.specs.identity import (
 )
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
-from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -140,8 +140,6 @@ def _register_in(
     and store its definition when the bytes match and the id is not quarantined, with the
     dataset row of an identity version 2 definition."""
     document = json.loads(recomputed.identity_bytes)
-    if document["identity_version"] == 2:
-        enabled_rules()
     inserted_row = tx.fetch_one(
         "INSERT INTO datasets.spec_registry "
         "(spec_id, identity_version, identity_bytes, identity_digest, trace_id) "
@@ -359,6 +357,17 @@ class LiveSpecRegistry:
         supplied_spec_id: str,
         trace_id: str | None = None,
     ) -> RegisteredDefinition:
+        """As `SpecRegistry.register_definition`. Every `/api` door that stores a posted
+        definition calls it, so it refuses an identity version 2 one, with `IdentityError`,
+        while `runtime.mint_version` is not 2."""
+        if (
+            isinstance(identity_definition, dict)
+            and identity_definition.get("identity_version") == 2
+            and mint_version() != 2
+        ):
+            raise identity.IdentityError(
+                "unsupported_identity_version", "Identity version 2 is disabled"
+            )
         recomputed = recompute_identity(identity_definition)
         if supplied_spec_id != recomputed.spec_id:
             raise SpecIdMismatch(supplied=supplied_spec_id, computed=recomputed.spec_id)

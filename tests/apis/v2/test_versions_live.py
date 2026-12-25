@@ -741,7 +741,7 @@ def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_p
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
 
 
-def test_a_deployment_without_identity_version_2_promotes_no_version_2_row(
+def test_a_stored_version_2_row_is_built_with_identity_version_2_off(
     store, tmp_path, v2_identity, monkeypatch
 ):
     rig = _rig(store, tmp_path)
@@ -753,8 +753,10 @@ def test_a_deployment_without_identity_version_2_promotes_no_version_2_row(
 
     response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
 
-    assert response.json()["code"] == "dataset_unknown"
-    assert _sql("SELECT 1 FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == []
+    assert response.status_code == 201, response.text
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+    ) == [("2",)]
 
 
 def test_a_spec1_definition_row_is_promoted_and_built(store, tmp_path, v2_identity):

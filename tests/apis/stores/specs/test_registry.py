@@ -668,12 +668,16 @@ def test_registry_round_trips_identity_version_independently_of_schema(monkeypat
     assert recompute_identity(dict(rows[old_id].identity)).spec_id == old_id
     monkeypatch.delenv("DFO_V2_IDENTITY")
     runtime.mint_version.cache_clear()
-    assert reader.read_definition(served.spec_id) is None
-    assert reader.read_served_spec_ids(old_id) == ()
-    assert reader.read_served_spec_ids(served.spec_id) is None
-    assert reader.read_definition(old_id) == rows[old_id]
+    assert reader.read_definitions([old_id, served.spec_id]) == rows
+    assert reader.read_served_spec_ids(old_id) == (served.spec_id,)
+    assert reader.read_served_spec_ids(served.spec_id) == ()
+    assert recompute_identity(dict(inserted.identity)) == served
     with pytest.raises(identity.IdentityError, match="disabled"):
-        recompute_identity(dict(inserted.identity))
+        registry.register_definition(
+            identity_definition=dict(inserted.identity),
+            supplied_spec_id=served.spec_id,
+            schema_version=1,
+        )
 
 
 @pytest.mark.parametrize("version", [None, True, 2.0, "2", "spec2", 3])

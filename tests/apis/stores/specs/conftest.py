@@ -218,9 +218,7 @@ class FakeTransaction:
             ]
 
         if "SELECT 1 FROM datasets.spec_definition" in sql:
-            spec_id, enabled = params
-            if not enabled and s.spec_registry.get(spec_id, {}).get("identity_version") == "2":
-                return []
+            (spec_id,) = params
             return [{"1": 1}] if any(key[0] == spec_id for key in s.spec_definition) else []
 
         if "INSERT INTO datasets.spec_alias" in sql:
@@ -239,12 +237,11 @@ class FakeTransaction:
             return [{"dataset_id": dataset_id}]
 
         if "SELECT served_spec_id FROM datasets.spec_alias" in sql:
-            posted_spec_id, enabled = params
+            (posted_spec_id,) = params
             return [
                 {"served_spec_id": served}
                 for posted, served in reversed(s.spec_alias)
                 if posted == posted_spec_id
-                and (enabled or s.spec_registry[served]["identity_version"] == "spec1")
             ]
 
         raise AssertionError(f"FakeTransaction has no handler for statement: {sql!r}")

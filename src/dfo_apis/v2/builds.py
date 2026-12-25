@@ -229,7 +229,6 @@ from dfo_apis.stores.specs.registry import (
     V2Stored,
     store_v2_definition,
 )
-from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
@@ -746,10 +745,10 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     A `spec1` row registers as the v1 mint door registers a definition
     (`LiveSpecRegistry.register_definition`). Its dataset row is written when a version of it
     is published (`builds.publication`). A version 2 row registers and writes its dataset row
-    (`store_definition`), and only while identity version 2 is on. A version 2 row is read by
+    (`store_definition`). A version 2 row is read by
     its bytes (`identity.row_identity`), as route 6 reads it (`known._row_definition`), so an
     alias row added since it was written leaves it promotable. A row of another identity
-    version, a version 2 row while identity version 2 is off, and a version 2 row the grammar
+    version and a version 2 row the grammar
     does not read promote nothing, and so does a version 2 row whose bytes do not hash to
     `dataset_id`, logged at error with the id, since the next answer naming the dataset writes
     its row again. Every registry write and the dataset row insert when absent,
@@ -775,7 +774,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
         if not (isinstance(failed, PoolTimeoutError) or registry_is_unavailable(failed)):
             raise
         raise _registry_unavailable() from None
-    if row.identity_version != 2 or mint_version() != 2:
+    if row.identity_version != 2:
         return None
     read = read_row(dataset_id, row.definition)
     if read is None:
