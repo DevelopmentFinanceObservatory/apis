@@ -57,6 +57,22 @@ AMOUNT_WORDS = frozenset(
 # beside them.
 DATA_WORDS = frozenset({"data", "statistics", "numbers", "information", "indicators", "series"})
 
+# Words that ask for an amount: "how much energy aid", "show health ODA".
+ASKING_WORDS = frozenset(
+    {
+        "much", "many", "more", "most", "global", "show", "find", "give", "list", "compare",
+        "search", "tell", "get", "see", "versus", "vs", "compared", "comparison",
+    }
+)  # fmt: skip
+
+# Words that say when: "health ODA last year", "the most recent GDP".
+TIME_WORDS = frozenset(
+    {
+        "latest", "recent", "current", "last", "past", "next", "year", "years", "yearly", "annual",
+        "annually", "decade", "decades", "month", "months", "quarter", "century", "today", "now",
+    }
+)  # fmt: skip
+
 # Verbs that say a flow moved or was reported and nothing about which flows: "net ODA
 # received by Kenya", "ODA going to Kenya", "total ODA reported to the DAC", "external
 # debt Kenya owes China". The place's role states the direction. "committed" stays out:

@@ -30,9 +30,11 @@ from dfo_apis.search.reading.matches.qualifier_lookup import (
 )
 from dfo_apis.search.reading.words.function_words import (
     AMOUNT_WORDS,
+    ASKING_WORDS,
     DATA_WORDS,
     FLOW_VERBS,
     FUNCTION_WORDS,
+    TIME_WORDS,
 )
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.scope.axes.sector import concept_grouping
@@ -84,16 +86,6 @@ _CODE_WORDS = frozenset({"code", "codes", "purpose", "sector", "sectors", "crs"}
 # Words that may stand before "code" for a purpose's: "OECD code 120", "project code 12220".
 _PURPOSE_CODE_NOUNS = frozenset({"dac", "oecd", "aid", "oda"})
 
-# Words that ask for an amount or its date: "how much energy aid", "health ODA last year".
-_ASKING_WORDS = frozenset(
-    {
-        "much", "many", "more", "most", "latest", "recent", "current", "global", "show", "find",
-        "give", "list", "compare", "search", "tell", "get", "see", "last", "past", "next", "year",
-        "years", "yearly", "annual", "annually", "decade", "decades", "month", "months",
-        "quarter", "century", "today", "now", "versus", "vs", "compared", "comparison",
-    }
-)  # fmt: skip
-
 # Words that say what kind of thing a sector's name is of, beside the index's own noun
 # ("the education sector"): "education projects".
 _KIND_WORDS = frozenset(
@@ -118,7 +110,7 @@ _LIST_JOINS = re.compile(r"\s*(?:[,;/&]|\band\b|\bor\b|\s)*\s*", re.IGNORECASE)
 _YEAR = re.compile(r"(?:19|20)\d\d")
 
 # Words that name nothing a sector could be.
-_PLAIN_WORDS = FUNCTION_WORDS | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | _ASKING_WORDS
+_PLAIN_WORDS = FUNCTION_WORDS | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | ASKING_WORDS | TIME_WORDS
 
 
 class _Name(NamedTuple):
