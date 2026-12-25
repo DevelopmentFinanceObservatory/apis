@@ -1014,17 +1014,20 @@ def test_a_dataset_refused_as_a_part_lists_the_members_that_can_bring_data(
 
 
 def test_a_failed_describe_leaves_the_members_listed(rig: Rig, monkeypatch):
-    """The describe beside an entity axis only says whether the unit can be served."""
+    """The describe beside an entity axis only says whether the unit can be served. Without
+    it the page may list members no build can serve, so it is partial and no cache keeps it."""
 
     async def lost(*_args, **_kwargs):
         raise GraphInfraError("the graph did not answer")
 
     monkeypatch.setattr(described_module, "describe_resolution", lost)
     with rig.v2() as v2:
-        plain = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
+        plain = _options(v2, GERMANY_TO_GUATEMALA, "provider")
         _stating_riyals(monkeypatch)
-        beside = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
-    assert [item["id"] for item in beside] == [item["id"] for item in plain]
+        beside = _options(v2, GERMANY_TO_GUATEMALA, "provider")
+    assert [item["id"] for item in _page(beside)] == [item["id"] for item in _page(plain)]
+    assert (plain.json()["partial"], beside.json()["partial"]) == (False, True)
+    assert "no-store" in beside.headers["cache-control"]
 
 
 def test_a_quarantined_definition_answers_404(rig: Rig):
@@ -1335,7 +1338,9 @@ _CONVERSION = UnitConversion(
             code="EUR",
             noun="euros",
             current_years=TimeWindow(start_year=2015, end_year=2022),
+            current_shown=TimeWindow(start_year=2015, end_year=2022),
             constant_years=TimeWindow(start_year=2016, end_year=2022),
+            constant_shown=TimeWindow(start_year=2016, end_year=2022),
             base_year_min=2019,
             base_year_max=2021,
             base_years=[2019, 2020, 2021],
@@ -1344,6 +1349,7 @@ _CONVERSION = UnitConversion(
             code="GTQ",
             noun="Guatemalan quetzales",
             current_years=TimeWindow(start_year=2015, end_year=2022),
+            current_shown=TimeWindow(start_year=2015, end_year=2022),
             constant_years=None,
             base_year_min=None,
             base_year_max=None,
@@ -1570,7 +1576,7 @@ def test_a_price_basis_whose_years_lack_a_bound_is_not_offered(current, constant
     """`ConversionPrices.coverage` states both years, so a price basis whose conversion
     window lacks either is left off its currency item."""
     euros = _CONVERSION.currencies[0].model_copy(
-        update={"current_years": current, "constant_years": constant}
+        update={"current_shown": current, "constant_shown": constant}
     )
     conversion = _CONVERSION.model_copy(update={"currencies": [euros]})
     (item,) = currency_items(conversion, base_id=GERMANY_TO_GUATEMALA.spec_id, base=None)
@@ -1596,8 +1602,8 @@ _GAPPED = _CONVERSION.model_copy(
         "currencies": [
             _CONVERSION.currencies[0].model_copy(
                 update={
-                    "current_years": TimeWindow(start_year=2017, end_year=2020),
-                    "constant_years": TimeWindow(start_year=2018, end_year=2022),
+                    "current_shown": TimeWindow(start_year=2017, end_year=2020),
+                    "constant_shown": TimeWindow(start_year=2018, end_year=2022),
                     "current_unrated": [2015, 2016, 2021],
                     "constant_unrated": [2017],
                 }

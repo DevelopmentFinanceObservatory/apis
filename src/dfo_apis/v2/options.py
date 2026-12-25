@@ -403,7 +403,9 @@ async def _role_listing(
                 raise refused
             if isinstance(listing, BaseException):
                 raise listing
-            return listing
+            # With the describe lost, a unit no member can serve goes unseen.
+            lost = isinstance(described, Exception) and not isinstance(described, NotDescribed)
+            return replace(listing, cut=True) if lost else listing
         described = await described_part(
             dataset_id,
             coverage=role not in RESERVED_ROLES,
@@ -449,7 +451,7 @@ def _unit_refusal(
     its describe: a code of `_UNIT_REFUSALS`, or no exchange rate for the currency `unit`
     names. None for any other refusal, such as a source without rows for the bound provider or
     a currency each place names, since another member can bring data, and for a describe that
-    failed, which says nothing about the unit."""
+    failed, which says nothing about the unit and leaves the page cut (`_role_listing`)."""
     if isinstance(described, NotDescribed):
         cause = described.cause
         refused = isinstance(cause, EngineInputError) and cause.code in _UNIT_REFUSALS
@@ -892,7 +894,7 @@ def _current(
     """The current-price offer of `currency`: the years it shows, the dataset's years its
     rates lack and the edit that states it (`_conversion_edit`), or `None` when no closed run
     of years converts (`_years`)."""
-    coverage = _years(currency.current_shown or currency.current_years)
+    coverage = _years(currency.current_shown)
     if coverage is None:
         return None
     unit = {"currency": currency.code, "prices": "current"}
@@ -915,7 +917,7 @@ def _constant(
     (`conversion.settled_base_year`), and every base year that converts, as spans
     (`base_years` lists the same years). It also has the edit that states it at that base year (`_conversion_edit`). `None` when no
     closed run of years (`_years`) or no base year converts."""
-    coverage = _years(currency.constant_shown or currency.constant_years)
+    coverage = _years(currency.constant_shown)
     base_year = settled_base_year(currency.base_years, default_base_year)
     if coverage is None or base_year is None:
         return None
@@ -954,11 +956,7 @@ def _conversion_edit(
     (`edits.conversion_edit`). `{}` with no `base`, or where route 5 or a build refuses it, the
     unit `base` already states included."""
     current = unit["prices"] == "current"
-    coverage = _years(
-        currency.current_shown or currency.current_years
-        if current
-        else currency.constant_shown or currency.constant_years
-    )
+    coverage = _years(currency.current_shown if current else currency.constant_shown)
     if base is None or coverage is None:
         return {}
     edit = edits.conversion_edit(

@@ -1,8 +1,8 @@
 """A composite in a currency without a rate in some year of its window. The id of a stored one
 names every one of those years and its build refuses, so its description refuses too, with the
 code and cause of the build, at either identity version and whichever end of the window the
-rates leave out. A posted one of version 2 is refused alike, and a posted `spec1` one is
-answered over the years that convert."""
+rates leave out. A posted one of version 2 is refused alike. A posted `spec1` one is answered
+over the years that convert, and refused where they end before its last year."""
 
 from __future__ import annotations
 
@@ -140,15 +140,27 @@ def _resolved(
     return part
 
 
+_GAPS = {
+    "the-years-of-one-component": ("SAR", (2018, 2019, 2020)),
+    "the-last-year": ("SAR", (2020,)),
+    "the-first-years": ("KES", (2015, 2016)),
+}
+
+
 @pytest.mark.parametrize(
-    ("version", "described"),
-    [("spec1", True), (2, True), (2, False)],
-    ids=["stored-spec1", "stored-version-2", "posted-version-2"],
-)
-@pytest.mark.parametrize(
-    ("currency", "unrated"),
-    [("SAR", (2018, 2019, 2020)), ("KES", (2015, 2016))],
-    ids=["the-years-of-one-component", "the-first-years"],
+    ("version", "described", "currency", "unrated"),
+    [
+        pytest.param(version, described, *gap, id=f"{name}-{door}")
+        for name, gap in _GAPS.items()
+        for door, version, described in (
+            ("stored-spec1", "spec1", True),
+            ("posted-spec1", "spec1", False),
+            ("stored-version-2", 2, True),
+            ("posted-version-2", 2, False),
+        )
+        # Answered over the years that convert, which end with its last year.
+        if (name, door) != ("the-first-years", "posted-spec1")
+    ],
 )
 def test_a_composite_whose_id_names_a_year_without_a_rate_is_refused(
     monkeypatch: pytest.MonkeyPatch,
@@ -159,7 +171,8 @@ def test_a_composite_whose_id_names_a_year_without_a_rate_is_refused(
 ) -> None:
     """The OECD headline reads net flows to 2017 and grant equivalents from 2018. Without a
     rate from 2018 the years that convert hold no year of the second, and without one before
-    2017 they hold years of both."""
+    2017 they hold years of both. A posted `spec1` one is refused only where the years that
+    convert end before its last."""
     part = _resolved(
         monkeypatch, version=version, described=described, currency=currency, unrated=unrated
     )

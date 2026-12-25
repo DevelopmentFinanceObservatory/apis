@@ -631,7 +631,9 @@ class ConversionCurrency(StrictModel):
             "of the most years with rows that have none in current_unrated between them "
             "(`conversion.converting_window`). A row the "
             "source publishes in this currency reads no rate, which current_years does not "
-            "say. None where the answer states no years. Set and dumped as current_unrated is"
+            "say. The years of current_years where the answer states no years, and None where it "
+            "states some and none converts. Set and dumped as current_unrated is, a None "
+            "included"
         ),
     )
     constant_shown: SkipJsonSchema[TimeWindow | None] = Field(
@@ -667,8 +669,9 @@ class ConversionCurrency(StrictModel):
                 if years := getattr(self, name):
                     data[name] = years
             for name in ("current_shown", "constant_shown"):
-                if window := getattr(self, name):
-                    data[name] = window.model_dump(exclude_none=True)
+                if name in self.model_fields_set:
+                    window = getattr(self, name)
+                    data[name] = None if window is None else window.model_dump(exclude_none=True)
         return data
 
 

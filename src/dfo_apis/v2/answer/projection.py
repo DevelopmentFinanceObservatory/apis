@@ -1764,7 +1764,7 @@ def _unit_alternatives(
 
     def price_row(code: str, prices: str) -> None:
         currency = currencies.get(code) or {}
-        years = currency.get(f"{prices}_shown") or currency.get(f"{prices}_years")
+        years = currency.get(f"{prices}_shown", currency.get(f"{prices}_years"))
         target: dict[str, Any] = {"currency": code, "prices": prices}
         if prices == "constant":
             if not (accepted := currency.get("base_years")):

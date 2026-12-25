@@ -1521,7 +1521,7 @@ def _conversion_equal(
         if span(currency.get("constant_years")) and low is not None and high is not None:
             constant = {
                 "coverage": span(currency.get("constant_years")),
-                "base_years": {"from": low, "to": high},
+                "base_years": [{"from": low, "to": high}],
                 "base_year": min(max(default, low), high),
             }
         current = span(currency.get("current_years"))

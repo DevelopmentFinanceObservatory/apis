@@ -535,7 +535,7 @@ def unit_conversion(
     deflated = availability.converted_years(
         years=read, targets=(), prices="constant", base_year=None
     )
-    constant_shown = converting_window(read, read - deflated.years)
+    constant_shown = constant if stated is None else converting_window(read, read - deflated.years)
     currencies = [
         currency
         for code in tables.currencies
@@ -547,6 +547,7 @@ def unit_conversion(
                 converts=natives != {code},
                 served=served,
                 read=read,
+                states_years=stated is not None,
                 constant=constant,
                 constant_shown=constant_shown,
             )
@@ -747,6 +748,7 @@ def _currency(
     converts: bool,
     served: frozenset[int],
     read: frozenset[int],
+    states_years: bool,
     constant: YearRun | None,
     constant_shown: YearRun | None,
 ) -> ConversionCurrency | None:
@@ -755,10 +757,11 @@ def _currency(
     deflator entity (`ConversionAvailability.base_years`) within the years the deflator
     table contains actual values for, with `constant` as its constant-price years when it has
     any. `constant_shown` is the window a build at constant prices reads
-    (`converting_window`). `read` is every year a build of the dataset reads, and the entry names those a rate
-    is missing in at each price basis. Current prices read none unless the dataset `converts`,
-    which it does where a row is in another currency than `code`. None when neither price
-    basis converts a year."""
+    (`converting_window`). `read` is every year a build of the dataset reads, and the entry
+    names those a rate is missing in at each price basis. Where the answer does not say its
+    years (`states_years`), the entry shows the runs the tables convert. Current prices read
+    none unless the dataset `converts`, which it does where a row is in another currency than
+    `code`. None when neither price basis converts a year."""
     tables = availability.tables
     base_years = sorted(
         year
@@ -794,7 +797,9 @@ def _currency(
         )
         if constant is not None
         else [],
-        current_shown=_window(converting_window(read, current_unrated)),
+        current_shown=_window(
+            converting_window(read, current_unrated) if states_years else current_run
+        ),
         constant_shown=_window(constant_shown) if constant is not None else None,
         current_unrated=current_unrated,
         # A target's rate is read in the base year alone, so the native currencies' rates

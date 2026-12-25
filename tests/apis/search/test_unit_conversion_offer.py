@@ -61,6 +61,9 @@ from dfo_apis.search.retrieval.units.rate_years import (
     request_rate_gap,
     request_rate_years,
 )
+from dfo_apis.v2.answer import projection
+from dfo_apis.v2.edit_checks import unchecked
+from dfo_apis.v2.options import currency_items
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
@@ -415,10 +418,16 @@ def test_the_window_offered_holds_the_most_years_with_rows(rows, lacking, window
     assert converting_window(rows, lacking) == window
 
 
+@pytest.mark.parametrize(
+    ("dates", "window"),
+    [(("1990", "2010", "2012"), (2012, 2012)), (("1990", "2010"), None)],
+    ids=["one-year-converts", "none-converts"],
+)
 @pytest.mark.parametrize("prices", ["current", "constant"])
-def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices):
+def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices, dates, window):
     """Rows of 1990, 2010 and 2012 and no rate in 1990 and 2010: the longest run of years with
-    a rate, 1991 to 2009, has no row. Constant prices read the dollar's rate in each year."""
+    a rate, 1991 to 2009, has no row. Constant prices read the dollar's rate in each year.
+    Without the row of 2012 no year converts, so neither menu lists the price basis."""
     lacking = "EUR" if prices == "current" else "USD"
     tables = _tables(1960)
     rates = {**tables.rate_years, "EUR": _years(1960, 2031)}
@@ -427,9 +436,8 @@ def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices):
         CATALOGUE,
         tables={**CATALOGUE.tables, "ConversionRecipeDAC": replace(tables, rate_years=rates)},
     )
-    dates = ("1990", "2010", "2012")
     facet = Facet(
-        obs_count=3,
+        obs_count=len(dates),
         earliest_date=dates[0],
         latest_date=dates[-1],
         facet_id="f1",
@@ -443,11 +451,27 @@ def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices):
         members=("TEST/Flow",), years=None, series=(series,), declared=NO_DECLARED_POLICIES
     )
     offer = unit_conversion(
-        _usd(served=(1990, 2012)), members=offer_members(), plans=(plan,), catalogue=catalogue
+        _usd(served=(int(dates[0]), int(dates[-1]))),
+        members=offer_members(),
+        plans=(plan,),
+        catalogue=catalogue,
     )
     assert offer is not None
     euros = next(currency for currency in offer.currencies if currency.code == "EUR")
-    assert getattr(euros, f"{prices}_shown") == _run(2012, 2012)
+    assert getattr(euros, f"{prices}_years") == _run(1991, 2009)
+    assert getattr(euros, f"{prices}_shown") == (_run(*window) if window else None)
+    (item,) = currency_items(offer, base_id="spec_x", base=None, shown=[euros])
+    assert (prices in item) == (window is not None)
+    res = {
+        "facets": {"unit": {"ref": "CurrencyUSD", "currency": "USD"}},
+        "price_bases": [{"prices": prices, "via": "served"}],
+        "unit_conversion": offer.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
+        | {"role_currencies": {"destination": "EUR"}},
+    }
+    with unchecked():
+        rows = projection._unit_alternatives(res, "spec_x", {}, {})
+    offered = {(row["params"]["unit"]["currency"], row["params"]["unit"]["prices"]) for row in rows}
+    assert (("EUR", prices) in offered) == (window is not None)
     gap = request_rate_gap(
         plan,
         IdentityUnitRequest(
@@ -459,7 +483,7 @@ def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices):
         catalogue=catalogue,
     )
     assert gap is not None
-    assert (gap.window, gap.unrated) == ((2012, 2012), {lacking: (1990, 2010)})
+    assert (gap.window, gap.unrated) == (window, {lacking: (1990, 2010)})
 
 
 def test_a_refusal_never_names_the_base_year_it_refuses():

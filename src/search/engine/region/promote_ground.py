@@ -334,7 +334,8 @@ def keeps_every_year(inp: ResubmitIdentityPayload) -> bool:
     so it reads each one: a stored definition (`ResubmitIdentityPayload.stored`), or a posted
     one of identity version 2, a composite of which is minted as itself. A narrower read would
     state fewer years than the dataset names and its build reads. A posted `spec1` composite
-    is answered over the years that convert, with a departure naming them."""
+    is answered over the years that convert, with a departure naming them, unless it serves a
+    later year (`_outlived_by_composite`)."""
     if inp.stored or inp.minted_as is not None:
         return True
     return inp.composite is not None and inp.composite.identity_version == 2
@@ -346,10 +347,10 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
     the period's window from here on (`_requested_window_for_id`), the plan is read over it
     and narrowed again, and the answer departs `year_unavailable` naming the table, as a
     fresh request's does. Otherwise `mat_result` as it is, as for an answer minted as a stored
-    definition (`keeps_every_year`), whose conversion refuses the year without a rate, as a
-    build does. Either way an answer
-    whose deflators leave out some entities' rows departs `year_unavailable` naming them
-    (`convertibility.deflator_omission_departure`)."""
+    definition (`keeps_every_year`) or as a composite that serves a year after the period
+    (`_outlived_by_composite`), whose conversion refuses the year without a rate, as a build
+    does. Either way an answer whose deflators leave out some entities' rows departs
+    `year_unavailable` naming them (`convertibility.deflator_omission_departure`)."""
     request = _converted_by(state)
     if request is None:
         return mat_result
@@ -365,7 +366,7 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
         if not keeps_every_year(state.inp)
         else None
     )
-    if period is not None:
+    if period is not None and not _outlived_by_composite(state, period):
         mat_result = _narrowed_to_period(state, mat_result, period)
     omission = deflator_omission_departure(
         state.narrowed_plan, request, coverage_index=state.coverage.index, catalogue=catalogue
@@ -373,6 +374,14 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
     if omission is not None:
         state.warnings.append(state.depart(*omission))
     return mat_result
+
+
+def _outlived_by_composite(state: _PromoteState, period: ConversionPeriod) -> bool:
+    """Whether the composite the answer is minted as serves a year after `period` ends. The
+    composite keeps the posted window (`CompositeMint.years`), so its latest year would lie
+    outside the narrowed one its headline names."""
+    years = state.composite.years if state.composite is not None else []
+    return bool(years) and years[-1] > period.years[-1]
 
 
 def _narrowed_to_period(
