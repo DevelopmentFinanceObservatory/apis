@@ -1159,19 +1159,29 @@ def read_withdrawn_datasets(tx: Transaction) -> tuple[WithdrawnDataset, ...]:
 
 
 def known_datasets(
-    tx: Transaction, ids: Mapping[str, Collection[str]], *, with_blocks: bool = True
+    tx: Transaction,
+    ids: Mapping[str, Collection[str]],
+    *,
+    with_blocks: bool = True,
+    blocks: Collection[tuple[str, str]] | None = None,
 ) -> list[KnownDataset]:
-    """The `KnownDataset` of each dataset of `ids`, which has its ids, in two reads by key."""
+    """The `KnownDataset` of each dataset of `ids`, which has its ids, in two reads by key. With
+    `blocks`, its `names` are those that the blocks of these (dataset, version) pairs keep, and
+    otherwise those of every block of it, lifted ones too."""
     every = sorted(set().union(*ids.values()))
     if not every:
         return []
     names: dict[str, set[str]] = {}
     if with_blocks:
+        kept, params = "", [every]
+        if blocks is not None:
+            kept = " AND (b.dataset_id, b.version_id) IN (SELECT * FROM unnest(%s::text[], %s::text[]))"
+            params += [[dataset for dataset, _ in blocks], [version for _, version in blocks]]
         # Read through `to_jsonb`, so a database without the column has no names.
         for row in tx.fetch_all(
             "SELECT b.dataset_id, to_jsonb(b) -> 'content_names' AS names "
-            "FROM datasets.dataset_block b WHERE b.dataset_id = ANY(%s)",
-            (every,),
+            f"FROM datasets.dataset_block b WHERE b.dataset_id = ANY(%s){kept}",
+            params,
         ):
             stored = cast("list[str] | None", row["names"]) or []
             names.setdefault(cast(str, row["dataset_id"]), set()).update(stored)

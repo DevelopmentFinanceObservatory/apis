@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -14,13 +13,13 @@ import pytest
 from dfo_apis.datasets.identities import dataset_ids
 from dfo_apis.datasets.serving.builds.keeping import import_refusal
 from dfo_apis.datasets.serving.builds.publication import blocked_build_problem
+from dfo_apis.search.families.dataset_content import stored_names
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
-from dfo_apis.stores.database.v2_versions import KnownDataset
 from dfo_apis.stores.specs.runtime import import_search_query, registry_bytes
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 
 _WDI, _CENSUS = "dc/base/WorldDevelopmentIndicators", "dc/base/Kenya_Census"
-_BLOCKED = "cv_" + "a" * 32
+_BLOCKED, _LIFTED = "cv_" + "a" * 32, "cv_" + "b" * 32
 
 
 def _growth(source: str | None = None) -> bytes:
@@ -58,15 +57,19 @@ _DEFINITIONS = {
 
 class _Transaction:
     """Answers the reads of `build_block` and `import_blocks`: the datasets `blocked`, the sources
-    each latest version `read` and each version taken down `withdrawn` did, and one derived dataset.
-    It counts the statements."""
+    each latest version `read` and each version taken down `withdrawn` did, one derived dataset,
+    and the names of the World Development Indicators that a `lifted` block of `plain` keeps. It
+    counts the statements."""
 
     def __init__(
         self,
         blocked: Collection[str],
         read: Mapping[str, str],
         withdrawn: Mapping[str, str] | None = None,
+        *,
+        lifted: bool = False,
     ) -> None:
+        self.lifted = lifted
         self.blocked, self.read, self.statements = blocked, read, 0
         self.withdrawn = read if withdrawn is None else withdrawn
 
@@ -89,6 +92,21 @@ class _Transaction:
                 for each in params[0]
                 if each in read
             ]
+        if sql.startswith("SELECT b.dataset_id, to_jsonb(b) "):
+            asked = (
+                params[0]
+                if len(params) == 1
+                else [d for d, v in zip(*params[1:], strict=True) if v == _LIFTED]
+            )
+            if not self.lifted or "plain" not in asked:
+                return []
+            names = stored_names(_DEFINITIONS["plain"], "2", sources=[_WDI])
+            return [{"dataset_id": "plain", "names": sorted(names)}]
+        if sql.startswith("SELECT spec_id, identity_version, identity_bytes "):
+            return [
+                {"spec_id": each, "identity_version": "2", "identity_bytes": _DEFINITIONS[each]}
+                for each in params[0]
+            ]
         assert "SELECT named, dataset_id FROM own" in sql
         return []
 
@@ -101,25 +119,6 @@ class _Transaction:
 
     def _block(self, dataset: str) -> dict[str, Any]:
         return vars(DatasetBlock(dataset, _BLOCKED, "version_withdrawn", "ops", datetime.now(UTC)))
-
-
-@pytest.fixture(autouse=True)
-def _stored(monkeypatch: pytest.MonkeyPatch) -> None:
-    def known(_tx: object, ids: Mapping[str, Collection[str]]) -> list[KnownDataset]:
-        return [
-            KnownDataset(id=each, ids=frozenset({each}), definitions=(("2", _DEFINITIONS[each]),))
-            for each in ids
-        ]
-
-    monkeypatch.setattr(
-        dataset_ids,
-        "v2_versions",
-        SimpleNamespace(
-            known_datasets=known,
-            latest_traces=dataset_ids.v2_versions.latest_traces,
-            recorded_traces=dataset_ids.v2_versions.recorded_traces,
-        ),
-    )
 
 
 @pytest.mark.parametrize(
@@ -153,6 +152,14 @@ def test_a_block_covers_the_source_of_the_version_taken_down(dataset: str, refus
     tx = _Transaction(["plain"], {"plain": _CENSUS}, {"plain": _WDI})
 
     assert (dataset_ids.build_block(tx, dataset) is not None) is refused
+
+
+@pytest.mark.parametrize(("dataset", "blocked"), [("wdi", "plain"), ("plain", "wdi")])
+def test_the_names_of_a_lifted_block_refuse_no_build(dataset: str, blocked: str) -> None:
+    """`plain` reads the census now, and its block for the other source was lifted."""
+    tx = _Transaction([blocked], {"plain": _CENSUS}, lifted=True)
+
+    assert dataset_ids.build_block(tx, dataset) is None
 
 
 @pytest.mark.parametrize(

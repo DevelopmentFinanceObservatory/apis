@@ -13,7 +13,7 @@ import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
-from functools import lru_cache
+from functools import lru_cache, partial
 from types import MappingProxyType
 from typing import cast
 
@@ -29,6 +29,7 @@ from dfo_apis.search.families.dataset_content import (
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock, DatasetIds
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.v2_versions import KnownDataset
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
@@ -52,13 +53,23 @@ def dataset_ids(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, Data
     datasets that no id links. With no graph release bound none has any."""
     linked = linked_ids(tx, dataset_ids)
     every = frozenset().union(*(ids.own for ids in linked.values()))
+    known = {
+        each.id: each for each in v2_versions.known_datasets(tx, {each: {each} for each in every})
+    }
+    return {
+        each: replace(ids, names=partial(_names_read, [known[own] for own in sorted(ids.own)]))
+        for each, ids in linked.items()
+    }
+
+
+def _names_read(datasets: Collection[KnownDataset], trace: Mapping[str, object]) -> frozenset[str]:
+    """The names of the content of `datasets`, the ids of one dataset, as the version with `trace`
+    read it."""
+    sources = source_refs_of(trace)
     try:
-        names = _names(
-            tx, {each: ids.own for each, ids in linked.items()}, _latest_sources(tx, every)
-        )
+        return frozenset().union(*(known_names(each, sources=sources) for each in datasets))
     except ReleaseNotBound:
-        return linked
-    return {each: replace(ids, names=names[each]) for each, ids in linked.items()}
+        return frozenset()
 
 
 def build_block(
@@ -132,7 +143,8 @@ def blocked_alike(
     version taken down records: its latest version can have read another source. A dataset that can be of several families shares only the content it reads
     with one (`dataset_content.read_names`), so it builds while another source of its measure is
     blocked. `sources` has what a build read, by dataset, in place of what its latest version
-    records.
+    records. The names a block keeps count for the pairs of `blocked` alone, and none for `own`,
+    since a lifted block says nothing of a build.
 
     Raises:
         ReleaseNotBound: `blocked` has a pair and no graph release is bound.
@@ -140,10 +152,10 @@ def blocked_alike(
     if not blocked:
         return set()
     built = {**_latest_sources(tx, own), **{each: [read] for each, read in sources.items()}}
-    names = _names(tx, {each: {each} for each in own}, built)
+    names = _names(tx, {each: {each} for each in own}, built, blocks=())
     reads = read_names(frozenset().union(*names.values()))
     withdrawn = _sources_of(v2_versions.recorded_traces(tx, blocked))
-    known = _names(tx, {each: {each} for each, _ in blocked}, withdrawn)
+    known = _names(tx, {each: {each} for each, _ in blocked}, withdrawn, blocks=blocked)
     return {each for each, its in known.items() if not reads.isdisjoint(its)}
 
 
@@ -151,11 +163,13 @@ def _names(
     tx: Transaction,
     ids: Mapping[str, Collection[str]],
     read: Mapping[str, Sequence[Collection[str]]],
+    *,
+    blocks: Collection[tuple[str, str]],
 ) -> dict[str, frozenset[str]]:
     """The names of the content of each dataset of `ids`, which has its ids. `read` has the sources
-    of each version of an id that counts."""
+    of each version of an id that counts, and `blocks` the pairs whose stored names do."""
     every = frozenset().union(*ids.values())
-    each_id = v2_versions.known_datasets(tx, {each: {each} for each in every})
+    each_id = v2_versions.known_datasets(tx, {each: {each} for each in every}, blocks=blocks)
     names = {
         each.id: frozenset().union(
             *(known_names(each, sources=sources) for sources in read.get(each.id, ((),)))

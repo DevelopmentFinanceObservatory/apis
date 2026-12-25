@@ -59,6 +59,14 @@ class DatasetBlock:
     lift_reason: str | None = None
 
 
+type NamesOf = Callable[[Mapping[str, object]], frozenset[str]]
+"""The names of a content, as the version with the given `trace` read it."""
+
+
+def _no_names(_trace: Mapping[str, object]) -> frozenset[str]:
+    return frozenset()
+
+
 @dataclass(frozen=True)
 class DatasetIds:
     """The ids of one dataset. `own` are the ids that name it: those rows bind to one another
@@ -66,14 +74,15 @@ class DatasetIds:
     block on one covers all. `possible` adds the ids its definition would have in another family,
     which can be datasets of another source with sound rows, so only the withdrawn rows are
     refused under them. `uncovered` has each version 1 id whose definition cannot be imported,
-    with why. `names` are those of its content (`search.families.dataset_content`), which another
-    dataset of the same content shares under an id that nothing here leads to."""
+    with why. `names` gives those of its content (`search.families.dataset_content`) as the
+    version with the given trace read it, which another dataset of the same content shares under an id
+    that nothing here leads to."""
 
     own: frozenset[str]
     imported: frozenset[str] = frozenset()
     possible: frozenset[str] = frozenset()
     uncovered: Mapping[str, str] = field(default_factory=dict)
-    names: frozenset[str] = frozenset()
+    names: NamesOf = _no_names
 
 
 type IdsOf = Callable[[Transaction, Collection[str]], Mapping[str, DatasetIds]]
@@ -127,7 +136,7 @@ def set_blocks(
     again, unless its version is one of `closed_now`, those the caller withdrew or revoked in this
     run: its lifted row is then written as a new one. With `source_corrected` a new row is written lifted at the time of the statement, which the
     caller runs once it holds its locks: it refuses only the builds that began before it. `names` are those
-    of the content of each dataset (`DatasetIds.names`), kept with the row since a definition can go
+    of the content of each dataset, kept with the row since a definition can go
     before the block."""
     datasets, version_ids = _columns(versions)
     if not datasets:
@@ -285,7 +294,8 @@ _TREE = f"""
 """
 _TREE_BLOCKS = f"""{_TREE}
     SELECT {", ".join(f"b.{name}" for name in _COLUMNS.split(", "))}
-    FROM tree JOIN datasets.dataset_block b ON b.dataset_id = tree.dataset_id
+    FROM (SELECT DISTINCT dataset_id FROM tree) AS tree
+    JOIN datasets.dataset_block b ON b.dataset_id = tree.dataset_id
 """
 
 

@@ -17,7 +17,7 @@ closed, which decides what a lift frees (`takedown_causes`). Every function runs
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence, Set
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any, Literal, NamedTuple, cast, get_args
 
@@ -198,7 +198,8 @@ class ApiFamily:
 class _Row:
     """A stored version. `base` is the v1 version it groups or cuts, and `summed` whether it is a
     grouping, `None` when no record says, or for a v2 one whether it is made of others. `rows` is the
-    number of its rows, `None` when no record says, and `figures` is `has_figures`. `refused` says that it is revoked or
+    number of its rows, `None` when no record says, and `figures` is `has_figures`. `trace` has
+    what it records of the sources its rows were read from. `refused` says that it is revoked or
     withdrawn."""
 
     dataset: str
@@ -210,6 +211,7 @@ class _Row:
     figures: bool
     v2: bool
     refused: bool
+    trace: Mapping[str, object] = field(compare=False)
 
     @property
     def pair(self) -> Pair:
@@ -292,7 +294,8 @@ class _Stored:
                 base_content_version AS base, frame_summed AS summed,
                 (r.coverage ->> 'rows')::numeric::bigint AS rows, {has_figures("r.coverage", "r.trace")} AS figures,
                 false AS v2, EXISTS (SELECT 1 FROM datasets.version_revocation x
-                    WHERE x.subject_id = r.subject_id AND x.content_version = r.content_version) AS refused
+                    WHERE x.subject_id = r.subject_id AND x.content_version = r.content_version) AS refused,
+                r.trace -> 'facets' AS facets, r.trace -> 'components' AS components
             FROM datasets.version_record r WHERE subject_id IN (SELECT unnest(%s::text[])
                 UNION SELECT subject_id FROM datasets.version_record
                 WHERE content_version = ANY(%s) OR frame_sha256 = ANY(%s)
@@ -302,15 +305,17 @@ class _Stored:
             UNION ALL SELECT dataset_id, id, facts ->> 'rows_sha256', NULL, inputs <> '{{}}'::jsonb,
                 (facts #>> '{{coverage,rows}}')::numeric::bigint,
                 {has_figures("v.facts -> 'coverage'", "v.manifest -> 'trace'")},
-                true, EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)
+                true, EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id),
+                v.manifest #> '{{trace,facets}}', v.manifest #> '{{trace,components}}'
             FROM datasets.v2_version v
             WHERE dataset_id = ANY(%s) OR id = ANY(%s) OR facts ->> 'rows_sha256' = ANY(%s)
                 OR facts ->> 'rows_sha256' IS NULL
             """,
             (named, minted, digests, digests, named, ids, digests),
         ):
-            row = _Row(**cast("dict[str, Any]", fields))
-            self._add(row)
+            told = cast("dict[str, Any]", dict(fields))
+            trace = {"facets": told.pop("facets") or (), "components": told.pop("components") or ()}
+            self._add(_Row(**told, trace=trace))
         self._read_ids()
         self.link(dataset for dataset, _ in self.api if dataset.startswith("spec_"))
         return True
@@ -361,7 +366,7 @@ class _Stored:
 class _Root:
     """A version taken down: its `dataset`, every id a row gives that (`named`), the v1 datasets of
     the pairs mapped to it (`mapped_from`), and the v1 `pairs` closed with it from the start: those
-    the version map binds to a v2 one, or the `api` one itself. `ids` are all of the dataset's, and `names` those of its content."""
+    the version map binds to a v2 one, or the `api` one itself. `ids` are all of the dataset's, and `names` those of its content as the version read it."""
 
     dataset: str | None = None
     named: Set[str] = frozenset()
@@ -382,7 +387,8 @@ def _closed(stored: _Stored, root: _Root) -> set[Pair]:
     2. its record says that it groups or cuts a closed one;
     3. it is a base version or a cut of one, its digest is that of a closed base version or of a
        recorded part of one, and its definition can have the dataset of that
-       (`DatasetIds.possible`) or has its content (`DatasetIds.names`). When no record
+       (`DatasetIds.possible`) or has its content (`DatasetIds.names`), each as the version with
+       the rows read it, since the latest one can have read another source. When no record
        says that the rows are figures of one source (`has_figures`), as for an empty frame, the
        dataset has to be its own (`DatasetIds.own`).
 
@@ -400,12 +406,13 @@ def _closed(stored: _Stored, root: _Root) -> set[Pair]:
                 closed.add(row.pair)
             elif row.token in owners and row.is_part and not row.summed:
                 its = stored.ids[row.dataset]
-                can_have = its.possible | its.names if row.token in stored.figures else its.own
+                names = its.names(row.trace)
+                can_have = its.possible | names if row.token in stored.figures else its.own
                 if row.token in stored.frames and can_have & owners[row.token]:
                     closed.add(row.pair)
             if row.pair in closed and row.is_part:
                 its = stored.ids[row.dataset]
-                owners.setdefault(row.token, set()).update(its.own | its.names)
+                owners.setdefault(row.token, set()).update(its.own | its.names(row.trace))
     return closed
 
 
@@ -472,6 +479,7 @@ def _reach(tx: Transaction, stored: _Stored, roots: Mapping[str, _Root]) -> dict
         row = stored.api[cast(str, root.dataset), key] if root.api else stored.v2.get(key)
         derived = row is not None and row.v2 and not row.is_base
         digest = None if row is None else row.digest
+        trace: Mapping[str, object] = {} if row is None else row.trace
         if digest is None and not root.api:
             # Once the row is gone, a record of the dataset has the digest that makes the id.
             held = {each.digest for each in stored.api.values() if each.dataset in own[key]}
@@ -486,7 +494,7 @@ def _reach(tx: Transaction, stored: _Stored, roots: Mapping[str, _Root]) -> dict
             token=token if root.api or digest is not None else None,
             derived=derived,
             ids=set().union(*(stored.ids[each].own for each in named)),
-            names=set().union(*(stored.ids[each].names for each in named)),
+            names=set().union(*(stored.ids[each].names(trace) for each in named)),
         )
         if digest is not None:
             stored.digests[token] = digest

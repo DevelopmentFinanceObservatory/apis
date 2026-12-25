@@ -569,8 +569,8 @@ def test_a_dataset_that_names_no_source_is_taken_down_as_the_source_it_read(
     assert isinstance(_v2_build(store, jobs, other, _CORRECTED, source=_CENSUS), Published)
 
 
-def test_a_takedown_of_an_older_version_names_the_source_it_read(store, buckets, command):
-    """The latest version read another source, whose dataset holds sound figures."""
+def _source_changed(store) -> str:
+    """The dataset of `_GROWTH`, whose version `_V1` read one source and whose latest another."""
     dataset = _posted(store, _GROWTH)
     _recorded(store, dataset)
     LiveVersionRecordWriter(store=store).record_version(
@@ -588,6 +588,26 @@ def test_a_takedown_of_an_older_version_names_the_source_it_read(store, buckets,
         dataset,
         _CUT,
     )
+    return dataset
+
+
+def test_a_takedown_closes_the_older_version_that_read_the_same_source(
+    store, jobs, buckets, command
+):
+    """No id leads from the dataset that names its source to the one that does not, and the latest
+    version of that read another."""
+    dataset = _source_changed(store)
+    named, _ = _on_v2(_GROWTH, _WDI)
+    _publish(store, jobs, buckets, named, _cv(named), manifest=_read_from(_WDI))
+
+    _, lines = command(buckets, _cv(named))
+
+    assert _line(lines, "datasets_version_taken_down")["revoked_pairs"] == [f"{dataset}@{_V1}"]
+
+
+def test_a_takedown_of_an_older_version_names_the_source_it_read(store, buckets, command):
+    """The latest version read another source, whose dataset holds sound figures."""
+    dataset = _source_changed(store)
     (_, taken), (_, sound) = (_on_v2(_GROWTH, each) for each in (_WDI, _CENSUS))
 
     command(buckets, f"{dataset}@{_V1}")
