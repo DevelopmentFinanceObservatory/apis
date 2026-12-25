@@ -47,10 +47,12 @@ class SharedAmountsCause(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class SharedAmountsRefusal:
-    """Why a step is refused: the `cause`, and the `detail` that says what to do instead."""
+    """Why a step is refused: the `cause`, and the `detail` that says what to do instead. `amounts`
+    are those that `detail` names, in its words, and none where it names none."""
 
     cause: SharedAmountsCause
     detail: str
+    amounts: tuple[str, ...]
 
 
 def series_counted_twice(
@@ -70,6 +72,7 @@ def series_counted_twice(
         SharedAmountsCause.SERIES_COUNTED_TWICE,
         f"{_opening(_related(labels, relation, both=_both(labels)))}, so adding the two counts "
         f"the same amounts twice. {edit}",
+        named_amounts(*labels),
     )
 
 
@@ -94,6 +97,7 @@ def amount_added_twice(
         SharedAmountsCause.SERIES_COUNTED_TWICE,
         f"{_opening(amount)} {where}, so adding "
         "them counts it twice. Leave it out of one of the two, so that it is read once.",
+        (amount,) if label else (),
     )
 
 
@@ -115,11 +119,13 @@ _AT_ONE_DATE = "an amount at one date, such as a debt owed at the end of a year"
 def stock_added_over_years(label: str, *, part: str = "") -> SharedAmountsRefusal:
     """The refusal of a step that adds the years of an amount of money held or owed at one date.
     `part` is the label of a series inside it, where one of the years is of that."""
-    has = f", and includes {part}" if part and part != label else ""
+    inside = part if part != label else ""
+    has = f", and includes {inside}" if inside else ""
     return SharedAmountsRefusal(
         SharedAmountsCause.STOCK_ADDED_OVER_YEARS,
-        f"{_opening(label)} is {_AT_ONE_DATE}{has}, so adding years counts the same money again. "
-        'Use the latest year, or send operation "mean".',
+        f"{_opening(label or 'a series')} is {_AT_ONE_DATE}{has}, so adding years counts the same "
+        'money again. Use the latest year, or send operation "mean".',
+        ((label, inside) if inside else (label,)) if label else (),
     )
 
 
@@ -146,7 +152,9 @@ def share_part_outside(
         )
     else:
         fault = f"{_opening(part)} is not part of {whole}, so it cannot be a share of that total."
-    return SharedAmountsRefusal(SharedAmountsCause.SHARE_PART_OUTSIDE, f"{fault} {_AS_A_RATIO}")
+    return SharedAmountsRefusal(
+        SharedAmountsCause.SHARE_PART_OUTSIDE, f"{fault} {_AS_A_RATIO}", (part, whole)
+    )
 
 
 def series_overlap_message(
@@ -176,12 +184,15 @@ def series_overlap_message(
 
 
 def passed_on_message(
-    labels: Labels, donors: tuple[str, str], *, period: str = "", taken_away: bool = False
+    amounts: Sequence[str],
+    donors: tuple[str, str],
+    *,
+    period: str = "",
+    taken_away: bool = False,
 ) -> str:
-    """The `AMOUNTS_OVERLAP` message for amounts of two `donors`, one of which may give again money
-    that the other gave it, or of one group of donors where some may. `labels` are those of their
-    series, in the same order, and may be one label twice."""
-    named = [f"{label} from {donor}" for label, donor in zip(labels, donors, strict=True)]
+    """The `AMOUNTS_OVERLAP` message for the `amounts` of two `donors`, one of which may give again
+    money that the other gave it, or of one group of donors where some may. Each of the `amounts`
+    has its donor in it (`amount_of`), and there is one where both are called the same."""
     does = "takes away" if taken_away else "adds up or averages"
     counts = "take the same amounts away twice" if taken_away else "count the same amounts twice"
     when = f" for {period}" if period else ""
@@ -191,8 +202,7 @@ def passed_on_message(
         else "One of the two donors may pass on money the other gave it"
     )
     return (
-        f"A figure here {does} {' and '.join(dict.fromkeys(named))}{when}. {passes}, so the figure "
-        f"may {counts}."
+        f"A figure here {does} {' and '.join(amounts)}{when}. {passes}, so the figure may {counts}."
     )
 
 
@@ -265,6 +275,12 @@ def share_unsettled_message(
         "not be a true share"
     )
     return f"A figure here gives {part} as a share of {whole}. {known}. {_AS_A_RATIO}"
+
+
+def named_amounts(*labels: str) -> tuple[str, ...]:
+    """The `labels` as the amounts that a sentence names, and none where one of them is missing,
+    since the sentence then names neither."""
+    return labels if all(labels) else ()
 
 
 def _opening(text: str) -> str:

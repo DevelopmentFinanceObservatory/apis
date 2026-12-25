@@ -587,6 +587,7 @@ def test_a_build_that_adds_the_years_of_a_debt_fails_and_stores_nothing(rig, mon
     assert problem["params"]["periods"] == ["2015", "2016"]
     assert problem["params"]["step"] == "total"
     assert [each["id"] for each in problem["params"]["members"]] == [_DEBT]
+    assert all(each in problem["detail"] for each in problem["params"].get("amounts", ()))
     assert _DEBT not in problem["detail"]
     assert problem["detail"].count("An input of this calculation") == bool(depth)
     assert problem["detail"].endswith("again without the fault.") == bool(depth)

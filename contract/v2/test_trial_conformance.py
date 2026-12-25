@@ -1845,7 +1845,8 @@ def test_an_overlap_names_its_members_or_carries_no_params():
 def test_an_amounts_overlap_names_its_series_or_carries_no_params():
     bare = {"code": "amounts_overlap", "severity": "warn"}
     aid, grants = ({"id": "dc/aid", "label": "Total aid"}, {"id": "dc/grants", "label": "Grants"})
-    for params in (None, {"members": [aid]}, {"members": [aid, grants], "period": "2020"}):
+    named = {"members": [aid, aid], "amounts": ['"Total aid" in Kenya', '"Total aid" in Chad']}
+    for params in (None, {"members": [aid]}, {"members": [aid, grants], "period": "2020"}, named):
         warning = bare if params is None else {**bare, "params": params}
         assert schema_errors(warning, "Warning") == [], params
     for wrong in (
@@ -1853,6 +1854,8 @@ def test_an_amounts_overlap_names_its_series_or_carries_no_params():
         {"members": []},
         {"members": [aid, grants, aid]},
         {"members": [aid, "dc/grants"]},
+        {"members": [aid], "amounts": []},
+        {"members": [aid], "amounts": [aid]},
     ):
         assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
 

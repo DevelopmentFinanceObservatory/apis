@@ -35,36 +35,41 @@ AID = ("Total aid", "Grants")
 FORMS = ("Net aid", "Gross aid")
 SAME = ("Grants", "Grants")
 
-REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
+REFUSALS: list[tuple[SharedAmountsRefusal, str, str, tuple[str, ...]]] = [
     (
         series_counted_twice(AID, INCLUDES),
         "series_counted_twice",
         "Total aid includes Grants, so adding the two counts the same amounts twice. Use Total aid "
         'alone, or send operation "difference" to compare them.',
+        AID,
     ),
     (
         series_counted_twice(FORMS, OVERLAPS),
         "series_counted_twice",
         "Net aid and Gross aid count some of the same amounts, so adding the two counts the same "
         'amounts twice. Use one of the two, or send operation "difference" to compare them.',
+        FORMS,
     ),
     (
         series_counted_twice(("Aid", "ODA"), EQUAL),
         "series_counted_twice",
         "Aid and ODA are the same amounts, so adding the two counts the same amounts twice. Use "
         "one of the two.",
+        ("Aid", "ODA"),
     ),
     (
         series_counted_twice(AID, INCLUDES, in_one_input=True),
         "series_counted_twice",
         "Total aid includes Grants, so adding the two counts the same amounts twice. Pick one of "
         "the two in the input that has both.",
+        AID,
     ),
     (
         series_counted_twice(SAME, INCLUDES),
         "series_counted_twice",
         "Two series named Grants overlap, as one has the other, so adding the two counts the same "
         'amounts twice. Use one of the two, or send operation "difference" to compare them.',
+        SAME,
     ),
     (
         stock_added_over_years("Debt stock"),
@@ -72,6 +77,7 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
         "Debt stock is an amount at one date, such as a debt owed at the end of a year, so "
         "adding years counts the same money again. Use "
         'the latest year, or send operation "mean".',
+        ("Debt stock",),
     ),
     (
         stock_added_over_years("Total debt", part="Long-term debt"),
@@ -79,6 +85,7 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
         "Total debt is an amount at one date, such as a debt owed at the end of a year, and "
         "includes Long-term debt, so adding years counts "
         'the same money again. Use the latest year, or send operation "mean".',
+        ("Total debt", "Long-term debt"),
     ),
     (
         share_part_outside("Medical research", "Health", coded_under_whole=True),
@@ -87,24 +94,28 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
         "research, so it cannot be the total of this share. Divide by the sum of the two and of "
         "the other codes under it. To divide one by the other as a ratio, send operation "
         '"quotient".',
+        ("Medical research", "Health"),
     ),
     (
         share_part_outside("Grants", "Loans"),
         "share_part_outside",
         "Grants is not part of Loans, so it cannot be a share of that total. To divide one by the "
         'other as a ratio, send operation "quotient".',
+        ("Grants", "Loans"),
     ),
     (
         share_part_outside("Total aid", "Aid to health", whole_inside_part=True),
         "share_part_outside",
         "Total aid includes Aid to health, so the total of this share is inside its part. Swap the "
         'two to get the share. To divide one by the other as a ratio, send operation "quotient".',
+        ("Total aid", "Aid to health"),
     ),
     (
         amount_added_twice("total debt", ["2019", "2021"], name="Kenya", role="observationAbout"),
         "series_counted_twice",
         "Total debt in Kenya for 2019 and 2021 is in two of the sums added here, so adding them "
         "counts it twice. Leave it out of one of the two, so that it is read once.",
+        ("total debt in Kenya",),
     ),
     (
         amount_added_twice(
@@ -113,46 +124,73 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
         "series_counted_twice",
         "ODA from Germany for 2018, 2019, and 2021 is in two of the sums added here, so adding "
         "them counts it twice. Leave it out of one of the two, so that it is read once.",
+        ("ODA from Germany",),
     ),
     (
         amount_added_twice("ODA", ["2018", "2019"], in_every_period=True),
         "series_counted_twice",
         "ODA is in two of the sums added here in every year that has it, so adding them counts it twice. "
         "Leave it out of one of the two, so that it is read once.",
+        ("ODA",),
     ),
     (
         amount_added_twice("ODA", ["2018-01", "2018-02"], in_every_period=True),
         "series_counted_twice",
         "ODA is in two of the sums added here in every period that has it, so adding them counts it twice. "
         "Leave it out of one of the two, so that it is read once.",
+        ("ODA",),
     ),
     (
         amount_added_twice("ODA", ["2018"], in_every_period=True),
         "series_counted_twice",
         "ODA for 2018 is in two of the sums added here, so adding them counts it twice. Leave it "
         "out of one of the two, so that it is read once.",
+        ("ODA",),
     ),
     (
         amount_added_twice("ODA", ["2018", "2019", "2020", "2021"]),
         "series_counted_twice",
         "ODA for 4 periods from 2018 to 2021 is in two of the sums added here, so adding them "
         "counts it twice. Leave it out of one of the two, so that it is read once.",
+        ("ODA",),
+    ),
+    (
+        series_counted_twice(("", ""), INCLUDES),
+        "series_counted_twice",
+        "Two series overlap, as one has the other, so adding the two counts the same amounts "
+        'twice. Use one of the two, or send operation "difference" to compare them.',
+        (),
+    ),
+    (
+        stock_added_over_years(""),
+        "stock_added_over_years",
+        "A series is an amount at one date, such as a debt owed at the end of a year, so adding "
+        'years counts the same money again. Use the latest year, or send operation "mean".',
+        (),
+    ),
+    (
+        amount_added_twice("", ["2018"]),
+        "series_counted_twice",
+        "One amount for 2018 is in two of the sums added here, so adding them counts it twice. "
+        "Leave it out of one of the two, so that it is read once.",
+        (),
     ),
 ]
 
 
-@pytest.mark.parametrize(("refusal", "cause", "detail"), REFUSALS)
+@pytest.mark.parametrize(("refusal", "cause", "detail", "amounts"), REFUSALS)
 def test_a_refusal_answers_its_cause_and_says_what_to_do_instead(
-    refusal: SharedAmountsRefusal, cause: str, detail: str
+    refusal: SharedAmountsRefusal, cause: str, detail: str, amounts: tuple[str, ...]
 ) -> None:
     body = error_body(stored_problem({"code": refusal.cause.value, "detail": refusal.detail}))
     assert (body["code"], body["status"], body["cause"]) == ("derive_step_invalid", 422, cause)
     assert body["detail"] == detail
+    assert refusal.amounts == amounts
 
 
 def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
     declared = document()["x-problem-registry"]["derive_step_invalid"]["causes"]
-    assert {refusal.cause for refusal, _, _ in REFUSALS} == set(SharedAmountsCause)
+    assert {refusal.cause for refusal, *_ in REFUSALS} == set(SharedAmountsCause)
     assert set(SharedAmountsCause) <= set(declared)
     assert AMOUNTS_OVERLAP in warning_codes()
 
@@ -203,20 +241,29 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
             "amounts, so the figure may count the same amounts twice.",
         ),
         (
-            passed_on_message(("Imputed aid", "Outflows"), ("France", "World Bank"), period="2021"),
+            passed_on_message(
+                ("Imputed aid from France", "Outflows from World Bank"),
+                ("France", "World Bank"),
+                period="2021",
+            ),
             "A figure here adds up or averages Imputed aid from France and Outflows from World "
             "Bank for 2021. One of the two donors may pass on money the other gave it, so the "
             "figure may count the same amounts twice.",
         ),
         (
-            passed_on_message(("Total ODA", "Total ODA"), ("France", "Multilaterals")),
+            passed_on_message(
+                ("Total ODA from France", "Total ODA from Multilaterals"),
+                ("France", "Multilaterals"),
+            ),
             "A figure here adds up or averages Total ODA from France and Total ODA from "
             "Multilaterals. One of the two donors may pass on money the other gave it, so the "
             "figure may count the same amounts twice.",
         ),
         (
             passed_on_message(
-                ("Imputed aid", "Outflows"), ("All donors", "All donors"), taken_away=True
+                ("Imputed aid from All donors", "Outflows from All donors"),
+                ("All donors", "All donors"),
+                taken_away=True,
             ),
             "A figure here takes away Imputed aid from All donors and Outflows from All donors. "
             "Some of the donors in All donors may pass on money that others in it gave them, so "

@@ -45,6 +45,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     added_over_years_message,
     amount_added_twice,
     amount_of,
+    named_amounts,
     passed_on_message,
     series_counted_twice,
     series_overlap_message,
@@ -384,13 +385,14 @@ def cautions(
     warnings: list[dict[str, object]] = []
     for fault in series_faults(evaluation):
         step = _step_of(fault, evaluation=evaluation, words=words)
+        detail, amounts = _caution(fault, step=step, words=words)
         warnings.append(
             {
                 "code": AMOUNTS_OVERLAP,
                 "severity": AMOUNTS_OVERLAP_SEVERITY,
-                "detail": _caution(fault, step=step, words=words),
+                "detail": detail,
                 "params": {
-                    **_params(fault, step=step, words=words),
+                    **_params(fault, amounts, step=step, words=words),
                     "check": _check_of(fault),
                     **(
                         {"cause": str(_refusal(fault, step=step, words=words).cause)}
@@ -443,43 +445,54 @@ _NOT_NAMED = {"financingProvider": "one donor", "financingRecipient": "one recip
 """What a sentence calls a donor or a recipient with no name. A place is one place."""
 
 
-def _caution(fault: Fault, *, step: str, words: SeriesWords) -> str:
-    """The sentence of `fault` in a version that has it."""
+def _caution(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, tuple[str, ...]]:
+    """The sentence of `fault` in a version that has it, and the amounts the sentence names."""
     match fault:
         case CountedTwice(periods=periods) if periods:
-            return _refusal(fault, step=step, words=words).detail
+            refusal = _refusal(fault, step=step, words=words)
+            return refusal.detail, refusal.amounts
         case CountedTwice(series=(one, other), donors=(giver, passer)):
             labels = words.pair(one, other, step=step)
-            return passed_on_message(
-                (labels[0] or "an amount", labels[1] or "an amount"),
-                (words.names.get(giver, "one donor"), words.names.get(passer, "another donor")),
-                period=fault.period,
-                taken_away=fault.taken_away,
+            donors = words.names.get(giver, "one donor"), words.names.get(passer, "another donor")
+            amounts = tuple(
+                dict.fromkeys(
+                    amount_of(label or "an amount", donor, role="financingProvider")
+                    for label, donor in zip(labels, donors, strict=True)
+                )
             )
+            detail = passed_on_message(
+                amounts, donors, period=fault.period, taken_away=fault.taken_away
+            )
+            return detail, amounts if all(labels) else ()
         case CountedTwice(series=(one, other)):
-            return series_overlap_message(
-                words.pair(one, other, step=step),
+            labels = words.pair(one, other, step=step)
+            detail = series_overlap_message(
+                labels,
                 fault.relation or SeriesRelation.NOT_KNOWN,
                 period=fault.period,
                 taken_away=fault.taken_away,
                 certain=fault.certain,
             )
+            return detail, named_amounts(*labels)
         case AddedOverYears():
+            label = words.label(fault.series, step=step)
             counted = {AtOneDate.MONEY: "money", AtOneDate.PEOPLE: "people"}
-            return added_over_years_message(
-                words.label(fault.series, step=step) or "a series",
+            detail = added_over_years_message(
+                label or "a series",
                 cast(Any, counted.get(fault.at_one_date, "not_known")),
                 certain=fault.certain,
             )
+            return detail, named_amounts(label)
         case PartOfNoWhole() if fault.certain:
-            return _refusal(fault, step=step, words=words).detail
+            refusal = _refusal(fault, step=step, words=words)
+            return refusal.detail, refusal.amounts
         case PartOfNoWhole():
             part, whole = words.share_labels(fault, step=step)
             lacking = ""
             if fault.lacking:
                 lacking = words.names.get(fault.refs[0]) if fault.refs else None
                 lacking = lacking or _NOT_NAMED.get(fault.dimension, "one place")
-            return share_unsettled_message(
+            detail = share_unsettled_message(
                 part,
                 whole,
                 partly=fault.fault is ShareFault.PARTLY,
@@ -487,6 +500,7 @@ def _caution(fault: Fault, *, step: str, words: SeriesWords) -> str:
                 role=fault.dimension,
                 period=fault.period,
             )
+            return detail, (part, whole)
     raise ValueError(f"{fault} has no series")
 
 
@@ -497,17 +511,25 @@ def _step_of(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> str
     return step_names(words.definition, evaluation.tree)[fault.node]
 
 
-def _params(fault: Fault, *, step: str, words: SeriesWords) -> dict[str, Any]:
-    """The series of `fault`, the inputs that have them, and the period where it has one."""
-    series: tuple[str, ...] = (
-        tuple(each for each in (fault.series, fault.part) if each)
-        if isinstance(fault, AddedOverYears)
-        else tuple(dict.fromkeys(fault.series))
-    )
+def _params(
+    fault: Fault, amounts: Sequence[str], *, step: str, words: SeriesWords
+) -> dict[str, Any]:
+    """The series of `fault`, the inputs that have them, the `amounts` its sentence names where it
+    names any, and the period where it has one. A share has the series of its part and of its whole,
+    which can be one series twice."""
+    series: tuple[str, ...]
+    match fault:
+        case AddedOverYears():
+            series = tuple(each for each in (fault.series, fault.part) if each)
+        case PartOfNoWhole():
+            series = fault.series
+        case CountedTwice():
+            series = tuple(dict.fromkeys(fault.series))
     period = "" if isinstance(fault, AddedOverYears) else fault.period
     return {
         "inputs": sorted({each for ref in series for each in words.inputs(ref, step=step)}),
         "members": [words.node(ref, step=step) for ref in series],
+        **({"amounts": [*amounts]} if amounts else {}),
         **({"period": period} if period else {}),
         **(
             {}
@@ -521,7 +543,7 @@ def _told(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> dict[s
     """The members of a problem that say what `fault` is, and in which step."""
     name = _step_of(fault, evaluation=evaluation, words=words)
     refusal = _refusal(fault, step=name, words=words)
-    params = {"step": name, **_params(fault, step=name, words=words)}
+    params = {"step": name, **_params(fault, refusal.amounts, step=name, words=words)}
     where = "" if fault.node is None else f" The fault is in the step {name}"
     if where and params["inputs"]:
         where += f", which reads {listed(params['inputs'])}"
@@ -559,7 +581,7 @@ def _refusal(fault: Fault, *, step: str, words: SeriesWords) -> SharedAmountsRef
                 label, inside = words.pair(one, part, step=step)
             else:
                 label, inside = words.label(one, step=step), ""
-            return stock_added_over_years(label or "a series", part=inside)
+            return stock_added_over_years(label, part=inside)
         case PartOfNoWhole():
             part, whole = words.share_labels(fault, step=step)
             return share_part_outside(

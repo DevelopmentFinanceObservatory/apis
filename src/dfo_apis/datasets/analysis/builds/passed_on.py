@@ -282,9 +282,10 @@ def _what(warning: Caution) -> tuple[str, str] | None:
         case code if code in (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP):
             # The two that overlap are the same in another year and under another name. A check that
             # could not be made names none, and its sentence says which it is. One series pair can have
-            # a fault in the figures, the years and the share.
+            # a fault in the figures, the years and the share. A share of one series can name it once
+            # or twice.
             params = warning.get("params", {})
-            members = sorted(each["id"] for each in params.get("members", ()))
+            members = sorted({each["id"] for each in params.get("members", ())})
             return code, json.dumps([params.get("check"), members or warning.get("detail")])
         case code if code == MEASURES_MIXED or lacks_codes(warning):
             return code, json.dumps(warning.get("params"), sort_keys=True)

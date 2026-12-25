@@ -349,10 +349,12 @@ def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_inp
     own = {**inner, "params": {"members": members, "inputs": ["a"]}}
     named = [{"id": "Debt", "label": "Debt stocks"}]
     in_another_year = {**own, "params": {"members": named, "period": "2015"}}
+    named_twice = {**own, "params": {"members": [*named, *named], "amounts": ["Debt in Kenya"]}}
     of_another = {**own, "params": {"members": [{"id": "Aid", "label": "Aid"}]}}
 
     assert _passed({"a": [inner]}, _rank(), own=(own,)) == []
     assert _passed({"a": [inner]}, _rank(), own=(in_another_year,)) == []
+    assert _passed({"a": [inner]}, _rank(), own=(named_twice,)) == []
     assert len(_passed({"a": [inner]}, _rank(), own=(of_another,))) == 1
     [warning] = _passed({"a": [inner]}, _rank())
     assert (warning["inputs"], warning["params"]) == (["a"], {"members": members})
