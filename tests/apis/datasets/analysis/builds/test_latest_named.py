@@ -8,7 +8,8 @@ from collections.abc import Mapping, Sequence
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.run.anchor import ResolvedPeriods
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.run.anchor import Newer, ResolvedPeriods
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import base_lines, tree_lines
 from dfo_apis.datasets.analysis.builds.tree import derived_request
@@ -100,6 +101,9 @@ def _latest(
     return resolved
 
 
+_LAPSED = {"KEN": (2015, 2023), "CHL": (1999, 2015), "KOR": (1999,)}
+
+
 _TWO = {"FRA": (2021, 2022, 2023), "DEU": (2021, 2022)}
 # Every other place of a group has 2023, and one stops in 2021.
 _GROUP = {f"P{at:02}": (2021, 2023) for at in range(16)} | {"P16": (2021,)}
@@ -170,6 +174,26 @@ _GROUP = {f"P{at:02}": (2021, 2023) for at in range(16)} | {"P16": (2021,)}
             1,
             None,
             id="six-years-back",
+        ),
+        pytest.param(
+            {"a": _LAPSED},
+            {"a": [*_LAPSED]},
+            [_TOP],
+            "2015",
+            ("2023", "named1"),
+            2,
+            None,
+            id="half-stopped-long-ago",
+        ),
+        pytest.param(
+            {"a": {**_LAPSED, "UGA": (2022,), "TZA": (2022, 1999), "GHA": (1999,)}},
+            {"a": [*_LAPSED, "UGA", "TZA", "GHA"]},
+            [_TOP],
+            "1999",
+            ("1999", "half1"),
+            2,
+            None,
+            id="no-recent-year-in-common",
         ),
         pytest.param(
             {
@@ -256,3 +280,21 @@ def test_steps_keep_the_places_a_definition_names():
         "both": {"place"},
         "back": {"place"},
     }
+
+
+def test_named_places_have_a_latest_year_where_no_year_is_held_by_half():
+    thin = {"FRA": (2022, 2020), "DEU": (2020,), "KOR": (2005,), "ITA": (2004,), "ESP": (2003,)}
+
+    with pytest.raises(AnalysisRefused):
+        _latest({"a": thin}, [_TOP], listed={"a": [*thin]}, asks=False)
+    build = _latest({"a": thin}, [_TOP], listed={"a": [*thin]}, asks=True)
+
+    assert (build.period, build.rule) == ("2020", "named1")
+    assert {each.coordinates["observationAbout"] for each in build.left_out} == {
+        "country/KOR",
+        "country/ITA",
+        "country/ESP",
+    }
+    assert build.newer == Newer(period="2022", without=(("country/DEU",),))
+    with pytest.raises(AnalysisRefused):
+        _latest({"a": thin}, [_TOP], listed={"a": None}, asks=True)

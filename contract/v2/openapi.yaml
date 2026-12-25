@@ -6183,7 +6183,7 @@ components:
           items: { $ref: "#/components/schemas/LabelledNode" }
         resolved_periods:
           type: object
-          description: What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides, also where one of the two inputs alone is read through a relative period and the other keeps its years. Where a definition or a filter lists 2 to 16 places or parties, the reader names them, and the rule is named1, the newest such period that every one of them has, where it is no more than 5 years older than the one half1 gives. A year without a row that counts as zero, in which another series of the input has a row, is one they have, and the rows of that year then state the zero. A longer list, or a role left open, is a group, for which half1 stands. Where no period meets the pairs or the names, the period is the one the rule gives without them, and left_out has the series that lack it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.
+          description: What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides, also where one of the two inputs alone is read through a relative period and the other keeps its years. Where a definition or a filter lists 2 to 16 places or parties, the reader names them, and the rule is named1, the newest such period that every one of them has, where it is no more than 5 years older than the one half1 gives. Where half1 gives no period, or one more than 5 years older than the newest any of the named has, it is the newest that all of them with a value in those 5 years have, and the others are left out. A year without a row that counts as zero, in which another series of the input has a row, is one they have, and the rows of that year then state the zero. A longer list, or a role left open, is a group, for which half1 stands. Where no period meets the pairs or the names, the period is the one the rule gives without them, and left_out has the series that lack it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.
           dependentRequired:
             period: [rule, left_out]
             rule: [period, left_out]
@@ -6198,7 +6198,7 @@ components:
               description: The latest period the relative periods count from.
             rule:
               type: string
-              description: The rule that chose the period, for a derived dataset half1 or, where every named place or party has the period and half1 alone would give another, named1.
+              description: The rule that chose the period, for a derived dataset half1 or, where every named place or party with a recent value has the period and half1 alone would give another or none, named1.
             left_out:
               type: array
               description: The series that hold no value at the period.
@@ -6212,7 +6212,7 @@ components:
                   label: { type: string }
             newer:
               type: object
-              description: The later period that half1 alone gives, where the period is an older one because some of the named places or parties have no value in it. A warning date_coverage_partial names them.
+              description: The later period that half1 alone gives, or the newest any of the named has where half1 gives none or one more than 5 years older, where the period is an older one because some of the named places or parties have no value in it. A warning date_coverage_partial names them.
               required: [period, without]
               properties:
                 period: { type: string }

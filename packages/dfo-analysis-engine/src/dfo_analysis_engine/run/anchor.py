@@ -40,7 +40,9 @@ places or parties, the period is the newest one every one of them has, a pair on
 one side alone of a pairing counts from the latest period, the pairs count and not that side alone.
 Each holds only where a period meets it, no more than `MAX_YEARS_BACK` years older than the one the
 recipe's rule alone gives, so neither refuses a recipe that has a latest period without it, and
-`left_out` then names who lacks the period. Where a year without a row counts as zero
+`left_out` then names who lacks the period. Where the rule alone gives no period, or one more than
+`MAX_YEARS_BACK` years older than the newest any of the named has, the period is the newest shared
+by all the named who have one within those years (`_of_those_near`). Where a year without a row counts as zero
 (`kernel.keys.ZeroYears`) and another series of the same root has a row in it, a named place or
 party has that year. `ResolvedPeriods.newer` has the year given up for the names.
 """
@@ -108,7 +110,8 @@ __all__ = [
 ]
 
 NAMED_RULE = "named1"
-"""The rule of a latest period that every named place or party has."""
+"""The rule of a latest period that every named place or party has, or every one with a recent
+figure."""
 
 MAX_NAMED = 16
 """The most members of a list that a reader names, as many as one part of a question may. A longer
@@ -142,8 +145,9 @@ class LeftOutSeries:
 
 @dataclass(frozen=True, kw_only=True)
 class Newer:
-    """The `period` the recipe's rule alone gives, newer than the one every named place or party
-    has, and those `without` it, each its members in the order of their columns."""
+    """The `period` the recipe's rule alone gives, or the newest any of the named has where that rule
+    gives none or an old one (`_of_those_near`), newer than the one every named place or party has,
+    and those `without` it, each its members in the order of their columns."""
 
     period: str
     without: tuple[tuple[str, ...], ...]
@@ -235,6 +239,37 @@ def _too_old(period: str, newest: str) -> bool:
     return int(newest) - int(period) > MAX_YEARS_BACK
 
 
+def _of_those_near(
+    members: Mapping[tuple[str, ...], set[str]],
+    counted: Sequence[_Counted],
+    rule_alone: str | None,
+) -> tuple[Anchor[tuple[int, int]], Newer | None] | None:
+    """The newest period shared by all the named, `members` with their periods, that have one no
+    more than `MAX_YEARS_BACK` years older than the newest any of them has, and that newest one
+    where some of those lack it. `None` where they share none, or `rule_alone`, the period of the
+    recipe's rule, is itself no older than that."""
+    newest = max((year for years in members.values() for year in years), default=None)
+    if newest is None or (rule_alone is not None and not _too_old(rule_alone, newest)):
+        return None
+    near = {
+        key: {year for year in years if not _too_old(year, newest)}
+        for key, years in members.items()
+    }
+    of_each = [set[str]().union(*series.values()) for series in counted]
+    if not (shared := set.intersection(*filter(None, near.values()), *of_each)):
+        return None
+    period = max(shared)
+    left_out = tuple(
+        (position, key)
+        for position, series in enumerate(counted)
+        for key, years in series.items()
+        if period not in years
+    )
+    without = sorted(key for key, years in near.items() if years and newest not in years)
+    newer = Newer(period=newest, without=tuple(without)) if without else None
+    return Anchor(period=period, left_out=left_out), newer
+
+
 def _over(
     populations: Sequence[Population],
     roots: Sequence[tuple[str, Input]],
@@ -243,12 +278,15 @@ def _over(
     newest: str | None = None,
 ) -> ResolvedPeriods:
     """The latest period over `populations`, which every one of the names `asked` for has where one
-    is no more than `MAX_YEARS_BACK` years older than `newest`, or than the rule's own."""
+    is no more than `MAX_YEARS_BACK` years older than `newest`, or than the rule's own, or else those
+    of them with a recent figure (`_of_those_near`)."""
     frames = [_Root(spec_id=spec_id, frame=frame) for spec_id, frame in roots]
     _too_many(populations)
     _unmatched(populations, frames)
     reading = _Reading(frames)
     counted, owners, coordinates = _counted(populations, reading)
+    anchor: Anchor[tuple[int, int]] | None = None
+    refusal: AnalysisRefused | None = None
     try:
         anchor = _latest(counted, read=reading.held)
     except AnalysisRefused as refused:
@@ -261,16 +299,19 @@ def _over(
             if isinstance(population, PairingPopulation)
         )
         years = next((found for found in apart if found is not None), {})
-        raise AnalysisRefused(replace(refused.refusal, fix={**fix, **years})) from refused.__cause__
+        refusal = AnalysisRefused(replace(refused.refusal, fix={**fix, **years}))
+        refusal.__cause__ = refused.__cause__
     rule = ANCHOR_RULE
     newer = None
-    of_rule = newest or anchor.period
-    if asked is not None:
-        with_zeros = _Reading(frames, plain=reading, asked=asked)
-        members = _named_members(populations, with_zeros, asked.named)
-        if members:
+    with_zeros = _Reading(frames, plain=reading, asked=asked)
+    if asked and (members := _named_members(populations, with_zeros, asked.named)):
+        counted, owners, coordinates = _counted(populations, with_zeros)
+        near = _of_those_near(members, counted, None if anchor is None else anchor.period)
+        if near is not None:
+            (anchor, newer), rule = near, NAMED_RULE
+        elif anchor is not None:
+            of_rule = newest or anchor.period
             held = [{(-1, number): years} for number, years in enumerate(members.values())]
-            counted, owners, coordinates = _counted(populations, with_zeros)
             try:
                 of_all = latest_anchor([*counted, *held])
             except RollingAnchorUnresolved:
@@ -279,9 +320,12 @@ def _over(
                 anchor = of_all
             elif not _too_old(of_all.period, of_rule):
                 anchor, rule = of_all, NAMED_RULE
-        without = sorted(key for key, years in members.items() if of_rule not in years)
-        if without and anchor.period < of_rule:
-            newer = Newer(period=of_rule, without=tuple(without))
+            without = sorted(key for key, years in members.items() if of_rule not in years)
+            if without and anchor.period < of_rule:
+                newer = Newer(period=of_rule, without=tuple(without))
+    if anchor is None:
+        assert refusal is not None
+        raise refusal
     datasets = [
         frozenset(each.spec_id for each in _flat([population])) for population in populations
     ]
