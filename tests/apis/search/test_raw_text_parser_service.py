@@ -853,15 +853,22 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
         ),
         ("Kenya GDP (current LCU)", [None], True, ["local currency current prices"]),
         ("GDP and debt of Kenya in local currency", [None, None], True, ["local currency"] * 2),
-        # A currency that the reading gives stands, and so does a question that names none.
+        # Of two currencies, the one the reading leaves out is that of the part at its place.
         (
             "GDP in US dollars and debt in local currency, Kenya",
             [{"currency": "USD"}, None],
             True,
-            ["USD", None],
+            ["USD", "local currency"],
+        ),
+        (
+            "GDP in local currency and debt in US dollars, Kenya",
+            [None, {"currency": "USD"}],
+            True,
+            ["local currency", "USD"],
         ),
         ("GDP of Kenya in current prices", [{"prices": "current"}], True, ["current prices"]),
         ("GDP of Kenya in current local currency", [None], False, [None]),
+        ("GDP of Kenya in Saudi riyals", [{"currency": "SRD"}], False, ["SRD"]),
     ],
     ids=[
         "left-out",
@@ -870,8 +877,10 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
         "lcu",
         "two-parts",
         "one-named",
+        "one-named-last",
         "none",
         "off-route-4",
+        "off-route-4-wrong-code",
     ],
 )
 def test_a_local_currency_that_the_reading_leaves_out_is_read_from_the_question(

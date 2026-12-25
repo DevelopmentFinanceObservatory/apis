@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from types import MappingProxyType
 
 import pytest
@@ -23,6 +24,15 @@ from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.normal_form import normalise_read
 from search.engine.entry.parser_parts import read_parser_query
 from search.engine.entry.parser_read import _request
+from search.engine.region.base_year_default import settling_base_years
+
+
+@pytest.fixture(autouse=True)
+def _on_route_4() -> Iterator[None]:
+    """The question's words give the currency on route 4 of `/v2` alone."""
+    with settling_base_years():
+        yield
+
 
 # A code no question here names, as a reader's wrong one.
 _WRONG = "SRD"
@@ -218,17 +228,29 @@ def test_the_prices_written_beside_a_currency_are_asked_for_with_it(
             2015,
             (("constant", 2015), 2020),
         ),
+        (
+            "in 2015, Thai baht",
+            {"prices": "constant", "base_year": 2015},
+            None,
+            ((None, None), 2015),
+        ),
+        (
+            "in 2015 (Thai baht)",
+            {"prices": "constant", "base_year": 2015},
+            2015,
+            ((None, None), 2015),
+        ),
     ],
 )
 def test_a_year_beside_a_currency_is_its_base_year_or_the_year_of_the_data(
     words, unit, start, read
 ) -> None:
-    part = _gdp("Kenya", unit) | {
-        "dates": [{"kind": "point", "start": str(start), "end": str(start)}]
-    }
+    dates = [{"kind": "point", "start": str(start), "end": str(start)}] if start else None
+    part = _gdp("Kenya", unit) | {"dates": dates}
     [found] = _parts(f"GDP of Kenya {words}", part)
     year = found.dates[0].start if found.dates else None
     assert ((found.unit.prices, found.unit.base_year), year) == read
+    assert found.unit.currency == "THB"
 
 
 def test_constant_local_currency_keeps_both() -> None:
@@ -277,6 +299,7 @@ def test_words_that_hold_a_currency_s_name_ask_for_none(query) -> None:
         ("in $CAD", "CAD"),
         ("in CAD$", "CAD"),
         ("in Canadian $", "CAD"),
+        ("in the currency of each country", "KES"),
         ("in KES since 2000", "KES"),
         ("in TRY and euros", "TRY"),
         ("in PPP dollars", "PPP"),

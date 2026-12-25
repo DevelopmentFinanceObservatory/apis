@@ -46,10 +46,10 @@ def normalise_read(
 
     - A local currency that the query names and the reading leaves out is the parts' unit
       (`parsed_fields.with_local_currency`), on route 4 of `/v2` alone.
-    - A currency the query writes as the measure's qualifier, and not as what the answer is shown
-      in (`currency_words.currency_mentions`), joins the qualifiers
+    - A currency the query writes as the measure's qualifier joins the qualifiers
       (`parsed_fields.with_currency_qualifier`), and constant prices alone name the price
-      basis "real" (`parsed_fields.with_price_basis`).
+      basis "real" (`parsed_fields.with_price_basis`). On route 4 of `/v2`, a currency that the
+      answer is shown in (`currency_words.currency_mentions`) stays the unit.
     - A qualifier that states only the part's unit, or its unit and its time, is read as those
       (`parsed_fields.with_unit_qualifiers`).
     - An "&" between two words of the measure is "and", as the names of codes write it.
@@ -69,13 +69,10 @@ def normalise_read(
     the query it does not apply (`ReaderContext.unapplied`). Each part's warnings come back
     beside the parts."""
     year = current_year()
-    shown = {
-        code
-        for mention in currency_mentions(reader.query)
-        if mention.unit
-        for code in mention.codes
-    }
+    shown: set[str] = set()
     if settles_base_years():
+        mentions = currency_mentions(reader.query)
+        shown = {code for mention in mentions if mention.unit for code in mention.codes}
         parts = with_local_currency(parts, query=reader.query)
     normal = []
     for part in parts:
