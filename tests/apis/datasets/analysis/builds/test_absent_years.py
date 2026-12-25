@@ -10,7 +10,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds import build, reader_words
 from dfo_apis.datasets.analysis.builds.absent_years import RECEIVED, runs, with_codes, years_in
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines
@@ -387,6 +387,14 @@ def test_a_recipient_counts_as_zero_between_its_first_and_last_year_of_aid(of_gr
     assert summed == {_FRA: mean}
 
 
+def test_a_total_with_a_row_in_every_year_has_no_warning():
+    rows = [row for row in _ROWS if row[1] == _KEN]
+
+    _, warnings, _ = _run(_source(rows, _REPORTED), {**_MEAN, "operation": "sum"})
+
+    assert warnings == []
+
+
 def test_the_highest_year_counts_no_year_without_a_row():
     figures, warnings, _ = _run(_source(_ROWS, _REPORTED), {**_MEAN, "operation": "max"})
 
@@ -526,11 +534,12 @@ def test_a_total_divides_by_one_over_the_years_its_side_counts_as_zero(
     figures, warnings, _ = _run(_source(_ROWS, _REPORTED), *_divided(operation, kept))
 
     assert figures == {None: pytest.approx(expected * factor)}
-    [zeros] = [each for each in warnings if each["params"].get("counted_as_zero")]
-    assert zeros["params"]["step"] == "part"
-    assert "The total" in zeros["detail"]
-    asked = zeros["params"]["years"], zeros["params"]["years_present"]
-    assert asked == (len(years), len(years))
+    zeros = [each["params"] for each in warnings if each["params"].get("counted_as_zero")]
+    assert {each["step"] for each in zeros} == {"part", "whole"}
+    assert {(each["years"], each["years_present"]) for each in zeros} == {(len(years), len(years))}
+    details = [str(each["detail"]) for each in reader_words.zero_years_said_once(warnings)]
+    assert " ".join(details).count("counts a year with no recorded aid as zero") == 1
+    assert all(_AGO in detail for detail in details)
 
 
 @pytest.mark.parametrize("operation", ["share", "quotient"])
@@ -548,12 +557,18 @@ def test_a_total_is_not_divided_by_one_over_years_it_has_no_figure_for(changes, 
     with pytest.raises(AnalysisRefused) as refused:
         _run(source, *steps)
 
-    assert refused.value.refusal.fix["years_missing"] == {"numerator": [2022]}
+    fix = refused.value.refusal.fix
+    assert fix["years_missing"] == {"numerator": [2022]}
+    refused.value.refusal = replace(
+        refused.value.refusal, fix={**fix, "measures": {"a": {"label": "Net aid"}}}
+    )
     steps[1]["input"], steps[2]["input"] = "f", "g"
     definition = {"inputs": {"a": _A.dataset_id}, "steps": [{**steps[0], "input": "a"}, *steps[1:]]}
-    assert "part has no figure for 2022" in step_refusal_detail(
+    detail = step_refusal_detail(
         refused.value, definition, lines={"a": Lines(keys=frozenset({"recipient"}), base=True)}
     )
+    assert 'part has no figure of "Net aid" for 2022' in detail
+    assert "from 2019 to 2021, which both cover" in detail
 
 
 def test_the_agency_of_an_iati_amount_is_its_donor():

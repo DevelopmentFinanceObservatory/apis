@@ -2258,15 +2258,20 @@ class StoredVersions:
         return tuple(each for each in variables if each in counted) or variables
 
     @contextmanager
-    def explains(self) -> Generator[None]:
+    def explains(self, measured: Mapping[str, Measured] | None = None) -> Generator[None]:
         """Add to a refusal of rows of several variables why each dataset's do not add up, as
-        `unsummed` of its `fix`, which `step_refusals` words."""
+        `unsummed` of its `fix`, and to one of sides that lack years what each input measures
+        (`measured`), as `measures`. `step_refusals` words both."""
         try:
             yield
         except AnalysisRefused as refused:
             several = {RefusalCode.STAT_VAR_UNRESOLVED, RefusalCode.ROLE_AMBIGUOUS}
             if self.unsummed and refused.code in several:
                 fix = {**refused.refusal.fix, "unsummed": self.unsummed}
+                refused.refusal = replace(refused.refusal, fix=fix)
+            if measured and "years_missing" in refused.refusal.fix:
+                measures = {name: asdict(found) for name, found in measured.items()}
+                fix = {**refused.refusal.fix, "measures": measures}
                 refused.refusal = replace(refused.refusal, fix=fix)
             raise
 
@@ -3198,7 +3203,7 @@ def build_derived(
             definition, versions=versions, lines=lines, own=warnings, sides=sides
         )
         if warnings:
-            facts["warnings"] = warnings
+            facts["warnings"] = reader_words.zero_years_said_once(warnings)
         with services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
         if of_steps:
@@ -3249,7 +3254,7 @@ def build_derived(
         memberships = replace(
             memberships, series=series_facts(deps.code_index, unlisted=unlisted or {})
         )
-    with source.explains():
+    with source.explains(measured):
         built = compute_analysis(
             request,
             source=source,

@@ -9,7 +9,7 @@ settles it.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from dfo_frame_grammar.grammar import unit_cell_from_json
@@ -574,11 +574,13 @@ type _Stated = tuple[list[tuple[bool, str]], list[tuple[bool, str]]]
 @dataclass(frozen=True, slots=True)
 class _Apart:
     """The `periods` of each side of a pair that matches in none, `shared` where the sides have one
-    in common all the same, for unlike members, and the years each side alone has no row in."""
+    in common all the same, for unlike members, the years each side alone has no row in, and what each
+    input measures, by its `label` or its `variable`."""
 
     periods: tuple[Sequence[str], Sequence[str]]
     shared: bool
     missing: tuple[Sequence[int], Sequence[int]] = ((), ())
+    measures: Mapping[str, Mapping[str, str | None]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -663,7 +665,8 @@ def _sides_words(
         return f"{why}, or state one {word} on both sides in which the same members have figures."
     if first.covers and second.covers:
         lacking = "".join(
-            f"{side.name} has no figure for {', '.join(map(str, years))}. "
+            f"{side.name} has no figure{_measure_of(side.name, apart, definition)} for "
+            f"{', '.join(map(str, years))}. "
             for side, years in zip((first, second), apart.missing, strict=True)
             if years
         )
@@ -691,16 +694,40 @@ def _sides_words(
     return why + "Give their inputs windows that overlap."
 
 
+def _measure_of(name: str, apart: _Apart, definition: Mapping[str, Any]) -> str:
+    """The measure of the one input that the side `name` of `definition` reads, where it is known."""
+    steps = {each["as"]: each for each in definition["steps"]}
+    while (step := steps.get(name)) and "of" not in step:
+        name = step["input"]
+    found = apart.measures.get(name, {})
+    if label := found.get("label"):
+        return f' of "{label}"'
+    variable = found.get("variable")
+    return f" of {_MARK}{variable}{_MARK}" if variable else ""
+
+
 def _one_span(first: _Side, second: _Side, stated: _Stated, *, word: str) -> str:
-    """The edit that gives two sides of one value each the same years."""
+    """The edit that gives two sides of one value each the same years, those both cover where they
+    have some in common."""
+    spans = [max(side.periods).split("/") for side in (first, second)]
+    start, end = max(span[0] for span in spans), min(span[-1] for span in spans)
+    both = None
+    if start <= end:
+        both = start if start == end else f"{start} to {end}"
     if first.stored or second.stored:
-        return f"Read calculations that cover the same {word}s."
+        such = f", such as {both}, which both cover" if both else ""
+        return f"Read calculations that cover the same {word}s{such}."
     if all(stated) and stated[0] != stated[1]:
-        return "State the same period on both sides, one that both have figures for."
-    return (
-        f"Put the same filters on period under both sides, from a first to a last {word} that both "
-        "have figures for."
+        return (
+            "State the same period on both sides, "
+            f"{f'such as {both}, which both cover' if both else 'one that both have figures for'}."
+        )
+    between = (
+        f"from {start} to {end}, which both cover"
+        if both
+        else (f"from a first to a last {word} that both have figures for")
     )
+    return f"Put the same filters on period under both sides, {between}."
 
 
 def _periods_of_sides(definition: Mapping[str, Any], step: Mapping[str, Any]) -> _Stated:
@@ -739,6 +766,7 @@ def _sides_apart(refusal: Refusal) -> _Apart | None:
                 (sides[0], sides[1]),
                 shared=bool({*sides[0]} & {*sides[1]}),
                 missing=(years.get("numerator", ()), years.get("denominator", ())),
+                measures=fix.get("measures") or {},
             )
     return None
 

@@ -1998,6 +1998,10 @@ def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig,
 
     assert built.status_code == 201, built.text
     assert _figures_of(rig, built.json()["id"]) == [("2016/2017", 25.0)]
+    zeros = [w for w in built.json()["warnings"] if w["code"] == "date_coverage_partial"]
+    assert [each["inputs"] for each in zeros] == [["every"], ["one"]]
+    said = " ".join(each["detail"] for each in zeros)
+    assert said.count("counts a year with no recorded aid as zero") == 1
     second = _latest(rig, one)
     assert second != first
     assert _figures_of(rig, second) == [("2016/2017", 10.0)]
