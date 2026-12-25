@@ -462,11 +462,14 @@ def _leads_of(
     inputs: Sequence[DescriptionRecord],
 ) -> tuple[str, ...]:
     """The words that say what the values under `variable`, which a stored version has, are of it,
-    from the `sources` of the rows (`row_sources`). Where they differ, a version whose record in
+    from the `sources` of the rows (`row_sources`). Where they differ, only the dataset itself has
+    the variable of its sum, `spec_...`. Of any other variable, a version whose record in
     `inputs` names another variable alone does not count. One of several variables, or without a
     record, can have it. None where those that count differ too."""
     read = [(step.input.id, leads) for step, leads in sources if isinstance(step.input, VersionRef)]
-    if len({leads for _, leads in read}) > 1:
+    if len({leads for _, leads in read}) > 1 and variable.startswith("spec_"):
+        read = [each for each in read if each[0] == variable.partition(".")[0]]
+    elif len({leads for _, leads in read}) > 1:
         others = {
             held.id
             for held in inputs

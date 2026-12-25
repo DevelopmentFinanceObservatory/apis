@@ -350,10 +350,10 @@ def test_each_measure_of_a_dataset_summed_apart_has_its_own_name(named) -> None:
     }
 
 
-def _over(named, monkeypatch, steps, ref):
-    """The file of a version of `steps` with a row under `ref`, and the version."""
+def _over(named, monkeypatch, steps, *refs):
+    """The file of a version of `steps` with a row under each of `refs`, and the version."""
     named(steps)
-    stream, version = source((_ETH, "2020", 10), variables=(f"dcid:{ref}",))
+    stream, version = source((_ETH, "2020", 10), variables=tuple(f"dcid:{ref}" for ref in refs))
     lineage, definitions = variable_names._read_lineage(None, None, also=())
     calculation = lineage[_cv(_OVER)]
     version = Version(
@@ -445,11 +445,46 @@ def test_a_saved_card_maps_where_the_same_steps_gave_its_label(
     ).at_revision(component_id=_COMPONENT, revision=1)
     payload = json.loads(json.dumps(drawn.public()["resolved_payload"]))
     payload["component"]["y_axis"]["label"] = saved
+    compared = _card_check(monkeypatch, stream, version, payload)
+    if maps:
+        assert compared() == frozenset()
+        return
+    with pytest.raises(MappingDeferred) as deferred:
+        compared()
+    assert deferred.value.code == "labels_differ"
+
+
+def test_a_saved_card_maps_with_a_plain_name_beside_the_bare_id_of_a_calculation(
+    named, monkeypatch
+) -> None:
+    steps = [
+        _DIVIDED,
+        _step("j", "join", "aid", "each", by="recipient"),
+        _step("r", "rank", "j", **_POSITIONS),
+    ]
+    stream, version = _over(named, monkeypatch, steps, _AID, _REF)
+    drawn = draw_chart(
+        stream, version=version, kind="bar", intent={}, datasets=_STORE, enrichment=_Labels()
+    ).at_revision(component_id=_COMPONENT, revision=1)
+    payload = json.loads(json.dumps(drawn.public()["resolved_payload"]))
+    labels = {
+        "Rank by gross ODA": "Gross ODA",
+        "Rank by gross ODA as a share of gross national income": f"dcid:{_REF}",
+    }
+    series = payload["component"]["series"]
+    assert {each["label"] for each in series} == labels.keys()
+    for each in series:
+        each["label"] = labels[each["label"]]
+    assert _card_check(monkeypatch, stream, version, payload, kind="bar")() == frozenset()
+
+
+def _card_check(monkeypatch, stream, version, payload, *, kind="line"):
+    """The check of a saved card of `kind` with `payload` over the version in `stream`."""
     frame = {"spec_id": version.dataset_id, "content_version": version.version_id}
     record = SimpleNamespace(
         component_id="cmp_card",
         revision=1,
-        stored_intent={"type": "line_chart", "frame_ref": frame},
+        stored_intent={"type": f"{kind}_chart", "frame_ref": frame},
         resolved_payload=payload,
     )
     opened = SimpleNamespace(open_reader=lambda name: nullcontext(stream))
@@ -461,14 +496,9 @@ def test_a_saved_card_maps_where_the_same_steps_gave_its_label(
 
     def compared():
         stream.seek(0)
-        return check(record, kind="line", intent={}, frame=FrameRef(**frame), version=version)
+        return check(record, kind=kind, intent={}, frame=FrameRef(**frame), version=version)
 
-    if maps:
-        assert compared() == frozenset()
-        return
-    with pytest.raises(MappingDeferred) as deferred:
-        compared()
-    assert deferred.value.code == "labels_differ"
+    return compared
 
 
 def test_a_build_records_the_step_of_each_id_only_for_its_own_steps() -> None:

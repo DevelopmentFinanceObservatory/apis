@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import json
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import ExitStack
@@ -372,28 +371,14 @@ class LiveCardCheck:
         try:
             drawn = self._drawn(record, kind=kind, intent=intent, version=version)
             saved = _saved_payload(record, frame, live.frames)
-            different = functools.partial(
-                drawing_difference,
-                cast("Mapping[str, object]", saved["component"]),
-                name_of=lambda ref: (
-                    live.labels.lookup([ref]).get(ref, {}).get("label")
-                    or variable_labels(
-                        {ref: None},
-                        version=version,
-                        datasets=self._datasets,
-                        enrichment=cast("EnrichmentLookup", live.labels),
-                        deadline=None,
-                    ).get(ref)
-                ),
-                # A key number names its measure in its title alone.
-                titled=kind == "key_number" or isinstance(record.stored_intent.get("title"), str),
-            )
-            difference = different(cast("Mapping[str, object]", drawn["component"]))
+            difference = self._difference(record, saved, drawn, kind=kind, version=version)
             if difference is not None and difference[0] in _NAMED_CODES and version.inputs:
                 # V1 did not say that values are changes or ranks. The same steps, named without
                 # those words, give the label it stored.
                 unled = self._drawn(record, kind=kind, intent=intent, version=version, led=False)
-                difference = different(cast("Mapping[str, object]", unled["component"]))
+                difference = self._difference(
+                    record, saved, unled, kind=kind, version=version, led=False
+                )
         except _LabelsUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc
         if difference is not None:
@@ -402,6 +387,40 @@ class LiveCardCheck:
                 code, f"{_named(record)} draws differently on {version.version_id} at {place}"
             )
         return stated_differences(saved, drawn)
+
+    def _difference(
+        self,
+        record: RevisionRecord,
+        saved: Mapping[str, object],
+        drawn: Mapping[str, object],
+        *,
+        kind: str,
+        version: Version,
+        led: bool = True,
+    ) -> tuple[DeferralCode, str] | None:
+        """The `drawing_difference` of two payloads, the second drawn with `led`. A bare id is
+        named as that drawing names it."""
+        labels = self._open().labels
+
+        def name_of(ref: str) -> str | None:
+            if label := labels.lookup([ref]).get(ref, {}).get("label"):
+                return label
+            return variable_labels(
+                {ref: None},
+                version=version,
+                datasets=self._datasets,
+                enrichment=cast("EnrichmentLookup", labels),
+                deadline=None,
+                led=led,
+            ).get(ref)
+
+        return drawing_difference(
+            cast("Mapping[str, object]", saved["component"]),
+            cast("Mapping[str, object]", drawn["component"]),
+            name_of=name_of,
+            # A key number names its measure in its title alone.
+            titled=kind == "key_number" or isinstance(record.stored_intent.get("title"), str),
+        )
 
     def _drawn(
         self,

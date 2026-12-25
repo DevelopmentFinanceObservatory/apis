@@ -2678,8 +2678,8 @@ def computed_frame_store(
     )
     spec_reader = FakeSpecReader(
         definitions={
-            _FAMILY_ON_A_SIDE: _stored_definition(
-                spec_id=_FAMILY_ON_A_SIDE,
+            spec_id: _stored_definition(
+                spec_id=spec_id,
                 slots=[
                     {
                         "property": "crsPurpose",
@@ -2687,6 +2687,7 @@ def computed_frame_store(
                     }
                 ],
             )
+            for spec_id in (_FAMILY_ON_A_SIDE, _AID_VERSION[0], _INCOME_VERSION[0])
         }
     )
     reader = RecordReader(_computed_record(frame_ref, composed=composed, steps=steps))
@@ -3285,17 +3286,11 @@ def test_load_says_that_the_rows_of_a_variable_are_ranks_by_it(steps, lead):
     assert labels["Count_Person"] == "Total population"
 
 
-@pytest.mark.parametrize(
-    ("right", "other", "label"),
-    [
-        pytest.param("s2", "GNI", "Rank by total population", id="beside-another-dataset"),
-        pytest.param("s1", "GNI", "Total population", id="beside-its-own-amounts"),
-        pytest.param("s2", None, "Total population", id="beside-a-dataset-of-several-variables"),
-        pytest.param("s2", "unread", "Total population", id="beside-a-dataset-without-a-record"),
-    ],
-)
-def test_load_words_a_joined_variable_as_the_side_that_has_it(right, other, label):
-    rows: list[list[object]] = [["dcid:Count_Person", "country/ETH", "2015", 1.0, None, None]]
+def _joined_labels(variable, held, *, right):
+    """The labels of a frame whose rows are under `variable`: the ranks of the first version joined
+    with the step `right`. `held` has the one variable of each version's record, `None` for several,
+    and leaves out a version without a record."""
+    rows: list[list[object]] = [[variable, "country/ETH", "2015", 1.0, None, None]]
     steps = [
         _RETRIEVE_AID,
         _RETRIEVE_INCOME,
@@ -3304,17 +3299,60 @@ def test_load_words_a_joined_variable_as_the_side_that_has_it(right, other, labe
     ]
     store, frame_ref, _, reader = computed_frame_store(rows=rows, steps=steps)
     assert reader.record is not None and reader.record.computed is not None
-    held = [_AID_VERSION, _INCOME_VERSION]
-    read = [InputVersion(id=id, content_version=version) for id, version in held]
+    read = [
+        InputVersion(id=id, content_version=version)
+        for id, version in (_AID_VERSION, _INCOME_VERSION)
+    ]
     computed = reader.record.computed.model_copy(update={"inputs": read})
     reader.record = reader.record.model_copy(update={"computed": computed})
     reader.inputs = {
-        version: _input_record(version, variable=variable, recipient="country/ETH")
-        for version, variable in zip(held, ("Count_Person", other), strict=True)
-        if variable != "unread"
+        version: _input_record(version, variable=one, recipient="country/ETH")
+        for version, one in held.items()
     }
+    return store.load(frame_ref=frame_ref).labels
 
-    assert store.load(frame_ref=frame_ref).labels["dcid:Count_Person"] == label
+
+@pytest.mark.parametrize(
+    ("right", "other", "label"),
+    [
+        pytest.param(
+            "s2", {_INCOME_VERSION: "GNI"}, "Rank by total population", id="beside-another-dataset"
+        ),
+        pytest.param(
+            "s1", {_INCOME_VERSION: "GNI"}, "Total population", id="beside-its-own-amounts"
+        ),
+        pytest.param(
+            "s2",
+            {_INCOME_VERSION: None},
+            "Total population",
+            id="beside-a-dataset-of-several-variables",
+        ),
+        pytest.param("s2", {}, "Total population", id="beside-a-dataset-without-a-record"),
+    ],
+)
+def test_load_words_a_joined_variable_as_the_side_that_has_it(right, other, label):
+    held = {_AID_VERSION: "Count_Person", **other}
+    assert _joined_labels("dcid:Count_Person", held, right=right)["dcid:Count_Person"] == label
+
+
+@pytest.mark.parametrize(
+    ("owner", "held", "label"),
+    [
+        pytest.param(
+            _AID_VERSION,
+            {_AID_VERSION: None, _INCOME_VERSION: None},
+            "Rank by education",
+            id="ranks",
+        ),
+        # A sum that keeps a code column is under the dataset's id though it has one variable.
+        pytest.param(
+            _INCOME_VERSION, {_AID_VERSION: None, _INCOME_VERSION: "GNI"}, "Education", id="amounts"
+        ),
+    ],
+)
+def test_load_words_a_joined_sum_as_the_dataset_it_is_of(owner, held, label):
+    variable = f"dcid:{owner[0]}"
+    assert _joined_labels(variable, held, right="s2")[variable] == label
 
 
 def test_load_tells_two_variables_apart_after_the_words_of_a_rank():
