@@ -1093,26 +1093,7 @@ _BLOCKED_DATASETS = f"""
             SELECT b.dataset_id, b.dataset_id FROM datasets.dataset_block b
              WHERE b.lifted_at IS NULL AND NOT {_clean_latest("b.dataset_id")}
 """
-"""The datasets a standing block keeps without figures, for `withdrawn_dataset_ids`."""
-
-
-def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
-    """The id of every dataset whose current stored version (`latest_version`) is withdrawn, with
-    each other id of one: the ids `id_map` pairs, and the posted and served ids `spec_alias`
-    pairs. An id whose own current version is clean stays out, and ends the walk. It is the one
-    statement of which datasets Search shows no figure of. An id leaves the set when a clean
-    version becomes its latest. Search withholds a figure while any id of its content is in the set
-    (`search.engine.withheld_figures`), so the figure returns when a clean version is the latest
-    under every id taken down. `withheld_by` names those left.
-
-    The walk starts from the withdrawals and follows indexes, so its cost grows with the
-    withdrawals and stays clear of the number of datasets.
-
-    A dataset whose block stands (`datasets.dataset_block`) and that has no clean latest version
-    is in the set too, as is a v1 dataset, whose versions are in no v2 table. A database without that table answers
-    from the withdrawals alone."""
-    rows = tx.fetch_all(f"{_withheld_walk(tx)} SELECT DISTINCT id FROM withdrawn")
-    return frozenset(cast(str, row["id"]) for row in rows)
+"""The datasets a standing block keeps without figures, for `read_withdrawn_datasets`."""
 
 
 type WithheldUntil = Literal["lift", "build"]
@@ -1120,27 +1101,106 @@ type WithheldUntil = Literal["lift", "build"]
 version is not withdrawn."""
 
 
-def withheld_by(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, WithheldUntil]:
-    """The datasets that put one of `dataset_ids` among `withdrawn_dataset_ids`, each with what it
-    waits for: every one whose current version is withdrawn or whose block stands."""
-    rows = tx.fetch_all(
-        f"""{_withheld_walk(tx)}
-        SELECT DISTINCT root, EXISTS (
-            SELECT 1 FROM datasets.dataset_block b
-             WHERE b.dataset_id = root AND b.lifted_at IS NULL
-        ) AS blocked
-          FROM withdrawn WHERE id = ANY(%s) ORDER BY root
-        """,
-        (sorted(dataset_ids),),
-    )
-    return {cast(str, row["root"]): "lift" if row["blocked"] else "build" for row in rows}
+@dataclass(frozen=True)
+class KnownDataset:
+    """What the store has to compare the content of a dataset by: its `ids`, the `names` its
+    takedowns stored of it (`dataset_block.content_names`), and the canonical `definitions` of its
+    ids, each with its identity version. A definition can be gone, and a block set by an earlier
+    image has no names."""
+
+    id: str
+    ids: frozenset[str]
+    names: frozenset[str] = frozenset()
+    definitions: tuple[tuple[str, bytes], ...] = ()
 
 
-def _withheld_walk(tx: Transaction) -> str:
-    """The `WITH` clause of `withdrawn_dataset_ids`: `withdrawn` has each `id` with the `root` it is
-    reached from, a dataset whose own version or block withholds the figures."""
+@dataclass(frozen=True)
+class WithdrawnDataset(KnownDataset):
+    """A dataset Search shows no figure of, and what that waits for. Its `ids` leave out one whose
+    own current version is clean."""
+
+    until: WithheldUntil = "build"
+
+
+def read_withdrawn_datasets(tx: Transaction) -> tuple[WithdrawnDataset, ...]:
+    """Every dataset whose current stored version (`latest_version`) is withdrawn, or whose block
+    stands (`datasets.dataset_block`) with no clean latest version, as that of a v1 dataset, whose
+    versions are in no v2 table. It is the one statement of which datasets Search shows no figure
+    of. A dataset leaves the set when a clean version becomes its latest. Search withholds a figure
+    while any dataset of the set has its content (`search.families.dataset_content`), so the figure
+    returns when a clean version is the latest of every one taken down.
+
+    The ids of one are those `id_map` pairs, and the posted and served ids `spec_alias` pairs. An
+    id whose own current version is clean stays out, and ends the walk. The walk starts from the
+    withdrawals and follows indexes, so its cost grows with the withdrawals and stays clear of the
+    number of datasets. A database without the table of blocks answers from the withdrawals
+    alone."""
     blocks = tx.fetch_one("SELECT to_regclass('datasets.dataset_block') IS NOT NULL AS present")
-    blocked = _BLOCKED_DATASETS if blocks is not None and blocks["present"] else ""
+    with_blocks = blocks is not None and bool(blocks["present"])
+    found: dict[str, set[str]] = {}
+    waits: dict[str, WithheldUntil] = {}
+    standing = (
+        "EXISTS (SELECT 1 FROM datasets.dataset_block b "
+        "WHERE b.dataset_id = root AND b.lifted_at IS NULL)"
+        if with_blocks
+        else "false"
+    )
+    for row in tx.fetch_all(
+        f"{_withheld_walk(with_blocks=with_blocks)} "
+        f"SELECT DISTINCT root, id, {standing} AS blocked FROM withdrawn ORDER BY root, id"
+    ):
+        root = cast(str, row["root"])
+        found.setdefault(root, set()).add(cast(str, row["id"]))
+        waits[root] = "lift" if row["blocked"] else "build"
+    return tuple(
+        WithdrawnDataset(**vars(known), until=waits[known.id])
+        for known in known_datasets(tx, found, with_blocks=with_blocks)
+    )
+
+
+def known_datasets(
+    tx: Transaction, ids: Mapping[str, Collection[str]], *, with_blocks: bool = True
+) -> list[KnownDataset]:
+    """The `KnownDataset` of each dataset of `ids`, which has its ids, in two reads by key."""
+    every = sorted(set().union(*ids.values()))
+    if not every:
+        return []
+    names: dict[str, set[str]] = {}
+    if with_blocks:
+        # Read through `to_jsonb`, so a database without the column has no names.
+        for row in tx.fetch_all(
+            "SELECT b.dataset_id, to_jsonb(b) -> 'content_names' AS names "
+            "FROM datasets.dataset_block b WHERE b.dataset_id = ANY(%s)",
+            (every,),
+        ):
+            stored = cast("list[str] | None", row["names"]) or []
+            names.setdefault(cast(str, row["dataset_id"]), set()).update(stored)
+    definitions = {
+        cast(str, row["spec_id"]): (
+            cast(str, row["identity_version"]),
+            bytes(cast(bytes, row["identity_bytes"])),
+        )
+        for row in tx.fetch_all(
+            "SELECT spec_id, identity_version, identity_bytes FROM datasets.spec_registry "
+            "WHERE spec_id = ANY(%s)",
+            (every,),
+        )
+    }
+    return [
+        KnownDataset(
+            id=each,
+            ids=frozenset(its),
+            names=frozenset().union(*(names.get(name, ()) for name in its)),
+            definitions=tuple(definitions[name] for name in sorted(its) if name in definitions),
+        )
+        for each, its in ids.items()
+    ]
+
+
+def _withheld_walk(*, with_blocks: bool) -> str:
+    """The `WITH` clause of `read_withdrawn_datasets`: `withdrawn` has each `id` with the `root` it is
+    reached from, a dataset whose own version or block withholds the figures."""
+    blocked = _BLOCKED_DATASETS if with_blocks else ""
     return f"""
         WITH RECURSIVE withdrawn(id, root) AS (
             SELECT d.dataset_id, d.dataset_id

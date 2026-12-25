@@ -2,7 +2,7 @@
 
 A finished answer looks its datasets up in the set of withdrawn ones (`WithdrawnReader`) after
 every cache, so an answer computed or stored before a takedown follows it. `withhold` decides once per
-Spec, by every id its content has (`dataset_forms`), since a takedown of the dataset one surface
+Spec, by its id and the names of its content (`dataset_content`), since a takedown of the dataset one surface
 issues holds for the other too, and gives each withheld one a Spec without the facts read from the
 data (`withheld_fields.FIELDS` rules on every field). The sentence renderers then run on those Specs as they run on any
 other, so a sentence can state only what the Spec still holds. The part keeps its status,
@@ -10,8 +10,8 @@ says why in `resolved.observations.omitted`, and has the `Warning` of the same c
 
 - `observations_withdrawn` for a dataset in the set.
 - `withdrawal_check_failed` for every dataset, when no set can be had. The answer goes out
-  without figures, since it cannot tell which of them are withdrawn. A dataset whose ids cannot be
-  told has it too, while any dataset is withdrawn.
+  without figures, since it cannot tell which of them are withdrawn. A dataset whose content cannot
+  be told has it too, while any dataset is withdrawn.
 
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
@@ -39,7 +39,6 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Final, Protocol
 
-from dfo_apis.search.families.dataset_forms import FormUnknown
 from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
@@ -61,6 +60,7 @@ from dfo_apis.search.models.spec.observations import SpecObservations, omitted_o
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
+from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.spec.trace import ResolutionTrace
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
@@ -162,10 +162,10 @@ def _reason(
         return WITHDRAWAL_CHECK_FAILED
     if not withdrawn:
         return None
-    ids = picks.ids_of(spec)
-    if not withdrawn.isdisjoint({spec.spec_id, *ids}):
+    names = picks.names_of(spec)
+    if not withdrawn.isdisjoint({spec.spec_id, *names}):
         return OBSERVATIONS_WITHDRAWN
-    return None if ids else WITHDRAWAL_CHECK_FAILED
+    return None if names else WITHDRAWAL_CHECK_FAILED
 
 
 def _reasons(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Reasons:
@@ -655,38 +655,36 @@ def withhold_options(
     dataset_id: str | None = None,
 ) -> WithheldOptions:
     """The `options` of `axis` of a dataset, listed without an answer, as an answer with that
-    dataset shows them. A `content` whose ids cannot be told leaves every figure out as a fault does.
+    dataset shows them. A `content` that cannot be looked up leaves every figure out as a fault does.
 
     An option whose pick reads a dataset of `withdrawn` has no row count and no years, and so
     has every option while the dataset itself is withdrawn or `withdrawn` is None. The dataset
-    is withdrawn under `dataset_id`, the id it was asked for by, or under any id its content has
-    (`dataset_forms`). A caller that lists the dataset's own figures, and no options, gives no `axis`. Options
+    is withdrawn under `dataset_id`, the id it was asked for by, or under any id with the same
+    content (`dataset_content`). A caller that lists the dataset's own figures, and no options, gives no `axis`. Options
     that state no figure pass unchanged, with no warning."""
     if withdrawn == frozenset() or (axis is not None and not any(map(states_figures, options))):
         return WithheldOptions(list(options))
 
     with Picks() as picks:
         bare = picks.shown_options(options, axis or ("slot", ""), "", None)
-        ids: list[str] = []
+        names: frozenset[str] = frozenset()
         try:
-            ids = list(content.forms())
-        except FormUnknown:
-            pass
+            names = content.names()
         except Exception as exc:
             log_failure(exc, "options_without_figures", options=len(options))
-        spec_id = dataset_id or next(iter(ids), None)
+        spec_id = dataset_id or (unrecorded_spec_id(content.identity) if names else None)
         reason = (
             WITHDRAWAL_CHECK_FAILED
             if withdrawn is None
             else OBSERVATIONS_WITHDRAWN
-            if not withdrawn.isdisjoint({dataset_id, *ids} - {None})
+            if not withdrawn.isdisjoint({dataset_id, *names} - {None})
             else None
         )
         if reason is not None:
             message = _LIST_WITHDRAWN if reason == OBSERVATIONS_WITHDRAWN else None
             return WithheldOptions(bare, True, [_omission_warning(reason, spec_id, message)])
         fault = _options_fault(_LIST_FAULT)
-        if not ids or spec_id is None:
+        if not names or spec_id is None:
             return WithheldOptions(bare, True, [fault])
         if axis is None:
             return WithheldOptions(list(options))

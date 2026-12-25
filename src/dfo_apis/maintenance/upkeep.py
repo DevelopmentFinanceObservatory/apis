@@ -1239,11 +1239,13 @@ _FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
 @dataclass(frozen=True)
 class _RunImage:
     """The `commit` of the image a takedown runs on, beside `serving`, the commit the operator read
-    from the apis service. `accepted` lets the two differ."""
+    from the apis service. `accepted` lets the two differ. `release_unread` is why the run could not
+    read the served graph release, without which it compares datasets by their ids alone."""
 
     commit: str
     serving: str
     accepted: bool = False
+    release_unread: str | None = None
 
     @property
     def refusal(self) -> str | None:
@@ -1275,6 +1277,7 @@ class _RunImage:
             "image_commit": self.commit,
             "serving_commit": self.serving,
             "other_image_accepted": self.accepted,
+            **({} if self.release_unread is None else {"release_unread": self.release_unread}),
         }
 
 
@@ -2945,6 +2948,7 @@ def _block_fields(outcome: Takedown) -> dict[str, object]:
 def _figures_fields(figures: FiguresWithheld) -> dict[str, object]:
     return {
         "figures_withheld_by": dict(figures.by),
+        "figures_of_other_sources": list(figures.other_sources),
         "figures_not_told": list(figures.not_told),
     }
 
@@ -2962,8 +2966,9 @@ def lift_block_command(
     closed and why. `blocked_by` has each freed id that no build may issue yet, with the datasets
     whose block refuses it. `figures_withheld_by` names every dataset of the same content that keeps
     Search from showing the figures, listed by the operator or not, with what each waits for
-    (`v2_versions.WithheldUntil`), and `figures_not_told` the ids whose content could not be worked
-    out. The failure line of a dataset with nothing to lift has both too, so the command can be
+    (`v2_versions.WithheldUntil`), `figures_of_other_sources` those of them whose block is for
+    another source, and `figures_not_told` the ids whose content could not be worked
+    out. The failure line of a dataset with nothing to lift has these too, so the command can be
     run again after a build.
     The line is a `WARNING` when a build would make a version again that stays closed, or is still
     refused. A release that cannot be read leaves `next_build` `not_known`, with the error in
@@ -3412,7 +3417,9 @@ def takedown_command(
     `serving` is the commit the apis service names in `x-dfo-commit`. A dry run too is refused
     before a store is opened when it is not a full commit, when this image does not know its own,
     or when the two differ and `accept_other_image` is not given. The run's line has both commits
-    and `other_image_accepted`."""
+    and `other_image_accepted`. The run compares the contents of datasets under the served graph
+    release. When that cannot be read it goes on by their ids alone, and the line has the error in
+    `release_unread`."""
     image = _RunImage(commit=build_commit(), serving=serving, accepted=accept_other_image)
     if (refusal := image.refusal) is not None:
         emit(
@@ -3424,6 +3431,48 @@ def takedown_command(
             error=f"nothing was written: {refusal}",
         )
         return 1
+    release: Release | None = None
+    try:
+        release = get_release_service().snapshot()
+    except Exception as exc:
+        image = replace(image, release_unread=failure_text(exc))
+    with contextlib.nullcontext() if release is None else bound_release(release):
+        return _take_down(
+            image=image,
+            version=version,
+            reason=reason,
+            by=by,
+            replaced_by=replaced_by,
+            dry_run=dry_run,
+            source_corrected=source_corrected,
+            again=again,
+            accept_unnamed=accept_unnamed,
+            accept_standing=accept_standing,
+            accept_uncovered=accept_uncovered,
+            withdraw_live_slots=withdraw_live_slots,
+            time_limit=time_limit,
+            search_limit=search_limit,
+        )
+
+
+def _take_down(
+    *,
+    version: str,
+    reason: str,
+    by: str,
+    replaced_by: str | None,
+    image: _RunImage,
+    dry_run: bool,
+    source_corrected: bool,
+    again: bool,
+    accept_unnamed: int,
+    accept_standing: Sequence[str],
+    accept_uncovered: Sequence[str],
+    withdraw_live_slots: bool,
+    time_limit: int,
+    search_limit: int | None,
+) -> int:
+    """`takedown_command` once its image is accepted, with the served graph release bound."""
     next_run = _NextTakedown(reason=reason, by=by, image=image)
     # What the next command repeats of this one.
     accepted: dict[str, _Option] = {

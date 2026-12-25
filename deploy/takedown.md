@@ -529,7 +529,7 @@ A version comes back under its old id in two steps: you free the id, and then a 
      --reissue cv_8d0b6f1e2a3c4d5e6f708192a3b4c5d6 --reissue "$DATASET@cv_1f2e3d4c5b6a798897a6b5c4d3e2f101"
    ```
 
-3. Read the line. `freed` names the ids that a build can issue again. `stays_closed` names the others, each with the versions that keep it closed, such as `rows: spec_...@cv_...`. Free only what you listed. If an id you want stays closed for a version of another dataset, run the lift on that dataset too, with the same `--reissue`. For a bare `cv_...`, `ids` in step 2 or your notes name its dataset.
+3. Read the line. If `figures_withheld_by` names other ids, Search needs those clear too: repeat step 2 for each of them, with its own version. `freed` names the ids that a build can issue again. `stays_closed` names the others, each with the versions that keep it closed, such as `rows: spec_...@cv_...`. Free only what you listed. If an id you want stays closed for a version of another dataset, run the lift on that dataset too, with the same `--reissue`. For a bare `cv_...`, `ids` in step 2 or your notes name its dataset.
 4. Run it again with `--apply`, and [build the datasets again](#build-the-datasets-again), those the version was made from first.
 
 A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. Naming them says that they are right, so it frees each selection of them as well, now and later. `--reissue` also works after the blocks are lifted.
@@ -594,10 +594,15 @@ Write down the ids in `blocked_datasets` of all your takedowns, and work through
 
 1. Set `DATASET` to the first id left, and do the dry run and the lift below.
 2. Cross off every id that the lift names in `blocks` and `derived_blocks`. One lift can end the blocks of several, and a second lift of the same id exits 1.
-3. Add every id in `figures_withheld_by` that is not on your list. One dataset can have several ids, on `/api` and on `/v2`, and Search shows its figures only when all of them are clear. `lift` beside an id means that its block still stands, so lift that one too. `build` means that it only needs a build.
+3. Add every id in `figures_withheld_by` that is not on your list. One dataset can have several ids, on `/api` and on `/v2`, and Search shows its figures only when all of them are clear. `lift` beside an id means that its block still stands, so lift that one too. `build` means that it only needs a build. First check the ids that `figures_of_other_sources` names too: their block is for another source of the same figure, which can still be wrong. Lift one of those only when its own source is right.
 4. Go on until no id is left to lift. Then build them all.
 
-If `figures_not_told` names an id, the run could not work out its other ids. The others may still keep the figures away, so check Search after the builds.
+If `figures_not_told` names an id, the run could not work out its other ids. The others may still keep the figures away, so check Search after the builds. `release_unread` on the line means that the run could not read the graph release, and compared the datasets by their ids alone: run it again when the API answers.
+
+Search compares what two datasets say, and this comparison has two limits:
+
+- It does not tell party totals kept from party totals left out, since a wrong total can come from a wrong figure in either. So Search also hides a sound dataset without the totals while the one with a wrong total is taken down, and shows it again with it.
+- It sees two definitions that say the same thing in different words as two datasets: a region beside the list of its members, or a stated unit beside the same unit left to the source. Only the search of the rows in the takedown finds such a dataset, so take down each version that it names.
 
 `REASON` is stored and not public. The first command changes nothing:
 
@@ -615,7 +620,7 @@ You need the right to run the maintenance job. On the `datasets_block_lift_plann
 | `same_withdrawn_version` | The source has not changed. A build makes the withdrawn rows again and is refused, unless `--reissue` names the version. Wait for the correction |
 | `not_known` | The run cannot tell. [Print the figure from the graph](#print-the-figure-from-the-graph), and lift if it is right |
 
-If `still_refused_by` names a dataset, yours is made from that one. Lift that one first. Exit 1 with `has no block` or `was lifted at` means that there is nothing left to lift. Then apply it:
+If `still_refused_by` names a dataset, yours is made from that one, or an `/api` build of yours reads the same rows. Lift that one first. Exit 1 with `has no block` or `was lifted at` means that there is nothing left to lift. Then apply it:
 
 ```sh
 JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --apply

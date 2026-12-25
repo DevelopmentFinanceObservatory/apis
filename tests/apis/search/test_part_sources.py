@@ -22,7 +22,7 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel
 
-from dfo_apis.search.families.dataset_forms import dataset_forms
+from dfo_apis.search.families.dataset_content import content_names
 from dfo_apis.search.models.doors.outcomes import (
     NoData,
 )
@@ -74,6 +74,7 @@ from dfo_apis.search.models.spec.spec_id import (
     collecting_offers,
     identity_spec_id,
     note_offers,
+    unrecorded_spec_id,
 )
 from dfo_apis.search.models.terms.dataset_ref import dataset_refs, offered_fields, offered_refs
 from dfo_apis.search.models.terms.identity import (
@@ -88,7 +89,10 @@ from dfo_apis.search.reading.matches.exclusion_admission import (
 )
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.v2.answer.projection import project, projection_context
+from dfo_apis.v2.edits import public_base
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core as search_core
@@ -1968,11 +1972,16 @@ def test_a_composite_row_for_the_latest_year_is_withheld_under_every_id_it_has()
     assert row.request is not None and row.spec_id is not None
     (answered,) = _definite(_respond(row.request))
     assert answered.spec.spec_id == row.spec_id != identity_spec_id(row.identity)
-    ids = set(dataset_forms(answered.spec.definition.identity))
-    assert len(ids) > 1
+    identity = answered.spec.definition.identity
+    imported = public_base(
+        identity.model_dump(mode="json", exclude_none=True), rules=runtime.enabled_rules()
+    )
+    with issuing(2):
+        version_2 = BaseIdentity.model_validate(runtime.registry_projection(imported, "2"))
+        ids = {unrecorded_spec_id(version_2), *content_names(version_2)}
 
-    for withdrawn in ids:
-        held = withhold(Resolution.model_construct(parts=parts), frozenset({withdrawn}))
+    for withdrawn in (frozenset({answered.spec.spec_id}), frozenset(ids)):
+        held = withhold(Resolution.model_construct(parts=parts), withdrawn)
         (after,) = _definite(held.shown.parts)
         bare = _row(after, DAC2A)
         assert (bare.years, bare.series) == (None, None)

@@ -1281,14 +1281,14 @@ def test_a_v1_takedown_blocks_its_own_dataset_and_a_lift_by_the_v2_id_ends_it(st
     pairs = [(old_id, _V1), (old_id, _V1_GROUPED)]
 
     with store.transaction() as tx:
-        assert dataset_blocks.set_blocks(tx, pairs, set_by="ops") == []
+        assert dataset_blocks.set_blocks(tx, pairs, set_by="ops", names={}) == []
         assert dataset_blocks.would_block(tx, pairs) == [old_id]
     for pair in [*pairs, (other, _V1)]:
         _revoke(*pair)
     with store.transaction() as tx:
-        dataset_blocks.set_blocks(tx, [(other, _V1)], set_by="ops")
+        dataset_blocks.set_blocks(tx, [(other, _V1)], set_by="ops", names={})
         dataset_blocks.lift(tx, other, lifted_by="ops", reason="corrected")
-        blocks = dataset_blocks.set_blocks(tx, pairs, set_by="ops")
+        blocks = dataset_blocks.set_blocks(tx, pairs, set_by="ops", names={})
     with store.transaction() as tx:
         assert dataset_blocks.would_block(tx, pairs) == []
         assert dataset_blocks.blocked_datasets(tx, [old_id, other, dataset]) == {old_id, dataset}

@@ -8,7 +8,7 @@ import asyncio
 import json
 import re
 from collections import Counter
-from collections.abc import AsyncGenerator, Iterable, Iterator
+from collections.abc import AsyncGenerator, Collection, Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, TypeAliasType, cast, get_args
@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from dfo_apis.search.families.dataset_content import lookup_names
 from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ResolveOptions,
@@ -1041,17 +1042,20 @@ def test_a_switch_moves_at_most_one_default_of_another_axis(
     assert not withheld_options._years_stated(members), stale
 
 
-def _failing_at(monkeypatch: pytest.MonkeyPatch, call: int | None) -> list[int]:
-    """Make the calculation of an id fail at `call`, or each time, and list the calls."""
+def _failing_at(
+    monkeypatch: pytest.MonkeyPatch, call: int | None, *, own: BaseIdentity | None = None
+) -> list[int]:
+    """Make the calculation of a content fail at `call`, or each time but for `own`, and list the
+    calls."""
     calls: list[int] = []
 
-    def failing(identity: BaseIdentity) -> str:
+    def failing(identity: BaseIdentity, *, sources: Collection[str]) -> frozenset[str]:
         calls.append(len(calls))
-        if call is None or calls[-1] == call:
+        if (call is None and identity != own) or calls[-1] == call:
             raise LookupError("the reader's own words")
-        return identity_spec_id(identity)
+        return lookup_names(identity, sources=sources)
 
-    monkeypatch.setattr(withheld_options, "unrecorded_spec_id", failing)
+    monkeypatch.setattr(withheld_options, "lookup_names", failing)
     return calls
 
 
@@ -1110,7 +1114,7 @@ def test_a_fault_in_the_options_is_logged_once_and_warned_of(
             telemetry=DoneTelemetry(),
         ),
     ]
-    _failing_at(monkeypatch, None)
+    _failing_at(monkeypatch, None, own=part.spec.definition.identity)
 
     async def through() -> list[Event]:
         return [event async for event in withholding(_replay(events), _Reader(_UNRELATED))]
@@ -1240,11 +1244,11 @@ def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_even
     assert len(counted) > 1
     hashed: list[str] = []
 
-    def counting(identity: BaseIdentity) -> str:
-        hashed.append(spec_id := identity_spec_id(identity))
-        return spec_id
+    def counting(identity: BaseIdentity, *, sources: Collection[str]) -> frozenset[str]:
+        hashed.append(identity_spec_id(identity))
+        return lookup_names(identity, sources=sources)
 
-    monkeypatch.setattr(withheld_options, "unrecorded_spec_id", counting)
+    monkeypatch.setattr(withheld_options, "lookup_names", counting)
 
     def event(spec_id: str) -> SlotOptionsEvent:
         return SlotOptionsEvent(

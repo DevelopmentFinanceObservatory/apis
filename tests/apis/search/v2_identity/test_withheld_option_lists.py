@@ -11,10 +11,8 @@ from typing import Any
 import pytest
 from dfo_spec_kit.identity import mint_spec_id
 
-from dfo_apis.search.families.dataset_forms import dataset_forms
+from dfo_apis.search.families.dataset_content import stored_names
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
-from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import edits
@@ -64,12 +62,12 @@ def _each_edit_withdrawn(
     for ref, item in before.rest.items():
         if "edit" not in item or not before.figures[ref]:
             continue
-        dataset, _ = edited_definition(
+        dataset, canonical = edited_definition(
             base, item["edit"], base_id=base_id, rules=runtime.runtime_rules()
         )
         if dataset == base_id:
             continue
-        reader.ids = frozenset({dataset})
+        reader.ids = frozenset({dataset, *stored_names(canonical, "2")})
         assert page().figures == before.figures | {ref: {}}
         seen += 1
     return seen
@@ -90,10 +88,13 @@ def test_api_places_are_withdrawn_under_the_version_2_ids_too(doors: Doors) -> N
     before = doors.api()
     for place, left in ((_UGANDA, before.figures | {_UGANDA: {}}), (_KENYA, None)):
         _, identity = _place(place)
-        version_2 = [i for i, f in dataset_forms(identity).items() if f.identity_version == 2]
-        assert version_2
-        for spec_id in version_2:
-            doors.reader.ids = frozenset({spec_id})
+        document = identity.model_dump(mode="json", exclude_none=True)
+        for totals in ("kept", "left_out"):
+            query = runtime.import_search_query(document, sources=[])
+            if "party_totals" in query:
+                query["party_totals"] = totals
+            canonical = runtime.registry_bytes(query)
+            doors.reader.ids = frozenset({mint_spec_id(canonical), *stored_names(canonical, "2")})
             figures = doors.api().figures
             assert figures == left if left else not any(figures.values())
 
@@ -145,6 +146,6 @@ def test_a_stored_version_1_dataset_with_an_open_side_is_withdrawn_under_each_id
     for base in (kept, left_out):
         reader.ids = frozenset()
         assert _each_edit_withdrawn(page, reader, base, stored.spec_id)
-        own = BaseIdentity.model_validate(runtime.registry_projection(dict(base), "2"))
-        reader.ids = frozenset({unrecorded_spec_id(own)})
+        canonical = runtime.registry_bytes(dict(base))
+        reader.ids = frozenset({mint_spec_id(canonical), *stored_names(canonical, "2")})
         assert not any(page().figures.values())

@@ -361,7 +361,7 @@ class _Stored:
 class _Root:
     """A version taken down: its `dataset`, every id a row gives that (`named`), the v1 datasets of
     the pairs mapped to it (`mapped_from`), and the v1 `pairs` closed with it from the start: those
-    the version map binds to a v2 one, or the `api` one itself. `ids` are all of the dataset's."""
+    the version map binds to a v2 one, or the `api` one itself. `ids` are all of the dataset's, and `names` those of its content."""
 
     dataset: str | None = None
     named: Set[str] = frozenset()
@@ -372,6 +372,7 @@ class _Root:
     token: str | None = None
     derived: bool = False
     ids: Set[str] = frozenset()
+    names: Set[str] = frozenset()
 
 
 def _closed(stored: _Stored, root: _Root) -> set[Pair]:
@@ -381,7 +382,7 @@ def _closed(stored: _Stored, root: _Root) -> set[Pair]:
     2. its record says that it groups or cuts a closed one;
     3. it is a base version or a cut of one, its digest is that of a closed base version or of a
        recorded part of one, and its definition can have the dataset of that
-       (`DatasetIds.possible`). When no record
+       (`DatasetIds.possible`) or has its content (`DatasetIds.names`). When no record
        says that the rows are figures of one source (`has_figures`), as for an empty frame, the
        dataset has to be its own (`DatasetIds.own`).
 
@@ -391,7 +392,7 @@ def _closed(stored: _Stored, root: _Root) -> set[Pair]:
     closed = set(root.pairs)
     owners: dict[str, set[str]] = {}
     if root.token is not None and not (root.api or root.derived):
-        owners[root.token] = set(root.ids)
+        owners[root.token] = {*root.ids, *root.names}
     size = -1
     while size != (size := len(closed) + sum(map(len, owners.values()))):
         for row in stored.api.values():
@@ -399,11 +400,12 @@ def _closed(stored: _Stored, root: _Root) -> set[Pair]:
                 closed.add(row.pair)
             elif row.token in owners and row.is_part and not row.summed:
                 its = stored.ids[row.dataset]
-                can_have = its.possible if row.token in stored.figures else its.own
+                can_have = its.possible | its.names if row.token in stored.figures else its.own
                 if row.token in stored.frames and can_have & owners[row.token]:
                     closed.add(row.pair)
             if row.pair in closed and row.is_part:
-                owners.setdefault(row.token, set()).update(stored.ids[row.dataset].own)
+                its = stored.ids[row.dataset]
+                owners.setdefault(row.token, set()).update(its.own | its.names)
     return closed
 
 
@@ -484,6 +486,7 @@ def _reach(tx: Transaction, stored: _Stored, roots: Mapping[str, _Root]) -> dict
             token=token if root.api or digest is not None else None,
             derived=derived,
             ids=set().union(*(stored.ids[each].own for each in named)),
+            names=set().union(*(stored.ids[each].names for each in named)),
         )
         if digest is not None:
             stored.digests[token] = digest

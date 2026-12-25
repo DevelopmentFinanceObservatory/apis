@@ -9,6 +9,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,9 +20,15 @@ from dfo_apis.datasets.identities.import_v1 import Held, Reference, V2Ids, impor
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionWrite
-from dfo_apis.search.families.dataset_forms import dataset_forms
+from dfo_apis.maintenance import upkeep
+from dfo_apis.search.families.dataset_content import (
+    lookup_names,
+    version_2_ids,
+    withdrawn_names,
+)
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.stores.database.v2_versions import withdrawn_dataset_ids
+from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.v2_versions import read_withdrawn_datasets
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
@@ -29,7 +36,13 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     SnapshotRevoked,
 )
-from dfo_apis.stores.specs.runtime import runtime_rules
+from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.runtime import (
+    import_search_query,
+    registry_bytes,
+    registry_projection,
+    runtime_rules,
+)
 from tests.apis.datasets.serving.builds._support import build_deps, publish_registered
 from tests.apis.datasets.serving.builds.test_build_live import (
     _built,
@@ -100,6 +113,8 @@ _OPEN = _definition(
     ("nettingBasis", "Gross"),
     open_roles=["origin"],
 )
+_READ_BY_OPEN = "provenance/OECDDAC2A"
+"""The dataset the code index elects for it."""
 _SEVEN = _definition(
     _FLOWS,
     ("crsCooperationModality", None),
@@ -127,6 +142,10 @@ _NO_FAMILY = _definition(_FLOWS | {"population_type": "NoFamilyHasThis"})
 _PINNED = _definition({"kind": "stat_var", "id": "Count_Person"})
 # A graph role and a public axis cannot share a wire key, so it has no version 2 form.
 _NOT_IMPORTED = _definition(_FLOWS, entities={"provider": ["country/KEN"]})
+
+
+def _withdrawn_ids(tx: Transaction) -> frozenset[str]:
+    return frozenset().union(*(each.ids for each in read_withdrawn_datasets(tx)))
 
 
 def _ids(definition: Mapping[str, Any]) -> V2Ids:
@@ -334,7 +353,7 @@ def test_a_takedown_in_v2_closes_the_api_dataset_that_imports_to_it(
     blocked = {v2_dataset, *([dataset] if posted == "before" else [])}
     assert planned["would_block"] == taken["blocked_datasets"] == sorted(blocked)
     with store.transaction() as tx:
-        assert withdrawn_dataset_ids(tx) == blocked
+        assert _withdrawn_ids(tx) == blocked
     named = [
         (line["dataset"], line["other_version"])
         for line in lines
@@ -364,8 +383,7 @@ def test_a_block_in_v2_refuses_the_api_build_of_a_definition_the_importer_cannot
     `/api` too."""
     with pytest.raises(Held):
         _ids(_SEVERAL)
-    forms = dataset_forms(BaseIdentity.model_validate(_SEVERAL))
-    (v2_dataset,) = (each for each, form in forms.items() if form.identity_version == 2)
+    (v2_dataset,) = version_2_ids(_SEVERAL)
     dataset = _posted(store, _SEVERAL)
     _v2_dataset(v2_dataset)
     _publish(store, jobs, buckets, v2_dataset, _cv(v2_dataset))
@@ -393,12 +411,12 @@ def test_a_lift_names_every_id_that_still_withholds_the_figures(
         )
         _publish(store, jobs, buckets, dataset, _cv(dataset))
         command(buckets, _cv(dataset))
-    forms = dataset_forms(BaseIdentity.model_validate(_OPEN)).keys()
+    shown_as = lookup_names(BaseIdentity.model_validate(_OPEN))
 
     def shown() -> bool:
         """Whether Search shows the figures (`search.engine.withheld_figures`)."""
         with store.transaction() as tx:
-            return not forms & withdrawn_dataset_ids(tx)
+            return shown_as.isdisjoint(withdrawn_names(read_withdrawn_datasets(tx)))
 
     def withheld_by(*flags: str) -> tuple[int, object]:
         status, line = lift(kept, *flags)
@@ -415,6 +433,96 @@ def test_a_lift_names_every_id_that_still_withholds_the_figures(
     _publish(store, jobs, buckets, left_out, _cv(left_out, _CORRECTED))
     assert shown()
     assert withheld_by("--apply") == (1, {})
+
+
+def _under_every_id(definition: Mapping[str, Any]) -> dict[str, BaseIdentity]:
+    """The version 1 `definition`, and those `/v2` stores of its content: with party totals kept and
+    left out, and with the source it reads named."""
+    identities = {"api": BaseIdentity.model_validate(definition)}
+    source = {"provenance": {"state": "value", "ref": _READ_BY_OPEN}}
+    query = {**import_search_query(dict(definition)), "party_totals": "kept"}
+    for way, stated in {
+        "kept": query,
+        "left_out": {**query, "party_totals": "left_out"},
+        "named": {**query, "facets": source},
+    }.items():
+        document = registry_projection(json.loads(registry_bytes(stated)), "2")
+        with issuing(2):
+            identities[way] = BaseIdentity.model_validate(document)
+    return identities
+
+
+def _withheld(store) -> set[str]:
+    """The ways of stating `_OPEN` that Search shows no figure of."""
+    with store.transaction() as tx:
+        names = withdrawn_names(read_withdrawn_datasets(tx))
+    stated = _under_every_id(_OPEN).items()
+    return {way for way, identity in stated if not names.isdisjoint(lookup_names(identity))}
+
+
+def test_a_takedown_in_v2_withholds_the_content_under_every_id_until_a_build(
+    store, jobs, buckets, command, lift
+):
+    """The dataset names its source, so neither a row nor an import leads from it to the others."""
+    ways = _under_every_id(_OPEN)
+    canonical = registry_bytes(ways["named"].model_dump(mode="json", exclude_none=True))
+    named, dataset = identity.mint_spec_id(canonical), _posted(store, _OPEN)
+    assert named not in _ids(_OPEN).possible
+    _v2_dataset(named, canonical)
+    _publish(store, jobs, buckets, named, _cv(named))
+    assert _withheld(store) == set()
+
+    command(buckets, _cv(named))
+
+    assert _withheld(store) == ways.keys()
+    with pytest.raises(SnapshotRevoked):
+        _api_build(store, dataset, _CORRECTED)
+    # The block keeps the names, so the content stays known once the definition is gone.
+    _sql("UPDATE datasets.spec_registry SET identity_bytes = '' WHERE spec_id = %s", named)
+    assert _withheld(store) == ways.keys()
+
+    assert lift(named, "--apply")[0] == 0
+    assert _withheld(store) == ways.keys()
+    _publish(store, jobs, buckets, named, _cv(named, _CORRECTED))
+    assert _withheld(store) == set()
+    assert _api_build(store, dataset, _CORRECTED).state.revocation is None
+
+
+def test_a_takedown_behind_api_withholds_the_content_under_every_id_until_the_lift(
+    store, buckets, command, lift
+):
+    dataset = _posted(store, _OPEN)
+    _recorded(store, dataset)
+    assert _withheld(store) == set()
+
+    assert command(buckets, f"{dataset}@{_V1}")[0] == 0
+
+    assert _withheld(store) == _under_every_id(_OPEN).keys()
+    with pytest.raises(SnapshotRevoked):
+        _api_build(store, dataset, _CORRECTED)
+    assert lift(dataset, "--apply")[0] == 0
+    assert _withheld(store) == set()
+    assert _api_build(store, dataset, _CORRECTED).state.revocation is None
+
+
+@pytest.mark.unbound_release
+@pytest.mark.parametrize("served", [True, False])
+def test_a_takedown_reads_the_served_release_or_says_that_it_could_not(
+    store, buckets, command, monkeypatch, served
+):
+    """The job binds no release of its own, and without one a content has no names to keep."""
+    if not served:
+        monkeypatch.setattr(upkeep, "get_release_service", lambda: SimpleNamespace())
+    dataset = _posted(store, _OPEN)
+    _recorded(store, dataset)
+
+    _, planned = command(buckets, f"{dataset}@{_V1}", dry_run=True)
+    _, lines = command(buckets, f"{dataset}@{_V1}")
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert ["release_unread" in each for each in (planned[-1], taken)] == [not served] * 2
+    kept = _sql("SELECT cardinality(content_names) > 0 FROM datasets.dataset_block")
+    assert {each for (each,) in kept} == {served}
 
 
 @pytest.mark.parametrize("definition", [_NO_FAMILY, _PINNED], ids=["no-family", "pinned"])
@@ -501,7 +609,7 @@ def test_a_takedown_behind_api_closes_a_second_definition_of_the_dataset(store, 
     after = reader.read_version_state(*analysis)
     assert after is not None and after.revocation is not None
     with store.transaction() as tx:
-        assert {dataset, second} <= withdrawn_dataset_ids(tx)
+        assert {dataset, second} <= _withdrawn_ids(tx)
 
 
 def test_a_version_with_the_other_party_totals_is_accepted_or_taken_down(

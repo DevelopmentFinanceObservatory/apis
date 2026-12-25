@@ -109,7 +109,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from dfo_apis.datasets.frames.frame_name import link_name
-from dfo_apis.datasets.identities.dataset_ids import dataset_ids
+from dfo_apis.datasets.identities.dataset_ids import blocked_alike, linked_ids
 from dfo_apis.datasets.versions.manifests.coverage import (
     with_held_back,
 )
@@ -497,10 +497,12 @@ def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime 
     """Raise `BuildBlocked`, naming the version taken down, when a block refuses a build of
     `subject_id` that began reading at `read_at`, or that has yet to begin when it is `None`
     (`dataset_blocks.refusing_block`). A block on a v2 id that the definition of `subject_id`
-    imports to refuses it too, whether or not a row binds the two (`dataset_ids`). A write calls it
+    imports to refuses it too, whether or not a row binds the two (`linked_ids`), and so does one on
+    a dataset that reads the same content from the same source (`blocked_alike`). A write calls it
     under the retention lock."""
-    own = dataset_ids(tx, [subject_id])[subject_id].own
-    block = dataset_blocks.refusing_block(tx, subject_id, read_at=read_at, also=own)
+    own = linked_ids(tx, [subject_id])[subject_id].own
+    also = own | blocked_alike(tx, own, read_at=read_at)
+    block = dataset_blocks.refusing_block(tx, subject_id, read_at=read_at, also=also)
     if block is not None:
         raise BuildBlocked(
             id=block.dataset_id,
@@ -512,7 +514,7 @@ def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime 
 def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevoked | None:
     """The refusal of `record` when a takedown withdrew the v2 version that holds its rows, or
     those of the version it groups or cuts, under an id its definition has or, when a stored
-    version says what the rows are, can have in v2 (`dataset_ids`, `withdrawals.withdrawal_of_rows`). A takedown
+    version says what the rows are, can have in v2 (`linked_ids`, `withdrawals.withdrawal_of_rows`). A takedown
     can revoke only a v1 version that exists, and a lifted block refuses no build, so without this
     check a build after the lift would serve the withdrawn rows again. Another dataset with equal
     rows is not refused, and neither is a new grouping of a version recorded without a digest. A
@@ -531,7 +533,7 @@ def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevok
         rows = None if base is None else cast("str | None", base["frame_sha256"])
     if rows is None:
         return None
-    ids = dataset_ids(tx, [record.subject_id])[record.subject_id]
+    ids = linked_ids(tx, [record.subject_id])[record.subject_id]
     withdrawal = withdrawals.withdrawal_of_rows(tx, ids, rows)
     if withdrawal is None or takedown_causes.issued_again(
         tx, [pair_name((record.subject_id, version))]

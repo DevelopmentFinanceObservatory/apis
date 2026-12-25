@@ -342,6 +342,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1034_v2_version_data_built_at.sql"): RollbackApproval(
         "4364d6df4bff5bdb192b1080521739fd66d15ec0ffe9a7c72f719f58d14c2f64"
     ),
+    # One nullable column the prior image never names. A block it sets has no names there, and is
+    # compared by the definition of its dataset.
+    (_BOOKKEEPING_TABLE, "1036_v2_dataset_block_content.sql"): RollbackApproval(
+        "3a732ec3c6565e8748adc070785dd6bbf80dd6c525d45f64ad688b58d5aabd53"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"

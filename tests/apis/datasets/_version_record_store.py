@@ -560,12 +560,15 @@ def lift_blocks(store: FakeVersionRecordDatasetStore) -> None:
 def own_blocks_only(sql: str, params: Sequence[object]) -> tuple[str, Sequence[object]]:
     """`dataset_blocks.refusing_block`'s statement over the dataset's own rows,
     `dataset_blocks.ids_of`'s over the ids it is given, `dataset_ids`' read of the version 1
-    definitions over none, `takedown_causes.may_end`'s over no lift, `takedown_causes.issued_again`'s
+    definitions over none, `v2_versions.known_datasets`' of the names a block keeps over none,
+    `takedown_causes.may_end`'s over no lift, `takedown_causes.issued_again`'s
     over no closing that ended, and `takedown_causes.closed`'s over the same two tables, any other
     statement as it is. SQLite has no lateral join to walk the
     definitions and the id maps with, and this store has no definition registry."""
     if sql.startswith("SELECT d.spec_id, d.definition FROM datasets.spec_definition d"):
         return "SELECT NULL AS spec_id, NULL AS definition WHERE 0", ()
+    if sql.startswith("SELECT b.dataset_id, to_jsonb(b) "):
+        return "SELECT NULL AS dataset_id, NULL AS names WHERE 0", ()
     if "datasets.takedown_freed_at(" in sql:
         return "SELECT NULL AS may WHERE 0", ()
     if sql.startswith("SELECT DISTINCT closed FROM datasets.withdrawal_ended "):

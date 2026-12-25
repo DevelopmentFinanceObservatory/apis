@@ -4,6 +4,7 @@ and those of the datasets only this version stores."""
 
 import pytest
 
+from dfo_apis.search.families.dataset_content import stored_names
 from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.models.spec.scope import SlotBinding
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -64,14 +65,17 @@ def test_an_option_beside_a_version_1_dataset_is_known_by_the_dataset_its_edit_s
     assert slots
     picks = Picks()
     for prop, code in slots:
-        stored, _ = edited_definition(
+        stored, canonical = edited_definition(
             base,
             {"set": {"slots": {prop: code}}},
             base_id=spec.spec_id,
             rules=runtime.runtime_rules(),
         )
         left = {pick: held for pick, held in stated.items() if pick != (prop, code)}
-        assert stated_picks(picks.shown(spec, frozenset({stored}))) == left
+        assert (
+            stated_picks(picks.shown(spec, frozenset({stored, *stored_names(canonical, "2")})))
+            == left
+        )
 
 
 def test_a_pick_the_importer_refuses_is_known_by_the_edit_of_the_import() -> None:
@@ -88,7 +92,7 @@ def test_a_pick_the_importer_refuses_is_known_by_the_edit_of_the_import() -> Non
     assert edits.public_of(picked.model_dump(mode="json", exclude_none=True)) is None
     base = edits.public_of(document)
     assert base is not None
-    stored, _ = edited_definition(
+    stored, canonical = edited_definition(
         base,
         {"set": {"slots": {prop: code}}},
         base_id=spec.spec_id,
@@ -104,8 +108,9 @@ def test_a_pick_the_importer_refuses_is_known_by_the_edit_of_the_import() -> Non
     counted = option.model_copy(update={"served_rows": 3})
     picks = Picks()
     picks.learn(spec.spec_id, Content.of(spec))
+    taken = frozenset({stored, *stored_names(canonical, "2")})
     (kept,) = picks.shown_options([counted], ("slot", prop), spec.spec_id, _UNRELATED)
-    (shown,) = picks.shown_options([counted], ("slot", prop), spec.spec_id, frozenset({stored}))
+    (shown,) = picks.shown_options([counted], ("slot", prop), spec.spec_id, taken)
     assert (kept.served_rows, shown.served_rows) == (3, None)
 
 
@@ -116,10 +121,10 @@ def test_an_option_no_family_holds_loses_its_figures_without_a_fault(
     assert isinstance(part, DefinitePart)
     assert stated_picks(part.spec)
 
-    def unplaced(_: BaseIdentity) -> str:
+    def unplaced(_: BaseIdentity, **__: object) -> frozenset[str]:
         raise FamilyUnplaced("Ambiguous family")
 
-    monkeypatch.setattr(withheld_options, "unrecorded_spec_id", unplaced)
+    monkeypatch.setattr(withheld_options, "lookup_names", unplaced)
     picks = Picks()
     assert stated_picks(picks.shown(part.spec, _UNRELATED)) == {}
     assert not picks.faulted()

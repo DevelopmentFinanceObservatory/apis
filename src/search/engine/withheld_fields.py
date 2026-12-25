@@ -17,7 +17,7 @@ from __future__ import annotations
 import copy
 import logging
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import cache
@@ -25,7 +25,7 @@ from typing import Any, Final, Protocol, TypeAliasType, cast, get_args
 
 from pydantic import BaseModel
 
-from dfo_apis.search.families.dataset_forms import FormUnknown, dataset_forms
+from dfo_apis.search.families.dataset_content import lookup_names
 from dfo_apis.search.models.doors import outcomes, request, response
 from dfo_apis.search.models.parts import asked, assumption, departure, envelope
 from dfo_apis.search.models.spec import (
@@ -206,14 +206,15 @@ class Row:
     the neutral value named. `rebuilt` replaces it by what a function makes of the model, or by
     what the caller gives (`GIVEN`), and the models in the function's result follow their rows.
 
-    `figures` says whose each number of the model is. `datasets` gives the ids of the datasets
-    its `Whose.OTHER` fields were read from, and none when the model does not know them."""
+    `figures` says whose each number of the model is. `datasets` gives what the datasets
+    its `Whose.OTHER` fields were read from are looked up by, and nothing when the model does not
+    know them."""
 
     stays: frozenset[str]
     emptied: Mapping[str, object] = field(default_factory=dict)
     rebuilt: Mapping[str, Rebuild | _Given] = field(default_factory=dict)
     figures: Mapping[str, Whose] = field(default_factory=dict)
-    datasets: Callable[[Any], Sequence[str]] | None = None
+    datasets: Callable[[Any], Collection[str]] | None = None
 
 
 def _row(
@@ -227,7 +228,7 @@ def _row(
     unnamed: str = "",
     holder: str = "",
     none: str = "",
-    datasets: Callable[[Any], Sequence[str]] | None = None,
+    datasets: Callable[[Any], Collection[str]] | None = None,
 ) -> Row:
     named = {
         Whose.OWN: own,
@@ -241,21 +242,20 @@ def _row(
     return Row(frozenset(stays.split()), emptied or {}, rebuilt or {}, figures, datasets)
 
 
-def _every_id(identity: BaseIdentity) -> Sequence[str]:
-    """Every id of the dataset of `identity`, and none when they cannot be told."""
+def _named_by(identity: BaseIdentity) -> Collection[str]:
+    """What the dataset of `identity` is looked up by among the withdrawn ones, and nothing when
+    that cannot be told."""
     try:
-        return list(dataset_forms(identity))
-    except FormUnknown:
-        return []
+        return lookup_names(identity)
     except Exception as exc:
         log_failure(exc, "named_dataset_without_figures")
         return []
 
 
-def _source_ids(source: response.PartSource) -> Sequence[str]:
-    """Every id of the dataset the row `source` answers with, and none, so that its figures leave,
-    when it does not state that dataset's identity."""
-    return [] if source.served is None else _every_id(source.served)
+def _source_names(source: response.PartSource) -> Collection[str]:
+    """What the dataset the row `source` answers with is looked up by, and nothing, so that its figures
+    leave, when it does not state that dataset's identity."""
+    return [] if source.served is None else _named_by(source.served)
 
 
 def states_data(code: str) -> bool:
@@ -386,7 +386,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         " identity spec_id served",
         emptied={"years": None, "series": None},
         other="years series",
-        datasets=_source_ids,
+        datasets=_source_names,
     ),
     outcomes.CandidateSet: _row(
         "ordering max_candidates truncated", rebuilt={"specs": GIVEN}, none="max_candidates"
@@ -602,7 +602,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "definition label axis measure_axis_values",
         emptied={"served_rows": None, "served_rows_exact": None},
         other="served_rows served_rows_exact",
-        datasets=lambda measure: _every_id(measure.definition.identity),
+        datasets=lambda measure: _named_by(measure.definition.identity),
     ),
     resolved_facts.MeasureAxisValue: _row("axis value"),
     resolved_facts.RelatedMeasure: _row("stat_var definition"),
@@ -679,7 +679,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "role provenance identity",
         emptied={"periods": None, "content_version": None, "stat_vars": None},
         other="periods content_version stat_vars",
-        datasets=lambda component: _every_id(component.identity),
+        datasets=lambda component: _named_by(component.identity),
     ),
     scope.LedgerStep: _row("axis prior applied revision", none="revision"),
     scope.DerivedWhole: _row(

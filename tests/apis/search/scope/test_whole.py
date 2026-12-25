@@ -144,14 +144,15 @@ def assert_the_part_is_withdrawn_under_each_id_it_has(part: Spec, whole: Spec) -
     )
     whole = whole.model_copy(update={"resolved": resolved})
 
-    def stated(spec_id: str) -> DerivedWhole | None:
-        return _scope(Picks().shown(whole, frozenset({spec_id}))).derived
+    def stated(withdrawn: str) -> DerivedWhole | None:
+        return _scope(Picks().shown(whole, frozenset({withdrawn}))).derived
 
     assert stated("spec_" + "f" * 32) == dated
-    ids = Content.of(part).forms().keys()
-    assert len(ids) > 1
-    for spec_id in ids:
-        assert stated(spec_id) == dated.model_copy(update={"years": None, "members": None})
+    names = Content.of(part).names()
+    assert part.spec_id in names
+    assert len(names) > 1
+    for name in names:
+        assert stated(name) == dated.model_copy(update={"years": None, "members": None})
 
 
 def test_a_bilateral_crs_sector_parts_whole_is_the_crs_bilateral_total(monkeypatch):

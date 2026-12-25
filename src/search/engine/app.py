@@ -53,6 +53,7 @@ from starlette.types import Receive, Scope, Send
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
+from dfo_apis.search.families.dataset_content import withdrawn_names
 from dfo_apis.search.families.values.walked_members import prepare_index_views
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
@@ -1163,7 +1164,7 @@ def _withdrawn_datasets(owned: AsyncExitStack) -> WithdrawnReader | None:
         return None
     from dfo_apis.stores.database.withdrawn_datasets import WithdrawnDatasets
 
-    reader = WithdrawnDatasets()
+    reader = WithdrawnDatasets(named=withdrawn_names)
     owned.push_async_callback(reader.aclose)
     reader.prime()
     return reader
