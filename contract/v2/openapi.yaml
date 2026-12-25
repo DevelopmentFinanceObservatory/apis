@@ -3070,7 +3070,9 @@ components:
         bound:
           type: boolean
           description: true on an axis the definition binds to several codes, or to one code
-            and those below it. Absent on an axis the definition leaves open.
+            and those below it. Absent on an axis the definition leaves open. With summable
+            true, an aggregate step directly over the dataset takes the axis in its by, for
+            a line for each code. A level there cannot lie above a bound code.
 
     EntityAxis:
       type: object

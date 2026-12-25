@@ -218,6 +218,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
     family_name,
+    frame_codes,
     frame_variables,
     resolved_variables,
     written_labels,
@@ -2594,12 +2595,16 @@ def build_derived(
         variables = {ref: None for chunk in chunks() for ref in frame_variables(chunk.table)}
         names = written_labels(
             {ref: fields.get(ref, {}).get("label") for ref in variables},
+            codes={ref: fields.get(ref, {}).get("label") for ref in frame_codes(frame.table)},
             version=v2_versions.Naming(version_id, job.dataset, inputs, written_by=of_steps),
             datasets=services.store,
             enrichment=deps.enrichment,
             deadline=deps.deadline,
         )
-        row_fields = {**fields, **{ref: {"label": name} for ref, name in names.items()}}
+        row_fields = {
+            **fields,
+            **{ref: {**fields.get(ref, {}), "label": name} for ref, name in names.items()},
+        }
         try:
             files = write_version_files(
                 chunks,

@@ -426,6 +426,34 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
     assert place["id"] == "country/UGA"
 
 
+def test_the_files_name_the_amounts_recorded_on_a_code_itself_apart_from_its_total(
+    rig, monkeypatch
+):
+    """The code index of the release holds neither purpose, so the test says which has others below
+    it."""
+    _, base = _recipients(rig, {"country/KEN": 1000}, named=("country/KEN",))
+    assert _build(rig, base).status_code == 201
+    filed = [(code, _NORTH, "country/KEN", 2023, 4.0) for code in ("SV_health", "SV_malaria")]
+    _two_purposes(rig, monkeypatch, base, filed, adds_up=True)
+    health = _PURPOSE_HEALTH.dcid
+    monkeypatch.setattr(variable_names, "_parts_on_itself", lambda code, *_, **__: code == health)
+    named = derived_build.read_build_fields
+
+    def with_labels(enrichment, refs, *, deadline):
+        refs = [*refs]
+        return {**named(enrichment, refs, deadline=deadline), health: {"label": "Health"}}
+
+    monkeypatch.setattr(derived_build, "read_build_fields", with_labels)
+
+    built = _build(
+        rig,
+        _derived(rig, {"inputs": {"aid": base}, "steps": [{**_SUM, "by": ["crsPurpose"]}]}),
+    )
+
+    assert built.status_code == 201, built.text
+    assert "Health, not split further" in [each["label"] for each in built.json()["series"]]
+
+
 _EVERY = {
     "as": "total",
     "op": "aggregate",

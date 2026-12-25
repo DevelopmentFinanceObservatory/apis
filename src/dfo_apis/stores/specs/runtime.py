@@ -221,6 +221,22 @@ def left_out_codes(document: Mapping[str, Any]) -> tuple[frozenset[str], frozens
     return adding_up, frozenset(systems) - adding_up
 
 
+def bound_codes(document: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """The codes that the public base definition `document` binds each code column to. Its rows hold
+    each of them with the codes below it (`CodeIndex.expansion`)."""
+    slots = (document.get("shape") or {}).get("slots", {})
+    return {
+        slot: frozenset(binding["set"] if isinstance(binding, dict) else [binding])
+        for slot, binding in slots.items()
+        if binding is not None and slot in _CODE_SYSTEMS
+    }
+
+
+def is_summable(column: str) -> bool:
+    """Whether the codes of the code column `column` add up, by its code system's declaration."""
+    return _CODE_SYSTEMS[column].summable
+
+
 def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
     """Recover a fresh Search query for the legacy engine, never for hashing or storage."""
     if document.get("identity_version") != 2:

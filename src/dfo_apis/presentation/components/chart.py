@@ -28,7 +28,11 @@ from dfo_frame_grammar import (
     unit_codes,
 )
 
-from dfo_apis.datasets.analysis.builds.variable_names import frame_variables, variable_labels
+from dfo_apis.datasets.analysis.builds.variable_names import (
+    frame_codes,
+    frame_variables,
+    variable_labels,
+)
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.presentation.components.saved_on import OriginalUnread, SavedOn
 from dfo_apis.presentation.components.selection import (
@@ -466,6 +470,7 @@ def _labels(
     bare = {ref: values["label"] for ref, values in facts.items() if values.get("label")}
     bare |= variable_labels(
         {ref: bare.get(ref) for ref in frame_variables(frame.table)},
+        codes={ref: bare.get(ref) for ref in frame_codes(frame.table)},
         version=version,
         datasets=datasets,
         enrichment=enrichment,

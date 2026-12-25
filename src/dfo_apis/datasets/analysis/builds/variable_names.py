@@ -15,6 +15,10 @@ The id of a step is not made again from a definition, so a build records which s
 (`written_by.WRITTEN_BY`). Where a `join` keeps the rows of two such steps and the version does not
 record it, each has both names, since either could be the wrong one.
 
+A row can have a code above others in its column, such as education beside primary education, where
+amounts are recorded on that code itself. It is no total of the others, so its label says "not split
+further" (`_parts_on_itself`).
+
 After a `growth` step the values are changes, so the label of any variable then says "Change in",
 and after a `rank` that gives positions it says "Rank by".
 """
@@ -26,18 +30,22 @@ import logging
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
+from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity.core import IdentityError
 
-from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, by_words
+from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, by_items, by_words, is_level
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
+from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
+from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.stores.specs.runtime import registry_projection
+from dfo_apis.stores.specs.runtime import bound_codes, registry_projection
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, fitted
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.records.steps import Step, VersionRef
@@ -52,6 +60,7 @@ from dfo_data_tools.description.text.steps_text import (
 )
 from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.indexes.code_index.views.labels import family_label, variable_measure_label
 
 if TYPE_CHECKING:
@@ -69,6 +78,9 @@ _RESULT = re.compile(
     r"(?:dcid:)?((?:ops_|mv_)[0-9a-f]{6,64}|spec_[0-9a-f]{32}(?:\.[\w./-]*\w)?)", re.ASCII
 )
 """An id that a calculation writes its rows under, in a text or alone."""
+
+_ON_ITSELF = ", not split further"
+"""What follows the name of a code in a row of the amounts recorded on the code itself."""
 
 _NAMED_FACTS = ("series", "preview")
 
@@ -101,13 +113,16 @@ class _Output:
     """What a step or a version gives: the step it is named by, the variables that a step wrote
     and its rows can be under, the datasets whose own variables its rows can be under, each with
     the words of the steps over it that say what the values are of it (`lead_of`), the base datasets
-    under it, and the one member that each column has in all of them, where a filter leaves one."""
+    under it, and the one member that each column has in all of them, where a filter leaves one.
+    `split` are the code columns, each with the level its codes are rolled up to, or `None` where
+    each code is apart."""
 
     step: str
     variables: tuple[_Written, ...] = ()
     own: tuple[tuple[str, tuple[str, ...]], ...] = ()
     bases: frozenset[str] = frozenset()
     members: Mapping[str, str] = field(default_factory=dict)
+    split: Mapping[str, int | None] = field(default_factory=dict)
 
 
 @dataclass
@@ -133,7 +148,10 @@ class _Calculation:
         if not version.inputs:
             ref = VersionRef(id=version.dataset_id, content_version=version.version_id)
             return _Output(
-                self._add(op="retrieve", input=ref), own=own, bases=frozenset({version.dataset_id})
+                self._add(op="retrieve", input=ref),
+                own=own,
+                bases=frozenset({version.dataset_id}),
+                split=_sets_of_codes(self.definitions[version.dataset_id]),
             )
         ids = {step: ref for ref, step in version.written_by.items()}
         outputs = {name: self.output(read) for name, read in version.inputs.items()}
@@ -152,7 +170,9 @@ class _Calculation:
             if not self.led and step.get("output") == "position":
                 params["params"].pop("per_period")
             made = self._add(op=step["op"], input=read.step, **params)
-            output = replace(read, step=made, members=_members(step, read))
+            output = replace(
+                read, step=made, members=_members(step, read), split=_split(step, read)
+            )
             if (lead := lead_of(self.steps[-1])) is None or not self.led:
                 return output
             return replace(
@@ -165,6 +185,13 @@ class _Calculation:
             )
         other = outputs[step["of"]]
         bases = read.bases | other.bases
+        # The rows of a share have the codes of its input. A code can be a total on one side of
+        # another step and a part on the other.
+        split = {
+            column: level
+            for column, level in read.split.items()
+            if step["op"] == "share" or other.split.get(column, -1) == level
+        }
         if step["op"] == "join":
             made = self._add(op="join", inputs={"left": read.step, "right": other.step}, **params)
             return _Output(
@@ -172,6 +199,7 @@ class _Calculation:
                 tuple(dict.fromkeys((*read.variables, *other.variables))),
                 tuple(dict.fromkeys((*read.own, *other.own))),
                 bases,
+                split=split,
             )
         if step["op"] == "share":
             made = self._add(
@@ -197,7 +225,7 @@ class _Calculation:
             )
         variable = _Written(made, ref)
         self.written.append(variable)
-        return _Output(made, (variable,), bases=bases)
+        return _Output(made, (variable,), bases=bases, split=split)
 
     def _add(self, **members: Any) -> str:
         made = Step(id=f"s{len(self.steps)}", **members)
@@ -238,6 +266,43 @@ def _members(step: Mapping[str, Any], read: _Output) -> Mapping[str, str]:
         if where["column"] in PARTY_WORDS and len(where.get("in", ())) == 1:
             return {**read.members, where["column"]: where["in"][0]}
     return read.members
+
+
+def _sets_of_codes(definition: Mapping[str, Any]) -> dict[str, int | None]:
+    """The code columns that the base `definition` binds to several codes, each code apart."""
+    if definition.get("identity_version") == SPEC1:
+        definition = public_definition(dict(definition))
+    return {slot: None for slot, codes in bound_codes(definition).items() if len(codes) > 1}
+
+
+def _split(step: Mapping[str, Any], read: _Output) -> Mapping[str, int | None]:
+    if step["op"] != "aggregate":
+        return read.split
+    levels = {item["role"]: item["level"] for item in by_items(step) if is_level(item)}
+    return {word: levels.get(word, read.split.get(word)) for word in by_words(step)}
+
+
+def _parts_on_itself(code: str, split: Mapping[str, int | None], *, index: CodeIndex) -> bool:
+    """Whether a row of `code`, in a column of `split`, has the amounts recorded on the code itself
+    and none of those on the codes below it, which have rows of their own."""
+    code = code.removeprefix("dcid:")
+    row = index.code_by_dcid(code)
+    if (
+        row is None
+        or row.code_system not in split
+        or row.code_system not in level_axes(index.declarations)
+        or not index.has_children(code)
+    ):
+        return False
+    level = split[row.code_system]
+    return level is None or index.ancestor_at_depth(code, level) is None
+
+
+def _of_code_itself(label: str) -> str:
+    """The `label` of a code for the amounts recorded on the code itself, as in "education, not split
+    further (CRS Purpose)"."""
+    start, ending = split_name(cut_name(label, LABEL_MAX - len(_ON_ITSELF)))
+    return f"{start}{_ON_ITSELF}{ending}"
 
 
 def joined_within_label_max(first: str, joiner: str, second: str) -> str:
@@ -292,9 +357,21 @@ def frame_variables(table: pa.Table) -> list[str]:
     return [cell.removeprefix("dcid:") for cell in cells if isinstance(cell, str)]
 
 
+def frame_codes(table: pa.Table) -> list[str]:
+    """Each code in the code columns of `table`, as its cells state it."""
+    cells = {
+        cell
+        for name in table.column_names
+        if name.startswith(STAT_VAR_PREFIX)
+        for cell in table.column(name).unique().to_pylist()
+    }
+    return sorted(cell for cell in cells if isinstance(cell, str))
+
+
 def variable_labels(
     refs: Mapping[str, str | None],
     *,
+    codes: Mapping[str, str | None] = MappingProxyType({}),
     version: Version | None,
     datasets: DatasetStore | None,
     enrichment: LabelLookup,
@@ -310,6 +387,7 @@ def variable_labels(
     try:
         return written_labels(
             refs,
+            codes=codes,
             version=None if version is None else _naming(version),
             datasets=datasets,
             enrichment=_ReaderLabels(enrichment),
@@ -350,6 +428,7 @@ def _wanted(refs: Iterable[str], units: Iterable[str]) -> list[str]:
 def written_labels(
     refs: Mapping[str, str | None],
     *,
+    codes: Mapping[str, str | None] = MappingProxyType({}),
     version: Naming | None,
     datasets: DatasetStore | None,
     enrichment: LabelLookup,
@@ -362,6 +441,8 @@ def written_labels(
     `version` is known by is called `CALCULATED`, so a reader never has the id. `refs` has the
     graph's label of each other variable, which is in the result only where the values are changes
     of it, "Change in ...", or ranks by it, "Rank by ...". No two of the labels it gives are one.
+    `codes` has the graph's label of each code of the rows, which is in the result only where its
+    rows are the amounts recorded on the code itself (`_parts_on_itself`).
 
     Without `led` the labels are those that a card has whose label was made with no such words
     (`_Calculation`), from the same steps.
@@ -374,7 +455,7 @@ def written_labels(
     wanted = _wanted(refs, units)
     plain = {ref: label for ref, label in refs.items() if label and not _RESULT.fullmatch(ref)}
     computed = version is not None and bool(version.inputs)
-    if not wanted and not (plain and computed):
+    if not wanted and not ((plain or codes) and computed):
         return {}
     labels = dict.fromkeys(wanted, CALCULATED)
     if version is None or datasets is None:
@@ -422,6 +503,11 @@ def written_labels(
                 labels[ref] = as_label(name)
         elif name := _step_name(ref, calculation.written, names, sure=True):
             labels[ref] = as_label(name)
+    if led and output.split:
+        index = current_release().views.code_index
+        for ref, label in codes.items():
+            if label and _parts_on_itself(ref, output.split, index=index):
+                labels[ref] = _of_code_itself(label)
     return labels
 
 
@@ -603,6 +689,7 @@ __all__ = [
     "as_label",
     "facts_ids",
     "family_name",
+    "frame_codes",
     "frame_variables",
     "is_calculated",
     "joined_within_label_max",

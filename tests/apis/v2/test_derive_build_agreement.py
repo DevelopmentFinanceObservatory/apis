@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterator
+from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 from dfo_frame_grammar import Frame
@@ -29,6 +31,7 @@ from tests.apis.datasets.analysis.builds.test_tree import (
     _Frames,
     _over_base,
     _recorded,
+    _yearly,
 )
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -317,7 +320,7 @@ def _route_5(
             posted=steps,
             pointer="/derive",
             restored=False,
-            rollup_roles=frozenset,
+            code_index=lambda: load_index(INDEX_FIXTURE),
         )
     except ProblemError as problem:
         return problem, document
@@ -831,6 +834,143 @@ def test_an_open_code_column_is_refused_with_the_edit_that_gives_its_lines(colum
         check_buildable(canonical, pointer=lambda member: f"/{member}")
 
     assert edit in str(refused.value.detail)
+
+
+_CODES = load_index(INDEX_FIXTURE)
+
+
+def _bound_to(*codes: str, column: str = "crsPurpose") -> Lines:
+    """The lines of Germany's aid to Kenya with `column` bound to `codes`."""
+    binding = codes[0] if len(codes) == 1 else {"set": [*codes]}
+    return _lines_of({**_KENYA, "shape": {**_KENYA["shape"], "slots": {column: binding}}})
+
+
+def _purpose(row: dict) -> str:
+    row = _CODES.statvar_by_dcid(row["stat_var"].removeprefix("dcid:"))
+    return row.constraint_properties["crsPurpose"]
+
+
+_LOAN = (
+    "dcid:Amount_FinancialObligation_Commitment_CRSTypeOfFlow21_CRSTypeOfFinance421"
+    "_CRSPurposeCode{}_Nominal"
+)
+"""The commitments of a measure whose index has a variable on education itself."""
+
+
+def _held(code: str) -> list[dict]:
+    """The recorded rows of `code` and those below it, which a dataset bound to it has."""
+    under = _CODES.expansion(code)
+    return [_built(row) for row in _recorded().table.to_pylist() if _purpose(row) in under]
+
+
+def _framed(rows: list[dict]) -> Frame:
+    return Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=rows)
+
+
+def _level(depth: int, column: str = "crsPurpose") -> dict:
+    return {"role": column, "level": depth}
+
+
+@pytest.mark.parametrize(
+    ("by", "codes"),
+    [
+        (_level(1), {"110"}),
+        (_level(2), {"111", "112", "113", "114"}),
+        ("crsPurpose", None),
+    ],
+    ids=["its-own-level", "the-level-below", "each-code"],
+)
+def test_a_dataset_bound_to_one_code_gives_the_lines_below_it(by, codes):
+    lines, held = _bound_to("CRSPurposeCode110"), _held("CRSPurposeCode110")
+    problem, document = _route_5([_of("each", "aggregate", "a", by=[by])], {**_LINES, "a": lines})
+
+    assert problem is None
+    rows = _over_base(_framed(held), _CODES, *document["steps"], lines=lines)
+    expected = {*map(_purpose, held)} if codes is None else {f"CRSPurposeCode{c}" for c in codes}
+    assert {row["stat_var_crsPurpose"].removeprefix("dcid:") for row in rows} == expected
+    assert _yearly(rows) == pytest.approx(_yearly(held))
+
+
+@pytest.mark.parametrize("by", [_level(2), "crsPurpose"], ids=["a-level-below", "each-code"])
+def test_amounts_recorded_on_the_bound_code_itself_are_a_line_of_their_own(by):
+    lines, model = _bound_to("CRSPurposeCode110"), _held("CRSPurposeCode110")[0]
+    amounts = {"110": 7.0, "11220": 20.0, "11330": 30.0}
+    held = [
+        {**model, "stat_var": _LOAN.format(code), "value": value} for code, value in amounts.items()
+    ]
+    _, document = _route_5([_of("each", "aggregate", "a", by=[by])], {**_LINES, "a": lines})
+
+    rows = _over_base(_framed(held), _CODES, *document["steps"], lines=lines)
+
+    under = ("112", "113") if isinstance(by, dict) else ("11220", "11330")
+    assert {row["stat_var_crsPurpose"].removeprefix("dcid:"): row["value"] for row in rows} == {
+        "CRSPurposeCode110": 7.0,
+        **{f"CRSPurposeCode{code}": value for code, value in zip(under, (20.0, 30.0), strict=True)},
+    }
+
+
+@pytest.mark.parametrize(
+    ("bound", "level", "whole"),
+    [
+        (["CRSPurposeCode110"], 0, "Send level 1 or 2 or 3,"),
+        (["CRSPurposeCode11220"], 2, "Send level 3,"),
+        (["CRSPurposeCode110", "CRSPurposeCode12220"], 1, "Send level 3,"),
+        (["CRSPurposeCode110", "CRSPurposeCode120"], 0, "Send level 1 or 2 or 3,"),
+        (["CRSPurposeCode110", "CRSPurposeCode11220"], 2, None),
+        (["CRSPurposeCode110", "CRSPurposeCode12220"], 3, None),
+    ],
+)
+def test_a_level_above_a_bound_code_is_refused_unless_the_dataset_holds_the_whole_code(
+    bound, level, whole
+):
+    steps = [_of("each", "aggregate", "a", by=[_level(level)])]
+
+    problem, _ = _route_5(steps, {**_LINES, "a": _bound_to(*bound)})
+
+    if whole is None:
+        assert problem is None
+        return
+    assert problem is not None
+    assert (problem.code, problem.pointer) == ("rollup_not_summable", "/derive/steps/0/by/0")
+    assert whole in str(problem.detail)
+
+
+@pytest.mark.parametrize("column", ["dac1AidType", "dac2aAidType"])
+def test_a_bound_code_column_that_does_not_add_up_is_refused_in_words_of_its_own(column):
+    code = next(row.dcid for row in _CODES.codes if row.code_system == column)
+
+    problem, _ = _route_5(
+        [_of("each", "aggregate", "a", by=column)],
+        {**_LINES, "a": _bound_to(code, column=column)},
+    )
+
+    assert problem is not None
+    assert f"binds {column} to {code}" in str(problem.detail)
+    assert "leaves" not in str(problem.detail)
+
+
+def test_a_filter_on_a_bound_code_column_is_told_of_the_aggregate():
+    where = {"column": "crsPurpose", "in": ["CRSPurposeCode11220"]}
+
+    problem, _ = _route_5(
+        [_of("x", "filter", "a", where=where)], {**_LINES, "a": _bound_to("CRSPurposeCode110")}
+    )
+
+    assert "binds crsPurpose to CRSPurposeCode110. Add an aggregate step" in str(problem.detail)
+
+
+@pytest.mark.parametrize("steps", [shape.values[0] for shape in _SHAPES if shape.values[1] is None])
+def test_no_accepted_derive_changes_its_definition_with_a_bound_code_column(steps):
+    """The canonical definition is what its id is made from."""
+    codes, bound = frozenset({"crsPurpose"}), {"crsPurpose": frozenset({"CRSPurposeCode110"})}
+    lines = {
+        name: replace(held, codes=held.codes | codes, bound=bound) for name, held in _LINES.items()
+    }
+
+    accepted = _route_5(deepcopy(steps))
+
+    assert accepted[0] is None
+    assert _route_5(deepcopy(steps), lines) == accepted
 
 
 def _measured(stat_var: str, role: str, rows: list[tuple[str, str, float]], unit: str) -> object:

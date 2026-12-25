@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -21,6 +21,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     written_labels,
 )
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
+from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.mapped_card import (
     LiveCardCheck,
@@ -28,12 +29,14 @@ from dfo_apis.presentation.components.mapped_card import (
     _Live,
     _RequiredLabels,
 )
+from dfo_apis.presentation.components.row_projection import read_enrichment
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.presentation.components.test_chart import _COMPONENT, _ETH, source
 
 _TIME = datetime(2026, 12, 12, tzinfo=UTC)
@@ -78,6 +81,14 @@ class _Labels:
         return {ref: {"label": names[ref]} if ref in names else {} for ref in refs}
 
 
+@dataclass(frozen=True)
+class _Named:
+    names: dict[str, str]
+
+    def lookup(self, refs, *, deadline):
+        return {ref: {"label": self.names[ref]} for ref in refs if ref in self.names}
+
+
 def _step(name: str, op: str, read: str, of: str | None = None, **members: object) -> dict:
     return {"as": name, "op": op, "input": read, **({"of": of} if of else {}), **members}
 
@@ -98,7 +109,17 @@ _POSITIONS = {"period": "all", "per_period": True, "limit": "all", "output": "po
 def named(monkeypatch: pytest.MonkeyPatch):
     """The labels of `refs` in a version of `steps`, over what a stored version of `under` wrote."""
 
-    def labels(steps, refs=(_REF,), under=None, written=None, under_written=None, units=()):
+    def labels(
+        steps,
+        refs=(_REF,),
+        under=None,
+        written=None,
+        under_written=None,
+        units=(),
+        codes=None,
+        bound=None,
+        led=True,
+    ):
         inputs = {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS, "long": _LONG}
         rows = [
             _version(_AID, sentence="Gross ODA"),
@@ -107,7 +128,8 @@ def named(monkeypatch: pytest.MonkeyPatch):
             _version(_LOANS, sentence="Gross ODA"),
             _version(_LONG, sentence=_LONG_TITLE),
         ]
-        definitions = {dataset: {"slots": {}, "shape": {}} for dataset in inputs.values()}
+        shape = {"slots": {"crsPurpose": bound}} if bound else {}
+        definitions = {dataset: {"slots": {}, "shape": shape} for dataset in inputs.values()}
         if under is not None:
             stored = {WRITTEN_BY: under_written} if under_written else {}
             rows.append(_version(_MADE, inputs, **stored))
@@ -127,6 +149,8 @@ def named(monkeypatch: pytest.MonkeyPatch):
             enrichment=_Labels(),
             deadline=None,
             units=units,
+            codes=codes or {},
+            led=led,
         )
 
     return labels
@@ -350,6 +374,63 @@ def test_each_measure_of_a_dataset_summed_apart_has_its_own_name(named) -> None:
     }
 
 
+def _by(*by: object, read: str = "aid", name: str = "each") -> dict:
+    return _step(name, "aggregate", read, operation="sum", by=[*by])
+
+
+def _purposes(level: int) -> dict:
+    return {"role": "crsPurpose", "level": level}
+
+
+_ALONE = {"CRSPurposeCode110": "education, not split further (CRS Purpose)"}
+_TWO = {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}
+_LARGEST = {"order": "desc", "period": "latest", "limit": 3}
+
+
+@pytest.mark.parametrize(
+    ("steps", "bound", "labels"),
+    [
+        ([_by(_purposes(2))], "CRSPurposeCode110", _ALONE),
+        ([_by("crsPurpose")], "CRSPurposeCode110", _ALONE),
+        ([_by("crsPurpose")], None, _ALONE),
+        ([_by(_purposes(1))], "CRSPurposeCode110", {}),
+        ([_by(_purposes(1))], None, {}),
+        ([_by(_purposes(2)), _step("r", "rank", "each", **_LARGEST)], None, _ALONE),
+        ([_step("r", "rank", "aid", **_LARGEST)], _TWO, _ALONE),
+        ([_by(_purposes(1)), _by("crsPurpose", read="each", name="again")], None, {}),
+        (
+            [
+                _by(_purposes(2)),
+                _by(_purposes(1), read="gni", name="whole"),
+                _step("s", "share", "each", "whole", by="crsPurpose", operation="share"),
+            ],
+            None,
+            _ALONE,
+        ),
+        (
+            [
+                _by(_purposes(2)),
+                _by(_purposes(1), read="gni", name="whole"),
+                _step("d", "join", "each", "whole", by="crsPurpose"),
+            ],
+            None,
+            {},
+        ),
+    ],
+)
+def test_amounts_recorded_on_a_code_with_others_below_it_are_named_apart_from_its_total(
+    named, steps, bound, labels
+) -> None:
+    codes = {
+        "CRSPurposeCode110": "education (CRS Purpose)",
+        "CRSPurposeCode11220": "primary education (CRS Purpose)",
+    }
+
+    assert named(steps, refs=(), codes=codes, bound=bound) == labels
+    # A card whose label was made without the words still maps.
+    assert named(steps, refs=(), codes=codes, bound=bound, led=False) == {}
+
+
 def _over(named, monkeypatch, steps, *refs):
     """The file of a version of `steps` with a row under each of `refs`, and the version."""
     named(steps)
@@ -397,6 +478,36 @@ def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(
         stream, version=version, dimension="stat_var", datasets=_STORE, enrichment=_Labels()
     )
     assert list(view["labels"].values()) == [name]
+
+
+def test_a_drawing_and_its_rows_name_the_amounts_recorded_on_a_code_itself(
+    named, monkeypatch
+) -> None:
+    _, version = _over(named, monkeypatch, [_by(_purposes(2))], _AID)
+    frame = build_frame(
+        role_keys=["stat_var_crsPurpose"],
+        rows=[
+            {
+                "stat_var": f"dcid:{_AID}",
+                "stat_var_crsPurpose": "CRSPurposeCode110",
+                "time_period": year,
+                "unit": "CurrencyUSD",
+                "value": 1.0,
+                "provenance": "provenance/test",
+            }
+            for year in ("2020", "2021")
+        ],
+    )
+    labels = _Named({"CRSPurposeCode110": "education (CRS Purpose)"})
+
+    drawn = chart._labels(frame, version=version, datasets=_STORE, enrichment=labels, led=True)
+    rows = read_enrichment(
+        labels, None, frame.table, version=version, deadline=None, datasets=_STORE
+    )
+
+    name = "education, not split further (CRS Purpose)"
+    assert drawn["CRSPurposeCode110"] == name
+    assert rows.fields["CRSPurposeCode110"]["label"] == name
 
 
 _RANKS = [
