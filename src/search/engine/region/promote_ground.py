@@ -23,6 +23,7 @@ from dfo_apis.search.families.values.measure_families import (
 from dfo_apis.search.families.values.walked_members import (
     apply_declaration_version,
     apply_slot_expansions,
+    canonicalise_identity,
 )
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.envelope import (
@@ -70,6 +71,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInputError,
     MintedQueryMismatch,
 )
+from dfo_apis.stores.specs.runtime import import_search_query
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
@@ -562,6 +564,24 @@ def _member_query(definition: BaseIdentity) -> dict:
     return identity_core.build_projection(document)
 
 
+def _as_read(answer: AnswerIdentity, minted_as: BaseIdentity) -> BaseIdentity:
+    """`minted_as` as the engine reads it for `answer`. A version 1 definition takes the
+    canonical form of an answer at version 1 (`canonicalise_identity`), and is imported for
+    one at version 2, as the answer's own query is (`import_search_query`), under the family
+    of the answer's sources. An open slot whose value the named dataset fixes then states
+    it, and one the family lacks is left out. Anything else the two differ in stays
+    different."""
+    if minted_as.identity_version == 2:
+        return minted_as
+    if answer.identity.identity_version != 2:
+        return canonicalise_identity(minted_as)
+    imported = import_search_query(
+        minted_as.model_dump(mode="json", exclude_none=True),
+        sources=tuple(source.ref for source in answer.resolved_sources),
+    )
+    return BaseIdentity.model_validate(imported)
+
+
 def minted_answer(answer: AnswerIdentity, minted_as: BaseIdentity) -> AnswerIdentity:
     """`answer` minted as `minted_as`, the posted identity the promote read the member query
     of (`ResubmitIdentityPayload.minted_as`), under its spec_id.
@@ -588,7 +608,7 @@ def minted_answer(answer: AnswerIdentity, minted_as: BaseIdentity) -> AnswerIden
                 status=422,
                 pointer="/input/identity/family",
             )
-    read, posted = _member_query(answer.identity), _member_query(minted_as)
+    read, posted = _member_query(answer.identity), _member_query(_as_read(answer, minted_as))
     if read != posted:
         members = sorted(
             key for key in read.keys() | posted.keys() if read.get(key) != posted.get(key)
