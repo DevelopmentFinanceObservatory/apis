@@ -150,6 +150,39 @@ def selection_facts(
     )
 
 
+_AMOUNT_ALONE = ("Ratio", "Constant prices", "Current prices")
+"""What a drawing states for an amount in no unit, or in one that is not known."""
+
+
+def in_stated_units(
+    selection: SelectionFacts, *, series: Sequence[ResolvedSeries], resolved_frame: ResolvedFrame
+) -> SelectionFacts:
+    """`selection`, drawn from `series`, with the unit of each series as the drawing states it
+    (`ResolvedFrame.priced_unit`), so that a sentence of its figures names the currency and prices
+    they are in. The same where the frame knows no more of a unit than its cell."""
+    if (priced_unit := resolved_frame.priced_unit) is None:
+        return selection
+    stated: list[DrawnSeries] = []
+    for one, resolved in zip(selection.series, series, strict=True):
+        row = resolved.rows[0] if resolved.rows else {}
+        unit = priced_unit(row.get(UNIT_COLUMN), row.get(STAT_VAR_COLUMN))
+        if unit is not None:
+            # The words of an amount in no currency with a code stand for its unit.
+            words = {
+                each: each
+                for each in (composed_unit_sides(unit) or (unit,))
+                if isinstance(each, str)
+            }
+            made = (
+                None
+                if unit in _AMOUNT_ALONE
+                else _unit(cell=unit, labels={**words, **resolved_frame.labels})
+            )
+            one = one.model_copy(update={"unit": made})
+        stated.append(one)
+    return selection.model_copy(update={"series": stated})
+
+
 _DERIVED_SPEC_PREFIX = "ops_"  # a computed frame's spec id
 _GROUPBY_KEY = "groupby"  # a collapse's key in `ResolvedFrame.rendering`
 

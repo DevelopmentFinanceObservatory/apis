@@ -2962,6 +2962,43 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
     assert "freshness" not in described.provenance
 
 
+@pytest.mark.parametrize(
+    ("told", "amount"),
+    [
+        (None, "US$120"),
+        (lambda _unit, _variable: None, "US$120"),
+        (
+            lambda _unit, _variable: {"currency": "USD", "prices": "constant", "base_year": 2015},
+            "US$120 (constant 2015 prices)",
+        ),
+        (
+            lambda _unit, _variable: "Current PPP international dollars",
+            "120 current PPP international dollars",
+        ),
+        (lambda _unit, _variable: "Constant prices", "120"),
+    ],
+    ids=["no-prices-told", "as-stored", "constant", "purchasing-power", "no-currency"],
+)
+def test_a_lead_is_in_the_unit_that_the_drawing_states(
+    frame_store, revision_store, release_registry, told, amount
+) -> None:
+    frame = dataclasses.replace(described_frame(malaria_frame()), priced_unit=told)
+    frame_store.put(resolved_frame=frame)
+    select = {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"}
+
+    created = write(
+        member_intent(frame, "line_chart", select=select),
+        vocabulary=todays_vocabulary(measure="Malaria grant disbursements"),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    described = _description(created.resolved_payload)
+    said = f"Malaria grant disbursements for Ethiopia stood at {amount} in 2022."
+    assert (described["lead"], described["about"]["unit"]["ref"]) == (said, "CurrencyUSD")
+
+
 _WEO = "provenance/IMFWorldEconomicOutlook"
 
 

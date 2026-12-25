@@ -60,12 +60,16 @@ def test_a_quotient_has_the_unit_of_its_rows_on_the_card_and_on_its_last_step(
     sides, label, said, left
 ):
     unit = dict(zip(("numerator", "denominator"), sides, strict=True))
+    bare = {
+        side: {name: value for name, value in each.items() if name != "label"}
+        for side, each in unit.items()
+    }
     steps = [
         {"id": "s1", "op": "aggregate", "input": "s0", "kept": {}, "left_out": [], "unit": unit},
-        {"id": "s2", "op": "quotient", "inputs": {}, "kept": {}, "left_out": [], "unit": unit},
+        {"id": "s2", "op": "quotient", "inputs": {}, "kept": {}, "left_out": [], "unit": bare},
         {"id": "s3", "op": "select", "input": "s2", "kept": {}, "left_out": [], "unit": None},
     ]
-    stated = _described(about={"unit": unit}, steps=steps, gaps=_SIDES)
+    stated = _described(about={"unit": unit}, steps=steps, gaps=[*_SIDES, "steps.s2.unit.label"])
 
     made = beside_rows(stated, [{"unit_label": label}], calculation=True)
 

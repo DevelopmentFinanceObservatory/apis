@@ -170,6 +170,7 @@ def describe_card(
     inputs: Sequence[DescriptionRecord] = (),
     marked: Sequence[Mapping[str, object]] | None = None,
     v2: bool = False,
+    stated: SelectionFacts | None = None,
 ) -> dict[str, Any]:
     """The description of a card revision drawn from `record`'s version.
 
@@ -209,6 +210,8 @@ def describe_card(
             (`blocks.partial_periods`).
         v2: whether its links are to the routes of `/v2`, and its steps in the sentences of `/v2`
             (`describe_steps`).
+        stated: `selection` in the units that the drawing states, which the `lead` reads. Without
+            it the lead reads `selection`.
 
     Returns:
         The description as JSON-ready wire data.
@@ -246,7 +249,7 @@ def describe_card(
             measure=measure["label"]
             if measure is not None and "about.measure.label" not in words.gaps
             else None,
-            selection=selection,
+            selection=stated or selection,
             words=words,
             computed=_computed_lead(record, inputs, words),
         ),

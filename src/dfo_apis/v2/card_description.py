@@ -46,8 +46,11 @@ def beside_rows(
     elif unit is not None and (label := next(iter(labels), None)):
         about["unit"], named = _unit_of_rows(unit, label)
         gaps = [gap for gap in gaps if gap not in named]
-        if calculation:
-            steps = _with_last_unit(steps, unit, about["unit"])
+        if calculation and (last := _step_in(steps or (), unit)) is not None:
+            steps = [
+                {**step, "unit": about["unit"]} if step["id"] == last else step for step in steps
+            ]
+            gaps = [gap for gap in gaps if not gap.startswith(f"steps.{last}.unit.")]
     if description["freshness"].get("partial_periods", ()) is None:
         gaps.append("freshness.partial_periods")
     if calculation:
@@ -74,15 +77,21 @@ def _unit_of_rows(unit: Mapping[str, Any], label: str) -> tuple[Mapping[str, Any
     }, named
 
 
-def _with_last_unit(
-    steps: Sequence[Mapping[str, Any]] | None, unit: Mapping[str, Any], stated: Mapping[str, Any]
-) -> Sequence[Mapping[str, Any]] | None:
-    """`steps` with `stated` as the unit of the last one before the card's, where that is `unit`."""
-    made = [n for n, step in enumerate(steps or ()) if step["op"] != _SELECT]
-    if steps is None or not made or steps[made[-1]].get("unit") != unit:
-        return steps
-    last = made[-1]
-    return [*steps[:last], {**steps[last], "unit": stated}, *steps[last + 1 :]]
+def _step_in(steps: Sequence[Mapping[str, Any]], unit: Mapping[str, Any]) -> str | None:
+    """The id of the last of `steps` before the card's, which made its rows, where that is in
+    `unit`, whatever words either has."""
+    made = [step for step in steps if step["op"] != _SELECT]
+    if not made or _wordless(made[-1].get("unit")) != _wordless(unit):
+        return None
+    return cast(str, made[-1]["id"])
+
+
+def _wordless(unit: Any) -> Any:
+    if not isinstance(unit, Mapping):
+        return unit
+    return {
+        name: _wordless(each) for name, each in unit.items() if name not in {"label", "at_mint"}
+    }
 
 
 def _uncounted(steps: Sequence[Mapping[str, Any]]) -> Iterator[str]:

@@ -69,7 +69,7 @@ from dfo_data_tools.assembler.mint.provenance import (
     lineage_only,
     warning_caveats,
 )
-from dfo_data_tools.assembler.mint.selection import selection_facts
+from dfo_data_tools.assembler.mint.selection import in_stated_units, selection_facts
 from dfo_data_tools.assembler.mint.source_refs import renamed_source_refs, source_dcids, source_refs
 from dfo_data_tools.description.records.facts import CaveatFact, DescriptionRecord, SelectionFacts
 from dfo_data_tools.description.records.steps import VersionRef
@@ -209,6 +209,7 @@ def with_card_description(
             inputs=resolved_frame.input_records,
             marked=marked,
             v2=described.v2,
+            stated=in_stated_units(selection, series=series, resolved_frame=resolved_frame),
         )
     else:
         return minted
