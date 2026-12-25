@@ -66,7 +66,6 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     CONVENTION_CURRENCY,
     MEASURE_BASIS_CONVENTIONS,
     NETTING_BASIS_SLOT,
-    OECD_HEADLINE,
     OPTION_LABELS,
     BasisConvention,
     BasisMeasure,
@@ -329,26 +328,6 @@ def measure_of(
             == (population_type, measured_property, netting_basis)
         ),
         None,
-    )
-
-
-def counts_headline(
-    election: BasisElection,
-    *,
-    held: BasisMeasure | None,
-    bound: Mapping[str, Sequence[str]],
-) -> bool:
-    """Whether a part counted on `election`, answered on the basis `held` with the values
-    `bound` by property, is the OECD's headline: a provider's total of the headline line
-    (`OECD_HEADLINE`) on the basis the convention gives its years. Over years on both sides
-    of 2018 the basis is per year, which no entry's one basis is."""
-    row = election.convention
-    prop, code = OECD_HEADLINE.line
-    return (
-        row.shape == OECD_HEADLINE.shape
-        and list(bound.get(prop, ())) == [code]
-        and held == election.by_convention().measure
-        and (row.basis != "oecd_headline" or election.entry is None)
     )
 
 
