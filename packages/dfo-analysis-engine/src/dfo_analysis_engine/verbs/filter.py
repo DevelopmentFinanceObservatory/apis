@@ -501,7 +501,8 @@ def _keys_of_unknown_level(
         unknown = _level_mask(table.column(predicate.column).combine_chunks(), None)
         for other in (*predicates[:index], *predicates[index + 1 :]):
             unknown = array_kernel("and", unknown, _predicate_mask(table, other))
-        places = table.column(role).filter(unknown).unique().to_pylist()
+        # A role column has no null.
+        places = cast("list[str]", table.column(role).filter(unknown).unique().to_pylist())
         found.update({((role, place),): None for place in sorted(places)})
     return tuple(found)
 
