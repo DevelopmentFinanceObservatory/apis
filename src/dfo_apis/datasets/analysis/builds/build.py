@@ -133,6 +133,7 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
@@ -168,6 +169,14 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     passes,
     rows_of_totals,
     summed_codes,
+)
+from dfo_apis.datasets.analysis.builds.absent_years import (
+    Runs,
+    base_read,
+    counted_years,
+    reported_with,
+    runs,
+    years_in,
 )
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
@@ -325,6 +334,8 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.unstated_parties import (
     TOTALS_LEFT_OUT,
+    YEARS_REPORTED,
+    averages,
     reads_without_totals,
     unstated_parties,
 )
@@ -333,6 +344,7 @@ from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import stored_amounts_caution
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
+from dfo_apis.datasets.versions.manifests.description_facts import CONVERSION_GAP_CODES
 from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP, UNLIKE_UNITS
@@ -491,6 +503,8 @@ class _ComputedAgain:
     tree: ComputedTree
     # The group totals its steps left out of their sums, by role (`left_out_totals`).
     totals: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # What its read of each base left out, by version (`StoredVersions.cuts`).
+    cuts: Mapping[str, TotalsCut] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -573,13 +587,17 @@ class Recorded:
     `resolved_periods` document they were read from, which `resolution` carries forward.
     `keeps_unstated_totals` says that the version was computed over the group totals of the parties
     its inputs leave unstated. `version_id` is the version the rebuild is of. A rebuild that gives it
-    again keeps its figures with a caution, where any other version is refused (`shared_series`)."""
+    again keeps its figures with a caution, where any other version is refused (`shared_series`).
+    `years_reported` are the years its donors reported in, by which it averaged over years
+    (`absent_years`), empty for one that averaged the years with a row alone, and `None` for a
+    build that is no rebuild."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
     document: Mapping[str, Any] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
     version_id: str | None = None
+    years_reported: ReportedYears | None = None
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
@@ -587,16 +605,27 @@ class Recorded:
         if version is None:
             return cls()
         keeps = not reads_without_totals(version.facts)
+        reported = cast("ReportedYears", version.facts.get(YEARS_REPORTED) or {})
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
-            return cls(keeps_unstated_totals=keeps, version_id=version.version_id)
+            return cls(
+                keeps_unstated_totals=keeps,
+                version_id=version.version_id,
+                years_reported=reported,
+            )
         return cls(
             keeps_unstated_totals=keeps,
+            years_reported=reported,
             version_id=version.version_id,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
             document=dict(resolved_periods),
         )
+
+
+type ReportedYears = Mapping[str, Mapping[str, Sequence[Sequence[int]]]]
+"""The runs of years in which each donor reported, by base version and the donors of a line, an
+empty name for every donor of the dataset (`absent_years.YEARS_REPORTED`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -748,6 +777,12 @@ class StoredVersions:
     # What the `filter` steps leave of the rows of each dataset (`tree.kept_by_filters`).
     filtered: Mapping[str, Sequence[Sequence[Mapping[str, Any]]]] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
+    # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
+    recorded_years: ReportedYears | None = None
+    # The graph release that `coverage` is of.
+    release: str | None = None
+    # The years donors reported that the averages of a run read (`zero_years`).
+    years_reported: dict[str, dict[str, Runs]] = field(default_factory=dict, init=False)
     # Whether a step compares units by their cells alone (`build_derived`).
     units_as_stated: bool = False
     coverage: Callable[[], CoverageIndex] | None = None
@@ -1257,6 +1292,7 @@ class StoredVersions:
             self.reading(definition, lines=lines),
             compares=True,
             keeps_unstated_totals=recorded.keeps_unstated_totals,
+            recorded_years=recorded.years_reported,
         )
         source._read_again(versions, permit=permit, ledger=ledger)
         if (
@@ -1292,6 +1328,7 @@ class StoredVersions:
                 amounts=computed.evaluation.amounts,
                 tree=ComputedTree(computed.evaluation.tree, computed.roots),
                 totals=left_out_totals(computed.evaluation.steps),
+                cuts=source.cuts,
             ),
         )
 
@@ -1815,6 +1852,71 @@ class StoredVersions:
         if len(stated) == len(found) or alike(frozenset(found), one=self._of_one_measure):
             return None
         return Refusal.stat_var_unresolved(reason=reason, distinct_stat_vars=[*named])
+
+    def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
+        """The years without a row that a mean over the frame `tree` computed counts as zero
+        (`absent_years`)."""
+        if self.groupby_index is None or self.coverage is None:
+            return None
+
+        def stored(version_id: str) -> ComputedTree | None:
+            again = self.computed_again.get(version_id)
+            return None if again is None else again.tree
+
+        def without(version_id: str) -> tuple[str, ...]:
+            again = [each.cuts for each in self.computed_again.values() if each is not None]
+            return tuple(
+                period
+                for cuts in (self.cuts, *again)
+                if version_id in cuts
+                for period in cuts[version_id].periods
+            )
+
+        read = base_read(
+            None,
+            tree,
+            version_of=lambda content: self.version(self.root_versions.get(content, content)),
+            stored=stored,
+            without=without,
+        )
+        if read is None:
+            return None
+        version = read.version
+        warnings = cast("Sequence[Mapping[str, Any]]", version.facts.get("warnings") or ())
+        if any(warning["code"] in CONVERSION_GAP_CODES for warning in warnings):
+            return None
+        recorded = (
+            None if self.recorded_years is None else self.recorded_years.get(version.version_id)
+        )
+        if self.recorded_years is not None and recorded is None:
+            return None
+        variables = reported_with(resolved_variables(version), self.groupby_index)
+        if not variables:
+            return None
+        coverage = self.coverage
+        found = self.years_reported.setdefault(version.version_id, {})
+
+        def reported(donors: frozenset[str]) -> frozenset[int]:
+            key = " ".join(sorted(donors))
+            if key not in found:
+                found[key] = (
+                    [list(run) for run in recorded.get(key, ())]
+                    if recorded is not None
+                    else runs(
+                        coverage().years_held(
+                            variables=variables, bound={"donor": donors} if donors else {}
+                        )
+                    )
+                )
+            return years_in(found[key])
+
+        to = cast("Mapping[str, Any]", version.facts.get("coverage") or {}).get("to")
+        return counted_years(
+            read,
+            self._definition(version.dataset_id),
+            reported=functools.cache(reported),
+            newest=None if version.release == self.release else int(to or 0),
+        )
 
     def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
         """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's
@@ -2625,6 +2727,8 @@ def build_derived(
         groupby_index=deps.code_index,
         deadline=deps.deadline,
         keeps_unstated_totals=recorded.keeps_unstated_totals,
+        recorded_years=recorded.years_reported,
+        release=release.release_id,
         coverage=deps.coverage.current,
         checks_codes=_checks_amounts(definition["steps"]),
         units_as_stated=unlike is not None,
@@ -2851,6 +2955,8 @@ def build_derived(
             facts[KEEPS_AMOUNTS] = True
         if not recorded.keeps_unstated_totals:
             facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
+        if recorded.version_id is None or recorded.years_reported:
+            facts[YEARS_REPORTED] = source.years_reported
         sides = Sides(
             definition["steps"],
             measure_names(measured, fields=fields),
@@ -2978,21 +3084,26 @@ def build_derived(
         serving=ServingRelease.of(served),
         copies=services.copies,
         lost=lost_files(services.store, services.reads, built.version_id)
-        or _recautioned_files(services.store, built),
+        or _recautioned_files(
+            services.store, built, averages=any(map(averages, definition["steps"]))
+        ),
     )
 
 
 def _recautioned_files(
-    store: DatasetStore, built: BuiltVersion
+    store: DatasetStore, built: BuiltVersion, *, averages: bool
 ) -> Mapping[FileFormat, RecordedFile] | None:
     """The files of the stored version that `built` gives again and says more of, so that publication
     replaces it whole, and `None` for any other. It was checked under earlier rules, or states other
     cautions of amounts that count twice. A version whose check was settled keeps what it states
-    where a later one could not be made."""
+    where a later one could not be made. One that `averages` and does not state the years its
+    donors reported in is replaced where `built` states them."""
     with store.transaction() as tx:
         row = v2_versions.get_version(tx, built.version_id)
     if row is None:
         return None
+    if averages and YEARS_REPORTED in built.facts and YEARS_REPORTED not in row.facts:
+        return row.files
     before, now = AmountsCheck.of(row.facts), AmountsCheck.of(built.facts)
     if before.rules == now.rules and now.tries and not before.tries:
         return None
@@ -3337,7 +3448,8 @@ class KeysLeftOut:
 class YearsLacking:
     """The step `step` makes one value of `asked` years, `present` of which have a figure, and
     `count` keys of its input `input` have one in only some of those: the first
-    `MAX_NAMED_MEMBERS` are `keys`."""
+    `MAX_NAMED_MEMBERS` are `keys`. With `as_zero`, the years they lack count as zero, and those
+    are among the `present`."""
 
     step: str
     input: str
@@ -3345,6 +3457,7 @@ class YearsLacking:
     present: int
     count: int
     keys: tuple[tuple[str, ...], ...]
+    as_zero: bool = False
 
     @property
     def refs(self) -> list[str]:
@@ -3412,25 +3525,28 @@ def years_lacking(
     """The steps of `evaluation` that make one value of several years (`lines.years_operation`)
     and lack a figure in some of them (`EvaluatedStep.years_held`), each once. `lines` are those of
     each input. A step over values of several years each, such as a mean of every country's peak,
-    asks for no years (`Lines.spans`)."""
+    asks for no years (`Lines.spans`). A mean that counts years without a row as zero
+    (`absent_years`) has an entry of its own for them."""
     over = line_rules.tree_lines(definition["steps"], lines)
-    found: dict[str, YearsLacking] = {}
+    found: dict[tuple[str, bool], YearsLacking] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
         held = evaluated.years_held
         if held is None or years_operation(step) is None or over[step["input"]].spans:
             continue
-        if not held.short and held.present == held.asked:
-            continue
-        found[step["as"]] = YearsLacking(
-            step=step["as"],
-            input=step["input"],
-            asked=held.asked,
-            present=held.present,
-            count=len(held.short),
-            keys=tuple(
-                tuple(member for _, member in key) for key in held.short[:MAX_NAMED_MEMBERS]
-            ),
-        )
+        for keys, as_zero in ((held.zeros, True), (held.short, False)):
+            if not keys and (as_zero or held.present == held.asked):
+                continue
+            found[step["as"], as_zero] = YearsLacking(
+                step=step["as"],
+                input=step["input"],
+                asked=held.asked,
+                present=held.present,
+                count=len(keys),
+                keys=tuple(
+                    tuple(member for _, member in key) for key in keys[:MAX_NAMED_MEMBERS] if key
+                ),
+                as_zero=as_zero,
+            )
     return list(found.values())
 
 
@@ -3527,7 +3643,8 @@ def years_warnings(
     fields: Mapping[str, Mapping[str, str]],
 ) -> list[dict[str, object]]:
     """A `date_coverage_partial` warning for each entry of `lacking`: how many years the step asks
-    for, how many have a figure, and the members with a figure in only some of those."""
+    for, how many have a figure, and the members with a figure in only some of those, or whose
+    years without one count as zero."""
     warnings: list[dict[str, object]] = []
     for entry in lacking:
         alone = bool(entry.keys) and len(entry.keys[0]) == 1
@@ -3537,6 +3654,7 @@ def years_warnings(
             "input": entry.input,
             "years": entry.asked,
             "years_present": entry.present,
+            **({"counted_as_zero": True} if entry.as_zero else {}),
         }
         warnings.append(
             {

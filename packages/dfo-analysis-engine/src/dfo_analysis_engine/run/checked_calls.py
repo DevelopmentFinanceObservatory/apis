@@ -27,6 +27,7 @@ from dfo_analysis_engine.identity.identity import (
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets, with_reporter_cells
 from dfo_analysis_engine.kernel.common import Exclusions, ExclusionSide, FloorGrid, entity_roles
 from dfo_analysis_engine.kernel.compared_units import ReadsUnit, SideUnits
+from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.paired_verbs.paired import (
     DATA_SIDE,
@@ -155,6 +156,7 @@ def call_verb(
     most_amounts: int | None = None,
     states_coverage: bool = False,
     compared_unit: ReadsUnit | None = None,
+    zeros: ZeroYears | None = None,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
@@ -175,6 +177,8 @@ def call_verb(
     `allow_sparse_breakdowns`, no `stat_var_<axis>` column is in the grid of any call, and `VerbCall.cells_short` has the grid of a call below it.
     `compared_unit` reads a unit as the two sides of a step compare it, and refuses a quotient of
     two unlike units of money (`kernel.compared_units`). `None` compares the cells as they are.
+    `zeros` gives the years without a row that a mean over years counts as zero (`kernel.keys`).
+    `None` counts none.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -206,6 +210,7 @@ def call_verb(
                 states_coverage=states_coverage,
                 overlapping=overlapping_reporters,
                 memberships=memberships,
+                zeros=zeros,
             )
         case GrowthOpSpec():
             outcome = growth(op_spec, first, overlapping=overlapping_reporters)
@@ -217,6 +222,7 @@ def call_verb(
                 states_coverage=states_coverage,
                 overlapping=overlapping_reporters,
                 memberships=memberships,
+                zeros=zeros,
             )
         case FilterOpSpec():
             outcome = _filter(op_spec, first)
@@ -1018,6 +1024,7 @@ def _aggregate(
     states_coverage: bool,
     overlapping: frozenset[str],
     memberships: Memberships | None,
+    zeros: ZeroYears | None = None,
 ) -> Outcome:
     call = checked_call(
         op_spec,
@@ -1034,6 +1041,7 @@ def _aggregate(
             group_by=call.group_by,
             aggregation=op_spec.aggregation,
             overlapping_reporters=overlapping,
+            zeros=zeros,
         ),
         [frame],
     )
@@ -1159,6 +1167,7 @@ def _rank(
     states_coverage: bool,
     overlapping: frozenset[str],
     memberships: Memberships | None,
+    zeros: ZeroYears | None = None,
 ) -> Outcome:
     call = checked_call(
         op_spec,
@@ -1178,6 +1187,7 @@ def _rank(
             limit=op_spec.limit,
             overlapping_reporters=overlapping,
             measure_additive=_reduced_additive(op_spec.aggregation, frame.carried),
+            zeros=zeros,
         ),
         [frame],
     )

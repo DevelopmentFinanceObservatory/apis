@@ -47,6 +47,7 @@ them to a `Refusal` once, at the top.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import cast
@@ -87,6 +88,7 @@ from dfo_analysis_engine.kernel.common import (
     Exclusions,
     FacetSelection,
     FloorGrid,
+    KeyPairs,
     PooledParties,
     ResolvedUnitAndFacets,
     combine_exclusions,
@@ -102,7 +104,13 @@ from dfo_analysis_engine.kernel.common import (
     table_before_unitless_exclusion,
     without_party_totals,
 )
-from dfo_analysis_engine.kernel.keys import YearsHeld, years_held
+from dfo_analysis_engine.kernel.keys import (
+    YearsHeld,
+    YearsOfLines,
+    ZeroYears,
+    years_held,
+    zero_years,
+)
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_analysis_engine.vocabulary.sums import summed_total
@@ -363,10 +371,11 @@ class NonFiniteAggregateResultError(Exception):
 
 
 def reduce[Period: (str, int)](
-    values: Sequence[float], periods: Sequence[Period], *, aggregation: str
+    values: Sequence[float], periods: Sequence[Period], *, aggregation: str, zeros: int = 0
 ) -> tuple[float, Period | None]:
     """The reduction `run_aggregate` and `run_rank` both apply: `sum`
-    (`sums.summed_total`), `mean` (that same sum divided by the member count), or the
+    (`sums.summed_total`), `mean` (that same sum divided by the member count and the `zeros`, how
+    many members without a row count as zero), or the
     `max`/`min` member's value, each value paired by position with
     `periods`. Returns the reduced value paired with a period. For
     `max`/`min` that period is the member that supplied the value, the
@@ -385,7 +394,7 @@ def reduce[Period: (str, int)](
     if aggregation in ("sum", "mean"):
         result = summed_total(values)
         if aggregation == "mean":
-            result = result / len(values)
+            result = result / (len(values) + zeros)
         return result, None
 
     # NaN compares false with every value, so `max` and `min` would pick by row order.
@@ -691,6 +700,15 @@ def _key_order(
     return sorted(range(len(group_keys)), key=group_keys.__getitem__)
 
 
+def zeros_by_key(of_lines: YearsOfLines, columns: Sequence[str]) -> Counter[KeyPairs]:
+    """How many years count as zero in the lines of each key of `columns`."""
+    counts: Counter[KeyPairs] = Counter()
+    for line, years in of_lines.items():
+        cells = dict(line)
+        counts[tuple((column, cells[column]) for column in columns)] += len(years)
+    return counts
+
+
 def reduce_aggregate(
     checked: CheckedAggregateInput,
     grid: AggregateGrid,
@@ -698,9 +716,12 @@ def reduce_aggregate(
     group_by: Sequence[str],
     aggregation: str,
     overlapping_reporters: frozenset[str] = frozenset(),
+    zeros: ZeroYears | None = None,
 ) -> AggregateResult:
     """Each group of `grid`, the groups `aggregate_grid` found in `checked`, reduced with
-    `aggregation`, counting `overlapping_reporters` as `run_aggregate` does. Raises `NonFiniteAggregateResultError` as `run_aggregate` documents."""
+    `aggregation`, counting `overlapping_reporters` as `run_aggregate` does. A `mean` over years
+    counts the years of `zeros` that a line of a group has no row in. Raises
+    `NonFiniteAggregateResultError` as `run_aggregate` documents."""
     group_by = tuple(group_by)
     frame, pooled, table = checked.frame, checked.pooled, checked.table
     resolved, exclusions = checked.resolved, checked.exclusions
@@ -713,6 +734,14 @@ def reduce_aggregate(
     members = group_members(table, groups)
     periods, values, codes = members.periods, members.values, members.period_codes
     group_keys = _group_keys(groups.keys, key_columns, count=groups.count)
+
+    of_lines, window = zero_years(
+        table,
+        dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *key_columns)),
+        zeros if aggregation == "mean" and TIME_PERIOD_COLUMN not in key_columns else None,
+        window=None,
+    )
+    zeros_of = zeros_by_key(of_lines, key_columns)
 
     # Under sum or mean with `time_period` outside `group_by`, every output
     # row includes the one label covering every period the call collapsed,
@@ -732,7 +761,8 @@ def reduce_aggregate(
     offsets = groups.offsets
     for group in range(groups.count):
         start, end = offsets[group], offsets[group + 1]
-        if end - start == 1 and math.isfinite(values[start]):
+        added = zeros_of.get(group_keys[group], 0)
+        if end - start == 1 and not added and math.isfinite(values[start]):
             # One finite member reduces to itself, as `reduce` reduces it. Its sum is
             # `summed_total([value])`, Python's `sum` from `0`, which is `0.0 + value`: the
             # same double, `-0.0` turning to `0.0`. A member that is not finite goes through
@@ -742,7 +772,9 @@ def reduce_aggregate(
             value_code = first_code if picks else None
         else:
             group_values, period_codes = values[start:end], codes[start:end]
-            result_value, value_code = reduce(group_values, period_codes, aggregation=aggregation)
+            result_value, value_code = reduce(
+                group_values, period_codes, aggregation=aggregation, zeros=added
+            )
             first_code, last_code = min(period_codes), max(period_codes)
         if not math.isfinite(result_value):
             raise NonFiniteAggregateResultError(
@@ -812,7 +844,10 @@ def reduce_aggregate(
         years_held=None
         if TIME_PERIOD_COLUMN in key_columns
         else years_held(
-            table, roles if aggregation == "mean" or not grouped else grouped, window=None
+            table,
+            roles if aggregation == "mean" or not grouped else grouped,
+            window=window,
+            zeros=of_lines,
         ),
     )
 

@@ -71,9 +71,11 @@ version is not the `cv_` the head recorded for it, or its head is stale by these
 included. It is stale as well (`StaleReason.PARTY_TOTALS`) when an input it recorded, fixed or not,
 leaves a party unstated (`unstated_parties.unstated_parties`) and its facts do not say that it read
 that input without the party's group totals. Every build states so, so the inputs of a version built
-before are the only ones read for this rule. A derived head whose only stale inputs are stale by
-rule 5 is stale by rule 5 too. A build is due by the same walk over the inputs' due builds. An
-input fixed to a version makes the head stale by the rule on parties alone.
+before are the only ones read for this rule. It is stale too (`StaleReason.ABSENT_YEARS`) when it
+averages years and its facts do not say in which its donors reported
+(`unstated_parties.YEARS_REPORTED`), as every build states. A derived head whose only stale inputs
+are stale by rule 5 is stale by rule 5 too. A build is due by the same walk over the inputs' due
+builds. An input fixed to a version makes the head stale by the rules on parties and years alone.
 
 A derived head that nothing else makes stale is stale while the check of its amounts for a double
 count is to be made again, or that of a calculation it follows. That check was made under earlier
@@ -104,6 +106,8 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.unstated_parties import (
+    YEARS_REPORTED,
+    averages,
     reads_without_totals,
     unstated_parties,
 )
@@ -143,6 +147,7 @@ class StaleReason(StrEnum):
     SCOPE_UNSETTLED = "scope_unsettled"
     INPUT = "input"
     PARTY_TOTALS = "party_totals"
+    ABSENT_YEARS = "absent_years"
     AMOUNTS_RULES = "amounts_rules"
     AMOUNTS_OPEN = "amounts_open"
     REFUSED = "refused"
@@ -283,10 +288,11 @@ def dataset_stale_reason(
     """Why `head` is stale, or `None` while it is fresh: `EXCLUDED_SERIES` when its version has
     rows of a series the origin registry excludes, else `stale_reason` over the source revisions its
     observation read (`Head.sources`), or for a derived head its mark, its observation,
-    `PARTY_TOTALS`, then `INPUT` when an input its definition names by dataset id has another latest
-    version than the head recorded, or a stale head. Where each stale input still answers
-    (`ANSWERING_REASONS`), it is `AMOUNTS_RULES`, `SCOPE_UNSETTLED` or `AMOUNTS_OPEN`, the first that
-    holds of the head or of such an input, as the module docstring describes.
+    `PARTY_TOTALS`, `ABSENT_YEARS`, then `INPUT` when an input its definition names by dataset id
+    has another latest version than the head recorded, or a stale head. Where each stale
+    input still answers (`ANSWERING_REASONS`), it is `AMOUNTS_RULES`, `SCOPE_UNSETTLED` or
+    `AMOUNTS_OPEN`, the first that holds of the head or of such an input, as the module docstring
+    describes.
 
     Reads inside `tx` each dataset the walk reaches once, whatever the number of input names
     that follow it or the depth at which they do: its head, its latest version and its
@@ -373,6 +379,8 @@ def _walk(
             return StaleReason.UNOBSERVED
         if versions.adds_unstated_totals(version):
             return StaleReason.PARTY_TOTALS
+        if versions.averages_rows_alone(version):
+            return StaleReason.ABSENT_YEARS
         followed = versions.followed(dataset.dataset_id)
         for name, input_id in followed.items():
             input_head = head_of(input_id)
@@ -428,6 +436,14 @@ class _VersionReads:
             for read in inputs
             if read is not None
         )
+
+    def averages_rows_alone(self, version: Version) -> bool:
+        """Whether the derived `version` averages years and its facts do not say in which its donors
+        reported (`analysis.builds.absent_years`)."""
+        if YEARS_REPORTED in version.facts:
+            return False
+        steps = (self._definition(version.dataset_id) or {}).get("steps") or ()
+        return any(map(averages, steps))
 
     def _definition(self, dataset_id: str) -> Mapping[str, Any] | None:
         _, stored = read_stored_definitions(self._tx, [dataset_id])

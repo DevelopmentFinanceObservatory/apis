@@ -59,7 +59,7 @@ from dfo_analysis_engine.kernel.common import (
     entity_roles,
 )
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit, places_unlike
-from dfo_analysis_engine.kernel.keys import YearsHeld
+from dfo_analysis_engine.kernel.keys import YearsHeld, ZeroYears
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
@@ -108,6 +108,7 @@ from dfo_analysis_engine.spec.op_spec import (
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
     Populations,
+    RankOpSpec,
     RelativeYear,
     RollingRef,
     Verb,
@@ -177,6 +178,10 @@ type ComparesUnits = Callable[[UnitCell | None, Mapping[str, Any]], ComparedUnit
 frame's node of the computed tree (`Evaluation.tree`), which says what made it."""
 
 
+type CountsZeroYears = Callable[[Mapping[str, Any]], ZeroYears | None]
+"""The years without a row that a mean over the frame a computed tree gives counts as zero."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class Policy:
     """How a tree is evaluated.
@@ -207,7 +212,9 @@ class Policy:
     state. `compared_unit` reads each unit as every two-sided step compares it, and has a quotient
     of two unlike units of money refused, and a step that puts the local currencies of several places
     into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
-    pair."""
+    pair. `zero_years` gives, for the computed tree of the input of a mean over years, the years
+    without a row that the mean counts as zero (`kernel.keys.ZeroYears`), and `None` for an input
+    whose missing rows say nothing. `None` counts none."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -219,6 +226,7 @@ class Policy:
     states_coverage: bool = False
     input_refused: InputRefused | None = None
     compared_unit: ComparesUnits | None = None
+    zero_years: CountsZeroYears | None = None
 
     def __post_init__(self) -> None:
         if self.sums_by_members and self.input_refused is None:
@@ -970,6 +978,10 @@ def _holds_relative_year(op_spec: OpSpecRequestVariant, *, besides: frozenset[st
     return any(isinstance(value, RelativeYear) for value in (*bounds, *values))
 
 
+def _averages(op_spec: OpSpecVariant) -> bool:
+    return isinstance(op_spec, AggregateOpSpec | RankOpSpec) and op_spec.aggregation == "mean"
+
+
 @dataclass(kw_only=True)
 class _Walk:
     roots: Mapping[int, _Root]
@@ -1051,6 +1063,9 @@ class _Walk:
                 compared_unit=None if self.policy.compared_unit is None else compared,
                 with_amounts=memberships is not None and memberships.check,
                 most_amounts=None if memberships is None else memberships.most_rows,
+                zeros=self.policy.zero_years(trees["frame_ref"])
+                if self.policy.zero_years is not None and _averages(built)
+                else None,
             )
         except AnalysisRefused as refused:
             if refused.code is RefusalCode.CROSS_FRAME_UNIT_UNBOUND and self.policy.compared_unit:

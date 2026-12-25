@@ -5,7 +5,7 @@ A key is the members one line of a frame names, a `(column, member)` pair for ea
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -15,7 +15,7 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.common import KeyPairs
 
-__all__ = ["YearsHeld", "keys_of", "years_held"]
+__all__ = ["YearsHeld", "YearsOfLines", "ZeroYears", "keys_of", "years_held", "zero_years"]
 
 
 def keys_of(table: pa.Table, columns: Sequence[str]) -> tuple[KeyPairs, ...]:
@@ -31,19 +31,76 @@ def keys_of(table: pa.Table, columns: Sequence[str]) -> tuple[KeyPairs, ...]:
 class YearsHeld:
     """How much of the years behind a step's values its rows have: the years `asked`, how many of
     them any row is in (`present`), and the sorted keys with a row in only some of those
-    (`short`). A year no row is in counts against no key."""
+    (`short`). A year no row is in counts against no key. Where a year without a row counts as zero
+    (`ZeroYears`), `zeros` are the sorted keys that have such a year, and it is one of the years
+    they have."""
 
     asked: int
     present: int
     short: tuple[KeyPairs, ...]
+    zeros: tuple[KeyPairs, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class ZeroYears:
+    """The years in which a line with no row counts as zero in a mean over years. `of_line` gives
+    them for the cells of a line by column, and `first` and `last` bound the years asked for, `None`
+    where the year a row is first or last in does."""
+
+    of_line: Callable[[Mapping[str, str]], Collection[int]]
+    first: int | None = None
+    last: int | None = None
+
+
+type YearsOfLines = Mapping[KeyPairs, frozenset[int]]
+"""The years without a row that count as zero for each line that has any."""
+
+
+def zero_years(
+    table: pa.Table,
+    columns: Collection[str],
+    zeros: ZeroYears | None,
+    *,
+    window: tuple[int, int] | None,
+) -> tuple[YearsOfLines, tuple[int, int] | None]:
+    """The years that count as zero for each line of `table`, its cells of `columns`, and the years
+    asked for, which are those of `window` where a step states one. A line with no row at all is no
+    line. Without `zeros`, no year counts and the window is the one given."""
+    if zeros is None or not table.num_rows:
+        return {}, window
+    names = tuple(columns)
+    cells = group_rows(table, (*names, TIME_PERIOD_COLUMN)).keys
+    periods = cast("list[str]", cells[TIME_PERIOD_COLUMN].to_pylist())
+    if any(len(period) != 4 for period in periods):
+        return {}, window
+    years = list(map(int, periods))
+    keys = zip(*(cast("list[str]", cells.column(name).to_pylist()) for name in names), strict=True)
+    held: dict[tuple[str, ...], set[int]] = {}
+    for key, year in zip(keys if names else (() for _ in years), years, strict=True):
+        held.setdefault(key, set()).add(year)
+    first, last = window or (
+        min(years) if zeros.first is None else zeros.first,
+        max(years) if zeros.last is None else zeros.last,
+    )
+    asked = frozenset(range(first, last + 1))
+    found: dict[KeyPairs, frozenset[int]] = {}
+    for key, of_key in held.items():
+        line = tuple(zip(names, key, strict=True))
+        if lacking := (asked - of_key) and (asked - of_key).intersection(zeros.of_line(dict(line))):
+            found[line] = lacking
+    return found, (first, last)
 
 
 def years_held(
-    table: pa.Table, columns: Collection[str], *, window: tuple[int, int] | None
+    table: pa.Table,
+    columns: Collection[str],
+    *,
+    window: tuple[int, int] | None,
+    zeros: YearsOfLines | None = None,
 ) -> YearsHeld:
     """The years the rows of `table` have, for each key of `columns`. The years asked for are those
     of `window`, both ends included, or without one every year from the first a row is in to the
-    last."""
+    last. `zeros` are the years without a row that count as zero, by line."""
     names = tuple(columns)
     cells = group_rows(table, (*names, TIME_PERIOD_COLUMN)).keys
     years = [period[:4] for period in cast("list[str]", cells[TIME_PERIOD_COLUMN].to_pylist())]
@@ -55,7 +112,14 @@ def years_held(
     held: dict[tuple[str, ...], set[str]] = {}
     for key, year in zip(keys, years, strict=True):
         held.setdefault(key, set()).add(year)
-    present = len(set(years))
+    zeroed: set[tuple[str, ...]] = set()
+    for line, of_line in (zeros or {}).items():
+        cells_of = dict(line)
+        key = tuple(cells_of[name] for name in names)
+        if added := set(map(str, of_line)) - held[key]:
+            held[key] |= added
+            zeroed.add(key)
+    present = len(set(years).union(*held.values()))
     first, last = window or (int(min(years, default="0")), int(max(years, default="0")))
     asked = last - first + 1
     short = sorted(key for key, found in held.items() if key and len(found) < present)
@@ -63,4 +127,5 @@ def years_held(
         asked=asked,
         present=present,
         short=tuple(tuple(zip(names, key, strict=True)) for key in short),
+        zeros=tuple(tuple(zip(names, key, strict=True)) for key in sorted(zeroed)),
     )

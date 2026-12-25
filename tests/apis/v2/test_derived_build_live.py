@@ -1657,6 +1657,59 @@ def _refusal_of(dataset_id: str) -> dict | None:
     return refusal
 
 
+def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_version(
+    rig, monkeypatch
+):
+    """Germany gives Kenya and Uganda an amount each, in 2016 and 2017. A version computed before
+    its facts recorded the years its donors reported keeps its figures when it is built again by
+    its id, and its dataset gets a next version."""
+    kenya, uganda = "country/KEN", "country/UGA"
+    _, base = _recipients(rig, {kenya: 10.0, uganda: 4.0}, years={uganda: 2017})
+    mean = {**_SUM, "by": "recipient", "period": "all", "operation": "mean"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [mean]})
+    earlier_facts = "UPDATE datasets.v2_version SET facts = facts - 'years_reported' WHERE id = %s"
+    with monkeypatch.context() as earlier:
+        earlier.setattr(derived_build, "reported_with", lambda *_: ())
+        first = _build(rig, derived).json()["id"]
+        assert _values_of(rig, first) == [4.0, 10.0]
+        # A build that gives the same figures records the years, and the dataset is stale no more.
+        _sql(earlier_facts, first)
+        assert _build(rig, derived).json()["id"] == first
+        assert "years_reported" in _facts_of(first)
+        assert not _stale(rig, derived)
+    _sql(earlier_facts, first)
+    monkeypatch.setattr(derived_build, "reported_with", lambda *_: (_STAT_VAR,))
+
+    second = _build(rig, derived).json()["id"]
+
+    assert second != first
+    assert _values_of(rig, second) == [2.0, 5.0]
+    facts = _facts_of(second)
+    assert not schema_errors("StoredVersionFacts", facts)
+    assert [*facts["years_reported"].values()] == [{"country/DEU": [[2016, 2017]]}]
+    served = _build(rig, derived)
+    assert (served.status_code, served.json()["id"]) == (200, second)
+    assert "years_reported" not in served.json()
+    [caution] = [w for w in served.json()["warnings"] if w["code"] == "date_coverage_partial"]
+    assert caution["params"]["counted_as_zero"] is True
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id IN (%s, %s)",
+        first,
+        second,
+    )
+    rig.deps = dataclasses.replace(
+        rig.deps, coverage=FakeCoverageService(build_coverage_index([], role_names={}))
+    )
+    for version, figures in (
+        (first, [4.0, 10.0]),
+        (second, [2.0, 5.0]),
+    ):
+        rebuilt = _build(rig, derived, rebuild=version)
+        assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
+        assert _values_of(rig, version) == figures
+
+
 def _builds_of(dataset_id: str) -> int:
     [(count,)] = _sql(
         "SELECT count(*) FROM datasets.operation WHERE kind = 'build' AND dataset = %s", dataset_id

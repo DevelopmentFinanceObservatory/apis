@@ -214,6 +214,7 @@ from dfo_analysis_engine.kernel.columnar import (
     no_sets,
 )
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Checked, CountedTwice
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
@@ -1257,6 +1258,16 @@ class RefusesInputs(Protocol):
 
     def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> EngineRefusal | None:
         """The refusal of a step that reads `frame`, which `tree` computed, `None` where it may
+        (`evaluate.Policy`)."""
+        ...
+
+
+@runtime_checkable
+class CountsAbsentYears(Protocol):
+    """A root source that says which years without a row a mean over years counts as zero."""
+
+    def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
+        """The years of the frame `tree` computed, `None` where a missing row says nothing
         (`evaluate.Policy`)."""
         ...
 

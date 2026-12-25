@@ -357,6 +357,9 @@ def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_curre
     assert staleness.due_mode(found, dataset).startswith(mode)
 
 
+_BOUND = {"roles": {"provider": ["country/DEU"]}}
+
+
 @pytest.mark.parametrize(
     ("facts", "definition", "reason"),
     [
@@ -364,13 +367,17 @@ def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_curre
         ({"party_totals_left_out": []}, {"roles": {"recipient": ["country/KEN"]}}, None),
         ({}, {"roles": {"provider": ["DACCountries", "country/DEU"]}}, None),
         ({}, {"open_roles": ["provider"], "party_totals": "left_out"}, None),
+        ({}, {**_BOUND, "steps": [{"operation": "mean"}]}, StaleReason.ABSENT_YEARS),
+        ({"years_reported": {}}, {**_BOUND, "steps": [{"operation": "mean"}]}, None),
+        ({}, {**_BOUND, "steps": [{"operation": "sum"}]}, None),
     ],
-    ids=["every-row", "marked", "bound", "opened"],
+    ids=["every-row", "marked", "bound", "opened", "mean", "mean-of-reported-years", "sum"],
 )
-def test_a_derived_head_computed_over_the_totals_of_an_unstated_party_is_due_a_build(
+def test_a_derived_head_computed_under_an_earlier_rule_is_due_a_build(
     monkeypatch, facts, definition, reason
 ):
-    """The input is fixed, so no input of the head is followed."""
+    """The input is fixed, so no input of the head is followed. The head has the same definition
+    as its input here, of which it reads the steps alone."""
     dataset = _dataset()
     latest = dataset.latest_version
     assert latest is not None
@@ -384,7 +391,9 @@ def test_a_derived_head_computed_over_the_totals_of_an_unstated_party_is_due_a_b
     }
     monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
     monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {})
-    stored = {base: SimpleNamespace(identity_bytes=json.dumps(definition))}
+    stored = dict.fromkeys(
+        (base, dataset.dataset_id), SimpleNamespace(identity_bytes=json.dumps(definition))
+    )
     monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, stored))
     head = Head(dataset=dataset, sources=())
 
