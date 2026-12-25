@@ -758,6 +758,22 @@ def test_an_axis_word_beside_a_place_refuses_in_the_querys_word(
     assert (f'"{entities[-1]}"' in part.no_data.message) is (named == entities[-1])
 
 
+def test_a_recipient_s_code_is_refused_by_its_words(monkeypatch) -> None:
+    """No place has the name, and the number is no purpose code."""
+    words = "recipient code 236"
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "aid", "purpose": ["236"]}],
+        "entities": [{"text": words, "role": "destination"}],
+    }
+    response, _ = _resolve_query(monkeypatch, f"Aid to {words}", reply)
+    (part,) = response.parts
+    assert part.status == "no_data"
+    assert part.no_data.reason == "entity_not_resolved"
+    assert part.no_data.entity_terms == [words]
+    assert f'"{words}"' in part.no_data.message
+
+
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:
     """A one-part parser read hands the fan-out the query's stretches no field claims, as
     the raw-text door does, so a code-pinned part with such words keeps the bind read

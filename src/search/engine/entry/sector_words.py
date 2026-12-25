@@ -42,6 +42,7 @@ from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.code_index.tokens import tokenize, word_tokens
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.entry.parsed_fields import (
@@ -717,13 +718,16 @@ class _QueryWords:
         They are sure directly after "for", "on" or a word for a sector's code (`_names_a_code`),
         with nothing, punctuation or a new phrase after them. "aid to 151 in Ethiopia", "recipient
         code 236" and "Algeria (130)" may be codes. "in 120 countries", "the 120 ODA grants" and
-        "top 110" count."""
+        "top 110" count, and "USD 120" is a sum."""
         before = [at for at, token in enumerate(self.tokens) if token.end <= start]
         next_at = sum(token.start < end for token in self.tokens)
         last = before[-1] if before else None
         if last is not None and self.query[self.tokens[last].end : start].strip():
             last = None
-        if last is not None and self.folded[last] in _COUNT_WORDS:
+        if last is not None and (
+            self.folded[last] in _COUNT_WORDS
+            or self.query[self.tokens[last].start : self.tokens[last].end] in ISO_4217_CODES
+        ):
             return None
         if self.query[:start].rstrip()[-1:] in _MONEY or re.match(r"\s*[%$€£]", self.query[end:]):
             return None
@@ -744,11 +748,12 @@ class _QueryWords:
             return None
         if self.folded[next_at] in _CODE_WORDS or _YEAR.fullmatch(self.folded[next_at]):
             return False
-        # "120 ODA grants" and "110 World Bank projects" count the last word.
+        # "120 ODA grants" and "110 World Bank projects" count the last word. "120 Kenya 2020" does
+        # not.
         stops = [
             stop
             for first, stop in (*self.measures, *self._entity_places)
-            if first == next_at and self._ends_phrase(stop)
+            if first == next_at and (self._ends_phrase(stop) or _YEAR.fullmatch(self.folded[stop]))
         ]
         return None if not stops or self.folded[max(stops) - 1] in _COUNTED_FLOWS else False
 
@@ -780,7 +785,9 @@ class _QueryWords:
         noun = last
         if between not in {"", ":"}:
             return None
-        if self.folded[last] in {"code", "codes"}:
+        if self._noun_with_code(last) is not None:
+            noun -= 2
+        elif self.folded[last] in {"code", "codes"}:
             noun -= 1
             if noun < 0 or self._names_a_code(last) or self._between(last):
                 return None
@@ -794,14 +801,23 @@ class _QueryWords:
 
     def _names_a_code(self, at: int) -> bool:
         """Whether the word at `at` says that a purpose code follows: "purpose", "CRS", or "code"
-        with no word of another system before it ("recipient code")."""
+        with no word of another system before it ("recipient code", "recipient with code")."""
         if self.folded[at] not in {"code", "codes"}:
             return self.folded[at] in _CODE_WORDS
+        if self._noun_with_code(at) is not None:
+            return False
         return (
             at == 0
             or self.folded[at - 1] in _CODE_WORDS | FUNCTION_WORDS
             or bool(self.query[self.tokens[at - 1].end : self.tokens[at].start].strip())
         )
+
+    def _noun_with_code(self, at: int) -> str | None:
+        """The word for a party in "recipient with code", whose "code" is at `at`."""
+        if at < 2 or self.folded[at] not in {"code", "codes"} or self.folded[at - 1] != "with":
+            return None
+        noun = self.folded[at - 2]
+        return noun if class_noun_axis(noun) is not None else None
 
     def owners(self, place: _Place, parts: Sequence[ParsedPart]) -> list[int]:
         """The positions of the `parts` that the words at `place` may stand with: those with the
