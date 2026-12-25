@@ -149,6 +149,7 @@ from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
     Recorded,
+    UnlikeUnits,
     build_derived,
     dataset_measure,
     derived_definition,
@@ -201,7 +202,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     job_withdrawal_problem,
     keep_after_failure,
 )
-from dfo_apis.datasets.serving.builds.refusals import Refusal, is_certain_fault
+from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     check_due,
@@ -227,6 +228,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
+from dfo_apis.datasets.wire.shared_amounts import UNLIKE_UNITS, certain_cause
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
@@ -237,6 +239,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitio
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
@@ -501,10 +504,12 @@ def is_period_gone(problem: Mapping[str, object]) -> bool:
 
 
 def resolve_build_requests(
-    *, dataset_id: str, deps: DefinitionDeps
+    *, dataset_id: str, deps: DefinitionDeps, store: DatasetStore
 ) -> tuple[StoredDefinition, Sequence[MaterialisationRequest]]:
     """The definition a build of `dataset_id` records and the requests its members build, as
-    the module docstring describes. Route 8's estimate reads the same.
+    the module docstring describes. Route 8's estimate reads the same. A unit that would only rename
+    the figures is refused to a dataset with no version in `store`. One that has a version is built
+    again, and its version warns of the unit (`price_basis.other_amounts_caution`).
 
     Raises:
         SpecNotFound: `dataset_id` is not registered.
@@ -520,11 +525,24 @@ def resolve_build_requests(
                 stored, code_index=deps.code_index, registry=deps.registry
             )
             requests = rehydrate_stored(served, deps=deps)
-            refuse_other_amounts(requests)
+            _refuse_other_amounts(dataset_id, requests, store=store)
             return served, requests
         requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
-    refuse_other_amounts(requests)
+    _refuse_other_amounts(dataset_id, requests, store=store)
     return stored, scope_to_family(stored, requests)
+
+
+def _refuse_other_amounts(
+    dataset_id: str, requests: Sequence[MaterialisationRequest], *, store: DatasetStore
+) -> None:
+    """`refuse_other_amounts` for a dataset that has no version yet."""
+    try:
+        refuse_other_amounts(requests)
+    except RecipeNotDeclaredError:
+        with store.transaction() as tx:
+            if v2_versions.has_version(tx, dataset_id):
+                return
+        raise
 
 
 def _retry_after(headers: Mapping[str, str] | None) -> int | None:
@@ -576,7 +594,7 @@ def _fail_refused(
     `input_read_at`, where that was earlier. An attempt that has lost the job records nothing. The
     check of the head's amounts is queued where one is due (`staleness.check_due`), and a failure to
     queue it is logged, since the next request or daily run queues it."""
-    if not is_certain_fault(problem) or job.mode != "latest":
+    if certain_cause(problem) is None or job.mode != "latest":
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return
     began = began_reading_at(services.store, job)
@@ -803,7 +821,9 @@ def _base_outcome(
 ) -> Publication:
     """Build and publish a base dataset's version, a rebuild under the window end and periods
     `recorded` states."""
-    stored, requests = resolve_build_requests(dataset_id=job.dataset, deps=deps)
+    stored, requests = resolve_build_requests(
+        dataset_id=job.dataset, deps=deps, store=services.store
+    )
     if recorded is not None and recorded.window_end is not None:
         requests = under_recorded_window(requests, recorded.window_end)
     if recorded is not None and recorded.resolved_periods is not None:
@@ -942,7 +962,8 @@ def _derived_outcome(
         if problem is not None:
             job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
             return None
-    try:
+
+    def build(unlike: UnlikeUnits | None = None) -> Publication:
         return build_derived(
             job=job,
             definition=definition,
@@ -951,7 +972,20 @@ def _derived_outcome(
             deps=deps,
             services=services,
             progress=progress,
+            unlike=unlike,
         )
+
+    try:
+        try:
+            return build()
+        except AnalysisRefused as refused:
+            if recorded is None or refused.code.value not in UNLIKE_UNITS:
+                raise
+            # A version that exists is given again, with a warning of the units it puts together.
+            with services.store.transaction() as tx:
+                lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
+            detail = step_refusal_detail(refused, definition, lines=lines, labels=_labels(deps))
+            return build(UnlikeUnits(refused, detail))
     except SharedAmountsRefused as refused:
         logger.warning(
             "Datasets job %r of %s: a step counts amounts twice: %s", job.id, job.dataset, refused
@@ -981,12 +1015,12 @@ def _derived_outcome(
         logger.warning(
             "Datasets job %r of %s: a step refuses its data: %s", job.id, job.dataset, refused
         )
-        job_store.fail(
-            job.id,
-            attempt=job.attempt_count,
-            problem=step_refused_problem(
-                refused, definition=definition, lines=lines, labels=_labels(deps)
-            ),
+        _fail_refused(
+            job,
+            step_refused_problem(refused, definition=definition, lines=lines, labels=_labels(deps)),
+            inputs=inputs_recorded,
+            job_store=job_store,
+            services=services,
         )
         return None
     except InputUnreadable:
@@ -1525,7 +1559,7 @@ def tree_estimate(
     """
     derived = _build_definition(dataset_id, deps=deps, store=store)
     if derived is None:
-        stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
+        stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps, store=store)
         query = legacy_build_definition(stored)
         return TreeEstimate(
             sync_estimate(

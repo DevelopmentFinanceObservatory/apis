@@ -1178,6 +1178,14 @@ class Lineage:
     inputs: Mapping[str, str]
 
 
+def has_version(tx: Transaction, dataset_id: str) -> bool:
+    """Whether the dataset has a version of any state."""
+    row = tx.fetch_one(
+        "SELECT 1 AS found FROM datasets.v2_version WHERE dataset_id = %s LIMIT 1", (dataset_id,)
+    )
+    return row is not None
+
+
 def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Lineage]:
     """The lineage of each of `version_ids` that has a row, by id, in one read of the four
     columns a lineage holds, so no facts, files or whole manifest are read or decoded."""

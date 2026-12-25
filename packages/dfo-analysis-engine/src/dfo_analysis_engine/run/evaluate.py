@@ -1063,7 +1063,7 @@ class _Walk:
                 compared(None, first)
                 compared(unit_cell_from_json(stated["bound_unit"]), second)
             if units and refused.code in _UNIT_REFUSALS:
-                apart = any(each.by_place for each in units.values()) and (
+                apart = any(each.by_place or each.national for each in units.values()) and (
                     len({each.key for each in units.values()}) == 1
                     or (
                         op_spec["verb"] == "quotient_of"

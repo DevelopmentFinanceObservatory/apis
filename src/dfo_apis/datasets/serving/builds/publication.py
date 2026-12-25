@@ -73,7 +73,8 @@ it or after it:
    (`jobs.fail_live_file_jobs`), so a running attempt records nothing and step 8 inserts fresh ones.
    An existing row is locked before the rewrite, and the lock returns its withdrawal
    (`v2_versions.lock_version`), so a takedown that committed while publication waited on the lock
-   refuses the version as step 2 does. A version issued again takes this build whole: its
+   refuses the version as step 2 does. A row that stays as it was takes one warning of the build, that
+   its figures are not in the unit they are labelled with. A version issued again takes this build whole: its
    withdrawal moves to the history (`takedown_causes.end`), and an unexpired row, whose files are
    tombstones and whose facts lost their figures, is replaced as one with a lost object is.
 5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
@@ -124,7 +125,7 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -147,6 +148,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     insert_pass_job,
 )
 from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
+from dfo_apis.datasets.wire.warnings import UNIT_CONVERSION_UNAVAILABLE
 from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
 from dfo_apis.stores.database import (
     component_live,
@@ -905,7 +907,24 @@ def _write_version(
         written = _Written(refreshed=v2_versions.refresh_expired_version(tx, version))
     if written.files_written:
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
+    if not any(written):
+        _state_unit_caution(tx, row, facts=facts)
     return written
+
+
+def _state_unit_caution(
+    tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
+) -> None:
+    """Add to the locked `row`, which keeps its own facts, the warning of a build's `facts` that its
+    figures are not in the unit they are labelled with (`price_basis.other_amounts_caution`)."""
+    stated = cast("list[Mapping[str, object]]", row.facts.get("warnings") or [])
+    added = [
+        each
+        for each in cast("list[Mapping[str, object]]", facts.get("warnings") or [])
+        if each["code"] == UNIT_CONVERSION_UNAVAILABLE and each not in stated
+    ]
+    if added and not row.inputs:
+        v2_versions.state_facts(tx, row.version_id, {"warnings": [*stated, *added]})
 
 
 def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:

@@ -332,7 +332,9 @@ from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_SUMMED,
+    UNIT_CONVERSION_UNAVAILABLE,
     reporters_summed_message,
+    unlike_units_caution,
 )
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -720,6 +722,8 @@ class StoredVersions:
     # What the `filter` steps leave of the rows of each dataset (`tree.kept_by_filters`).
     filtered: Mapping[str, Sequence[Sequence[Mapping[str, Any]]]] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
+    # Whether a step compares units by their cells alone (`UnlikeUnits`).
+    units_as_stated: bool = False
     coverage: Callable[[], CoverageIndex] | None = None
     checks_codes: bool = False
     code_rows: dict[str, dict[str, _CodeRows]] = field(default_factory=dict)
@@ -1086,12 +1090,18 @@ class StoredVersions:
         )
 
     def certain_fault(self, version_id: str) -> tuple[str, Mapping[str, Any]] | None:
-        """The dataset and the caution of the first version that surely counts amounts twice, of
-        `version_id` and those it was computed from, and `None` where none says so."""
+        """The dataset and the caution of the first version that surely counts amounts twice, or that is a
+        calculation of amounts in unlike units (`unlike_units_caution`), of `version_id` and those it
+        was computed from, and `None` where none says so."""
         version = self.version(version_id)
         for warning in cast("Sequence[Mapping[str, Any]]", version.facts.get("warnings") or ()):
-            own = warning["code"] == AMOUNTS_OVERLAP and "inputs" not in warning
-            if own and (warning.get("params") or {}).get("cause"):
+            if "inputs" in warning:
+                continue
+            if warning["code"] == UNIT_CONVERSION_UNAVAILABLE and version.inputs:
+                cause = RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value
+                return version.dataset_id, {**warning, "params": {"cause": cause}}
+            counted_twice = warning["code"] == AMOUNTS_OVERLAP
+            if counted_twice and (warning.get("params") or {}).get("cause"):
                 return version.dataset_id, warning
         for each in sorted(set(version.inputs.values())):
             if (found := self.certain_fault(each)) is not None:
@@ -1776,6 +1786,8 @@ class StoredVersions:
     def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
         """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's
         (`compared_units`), by the prices the native units of the inputs under it are at."""
+        if self.units_as_stated:
+            return ComparedUnit(key=unit)
         return compared_unit(unit, native=self._prices_under(tree))
 
     def quotient_prices(self, frame: Frame, tree: Mapping[str, Any]) -> PriceBasis | None:
@@ -2482,6 +2494,15 @@ def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
     return pc.min(periods).as_py()
 
 
+@dataclass(frozen=True, slots=True)
+class UnlikeUnits:
+    """Why a rebuild of a stored version was `refused`, whose steps put amounts in unlike units into one
+    figure, with the `detail` of that refusal."""
+
+    refused: AnalysisRefused
+    detail: str
+
+
 def build_derived(
     *,
     job: Job,
@@ -2491,12 +2512,16 @@ def build_derived(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
+    unlike: UnlikeUnits | None = None,
 ) -> Publication:
     """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
     over the input `versions`, and publish it, as the module docstring describes, replacing
-    the files of a row that lost one (`keeping.lost_files`).
+    the files of a row that lost one (`keeping.lost_files`). With `unlike`, give the stored version
+    that `recorded` is of again with its units compared by their cells alone, and with a warning of
+    what is wrong with it.
 
     Raises:
+        AnalysisRefused: The refusal of `unlike`, where the build gives another version.
         DefinitionNotBuildable: A summed root sums nothing.
         GraphReadError: The graph failed the check of what the values count twice, or the labels.
         InputUnreadable: An input version cannot be read.
@@ -2517,6 +2542,7 @@ def build_derived(
         keeps_unstated_totals=recorded.keeps_unstated_totals,
         coverage=deps.coverage.current,
         checks_codes=_checks_amounts(definition["steps"]),
+        units_as_stated=unlike is not None,
     ).reading(definition, lines=lines)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
@@ -2637,6 +2663,8 @@ def build_derived(
             resolved_periods=resolved,
             party_totals_left_out=without_totals,
         )
+        if unlike is not None and version_id != recorded.version_id:
+            raise unlike.refused
         refuse_certain_faults(computed.evaluation, version_id)
         with services.store.transaction() as tx:
             grant = write_grants.register(
@@ -2734,7 +2762,8 @@ def build_derived(
             words=words,
             asked=asked,
         )
-        warnings = [*of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
+        of_units = [] if unlike is None else [unlike_units_caution(unlike.detail)]
+        warnings = [*of_units, *of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
         warnings += years_warnings(lacking, sides=sides, fields=fields)
@@ -2859,7 +2888,7 @@ def _recautioned_files(
 
     def said(facts: Mapping[str, object]) -> list[Mapping[str, object]]:
         warnings = cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ())
-        about = (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP)
+        about = (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP, UNIT_CONVERSION_UNAVAILABLE)
         return [each for each in warnings if each["code"] in about]
 
     return None if before == now and said(row.facts) == said(built.facts) else row.files
@@ -3614,6 +3643,7 @@ __all__ = [
     "PartiesLeftOut",
     "Recorded",
     "StoredVersions",
+    "UnlikeUnits",
     "build_derived",
     "cells_short",
     "cells_warnings",
