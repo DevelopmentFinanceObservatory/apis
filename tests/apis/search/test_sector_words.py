@@ -234,6 +234,30 @@ _EDUCATION = "education, level unspecified"
         ("GDP of Kenya for my essay on education", _part("GDP"), "GDP", [], []),
         ("Population of Kenya for a project on forests", _part("population"), "population", [], []),
         ("GDP of Kenya in PPP dollars", _part("GDP"), "GDP", [], []),
+        # A word that names a sector before "sector" alone is written with it, wherever the
+        # reader put it.
+        ("Agricultural aid to Kenya", _part("agricultural aid"), "agricultural sector aid", [], []),
+        ("Transport aid to Kenya", _part("aid"), "Transport sector aid", [], []),
+        (
+            "Trade aid to Kenya",
+            _part("aid", qualifiers=["Trade"]),
+            "aid",
+            [],
+            ["Trade sector"],
+        ),
+        # A part of a sector's name that the reader left out is said.
+        ("Water supply aid to Kenya", _part("aid"), "aid", [], ["Water supply"]),
+        ("Foreign aid to Kenya", _part("aid"), "aid", [], []),
+        # Not one that other codes' names hold, nor one within a longer name.
+        ("Financial aid to Kenya", _part("financial aid"), "financial aid", [], []),
+        (
+            "Capacity building aid to Kenya",
+            _part("capacity building aid"),
+            "capacity building aid",
+            [],
+            [],
+        ),
+        ("Trade balance of Kenya", _part("trade balance"), "trade balance", [], []),
     ],
 )
 def test_a_lone_part_reads_the_sectors_the_query_writes(

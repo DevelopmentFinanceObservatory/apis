@@ -52,6 +52,7 @@ from search.engine.entry.parsed_fields import (
     code_numbers,
     writes_code,
 )
+from search.engine.purpose_words import purpose_only_words
 
 # The official flows CRS records by sector: ODA, and other official flows.
 _AID_FLOWS = ("CRSTypeOfFlow10", "CRSTypeOfFlow21")
@@ -172,12 +173,14 @@ def with_sector_words(
     if len(parts) > 1:
         kept, unapplied = _several(kept, lost, words)
         left = [[] for _ in parts] if any(lost) else words.left_after(parts)
-        return kept, *_with_unread_codes(kept, unapplied, left, words)
+        coded = _with_unread_codes(kept, unapplied, left, words)
+        return [_with_sector_noun(part, words) for part in kept], *coded
     unread = not parts[0].purpose_codes
     named = bool(read[0][1])
     lone = _lone(kept[0], lost=bool(lost[0]), named=named, unread=unread, words=words)
     left = words.left_after(parts) if lone == parts[0] else [[]]
-    return [lone], *_with_unread_codes([lone], [[]], left, words)
+    coded = _with_unread_codes([lone], [[]], left, words)
+    return [_with_sector_noun(lone, words)], *coded
 
 
 def with_written_codes(
@@ -598,6 +601,33 @@ def _restored(part: ParsedPart, names: Sequence[_Name], words: _QueryWords) -> P
     return _with_qualifiers(part.model_copy(update={"variable_text": measure}), rest)
 
 
+def _with_sector_noun(part: ParsedPart, words: _QueryWords) -> ParsedPart:
+    """`part`, where it asks for aid, with "sector" after each word of its measure and of its
+    qualifiers that names one only with that noun (`_QueryWords.short_name`): "agricultural
+    aid" is "agricultural sector aid", whose first two words are a name of 311. The word stands
+    alone in the query too: "rural" of "rural water supply" is no sector."""
+    if not words.asks_for_aid(part):
+        return part
+
+    def whole(text: str) -> str:
+        own = _QueryWords(text, (), (), words.index)
+        for name in reversed(own.names()):
+            short = own.short_name(name.start, name.end)
+            if short and words.shortens(own.folded[name.start : name.end]):
+                end = own.tokens[name.end - 1].end
+                text = f"{text[:end]} sector{text[end:]}"
+        return text
+
+    measure = whole(part.variable_text)
+    if len(measure) > PARSED_MAX_VARIABLE_TEXT_CHARS:
+        measure = part.variable_text
+    qualifiers = [
+        text if len(named := whole(text)) > PARSED_MAX_OPERATION_PHRASE_CHARS else named
+        for text in part.qualifiers
+    ]
+    return part.model_copy(update={"variable_text": measure, "qualifiers": qualifiers})
+
+
 def _with_qualifiers(part: ParsedPart, phrases: Sequence[str]) -> ParsedPart:
     """`part` with `phrases` before its own qualifiers. `part_caps.within_caps` cuts the list to
     the door's cap and says so."""
@@ -654,14 +684,27 @@ class _QueryWords:
 
     def unread_names(self) -> list[str]:
         """The unclaimed stretches of words with a sector's name, or a purpose's after a
-        preposition."""
+        preposition, and those with a word of such names alone that stand where a sector does:
+        "water supply" before "aid"."""
         left = self.names(lambda name: name.sector or name.placed)
         held = [
             (start, end)
             for start, end in self.stretches()
-            if any(start <= name.start < end for name in left)
+            if any(start <= name.start < end for name in left) or self._part_of_name(start, end)
         ]
         return [*dict.fromkeys(self.text(*span) for span in held)]
+
+    def _part_of_name(self, start: int, end: int) -> bool:
+        """Whether a word from `start` to `end` is one of purpose names alone
+        (`purpose_only_words`), after a preposition or directly before the measure. A number is
+        none, though "330" is a synonym of 331."""
+        stands = self._introduced(start) or any(
+            first == end and not self._between(end) for first, _ in self.measures
+        )
+        return stands and any(
+            fold_word(word) in purpose_only_words(self.index) and not word.isdigit()
+            for word in self.folded[start:end]
+        )
 
     def left_after(self, parts: Sequence[ParsedPart]) -> list[list[str]]:
         """The unclaimed names that stand where a sector does, each with the part of `parts`
@@ -1042,13 +1085,21 @@ class _QueryWords:
     def bare(self, part: ParsedPart, *, coded: bool = False) -> bool:
         """Whether the part's measure asks for an official flow, by "aid" or a name of its code,
         and the part names no sector, `coded` where its codes do not count."""
-        rows = [row for code in _AID_FLOWS if (row := self.index.code_by_dcid(code)) is not None]
-        flows = ["aid", "aids", *(text for row in rows for text in (row.label, *row.synonyms))]
         return (
             (coded or not part.purpose_codes)
-            and any(writes_words(part.variable_text, flow) for flow in flows)
+            and self.asks_for_aid(part)
             and not _QueryWords(part.variable_text, (), (), self.index).names()
         )
+
+    def asks_for_aid(self, part: ParsedPart) -> bool:
+        """Whether the part's measure asks for an official flow, by "aid" or a name of its
+        code."""
+        return any(writes_words(part.variable_text, flow) for flow in self._flows)
+
+    @functools.cached_property
+    def _flows(self) -> list[str]:
+        rows = [row for code in _AID_FLOWS if (row := self.index.code_by_dcid(code)) is not None]
+        return ["aid", "aids", *(text for row in rows for text in (row.label, *row.synonyms))]
 
     def shares(self, rows: Sequence[CodeRow | None], span: tuple[int, int]) -> bool:
         """Whether the name of one of `rows` has an unclaimed word of `span`."""
@@ -1152,11 +1203,45 @@ class _QueryWords:
         return found
 
     def _codes(self, start: int, end: int) -> frozenset[str]:
-        """The purpose codes the words from `start` to `end` are a whole name of. A number is no
-        name, though "330" is a synonym of 331."""
+        """The purpose codes the words from `start` to `end` are a whole name of, or a short one
+        (`short_name`). A number is no name, though "330" is a synonym of 331."""
         text = self.text(start, end)
-        rows = self.index.codes_by_tokens(tokenize(text)) if re.search(r"[^\W\d]", text) else ()
+        named = self._named(text) if re.search(r"[^\W\d]", text) else frozenset()
+        return named or self.short_name(start, end)
+
+    def _named(self, text: str) -> frozenset[str]:
+        rows = self.index.codes_by_tokens(tokenize(text))
         return frozenset(row.code for row in rows if row.code_system == PURPOSE_SYSTEM and row.code)
+
+    def short_name(self, start: int, end: int) -> frozenset[str]:
+        """The one purpose code the word from `start` to `end` is a name of once "sector" follows
+        it: 311 for "agricultural", 210 for "transport". Empty for a word that names a code
+        alone, one that names of other code systems hold ("financial"), and one beside another
+        word that could be part of its name ("capacity building", "trade balance")."""
+        if end - start != 1 or fold_word(self.folded[start]) not in purpose_only_words(self.index):
+            return frozenset()
+        if not (self._parted(start - 1, start) and self._parted(end, end)):
+            return frozenset()
+        text = self.text(start, end)
+        codes = self._named(f"{text} {self.index.declarations[PURPOSE_SYSTEM].plain_name}")
+        return codes if len(codes) == 1 and not self._named(text) else frozenset()
+
+    def shortens(self, words: Sequence[str]) -> bool:
+        """Whether the query writes `words`, and as a short name (`short_name`) wherever it does."""
+        places = self._runs(words)
+        return bool(places) and all(self.short_name(*place) for place in places)
+
+    def _parted(self, at: int, between: int) -> bool:
+        """Whether the word at `at`, across `between` from a name, is no word of that name: there
+        is none, a sign parts them, or it is a plain word, a flow's, or a place's."""
+        if not 0 <= at < len(self.tokens) or self._between(between):
+            return True
+        word = self.folded[at]
+        return (
+            word in PLAIN_WORDS
+            or any(word in folded_words(flow) for flow in self._flows)
+            or any(start <= at < end for start, end in self._entity_places)
+        )
 
     def _ends(self, start: int, longest: int) -> Iterator[int]:
         """The ends of the runs from `start` that one name could cover, the longest first."""
