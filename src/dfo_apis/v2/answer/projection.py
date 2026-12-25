@@ -43,6 +43,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
+from dfo_apis.search.render.parts.departures import with_edit_way_back
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.units.conversion import nearest_base_years, settled_base_year
@@ -1046,11 +1047,17 @@ def _departure(
     """A departure of the part, with the edit that clears it. On a part `narrowed` to the years
     its conversion tables hold (`Departure.by_conversion`), `year_unavailable` has none: the
     unit leaves the other years out, and a build of every year refuses one without a rate."""
-    clears = not (narrowed and d.get("code") == "year_unavailable")
+    detail = d.get("text")
+    if d.get("code") == "whole_total_read":
+        edit = edits.listing_edit(base_id, base, d.get("binding_ref")) if base_id else None
+        detail = with_edit_way_back(detail or "", offered=edit is not None)
+    elif narrowed and d.get("code") == "year_unavailable":
+        edit = None
+    else:
+        edit = _clear(base_id, base, d.get("binding_ref"))
     return _compact(
         {"code": d.get("code"), "about": d.get("binding_ref"), "asked": d.get("asked")}
-        | {"served": d.get("shown"), "detail": d.get("text")}
-        | {"edit": _clear(base_id, base, d.get("binding_ref")) if clears else None}
+        | {"served": d.get("shown"), "detail": detail, "edit": edit}
     )
 
 

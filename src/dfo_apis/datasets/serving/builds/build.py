@@ -62,7 +62,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import override
+from typing import cast, override
 
 from dfo_frame_grammar import TIME_PERIOD_COLUMN
 
@@ -97,6 +97,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
+from dfo_apis.datasets.serving.builds.price_basis import other_amounts_caution
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -528,6 +529,8 @@ def _build_version(
         continuing=continued_series_of_trace(result.trace.to_dict()),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
+    if (caution := other_amounts_caution(requests)) is not None:
+        facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), caution]
     return BuiltVersion(
         dataset_id=job.dataset,
         version_id=version_id,

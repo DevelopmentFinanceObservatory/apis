@@ -13,6 +13,10 @@ from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.unit_labels import unit_currency
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
 from dfo_apis.datasets.versions.manifests.manifest import source_refs_of
+from dfo_apis.datasets.wire.warnings import (
+    UNIT_CONVERSION_UNAVAILABLE,
+    UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
+)
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -204,14 +208,20 @@ def series_prices(
     return found
 
 
-def refuse_other_amounts(requests: Iterable[MaterialisationRequest]) -> None:
-    """Refuse a unit asked for of a series that is declared in purchasing-power dollars or at
-    constant prices. No recipe converts either, and the graph serves some of them in the unit of
-    current US dollars, so the request would only rename their figures.
+@dataclass(frozen=True, slots=True)
+class _OtherAmounts:
+    """A `series` asked for in a unit that no definition converts it to: what its figures `are`, and
+    the series of its measure in current US dollars, `None` where none is served."""
 
-    Raises:
-        RecipeNotDeclaredError: `nominal_undeclared`, for the first such series.
-    """
+    series: str
+    are: str
+    in_dollars: str | None
+
+
+def _other_amounts(requests: Iterable[MaterialisationRequest]) -> _OtherAmounts | None:
+    """The first of `requests` that asks for a unit of a series declared in purchasing-power dollars
+    or at constant prices. No recipe converts either, and the graph serves some of them in the unit
+    of current US dollars, so the request only renames their figures."""
     for request in requests:
         series = bare_dcid(request.stat_var)
         binding = request.facet_bindings.get("unit")
@@ -222,12 +232,38 @@ def refuse_other_amounts(requests: Iterable[MaterialisationRequest]) -> None:
             continue
         kind = "purchasing-power dollars" if declared.currency == "international" else "amounts"
         prices = "constant" if declared.prices == "constant" else "current"
-        other = in_current_dollars(series)
-        raise RecipeNotDeclaredError(
-            f"{series} is in {kind} at {prices} prices, which no definition converts. Leave out "
-            f"the unit{f', or read {other} for current US dollars' if other else ''}.",
-            cause="nominal_undeclared",
-        )
+        return _OtherAmounts(series, f"{kind} at {prices} prices", in_current_dollars(series))
+    return None
+
+
+def refuse_other_amounts(requests: Iterable[MaterialisationRequest]) -> None:
+    """Refuse a unit that would only rename the figures of a series (`_other_amounts`).
+
+    Raises:
+        RecipeNotDeclaredError: `nominal_undeclared`, for the first such series.
+    """
+    if (found := _other_amounts(requests)) is None:
+        return
+    other = f", or read {found.in_dollars} for current US dollars" if found.in_dollars else ""
+    raise RecipeNotDeclaredError(
+        f"{found.series} is in {found.are}, which no definition converts. Leave out the unit{other}.",
+        cause="nominal_undeclared",
+    )
+
+
+def other_amounts_caution(
+    requests: Iterable[MaterialisationRequest],
+) -> dict[str, object] | None:
+    """The warning of a version whose definition `refuse_other_amounts` refuses to a new dataset."""
+    if (found := _other_amounts(requests)) is None:
+        return None
+    other = f" For current US dollars, read {found.in_dollars}." if found.in_dollars else ""
+    return {
+        "code": UNIT_CONVERSION_UNAVAILABLE,
+        "severity": UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
+        "detail": f"The figures are in {found.are}, not in the unit they are labelled with, and "
+        f"nothing converts them to it.{other}",
+    }
 
 
 def _is_money(unit: str) -> bool:
@@ -273,6 +309,7 @@ __all__ = [
     "QUOTIENT_PRICES",
     "NativePrices",
     "native_prices",
+    "other_amounts_caution",
     "quotient_prices",
     "refuse_other_amounts",
     "series_prices",

@@ -104,6 +104,24 @@ def reporters_combined_message(count: int) -> str:
     )
 
 
+UNIT_CONVERSION_UNAVAILABLE = "unit_conversion_unavailable"
+"""The warning of a `/v2` version whose figures are not in the unit that its definition states, or
+that puts amounts in several currencies into one figure, where nothing converts them. A build of a
+new one is refused."""
+
+UNIT_CONVERSION_UNAVAILABLE_SEVERITY = "degraded"
+
+
+def unlike_units_caution(detail: str) -> dict[str, object]:
+    """The `UNIT_CONVERSION_UNAVAILABLE` warning of a stored calculation whose steps a build refuses to
+    a new one, in the words of that refusal, `detail`."""
+    return {
+        "code": UNIT_CONVERSION_UNAVAILABLE,
+        "severity": UNIT_CONVERSION_UNAVAILABLE_SEVERITY,
+        "detail": f"A new calculation like this one is refused. {detail}",
+    }
+
+
 PLACES_OR_DONORS_OVERLAP = "places_or_donors_overlap"
 """The warning an Analysis run raises when a sum or a mean adds two places or parties that include
 the same amounts, such as Kenya and the World, or when it could not be checked whether they do."""

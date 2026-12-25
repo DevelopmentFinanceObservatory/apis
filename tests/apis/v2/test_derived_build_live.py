@@ -28,6 +28,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
@@ -788,6 +789,96 @@ def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch)
     [caution] = [each for each in warnings if each["code"] == "amounts_overlap"]
     assert caution["params"]["cause"] == "stock_added_over_years"
     assert caution["params"]["periods"] == ["2015", "2016"]
+
+
+def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    """A total of the taxes of Kenya and Ghana in local currency, stored before a build refused it and
+    checked under earlier rules, and its version."""
+    base = _of_series(rig, monkeypatch, "worldBank/GC_TAX_TOTL_CN")
+    base_version, read = _latest(rig, base), derived_build.read_version_frame
+    taxes = frame_of_rows(
+        ("stat_var", "observationAbout", "financingRecipient", "time_period", "value", "unit"),
+        [
+            ("dcid:worldBank/GC_TAX_TOTL_CN", place, "country/KEN", "2016", value, None)
+            for place, value in (("country/KEN", 4.0), ("country/GHA", 5.0))
+        ],
+    )
+    monkeypatch.setattr(
+        derived_build,
+        "read_version_frame",
+        lambda version, *, reads: (
+            taxes if version.version_id == base_version else read(version, reads=reads)
+        ),
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = "
+        "jsonb_set(manifest, '{trace,facets}', %s::jsonb) WHERE id = %s",
+        json.dumps([{"axis": "unit", "ref": None}]),
+        base_version,
+    )
+    total = {**_SUM, "by": ["recipient"], "period": "all"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [total]})
+    with monkeypatch.context() as before:
+        before.setattr(
+            derived_build.StoredVersions, "compared_unit", lambda _s, unit, _t: ComparedUnit(unit)
+        )
+        built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    stored = built.json()["id"]
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    return derived, stored
+
+
+@pytest.mark.parametrize("given_again", [True, False], ids=["same-figures", "other-figures"])
+@pytest.mark.parametrize("fixed", [False, True], ids=["followed", "fixed"])
+def test_no_new_calculation_reads_a_stored_total_of_two_currencies(
+    rig, monkeypatch, fixed, given_again
+):
+    total, stored = _mixed_total(rig, monkeypatch)
+    figures = _values_of(rig, stored)
+    if not given_again:
+        _with_other_figures(monkeypatch)
+    target = {"dataset": total, "version": stored} if fixed else total
+    new = _derived(rig, {"inputs": {"totals": target}, "steps": [_rank("totals")]})
+
+    refused = _build(rig, new)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
+    assert (problem["code"], problem["pointer"]) == ("derive_step_invalid", "/derive/inputs/totals")
+    assert problem["cause"] == "cross_frame_unit_mismatch"
+    assert "local currency of each place" in problem["detail"]
+    shown = rig.client.get(f"/v2/datasets/{total}/versions/{stored}")
+    assert shown.status_code == 200, shown.text
+    assert not schema_errors("VersionFacts", shown.json())
+    [caution] = shown.json()["warnings"]
+    assert caution["code"] == "unit_conversion_unavailable"
+    assert "local currency of each place" in caution["detail"]
+    assert _facts_of(stored)["amounts_check"] == {"rules": SHARED_AMOUNTS_RULES}
+    assert _values_of(rig, stored) == figures
+
+
+def test_an_expired_total_of_two_currencies_is_given_again_and_no_next_one_is_tried(
+    rig, monkeypatch
+):
+    total, stored = _mixed_total(rig, monkeypatch)
+    figures = _values_of(rig, stored)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        stored,
+    )
+
+    rebuilt = _build(rig, total, rebuild=stored)
+
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, stored), rebuilt.text
+    assert _values_of(rig, stored) == figures
+    _sql(_STALE_MARK, total)
+    assert _build(rig, total).json()["cause"] == "unit_heterogeneous"
+    builds = _builds_of(total)
+    assert _build(rig, total).json()["cause"] == "unit_heterogeneous"
+    assert _builds_of(total) == builds
 
 
 def _with_other_figures(monkeypatch: pytest.MonkeyPatch, figure: float = 8.0) -> None:

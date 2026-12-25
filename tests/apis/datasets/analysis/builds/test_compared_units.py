@@ -832,9 +832,10 @@ def test_constant_local_currency_over_a_rate_is_of_the_base_year_of_each_place(m
     assert len(built(rank, series="undata/ilo/SERIES-EAR_EMTA_NB_LCU")) == 2
 
 
+@pytest.mark.parametrize("own", [(_TAX, None), ("Farm_Output", "CurrencyKES")])
 @pytest.mark.parametrize(("rate", "unit"), [(_RATE, None), (_UN_RATE, _RATIO)])
-def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, rate, unit):
-    def built(step, *places, series=_TAX, cell=None):
+def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, rate, unit, own):
+    def built(step, *places, series=own[0], cell=own[1]):
         return _built(
             monkeypatch,
             (cell, unit),
@@ -845,11 +846,13 @@ def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, r
             places=places,
         )
 
-    for places in [
-        ("country/KEN", "country/GHA"),
-        (_TWO_PLACES, "country/GHA"),
-        ("country/KEN", _TWO_PLACES),
-    ]:
+    places_apart = [("country/KEN", "country/GHA"), ("country/KEN", _TWO_PLACES)]
+    if own[1] is None:
+        # One named currency for several places is that of each of them.
+        places_apart.append((_TWO_PLACES, "country/GHA"))
+    else:
+        assert built(_QUOTIENT, "wikidataId/Q853211", "country/KEN")
+    for places in places_apart:
         with pytest.raises(AnalysisRefused) as refused:
             built(_QUOTIENT, *places)
         assert refused.value.code is not RefusalCode.OP_SPEC_INVALID
@@ -858,7 +861,22 @@ def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, r
     assert len(built(_PER_PLACE, _TWO_PLACES, _TWO_PLACES)) == 4
     # An amount in dollars and a number of people are in no currency of a place.
     assert built(_QUOTIENT, "country/KEN", "country/GHA", series=_GDP, cell="USDollar")
-    assert built(_QUOTIENT, "country/KEN", "country/GHA", series="Count_Person")
+    assert built(_QUOTIENT, "country/KEN", "country/GHA", series="Count_Person", cell=None)
+
+
+def test_constant_prices_in_one_named_currency_over_a_rate_have_one_base_year():
+    native = NativePrices(
+        prices=frozenset({"constant"}),
+        series=frozenset({"Farm_Output"}),
+        places=frozenset({None}),
+        rates=frozenset({(None, "USD")}),
+    )
+    rate = StatVarPart(f"dcid:{_RATE}")
+
+    assert not compared_unit(ComposedUnit("CurrencyKES", rate), native=native).by_place
+    assert compared_unit(
+        ComposedUnit(StatVarPart(f"dcid:{_OUTPUT}KN"), rate), native=native
+    ).by_place
 
 
 def test_the_refusal_of_a_rate_of_another_place_names_the_rate_and_an_edit(monkeypatch):
