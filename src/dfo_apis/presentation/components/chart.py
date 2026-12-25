@@ -33,6 +33,7 @@ from dfo_apis.presentation.components.selection import (
     bounded_rows,
     encoded,
 )
+from dfo_apis.presentation.components.variable_names import variable_labels
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry, CatalogueRelease
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal, BindingInvalid, ResourceExhausted
 from dfo_data_tools.assembler.core.frame_view import (
@@ -400,7 +401,12 @@ def _read_frame(
     continuation = frame_continuation(manifest=manifest)
     resolved = version.resolved_periods or {}
     period, rule = resolved.get("period"), resolved.get("rule")
-    labels = _labels(Frame(columns=tuple(table.column_names), table=table), enrichment=enrichment)
+    labels = _labels(
+        Frame(columns=tuple(table.column_names), table=table),
+        version=version,
+        datasets=datasets,
+        enrichment=enrichment,
+    )
     labels.update(
         (ref, label)
         for ref, source in citation_sources_by_ref(manifest).items()
@@ -420,7 +426,15 @@ def _read_frame(
     )
 
 
-def _labels(frame: Frame, *, enrichment: EnrichmentLookup | None) -> dict[str, str]:
+def _labels(
+    frame: Frame,
+    *,
+    version: Version,
+    datasets: DatasetStore | None,
+    enrichment: EnrichmentLookup | None,
+) -> dict[str, str]:
+    """The graph's label of each node `frame` names, and the name of each variable that a step of
+    `version` wrote (`variable_names.variable_labels`), under its id with `dcid:` and without."""
     if enrichment is None:
         return {}
     from dfo_apis.datasets.serving.builds.facts import frame_refs
@@ -432,8 +446,15 @@ def _labels(frame: Frame, *, enrichment: EnrichmentLookup | None) -> dict[str, s
         logger.warning(
             "Component labels unavailable for %d references: %s", len(refs), type(exc).__name__
         )
-        return {}
+        facts = {}
     bare = {ref: values["label"] for ref, values in facts.items() if values.get("label")}
+    bare |= variable_labels(
+        refs,
+        version=version,
+        datasets=datasets,
+        enrichment=enrichment,
+        deadline=bounded_deadline(None),
+    )
     return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
 
 

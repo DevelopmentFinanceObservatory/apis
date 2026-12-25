@@ -11818,6 +11818,16 @@
        }
       }
      },
+     "written_by": {
+      "type": "object",
+      "description": "Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.",
+      "propertyNames": {
+       "pattern": "^ops_[0-9a-f]{32}$"
+      },
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
      "resolved_periods": {
       "$ref": "#/components/schemas/VersionFactsBase/properties/resolved_periods"
      }

@@ -214,6 +214,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     takes_from_a_difference,
     value_filtered_inputs,
 )
+from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
 from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
     counted_twice_message,
@@ -454,7 +455,7 @@ class Measured:
     variable: str | None = None
 
 
-def _family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | None:
+def family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | None:
     """What the base `definition` measures, by its family, `None` where that has no name."""
     return family_label(
         registry_projection(dict(definition), str(definition["identity_version"])),
@@ -474,7 +475,7 @@ def dataset_measure(
             return None
         read = definition["inputs"][kept]
         definition = definition_of(read if isinstance(read, str) else read["dataset"])
-    return _family_name(definition, index=index)
+    return family_name(definition, index=index)
 
 
 def measure_names(
@@ -802,7 +803,7 @@ class StoredVersions:
         """The statistical variables, as bare dcids, that the version `version_id` resolved to, and
         those of the versions it was computed from."""
         version = self.version(version_id)
-        return frozenset(map(bare_dcid, _resolved_variables(version))).union(
+        return frozenset(map(bare_dcid, resolved_variables(version))).union(
             *map(self.variables_under, version.inputs.values())
         )
 
@@ -1005,8 +1006,8 @@ class StoredVersions:
             )
         label = None
         if self.groupby_index is not None:
-            label = _family_name(self._definition(stored.dataset_id), index=self.groupby_index)
-        variables = _resolved_variables(stored)
+            label = family_name(self._definition(stored.dataset_id), index=self.groupby_index)
+        variables = resolved_variables(stored)
         alone = None
         if label is None and len(variables) == 1:
             alone = variables[0].removeprefix("dcid:")
@@ -1419,7 +1420,7 @@ class StoredVersions:
     def _may_sum_apart(self, version: Version) -> bool:
         """Whether a summed read of `version` may have two measures to keep apart (`_summed`):
         unless its trace names statistical variables of one alone."""
-        refs = _resolved_variables(self._rows_of(version) or version)
+        refs = resolved_variables(self._rows_of(version) or version)
         return (
             self.groupby_index is None or not refs or len(_measures(refs, self.groupby_index)) > 1
         )
@@ -1452,7 +1453,7 @@ class StoredVersions:
             return None
         if not isinstance(trace.get("resolved_stat_vars"), list):
             return None
-        refs = _resolved_variables(base)
+        refs = resolved_variables(base)
         # A line has a row for each of its measures (`_summed`).
         measures = len(_measures(refs, self.groupby_index))
         groups = recorded_fold_groups(
@@ -1663,7 +1664,7 @@ class StoredVersions:
         `frame` itself where they are of one, and a copy made as each is read where they are not."""
         assert self.groupby_index is not None
         present = _distinct(frame.table, STAT_VAR_WORD)
-        absent = set(_resolved_variables(self._rows_of(version) or version)).difference(present)
+        absent = set(resolved_variables(self._rows_of(version) or version)).difference(present)
         told = {
             ref: (part, measure)
             for ref, part, measure in _measured(
@@ -2325,7 +2326,7 @@ def summed_amounts(
     return summed_from(summed, stored, coded=table, named=_SUMMED_AS)
 
 
-def _resolved_variables(version: Version) -> tuple[str, ...]:
+def resolved_variables(version: Version) -> tuple[str, ...]:
     """The `dcid:` statistical variables that the trace of a base `version` records its definition
     resolved to, none for a derived version."""
     trace = None if version.inputs else (version.manifest or {}).get("trace")
@@ -2644,6 +2645,8 @@ def build_derived(
             facts["warnings"] = warnings
         with services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
+        if of_steps := written_by(definition["steps"], computed.evaluation.tree):
+            facts[WRITTEN_BY] = of_steps
         facts[AMOUNTS_CHECK] = AmountsCheck.after(
             stored,
             settled=not open_again(

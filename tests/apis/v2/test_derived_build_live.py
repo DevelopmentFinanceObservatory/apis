@@ -59,6 +59,7 @@ from dfo_apis.datasets.versions.manifests.contributors import recorded_contribut
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
+from dfo_apis.presentation.components.chart import frame_view
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -71,6 +72,7 @@ from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
+from dfo_apis.v2.component_render import version_payload
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -4925,3 +4927,48 @@ def test_the_plan_counts_heads_without_a_source_and_those_over_the_anonymous_row
 
     assert len(planned.dataset_ids) == 2
     assert (planned.without_source, planned.over_anonymous_rows) == (1, 2)
+
+
+def test_a_component_names_each_variable_that_a_calculation_wrote(rig):
+    """The rows, the axis, the legend and the picker of a drawing give the name of the step, also
+    where a `join` has the rows of two and where a stored calculation wrote them."""
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
+    first = _build(rig, base)
+    assert first.status_code in (200, 201), first.text
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        json.dumps({"sentence": "Gross disbursements"}),
+        first.json()["id"],
+    )
+    ratio = {"as": "ratio", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+    both = {"as": "both", "op": "join", "input": "part", "of": "ratio", "by": "recipient"}
+    steps = [_SUM, _EACH_SHARE, {**ratio, "operation": "quotient"}, both]
+    joined = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    kept = {"as": "kept", "op": "filter", "input": "stored"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA", "country/KEN"]}}
+    over = _derived(rig, {"inputs": {"stored": joined}, "steps": [kept]})
+    expected = {"Share of gross disbursements", "Gross disbursements per gross disbursements"}
+
+    for dataset in (joined, over):
+        created = _build(rig, dataset)
+        assert created.status_code == 201, created.text
+        assert "written_by" not in created.json()
+        with rig.store.transaction() as tx:
+            version = v2_versions.get_version(tx, created.json()["id"])
+        assert version is not None
+        with rig.runtime.request_scope():
+            payload = version_payload(rig.runtime, version, kind="table", state={"select": {}})
+            tier, name = file_location(version, "parquet")
+            with rig.runtime.files.open(tier, name) as stream:
+                view = frame_view(
+                    stream,
+                    version=version,
+                    dimension="stat_var",
+                    datasets=rig.store,
+                    enrichment=rig.runtime.definition_deps().enrichment,
+                )
+        assert {row["stat_var_label"] for row in payload["rows"]} == expected
+        assert set(view["labels"].values()) == expected
+        by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
+        assert ("Percent", "Share of gross disbursements") in by_unit
+        assert len(by_unit) == 2

@@ -16,6 +16,7 @@ from dfo_apis.datasets.versions.manifests.description_facts import WARNING_DESTI
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
 from dfo_apis.presentation.components.saved_on import OriginalBusy, SavedOn
 from dfo_apis.presentation.components.selection import SelectionRejected, encoded
+from dfo_apis.presentation.components.variable_names import variable_labels
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
@@ -371,7 +372,16 @@ class LiveCardCheck:
             difference = drawing_difference(
                 cast("Mapping[str, object]", saved["component"]),
                 cast("Mapping[str, object]", drawn["component"]),
-                name_of=lambda ref: live.labels.lookup([ref]).get(ref, {}).get("label"),
+                name_of=lambda ref: (
+                    live.labels.lookup([ref]).get(ref, {}).get("label")
+                    or variable_labels(
+                        [ref],
+                        version=version,
+                        datasets=self._datasets,
+                        enrichment=cast("EnrichmentLookup", live.labels),
+                        deadline=None,
+                    ).get(ref)
+                ),
                 # A key number names its measure in its title alone.
                 titled=kind == "key_number" or isinstance(record.stored_intent.get("title"), str),
             )
@@ -423,7 +433,12 @@ class LiveCardCheck:
                     ),
                 )
             served_rows(
-                labels, live.code_index, stored_rows(chart.rows), version=version, deadline=None
+                labels,
+                live.code_index,
+                stored_rows(chart.rows),
+                version=version,
+                deadline=None,
+                datasets=self._datasets,
             )
         except SelectionRejected as exc:
             raise MappingDeferred(
