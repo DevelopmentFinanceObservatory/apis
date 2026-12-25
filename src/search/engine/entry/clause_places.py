@@ -292,8 +292,9 @@ def merges_clauses(parts: Sequence[ParsedPart], *, query: str, index: CodeIndex)
     Parts that have both of two places on one side of the flow then have them for the measures of
     two clauses, "aid for health and aid for education" to Kenya and Uganda: a word the question
     writes once and a conjunction or punctuation stand between the two, and another such word
-    before both or after both. Or one part has a sector on each side of a place, lacks a place its clause writes a side for ("to Kenya") or leaves
-    out ("except Kenya"), or has another clause's place on the side of its own."""
+    before both or after both. Or one part has a sector on each side of a place, lacks a place its
+    clause writes a side for ("to Kenya") or leaves out ("except Kenya"), or has another clause's
+    place on the side of its own."""
     parts = [_without_sectors_as_places(part, index) for part in parts]
     question = _Question(query, parts, index)
     pairs = _pairs(question, parts)
