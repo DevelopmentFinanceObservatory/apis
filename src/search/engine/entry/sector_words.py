@@ -379,6 +379,19 @@ def _sector_places(words: _QueryWords, codes: Iterable[str], index: CodeIndex) -
     return sorted(named | numbers, key=lambda place: place[:2])
 
 
+def sector_spans(
+    parts: Sequence[ParsedPart], *, query: str, index: CodeIndex
+) -> list[tuple[int, int, frozenset[str]]]:
+    """The characters each name of a sector in `query` spans, "conflict, peace & security", with
+    its codes."""
+    words = _QueryWords(query, (), parts, index)
+    return [
+        (words.tokens[name.start].start, words.tokens[name.end - 1].end, name.codes)
+        for name in words.names()
+        if name.sector
+    ]
+
+
 class SectorComparison(NamedTuple):
     """The sectors a question compares with each other: their `codes`, and the offsets of the
     `connectives` that compare them. Both are empty for a question that compares none."""

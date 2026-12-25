@@ -49,6 +49,11 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, LLMOutputInvalid, QuestionUnread
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.conjoin import VARIABLES_CLAMPED
+from search.engine.entry.clause_places import (
+    lost_places,
+    misreads_clauses,
+    with_clause_places,
+)
 from search.engine.entry.entity_guard import (
     drops_every_place,
     unsupported_entities,
@@ -68,10 +73,12 @@ logger = logging.getLogger(__name__)
 # Why the fallback read a query, beside the parser call's failure kinds
 # (`parser_service.ParserErrorKind`). No service is configured, the parser's reading names a
 # country or region the query does not or has no place though the query has one (`entity_guard`),
-# or the parsed door refuses the parser's reading.
+# its parts leave out a place or are not the query's clauses (`clause_places`), or the parsed door
+# refuses the parser's reading.
 NO_URL = "no_url"
 ENTITY_UNSUPPORTED = "entity_unsupported"
 ENTITY_DROPPED = "entity_dropped"
+CLAUSES_MISREAD = "clauses_misread"
 REFUSED = "refused"
 
 
@@ -173,8 +180,9 @@ def _request(
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
     clamped (`clamped`), with the clamp's warnings, without the years `query` does not give
     (`invented_years.without_invented_years`), with the purpose codes that `query` writes and
-    `target` leaves out (`sector_words.with_written_codes`), and a part for each of the sectors that
-    `query` compares (`sector_words.with_compared_apart`). Without `routing` the request's
+    `target` leaves out (`sector_words.with_written_codes`), a part for each of the sectors that
+    `query` compares (`sector_words.with_compared_apart`), and the places of its own clause in
+    each part (`clause_places.with_clause_places`). Without `routing` the request's
     `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
     route the analysis reads as.
 
@@ -193,6 +201,7 @@ def _request(
         index=get_index(),
     )
     parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())
+    parts = with_clause_places(parts, query=query, index=get_index())
     request = request.model_copy(update={"parts": parts})
     refuse_unanswerable(request)
     if not routing:
@@ -200,6 +209,20 @@ def _request(
     elif route_record is not None:
         route_record.note(request.target_kind, studio_route(request))
     return request, warnings
+
+
+def misreading(request: ParsedInput, *, query: str) -> str | None:
+    """Why the fallback reads `query` in place of `request`, the parser's reading of it: a place
+    of the query is in no part (`ENTITY_DROPPED`, `clause_places.lost_places`), or the parts are
+    not its clauses (`CLAUSES_MISREAD`, `clause_places.misreads_clauses`). None when `request`
+    stands."""
+    if request.target_kind != "resolution":
+        return None
+    if lost_places(request.parts, query=query):
+        return ENTITY_DROPPED
+    if misreads_clauses(request.parts, query=query, index=get_index()):
+        return CLAUSES_MISREAD
+    return None
 
 
 async def read_query(
@@ -259,6 +282,9 @@ async def read_query(
         fallback_request, warnings = _request(
             read.target, query=query, routing=routing, route_record=route_record
         )
+        if fallback_request.target_kind == "resolution":
+            lost = lost_places(fallback_request.parts, query=query)
+            warnings = (*warnings, *map(qualifier_dropped_warning, lost))
     except (ValidationError, EngineInputError) as exc:
         logger.warning(
             "fallback reading refused by the parsed door (%s): %s", reader, _refusal(exc)
@@ -319,7 +345,7 @@ def _parser_reading(
     The fallback reads it when the reading names a country or region the query does not
     (`ENTITY_UNSUPPORTED`, `entity_guard.unsupported_entities`), when it has no place though the
     query has one (`ENTITY_DROPPED`, `entity_guard.drops_every_place`) or when the parsed
-    door refuses the reading (`REFUSED`)."""
+    door refuses the reading (`REFUSED`), or when its request is a misreading (`misreading`)."""
     if unsupported := unsupported_entities(reply.target, query):
         logger.info("parser reading names places the query does not: %s", ", ".join(unsupported))
         return ENTITY_UNSUPPORTED
@@ -332,6 +358,8 @@ def _parser_reading(
     except (ValidationError, EngineInputError) as exc:
         logger.info("parser reading refused by the parsed door: %s", _refusal(exc))
         return REFUSED
+    if misread := misreading(request, query=query):
+        return misread
     ms = _elapsed_ms(t0)
     reader = parser_reader()
     logger.info(
