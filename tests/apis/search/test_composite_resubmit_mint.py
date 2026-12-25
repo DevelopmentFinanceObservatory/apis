@@ -24,6 +24,7 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
+from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
@@ -133,11 +134,21 @@ def _fresh_definition(monkeypatch: pytest.MonkeyPatch, scenario: str) -> BaseIde
 
 
 def _headline(
-    monkeypatch: pytest.MonkeyPatch, *, origin: str = USA, label: str = "United States"
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    origin: str = USA,
+    label: str = "United States",
+    years: tuple[int, int] = (2015, 2020),
+    scope_entries: list[Entry] | None = None,
 ) -> Callable[[], DefinitePart]:
-    """The OECD headline from `origin` over 2015 to 2020, net flows to 2017 and grant
-    equivalents from 2018."""
-    document = {**composites()[HEADLINE], "entities": {"origin": [origin]}}
+    """The OECD headline from `origin` over `years`, net flows to 2017 and grant equivalents
+    from 2018."""
+    window = {"kind": "range", "start_year": years[0], "end_year": years[1]}
+    document = {
+        **composites()[HEADLINE],
+        "entities": {"origin": [origin]},
+        "requested_window": window,
+    }
     service = headline_coverage(document, origin=origin)
     monkeypatch.setattr(search_app, "get_coverage_service", lambda: service)
     monkeypatch.setattr(search_core, "get_coverage_service", lambda: service)
@@ -153,6 +164,7 @@ def _headline(
                 ResubmitIdentityEntry(
                     variable_text="official development assistance",
                     identity=BaseIdentity.model_validate(document),
+                    scope_entries=scope_entries,
                 )
             ]
         )
@@ -331,3 +343,31 @@ def test_the_oecd_headline_resubmitted_serves_net_flows_then_grant_equivalents(
     assert resolved.coverage is not None and resolved.coverage.observation_count == 6
     assert resolved.headline is not None
     assert [year.year for year in resolved.headline.recent_years] == [2020, 2019, 2018]
+
+
+@pytest.mark.parametrize(
+    ("years", "active", "component"),
+    [
+        pytest.param(
+            (2021, 2024), "grant_equivalent", ("headline_ge", [(2021, 2024)]), id="from-2018"
+        ),
+        pytest.param((2012, 2016), "net", ("headline_net", [(2012, 2016)]), id="before-2018"),
+    ],
+)
+def test_the_oecd_headline_of_years_on_one_side_of_2018_is_resubmitted(
+    monkeypatch: pytest.MonkeyPatch, years: tuple[int, int], active: str, component: tuple
+) -> None:
+    """The headline of years on one side of 2018 answers as the composite, served by the one
+    component that covers them, and its choice holds that component's basis."""
+    part = _headline(monkeypatch, years=years, scope_entries=[])()
+
+    scope = part.spec.resolved.scope_choices
+    assert scope is not None
+    (choice,) = (c for c in scope.choices if c.axis == "measure_basis")
+    assert choice.active == f"measure_basis:{active}"
+    assert part.spec.spec_id == scope.base.spec_id == scope.compiled.spec_id
+    assert [
+        (c.role, [tuple(p) for p in c.periods]) for c in scope.compiled.components if c.periods
+    ] == [component]
+    assert part.spec.resolved.coverage is not None
+    assert part.spec.resolved.coverage.observation_count == years[1] - years[0] + 1
