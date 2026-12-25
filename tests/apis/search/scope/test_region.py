@@ -13,7 +13,13 @@ from dfo_apis.search.models.spec.scope import PartScope
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.scope.axes.region import is_residual, published_residuals, without_residuals
+from dfo_apis.search.scope.axes import region
+from dfo_apis.search.scope.axes.region import (
+    is_residual,
+    published_residuals,
+    stored_region_groups,
+    without_residuals,
+)
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
@@ -72,7 +78,10 @@ _LISTED = _identity(_AFRICA_MEMBERS)
 
 
 def _facts(
-    *, operations: tuple[Operation, ...] = (), group: EntityGroup | None = _AFRICA
+    *,
+    operations: tuple[Operation, ...] = (),
+    group: EntityGroup | None = _AFRICA,
+    regions_by_members: bool = False,
 ) -> ScopeFacts:
     return ScopeFacts(
         index=get_index(),
@@ -81,6 +90,7 @@ def _facts(
             operations=operations,
             entity_groups={} if group is None else {"destination": group},
             datasets=(_CRS,),
+            regions_by_members=regions_by_members,
         ),
     )
 
@@ -180,6 +190,72 @@ def test_a_switch_to_the_members_round_trips_to_the_base_spec_id():
     assert members.compiled.spec_id == identity_spec_id(_LISTED)
     assert _region(members).provenance == "explicit"
     assert back.compiled.spec_id == base_id
+
+
+def test_a_stored_definition_names_its_region_by_its_members():
+    """With no group and no residual held, exactly a region's members name it for a stored
+    definition, and nowhere else. A list short of one member or holding one more names
+    none."""
+    africa = _members("africa")
+    lists = [africa, africa[1:], [*africa, "country/IND"]]
+
+    unnamed = _scope(_identity(africa), group=None)
+    stored = [_scope(_identity(listed), group=None, regions_by_members=True) for listed in lists]
+    groups = [stored_region_groups(_identity(listed), index=get_index()) for listed in lists]
+
+    assert "region" not in [c.axis for c in unnamed.choices]
+    assert ["region" in [c.axis for c in s.choices] for s in stored] == [
+        True,
+        False,
+        False,
+    ]
+    assert groups == [
+        {"destination": EntityGroup(ref="africa", label="Africa")},
+        {},
+        {},
+    ]
+
+
+def test_two_regions_with_the_same_members_name_neither(monkeypatch: pytest.MonkeyPatch):
+    total = SimpleNamespace(sums_members=True, residuals=("R",))
+    index = SimpleNamespace(parties={}, totals_by_group={"one": total, "two": total})
+    monkeypatch.setattr(region, "policy_members", lambda ref: frozenset("ab"))
+    monkeypatch.setattr(region, "REGION_READINGS", ())
+
+    def named():
+        return region.region_total(["a", "b"], group_refs=[], index=index, by_members=True)
+
+    assert named() is None
+    del index.totals_by_group["two"]
+    assert named() is total
+
+
+def test_every_region_named_by_its_members_switches_there_and_back_twice():
+    """Each summing region the source publishes residuals for offers both options on its
+    members alone. Switching to the option not active, four times, alternates between the
+    same two datasets."""
+    stored = {"group": None, "regions_by_members": True}
+
+    def switched(base: BaseIdentity) -> BaseIdentity:
+        choice = _region(_scope(base, **stored))
+        (other,) = [o for o in choice.options if o.option_id != choice.active]
+        return _scope(base, [switch(other.option_id)], **stored).compiled.identity
+
+    offered = []
+    for group, total in get_index().totals_by_group.items():
+        if not (total.sums_members and total.residuals):
+            continue
+        listed = _identity(_members(group))
+        if "region" not in [c.axis for c in _scope(listed, **stored).choices]:
+            continue
+        offered.append(group)
+        there = switched(listed)
+        back = switched(there)
+        again = switched(back)
+        assert identity_spec_id(again) == identity_spec_id(there), group
+        assert identity_spec_id(switched(again)) == identity_spec_id(back), group
+
+    assert "africa" in offered
 
 
 def test_a_ranking_offers_the_residuals_unavailable():

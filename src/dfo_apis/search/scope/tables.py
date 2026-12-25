@@ -123,12 +123,15 @@ class PartFacts:
     or those a dataset_resubmit posts), the datasets its identity is served from, empty
     when unknown, and the member provenances its source mentions exclude
     (`SourceScope.excluded`, or those a dataset_resubmit entry echoes), which withhold a
-    composite reading one (`composite.excluded_component`)."""
+    composite reading one (`composite.excluded_component`). A stored definition states no
+    group, so its facts set `regions_by_members`: a role holding exactly a region's members
+    reads that region (`region.region_total`)."""
 
     operations: tuple[Operation, ...] = ()
     entity_groups: Mapping[str, EntityGroup] = field(default_factory=dict)
     datasets: tuple[str, ...] = ()
     excluded: frozenset[str] = frozenset()
+    regions_by_members: bool = False
 
 
 @dataclass(frozen=True)
