@@ -973,14 +973,14 @@ year."""
 
 
 def _composite_coverage(composite: CompositeMint) -> _Held | GreyReason:
-    """Return the composite's served year range (`CompositeMint.data_years`) and headline
+    """Return the composite's served year range (`CompositeMint.years`) and headline
     observation-group count, if available (`CompositeMint.headline`).
     Return `no_data` if no component serves a year."""
-    years = composite.data_years()
-    if years is None:
+    years = composite.years
+    if not years:
         return "no_data"
     head = composite.headline(None)
-    return years, None if head is None else head.series
+    return (years[0], years[-1]), None if head is None else head.series
 
 
 def _coverage(
