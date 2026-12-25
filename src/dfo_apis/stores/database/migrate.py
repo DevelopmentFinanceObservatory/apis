@@ -332,6 +332,10 @@ _ROLLBACK_SAFE = {
         "WHERE s.withdrawn_version IS NOT NULL AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w "
         "WHERE w.version_id = s.withdrawn_version) LIMIT 1",
     ),
+    # One nullable column the prior image never names. It builds a refused calculation again each day.
+    (_BOOKKEEPING_TABLE, "1033_v2_head_refused.sql"): RollbackApproval(
+        "f38a6d271b2e9bf566621c681340c742f7e8eeb6f4e1df60f46e05f01b00c381"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"

@@ -122,6 +122,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol, cast
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.amounts_check import record_unmade_check
 from dfo_apis.datasets.serving.operations.store import (
     _BACKLOG_LOCK_KEY,
     _CLAIM_INSTANT,
@@ -353,9 +354,12 @@ def new_job_id() -> str:
     return JOB_ID_PREFIX + "".join(chars)
 
 
+REBUILD_MODE_PREFIX = "rebuild:"
+
+
 def rebuild_mode(version_id: str) -> str:
     """The mode of a `rebuild=cv_...` request."""
-    return f"rebuild:{version_id}"
+    return f"{REBUILD_MODE_PREFIX}{version_id}"
 
 
 def job_fingerprint(*, kind: JobKind, dataset: str, mode: str, build_rule: str) -> str:
@@ -555,13 +559,29 @@ def complete_job(
     caller's transaction, so the publication transaction fences on the attempt. Returns `None`
     when the attempt is stale or the job left `running`. `at` replaces the database clock in
     tests."""
-    return _update(
+    return _check_ended(
         tx,
-        set_sql="state = 'done', result_version = %s",
-        where_sql="id = %s AND state = 'running' AND attempt_count = %s",
-        params=(version_id, _STATEMENT_CLOCK, job_id, attempt),
-        clock=at,
+        _update(
+            tx,
+            set_sql="state = 'done', result_version = %s",
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            params=(version_id, _STATEMENT_CLOCK, job_id, attempt),
+            clock=at,
+        ),
     )
+
+
+def _check_ended(tx: Transaction, job: Job | None) -> Job | None:
+    """Record how `job` ended on the stored version it was to give again
+    (`amounts_check.record_unmade_check`), and return it. Every statement that ends a build passes
+    its job here, in its own transaction. One that gave the version again published its record."""
+    if job is None or job.kind != "build" or not job.mode.startswith(REBUILD_MODE_PREFIX):
+        return job
+    version_id = job.mode.removeprefix(REBUILD_MODE_PREFIX)
+    if job.status == "failed" or (job.status == "succeeded" and job.result_version != version_id):
+        retryable = job.status == "failed" and (job.problem or {}).get("action") == "retry"
+        record_unmade_check(tx, version_id, retryable=retryable)
+    return job
 
 
 def fence_job(tx: Transaction, *, job_id: str, attempt: int) -> Job | None:
@@ -590,7 +610,7 @@ def fail_job(
     """Fails a running job of this attempt with the problem body the synchronous call would
     answer, inside the caller's transaction. Returns `None` when the attempt is stale or the
     job left `running`. `at` replaces the database clock in tests."""
-    return _update(
+    ended = _update(
         tx,
         set_sql="state = 'failed', problem = %s, refusal_code = %s, retryable = %s",
         where_sql="id = %s AND state = 'running' AND attempt_count = %s",
@@ -604,6 +624,7 @@ def fail_job(
         ),
         clock=at,
     )
+    return _check_ended(tx, ended)
 
 
 def defer_job(
@@ -1467,7 +1488,7 @@ class LiveJobStore:
             )
             held, uncounted = _LAPSED, 0
         moves = f"({retries} AND %s)"
-        return _update(
+        settled = _update(
             tx,
             set_sql=(
                 f"oom_attempts = {oom_counted}, "
@@ -1501,6 +1522,7 @@ class LiveJobStore:
             ),
             clock=clock,
         )
+        return _check_ended(tx, settled)
 
     def claim_dispatch_retry(
         self,

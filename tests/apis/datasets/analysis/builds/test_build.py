@@ -31,7 +31,7 @@ from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
-from dfo_apis.datasets.serving.builds.amounts_check import AMOUNTS_CHECK, AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.v2.contract import warning_params

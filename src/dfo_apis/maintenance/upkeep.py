@@ -37,6 +37,7 @@ from dfo_apis.datasets.serving.builds.expiry import (
     mark_expired,
 )
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
+from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
@@ -44,6 +45,8 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
+    StaleReason,
+    check_due,
     dataset_build_reason,
     due_mode,
 )
@@ -75,7 +78,12 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     dispatch_job_if_due,
     recover_jobs,
 )
-from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS, KEEP_RETRY_AFTER, LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import (
+    JOB_KINDS,
+    KEEP_RETRY_AFTER,
+    LiveJobStore,
+    rebuild_mode,
+)
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
@@ -785,8 +793,13 @@ def stale_live_datasets(
 ) -> list[tuple[str, str]]:
     """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first, each
     with the mode of that build (`staleness.due_mode`), regardless of holder kind. A dataset a block refuses (`dataset_blocks.refusing_block`) is
-    left out, since no build of it publishes."""
+    left out, since no build of it publishes, and so is one whose next version would be refused again
+    (`staleness.StaleReason.REFUSED`), unless a build has recorded a later release since
+    (`v2_versions.newest_activation`). Of that one the check of the version it keeps is due
+    (`staleness.check_due`). A `datasets_live_versions_refused` line counts and names every
+    dataset whose charts keep an earlier version since the next was refused."""
     stale: list[tuple[v2_versions.Dataset, str]] = []
+    refused: list[str] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
         for dataset_id in discover(tx):
@@ -794,8 +807,28 @@ def stale_live_datasets(
             if head is None or head.dataset.latest_version is None:
                 continue
             reason = dataset_build_reason(tx, head, serving=None, now=now)
-            if reason is not None and dataset_blocks.refusing_block(tx, dataset_id) is None:
+            if reason is None or dataset_blocks.refusing_block(tx, dataset_id) is not None:
+                continue
+            refusal = Refusal.of(head.dataset)
+            if refusal is not None:
+                refused.append(dataset_id)
+            if (
+                reason is not StaleReason.REFUSED
+                or refusal is None
+                or not refusal.stands(v2_versions.newest_activation(tx))
+            ):
                 stale.append((head.dataset, due_mode(reason, head.dataset)))
+                continue
+            latest = v2_versions.get_version(tx, head.dataset.latest_version)
+            if latest is not None and check_due(head.dataset, latest, now=now):
+                stale.append((head.dataset, rebuild_mode(latest.version_id)))
+    if refused:
+        emit(
+            "datasets_live_versions_refused",
+            severity="WARNING",
+            count=len(refused),
+            datasets=sorted(refused),
+        )
     stale.sort(key=lambda d: (d[0].head_read_at is not None, d[0].head_read_at, d[0].dataset_id))
     return [(dataset.dataset_id, mode) for dataset, mode in stale]
 

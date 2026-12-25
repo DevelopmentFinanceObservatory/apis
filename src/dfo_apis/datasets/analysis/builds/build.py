@@ -254,7 +254,6 @@ from dfo_apis.datasets.render.reshape import (
     reshape_frame,
     reslice_chunks,
 )
-from dfo_apis.datasets.serving.builds.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -294,6 +293,7 @@ from dfo_apis.datasets.serving.builds.unstated_parties import (
     reads_without_totals,
     unstated_parties,
 )
+from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
@@ -2571,6 +2571,7 @@ def build_derived(
             settled=not open_again(
                 computed.evaluation, asked=asked, all_defined=unlisted is not None
             )
+            and not unchecked
             and not source.follows_open(definition, versions),
         ).document
         return BuiltVersion(

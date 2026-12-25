@@ -46,8 +46,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfo_apis.citations import cite_as
-from dfo_apis.datasets.serving.builds.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
+from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
     FileKind,

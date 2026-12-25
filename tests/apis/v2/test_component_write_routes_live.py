@@ -1,6 +1,7 @@
 """Component mutations over both migrated stores and the real intent ledger."""
 
 import hashlib
+import json
 import logging
 import os
 import time
@@ -224,6 +225,23 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
     assert schema_errors("Component", behind.json()) == []
     assert "stale" not in client.get(pinned).json()["drawn_on"]
     assert "drawn_on" not in client.get(note).json()
+
+    assert "stale_reason" not in behind.json()["drawn_on"]
+    refusal = {
+        "problem": {"cause": "stock_added_over_years", "detail": "Adds years."},
+        "inputs": {},
+        "activation": None,
+        "rules": 1,
+    }
+    _sql(
+        "UPDATE datasets.v2_dataset SET head_refused = %s::jsonb WHERE dataset_id = %s",
+        json.dumps(refusal),
+        rig.dataset,
+    )
+    held = client.get(live).json()
+    assert held["drawn_on"]["stale_reason"] == "stock_added_over_years"
+    assert schema_errors("Component", held) == []
+    behind = client.get(live)
 
     # A walk that outlasts its limit costs the reader the member alone.
     walk = components.dataset_stale_reasons

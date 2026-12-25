@@ -124,7 +124,8 @@ class Dataset:
     `head_scope_unsettled_read_at` is the `head_read_at` of an observation whose build took the
     countries with data for the full list of places (`scope_unsettled`), and `head_kept_at` when
     a build last left the head in place because it failed or fell short, or when a request last
-    queued a repair of it (`keep_head`)."""
+    queued a repair of it (`keep_head`). `head_refused` is why the build of the next version was
+    refused for good (`refuse_head`)."""
 
     dataset_id: str
     identity_version: str
@@ -140,6 +141,7 @@ class Dataset:
     head_activation_read_at: datetime | None = None
     head_scope_unsettled_read_at: datetime | None = None
     head_kept_at: datetime | None = None
+    head_refused: Mapping[str, object] | None = None
 
     @property
     def scope_unsettled(self) -> bool:
@@ -300,7 +302,7 @@ class IdMapping:
 _DATASET_COLUMNS = (
     "dataset_id, identity_version, latest_version, head_release_read_at, head_read_at, "
     "checked_at, last_used_at, stale_at, created_at, head_sources_read_at, head_activation, "
-    "head_activation_read_at, head_scope_unsettled_read_at, head_kept_at"
+    "head_activation_read_at, head_scope_unsettled_read_at, head_kept_at, head_refused"
 )
 # The columns one build writes. An insert writes them, and the refresh of an expired version
 # rewrites all of them, so a row is always one build's output.
@@ -397,7 +399,8 @@ def observe_head(
     moved = tx.fetch_one(
         "UPDATE datasets.v2_dataset SET latest_version = %s, head_release_read_at = %s, "
         "head_read_at = %s, head_sources_read_at = %s, checked_at = %s, head_activation = %s, "
-        "head_activation_read_at = %s, head_scope_unsettled_read_at = %s, head_kept_at = NULL "
+        "head_activation_read_at = %s, head_scope_unsettled_read_at = %s, head_kept_at = NULL, "
+        "head_refused = NULL "
         "WHERE dataset_id = %s RETURNING dataset_id",
         (
             version_id,
@@ -474,6 +477,24 @@ def keep_head(tx: Transaction, *, dataset_id: str) -> None:
     )
 
 
+def refuse_head(tx: Transaction, *, dataset_id: str, refusal: Mapping[str, object]) -> None:
+    """Record why the build of the next version was refused (`Dataset.head_refused`) beside the head
+    of the dataset, which stays in place. A dataset with no latest version records nothing. A move
+    of the head and a new stale mark clear it."""
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET head_refused = %s "
+        "WHERE dataset_id = %s AND latest_version IS NOT NULL",
+        (dict(refusal), dataset_id),
+    )
+
+
+def newest_activation(tx: Transaction) -> int | None:
+    """The latest release activation that a build of any head recorded (`Dataset.head_activation`),
+    for a process that serves no release itself. It reads every dataset."""
+    row = tx.fetch_one("SELECT max(head_activation) AS newest FROM datasets.v2_dataset")
+    return None if row is None else cast("int | None", row["newest"])
+
+
 def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
     """Clear the dataset's stale mark when it was set at or before `read_at`, the moment a
     build of its latest version began reading. A mark set after that read stays. Return
@@ -488,10 +509,10 @@ def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
 
 def mark_stale(tx: Transaction, dataset_id: str) -> bool:
     """Mark the dataset stale now, keeping an earlier mark, and end a hold of its head
-    (`Dataset.head_kept_at`). Return whether the dataset exists."""
+    (`Dataset.head_kept_at`) and its refusal (`Dataset.head_refused`). Return whether the dataset exists."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), "
-        "head_kept_at = NULL WHERE dataset_id = %s RETURNING dataset_id",
+        "head_kept_at = NULL, head_refused = NULL WHERE dataset_id = %s RETURNING dataset_id",
         (dataset_id,),
     )
     return row is not None
@@ -787,6 +808,15 @@ def replace_files(
     )
 
 
+def state_facts(tx: Transaction, version_id: str, stated: Mapping[str, object]) -> None:
+    """Write the members `stated` over those of the version's `facts`. Every other member and column
+    stays. The caller locks the row first (`lock_version`)."""
+    tx.execute(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        (dict(stated), version_id),
+    )
+
+
 def record_file(
     tx: Transaction, *, version_id: str, file_format: FileFormat, file: RecordedFile
 ) -> bool:
@@ -1026,7 +1056,7 @@ def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list
     if dataset_ids:
         tx.execute(
             "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), "
-            "head_kept_at = NULL WHERE dataset_id = ANY(%s)",
+            "head_kept_at = NULL, head_refused = NULL WHERE dataset_id = ANY(%s)",
             (dataset_ids,),
         )
     return dataset_ids

@@ -126,7 +126,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
-from dfo_apis.datasets.serving.builds.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
@@ -135,6 +134,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     release_moved,
     serves_excluded_head,
 )
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     Job,
@@ -519,7 +519,7 @@ def _publish(
             and head.dataset.latest_version == built.version_id
             and AmountsCheck.of(built.facts).tries
         ):
-            # The wait for the next check of its amounts starts again (`staleness.open_check_due`).
+            # The wait for the next check of its amounts starts again (`staleness.check_due`).
             v2_versions.keep_head(tx, dataset_id=built.dataset_id)
         succeeded = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id

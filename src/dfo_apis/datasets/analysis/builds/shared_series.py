@@ -423,7 +423,7 @@ def _check_of(fault: Fault) -> Literal["series", "years", "share"]:
 
 def not_checked_again(names: Sequence[str], *, sides: Sides) -> dict[str, object]:
     """The `AMOUNTS_OVERLAP` warning of the inputs `names`, whose amounts were checked under earlier
-    rules and could not be checked again (`InputVersion.unchecked`)."""
+    rules and wait to be checked again (`InputVersion.unchecked`)."""
     data, one = sides.all_of(names)
     return {
         "code": AMOUNTS_OVERLAP,
