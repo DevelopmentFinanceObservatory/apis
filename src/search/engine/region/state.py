@@ -213,6 +213,7 @@ if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
     from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
     from dfo_apis.search.runtime.errors import RateGap
+    from dfo_apis.search.scope.axes.basis import BasisElection
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.options.population_memo import OptionsPopulationMemo
@@ -1159,6 +1160,13 @@ class ResolveState:
     # the record of each axis they settle, from which the pass's definite answer states its
     # scope choices (`pipeline._with_scope_choices`).
     scope_selection: ScopeState = field(default_factory=ScopeState)
+    # The measure basis the elected answer is counted on (`phase_election._part_basis`), None
+    # for a part the conventions read no basis of.
+    basis_election: BasisElection | None = None
+    # Whether an answer counted on the OECD headline per year is served as the composite that
+    # splices it, which its scope decides after the coverage rule reads the word "headline"
+    # (`headline_word`). None on a candidate, whose scope is decided apart.
+    headline_per_year: bool | None = True
     # The provider reading the elected shape's read elected before it read
     # (`reading.elect_reading`), set beside `mat_result` by
     # `phase_place_materialise._run_materialise_task`: the choice the definite answer's

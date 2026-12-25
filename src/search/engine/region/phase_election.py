@@ -1992,6 +1992,7 @@ def answer_view(
     view.bindings = list(bindings)
     view.mat_result = read
     view.stated_word_ratings = {}
+    view.headline_per_year = None
     return view
 
 
@@ -2443,6 +2444,7 @@ def _install_settled(
     state.defaulted_properties |= settled.shape_defaulted
     state.breakdown = settled.breakdown
     state.breakdown_shape = settled.breakdown_shape
+    state.basis_election = basis
     if not settled.served:
         return _unserved_refusal(state)
     if basis is not None:

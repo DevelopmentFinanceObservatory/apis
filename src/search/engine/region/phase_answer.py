@@ -132,6 +132,7 @@ from search.engine.region.grounding import (
     requested_window_from_date_request,
     restate_role_scope_warnings,
 )
+from search.engine.region.headline_word import loses_headline
 from search.engine.region.index_reads import read_index
 from search.engine.region.materialise_step import (
     family_total_absent_departure,
@@ -170,6 +171,7 @@ from search.engine.region.phase_place_materialise import (
     note_denominator_unverified,
     refuse_unserved_quantity,
 )
+from search.engine.region.phase_rank_bind import _resolve_query_qualifiers
 from search.engine.region.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     _unsupported,
@@ -197,7 +199,12 @@ from search.engine.region.related_read import (
     with_related,
 )
 from search.engine.region.relaunch import _relaunch_place_options, _relaunch_slot_options
-from search.engine.region.requirements import answer_terms, refusal_terms, settle_answer
+from search.engine.region.requirements import (
+    answer_terms,
+    record_reading,
+    refusal_terms,
+    settle_answer,
+)
 from search.engine.region.result import FacetAxisFilter, RegionResult, answered_roles
 from search.engine.region.scope import (
     build_scope,
@@ -1184,6 +1191,9 @@ async def _gather_definite_coverage(
             # Read within a composite's population, with no scope minting the composite.
             return failed_closed(state, mark)
         decision = answer_scope.decision
+        if loses_headline(state, decision):
+            state.headline_per_year = False
+            record_reading(state, _resolve_query_qualifiers(state))
         counted = await count_task
         # Keep the counted options unless a coverage probe ran.
         slot_options = counted.options
