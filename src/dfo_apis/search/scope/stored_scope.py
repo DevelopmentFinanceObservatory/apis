@@ -59,6 +59,9 @@ def read_stored_scope(identity: BaseIdentity, *, coverage: CoverageSnapshot) -> 
     basis = identity_basis_record(identity, get_index(), ())
     records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
     facts = part_scope_facts(identity, coverage)
+    facts = dataclasses.replace(
+        facts, part=dataclasses.replace(facts.part, regions_by_members=True)
+    )
     tables = part_tables(base=identity, records=records, facts=facts)
     return StoredScope(identity=identity, records=records, facts=facts, tables=tables)
 
