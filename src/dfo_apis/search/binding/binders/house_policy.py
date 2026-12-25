@@ -343,11 +343,10 @@ def context_of(
     else:
         pre_ge = window.start_year is None or window.start_year < GE_STARTS
     directions = frame.asked_directions(undirected_axis)
-    systems = {
-        match.code_system
-        for i in pool
-        for match in (admitted_qualifiers[i] if admitted_qualifiers else ())
-    } | set(breakdown_systems)
+    matches = [
+        match for i in pool for match in (admitted_qualifiers[i] if admitted_qualifiers else ())
+    ]
+    systems = {match.code_system for match in matches} | set(breakdown_systems)
     admitted = {case_systems[system] for system in systems if system in case_systems}
     case: HouseDefaultCase | None
     if admitted:
@@ -362,6 +361,7 @@ def context_of(
         datasets=pool_datasets,
         directions=directions,
         admitted_systems=systems,
+        admitted_codes={match.code_dcid for match in matches},
         sector_systems=[system for system, kind in case_systems.items() if kind == "sector"],
         window=window,
         entries=basis_entries,
