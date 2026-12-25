@@ -758,20 +758,31 @@ def test_an_axis_word_beside_a_place_refuses_in_the_querys_word(
     assert (f'"{entities[-1]}"' in part.no_data.message) is (named == entities[-1])
 
 
-def test_a_recipient_s_code_is_refused_by_its_words(monkeypatch) -> None:
+@pytest.mark.parametrize("stated", [True, False], ids=["read-as-a-place", "left-out"])
+@pytest.mark.parametrize("members", [[], ["destination"]], ids=["one", "each"])
+@pytest.mark.parametrize(
+    ("query", "words"),
+    [
+        ("Aid to recipient code 236", "recipient code 236"),
+        ("Aid to the recipient with code 236", "recipient with code 236"),
+    ],
+)
+def test_a_recipient_s_code_is_refused_by_its_words(
+    monkeypatch, query, words, members, stated
+) -> None:
     """No place has the name, and the number is no purpose code."""
-    words = "recipient code 236"
     reply = {
         "kind": "resolution",
-        "parts": [{"measure": "aid", "purpose": ["236"]}],
-        "entities": [{"text": words, "role": "destination"}],
+        "parts": [{"measure": "aid", "purpose": ["236"], "members": members}],
+        "entities": [{"text": words, "role": "destination"}] if stated else [],
     }
-    response, _ = _resolve_query(monkeypatch, f"Aid to {words}", reply)
+    response, _ = _resolve_query(monkeypatch, query, reply)
     (part,) = response.parts
     assert part.status == "no_data"
     assert part.no_data.reason == "entity_not_resolved"
     assert part.no_data.entity_terms == [words]
     assert f'"{words}"' in part.no_data.message
+    assert "query_qualifier_dropped" not in {warning.code for warning in part.warnings}
 
 
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:

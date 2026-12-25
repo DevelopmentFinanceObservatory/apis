@@ -787,6 +787,52 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
         assert reading.parts[0].qualifiers == parts[0].qualifiers
 
 
+@pytest.mark.parametrize(
+    ("query", "parts", "entities"),
+    [
+        ("Aid from donor code 5", [("aid", ())], [[("donor code 5", "origin")]]),
+        (
+            "Aid by provider code: 918 in 2020",
+            [("aid", ())],
+            [[("provider code: 918", "origin")]],
+        ),
+        ("GDP of country code 404", [("GDP", ())], [[("country code 404", None)]]),
+        ("Aid to partner code 248", [("aid", ())], [[("partner code 248", None)]]),
+        # It is one of the part that it stands with.
+        (
+            "World population and aid to recipient code 236",
+            [("population", ()), ("aid", ())],
+            [[], [("recipient code 236", "destination")]],
+        ),
+        # A place that the reader states stands.
+        ("Aid to Kenya, recipient code 248", [("aid", ("Kenya",))], [[("Kenya", None)]]),
+        # Neither the code of something else, nor a number without the word "code".
+        *(
+            (query, [("aid", ())], [[]])
+            for query in (
+                "Aid for purpose code 230",
+                "Aid for sector code 230",
+                "Aid through channel code 41000",
+                "Aid for project code 12220",
+                "Aid, OECD code 120",
+                "Aid by donor 110",
+                "Aid by recipient code 2020",
+                "Aid by donor code in 2020",
+                "Aid by donor code, 120",
+                "Aid with a country code 120 million",
+            )
+        ),
+    ],
+)
+def test_the_code_of_a_party_the_reader_leaves_out_is_a_place(query, parts, entities) -> None:
+    parts = [_part(measure, places=places) for measure, places in parts]
+    claimed = [claimed_words([part], entities=False) for part in parts]
+    read = with_written_codes(parts, query=query, claimed=claimed, index=get_index())
+    assert [
+        [(entity.text, entity.role_text) for entity in part.entities or ()] for part in read
+    ] == entities
+
+
 def test_the_door_posts_the_code_a_reader_leaves_out() -> None:
     target = Target.model_validate(
         {
