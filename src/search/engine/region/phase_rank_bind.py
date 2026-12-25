@@ -4163,6 +4163,24 @@ def _code_span_reach(
     return tokens[first].start, tokens[last].end, span
 
 
+# The code system of the sectors and purposes of aid.
+_PURPOSE_SYSTEM = "crsPurpose"
+
+
+@functools.lru_cache(maxsize=4)
+def _purpose_only_words(index: CodeIndex) -> frozenset[str]:
+    """The folded words that the names of purpose codes hold and no name of another code
+    system does: "secondary", and neither "bilateral" nor "development"."""
+    purposes: set[str] = set()
+    others: set[str] = set()
+    for row in index.codes:
+        held = purposes if row.code_system == _PURPOSE_SYSTEM else others
+        held.update(
+            fold_word(word) for text in (row.label, *row.synonyms) for word in words_of(text)
+        )
+    return frozenset(purposes - others - {fold_word(word) for word in FUNCTION_WORDS})
+
+
 def _unread_runs(
     variable: str,
     tokens: Sequence[Token],
@@ -4177,6 +4195,11 @@ def _unread_runs(
     them. Its neighbours lie past the amount words, data words and flow verbs beside it,
     so "maternal" in "maternal data ODA" and "water" in "water spending ODA" lie beside
     "ODA".
+
+    A member's name does not read a word that narrows the sector it stands before
+    (`narrows_sector`). The names of all education's series hold "secondary", and "secondary
+    education aid" asks for less than they count. The word after a sector is read, as "care"
+    in "health care aid".
 
     A code span reaches over adjacent words that occur in the label or a synonym of every
     code it names (`_code_span_reach`), so they are read and the span's neighbours
@@ -4194,6 +4217,19 @@ def _unread_runs(
             None,
         )
 
+    def narrows_sector(position: int, word: str) -> bool:
+        """Whether `word` stands directly before a sector's words and is a word of purpose
+        names alone (`_purpose_only_words`), as "secondary" in "secondary education"."""
+        after = code_span_at(position + 1)
+        return (
+            after is not None
+            and any(
+                isinstance(row, CodeRow) and row.code_system == _PURPOSE_SYSTEM
+                for row in after.rows
+            )
+            and fold_word(word) in _purpose_only_words(get_index())
+        )
+
     def reader_of(position: int) -> str | None:
         token = tokens[position]
         for name, read in ranges:
@@ -4203,7 +4239,7 @@ def _unread_runs(
             return "code"
         word = token.text.casefold()
         for name, reads in words:
-            if reads(word):
+            if reads(word) and not (name == "measure" and narrows_sector(position, word)):
                 return name
         if (
             word in CONNECTIVES
