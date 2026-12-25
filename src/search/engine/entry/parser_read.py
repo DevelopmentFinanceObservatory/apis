@@ -54,6 +54,7 @@ from search.engine.entry.clause_places import (
     misreads_clauses,
     with_clause_places,
 )
+from search.engine.entry.currency_words import with_written_currencies
 from search.engine.entry.entity_guard import (
     drops_every_place,
     unsupported_entities,
@@ -181,8 +182,10 @@ def _request(
     clamped (`clamped`), with the clamp's warnings, without the years `query` does not give
     (`invented_years.without_invented_years`), with the purpose codes that `query` writes and
     `target` leaves out (`sector_words.with_written_codes`), a part for each of the sectors that
-    `query` compares (`sector_words.with_compared_apart`), and the places of its own clause in
-    each part (`clause_places.with_clause_places`). Without `routing` the request's
+    `query` compares (`sector_words.with_compared_apart`), the places of its own clause in each
+    part (`clause_places.with_clause_places`), and the currencies that `query` names
+    (`currency_words.with_written_currencies`), with a warning for each no part takes. Without
+    `routing` the request's
     `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
     route the analysis reads as.
 
@@ -202,6 +205,8 @@ def _request(
     )
     parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())
     parts = with_clause_places(parts, query=query, index=get_index())
+    parts, unread_currencies = with_written_currencies(parts, query=query)
+    warnings = (*warnings, *map(qualifier_dropped_warning, unread_currencies))
     request = request.model_copy(update={"parts": parts})
     refuse_unanswerable(request)
     if not routing:

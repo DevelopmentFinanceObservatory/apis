@@ -23,6 +23,7 @@ from dfo_apis.search.reading.words.dates import is_forecast_target
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.retrieval.plans.read_plan import current_year
+from search.engine.entry.currency_words import currency_mentions
 from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.operations import read_operations
 from search.engine.entry.parsed_fields import (
@@ -41,7 +42,8 @@ def normalise_read(
 ) -> tuple[list[ParsedPart], list[list[Warning]]]:
     """`parts`, read by `reader`, in the normal form.
 
-    - A currency the query writes as the measure's qualifier joins the qualifiers
+    - A currency the query writes as the measure's qualifier, and not as what the answer is shown
+      in (`currency_words.currency_mentions`), joins the qualifiers
       (`parsed_fields.with_currency_qualifier`), and constant prices alone name the price
       basis "real" (`parsed_fields.with_price_basis`).
     - A qualifier that states only the part's unit, or its unit and its time, is read as those
@@ -63,9 +65,17 @@ def normalise_read(
     the query it does not apply (`ReaderContext.unapplied`). Each part's warnings come back
     beside the parts."""
     year = current_year()
+    shown = {
+        code
+        for mention in currency_mentions(reader.query)
+        if mention.unit
+        for code in mention.codes
+    }
     normal = []
     for part in parts:
-        part = with_currency_qualifier(part, unclaimed=reader.unclaimed)
+        # "In Saudi Arabian riyals" says the unit, also where a place holds a word of it.
+        if part.unit is not None and part.unit.currency not in shown:
+            part = with_currency_qualifier(part, unclaimed=reader.unclaimed)
         part = with_price_basis(with_unit_qualifiers(part, current_year=year))
         measure = part.variable_text.replace(" & ", " and ")
         if measure != part.variable_text and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
