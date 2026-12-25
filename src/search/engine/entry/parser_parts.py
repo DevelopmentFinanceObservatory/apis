@@ -55,7 +55,7 @@ from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution,
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis, whole_set
 from search.engine.entry.parsed_fields import qualifier_phrases
-from search.engine.entry.sector_words import sector_measures, with_sector_words
+from search.engine.entry.sector_words import compared_sectors, with_sector_words
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
@@ -285,20 +285,26 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     (`ParserQueryReading`). A part posted `separate` stays so. A sector the reader left out
     or wrote as a number is first put in words, in the measure or as a qualifier
     (`sector_words.with_sector_words`). The parts are placed in the query by the measures
-    posted, and compared by those with their purpose codes (`sector_words.sector_measures`)."""
+    posted, and compared by those and by their sectors (`sector_words.compared_sectors`)."""
     measures, posted = [part.variable_text for part in parts], _claimed(parts)
     index = get_index()
-    reading = read_sources(query, sector_measures(parts, query=query, index=index))
+    reading = read_sources(query, measures)
+    sectors = compared_sectors(parts, query=query, index=index)
+    in_comparison = [not sectors.codes.isdisjoint(part.purpose_codes) for part in parts]
     parts, unapplied, unread_sectors = with_sector_words(
         parts, query=query, claimed=[_claimed([part]) for part in parts], index=index
     )
     role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
     read = [
-        part.model_copy(update={"separate": True}) if marked and not part.separate else part
-        for part, marked in zip(parts, reading.separate, strict=True)
+        part.model_copy(update={"separate": True})
+        if (marked or compared) and not part.separate
+        else part
+        for part, marked, compared in zip(parts, reading.separate, in_comparison, strict=True)
     ]
     unclaimed = unclaimed_stretches(
-        query, claimed=[*posted, *_claimed(parts)], read_connectives=reading.read_connectives
+        query,
+        claimed=[*posted, *_claimed(parts)],
+        read_connectives=reading.read_connectives | sectors.connectives,
     )
     opened = [_with_open_sides(part) for part in read]
     read = [part for part, _ in opened]

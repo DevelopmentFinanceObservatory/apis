@@ -21,7 +21,7 @@ from search.engine.entry.parsed_fields import read_qualifiers
 from search.engine.entry.parser_parts import read_parser_query
 from search.engine.entry.part_caps import within_caps
 from search.engine.entry.sector_words import (
-    compares_sectors,
+    compared_sectors,
     with_compared_apart,
     with_sector_words,
 )
@@ -471,40 +471,76 @@ def test_words_past_the_cap_are_counted_in_a_warning() -> None:
     assert len(warnings) == 1
 
 
+_COMPARED = [
+    "Compare aid to Kenya for 120 and 110",
+    "Compare aid for 120 with 110",
+    "Compare aid for 120 and 110 to Kenya",
+    "Compare aid for 120 and 110 in Kenya and Uganda",
+    "Aid to Kenya for 120 versus 110",
+    "Aid to Kenya for 120 vs 110",
+    "Aid to Kenya for 120 compared with aid for 110",
+    "Compare health and education aid to Kenya",
+    "Aid to Kenya for the health sector compared with education",
+]
+_NOT_COMPARED = [
+    "Aid to Kenya for 120 and 110",
+    "Kenya compared with Ghana: aid for 110 and 120",
+    "Compare Kenya and Ghana: aid for 110 and 120",
+    "Aid for 120 and 110, Kenya compared with Uganda",
+    "GDP compared with aid for health and education",
+    "Compare GDP with aid for health and education",
+    "Aid for 120 and 110 compared with 2015",
+    "Compare aid for 120 and 110 with 2015",
+    "Compare aid for 120 and 110 to GDP",
+    "Aid for 120 to Kenya and Uganda versus 110",
+]
+
+
 @pytest.mark.parametrize(
-    ("query", "part", "apart"),
-    [
-        ("Compare aid to Kenya for 120 and 110", _part("aid", "120", "110"), True),
-        ("Aid to Kenya for 120 versus 110", _part("aid", "120", "110"), True),
-        ("Aid to Kenya for energy compared with tourism", _part("aid", "230", "332"), True),
-        ("Aid to Kenya for 120 and 110", _part("aid", "120", "110"), False),
-        ("Compare aid for 120 and 110 in Kenya and Uganda", _part("aid", "120"), False),
-        ("Aid for 120 and 110, Kenya compared with Uganda", _part("aid", "120", "110"), False),
-    ],
+    ("query", "compared"),
+    [*((query, True) for query in _COMPARED), *((query, False) for query in _NOT_COMPARED)],
 )
-def test_the_sectors_a_question_compares_are_separate_parts(query, part, apart) -> None:
+def test_only_sectors_a_question_compares_have_an_answer_each(query, compared) -> None:
+    index = get_index()
+    both = _part("aid", "120", "110", places=("Kenya", "Uganda"))
+    parts = with_compared_apart([both], query=query, most=5, index=index)
+    codes = [["120"], ["110"]] if compared else [["120", "110"]]
+    assert [(p.purpose_codes, p.separate) for p in parts] == [(c, compared) for c in codes]
+
+    apart = [both.model_copy(update={"purpose_codes": [code]}) for code in ("120", "110")]
+    reading = read_parser_query(apart, query=query)
+    assert [part.separate for part in reading.parts] == [compared] * 2
+
+
+def test_a_code_the_question_does_not_write_has_no_part_of_its_own() -> None:
+    query = "Compare health and education aid to Kenya"
+    part = _part("aid", "120", "12220", "110")
     parts = with_compared_apart([part], query=query, most=5, index=get_index())
-    codes = [[code] for code in part.purpose_codes] if apart else [part.purpose_codes]
-    assert [(p.purpose_codes, p.separate) for p in parts] == [(c, apart) for c in codes]
+    assert [part.purpose_codes for part in parts] == [["120", "12220"], ["110"]]
+    read = read_parser_query(parts, query=query).parts
+    assert [(part.variable_text, part.purpose_codes, part.separate) for part in read] == [
+        ("aid for health", [], True),
+        ("aid", ["110"], True),
+    ]
+
+
+def test_codes_of_one_name_stay_together() -> None:
+    query = "Compare health and education aid to Kenya"
+    part = _part("aid", "120", "110", "130")
+    parts = with_compared_apart([part], query=query, most=5, index=get_index())
+    assert [part.purpose_codes for part in parts] == [["120", "130"], ["110"]]
+
+
+def test_one_sector_in_two_places_is_not_compared() -> None:
+    query = "Compare health disbursements to Kenya with health disbursements to Uganda"
+    part = _part("health disbursements", "120", places=("Kenya", "Uganda"))
+    assert not compared_sectors([part], query=query, index=get_index()).codes
 
 
 def test_compared_codes_stay_one_part_past_the_cap() -> None:
     part, query = _part("aid", "120", "110"), "Compare aid to Kenya for 120 and 110"
     assert with_compared_apart([part], query=query, most=1, index=get_index()) == [part]
-    assert compares_sectors(part, query=query, index=get_index())
-
-
-@pytest.mark.parametrize(
-    ("query", "separate"),
-    [
-        ("Compare aid to Kenya for 120 and 110", True),
-        ("Aid to Kenya for 120 versus 110", True),
-        ("Aid to Kenya for 120 and 110", False),
-    ],
-)
-def test_parts_on_one_measure_are_compared_by_their_codes(query, separate) -> None:
-    reading = read_parser_query([_part("aid", "120"), _part("aid", "110")], query=query)
-    assert [part.separate for part in reading.parts] == [separate] * 2
+    assert compared_sectors([part], query=query, index=get_index()).codes == {"120", "110"}
 
 
 @pytest.mark.parametrize(

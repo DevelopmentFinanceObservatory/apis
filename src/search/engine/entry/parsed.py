@@ -159,7 +159,7 @@ from search.engine.entry.parser_parts import (
     read_parser_query,
     with_sources_alone,
 )
-from search.engine.entry.sector_words import compares_sectors
+from search.engine.entry.sector_words import compared_sectors
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
     DoneEvent,
@@ -452,7 +452,7 @@ def interpret_parts(
             index=index,
             measure_index=measure_index,
             consumed=read.consumed,
-            compared=compares_sectors(p, query=query, index=index),
+            compared=bool(compared_sectors([p], query=query, index=index).codes),
         )
         for p, read in zip(parts, derived, strict=True)
     ]

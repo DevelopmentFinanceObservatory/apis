@@ -14,7 +14,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from itertools import groupby
+from itertools import groupby, pairwise
 from typing import NamedTuple
 
 from dfo_apis.search.models.doors.request import (
@@ -26,8 +26,6 @@ from dfo_apis.search.reading.matches.qualifier_lookup import (
     COMPARISON_CONNECTIVES,
     names_plain_name,
 )
-from dfo_apis.search.reading.matches.qualifier_match import governing_connectives
-from dfo_apis.search.reading.matches.source_spans import VariableSpan
 from dfo_apis.search.reading.words.function_words import (
     AMOUNT_WORDS,
     DATA_WORDS,
@@ -73,6 +71,9 @@ _KIND_WORDS = frozenset(
         "activities",
     }
 )  # fmt: skip
+
+# Words that join the two sides of a comparison: "compare GDP with aid".
+_SIDE_WORDS = frozenset({"with", "against", "versus", "vs", "compared"})
 
 # Words that name nothing a sector could be.
 _PLAIN_WORDS = FUNCTION_WORDS | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | _ASKING_WORDS
@@ -122,72 +123,143 @@ def with_sector_words(
     return [lone], [[]], words.left_after(parts) if lone == parts[0] else [[]]
 
 
-def _sector_spans(text: str, codes: Iterable[str], index: CodeIndex) -> list[VariableSpan]:
-    """Where `text` writes one of `codes`, as a number or by a whole name, in its order."""
-    words, codes = _QueryWords(text, (), (), index), frozenset(codes)
-    named = [
-        (words.tokens[name.start].start, words.tokens[name.end - 1].end)
+class _Place(NamedTuple):
+    """Where a text writes a sector, as a number or by a whole name, and its codes."""
+
+    start: int
+    end: int
+    codes: frozenset[str]
+
+
+def _sector_places(words: _QueryWords, codes: Iterable[str], index: CodeIndex) -> list[_Place]:
+    """Each place where the query of `words` writes one of `codes`, in its order."""
+    codes = frozenset(codes)
+    named = {
+        _Place(words.tokens[name.start].start, words.tokens[name.end - 1].end, name.codes & codes)
         for name in words.names()
         if name.codes & codes
-    ]
-    numbers = [span for code in codes for span in code_numbers(text, code, index)]
-    return [VariableSpan(*span) for span in sorted({*named, *numbers})]
+    }
+    numbers = {
+        _Place(*span, frozenset({code}))
+        for code in codes
+        for span in code_numbers(words.query, code, index)
+    }
+    return sorted(named | numbers, key=lambda place: place[:2])
 
 
-def compares_sectors(part: ParsedPart, *, query: str, index: CodeIndex) -> bool:
-    """Whether `query` compares two sectors of `part`, codes it posts or names its measure
-    holds: "compare aid for 120 and 110", "health compared with education"."""
-    if not part.purpose_codes or not (COMPARISON_CONNECTIVES & {*folded_words(query)}):
-        return False
-    named = _QueryWords(part.variable_text, (), (), index).names()
-    codes = {*part.purpose_codes, *(code for name in named for code in name.codes)}
-    spans = _sector_spans(query, codes, index)
-    return any(
-        connective.kind == "comparison"
-        and any(
-            span.end <= connective.start or span.start > connective.governed[0] for span in spans
+class SectorComparison(NamedTuple):
+    """The sectors a question compares with each other: their `codes`, and the offsets of the
+    `connectives` that compare them. Both are empty for a question that compares none."""
+
+    codes: frozenset[str] = frozenset()
+    connectives: frozenset[int] = frozenset()
+
+
+def compared_sectors(
+    parts: Sequence[ParsedPart], *, query: str, index: CodeIndex
+) -> SectorComparison:
+    """The sectors of `parts`, codes they post or names their measures hold, that `query` compares
+    with each other.
+
+    A different sector stands on each side of the word ("120 versus 110", "health aid compared
+    with education aid"), or the sectors are what "compare" lists ("compare aid to Kenya for 120
+    and 110"). Between the two stand only words that join, say an amount, or are the measure's.
+    A list that is itself one side ("compare GDP with aid for 120 and 110", "compare aid for 120
+    and 110 with 2015") compares no sectors."""
+    words = _QueryWords(query, (), (), index)
+    if not COMPARISON_CONNECTIVES & {*words.folded}:
+        return SectorComparison()
+    codes = {code for part in parts for code in part.purpose_codes}
+    if not codes:
+        return SectorComparison()
+    measures = {word for part in parts for word in folded_words(part.variable_text)}
+    entities = {
+        word
+        for part in parts
+        for entity in part.entities or ()
+        for word in folded_words(entity.text)
+    }
+    for part in parts:
+        named = _QueryWords(part.variable_text, (), (), index).names()
+        codes |= {code for name in named for code in name.codes}
+    places = _sector_places(words, codes, index)
+
+    def between(start: int, end: int) -> list[int]:
+        return [i for i, token in enumerate(words.tokens) if start <= token.start < end]
+
+    def joined(start: int, end: int) -> bool:
+        return all(
+            words.folded[i] in _PLAIN_WORDS | measures or words.kind(i) for i in between(start, end)
         )
-        for connective in governing_connectives(query, spans)
-    )
+
+    compared: set[str] = set()
+    connectives: set[int] = set()
+    for at, token in enumerate(words.tokens):
+        if words.folded[at] not in COMPARISON_CONNECTIVES:
+            continue
+        before = [place for place in places if place.end <= token.start]
+        after = [place for place in places if place.start >= token.end]
+        if not after:
+            continue
+        run = after[:1]
+        if before and joined(before[-1].end, token.start) and joined(token.end, run[0].start):
+            run = [before[-1], *run]
+        elif words.folded[at] == "compare" and not _joins_sides(query[token.end : run[0].start]):
+            for place in after[1:]:
+                if not joined(run[-1].end, place.start):
+                    break
+                run.append(place)
+            rest = [words.folded[i] for i in between(run[-1].end, len(query))]
+            sides = [i for i, word in enumerate(rest) if word == "to"]
+            if _SIDE_WORDS & {*rest} or any(
+                (named := next((w for w in rest[i + 1 :] if w not in FUNCTION_WORDS), None))
+                and named not in entities
+                for i in sides
+            ):
+                continue
+        else:
+            continue
+        if any(first.codes.isdisjoint(second.codes) for first, second in pairwise(run)):
+            compared.update(code for place in run for code in place.codes)
+            connectives.add(token.start)
+    return SectorComparison(frozenset(compared), frozenset(connectives))
+
+
+def _joins_sides(text: str) -> bool:
+    """Whether `text`, between "compare" and a sector, already has a side of the comparison:
+    "Kenya and Ghana: aid for", "GDP with aid for"."""
+    return bool({"and", *_SIDE_WORDS} & {*folded_words(text)}) or bool({*",:;&"} & {*text})
 
 
 def with_compared_apart(
     parts: Sequence[ParsedPart], *, query: str, most: int, index: CodeIndex
 ) -> list[ParsedPart]:
-    """`parts` with one whose codes `query` compares (`compares_sectors`) as a separate part for
-    each code, so each has its own answer. A part whose measure names a sector of its own stays
-    whole, as all do where the parts would be more than `most`."""
+    """`parts` with one whose codes `query` compares (`compared_sectors`) as a separate part for
+    each sector `query` writes, so each has its own answer. Codes of one name stay together, and
+    a code `query` does not write stays on the first. A part whose measure names a sector of its
+    own stays whole, as all do where the parts would be more than `most`."""
+    words = _QueryWords(query, (), (), index)
     apart: list[ParsedPart] = []
     for part in parts:
         if (
-            len(part.purpose_codes) > 1
-            and not _QueryWords(part.variable_text, (), (), index).names()
-            and compares_sectors(part, query=query, index=index)
+            len(part.purpose_codes) < 2
+            or _QueryWords(part.variable_text, (), (), index).names()
+            or not compared_sectors([part], query=query, index=index).codes
         ):
-            apart += [
-                part.model_copy(update={"purpose_codes": [code], "separate": True})
-                for code in dict.fromkeys(part.purpose_codes)
-            ]
-        else:
             apart.append(part)
+            continue
+        places = _sector_places(words, part.purpose_codes, index)
+        groups: dict[_Place, list[str]] = {}
+        unwritten: list[str] = []
+        for code in dict.fromkeys(part.purpose_codes):
+            place = next((place for place in places if code in place.codes), None)
+            (unwritten if place is None else groups.setdefault(place, [])).append(code)
+        first, *others = groups.values()
+        apart += [
+            part.model_copy(update={"purpose_codes": codes, "separate": True})
+            for codes in ([*first, *unwritten], *others)
+        ]
     return apart if len(apart) <= most else list(parts)
-
-
-def sector_measures(parts: Sequence[ParsedPart], *, query: str, index: CodeIndex) -> list[str]:
-    """The measure of each of `parts` with its codes as `query` writes them, "aid 120", by which
-    `source_spans.read_sources` tells two parts on one measure apart."""
-    return [
-        " ".join(
-            (
-                part.variable_text,
-                *(
-                    query[span.start : span.end]
-                    for span in _sector_spans(query, part.purpose_codes, index)
-                ),
-            )
-        )
-        for part in parts
-    ]
 
 
 def _lone(
@@ -507,9 +579,9 @@ class _QueryWords:
             return []
         first, last = self._around(name)
         start, end = name.start, name.end
-        while first < start and self._kind(start - 1):
+        while first < start and self.kind(start - 1):
             start -= 1
-        while end < last and self._kind(end):
+        while end < last and self.kind(end):
             end += 1
         self.unread[start:end] = [False] * (end - start)
         return [self.text(*run) for run in ((first, start), (end, last)) if run[0] < run[1]]
@@ -528,7 +600,7 @@ class _QueryWords:
             last += 1
         return first, last
 
-    def _kind(self, at: int) -> bool:
+    def kind(self, at: int) -> bool:
         """Whether the word at `at` says only what kind of thing a name is of: "sector"."""
         noun = self.index.declarations[PURPOSE_SYSTEM].plain_name
         return self.folded[at] in _KIND_WORDS or names_plain_name(self.folded[at], noun)
