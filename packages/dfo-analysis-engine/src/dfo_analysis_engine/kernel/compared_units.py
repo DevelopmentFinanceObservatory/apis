@@ -18,10 +18,12 @@ from dfo_frame_grammar.grammar import UnitCell
 @dataclass(frozen=True, slots=True)
 class ComparedUnit:
     """A `unit` cell as it is compared: two cells are one unit when their `key`s are equal.
-    `money` marks an amount of money."""
+    `money` marks an amount of money, and `priced` is false for one at prices that are not known,
+    which is one unit with no other amount."""
 
     key: Hashable
     money: bool = False
+    priced: bool = True
 
 
 type ReadsUnit = Callable[[UnitCell, str], ComparedUnit]

@@ -21,13 +21,14 @@ from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power
 from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
 
 
-def compared_unit(unit: UnitCell, *, native_prices: Collection[PriceBasis]) -> ComparedUnit:
-    """`unit` as it is compared, where the native units of its rows are at one of `native_prices`.
+def compared_unit(unit: UnitCell, *, native_prices: Collection[PriceBasis | None]) -> ComparedUnit:
+    """`unit` as it is compared, where the native units of its rows are at one of `native_prices`,
+    `None` for prices that cannot be read.
 
-    Where those are several, which one a native unit is at is not known, so it is one unit with no
-    other amount of money. A side of a quotient is then at the same prices as the side of another
-    whose rows have the same several, since a count beside an amount states prices of its own.
-    Purchasing-power dollars are money in a currency of their own."""
+    Where those are several, or one cannot be read, which one a native unit is at is not known, so
+    it is one unit with no other amount of money. A side of a quotient is all the same at the prices
+    of the side of another whose rows have the same several, since a count beside an amount states
+    prices of its own. Purchasing-power dollars are money in a currency of their own."""
     if isinstance(unit, ComposedUnit):
         sides = (_part(side, native_prices) for side in (unit.numerator, unit.denominator))
         return ComparedUnit(key=tuple(sides))
@@ -36,11 +37,11 @@ def compared_unit(unit: UnitCell, *, native_prices: Collection[PriceBasis]) -> C
     prices = next(iter(native_prices)) if len(native_prices) == 1 else None
     parts = split_unit(unit, currency_of=unit_currency, native_price_basis=prices)
     if isinstance(unit, str) and is_purchasing_power(unit):
-        return ComparedUnit(key=(unit, prices), money=True)
+        return _unpriced() if prices is None else ComparedUnit(key=(unit, prices), money=True)
     if parts is None or parts.currency is None:
         return ComparedUnit(key=unit)
     if parts.price_basis is None:
-        return ComparedUnit(key=object(), money=True)
+        return _unpriced()
     # Constant prices of no stated year are one unit only with themselves.
     of_no_year = parts.price_basis == "constant" and parts.base_year is None
     return ComparedUnit(
@@ -56,10 +57,15 @@ def compared_unit(unit: UnitCell, *, native_prices: Collection[PriceBasis]) -> C
     )
 
 
-def _part(part: UnitPart, native_prices: Collection[PriceBasis]) -> object:
+def _unpriced() -> ComparedUnit:
+    """An amount of money at prices that are not known."""
+    return ComparedUnit(key=object(), money=True, priced=False)
+
+
+def _part(part: UnitPart, native_prices: Collection[PriceBasis | None]) -> object:
     if isinstance(part, StatVarPart):
         return part
-    if isinstance(part, str) and len(native_prices) > 1:
+    if isinstance(part, str) and len(native_prices) > 1 and None not in native_prices:
         return bare_dcid(part), frozenset(native_prices)
     return compared_unit(part, native_prices=native_prices).key
 

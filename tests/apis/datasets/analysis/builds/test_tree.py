@@ -685,6 +685,10 @@ def test_aggregate_sums_over_the_columns_its_by_leaves_out():
     assert _cells(rows, "time_period", "value") == [("2019", 4.0), ("2020", 40.0)]
 
 
+_BELOW = "spec_" + "0" * 32
+"""The dataset that a stored calculation of `_Stored` was made from."""
+
+
 class _Stored(StoredVersions):
     """`StoredVersions` over frames by version id, with no store."""
 
@@ -710,7 +714,11 @@ class _Stored(StoredVersions):
     def version(self, version_id: str):
         # A stored version's facts record its rows, which price its read: the frame's, or
         # those `rows` states. Its manifest, `None` as a derived version's, may bound the
-        # groups a sum of it keeps.
+        # groups a sum of it keeps. A base has one, and the base of a calculation no rows here.
+        if version_id in self.inputs.values():
+            return SimpleNamespace(
+                dataset_id=_BELOW, version_id=version_id, facts={}, inputs={}, manifest={}
+            )
         if version_id not in self.frames:
             raise InputUnreadable(f"version {version_id} has no row")
         rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
@@ -719,7 +727,7 @@ class _Stored(StoredVersions):
             version_id=version_id,
             facts={"coverage": {"rows": rows}},
             inputs=self.inputs,
-            manifest=self.manifest,
+            manifest={} if self.manifest is None and not self.inputs else self.manifest,
         )
 
     def stored_frame(self, version) -> Frame:

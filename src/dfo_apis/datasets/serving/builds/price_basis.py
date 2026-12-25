@@ -35,4 +35,19 @@ def version_price_basis(
     )
 
 
-__all__ = ["version_price_basis"]
+def stated_prices(version: Version, code_index: CodeIndex | None) -> frozenset[PriceBasis | None]:
+    """The prices that the native currency units of a base `version` are at: one for each of its
+    statistical variables, or for all of them where its manifest records none. A variable that
+    states none is at current prices, as a conversion takes it (`candidates.nominal_currency`).
+    `None` where the version has no manifest, so its prices are not known."""
+    if version.manifest is None:
+        return frozenset({None})
+    trace = cast("Mapping[str, object]", version.manifest.get("trace") or {})
+    refs = refs_from_resolved_stat_vars(
+        cast("list[Mapping[str, object]]", trace.get("resolved_stat_vars") or [])
+    )
+    stated = version_price_basis(version, code_index)
+    return frozenset(stated(ref) or "current" for ref in refs or [None])
+
+
+__all__ = ["stated_prices", "version_price_basis"]

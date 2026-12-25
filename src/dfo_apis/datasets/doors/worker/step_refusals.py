@@ -273,6 +273,8 @@ def _step_detail(
         )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
+    if slots := refusal.fix.get("unpriced_slots"):
+        return _sentence(_not_priced(slots, name, definition, step=step))
     if _deflated_apart(refusal):
         return _sentence(
             f"the two sides of {step} are in constant prices taken from different deflators. State "
@@ -301,6 +303,22 @@ def _step_detail(
         mean=", or set the step's operation to mean" if verb in _REDUCING else "",
     )
     return detail[0].upper() + detail[1:]
+
+
+def _not_priced(
+    slots: Sequence[str], name: str | None, definition: Mapping[str, Any], *, step: str
+) -> str:
+    """That the prices of what `step` reads in `slots` are not known, so its two sides cannot be
+    told to be in one unit (`compared_units.compared_unit`)."""
+    found = next((each for each in definition["steps"] if each["as"] == name), None)
+    sides = ["its inputs"]
+    if found is not None:
+        read = {side_of(found, slot) for slot in slots}
+        sides = list(dict.fromkeys(str(found[side]) for side in ("input", "of") if side in read))
+    return (
+        f"{step} needs both sides at the same prices, and the prices of {' and '.join(sides)} are "
+        "not known. State the same unit in the definitions of both inputs."
+    )
 
 
 def _deflated_apart(refusal: Refusal) -> bool:

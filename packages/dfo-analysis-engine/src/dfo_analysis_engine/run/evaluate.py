@@ -73,7 +73,7 @@ from dfo_analysis_engine.kernel.memberships import (
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
 from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import (
     FAILED,
     added_over_years,
@@ -1013,13 +1013,20 @@ class _Walk:
                 period=self.periods.period,
                 latest=self.policy.latest,
             )
+        # What the last comparison of the two sides read, by slot.
+        units: dict[str, ComparedUnit] = {}
+
+        def compared(cell: UnitCell, slot: str) -> ComparedUnit:
+            assert self.policy.compared_unit is not None
+            units[slot] = self.policy.compared_unit(cell, trees[slot])
+            return units[slot]
+
         try:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
             if (refused_by := self.policy.input_refused) and not _keeps_variables(built):
                 for slot, each in inputs.items():
                     if (refusal := refused_by(each.frame, trees[slot])) is not None:
                         raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
-            compared_unit = self.policy.compared_unit
             call = call_verb(
                 built,
                 inputs,
@@ -1033,13 +1040,18 @@ class _Walk:
                 else self.policy.total_members(_data_roots(node)),
                 memberships=memberships if self.policy.sums_by_members else None,
                 states_coverage=self.policy.states_coverage,
-                compared_unit=None
-                if compared_unit is None
-                else lambda cell, slot: compared_unit(cell, trees[slot]),
+                compared_unit=None if self.policy.compared_unit is None else compared,
                 with_amounts=memberships is not None and memberships.check,
                 most_amounts=None if memberships is None else memberships.most_rows,
             )
         except AnalysisRefused as refused:
+            if refused.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH and all(
+                each.money for each in units.values()
+            ):
+                unpriced = [slot for slot, each in units.items() if not each.priced]
+                if unpriced:
+                    fix = {**refused.refusal.fix, "unpriced_slots": unpriced}
+                    refused.refusal = replace(refused.refusal, fix=fix)
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
                 refused.verb = str(op_spec["verb"])

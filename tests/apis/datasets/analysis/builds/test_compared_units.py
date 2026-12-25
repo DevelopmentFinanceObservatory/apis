@@ -11,12 +11,13 @@ from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitR
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.build import InputUnreadable, StoredVersions
+from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.serving.builds.price_basis import stated_prices
 from dfo_data_tools.materialise.output.projection import PriceBasis
 from tests.apis.datasets._frame_chunks import frame_of_rows
 
@@ -54,31 +55,24 @@ _GROWTH = {
 }
 
 
-class _Gone(StoredVersions):
-    """The versions of a build whose store has no row beyond those it holds."""
-
-    def version(self, version_id: str) -> Any:
-        if version_id not in self.versions:
-            raise InputUnreadable(version_id)
-        return self.versions[version_id]
-
-
 def _version(
     version_id: str,
     *,
     dataset_id: str = "",
-    qualifier: str = "",
+    qualifier: str | None = "",
     inputs: dict[str, str] | None = None,
 ) -> Any:
     """A stored version of two rows, whose statistical variables have the measurement `qualifier`,
-    or one computed from `inputs`."""
+    or one computed from `inputs`. With no `qualifier` at all it has no manifest to state one."""
     shape = {"measurement_qualifier": qualifier or None}
     return SimpleNamespace(
         dataset_id=dataset_id,
         version_id=version_id,
         inputs=inputs or {},
         facts={"coverage": {"rows": 2}},
-        manifest=None if inputs else {"trace": {}, "definition": {"identity": {"shape": shape}}},
+        manifest=None
+        if inputs or qualifier is None
+        else {"trace": {}, "definition": {"identity": {"shape": shape}}},
     )
 
 
@@ -86,7 +80,7 @@ def _built(
     monkeypatch: pytest.MonkeyPatch,
     units: tuple[UnitCell | None, UnitCell | None],
     *steps: dict[str, Any],
-    qualifiers: tuple[str, str] = ("", ""),
+    qualifiers: tuple[str | None, str | None] = ("", ""),
 ) -> list[dict[str, Any]]:
     """The rows of the calculation of `steps` over 10 in the first of `units` and 4 in the second,
     whose statistical variables have the measurement `qualifiers`."""
@@ -197,23 +191,58 @@ def test_money_divides_by_what_is_no_money(monkeypatch, unit, count):
     ] * 2
 
 
+@pytest.mark.parametrize(
+    ("units", "qualifiers", "sides"),
+    [
+        pytest.param(("USDollar", _CURRENT), (None, ""), "a", id="one-side"),
+        pytest.param(("USDollar", "USDollar"), (None, None), "a and b", id="both"),
+        pytest.param(
+            ("PPPInternationalDollar", "PPPInternationalDollar"),
+            ("", None),
+            "b",
+            id="purchasing-power",
+        ),
+    ],
+)
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+def test_an_amount_at_prices_not_known_is_refused_by_the_input_it_is_of(
+    monkeypatch, units, qualifiers, sides, step
+):
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, units, _two(step), qualifiers=qualifiers)
+
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert f"the prices of {sides} are not known" in str(refused.value)
+    assert _built(monkeypatch, (_CURRENT, _CURRENT), _two(step), qualifiers=qualifiers)
+
+
+def test_no_prices_are_missing_where_the_other_side_is_no_money(monkeypatch):
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, ("USDollar", "Percent"), _two(_DIFFERENCE), qualifiers=(None, ""))
+
+    assert "not known" not in str(refused.value)
+
+
 _REAL_PER_HEAD = ComposedUnit("dcid:USDollar", StatVarPart("dcid:Count_Person"))
-_BOTH: frozenset[PriceBasis] = frozenset({"current", "constant"})
+_BOTH: frozenset[PriceBasis | None] = frozenset({"current", "constant"})
+_NOT_KNOWN: frozenset[PriceBasis | None] = frozenset({"current", None})
 
 
 @pytest.mark.parametrize(
-    ("left", "right", "same"),
+    ("prices", "left", "right", "same"),
     [
         # Which of the two prices its rows are at is not known.
-        ("USDollar", "USDollar", False),
-        ("Percent", "dcid:Percent", True),
+        (_BOTH, "USDollar", "USDollar", False),
+        (_BOTH, "PPPInternationalDollar", "PPPInternationalDollar", False),
+        (_BOTH, "Percent", "dcid:Percent", True),
         # The count beside a constant amount is of an input that states no prices.
-        (_REAL_PER_HEAD, _REAL_PER_HEAD, True),
-        (_REAL_PER_HEAD, ComposedUnit(_DONOR, StatVarPart("dcid:Count_Person")), False),
+        (_BOTH, _REAL_PER_HEAD, _REAL_PER_HEAD, True),
+        (_BOTH, _REAL_PER_HEAD, ComposedUnit(_DONOR, StatVarPart("dcid:Count_Person")), False),
+        (_NOT_KNOWN, _REAL_PER_HEAD, _REAL_PER_HEAD, False),
     ],
 )
-def test_rows_from_inputs_at_two_prices(left, right, same):
-    keys = [compared_unit(unit, native_prices=_BOTH).key for unit in (left, right)]
+def test_rows_from_inputs_at_two_prices(prices, left, right, same):
+    keys = [compared_unit(unit, native_prices=prices).key for unit in (left, right)]
 
     assert (keys[0] == keys[1]) is same
 
@@ -224,11 +253,11 @@ def test_rows_from_inputs_at_two_prices(left, right, same):
         pytest.param({"cv_base": "RealValue"}, False, id="constant"),
         pytest.param({"cv_base": "Nominal"}, True, id="current"),
         pytest.param({"cv_base": ""}, True, id="none-stated"),
-        pytest.param({}, True, id="gone"),
+        pytest.param({"cv_base": None}, False, id="not-known"),
     ],
 )
 def test_a_calculation_is_at_the_prices_of_the_data_under_it(bases, same):
-    source = _Gone(
+    source = StoredVersions(
         store=None,  # ty: ignore[invalid-argument-type]
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
@@ -243,3 +272,18 @@ def test_a_calculation_is_at_the_prices_of_the_data_under_it(bases, same):
     keys = [source.compared_unit(unit, tree).key for unit in ("USDollar", _CURRENT)]
 
     assert (keys[0] == keys[1]) is same
+
+
+def test_variables_of_one_dataset_at_two_prices_leave_its_prices_not_known():
+    """The dataset states no prices, and its two variables state unlike ones."""
+    refs = ("dcid:Nominal", "dcid:Real")
+    version = _version("cv_base")
+    version.manifest["trace"] = {"resolved_stat_vars": [{"ref": ref} for ref in refs]}
+    index = SimpleNamespace(
+        statvars=[
+            SimpleNamespace(dcid="Nominal", measurement_qualifier="Nominal"),
+            SimpleNamespace(dcid="Real", measurement_qualifier="RealValue"),
+        ]
+    )
+
+    assert stated_prices(version, index) == _BOTH  # ty: ignore[invalid-argument-type]

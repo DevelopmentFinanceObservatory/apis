@@ -119,6 +119,7 @@ def named(monkeypatch: pytest.MonkeyPatch):
         codes=None,
         bound=None,
         led=True,
+        priced=None,
     ):
         inputs = {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS, "long": _LONG}
         rows = [
@@ -130,6 +131,8 @@ def named(monkeypatch: pytest.MonkeyPatch):
         ]
         shape = {"slots": {"crsPurpose": bound}} if bound else {}
         definitions = {dataset: {"slots": {}, "shape": shape} for dataset in inputs.values()}
+        for dataset, members in (priced or {}).items():
+            definitions[dataset] |= members
         if under is not None:
             stored = {WRITTEN_BY: under_written} if under_written else {}
             rows.append(_version(_MADE, inputs, **stored))
@@ -773,6 +776,58 @@ def test_changes_of_a_variable_the_graph_names_say_so(named) -> None:
     # Both sides of the join have the variables, so neither word is certain.
     mixed = [_step("g", "growth", "aid"), _step("j", "join", "g", "gni", by="recipient")]
     assert named(mixed, {"A": "Aid"}) == {}
+
+
+_CONSTANT = {"unit": {"currency": "USD", "prices": "constant", "base_year": 2024}}
+_DOLLARS, _EURO = (
+    {"unit": {"currency": currency, "prices": "current"}} for currency in ("USD", "EUR")
+)
+_REAL = {"shape": {"measurement_qualifier": "RealValue"}}
+
+
+@pytest.mark.parametrize(
+    ("priced", "led", "name"),
+    [
+        (
+            {_AID: _CONSTANT, _LOANS: _DOLLARS},
+            True,
+            "Change in gross ODA (constant 2024 US dollars) minus change in gross ODA (current US "
+            "dollars)",
+        ),
+        (
+            {_AID: _CONSTANT},
+            True,
+            "Change in gross ODA (constant 2024 US dollars) minus change in gross ODA (current "
+            "prices)",
+        ),
+        (
+            {_LOANS: _REAL},
+            True,
+            "Change in gross ODA (current prices) minus change in gross ODA (constant prices)",
+        ),
+        # A card saved without such words has the name it was saved with.
+        ({_AID: _CONSTANT, _LOANS: _DOLLARS}, False, "Difference in change in gross ODA"),
+        *(
+            (priced, True, "Difference in change in gross ODA")
+            for priced in (
+                {},
+                {_AID: _DOLLARS},
+                {_AID: _CONSTANT, _LOANS: _CONSTANT},
+                {_AID: _EURO, _LOANS: _DOLLARS},
+                {_AID: _CONSTANT, _GNI: _DOLLARS, _LOANS: _CONSTANT},
+            )
+        ),
+    ],
+)
+def test_sides_that_differ_in_prices_alone_state_them(named, priced, led, name) -> None:
+    """A growth has no unit of money, so only the name can say what prices it was taken in."""
+    steps = [
+        _step("g", "growth", "aid", operation="relative"),
+        _step("h", "growth", "loans", operation="relative"),
+        _step("d", "compare", "g", "h", operation="difference"),
+    ]
+
+    assert named(steps, priced=priced, led=led) == {_REF: name}
 
 
 @pytest.mark.parametrize(

@@ -19,6 +19,10 @@ A row can have a code above others in its column, such as education beside prima
 amounts are recorded on that code itself. It is no total of the others, so its label says "not split
 further" (`_parts_on_itself`).
 
+Two bases of one title can be at two kinds of prices, as growth in constant prices is beside growth
+in current ones. The title of each then says which: "gross ODA (constant 2024 US dollars)"
+(`_priced_apart`).
+
 After a `growth` step the values are changes, so the label of any variable then says "Change in",
 and after a `rank` that gives positions it says "Rank by".
 """
@@ -41,6 +45,7 @@ from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, by_items, by_wo
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
+from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryError
@@ -62,6 +67,12 @@ from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.indexes.code_index.views.labels import family_label, variable_measure_label
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.indexes.unit_words.price_basis import (
+    PriceBasis,
+    price_basis_option_label,
+    price_basis_phrase,
+)
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -129,7 +140,8 @@ class _Output:
 class _Calculation:
     """The steps of a version and of every calculation under it, in one list. `versions` and
     `definitions` are the rows of them all (`_read_lineage`). Without `led` no name says that its
-    values are ranks, and none that they are changes unless a later step of two sides reads them."""
+    values are ranks, none that they are changes unless a later step of two sides reads them, and
+    none its prices."""
 
     versions: Mapping[str, Naming]
     definitions: Mapping[str, Mapping[str, Any]]
@@ -444,7 +456,8 @@ def written_labels(
     `codes` has the graph's label of each code of the rows, which is in the result only where its
     rows are the amounts recorded on the code itself (`_parts_on_itself`).
 
-    Without `led` the labels are those that a card has whose label was made with no such words
+    Without `led` the labels are those that a card has whose label was made with no such words, nor
+    those of the prices
     (`_Calculation`), from the same steps.
 
     Raises:
@@ -631,7 +644,55 @@ def _base_titles(
     fields = enrichment.lookup(refs, deadline=deadline) if refs else {}
     named = {ref: label for ref in refs if (label := fields.get(ref, {}).get("label"))}
     titles.update((dataset, named[ref]) for dataset, ref in alone.items() if ref in named)
+    if calculation.led:
+        titles = _priced_apart(titles, calculation)
     return {**{ref: label for ref, label in named.items() if ref in members}, **titles}
+
+
+def _priced_apart(titles: Mapping[str, str], calculation: _Calculation) -> dict[str, str]:
+    """`titles`, the title of each base dataset, with its prices in brackets for those that have one
+    title and are at two kinds of prices. Bases of one kind keep the title, whatever their
+    currencies. `DATA` is no title, so what has it need not be money."""
+    alike: dict[str, list[str]] = {}
+    for dataset, title in titles.items():
+        if title != DATA:
+            alike.setdefault(title, []).append(dataset)
+    refs = {row.dataset_id: row.resolved for row in calculation.versions.values()}
+    apart = dict(titles)
+    for title, datasets in alike.items():
+        if len(datasets) < 2:
+            continue
+        prices = {
+            each: _stated_prices(calculation.definitions[each], refs[each]) for each in datasets
+        }
+        if len({(basis.prices, basis.base_year) for basis, _ in filter(None, prices.values())}) > 1:
+            apart |= {each: f"{title} ({read[1]})" for each, read in prices.items() if read}
+    return apart
+
+
+def _stated_prices(
+    definition: Mapping[str, Any], resolved: Sequence[str]
+) -> tuple[PriceBasis, str] | None:
+    """The prices of the base `definition`, an amount of money, and their words: those of the unit
+    it converts to, else those that its statistical variables, `resolved`, are at. `None` where
+    they are at several."""
+    if definition.get("identity_version") == SPEC1:
+        definition = public_definition(dict(definition))
+    if unit := definition.get("unit"):
+        basis = PriceBasis(prices=unit["prices"], base_year=unit.get("base_year"))
+        currency = unit.get("currency")
+        noun = currency_noun(currency, label=None) if isinstance(currency, str) else None
+        return basis, price_basis_phrase(basis, currency_noun=noun or "national currency")
+    read = native_price_basis(
+        current_release().views.code_index,
+        resolved_stat_var_refs=resolved,
+        shape_qualifier=definition["shape"].get("measurement_qualifier"),
+    )
+    found = {read(ref) or "current" for ref in resolved or [None]}
+    if len(found) > 1:
+        return None
+    [prices] = found
+    return PriceBasis(prices=prices, base_year=None), price_basis_option_label(prices)
 
 
 def _vocabulary(labels: Mapping[str, str]) -> Vocabulary:

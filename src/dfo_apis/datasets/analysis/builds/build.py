@@ -297,7 +297,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
-from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
+from dfo_apis.datasets.serving.builds.price_basis import stated_prices
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -733,7 +733,7 @@ class StoredVersions:
     # The version each root of a run reads, by the content version of its frame.
     root_versions: dict[str, str] = field(default_factory=dict, init=False)
     # The prices of the native units under each version (`_native_prices`).
-    native_prices: dict[str, frozenset[PriceBasis]] = field(default_factory=dict, init=False)
+    native_prices: dict[str, frozenset[PriceBasis | None]] = field(default_factory=dict, init=False)
     # The base each derived version is the rows of (`_rows_of`), `None` where of none.
     bases: dict[str, Version | None] = field(default_factory=dict, init=False)
     # The variables each base version has data for (`_contributors`), by version.
@@ -1767,7 +1767,7 @@ class StoredVersions:
     def compared_unit(self, unit: UnitCell, tree: Mapping[str, Any]) -> ComparedUnit:
         """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's
         (`compared_units`), by the prices the native units of the inputs under it are at."""
-        prices: set[PriceBasis] = set()
+        prices: set[PriceBasis | None] = set()
         pending = [tree]
         while pending:
             node = pending.pop()
@@ -1778,26 +1778,24 @@ class StoredVersions:
                 pending.extend(node["inputs"].values())
         return compared_unit(unit, native_prices=prices)
 
-    def _native_prices(self, version_id: str) -> frozenset[PriceBasis]:
-        """The prices the native currency units under `version_id` are at: those of its own
-        statistical variables, or of every base it was computed from. A base that states none, or
-        that is gone, is taken at current prices."""
+    def _native_prices(self, version_id: str) -> frozenset[PriceBasis | None]:
+        """The prices the native currency units under `version_id` are at (`stated_prices`): those
+        of its own statistical variables, or of every base it was computed from. A version's inputs
+        have rows for as long as it has one: a definition is not deleted while a stored derived one
+        names it (`v2_versions.delete_definition`)."""
         if version_id not in self.native_prices:
-            prices: set[PriceBasis] = set()
+            prices: set[PriceBasis | None] = set()
             read: set[str] = set()
             pending = [version_id]
             while pending:
                 if (each := pending.pop()) in read:
                     continue
                 read.add(each)
-                try:
-                    version = self.version(each)
-                except InputUnreadable:
-                    version = None
-                if version is not None and version.inputs:
+                version = self.version(each)
+                if version.inputs:
                     pending.extend(version.inputs.values())
                 else:
-                    prices.add(version_price_basis(version, self.groupby_index)(None) or "current")
+                    prices |= stated_prices(version, self.groupby_index)
             self.native_prices[version_id] = frozenset(prices)
         return self.native_prices[version_id]
 
