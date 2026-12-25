@@ -97,6 +97,7 @@ class QualifierMatch:
 
     `posted` marks a purpose code a part posts by its number (`ParsedPart.purpose_codes`),
     and `shown` is the name the answer gives it where the question does not write the number.
+    `compared` marks one the question compares with another sector, which no set joins.
     """
 
     code_system: str
@@ -108,6 +109,7 @@ class QualifierMatch:
     end: int | None = field(default=None, compare=False)
     posted: bool = field(default=False, compare=False)
     shown: str | None = field(default=None, compare=False)
+    compared: bool = field(default=False, compare=False)
 
     @property
     def phrase(self) -> str:

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 
 from dfo_apis.search.models.doors.request import (
     ParsedDate,
@@ -445,26 +445,34 @@ _SCALE = re.compile(
 )
 
 
-def writes_code(query: str, code: str, index: CodeIndex) -> bool:
-    """Whether `query` writes the purpose `code` as a number, alone or in a list
-    ("15110,15120"). A number within a longer one ("1,120", "1998") and an amount ("120
-    million") write no code."""
+def code_numbers(query: str, code: str, index: CodeIndex) -> Iterator[tuple[int, int]]:
+    """The character range of each place where `query` writes the purpose `code` as a number,
+    alone or in a list ("15110,15120"). A number within a longer one ("1,120", "1998") and an
+    amount ("120 million") write no code."""
     for run in re.finditer(r"\d+(?:[.,]\d+)*", query):
         listed = run[0].split(",")
         if code not in listed or _SCALE.match(query, run.end()):
             continue
         thousands = re.fullmatch(r"\d{1,3}(?:,\d{3})+", run[0])
         if not thousands or all(index.code_by_code(PURPOSE_SYSTEM, n) for n in listed):
-            return True
-    return False
+            start = run.start() + sum(len(n) + 1 for n in listed[: listed.index(code)])
+            yield start, start + len(code)
 
 
-def purpose_qualifier(code: str, index: CodeIndex, *, query: str = "") -> CodedQualifier | None:
+def writes_code(query: str, code: str, index: CodeIndex) -> bool:
+    """Whether `query` writes the purpose `code` as a number (`code_numbers`)."""
+    return any(True for _ in code_numbers(query, code, index))
+
+
+def purpose_qualifier(
+    code: str, index: CodeIndex, *, query: str = "", compared: bool = False
+) -> CodedQualifier | None:
     """`code`, a posted purpose code, as the coded qualifier the raw-text door reads from
     "purpose code <code>": the `crsPurpose` row whose code is `code`, matched by its code.
     The phrase is the code itself, the text the bind admits when it binds the row, so an
     applied code does not warn. The answer names it by its label where `query` does not write
-    the number (`writes_code`). None when crsPurpose lacks such a code."""
+    the number (`writes_code`). `compared` says that `query` compares it with another sector.
+    None when crsPurpose lacks such a code."""
     row = index.code_by_code(PURPOSE_SYSTEM, code)
     if row is None:
         return None
@@ -478,6 +486,7 @@ def purpose_qualifier(code: str, index: CodeIndex, *, query: str = "") -> CodedQ
         matched_text=code,
         posted=True,
         shown=shown,
+        compared=compared,
     )
     return CodedQualifier(phrase=code, spans=(span,), matches=(match,))
 
@@ -495,6 +504,7 @@ def read_qualifiers(
     index: CodeIndex,
     measure_index: MeasureIndex,
     consumed: Collection[str] = (),
+    compared: bool = False,
 ) -> QualifierReading:
     """Read `part`'s qualifiers and breakdowns (`qualifier_phrases`).
 
@@ -504,7 +514,7 @@ def read_qualifiers(
     negated phrase is none of these (`QualifierReading.negated`), nor is one that asks for
     givers (`QualifierReading.givers`). Each posted purpose code
     reads as its `crsPurpose` code (`purpose_qualifier`), shown by its name where `query` does not
-    write it, and one crsPurpose lacks as the dropped phrase "purpose code <number>", which
+    write it and marked `compared` where `query` compares the part's sectors, and one crsPurpose lacks as the dropped phrase "purpose code <number>", which
     warns."""
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
     coded: list[CodedQualifier] = []
@@ -529,7 +539,9 @@ def read_qualifiers(
         else:
             dropped.append(phrase)
     for code in dict.fromkeys(part.purpose_codes):
-        if (qualifier := purpose_qualifier(code, index, query=query)) is not None:
+        if (
+            qualifier := purpose_qualifier(code, index, query=query, compared=compared)
+        ) is not None:
             coded.append(qualifier)
         else:
             dropped.append(f"{PURPOSE_PHRASE} {code}")

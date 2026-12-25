@@ -20,7 +20,11 @@ from search.engine.entry.normal_form import normalise_read
 from search.engine.entry.parsed_fields import read_qualifiers
 from search.engine.entry.parser_parts import read_parser_query
 from search.engine.entry.part_caps import within_caps
-from search.engine.entry.sector_words import with_sector_words
+from search.engine.entry.sector_words import (
+    compares_sectors,
+    with_compared_apart,
+    with_sector_words,
+)
 
 # The fallback's reading of "Aid to Kenya for <name>" for the OECD's name of each CRS sector.
 _OFFICIAL = json.loads(
@@ -308,6 +312,12 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("disbursements", "113"), _part("aid", "998", places=("Uganda",))],
             [("disbursements", [], ["secondary education"], ()), ("aid", [], [], ("forests",))],
         ),
+        # A part takes the place of its name that has no other part's words beside it.
+        (
+            "Aid to Kenya for secondary education and aid to Uganda for education",
+            [_part("aid", "113"), _part("aid", "110", places=("Uganda",))],
+            [("aid for education", [], ["secondary"], ()), ("aid", ["110"], [], ())],
+        ),
         # Words that could be either part's, or that no lost code has, are said.
         (
             "Aid to Kenya for secondary education and aid to Uganda for technical education",
@@ -349,6 +359,12 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             "Disbursements to Kenya for health and GDP of Kenya",
             [_part("disbursements", "120"), _part("GDP")],
             [("disbursements", ["120"], ["health"], ()), ("GDP", [], [], ())],
+        ),
+        # A group's name keeps the words beside it when it replaces the code.
+        (
+            "Aid to Kenya for the health sector reform and GDP of Kenya",
+            [_part("aid", "120"), _part("GDP")],
+            [("aid for health", [], ["reform"], ()), ("GDP", [], [], ())],
         ),
         # A sector no part reads is said by each part that asks for aid and names none.
         (
@@ -453,6 +469,63 @@ def test_words_past_the_cap_are_counted_in_a_warning() -> None:
     cut, warnings = within_caps(read)
     assert cut.qualifiers == ["widgets", *own[:-1]]
     assert len(warnings) == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "part", "apart"),
+    [
+        ("Compare aid to Kenya for 120 and 110", _part("aid", "120", "110"), True),
+        ("Aid to Kenya for 120 versus 110", _part("aid", "120", "110"), True),
+        ("Aid to Kenya for energy compared with tourism", _part("aid", "230", "332"), True),
+        ("Aid to Kenya for 120 and 110", _part("aid", "120", "110"), False),
+        ("Compare aid for 120 and 110 in Kenya and Uganda", _part("aid", "120"), False),
+        ("Aid for 120 and 110, Kenya compared with Uganda", _part("aid", "120", "110"), False),
+    ],
+)
+def test_the_sectors_a_question_compares_are_separate_parts(query, part, apart) -> None:
+    parts = with_compared_apart([part], query=query, most=5, index=get_index())
+    codes = [[code] for code in part.purpose_codes] if apart else [part.purpose_codes]
+    assert [(p.purpose_codes, p.separate) for p in parts] == [(c, apart) for c in codes]
+
+
+def test_compared_codes_stay_one_part_past_the_cap() -> None:
+    part, query = _part("aid", "120", "110"), "Compare aid to Kenya for 120 and 110"
+    assert with_compared_apart([part], query=query, most=1, index=get_index()) == [part]
+    assert compares_sectors(part, query=query, index=get_index())
+
+
+@pytest.mark.parametrize(
+    ("query", "separate"),
+    [
+        ("Compare aid to Kenya for 120 and 110", True),
+        ("Aid to Kenya for 120 versus 110", True),
+        ("Aid to Kenya for 120 and 110", False),
+    ],
+)
+def test_parts_on_one_measure_are_compared_by_their_codes(query, separate) -> None:
+    reading = read_parser_query([_part("aid", "120"), _part("aid", "110")], query=query)
+    assert [part.separate for part in reading.parts] == [separate] * 2
+
+
+@pytest.mark.parametrize(
+    ("query", "parts", "unread"),
+    [
+        (
+            "Disbursements to Kenya for health and GDP of Kenya",
+            [_part("disbursements"), _part("GDP")],
+            (("health",), ()),
+        ),
+        ("Funding to Kenya for tourism", [_part("funding")], (("tourism",),)),
+        # A name in a measure's own words is read.
+        ("Health expenditure of Kenya", [_part("health expenditure")], ((),)),
+        ("Spending on education in Kenya", [_part("spending on education")], ((),)),
+        ("Disbursements to Kenya for health", [_part("disbursements", "120")], ((),)),
+        # A part that asks for aid posts or says the name itself.
+        ("Aid to Kenya for health and GDP", [_part("aid"), _part("GDP")], ((), ())),
+    ],
+)
+def test_a_sector_beside_another_measure_is_unread(query, parts, unread) -> None:
+    assert read_parser_query(parts, query=query).unread_sectors == unread
 
 
 def test_the_scan_grows_with_the_query_not_its_square(monkeypatch) -> None:

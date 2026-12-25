@@ -91,6 +91,7 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from search.engine.entry.parsed_fields import purpose_qualifier
 from search.engine.region import phase_election, phase_rank_bind
 from search.engine.region.admissibility import rule_four_verdicts
 from search.engine.region.decisions import PartyReadingWithdrawn
@@ -99,6 +100,7 @@ from search.engine.region.state import ResolveState
 from tests.apis.search.binding.test_bind import EDUCATION_AMOUNT, EDUCATION_LEAVES
 from tests.apis.search.support._binders import FakeAsk
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._index_slots import query_qualifiers
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -784,6 +786,39 @@ def test_a_posted_code_joins_the_code_of_other_words(variable, words, posted, co
     values = phase_rank_bind._combine_matches(variable, matches, get_index()).values
 
     assert values == {"crsPurpose": tuple(f"CRSPurposeCode{code}" for code in combined)}
+
+
+@pytest.mark.parametrize(
+    ("variable", "query", "posted", "combined"),
+    [
+        ("aid", "aid for energy and tourism", ("230", "332"), ("230", "332")),
+        ("aid for energy", "aid for energy and tourism", ("230", "332"), ("230", "332")),
+        ("aid", "aid for education and basic education", ("110", "112"), ("110",)),
+        ("aid", "aid for purpose codes 110 and 111", ("110", "111"), ("110",)),
+        ("aid for energy and education", "aid", ("230",), ("230", "110")),
+        ("aid for education excluding basic education", "aid", ("112",), ("110",)),
+    ],
+)
+def test_posted_codes_the_words_name_too_stay_one_list(variable, query, posted, combined):
+    index = get_index()
+    vocabulary = frozenset({"crsPurpose"})
+    coded = [purpose_qualifier(code, index, query=query) for code in posted]
+    read = query_qualifiers(
+        variable, query_text=query, qualifiers=[c for c in coded if c], vocabularies=[vocabulary]
+    )
+
+    values = phase_rank_bind._combine_matches(variable, read.matches[vocabulary], index).values
+
+    assert sorted(values["crsPurpose"]) == sorted(f"CRSPurposeCode{code}" for code in combined)
+
+
+def test_posted_codes_a_comparison_names_form_no_union():
+    index = get_index()
+    query = "compare aid for 120 and 230"
+    coded = [purpose_qualifier(c, index, query=query, compared=True) for c in ("120", "230")]
+    matches = [match for c in coded if c for match in c.matches]
+
+    assert phase_rank_bind._combine_matches("aid", matches, index).values == {}
 
 
 @pytest.mark.parametrize(

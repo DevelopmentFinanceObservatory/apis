@@ -3382,10 +3382,13 @@ def _match_query_qualifiers(
 
     Sidecar matches and tie rows join each vocabulary that declares their system
     (`_in_vocabulary`). Matches deduplicate by ``(code_system, code_dcid)`` and ties by
-    their row sets. A sidecar phrase stays owned even when its match is a duplicate. Full
+    their row sets. A sidecar phrase stays owned even when its match is a duplicate, and a
+    match of a code the part also posts by its number is marked as the posted one is
+    (`QualifierMatch.posted`), so the posted codes stay one list. Full
     qualifier spans are collected separately.
     """
     sidecar_matches = [match for coded in qualifiers or () for match in coded.matches]
+    posted = {(m.code_system, m.code_dcid): m for m in sidecar_matches if m.posted}
     sidecar_ties = _sidecar_ties(qualifiers or ())
     phrases = {normalize(match.matched_text) for match in sidecar_matches}
     phrases |= {normalize(tie.matched_text) for tie in sidecar_ties}
@@ -3400,6 +3403,12 @@ def _match_query_qualifiers(
         # Only the variable's matches keep their offsets (`QualifierMatch.start`).
         read_matches = readings[0].matches + tuple(
             _unlocated(match) for reading in readings[1:] for match in reading.matches
+        )
+        read_matches = tuple(
+            replace(match, posted=True, shown=by_number.shown, compared=by_number.compared)
+            if (by_number := posted.get((match.code_system, match.code_dcid)))
+            else match
+            for match in read_matches
         )
         seen_codes = {(m.code_system, m.code_dcid) for m in read_matches}
         joined_matches: list[QualifierMatch] = []
@@ -3614,7 +3623,8 @@ def _combine_matches(
     a located match names its code, so "health and education ODA" with the query text
     "health and education ODA to Kenya" still binds {120, 110}. The codes a part posts by
     their numbers are one list, so they form a union, which joins the codes of other words that
-    neither nest under it nor hold it: "aid for health" with 110 posted. Codes a comparison
+    neither nest under it nor hold it: "aid for health" with 110 posted. Posted codes the
+    question compares (`QualifierMatch.compared`) join nothing. Codes a comparison
     connective governs form no union with each other. A match an exclusion connective
     governs, and each match a union joins to it, drops from the combination, so "health
     excluding malaria control" binds 120, the code the phrase before the connective names.
@@ -3655,10 +3665,17 @@ def _combine_matches(
         # copies a code the variable names, which combines at the variable's offsets.
         named = {m.code_dcid for m in located}
         others = [m for m in system_matches if _offsets(m) is None and m.code_dcid not in named]
-        posted = [m for m in others if m.posted]
-        unions += [[m] for m in others if not m.posted]
-        if posted:
-            unions.append(posted)
+        left_out = named.difference(m.code_dcid for union in unions for m in union)
+        listed = [
+            m for m in system_matches if m.posted and not m.compared and m.code_dcid not in left_out
+        ]
+        # The words may already join the posted codes to others: "health and education" with 120.
+        joined = not listed or any(all(m in union for m in listed) for union in unions)
+        if not joined:
+            unions = [union for union in unions if not all(m in listed for m in union)]
+        unions += [[m] for m in others if m not in listed]
+        if not joined:
+            unions.append(listed)
 
         combined: tuple[str, ...] = ()
         refined: list[str] = []
@@ -3680,7 +3697,7 @@ def _combine_matches(
                 combined = codes
             elif _nests_under(combined, codes, index):
                 refined += (*combined, *codes)
-            elif posted:
+            elif union is listed and not any(m.compared for m in system_matches):
                 combined = tuple(dict.fromkeys((*combined, *codes)))
             else:
                 break
@@ -5851,6 +5868,12 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
                 index,
                 union=posted if coded.posted else (),
             )
+            # A figure over several codes answers none that the question compares.
+            if (match := coded.posted) and match.compared:
+                alone = set(bound_values.get(match.code_system, ())) <= set(
+                    index.descendants(match.code_dcid)
+                )
+                disposition, slot = (disposition, slot) if alone else ("unbound", None)
             text = coded.shown if coded.posted else span.matched_text
             resolved.append(
                 ResolvedQualifier(text=text, named=named, slot=slot, disposition=disposition)

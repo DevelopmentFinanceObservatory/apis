@@ -17,6 +17,7 @@ import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
@@ -49,15 +50,19 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GROUPINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from search.engine.entry.parsed_fields import purpose_qualifier
+from search.engine.fanout import _served_qualifiers
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._interpreted import interpreted_part
 from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.fixtures import FakeGraph
@@ -170,6 +175,21 @@ class _ElectingLLM:
             return NO_RATING
         assert issubclass(schema, _UniversalBindOutput), schema.__name__
         return elected_reply(0), None
+
+
+class _SetLLM:
+    """Elects the first shape with health and education bound together."""
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema is StatedWordsOutput:
+            return NO_RATING
+        both = SlotBindingDraft(
+            axis="how",
+            property_dcid=_PURPOSE,
+            kind="set",
+            value_dcids=["CRSPurposeCode120", "CRSPurposeCode110"],
+        )
+        return elected_reply(0, bindings=[both]), None
 
 
 @pytest.fixture(autouse=True)
@@ -425,6 +445,51 @@ def test_a_code_the_house_datasets_have_no_rows_for_changes_nothing(codes, recal
     assert [w.message for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED] == [
         'The requested qualifier "15120 (public sector financial management)" was not applied.'
     ]
+
+
+@pytest.mark.parametrize(
+    ("allowed", "named", "code", "kept"),
+    [
+        # Without the CRS the imputed multilateral ODA by sector still has energy.
+        ({"provenance/ONEImputedMultilateralSectors", "provenance/OECDDAC1"}, False, "230", True),
+        ({"provenance/OECDDAC1", "provenance/OECDDAC2A"}, False, "230", False),
+        ({"provenance/OECDDAC1"}, True, "230", False),
+        (None, False, "230", True),
+        (None, False, "15120", False),
+    ],
+)
+def test_a_code_is_kept_where_an_allowed_dataset_has_rows(allowed, named, code, kept) -> None:
+    part = interpreted_part("aid", coded_qualifiers=(purpose_qualifier(code, get_index()),))
+    scope = None if allowed is None else SourceScope(allowed=frozenset(allowed), named=named)
+    assert bool(_served_qualifiers(part, scope)) is kept
+
+
+@pytest.mark.parametrize(
+    ("question", "status"),
+    [
+        ("Compare aid to Kenya for 120 and 110", "no_data"),
+        ("Aid to Kenya for 120 and 110", "definite"),
+    ],
+)
+def test_codes_the_question_compares_are_not_one_figure(question, status) -> None:
+    response = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                parts=[
+                    ParsedPart(
+                        variable_text="aid",
+                        entities=[ParsedEntity(text="Kenya", role_text="to")],
+                        purpose_codes=["120", "110"],
+                    )
+                ],
+                raw_query=question,
+            )
+        ),
+        graph=_graph("aid health education"),
+        llm=_SetLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert [part.status for part in response.parts] == [status]
 
 
 def test_an_unapplied_code_the_question_names_is_warned_by_its_name():

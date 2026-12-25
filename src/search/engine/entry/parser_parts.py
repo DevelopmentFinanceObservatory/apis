@@ -55,7 +55,7 @@ from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution,
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis, whole_set
 from search.engine.entry.parsed_fields import qualifier_phrases
-from search.engine.entry.sector_words import with_sector_words
+from search.engine.entry.sector_words import sector_measures, with_sector_words
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
@@ -270,12 +270,14 @@ class ParserQueryReading:
     marked a part (`source_spans.unclaimed_stretches`). `every_place` are the positions in
     `parts` of those that named every place as an entity, which reading the open sides left out.
     `unapplied` are the words each part that lost a purpose code says it did not apply
-    (`sector_words.with_sector_words`)."""
+    (`sector_words.with_sector_words`), and `unread_sectors` the sectors' names each part
+    leaves unread on a measure that does not ask for aid."""
 
     parts: list[ParsedPart]
     unclaimed: tuple[str, ...]
     every_place: frozenset[int]
     unapplied: tuple[tuple[str, ...], ...]
+    unread_sectors: tuple[tuple[str, ...], ...]
 
 
 def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
@@ -283,12 +285,13 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     (`ParserQueryReading`). A part posted `separate` stays so. A sector the reader left out
     or wrote as a number is first put in words, in the measure or as a qualifier
     (`sector_words.with_sector_words`). The parts are placed in the query by the measures
-    posted."""
+    posted, and compared by those with their purpose codes (`sector_words.sector_measures`)."""
     measures, posted = [part.variable_text for part in parts], _claimed(parts)
-    parts, unapplied = with_sector_words(
-        parts, query=query, claimed=[_claimed([part]) for part in parts], index=get_index()
+    index = get_index()
+    reading = read_sources(query, sector_measures(parts, query=query, index=index))
+    parts, unapplied, unread_sectors = with_sector_words(
+        parts, query=query, claimed=[_claimed([part]) for part in parts], index=index
     )
-    reading = read_sources(query, measures)
     role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
     read = [
         part.model_copy(update={"separate": True}) if marked and not part.separate else part
@@ -317,6 +320,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
         unclaimed=unclaimed,
         every_place=every_place,
         unapplied=tuple(map(tuple, unapplied)),
+        unread_sectors=tuple(map(tuple, unread_sectors)),
     )
 
 

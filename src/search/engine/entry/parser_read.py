@@ -42,6 +42,7 @@ from dfo_apis.search.runtime.clients.parser_contract import Target, door_request
 from dfo_apis.search.runtime.clients.parser_fallback import fallback_reader, read_with_gemini
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, LLMOutputRefused
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.conjoin import VARIABLES_CLAMPED
 from search.engine.entry.entity_guard import (
     drops_every_place,
@@ -51,6 +52,7 @@ from search.engine.entry.entity_guard import (
 from search.engine.entry.params import ReadRecord
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
 from search.engine.entry.part_caps import PART_CAPS, dropped_warnings
+from search.engine.entry.sector_words import with_compared_apart
 from search.engine.entry.studio_routing import RouteRecord
 
 logger = logging.getLogger(__name__)
@@ -108,6 +110,11 @@ def expected_reader() -> tuple[str, str | None]:
     return parser_reader(), None
 
 
+def _most_parts() -> int:
+    """The parts one request may have."""
+    return min(settings().max_variables, PARSED_MAX_PARTS)
+
+
 def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
     """`parsed`, a parsed-door request body, with its first `max_variables` parts (at most
     `PARSED_MAX_PARTS`) and each part's first qualifiers, breakdowns, purpose codes,
@@ -122,7 +129,7 @@ def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]
     if not isinstance(parts, list):
         return parsed, ()
     warnings: list[Warning] = []
-    cap = min(settings().max_variables, PARSED_MAX_PARTS)
+    cap = _most_parts()
     if len(parts) > cap:
         warnings.append(
             Warning(
@@ -156,7 +163,8 @@ def _request(
     route_record: RouteRecord | None,
 ) -> tuple[ParsedInput, tuple[Warning, ...]]:
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
-    clamped (`clamped`), with the clamp's warnings. Without `routing` the request's
+    clamped (`clamped`), with the clamp's warnings, and a part for each of the sectors that
+    `query` compares (`sector_words.with_compared_apart`). Without `routing` the request's
     `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
     route the analysis reads as.
 
@@ -166,6 +174,8 @@ def _request(
     """
     body, warnings = clamped(door_request(target, query=query))
     request = ParsedInput.model_validate(body)
+    parts = with_compared_apart(request.parts, query=query, most=_most_parts(), index=get_index())
+    request = request.model_copy(update={"parts": parts})
     refuse_unanswerable(request)
     if not routing:
         request = request.model_copy(update={"analysis": "none"})

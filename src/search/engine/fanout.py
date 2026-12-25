@@ -445,13 +445,15 @@ def _served_qualifiers(
 ) -> tuple[CodedQualifier, ...]:
     """The coded qualifiers of `part` less each code posted by its number that no dataset the
     part may answer from has rows for (`CodeIndex.datasets_with_code`): the datasets of the
-    sources `scope` names, else the house defaults. Such a code changes no part of the
+    sources `scope` names or, where it leaves a house default out, allows, else the house
+    defaults. Such a code changes no part of the
     answer, and warns as unapplied (`interpreted._unapplied_phrases`)."""
     if not any(qualifier.posted for qualifier in part.coded_qualifiers):
         return part.coded_qualifiers
     index = get_index()
-    named = isinstance(scope, SourceScope) and scope.named
-    datasets = scope.allowed if named else frozenset(index.house_defaults().values())
+    datasets = frozenset(index.house_defaults().values())
+    if isinstance(scope, SourceScope) and (scope.named or not datasets <= scope.allowed):
+        datasets = scope.allowed
     return tuple(
         qualifier
         for qualifier in part.coded_qualifiers
