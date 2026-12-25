@@ -549,11 +549,17 @@ def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
     assert answer(again.spec, again) == answer(fresh.spec, fresh)
 
 
-@pytest.mark.parametrize("scenario", ["H1", "H2"])
+@pytest.mark.parametrize(
+    ("scenario", "provenance", "roles"),
+    [
+        pytest.param("H1", BILATERAL, ["bilateral"], id="bilateral"),
+        pytest.param("H2", DAC2A_INCLUSIVE, ["bilateral", "imputed"], id="inclusive"),
+    ],
+)
 def test_constant_prices_keep_the_years_beside_a_deflator_gap_at_every_door(
-    scenario: str, monkeypatch: pytest.MonkeyPatch
+    scenario: str, provenance: str, roles: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """France's deflators lack 2020 alone. The question keeps 2019 and 2021, as a resubmit of
+    """Constant prices serve the scope the question states, the imputed line included. France's deflators lack 2020 alone. The question keeps 2019 and 2021, as a resubmit of
     its definition does, and names the year left out. The scope's components, the headline,
     and the download count the same years."""
     patched_coverage(monkeypatch, HELD, unit="CurrencyUSD")
@@ -627,6 +633,9 @@ def test_constant_prices_keep_the_years_beside_a_deflator_gap_at_every_door(
             "start_year": 2019,
             "end_year": 2021,
         }
+        assert resolved.facets["provenance"].ref == provenance
+        assert [c.role for c in resolved.scope_choices.compiled.components] == roles
+        assert "stated_choice_not_applied" not in {w.code for w in answered.warnings}
         for component in resolved.scope_choices.compiled.components:
             assert [tuple(span) for span in component.periods] == [(2019, 2019), (2021, 2021)]
     assert shared_fields(again)["download"] == shared_fields(fresh)["download"]

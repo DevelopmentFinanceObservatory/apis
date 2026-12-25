@@ -19,7 +19,6 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
-    IdentityFacetValueRequest,
     IdentityShapeSchema,
 )
 from dfo_apis.search.models.terms.vocab import ScopeReasonCode
@@ -826,8 +825,10 @@ def not_offered(identity: BaseIdentity, source: InclusiveSource) -> NotOfferedWh
     when it can: the identity pins a provenance that admits a table other than the one the
     bilateral answer reads (`provenance_pinned`. A pin to `InclusiveSource.dataset` alone
     passes, since the composite reads that table), is counted on a basis the source does not
-    add its imputed line on (`basis`, `InclusiveSource.bases`), or at constant prices, which
-    the imputed lines are not published at (`constant_prices`)."""
+    add its imputed line on (`basis`, `InclusiveSource.bases`), or reads a series published at
+    constant prices, which the composite's components are not (`constant_prices`). A unit
+    request at constant prices is served: the conversion deflates the rows of every component
+    alike, by their provider."""
     pin = (identity.facets or {}).get("provenance")
     if pin is not None and _pinned_tables(pin) != {source.dataset}:
         return "provenance_pinned"
@@ -835,10 +836,7 @@ def not_offered(identity: BaseIdentity, source: InclusiveSource) -> NotOfferedWh
     if measure is None or measure.basis not in source.bases:
         return "basis"
     shape = identity.shape
-    unit = (identity.facets or {}).get("unit")
-    if (isinstance(shape, IdentityShapeSchema) and shape.measurement_qualifier == _CONSTANT) or (
-        isinstance(unit, IdentityFacetValueRequest) and unit.request.prices != "current"
-    ):
+    if isinstance(shape, IdentityShapeSchema) and shape.measurement_qualifier == _CONSTANT:
         return "constant_prices"
     return None
 
