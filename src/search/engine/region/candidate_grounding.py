@@ -152,7 +152,7 @@ from search.engine.region.phase_shared import (
 )
 from search.engine.region.place_roles import request_named_groups
 from search.engine.region.reading import decide_read_scope, named_entity_data, roles_read
-from search.engine.region.requirements import answer_terms, coverage_records, record_coverage
+from search.engine.region.requirements import answer_terms, coverage_records, record_headline
 from search.engine.region.result import FacetAxisFilter, answered_roles
 from search.engine.region.scope import (
     build_scope,
@@ -1025,8 +1025,11 @@ def _finish_candidate(
     """
     decision, minted = answer.decision, answer.minted
     assert decision is not None, "a candidate with no decided scope is not finished"
-    if unread := unread_headline(state, cand.shape, answer.identity.identity, decision):
-        record_coverage(state, unread)
+    if unread := record_headline(
+        state,
+        unread_headline(state, cand.shape, answer.identity.identity, decision),
+        elected=_is_elected(state, cand_index),
+    ):
         cand = replace(cand, uncovered=(*coverage_records(state, cand.uncovered), *unread))
     cand_shape, cand_bindings, cand_mat = cand.shape, cand.bindings, cand.mat
     # Candidate triples contain data. Flagged-unavailable results may have

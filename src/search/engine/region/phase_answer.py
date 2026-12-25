@@ -200,7 +200,7 @@ from search.engine.region.related_read import (
 from search.engine.region.relaunch import _relaunch_place_options, _relaunch_slot_options
 from search.engine.region.requirements import (
     answer_terms,
-    record_coverage,
+    record_headline,
     refusal_terms,
     settle_answer,
 )
@@ -1190,8 +1190,10 @@ async def _gather_definite_coverage(
             # Read within a composite's population, with no scope minting the composite.
             return failed_closed(state, mark)
         decision = answer_scope.decision
-        unread = unread_headline(state, state.shape_draft, answer_scope.answer.identity, decision)
-        record_coverage(state, unread)
+        found = await asyncio.to_thread(
+            unread_headline, state, state.shape_draft, answer_scope.answer.identity, decision
+        )
+        unread = record_headline(state, found, elected=True)
         state.query_qualifiers = [*state.query_qualifiers, *unread]
         counted = await count_task
         # Keep the counted options unless a coverage probe ran.

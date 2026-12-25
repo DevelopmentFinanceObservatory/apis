@@ -26,7 +26,7 @@ from dfo_apis.search.scope.axes.basis import (
     window_class,
 )
 from dfo_apis.search.scope.axes.provider import counts_as_donor
-from dfo_apis.search.scope.composite import donor_years, table_document
+from dfo_apis.search.scope.composite import component_years, donor_years, table_document
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.search.scope.vocabulary import measure_basis_option_id
@@ -40,8 +40,9 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 def is_headline(identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: bool) -> bool:
     """Whether `identity`, the one an answer states, is the OECD's headline: the headline line
     of donors alone, on the basis the convention gives the asked years, with every donor on it
-    in each of them (`_all_on_basis`). An answer that names no provider lists each one, and
-    without the groups' totals where `totals_left_out`."""
+    in each year the answer serves (`_all_on_basis`), one year for a `latest` window. An answer
+    that names no provider lists each one, and without the groups' totals where
+    `totals_left_out`. False where the years cannot be read."""
     if identity_part_shape(identity, facts.index) not in (OECD_HEADLINE.shape, None):
         return False
     prop, code = OECD_HEADLINE.line
@@ -50,14 +51,19 @@ def is_headline(identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: b
         for slot in legacy_read_identity(identity).slots
         if slot.property == prop and isinstance(slot.binding, IdentityBindingValue)
     ]
-    window = window_class(identity_window(identity))
-    basis = convention(OECD_HEADLINE.shape, window).basis
+    asked = identity_window(identity)
+    basis = convention(OECD_HEADLINE.shape, window_class(asked)).basis
     option = HEADLINE_OPTION if basis == "oecd_headline" else measure_basis_option_id(basis)
     if lines != [code] or held_option(identity) != option:
         return False
     net, grant_equivalents = (
         _years_on(identity, basis, facts=facts) for basis in ("net", "grant_equivalent")
     )
+    if net is None or grant_equivalents is None:
+        return False
+    if asked == "latest":
+        served = _latest_year(identity, facts=facts)
+        net, grant_equivalents = _in_year(net, served), _in_year(grant_equivalents, served)
     providers = identity.entities.get("origin") or [
         party
         for party in {*net, *grant_equivalents}
@@ -76,7 +82,7 @@ def _all_on_basis(
     net: Mapping[str, frozenset[int]],
     grant_equivalents: Mapping[str, frozenset[int]],
 ) -> bool:
-    """Whether each provider publishes grant equivalents in every asked year from 2018 it
+    """Whether each provider publishes grant equivalents in every year served from 2018 it
     publishes net flows in. A provider that does not has no headline in that year."""
     return all(
         year < GRANT_EQUIVALENT_HEADLINE_FROM or year in grant_equivalents.get(party, frozenset())
@@ -85,11 +91,22 @@ def _all_on_basis(
     )
 
 
+def _latest_year(identity: BaseIdentity, *, facts: ScopeFacts) -> int | None:
+    """The one year a `latest` read of `identity` serves (`composite.component_years`)."""
+    document = table_document(identity, facts.index)
+    return None if document is None else component_years(document, facts=facts).latest
+
+
+def _in_year(years: Mapping[str, frozenset[int]], year: int | None) -> Mapping[str, frozenset[int]]:
+    """The providers of `years` with data in `year`, each with that year alone."""
+    return {party: frozenset({year}) for party, held in years.items() if year in held}
+
+
 def _years_on(
     identity: BaseIdentity, basis: MeasureBasis, *, facts: ScopeFacts
-) -> Mapping[str, frozenset[int]]:
+) -> Mapping[str, frozenset[int]] | None:
     """The asked years each provider of `identity` has data in on `basis`
-    (`composite.donor_years`), empty where the table publishes no such series."""
+    (`composite.donor_years`), None where the table publishes no such series."""
     bindings = [basis_binding(row) for row in BASIS_MEASURES]
     binding = next(
         bound for row, bound in zip(BASIS_MEASURES, bindings, strict=True) if row.basis == basis
@@ -97,6 +114,6 @@ def _years_on(
     try:
         switched = apply_binding(legacy_read_identity(identity), binding, bindings)
     except ScopeTableError:
-        return {}
+        return None
     document = table_document(switched, facts.index)
-    return {} if document is None else donor_years(document, facts=facts)
+    return None if document is None else donor_years(document, facts=facts)

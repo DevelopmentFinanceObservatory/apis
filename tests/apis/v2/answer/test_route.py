@@ -65,6 +65,7 @@ from search.engine.region.base_year_default import settles_base_years
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.unread_base import warns_unread_bases
 from search.engine.withheld_figures import WithdrawnReader
+from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader
@@ -154,8 +155,9 @@ def _cell(
     llm: object | None = None,
     durable: Rows | None = None,
     withdrawn: WithdrawnReader | None = None,
+    graph: FakeGraph | None = None,
 ) -> SearchDepsCell:
-    graph = FakeGraph()
+    graph = graph or FakeGraph()
     cache = None
     if durable is not None:
         cache = ResponseCache()
@@ -1234,6 +1236,28 @@ def test_a_parts_body_context_reaches_the_engine_as_v1_states_it():
         v1.input.user_message,
         v1.input.carried_entries,
     )
+
+
+@pytest.mark.parametrize(
+    ("recipient", "status"), [(False, "definite"), (True, "no_data")], ids=["donor", "recipient"]
+)
+def test_headline_oda_answers_a_donors_total_and_refuses_a_recipients_receipts(
+    monkeypatch, recipient: bool, status: str
+):
+    basis._cover(monkeypatch, basis._DAC1_MEMBERS)
+    entities = [{"text": "United States", "role": "provider"}]
+    if recipient:
+        entities.append({"text": "Kenya", "role": "recipient"})
+    cell = _cell(llm=basis._PickingLLM(), graph=basis._graph("headline ODA", basis._ALL_MEMBERS))
+    body = {"parts": [{"text": "headline ODA", "entities": entities, "time": "2022"}]}
+    reply = asyncio.run(call(_app(_services(Definitions(), Ledger()), cell), body))
+    assert reply.status == 200, reply.json()
+    (part,) = reply.json()["parts"]
+    assert part["status"] == status
+    unread = [
+        d["asked"] for d in part.get("departures", []) if d["code"] == "measure_not_recognised"
+    ]
+    assert unread == (["headline"] if recipient else [])
 
 
 def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():
