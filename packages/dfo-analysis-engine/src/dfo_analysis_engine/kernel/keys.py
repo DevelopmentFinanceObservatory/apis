@@ -10,12 +10,22 @@ from dataclasses import dataclass
 from typing import cast
 
 import pyarrow as pa
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
-from dfo_analysis_engine.kernel.columnar import group_rows
-from dfo_analysis_engine.kernel.common import KeyPairs
+from dfo_analysis_engine.kernel.columnar import array_kernel, group_rows
+from dfo_analysis_engine.kernel.common import KeyPairs, available_entity_columns
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 
-__all__ = ["YearsHeld", "YearsOfLines", "ZeroYears", "keys_of", "years_held", "zero_years"]
+__all__ = [
+    "YearsHeld",
+    "YearsOfLines",
+    "ZeroYears",
+    "keys_of",
+    "with_members_at_zero",
+    "years_held",
+    "zero_years",
+]
 
 
 def keys_of(table: pa.Table, columns: Sequence[str]) -> tuple[KeyPairs, ...]:
@@ -96,6 +106,48 @@ def zero_years(
         if lacking := (asked - of_key) and (asked - of_key).intersection(zeros.of_line(dict(line))):
             found[line] = lacking
     return found, (first, last)
+
+
+def with_members_at_zero(
+    frame: Frame, zeros: ZeroYears, *, members_by: Sequence[str], year: str
+) -> tuple[Frame, tuple[KeyPairs, ...]]:
+    """`frame` with a row of zero in `year` for each line of a member, its cells of `members_by`,
+    that has no row there though another has, where `zeros` counts the year for the line, and those
+    members, sorted. Each row is the line's newest with the year and the value changed, and follows
+    the rows of `frame`, which keep their numbers."""
+    table = frame.table
+    if not table.num_rows or not year.isdigit():
+        return frame, ()
+    periods = table.column(TIME_PERIOD_COLUMN).cast(pa.string()).combine_chunks()
+    held = table.filter(array_kernel("equal", periods, pa.scalar(year)))
+    lines_by = (
+        STAT_VAR_COLUMN,
+        *(
+            column
+            for column in available_entity_columns(frame)
+            if enrichment_role(column, roles=TYPED_ROLES) is None
+        ),
+    )
+    there = set(keys_of(held, members_by))
+    of_lines, _ = zero_years(table, lines_by, zeros, window=(int(year), int(year)))
+    newest = table.sort_by([(TIME_PERIOD_COLUMN, "descending")])
+    groups = group_rows(newest, lines_by)
+    keys = groups.keys.select(list(lines_by)).to_pylist()
+    rows: list[int] = []
+    members: set[KeyPairs] = set()
+    for index, cells in enumerate(keys):
+        member = tuple((column, cells[column]) for column in members_by)
+        if member not in there and tuple(cells.items()) in of_lines:
+            rows.append(groups.indices[groups.offsets[index]].as_py())
+            members.add(member)
+    if not held.num_rows or not rows:
+        return frame, ()
+    added = newest.take(pa.array(rows, pa.int64()))
+    for column, value in ((TIME_PERIOD_COLUMN, year), (VALUE_COLUMN, 0.0)):
+        cells = pa.array([value] * len(rows), added.schema.field(column).type)
+        added = added.set_column(added.schema.get_field_index(column), column, cells)
+    joined = pa.concat_tables([table, added])
+    return Frame.from_table(columns=frame.columns, table=joined), tuple(sorted(members))
 
 
 def years_held(

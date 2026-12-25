@@ -501,21 +501,42 @@ class _Pair:
 type _Counted = tuple[Mapping[str, Any], _Narrowing] | _Pair
 
 
-def _counted(node: Mapping[str, Any], above: _Narrowing, *, rolled: bool = False) -> list[_Counted]:
+def _counted(
+    node: Mapping[str, Any],
+    above: _Narrowing,
+    *,
+    rolled: bool = False,
+    partners: Collection[int] = (),
+) -> list[_Counted]:
     """The paths from `node` down to a root that pass through a rolling
     op-spec, `above` applied, with the paths below a keyed pairing whose sides
     both have one gathered into a `_Pair`. `rolled` says a rolling op-spec is
-    already above `node`."""
+    already above `node`. Where one side of a keyed pairing has none, the paths to its roots count
+    as well if they are all in `partners`."""
     if "root" in node:
         return [(node, _Narrowing(above))] if rolled else []
     rolled = rolled or isinstance(node["op_spec"].get("parameters", {}).get(_ROLLING), Mapping)
+    below = list(_sides(node, above))
     sides = [
-        (slot, _counted(child, kept, rolled=rolled)) for slot, child, kept in _sides(node, above)
+        (slot, _counted(child, kept, rolled=rolled, partners=partners))
+        for slot, child, kept in below
     ]
+
+    def partner(side: str) -> list[_Counted]:
+        paths = [
+            path
+            for slot, child, kept in below
+            if slot == side
+            for path in _counted(child, kept, rolled=True)
+        ]
+        return paths if all(root["root"] in partners for root in _roots_of(paths)) else []
+
     if (pairing := _pairing(node["op_spec"])) is not None:
         right_slot, keys = pairing
         left = [path for slot, paths in sides if slot == _PRIMARY_SLOT for path in paths]
         right = [path for slot, paths in sides if slot == right_slot for path in paths]
+        if partners and keys and bool(left) != bool(right):
+            left, right = left or partner(_PRIMARY_SLOT), right or partner(right_slot)
         if left and right:
             return [_Pair(left=left, right=right, keys=keys)]
     return [path for _, paths in sides for path in paths]
@@ -612,6 +633,7 @@ def anchor_populations(
     root_columns: Sequence[Collection[str]],
     selection: Mapping[str, Iterable[str]] | None = None,
     uncounted: Sequence[Collection[str]] | None = None,
+    partners: Collection[int] = (),
 ) -> list[dict[str, Any]]:
     """The canonical populations of the recipe `tree`. See the module docstring.
 
@@ -628,6 +650,8 @@ def anchor_populations(
             taken over does not have (`anchor_roots_of`). No population binds one, and no
             pairing has one as a key: a pairing with no other key passes its sides'
             populations through flat, as one that states no keys does. None by default.
+        partners: The roots, by index, that count too where a keyed pairing reads them on the one
+            side with no rolling op-spec, so that the pairing counts pairs. None by default.
 
     Returns:
         One `{"spec_id", "bindings"}` for each distinct population, with `levels`
@@ -695,5 +719,7 @@ def anchor_populations(
         }
 
     return canonical_populations(
-        each for path in _counted(tree, _Narrowing()) for each in populations(path)
+        each
+        for path in _counted(tree, _Narrowing(), partners=partners)
+        for each in populations(path)
     )

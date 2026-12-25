@@ -58,6 +58,7 @@ from dfo_apis.datasets.analysis.runner.planning import (
     Engine,
     Plan,
     PlannedRoot,
+    asked_populations,
     fill_literals,
     fill_populations,
     plan_node,
@@ -73,11 +74,13 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     AnalysisStores,
     AnalysisTooLarge,
+    AsksForLatest,
     ComparesInputUnits,
     CountsAbsentYears,
     EvaluationFacts,
     HeadsUnsettled,
     Latest,
+    LatestAsked,
     LocatedRoot,
     RefusesInputs,
     RenderNeeded,
@@ -595,6 +598,7 @@ def evaluated(
         input_refused=source.input_refused if isinstance(source, RefusesInputs) else None,
         compared_unit=source.compared_unit if isinstance(source, ComparesInputUnits) else None,
         zero_years=source.zero_years if isinstance(source, CountsAbsentYears) else None,
+        latest_asked=source.latest_asked if isinstance(source, AsksForLatest) else None,
     )
     if source.code_index is None:
         return computed
@@ -641,11 +645,13 @@ def evaluated_frames(
     enrichment: EnrichmentLookup | None = None,
     compared_unit: ComparesUnits | None = None,
     zero_years: CountsZeroYears | None = None,
+    latest_asked: LatestAsked | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
     (`Engine.matched`). `memberships`, `overlapping` and `enrichment` are as `evaluated` takes
     them, and `input_refused`, `compared_unit` and `zero_years` as `evaluate.Policy` does.
+    `latest_asked` is how the reader asked for the latest period.
     Times under the `evaluate` phase.
 
     Raises:
@@ -666,6 +672,7 @@ def evaluated_frames(
             input_refused=input_refused,
             compared_unit=compared_unit,
             zero_years=zero_years,
+            latest_asked=latest_asked,
         )
 
 
@@ -683,6 +690,7 @@ def _evaluated_tree(
     input_refused: InputRefused | None,
     compared_unit: ComparesUnits | None,
     zero_years: CountsZeroYears | None,
+    latest_asked: LatestAsked | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
@@ -704,6 +712,15 @@ def _evaluated_tree(
     ordered = [resolved[index] for index in order]
     frames = [frames[index] for index in order]
     fill_populations(tree, ordered, frames)
+    asked = (
+        None
+        if latest_asked is None
+        else replace(
+            asked_populations(tree, ordered, frames, latest_asked),
+            zero_years=zero_years,
+            period=latest_asked.period,
+        )
+    )
     inputs = {
         index: RootFrame(
             ref=root.frame,
@@ -713,7 +730,7 @@ def _evaluated_tree(
         for index, (root, frame) in enumerate(zip(ordered, frames, strict=True))
     }
     if engine.lifted:
-        anchor = latest_period_of(tree, inputs)
+        anchor = latest_period_of(tree, inputs, asked=asked)
         # A lifted reference sets a rolling overlay, so the tree has a latest period.
         assert anchor is not None
         fill_literals(tree, anchor.period)
@@ -742,6 +759,7 @@ def _evaluated_tree(
                 input_refused=input_refused,
                 compared_unit=compared_unit,
                 zero_years=zero_years,
+                asked=asked,
                 # A derived version states them as warnings (`builds.build.build_derived`).
                 states_coverage=sums_by_members,
             ),

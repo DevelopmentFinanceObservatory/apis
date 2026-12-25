@@ -45,7 +45,12 @@ from typing import Any, Literal, Protocol
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, UnitCell, unit_cell_from_json
+from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    UnitCell,
+    unit_cell_from_json,
+)
 from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
@@ -59,7 +64,7 @@ from dfo_analysis_engine.kernel.common import (
     entity_roles,
 )
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit, places_unlike
-from dfo_analysis_engine.kernel.keys import YearsHeld, ZeroYears
+from dfo_analysis_engine.kernel.keys import YearsHeld, ZeroYears, with_members_at_zero
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
@@ -81,7 +86,12 @@ from dfo_analysis_engine.run.amounts import (
     counted_twice,
     part_of_no_whole,
 )
-from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
+from dfo_analysis_engine.run.anchor import (
+    Asked,
+    ResolvedPeriods,
+    latest_period,
+    named_columns_under,
+)
 from dfo_analysis_engine.run.artifact import Exclusion
 from dfo_analysis_engine.run.calls import (
     DEFAULT_COVERAGE_FLOOR,
@@ -104,6 +114,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
     AggregateOpSpec,
+    FilterOpSpec,
     GrowthOpSpec,
     OpSpecRequestVariant,
     OrderedThresholdPredicateRequest,
@@ -215,7 +226,11 @@ class Policy:
     into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
     pair. `zero_years` gives, for the computed tree of the input of a mean or lowest value over
     years, or of a change between two, the years without a row that it counts as zero
-    (`kernel.keys.ZeroYears`), and `None` for an input whose missing rows say nothing. `None` counts none."""
+    (`kernel.keys.ZeroYears`), and `None` for an input whose missing rows say nothing. `None`
+    counts none. In the latest period a step that reads it alone has a row of zero for each named
+    place or party it counts as zero for. `asked` says how a reader asked for that period
+    (`anchor.Asked`), and
+    `None` leaves it to the recipe's rule."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -228,6 +243,7 @@ class Policy:
     input_refused: InputRefused | None = None
     compared_unit: ComparesUnits | None = None
     zero_years: CountsZeroYears | None = None
+    asked: Asked | None = None
 
     def __post_init__(self) -> None:
         if self.sums_by_members and self.input_refused is None:
@@ -557,7 +573,7 @@ def evaluate(
             )
             for index, root in roots.items()
         }
-    periods = _latest_period(recipe, roots)
+    periods = _latest_period(recipe, roots, asked=policy.asked)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
     call, tree, carried = walk.derived(recipe)
     checking = (
@@ -719,10 +735,13 @@ def _root_indices(tree: Mapping[str, Any]) -> Iterator[int]:
 
 
 def latest_period_of(
-    tree: Mapping[str, Any], input_frames: Mapping[int, RootFrame]
+    tree: Mapping[str, Any],
+    input_frames: Mapping[int, RootFrame],
+    *,
+    asked: Asked | None = None,
 ) -> ResolvedPeriods | None:
-    """The latest period `evaluate` counts the rolling op-specs of `tree` from, `None` for a
-    tree of fixed periods. Only the roots the period is taken over are admitted.
+    """The latest period `evaluate` counts the rolling op-specs of `tree` from under a policy with
+    `asked`, `None` for a tree of fixed periods. Only the roots the period is taken over are admitted.
 
     Raises:
         AnalysisRefused: `rolling_populations_differ`, `op_spec_invalid` for populations that
@@ -730,7 +749,7 @@ def latest_period_of(
         ValueError: A root the period is taken over has no frame.
     """
     reached = (node["root"] for node in anchor_roots_of(tree))
-    return _latest_period(tree, _admitted_roots(reached, input_frames))
+    return _latest_period(tree, _admitted_roots(reached, input_frames), asked=asked)
 
 
 def _admitted_roots(
@@ -756,7 +775,9 @@ def _admitted_roots(
     return admitted
 
 
-def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> ResolvedPeriods | None:
+def _latest_period(
+    tree: Mapping[str, Any], roots: Mapping[int, _Root], *, asked: Asked | None
+) -> ResolvedPeriods | None:
     """The latest period of a rolling `tree`, `None` for a tree of fixed periods."""
     stated: list[Any] = []
     for node in derived_nodes(tree):
@@ -777,7 +798,7 @@ def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> Resol
         reached.setdefault(
             (root.ref.spec_id, root.ref.content_version), (root.ref.spec_id, root.input)
         )
-    return latest_period(populations, list(reached.values()))
+    return latest_period(populations, list(reached.values()), asked=asked)
 
 
 def _anchored(
@@ -987,6 +1008,24 @@ def _counts_zero_years(op_spec: OpSpecVariant) -> bool:
     )
 
 
+def _one_period(op_spec: OpSpecVariant) -> str | None:
+    """The one period whose rows a `rank` or `filter` keeps, `None` where it keeps those of others."""
+    if isinstance(op_spec, RankOpSpec):
+        return op_spec.window_end if op_spec.window_start == op_spec.window_end else None
+    if isinstance(op_spec, FilterOpSpec):
+        return next(
+            (
+                str(each.value)
+                for each in op_spec.predicates
+                if each.kind == "ordered_threshold"
+                and each.column == TIME_PERIOD_COLUMN
+                and each.op == "eq"
+            ),
+            None,
+        )
+    return None
+
+
 @dataclass(kw_only=True)
 class _Walk:
     roots: Mapping[int, _Root]
@@ -1001,6 +1040,24 @@ class _Walk:
         they are not known and a step above takes a difference, so it may be one itself."""
         amounts = self.roots[root].input.amounts
         return amounts is not None and (taken or amounts.parts is not None)
+
+    def _named_at_zero(
+        self, op_spec: OpSpecVariant, read: Input, tree: Mapping[str, Any]
+    ) -> tuple[Input, dict[str, tuple[KeyPairs, ...]]]:
+        """`read`, the input `tree` computed, with a row of zero in the latest period for each line
+        of a named place or party that has no row there, where `op_spec` reads that period alone
+        and the period counts as zero for the line (`Policy.zero_years`), and the named by it."""
+        asked, count = self.policy.asked, self.policy.zero_years
+        if asked is None or count is None:
+            return read, {}
+        period = asked.period if self.periods is None else self.periods.period
+        if period is None or _one_period(op_spec) != period:
+            return read, {}
+        columns = named_columns_under(tree, read.frame.columns, asked.named)
+        if not columns or (zeros := count(tree)) is None:
+            return read, {}
+        frame, named = with_members_at_zero(read.frame, zeros, members_by=columns, year=period)
+        return (replace(read, frame=frame), {period: named}) if named else (read, {})
 
     def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
         """`node` computed, its computed tree, and how its facts were copied from its roots'
@@ -1052,6 +1109,9 @@ class _Walk:
                 for slot, each in inputs.items():
                     if (refusal := refused_by(each.frame, trees[slot])) is not None:
                         raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
+            inputs["frame_ref"], at_zero = self._named_at_zero(
+                built, inputs["frame_ref"], trees["frame_ref"]
+            )
             call = call_verb(
                 built,
                 inputs,
@@ -1150,7 +1210,7 @@ class _Walk:
                 else None,
                 keys_at_zero=call.result.keys_at_zero
                 if isinstance(call.result, GrowthResult)
-                else {},
+                else at_zero,
                 cells_short=call.cells_short,
             )
         )

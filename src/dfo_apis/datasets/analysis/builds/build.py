@@ -140,8 +140,6 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_analysis_engine.spec.recipe import derived_nodes
-from dfo_analysis_engine.spec.rolling import flat_populations
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_ROLE,
@@ -226,6 +224,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     input_root,
     is_difference,
     kept_by_filters,
+    latest_asked,
     level_columns_read,
     one_variable_inputs,
     path_to,
@@ -260,10 +259,10 @@ from dfo_apis.datasets.analysis.runner.computing import (
 )
 from dfo_apis.datasets.analysis.runner.planning import column_for, role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
-    ROLLING,
     STAT_VAR_WORD,
     AnalysisTooLarge,
     DatasetRoot,
+    LatestAsked,
     LocatedRoot,
     ResolvedRoot,
     SpecRoot,
@@ -656,18 +655,23 @@ def resolution(
     left_out: list[dict[str, str]],
 ) -> dict[str, Any] | None:
     """The `resolved_periods` a derived version records: the latest period, rule and lines
-    left out (`left_out`) that its run resolved (`periods`), or, for a rebuild under a recorded
-    period, which resolves none, the period, rule and lines left out its version recorded;
+    left out (`left_out`) that its run resolved (`periods`), with the newer period some of the
+    named lack where there is one, or, for a rebuild under a recorded period, which resolves none,
+    what its version recorded;
     with each `growth` start in `growth_from`. The starts alone for a tree with no relative
     period, and `None` for a tree with neither."""
     resolved: dict[str, Any] | None = None
     if periods is not None:
         resolved = {"period": periods.period, "rule": periods.rule, "left_out": left_out}
+        if periods.newer is not None:
+            without = [list(members) for members in periods.newer.without]
+            resolved["newer"] = {"period": periods.newer.period, "without": without}
     elif recorded.period is not None:
         resolved = {
             "period": recorded.period,
             "rule": recorded.document.get("rule", HALF_RULE),
             "left_out": list(recorded.document.get("left_out") or []),
+            **{key: value for key, value in recorded.document.items() if key == "newer"},
         }
     if growth_from:
         resolved = {**(resolved or {}), "from": dict(sorted(growth_from.items()))}
@@ -786,6 +790,8 @@ class StoredVersions:
     # What the `filter` steps leave of the rows of each dataset (`tree.kept_by_filters`).
     filtered: Mapping[str, Sequence[Sequence[Mapping[str, Any]]]] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
+    # How the reader of a run asks for its latest period.
+    latest_asked: LatestAsked | None = None
     # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
     recorded_years: ReportedYears | None = None
     # The graph release that `coverage` is of.
@@ -831,10 +837,14 @@ class StoredVersions:
     summed: dict[str, Amounts] = field(default_factory=dict, init=False)
 
     def reading(
-        self, definition: Mapping[str, Any], *, lines: Mapping[str, Lines] | None = None
+        self,
+        definition: Mapping[str, Any],
+        *,
+        lines: Mapping[str, Lines] | None = None,
+        period: str | None = None,
     ) -> StoredVersions:
         """This source for a run of the derived `definition`'s steps, whose inputs have `lines`
-        where they are known."""
+        where they are known. `period` is the latest period a rebuild repeats."""
         return replace(
             self,
             ops=frozenset(step["op"] for step in definition["steps"]),
@@ -845,6 +855,9 @@ class StoredVersions:
             value_filtered=value_filtered_inputs(definition),
             level_columns=level_columns_read(definition, lines),
             filtered=kept_by_filters(definition),
+            latest_asked=None
+            if lines is None
+            else replace(latest_asked(definition, lines=lines), period=period),
         )
 
     @property
@@ -1298,7 +1311,7 @@ class StoredVersions:
         steps = definition["steps"]
         recorded = Recorded.of(version)
         source = replace(
-            self.reading(definition, lines=lines),
+            self.reading(definition, lines=lines, period=recorded.period),
             compares=True,
             keeps_unstated_totals=recorded.keeps_unstated_totals,
             recorded_years=recorded.years_reported,
@@ -2757,7 +2770,7 @@ def build_derived(
         coverage=deps.coverage.current,
         checks_codes=_checks_amounts(definition["steps"]),
         units_as_stated=unlike is not None,
-    ).reading(definition, lines=lines)
+    ).reading(definition, lines=lines, period=recorded.period)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
     )
@@ -2774,6 +2787,7 @@ def build_derived(
         lines=lines,
         growth_from=growth_from,
         period=recorded.period,
+        counts_pairs=True,
     )
     inputs = {name: version.version_id for name, version in sorted(versions.items())}
     input_ids = sorted(set(inputs.values()))
@@ -2918,6 +2932,8 @@ def build_derived(
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
         named += series_refs(computed.evaluation)
+        newer = cast("Mapping[str, Any]", (resolved or {}).get("newer") or {})
+        named += [member for key in newer.get("without", ()) for member in key]
         fields = read_build_fields(
             deps.enrichment,
             list(dict.fromkeys([*frame_refs(chunks), *named])),
@@ -3003,6 +3019,8 @@ def build_derived(
         warnings = [*of_units, *of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
+        if newer:
+            warnings.append(newer_period_warning(resolved or {}, fields=fields))
         warnings += years_warnings(lacking, sides=sides, fields=fields)
         warnings += cells_warnings(short, sides=sides)
         if absent:
@@ -3274,15 +3292,13 @@ def _lines_left_out(
     resolved = evaluation.resolved_periods
     if resolved is None:
         return []
-    [populations, *_] = [
-        node["op_spec"]["parameters"][ROLLING]["population"]
-        for node in derived_nodes(evaluation.tree)
-        if isinstance(node["op_spec"]["parameters"].get(ROLLING), Mapping)
-    ]
     entries: list[dict[str, str]] = []
     for series in resolved.left_out:
-        datasets = {each["spec_id"] for each in flat_populations([populations[series.root]])}
-        read = {version: name for name, version in inputs.items() if version.dataset_id in datasets}
+        read = {
+            version: name
+            for name, version in inputs.items()
+            if version.dataset_id in series.datasets
+        }
         label = ", ".join(
             str(value)
             for column, value in sorted(series.coordinates.items())
@@ -3474,8 +3490,8 @@ class YearsLacking:
     """The step `step` makes one value of `asked` years, `present` of which have a figure, and
     `count` keys of its input `input` have one in only some of those: the first
     `MAX_NAMED_MEMBERS` are `keys`. With `as_zero`, the years they lack count as zero, and those
-    are among the `present`. `zero_year` is the first or last year of a change, which counts as zero
-    for `keys`."""
+    are among the `present`. `zero_year` is a year that counts as zero for `keys`: the first or last
+    of a change, or the one year a step reads."""
 
     step: str
     input: str
@@ -3559,7 +3575,7 @@ def years_lacking(
     each input. A step over values of several years each, such as a mean of every country's peak,
     asks for no years (`Lines.spans`). A mean that counts years without a row as zero
     (`absent_years`) has an entry of its own for them, and a change between two years one for each
-    year that counts so."""
+    year that counts so. So has a step over the latest year alone."""
     over = line_rules.tree_lines(definition["steps"], lines)
     found: dict[tuple[str, bool | str], YearsLacking] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
@@ -3567,8 +3583,8 @@ def years_lacking(
             found[step["as"], year] = YearsLacking(
                 step=step["as"],
                 input=step["input"],
-                asked=2,
-                present=2,
+                asked=2 if step["op"] == "growth" else 1,
+                present=2 if step["op"] == "growth" else 1,
                 count=len(at_zero),
                 keys=_member_keys(at_zero),
                 as_zero=True,
@@ -3708,6 +3724,28 @@ def years_warnings(
             }
         )
     return warnings
+
+
+def newer_period_warning(
+    resolved: Mapping[str, Any], *, fields: Mapping[str, Mapping[str, str]]
+) -> dict[str, object]:
+    """A `date_coverage_partial` warning that names who has no figure in the newer period that
+    `resolved`, the resolved periods of a version, gave up for its latest."""
+    newer = resolved["newer"]
+    keys = newer["without"]
+    shown = keys[:MAX_NAMED_MEMBERS]
+    members = [member for key in shown for member in key] if len(keys[0]) == 1 else ()
+    params = {
+        **_key_params(len(keys), shown, members, fields),
+        "latest_period": resolved["period"],
+        "newer_period": newer["period"],
+    }
+    return {
+        "code": "date_coverage_partial",
+        "severity": "warn",
+        "detail": reader_words.newer_period_text(params),
+        "params": params,
+    }
 
 
 def cells_warnings(short: Iterable[CellsShort], *, sides: Sides) -> list[dict[str, object]]:

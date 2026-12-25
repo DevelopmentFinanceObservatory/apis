@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -19,6 +19,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
+from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.call_steps import shed_coverage
 from dfo_analysis_engine.run.calls import lift_relative_years, rolling_ref, states_relative_year
 from dfo_analysis_engine.run.evaluate import Evaluation
@@ -49,6 +50,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisTooLarge,
     DerivedRoot,
     EvaluationFacts,
+    LatestAsked,
     Node,
     RefRoot,
     ResolvedRoot,
@@ -998,12 +1000,46 @@ def fill_populations(
     ]
     if not missing:
         return
+    populations = _populations(tree, roots, frames)
+    for overlay in missing:
+        overlay["population"] = populations
+
+
+def asked_populations(
+    tree: Mapping[str, Any],
+    roots: Sequence[ResolvedRoot],
+    frames: Sequence[Frame],
+    latest: LatestAsked,
+) -> Asked:
+    """What `latest` asks of the latest period of `tree`: the populations of its pairs too, where a
+    step matches a dataset that states no relative period with one that does and the anchor roots
+    of `tree` have both."""
+    anchored = {roots[node["root"]].dataset.spec_id for node in anchor_roots_of(tree)}
+    partners = [
+        index
+        for index, root in enumerate(roots)
+        if root.dataset.spec_id in latest.partners & anchored
+    ]
+    pairs = _populations(tree, roots, frames, partners=partners) if partners else None
+    return Asked(
+        named=latest.named, pairs=None if pairs is None else POPULATIONS.validate_python(pairs)
+    )
+
+
+def _populations(
+    tree: Mapping[str, Any],
+    roots: Sequence[ResolvedRoot],
+    frames: Sequence[Frame],
+    *,
+    partners: Collection[int] = (),
+) -> list[dict[str, Any]]:
     try:
-        populations = anchor_populations(
+        return anchor_populations(
             tree,
             [root.record for root in roots],
             root_columns=[frame.columns for frame in frames],
             uncounted=uncounted_columns(tree, roots, frames),
+            partners=partners,
         )
     except (
         PopulationEmptyError,
@@ -1013,8 +1049,6 @@ def fill_populations(
         raise AnalysisRefused(
             EngineRefusal.op_spec_invalid(detail=f"rolling.population: {exc}")
         ) from exc
-    for overlay in missing:
-        overlay["population"] = populations
 
 
 POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
