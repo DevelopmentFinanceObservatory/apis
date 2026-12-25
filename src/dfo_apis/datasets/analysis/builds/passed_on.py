@@ -24,10 +24,12 @@ from dfo_apis.datasets.analysis.builds.tree import place_level_columns
 from dfo_apis.datasets.serving.builds.facts import (
     CODES_WITHOUT_DATA,
     COUNTRIES_WITH_DATA,
+    FIGURES_KNOWN_WRONG,
     PLACES_WITHOUT_DATA,
     SERIES_WITHOUT_DATA,
     YEARS_WITHOUT_DATA,
 )
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
     PLACES_OR_DONORS_OVERLAP,
@@ -40,6 +42,8 @@ type Named = Mapping[str, frozenset[str]]
 """The members a reading is of, by column. A column it lacks is read whole."""
 
 _BELOW_SCOPE = "coverage_below_scope"
+_OF_PLACES = (PLACES_WITHOUT_DATA, FIGURES_KNOWN_WRONG)
+"""The reasons whose caution names places."""
 _LABELS_UNREAD = "enrichment_unavailable"
 """The one caution about a version's files alone: some of its labels are missing."""
 
@@ -203,7 +207,7 @@ def _apart(caution: Caution) -> list[Caution]:
     return [
         {
             **caution,
-            "params": {"reasons": [reason], **(named if reason == PLACES_WITHOUT_DATA else {})},
+            "params": {"reasons": [reason], **(named if reason in _OF_PLACES else {})},
         }
         for reason in reasons
     ]
@@ -233,7 +237,7 @@ def _holds(
             return True
         [column] = places
         return any(column not in named for named in read)
-    unserved = caution["code"] == _BELOW_SCOPE
+    unserved = caution["code"] in (_BELOW_SCOPE, FIGURES_DIFFER)
     members = {member["id"] for member in params.get("places" if unserved else "members", ())}
     # A role bound to one member has rows of it, so only a key column can lack a place.
     columns = lines.keys & PARTY_WORDS if unserved else lines.keys
@@ -317,10 +321,11 @@ def _noun(step: Mapping[str, Any]) -> str:
 
 
 def _worded(entry: Mapping[str, Any]) -> bool:
-    """Whether `_detail` words `entry` from its one reason. The codes a sum lacks have a sentence of
-    their own."""
+    """Whether `_detail` words `entry` from its one reason. The codes a sum lacks and the figures left
+    out as wrong have a sentence of their own."""
     reasons = entry.get("params", {}).get("reasons")
-    return entry["code"] == _BELOW_SCOPE and bool(reasons) and not lacks_codes(entry)
+    own = reasons in ([CODES_WITHOUT_DATA], [FIGURES_KNOWN_WRONG])
+    return entry["code"] == _BELOW_SCOPE and bool(reasons) and not own
 
 
 def _detail(

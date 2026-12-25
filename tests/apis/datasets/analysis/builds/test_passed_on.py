@@ -141,17 +141,34 @@ _SOMALIA = {
     },
 }
 
+_LEFT_OUT = {**_SOMALIA, "params": {**_SOMALIA["params"], "reasons": ["figures_known_wrong"]}}
+_DIFFER = {
+    **_SOMALIA,
+    "code": "figures_differ_from_source",
+    "params": {key: _SOMALIA["params"][key] for key in ("places", "count")},
+}
+
+
+@pytest.mark.parametrize("caution", [_LEFT_OUT, _DIFFER], ids=["left-out", "differ"])
+def test_a_caution_of_wrong_figures_is_passed_on_with_its_places_and_its_own_words(caution):
+    [warning] = _passed({"a": [caution]}, _rank())
+
+    assert warning["params"] == caution["params"]
+    assert caution["detail"] in warning["detail"]
+
 
 @pytest.mark.parametrize(
     ("caution", "place", "holds"),
     [
         (_SOMALIA, "country/KEN", False),
         (_SOMALIA, "country/SOM", True),
+        (_LEFT_OUT, "country/KEN", False),
+        (_DIFFER, "country/KEN", False),
         ({**_SOMALIA, "params": {**_SOMALIA["params"], "count": 7}}, "country/KEN", True),
         # A stored ranking read every country, whatever is kept of it.
         ({**_COUNTRIES, "inputs": ["x"]}, "country/KEN", True),
     ],
-    ids=["other", "named", "cut-list", "passed-on"],
+    ids=["other", "named", "left-out", "differ", "cut-list", "passed-on"],
 )
 def test_a_filter_clears_only_the_caution_of_places_it_leaves_out(caution, place, holds):
     kept = {**_KENYA, "where": {"column": "place", "in": [place]}}

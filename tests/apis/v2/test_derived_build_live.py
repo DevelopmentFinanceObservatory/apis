@@ -44,7 +44,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, 
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.serving.builds import price_basis, takedown
+from dfo_apis.datasets.serving.builds import price_basis, takedown, wrong_figures
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -5985,3 +5985,72 @@ def _migrate(name: str) -> None:
         connection.commit()
     finally:
         connection.close()
+
+
+_MANUFACTURING = "worldBank/NV_IND_MANF_KD"
+
+
+def _countries(rig, values: dict[str, float], stat_var: str) -> str:
+    """The figures of `stat_var` in 2016 of the countries of `values`."""
+    country = {"typeOf": ("Country", "Place")}
+    return _population(rig, values, dict.fromkeys(values, country), stat_var=stat_var)
+
+
+def test_a_figure_known_to_be_wrong_is_left_out_of_a_dataset_and_a_ranking_and_named(rig):
+    """Of 2016, Uzbekistan's figure is listed in every year and Vanuatu's in that one."""
+    wrong = {"country/UZB": 30.0, "country/VUT": 20.0}
+    right = {"country/KEN": 9.0, "country/GHA": 5.0}
+    base = _countries(rig, {**wrong, **right}, _MANUFACTURING)
+    first = _build(rig, base)
+    assert first.status_code == 201, first.text
+    derived = _derived(rig, {"inputs": {"made": base}, "steps": [_rank("made")]})
+
+    built = _build(rig, derived)
+
+    assert built.status_code == 201, built.text
+    assert first.json()["coverage"]["rows"] == 2
+    for facts in (first.json(), built.json()):
+        assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+        [caution] = [
+            each
+            for each in facts["warnings"]
+            if each.get("params", {}).get("reasons") == ["figures_known_wrong"]
+        ]
+        assert [place["id"] for place in caution["params"]["places"]] == [*wrong]
+        assert caution["params"]["count"] == 2 and "(2016)" in caution["detail"]
+        rows = _rows_of(rig, facts["id"])
+        assert {row["observationAbout"]: row["value"] for row in rows} == right
+
+
+def test_a_dataset_of_nothing_but_wrong_figures_is_refused(rig):
+    base = _countries(rig, {"country/UZB": 30.0}, _MANUFACTURING)
+
+    refused = _build(rig, base)
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "excluded_by_registry"
+    for named in (_MANUFACTURING, "country/UZB", "2016", "the source's own"):
+        assert named in refused.json()["detail"]
+    assert _sql("SELECT 1 FROM datasets.v2_version") == []
+
+
+def test_a_stored_version_gains_the_caution_of_figures_that_differ_and_keeps_its_rows(
+    rig, monkeypatch
+):
+    values = {"country/KEN": 9.0, "country/GHA": 5.0}
+    base = _countries(rig, values, _MANUFACTURING)
+    stored = _build(rig, base).json()
+    assert "figures_differ_from_source" not in str(stored.get("warnings"))
+    listed = {"caution": {_MANUFACTURING: {"country/GHA": frozenset({2015, 2016})}}}
+    monkeypatch.setattr(wrong_figures, "known_wrong", lambda treatment: listed.get(treatment, {}))
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+
+    again = _build(rig, base)
+
+    assert again.is_success and again.json()["id"] == stored["id"], again.text
+    assert not schema_errors("VersionFacts", again.json())
+    [caution] = [
+        each for each in again.json()["warnings"] if each["code"] == "figures_differ_from_source"
+    ]
+    assert [place["id"] for place in caution["params"]["places"]] == ["country/GHA"]
+    assert "(2016)" in caution["detail"]

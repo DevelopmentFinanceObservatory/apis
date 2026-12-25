@@ -35,6 +35,9 @@ leaves nothing out keeps the frame, so its rows are those a `kept` definition's 
 build whose uncut rows make a withdrawn version of the `kept` definition, or of its own dataset, is
 refused, as v1 refuses a cut of a withdrawn version (`BuiltVersion.uncut_versions`).
 
+Before that cut, the rows of figures that are known to be wrong leave the frame in the same way
+(`leave_wrong_figures_out`), and the version names their places and years.
+
 The version records the release id and the instant the release read the graph
 (`release_read_time`). The activation of the pointer that named the release, with `read_at`,
 is the build's observation for the dataset's head (`release_observation`),
@@ -58,13 +61,14 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import cast, override
 
 from dfo_frame_grammar import TIME_PERIOD_COLUMN
+from dfo_frame_grammar.frame import Frame
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
@@ -73,9 +77,9 @@ from dfo_apis.datasets.admission.admission import (
     sync_estimate,
 )
 from dfo_apis.datasets.admission.ledger import ByteLedger, rss_bytes
+from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.frames.party_totals import (
     YEARS_DIMENSION,
-    cut_frame,
     cut_party_totals,
     open_party_roles,
 )
@@ -87,6 +91,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     frame_refs,
     preview_rows,
     read_build_fields,
+    read_entity_fields,
     unserved_places,
     version_facts,
 )
@@ -106,11 +111,19 @@ from dfo_apis.datasets.serving.builds.publication import (
     refuse_withdrawn,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.builds.wrong_figures import (
+    FiguresKnownWrong,
+    WrongYears,
+    without_refused,
+    wrong_figures_cautions,
+    wrong_years,
+)
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
 from dfo_apis.datasets.serving.reads.other_amounts import other_amounts_caution
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     raw_fetch_guard,
+    refs_from_resolved_stat_vars,
 )
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
@@ -130,7 +143,10 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
-from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest
+from dfo_data_tools.materialise.frames.content_version import (
+    mint_version_from_digest,
+    stream_frame_sha256,
+)
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
@@ -424,13 +440,15 @@ def _build_version(
     )
     left_out: tuple[PartyTotalsLeftOutModel, ...] | None = None
     uncut_rows = materialised.result.frame_sha256
-    uncut_versions: tuple[str, ...] = ()
+    right, refused = leave_wrong_figures_out(materialised.result, deps=deps)
+    materialised = replace(materialised, result=right)
+    # The rows before each cut, and the datasets that a version of them can be of.
+    uncut = dict.fromkeys((uncut_rows, right.frame_sha256))
+    uncut_of = (job.dataset,) if refused else ()
     if stored.identity.get("party_totals") == "left_out":
         kept = other_party_totals(stored.identity_bytes)
         assert kept is not None
-        uncut_versions = tuple(
-            base_version_id(dataset_id=each, rows_sha256=uncut_rows) for each in (kept, job.dataset)
-        )
+        uncut_of = (kept, job.dataset)
         cut_result, left_out = leave_party_totals_out(
             materialised.result, identity=query.identity, parties=deps.code_index.parties
         )
@@ -441,14 +459,19 @@ def _build_version(
     version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
     sources = version_sources(result.dependencies, release=release)
     # A cut that leaves nothing out makes the version of its uncut rows.
-    uncut_versions = tuple(each for each in uncut_versions if each != version_id)
+    uncut_versions = tuple(
+        each
+        for rows in uncut
+        for dataset in uncut_of
+        if (each := base_version_id(dataset_id=dataset, rows_sha256=rows)) != version_id
+    )
     cut = result.frame_sha256 != uncut_rows
     inputs = sorted(set(_recorded_inputs(job).values()))
     build = takedown_causes.Build(read_at=read_at, knows_source=cut or bool(inputs))
     # A withdrawn cv_ is refused before its bytes reach the bucket again.
     with services.store.transaction(deadline=bounded_deadline(None)) as tx:
-        uncut = takedown_causes.uncut_withdrawal(tx, uncut_versions, read_at=read_at)
-        grant = uncut or write_grants.register(
+        withdrawn = takedown_causes.uncut_withdrawal(tx, uncut_versions, read_at=read_at)
+        grant = withdrawn or write_grants.register(
             tx,
             version_id,
             "working",
@@ -461,12 +484,17 @@ def _build_version(
             version_id=version_id,
             sources=sources,
             scope_unsettled=result.dependencies.scope_unsettled,
-            uncut_versions=() if uncut is None else uncut_versions,
+            uncut_versions=() if withdrawn is None else uncut_versions,
         )
     left_out_refs = _left_out_refs(left_out or ())
     fields = read_build_fields(
         deps.enrichment,
-        [*frame_refs(result.frame_chunks), *left_out_refs, *unserved_places(result.warnings)],
+        [
+            *frame_refs(result.frame_chunks),
+            *left_out_refs,
+            *unserved_places(result.warnings),
+            *refused,
+        ],
         deadline=deps.deadline,
     )
     trace = result.trace.to_dict()
@@ -534,8 +562,13 @@ def _build_version(
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
     shape = cast("Mapping[str, object]", query.identity.get("shape") or {})
+    cautions = wrong_figures_cautions(
+        refused=refused, cautioned=wrong_years(result.frame_chunks, "caution"), fields=fields
+    )
     if (caution := other_amounts_caution(requests, shape)) is not None:
-        facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), caution]
+        cautions.append(caution)
+    if cautions:
+        facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), *cautions]
     return BuiltVersion(
         dataset_id=job.dataset,
         version_id=version_id,
@@ -556,6 +589,27 @@ def _build_version(
         uncut_versions=uncut_versions,
         cut=cut,
     )
+
+
+def leave_wrong_figures_out(
+    result: MaterialisationResult, *, deps: DefinitionDeps
+) -> tuple[MaterialisationResult, WrongYears]:
+    """`result` less its figures that are known to be wrong (`wrong_figures`), and their places and
+    years. One with none of them is `result` itself.
+
+    Raises:
+        FiguresKnownWrong: it has no other rows.
+    """
+    refused = wrong_years(result.frame_chunks, "refuse")
+    if not refused:
+        return result, refused
+    kept = without_refused(result.frame_chunks)
+    if next(kept(), None) is None:
+        refs = refs_from_resolved_stat_vars(result.trace.resolved_stat_vars) or ()
+        variables = tuple(map(bare_dcid, refs))
+        fields = read_entity_fields(deps.enrichment, [*variables, *refused], deadline=deps.deadline)
+        raise FiguresKnownWrong(variables=variables, refused=refused, fields=fields)
+    return _of_rows(result, kept, parties=deps.code_index.parties), refused
 
 
 def leave_party_totals_out(
@@ -582,15 +636,31 @@ def leave_party_totals_out(
     )
     if not party_cut.left_out:
         return result, ()
-    cut = cut_frame(result.frame_chunks, party_cut, role_columns=entity_columns)
+    return (
+        _of_rows(result, party_cut.chunks(result.frame_chunks), parties=parties),
+        tuple(party_cut.trace_entries()),
+    )
+
+
+def _of_rows(
+    result: MaterialisationResult,
+    frame_chunks: Callable[[], Iterator[Frame]],
+    *,
+    parties: Mapping[str, PartyRow],
+) -> MaterialisationResult:
+    """`result` with the rows `frame_chunks` passes over, some of its own, in their place."""
+    entity_columns = frame_entity_columns(next(result.frame_chunks()).columns)
+    sha256 = stream_frame_sha256(frame_chunks())
     labels = [
         label
         for dimension in result.coverage.dimensions
         if (label := str(dimension["label"])) in entity_columns
     ]
+    rows = 0
     refs: dict[str, set[str | int]] = {label: set() for label in (*labels, YEARS_DIMENSION)}
     statistics = SeriesStatisticsSink(continuing=continued_series_of_trace(result.trace.to_dict()))
-    for chunk in cut.frame_chunks():
+    for chunk in frame_chunks():
+        rows += chunk.table.num_rows
         statistics.write(compute_series_statistics_table(chunk))
         for label in labels:
             values = chunk.table.column(label).unique().to_pylist()
@@ -599,7 +669,7 @@ def leave_party_totals_out(
         refs[YEARS_DIMENSION].update(int(str(period)[:4]) for period in periods if period)
     coverage = replace(
         result.coverage,
-        rows=cut.rows,
+        rows=rows,
         dimensions=tuple(
             {**dimension, "count": len(refs[label])}
             if (label := str(dimension["label"])) in refs
@@ -608,18 +678,17 @@ def leave_party_totals_out(
         ),
         entity_refs={label: frozenset(values) for label, values in refs.items()},
     )
-    cut_result = replace(
+    return replace(
         result,
-        frame_chunks=cut.frame_chunks,
-        frame_sha256=cut.frame_sha256,
-        content_version=mint_version_from_digest(cut.frame_sha256),
+        frame_chunks=frame_chunks,
+        frame_sha256=sha256,
+        content_version=mint_version_from_digest(sha256),
         coverage=coverage,
         series_statistics=statistics.finish(),
         output_profile=measure_output_profile_from_chunks(
-            cut.frame_chunks, role_columns=entity_columns, parties=parties
+            frame_chunks, role_columns=entity_columns, parties=parties
         ),
     )
-    return cut_result, cut.left_out
 
 
 def _left_out_refs(entries: Sequence[PartyTotalsLeftOutModel]) -> tuple[str, ...]:
@@ -789,6 +858,7 @@ __all__ = [
     "build_charge",
     "dfo_source",
     "leave_party_totals_out",
+    "leave_wrong_figures_out",
     "memory_fraction",
     "under_recorded_periods",
     "under_recorded_window",

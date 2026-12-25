@@ -138,6 +138,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     release_moved,
     serves_excluded_head,
 )
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
@@ -922,7 +923,7 @@ def _write_version(
     if written.files_written:
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
     if not any(written):
-        _state_unit_caution(tx, row, facts=facts)
+        _state_figure_cautions(tx, row, facts=facts)
         _state_written_amounts(tx, row, facts=facts)
     return written
 
@@ -938,16 +939,18 @@ def _state_written_amounts(
         v2_versions.state_facts(tx, row.version_id, {WRITTEN_AMOUNTS: now})
 
 
-def _state_unit_caution(
+def _state_figure_cautions(
     tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
 ) -> None:
-    """State on the locked `row`, which keeps its own facts, the warning of a build's `facts` that its
-    figures are not in the unit asked for (`other_amounts.other_amounts_caution`), in place of the one
-    it has, which goes where the build gives none."""
+    """State on the locked `row`, which keeps its own facts, the warnings of a build's `facts` that its
+    figures are not in the unit asked for (`other_amounts.other_amounts_caution`) or not their
+    publisher's (`wrong_figures.FIGURES_DIFFER`), in place of those it has, which go where the build
+    gives none."""
+    codes = UNIT_NOT_AS_STATED_CODES | {FIGURES_DIFFER}
     stated = cast("list[Mapping[str, object]]", row.facts.get("warnings") or [])
     built = cast("list[Mapping[str, object]]", facts.get("warnings") or [])
-    now = [each for each in built if each["code"] in UNIT_NOT_AS_STATED_CODES]
-    before = [each for each in stated if each["code"] in UNIT_NOT_AS_STATED_CODES]
+    now = [each for each in built if each["code"] in codes]
+    before = [each for each in stated if each["code"] in codes]
     if now != before and not row.inputs:
         others = [each for each in stated if each not in before]
         v2_versions.state_facts(tx, row.version_id, {"warnings": [*others, *now]})

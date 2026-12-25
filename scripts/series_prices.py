@@ -41,6 +41,10 @@ year for some series and not for others. It also fails where the graph no longer
 series the name listed for it, so that its entry can go, and where a place shares a currency from
 another year than is listed, as after one more country adopts the euro.
 
+The figures listed as wrong (`[[known_wrong]]`) are kept by hand, and writing the file keeps them.
+`--check` compares each with the World Bank's API. It fails where one agrees, so that its entry can go,
+where either has no figure to compare, and where the World Bank does not answer.
+
 Both need `SEARCH_GRAPH_BASE` and take `SEARCH_GRAPH_TOKEN` as `scripts/record_per_n_units.py` does.
 """
 
@@ -52,7 +56,7 @@ import re
 import sys
 import tomllib
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -67,6 +71,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
     SeriesCurrency,
     SeriesPrices,
+    known_wrong,
     packaged_series_prices,
 )
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
@@ -232,6 +237,10 @@ _LOCAL = re.compile(r"\bLCU\b|local currency|national currency", re.I)
 _AID = re.compile(r"worldBank/D[CT]_ODA_")
 _BASE_YEAR = re.compile(r"constant (?:prices of )?(\d{4})", re.I)
 _INDICATOR = "https://api.worldbank.org/v2/indicator/"
+_FIGURES = "https://api.worldbank.org/v2/country/{places}/indicator/{code}"
+# A figure further than this from its publisher's is wrong.
+_WRONG = 0.03
+_KNOWN_WRONG = re.compile(r"# Series with figures in the graph that are not.*?(?=\n\n# )", re.S)
 _HEADER = """\
 # The currency and prices of series of money whose variables do not state them in the graph.
 # Written by scripts/series_prices.py. A series is a World Bank measure, a UN indicator, or the
@@ -310,8 +319,20 @@ def check() -> None:
     """Compare each series at constant prices with its pair at current prices, in served values."""
     pairs = _pairs()
     dollars = _in_constant_dollars()
+    # A place can have some years of a series refused, and others served with a caution.
+    listed = [
+        {
+            (series, place): years
+            for series, places in known_wrong(treatment).items()
+            for place, years in places.items()
+        }
+        for treatment in ("refuse", "caution")
+    ]
+    series_places = {each for of_treatment in listed for each in of_treatment}
     values = _values(
-        {series for _, *each in pairs for series in each} | {*dollars.values(), _IN_USE, *_OUTPUT}
+        {series for _, *each in pairs for series in each}
+        | {*dollars.values(), _IN_USE, *_OUTPUT}
+        | {series for series, _ in series_places}
     )
     problems = unproven(pairs, values, declared=_base_years(), listed=_listed_apart())
     problems += misstated(_listed_places(), found=_stated(pairs, values, dollars=dollars))
@@ -320,6 +341,14 @@ def check() -> None:
     )
     misnamed = _misnamed()
     problems += renamed(misnamed, _graph_names(misnamed))
+    try:
+        published = _published(series_places)
+        for of_treatment in listed:
+            problems += corrected(of_treatment, values, published=published)
+    except (httpx.HTTPError, ValueError, LookupError, TypeError) as error:
+        problems.append(
+            f"the figures listed as wrong are not checked: no World Bank answer: {error!r}"
+        )
     if problems:
         raise SystemExit("\n".join(problems))
 
@@ -562,6 +591,50 @@ def _national_currencies() -> dict[str, str]:
         for place, named in of.items()
         if len(named) == 1 and place.startswith("country/")
     }
+
+
+def corrected(
+    listed: Mapping[tuple[str, str], Collection[int]],
+    values: Mapping[tuple[str, str], Mapping[str, float]],
+    *,
+    published: Mapping[tuple[str, str], Mapping[str, float]],
+) -> list[str]:
+    """The figures `listed` as wrong, by series and place, that agree in `values`, the graph's, with
+    those `published`, or that cannot be compared. A `range` is of the years that the graph has."""
+    problems = []
+    for (series, place), years in listed.items():
+        served, own = values.get((series, place), {}), published.get((series, place), {})
+        wanted = (
+            sorted(served) if isinstance(years, range) else [str(year) for year in sorted(years)]
+        )
+        compared = [year for year in wanted if year in served and own.get(year)]
+        agree = [year for year in compared if abs(served[year] / own[year] - 1) <= _WRONG]
+        absent = [year for year in wanted if year not in compared]
+        if agree:
+            problems.append(f"{series} at {place}: listed as wrong and right in {', '.join(agree)}")
+        if absent or not wanted:
+            problems.append(
+                f"{series} at {place}: nothing to compare in {', '.join(absent) or 'any year'}"
+            )
+    return problems
+
+
+def _published(series_places: Iterable[tuple[str, str]]) -> dict[tuple[str, str], dict[str, float]]:
+    """The World Bank's own figures of each series at its places, by year."""
+    places: dict[str, list[str]] = defaultdict(list)
+    for series, place in series_places:
+        places[series].append(place.removeprefix("country/"))
+    found: dict[tuple[str, str], dict[str, float]] = defaultdict(dict)
+    with httpx.Client(timeout=100) as world_bank:
+        for series, codes in places.items():
+            code = series.removeprefix(_WORLD_BANK).replace("_", ".")
+            url = _FIGURES.format(places=";".join(codes), code=code)
+            answer = world_bank.get(url, params={"format": "json", "per_page": 20_000})
+            _, rows = answer.raise_for_status().json()
+            for row in rows:
+                if row["value"] is not None:
+                    found[series, f"country/{row['countryiso3code']}"][row["date"]] = row["value"]
+    return found
 
 
 def _pairs() -> list[tuple[tuple[str, str], str, str]]:
@@ -905,6 +978,10 @@ def main(build: Path, world_bank: Path) -> None:
                     "",
                 ]
     file = Path(str(packaged_series_prices()))
+    kept = _KNOWN_WRONG.search(file.read_text("utf-8"))
+    if kept is None:
+        raise SystemExit("the file lists no figures known to be wrong")
+    lines += [kept[0], ""]
     file.write_text("\n".join(lines).rstrip() + "\n", "utf-8")
     pairs = _pairs()
     dollars = _in_constant_dollars()
