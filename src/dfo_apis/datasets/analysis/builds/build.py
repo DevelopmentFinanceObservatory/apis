@@ -170,10 +170,12 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     summed_codes,
 )
 from dfo_apis.datasets.analysis.builds.absent_years import (
+    RECEIVED,
     Codes,
     Runs,
     base_read,
     counted_years,
+    publisher_variables,
     reported_with,
     runs,
     with_codes,
@@ -395,6 +397,7 @@ from dfo_data_tools.indexes.code_index.views.additivity import dimensionless
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FIRST_YEAR_COLUMN, LAST_YEAR_COLUMN
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
@@ -640,7 +643,9 @@ class Recorded:
 type ReportedYears = Mapping[str, Mapping[str, Sequence[Sequence[int]]]]
 """The runs of years in which each donor reported, by base version and the donors of a line, an
 empty name for every donor of the dataset, and those in which any donor has an amount under the
-codes of a line, by the codes (`absent_years.YEARS_REPORTED`)."""
+codes of a line, by the codes (`absent_years.YEARS_REPORTED`). Beside them is the run from the first
+to the last year in which each recipient had aid, by its id after `absent_years.RECEIVED`, empty
+where not known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1957,11 +1962,31 @@ class StoredVersions:
                 )
             return years_in(found[key])
 
+        @functools.cache
+        def spans() -> dict[str, tuple[int, int]]:
+            held = coverage().grouped(by=("recipient",), variables=publisher_variables(refs, index))
+            return {
+                row["recipient"]: (row[FIRST_YEAR_COLUMN], row[LAST_YEAR_COLUMN])
+                for row in held.to_pylist()
+            }
+
+        def received(recipients: frozenset[str]) -> tuple[int, int] | None:
+            for each in recipients:
+                if (key := RECEIVED + each) not in found:
+                    span = spans().get(each, ()) if recorded is None else ()
+                    held = [span] if span else (recorded or {}).get(key, ())
+                    found[key] = [list(run) for run in held]
+            years = [found[RECEIVED + each] for each in recipients]
+            if not years or not all(years):
+                return None
+            return min(run[0][0] for run in years), max(run[-1][1] for run in years)
+
         return counted_years(
             read,
             self._definition(version.dataset_id),
             reported=functools.cache(reported),
             in_use=functools.cache(in_use),
+            received=functools.cache(received),
             newest=None if version.release == self.release else int(to or 0),
         )
 

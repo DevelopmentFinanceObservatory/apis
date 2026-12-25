@@ -13,6 +13,9 @@ either year by the same rule. All leave these out:
   came into use later, or its figures for the year are not out.
 - A year its source has only part of, such as the current one in IATI, which the source's import
   marks (`dfo_data_tools.indexes.source_facts.held_back`) and a coverage read leaves out.
+- A year before the first or after the last in which a recipient has any amount in the tables of the
+  same publisher (`publisher_variables`): South Sudan has none before 2010, and Chile none after
+  2017. A line that adds several recipients counts from the first of them to the last.
 - A year outside those the input asked for, which nobody read.
 - A year in which a line has rows of group totals alone, which the read of an input left out.
 - A year after the last an input has, where a later release than the input's gives the coverage.
@@ -21,8 +24,8 @@ An input counts by this rule where each step between it and the mean or change k
 a year. A value that a step chose, divided or compared can be missing for another reason, as can an
 amount whose conversion has no deflator or rate.
 
-A version records the years its donors reported and its codes were in use (`YEARS_REPORTED`), so a rebuild of it repeats its
-figures. A version without that member read the years with a row alone, and so does its rebuild,
+A version records the years its donors reported and its codes were in use, and the first and last
+year of aid of its recipients (`YEARS_REPORTED`), so a rebuild of it repeats its figures. A version without that member read the years with a row alone, and so does its rebuild,
 while its dataset is built again (`staleness.StaleReason.ABSENT_YEARS`).
 """
 
@@ -43,18 +46,26 @@ from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.serving.builds.unstated_parties import YEARS_REPORTED
 from dfo_apis.stores.database.v2_versions import Version
-from dfo_data_tools.indexes.code_index.model.declarations import ABSENT_YEARS_READ_ZERO
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    ABSENT_YEARS_READ_ZERO,
+    IATI,
+    OECD_AID_TABLES,
+)
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 
 _DONORS = frozenset(party_roles_on("origin"))
 """The columns that name a donor: the provider, and in IATI the agency that extends the money."""
+_RECIPIENTS = frozenset(party_roles_on("destination"))
 _BASIS = ("financialFlowType", "financialObligationType", "nettingBasis")
 """The properties that say on what basis an amount is measured, beside its five-tuple."""
 
 type Runs = list[list[int]]
 """Years as the first and last of each run of them."""
+
+RECEIVED = "to "
+"""What a recipient's years of aid are recorded under, before its id: a donor's have the id alone."""
 
 type Codes = frozenset[tuple[str, frozenset[str]]]
 """The values that some columns of codes or variables keep (`with_codes`)."""
@@ -137,6 +148,16 @@ def reported_with(refs: Collection[str], index: CodeIndex) -> tuple[str, ...]:
     )
 
 
+def publisher_variables(refs: Collection[str], index: CodeIndex) -> tuple[str, ...]:
+    """Every variable of the tables that say when the recipients of the amounts `refs` had aid:
+    their own, and with one that is or comes from an OECD table, all of the OECD's."""
+    rows = [index.statvar_by_dcid(bare_dcid(ref)) for ref in refs]
+    tables = {dataset for row in rows if row is not None for dataset in row.datasets}
+    if IATI not in tables:
+        tables |= OECD_AID_TABLES
+    return tuple(row.dcid for row in index.statvars if not tables.isdisjoint(row.datasets))
+
+
 def with_codes(
     refs: Collection[str], kept: Codes, index: CodeIndex
 ) -> tuple[frozenset[str], str] | None:
@@ -179,13 +200,15 @@ def counted_years(
     *,
     reported: Callable[[frozenset[str]], frozenset[int]],
     in_use: Callable[[Codes], frozenset[int] | None],
+    received: Callable[[frozenset[str]], tuple[int, int] | None],
     newest: int | None,
 ) -> ZeroYears | None:
     """The years without a row that a step over years of `read` counts as zero. `definition` is that of its
     base, as either identity version writes it, `reported` gives the years in which any of
     some donors reported, of every donor for none, and `in_use` those in which any donor has an
-    amount under some codes, `None` for codes that leave out no variable of the base. `newest` is the last year the coverage may
-    say anything of. `None` where the input states one year, or its steps keep none of its donors."""
+    amount under some codes, `None` for codes that leave out no variable of the base. `received`
+    gives the first and last year in which any of some recipients had aid, `None` where that is not
+    known. `newest` is the last year the coverage may say anything of. `None` where the input states one year, or its steps keep none of its donors."""
     window = definition.get("requested_window") or definition.get("window") or {}
     first, last = (
         window.get("start_year", window.get("from")),
@@ -198,7 +221,16 @@ def counted_years(
     donor_keys = ("provider", "origin", *sorted(_DONORS))
     if bound := next((roles[key] for key in donor_keys if roles.get(key)), None):
         named = frozenset(map(bare_dcid, [bound] if isinstance(bound, str) else bound))
+    to: frozenset[str] = frozenset()
+    if bound := next(
+        (roles[key] for key in ("recipient", "destination", *_RECIPIENTS) if roles.get(key)), None
+    ):
+        to = frozenset(map(bare_dcid, [bound] if isinstance(bound, str) else bound))
     periods = [each for each in read.predicates if each["column"] == TIME_PERIOD_COLUMN]
+    for each in read.predicates:
+        if each["kind"] == "category_match" and each["column"] in _RECIPIENTS:
+            kept = frozenset(map(bare_dcid, each["values"]))
+            to = to & kept or kept
     # A predicate on the kind or level of a donor names none, so only a line of one donor tells.
     told = True
     for each in read.predicates:
@@ -232,11 +264,16 @@ def counted_years(
             for column, cell in cells.items()
             if _is_code(column)
         ]
+        recipients = frozenset(
+            bare_dcid(cell) for column, cell in cells.items() if column in _RECIPIENTS
+        )
+        span = received(recipients or to)
         used = in_use(frozenset((*coded, *of_cells)))
         return frozenset(
             year
             for year in reported(donors or frozenset())
             if (used is None or year in used)
+            and (span is None or span[0] <= year <= span[1])
             and (newest is None or year <= newest)
             and str(year) not in read.without
             and all(_passes(year, each) for each in periods)

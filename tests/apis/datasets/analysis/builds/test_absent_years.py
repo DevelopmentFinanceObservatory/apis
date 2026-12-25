@@ -10,7 +10,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.absent_years import runs, with_codes, years_in
+from dfo_apis.datasets.analysis.builds.absent_years import RECEIVED, runs, with_codes, years_in
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
@@ -31,6 +31,10 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _NET = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
 _LOANS = "Amount_FinancialFlow_Net_Disbursement_DACTypeOfFinanceNonGrants_DAC2aAidType218_Nominal"
+_CREDITOR = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110"
+    "_CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
+)
 _GROSS = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 _FRA, _DEU, _KOR = "country/FRA", "country/DEU", "country/KOR"
 _AGO, _KEN = "country/AGO", "country/KEN"
@@ -333,6 +337,45 @@ def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, 
         assert [each["id"] for each in late["params"]["members"]] == [_KOR]
         repeated = build.Recorded(period=period, document=document)
         assert document == build.resolution(None, recorded=repeated, growth_from={}, left_out=[])
+
+
+@pytest.mark.parametrize(
+    ("of_grants", "mean"),
+    [((), 12 / 3), ([2020, 2022], 12 / 4)],
+    ids=["one-table", "another-table"],
+)
+def test_a_recipient_counts_as_zero_between_its_first_and_last_year_of_aid(of_grants, mean):
+    """Angola has aid in 2019 and 2021 alone, or up to 2022 in another table of the OECD."""
+    rows = [row for row in _ROWS if row[1] == _AGO]
+    aid = [
+        (_NET, "f0", _FRA, _KEN, list(range(2010, 2023))),
+        (_NET, "f0", _FRA, _AGO, [2019, 2021]),
+        *([(_CREDITOR, "f1", _DEU, _AGO, list(of_grants))] if of_grants else []),
+    ]
+    index = build_coverage_index(
+        aid,
+        role_names=dict.fromkeys(
+            (_NET, _CREDITOR),
+            RoleNames(donor="financingProvider", recipient="financingRecipient"),
+        ),
+    )
+    source = replace(_source(rows, _REPORTED), coverage=lambda: index)
+
+    figures, _, read = _run(source, _MEAN)
+    again, _, _ = _run(replace(source, recorded_years=read.years_reported), _MEAN)
+    assert figures == again == {_AGO: mean}
+
+    [years] = read.years_reported.values()
+    unbounded = {_A.version_id: {key: years[key] for key in years if not key.startswith(RECEIVED)}}
+    before, _, _ = _run(replace(source, recorded_years=unbounded), _MEAN)
+    assert before == {_AGO: 12 / 5}
+
+    assert source.definition is not None
+    of_one = {**source.definition, "roles": {"provider": [_FRA], "recipient": [_AGO]}}
+    by_donor = {**_MEAN, "by": "provider"}
+    total = {"as": "s", "op": "aggregate", "by": "provider", "operation": "sum"}
+    summed, _, _ = _run(replace(source, definition=of_one), total, by_donor)
+    assert summed == {_FRA: mean}
 
 
 @pytest.mark.parametrize("operation", ["sum", "max"])

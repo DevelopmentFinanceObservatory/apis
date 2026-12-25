@@ -512,6 +512,9 @@ average over years counts that year as zero. A total over aid types that lacks o
 a part the donor never reported, so DAC1 reads an absent code as unknown. A calculation of `/v2`
 alone reads this, and no release holds it. A dataset not named here, such as climate finance or
 debt, keeps an average over the years with a row."""
+OECD_AID_TABLES: frozenset[str] = frozenset({CRS, DAC1, DAC2A, _DAC2B})
+"""The tables of aid that the OECD publishes. A recipient that is thin in one of them, with a gap at
+either end, has the years of the others, so what a year without a row says of it reads them all."""
 DATASETS: tuple[DatasetDeclaration, ...] = (
     DatasetDeclaration(
         id=CRS,
