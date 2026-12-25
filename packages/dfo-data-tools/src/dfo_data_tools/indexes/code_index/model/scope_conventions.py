@@ -17,6 +17,9 @@ labels, and `REGION_READINGS` names the graph regions a DAC dataset counts as th
 region. `search.scope` reads them all, and `dfo_data_tools.release.parts.declarations` hashes the tables
 beside the other declarations, so a change to one moves the declarations hash and the scope
 rule version.
+
+`OECD_HEADLINE` holds the words that ask for the OECD's headline. Search reads them from the code
+alone, and they are in neither hash.
 """
 
 from __future__ import annotations
@@ -454,6 +457,28 @@ MEASURE_BASIS_CONVENTIONS: tuple[BasisConvention, ...] = (
         dataset=CRS,
         note="CRS gross disbursements",
     ),
+)
+
+
+@dataclass(frozen=True)
+class HeadlineWords:
+    """The words that name the OECD's headline, and the one line it counts.
+
+    `word` names it alone or before one of `nouns`. The headline is a provider's total of
+    `line`, a (property, code) pair, on the basis the `shape` rows of
+    `MEASURE_BASIS_CONVENTIONS` give the asked years."""
+
+    word: str
+    nouns: frozenset[str]
+    shape: PartShape
+    line: tuple[str, str]
+
+
+OECD_HEADLINE = HeadlineWords(
+    word="headline",
+    nouns=frozenset({"figure", "number"}),
+    shape="donor_only",
+    line=("dac1AidType", DAC1_TOTAL_ODA),
 )
 
 # A named provider's total of a CRS sector, or of a part the CRS serves for a recipient, counts

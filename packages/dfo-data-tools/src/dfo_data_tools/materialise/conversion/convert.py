@@ -26,6 +26,10 @@ row, and the record identifies each entity with the years it lost
 nothing the record could list, so it refuses with `deflator_missing` (`None@year`). Whether
 a request left with no row refuses is the caller's decision across its members
 (`member_conversion.refuse_if_every_row_omitted`).
+A component of a composite leaves out a row whose own year lacks a rate too
+(`convert_member_marked`'s `leave_out_missing_rates`) and records the year
+(`ConversionRecord.rate_omitted`), since the composite may not serve that year. A missing
+base-year rate refuses every conversion.
 Every projected term, the base-year terms included, converts under `FlagProjected` and
 records its key. Under `RefuseProjected` a projected base-year term refuses with
 `base_year_projected` and any other projected term counts as a gap. Error priority is
@@ -180,6 +184,16 @@ class ResolvedUnitRequest:
     base_year: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class RateOmission:
+    """The rows of `year` a conversion left out for a missing exchange rate: how many, and the
+    `currency@year` keys the rate table lacks, sorted and uncapped."""
+
+    year: int
+    rows: int
+    keys: tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class ConversionRecord:
     """Recipe/table versions and fallback/projection counts for one member. `table_provenance_id`
@@ -196,7 +210,10 @@ class ConversionRecord:
     currency left out because no single currency names it (`currency_unmapped_omitted`).
     `deflator_omitted` has every entity, sorted, whose rows a constant-price conversion
     left out because the deflator table lacks its value, each with the years of those rows,
-    sorted and uncapped (`deflator_missing_omitted`). No other conversion omits a row."""
+    sorted and uncapped (`deflator_missing_omitted`). `rate_omitted` has every year, in
+    order, whose rows a component of a composite left out for a missing exchange rate
+    (`RateOmission`), which `composite.compose_components` settles. No other conversion omits
+    a row."""
 
     recipe_id: str
     exchange_rate_table_version: str
@@ -211,6 +228,22 @@ class ConversionRecord:
     projected_examples: tuple[str, ...]
     omitted_entities: tuple[str, ...] = ()
     deflator_omitted: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    rate_omitted: tuple[RateOmission, ...] = ()
+
+
+def _joined_rate_omissions(parts: Iterable[RateOmission]) -> tuple[RateOmission, ...]:
+    """One `RateOmission` per year of `parts`, in order, its rows summed and keys joined."""
+    by_year: dict[int, list[RateOmission]] = {}
+    for part in parts:
+        by_year.setdefault(part.year, []).append(part)
+    return tuple(
+        RateOmission(
+            year=year,
+            rows=sum(part.rows for part in held),
+            keys=tuple(sorted({key for part in held for key in part.keys})),
+        )
+        for year, held in sorted(by_year.items())
+    )
 
 
 def _omitted_years(
@@ -254,8 +287,11 @@ def split_record[K](
     record: ConversionRecord, markers: RowMarkers, *, row_keys: Sequence[K]
 ) -> dict[K, ConversionRecord]:
     """`record` split over the observation group `row_keys` names for each converted row: one record per
-    distinct key, in first-seen order, counting and naming that observation group's markers alone. Every
-    other field is the member's, so `merged_record` of the parts is `record`."""
+    distinct key, in first-seen order, counting and naming that observation group's markers alone. The
+    rows a missing rate left out (`rate_omitted`) stay on the member's record, since no
+    converted row stands for them. Every other field is the member's, so `merged_record` of
+    the parts is `record` but for `rate_omitted`."""
+    record = replace(record, rate_omitted=())
     fallback: dict[K, list[tuple[int, tuple[str, str]]]] = {key: [] for key in row_keys}
     projected: dict[K, list[tuple[int, str]]] = {key: [] for key in row_keys}
     for marker in markers.fallback:
@@ -280,8 +316,9 @@ def _trace_key(record: ConversionRecord) -> tuple[str, str, str | None]:
 def merged_record(records: Sequence[ConversionRecord]) -> ConversionRecord | None:
     """One record for rows converted in several parts under one recipe and tables: the
     parts' counts summed, their distinct examples sorted and capped at
-    `MAX_NAMED_ENTITIES`, every part's omitted entities, sorted, and every part's
-    deflator omissions, each entity's years joined. None for no part.
+    `MAX_NAMED_ENTITIES`, every part's omitted entities, sorted, every part's
+    deflator omissions, each entity's years joined, and every part's rate omissions, each
+    year's joined. None for no part.
 
     Every part must share the recipe and both table versions, the key of one
     `ManifestTrace.conversion` entry. Parts that differ raise `MaterialisationUsageError`,
@@ -317,6 +354,9 @@ def merged_record(records: Sequence[ConversionRecord]) -> ConversionRecord | Non
             for record in records
             for entity, years in record.deflator_omitted
             for year in years
+        ),
+        rate_omitted=_joined_rate_omissions(
+            omission for record in records for omission in record.rate_omitted
         ),
     )
 
@@ -441,13 +481,17 @@ def _apply_fallback(
 @dataclass
 class Terms:
     """Gap and projection bookkeeping shared by every term lookup of one member.
-    `deflator_gap_rows` marks the rows a missing deflator leaves out."""
+    `deflator_gap_rows` marks the rows a missing deflator leaves out. With
+    `leave_out_missing_rates`, `rate_gaps` marks the rows each `currency@year` key missing in
+    a row's own year leaves out, and those keys are no gap."""
 
     skip: pa.Array
     converted: frozenset[str]
     gaps: dict[str, set[str]]
     projected: list[tuple[int, str]]
     deflator_gap_rows: pa.Array | None = None
+    leave_out_missing_rates: bool = False
+    rate_gaps: list[tuple[str, pa.Array]] = field(default_factory=list)
 
     def leave_out(self, rows: pa.Array) -> None:
         """Marks `rows` as left out for a missing deflator."""
@@ -462,6 +506,13 @@ class Terms:
         if self.deflator_gap_rows is None:
             return pa.repeat(pa.scalar(False), len(self.skip))
         return self.deflator_gap_rows
+
+    def rate_gap_rows(self) -> pa.Array | None:
+        """The rows a missing rate leaves out, None when it leaves out none."""
+        rows: pa.Array | None = None
+        for _key, marked in self.rate_gaps:
+            rows = marked if rows is None else array_kernel("or_", rows, marked)
+        return rows
 
 
 def _pair_codes(keys: pa.Array, years: pa.Array) -> tuple[pa.Array, list[tuple[object, object]]]:
@@ -496,15 +547,27 @@ def term_values(
     after checking every term. A row missing the deflator of a named entity in a named year
     joins `terms.deflator_gap_rows`, the rows a conversion leaves out; a deflator term with
     no entity or year refuses (`DEFLATOR_UNKEYED`), since no record could name the row it
-    would leave out. A converted projected term records its row and key in
-    `terms.projected`, in row order."""
+    would leave out. Under `terms.leave_out_missing_rates` a row missing a rate in its own
+    year joins `terms.rate_gaps` under the missing key. A converted projected term records its
+    row and key in `terms.projected`, in row order."""
     missing_cause = "rate_missing" if kind == "exchange_rate" else "deflator_missing"
     refused_cause = "base_year_projected" if at_base_year else missing_cause
+    rate_left_out = terms.leave_out_missing_rates and kind == "exchange_rate" and not at_base_year
     codes, pairs = _pair_codes(keys, years)
     read = array_kernel("unique", array_kernel("filter", codes, array_kernel("invert", terms.skip)))
     outcomes: list[_TermOutcome] = [(None, False, None)] * len(pairs)
     for code in cast("list[int]", read.to_pylist()):
         key_entity, year = pairs[code]
+        if (
+            rate_left_out
+            and year is not None
+            and _held(lookup, terms, key=(key_entity, year)) is None
+        ):
+            marked = array_kernel("equal", codes, pa.scalar(code, pa.int64()))
+            terms.rate_gaps.append(
+                (f"{key_entity}@{year}", array_kernel("and_not", marked, terms.skip))
+            )
+            continue
         outcomes[code] = _term_outcome(
             lookup,
             terms,
@@ -536,6 +599,17 @@ def term_values(
         )
     values = per_row(pa.array([outcome[0] for outcome in outcomes], type=pa.float64()))
     return array_kernel("if_else", terms.skip, pa.scalar(None, pa.float64()), values)
+
+
+def _held(
+    lookup: Mapping[tuple[str, int], tuple[float, str]],
+    terms: Terms,
+    *,
+    key: tuple[object, object],
+) -> tuple[float, str] | None:
+    """The value and facet `lookup` has for `key` under a facet `terms` converts with."""
+    found = lookup.get(cast("tuple[str, int]", key))
+    return found if found is not None and found[1] in terms.converted else None
 
 
 type _TermOutcome = tuple[float | None, bool, str | None]
@@ -624,6 +698,7 @@ def _gather_terms(
     skip: pa.Array,
     exchange_rate_table: RateTable,
     deflator_table: RateTable | None,
+    leave_out_missing_rates: bool = False,
 ) -> _GatheredTerms:
     """Look up every term the formula reads for rows given as their target currency,
     deflator-role entity (constant prices only) and year, adding missing and refused terms
@@ -640,6 +715,7 @@ def _gather_terms(
         converted=converted_facets(recipe.forecast_policy),
         gaps={cause: set() for cause in GAP_PRIORITY},
         projected=[],
+        leave_out_missing_rates=leave_out_missing_rates,
     )
     keys: dict[TermKey, pa.Array] = {
         "native": pa.repeat(pa.scalar(native_currency, pa.string()), n),
@@ -730,6 +806,7 @@ class _MemberInputs:
     declared_roles: tuple[str, ...]
     exchange_rate_table: RateTable
     deflator_table: RateTable | None
+    leave_out_missing_rates: bool
 
 
 def _gather_rows(
@@ -759,6 +836,7 @@ def _gather_rows(
         skip=skip,
         exchange_rate_table=inputs.exchange_rate_table,
         deflator_table=inputs.deflator_table,
+        leave_out_missing_rates=inputs.leave_out_missing_rates,
     )
     if r_role is not None:
         basis = inputs.recipe.deflator_entity_roles[r_role]
@@ -766,18 +844,50 @@ def _gather_rows(
     return gathered, deflator_entities, years
 
 
+def _rate_omissions(terms: Terms, years: pa.Array) -> tuple[RateOmission, ...]:
+    """The rows `terms` leaves out for a missing rate, by the year `years` has for each. A row
+    missing two rates counts once in its year."""
+    dropped = terms.rate_gap_rows()
+    if dropped is None:
+        return ()
+    counted = (
+        pa.table({"year": array_kernel("filter", years, dropped)})
+        .group_by("year", use_threads=False)
+        .aggregate([("year", "count")])
+    )
+    keys: dict[int, list[str]] = {}
+    for key, marked in terms.rate_gaps:
+        for year in array_kernel("unique", array_kernel("filter", years, marked)).to_pylist():
+            keys.setdefault(cast("int", year), []).append(key)
+    return tuple(
+        RateOmission(
+            year=entry["year"], rows=entry["year_count"], keys=tuple(sorted(keys[entry["year"]]))
+        )
+        for entry in cast("list[dict[str, int]]", counted.sort_by("year").to_pylist())
+    )
+
+
+type _DeflatorOmissions = tuple[tuple[str, tuple[int, ...]], ...]
+
+
 def _gather_kept(
     rows: pa.Table, inputs: _MemberInputs
-) -> tuple[pa.Table, _GatheredTerms, tuple[tuple[str, tuple[int, ...]], ...]]:
+) -> tuple[pa.Table, _GatheredTerms, _DeflatorOmissions, tuple[RateOmission, ...]]:
     """The rows a conversion keeps, their terms, and the rows it leaves out for a missing
-    deflator, by entity and year. Raises the refusing gaps (`_REFUSING_GAPS`) of every row
-    first, so a rate gap refuses even in a row a missing deflator leaves out. The kept rows'
-    terms are gathered again, so markers index the kept rows."""
+    deflator, by entity and year, and for a missing rate, by year. A row missing both counts
+    as missing its rate. Raises the refusing gaps (`_REFUSING_GAPS`) of every row no missing
+    rate leaves out first, so a rate gap that refuses does so even in a row a missing deflator
+    leaves out. The kept rows' terms are gathered again, so markers index the kept rows."""
     gathered, deflator_entities, years = _gather_rows(rows, inputs)
+    unrated = gathered.terms.rate_gap_rows()
+    rate_omitted = _rate_omissions(gathered.terms, years)
+    if unrated is not None:
+        rows = rows.filter(array_kernel("invert", unrated))
+        gathered, deflator_entities, years = _gather_rows(rows, inputs)
     _raise_if_gaps(gathered.terms.gaps, causes=_REFUSING_GAPS)
     dropped = gathered.terms.deflator_gap_rows
     if dropped is None or not _any(dropped):
-        return rows, gathered, ()
+        return rows, gathered, (), rate_omitted
     assert deflator_entities is not None  # a deflator gap reads a deflator entity
     # A left-out row reads a keyed deflator term: an unkeyed one refuses (`DEFLATOR_UNKEYED`).
     omitted_pairs = (
@@ -801,7 +911,7 @@ def _gather_kept(
     kept = rows.filter(array_kernel("invert", dropped))
     gathered, _entities, _years = _gather_rows(kept, inputs)
     assert gathered.terms.deflator_gap_rows is None or not _any(gathered.terms.deflator_gap_rows)
-    return kept, gathered, omitted
+    return kept, gathered, omitted, rate_omitted
 
 
 def convert_member_marked(
@@ -814,6 +924,7 @@ def convert_member_marked(
     declared_roles: tuple[str, ...],
     exchange_rate_table: RateTable,
     deflator_table: RateTable | None = None,
+    leave_out_missing_rates: bool = False,
 ) -> tuple[pa.Table, ConversionRecord, RowMarkers]:
     """Converts one member's observation table using supplied rate tables, and returns the
     rows each fallback and projection marker came from (`RowMarkers`), from which the
@@ -825,18 +936,19 @@ def convert_member_marked(
     year, or a role-shaped target omits a bound entity. An unknown forecast policy raises
     `UpstreamResponseError`. Missing or refused rates, and a projected base-year term under
     `RefuseProjected`, raise `RateCoverageGapError`. A row missing a deflator is left out
-    and named in the record's `deflator_omitted`. Markers index the rows kept."""
-    rows, gathered, omitted = _gather_kept(
-        rows,
-        _MemberInputs(
-            unit_request=unit_request,
-            recipe=recipe,
-            native_currency=native_currency,
-            declared_roles=declared_roles,
-            exchange_rate_table=exchange_rate_table,
-            deflator_table=deflator_table,
-        ),
+    and named in the record's `deflator_omitted`. With `leave_out_missing_rates` a row
+    missing a rate in its own year is left out and counted in the record's `rate_omitted`,
+    for a caller that refuses where it serves that year. Markers index the rows kept."""
+    inputs = _MemberInputs(
+        unit_request=unit_request,
+        recipe=recipe,
+        native_currency=native_currency,
+        declared_roles=declared_roles,
+        exchange_rate_table=exchange_rate_table,
+        deflator_table=deflator_table,
+        leave_out_missing_rates=leave_out_missing_rates,
     )
+    rows, gathered, omitted, rate_omitted = _gather_kept(rows, inputs)
     v = observed_values(rows[VALUE_COLUMN])
     terms = gathered.terms
     if unit_request.prices == "current":
@@ -879,6 +991,7 @@ def convert_member_marked(
         projected_count=0,
         projected_examples=(),
         deflator_omitted=omitted,
+        rate_omitted=rate_omitted,
     )
     markers = RowMarkers(fallback=tuple(gathered.fallback), projected=tuple(terms.projected))
     return (

@@ -341,11 +341,7 @@ def judge(
     answers = tuple(answers)
     served = tuple(served) or (None,) * len(answers)
     uncovered = tuple(uncovered) or (None,) * len(answers)
-    elected_uncovered = (
-        tuple(q for q in state.query_qualifiers if q.evidence == "uncovered")
-        if state is not None
-        else None
-    )
+    elected_uncovered = coverage_records(state, None) if state is not None else None
     values = [r for r in requirements if isinstance(r.rule, ValueRule)]
     outcomes: list[tuple[Outcome, ...]] = []
     slot_terms: list[dict[int, ResolvedQualifier]] = []
@@ -734,6 +730,15 @@ def record_reading(state: ResolveState, records: Sequence[ResolvedQualifier]) ->
     state.requirements = _record_unbound(
         tuple(r for r in state.requirements if r.rule != "unbound"), state.query_qualifiers
     )
+
+
+def coverage_records(
+    state: ResolveState, own: tuple[ResolvedQualifier, ...] | None
+) -> tuple[ResolvedQualifier, ...]:
+    """The coverage records of an answer: `own`, a candidate's, else the elected reading's."""
+    if own is not None:
+        return own
+    return tuple(q for q in state.query_qualifiers if q.evidence == "uncovered")
 
 
 def record_coverage(state: ResolveState, records: Sequence[ResolvedQualifier]) -> None:

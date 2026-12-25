@@ -1,0 +1,102 @@
+"""Whether an answer is the OECD's headline (`scope_conventions.OECD_HEADLINE`), read from the
+identity it states.
+
+The headline is a donor's total ODA, net flows to 2017 and grant equivalents from 2018. A donor
+is a country, the EU Institutions, which are a member of the DAC, or a group of countries, whose
+headline is the sum of its members' (`provider.counts_as_donor`). A multilateral organisation has
+no headline of its own, since donors' totals already count what they pay into it."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+    legacy_read_identity,
+)
+from dfo_apis.search.scope.axes.basis import (
+    GRANT_EQUIVALENT_HEADLINE_FROM,
+    HEADLINE_OPTION,
+    basis_binding,
+    convention,
+    held_option,
+    identity_part_shape,
+    identity_window,
+    window_class,
+)
+from dfo_apis.search.scope.axes.provider import counts_as_donor
+from dfo_apis.search.scope.composite import donor_years, table_document
+from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
+from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.search.scope.vocabulary import measure_basis_option_id
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    BASIS_MEASURES,
+    OECD_HEADLINE,
+    MeasureBasis,
+)
+
+
+def is_headline(identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: bool) -> bool:
+    """Whether `identity`, the one an answer states, is the OECD's headline: the headline line
+    of donors alone, on the basis the convention gives the asked years, with every donor on it
+    in each of them (`_all_on_basis`). An answer that names no provider lists each one, and
+    without the groups' totals where `totals_left_out`."""
+    if identity_part_shape(identity, facts.index) not in (OECD_HEADLINE.shape, None):
+        return False
+    prop, code = OECD_HEADLINE.line
+    lines = [
+        slot.binding.ref
+        for slot in legacy_read_identity(identity).slots
+        if slot.property == prop and isinstance(slot.binding, IdentityBindingValue)
+    ]
+    window = window_class(identity_window(identity))
+    basis = convention(OECD_HEADLINE.shape, window).basis
+    option = HEADLINE_OPTION if basis == "oecd_headline" else measure_basis_option_id(basis)
+    if lines != [code] or held_option(identity) != option:
+        return False
+    net, grant_equivalents = (
+        _years_on(identity, basis, facts=facts) for basis in ("net", "grant_equivalent")
+    )
+    providers = identity.entities.get("origin") or [
+        party
+        for party in {*net, *grant_equivalents}
+        if not (totals_left_out and facts.index.party_kind_of(party, ()) == "total")
+    ]
+    return (
+        bool(providers)
+        and all(counts_as_donor(party, facts.index) for party in providers)
+        and _all_on_basis(providers, net=net, grant_equivalents=grant_equivalents)
+    )
+
+
+def _all_on_basis(
+    providers: Iterable[str],
+    *,
+    net: Mapping[str, frozenset[int]],
+    grant_equivalents: Mapping[str, frozenset[int]],
+) -> bool:
+    """Whether each provider publishes grant equivalents in every asked year from 2018 it
+    publishes net flows in. A provider that does not has no headline in that year."""
+    return all(
+        year < GRANT_EQUIVALENT_HEADLINE_FROM or year in grant_equivalents.get(party, frozenset())
+        for party in providers
+        for year in net.get(party, frozenset())
+    )
+
+
+def _years_on(
+    identity: BaseIdentity, basis: MeasureBasis, *, facts: ScopeFacts
+) -> Mapping[str, frozenset[int]]:
+    """The asked years each provider of `identity` has data in on `basis`
+    (`composite.donor_years`), empty where the table publishes no such series."""
+    bindings = [basis_binding(row) for row in BASIS_MEASURES]
+    binding = next(
+        bound for row, bound in zip(BASIS_MEASURES, bindings, strict=True) if row.basis == basis
+    )
+    try:
+        switched = apply_binding(legacy_read_identity(identity), binding, bindings)
+    except ScopeTableError:
+        return {}
+    document = table_document(switched, facts.index)
+    return {} if document is None else donor_years(document, facts=facts)

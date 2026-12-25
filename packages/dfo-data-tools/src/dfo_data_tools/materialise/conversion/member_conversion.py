@@ -320,7 +320,8 @@ class MemberConversionPlan:
     """A member's conversion plan, resolved before observation fetch.
     Uniform targets include preloaded tables. Role-shaped targets load tables
     in `apply_member_conversion`, using this plan's graph, SDMX client, cache,
-    and deadline. `__post_init__` enforces the decision invariant.
+    and deadline. `leave_out_missing_rates` is the request's. `__post_init__` enforces the
+    decision invariant.
     """
 
     unit_request: UnitRequest
@@ -339,6 +340,7 @@ class MemberConversionPlan:
     sdmx: SdmxClient
     rate_cache: RateTableCache
     deadline: float | None = None
+    leave_out_missing_rates: bool = False
 
     def __post_init__(self) -> None:
         shapes = (
@@ -407,6 +409,7 @@ def plan_member_conversion(
         sdmx=sdmx,
         rate_cache=rate_cache,
         deadline=deadline,
+        leave_out_missing_rates=request.leave_out_missing_rates,
     )
 
 
@@ -595,6 +598,7 @@ def _apply(
             declared_roles=plan.declared_roles,
             exchange_rate_table=plan.exchange_rate_table,
             deflator_table=plan.deflator_table,
+            leave_out_missing_rates=plan.leave_out_missing_rates,
         )
 
     assert plan.spec_role is not None
@@ -655,6 +659,7 @@ def _apply_role_shaped(
         declared_roles=plan.declared_roles,
         exchange_rate_table=exchange_rate_table,
         deflator_table=deflator_table,
+        leave_out_missing_rates=plan.leave_out_missing_rates,
     )
     return converted, replace(record, omitted_entities=currencies.unmapped), markers
 
@@ -676,10 +681,14 @@ def refuse_if_every_row_omitted(
     (`ConversionRecord.omitted_entities`), else `deflator_missing` naming each entity and
     year the deflator table lacks (`ConversionRecord.deflator_omitted`). A request that
     serves a row keeps it and warns `currency_unmapped_omitted` or
-    `deflator_missing_omitted` instead. One that omitted nothing returns."""
+    `deflator_missing_omitted` instead. One that omitted nothing returns, and so does a
+    component of a composite that left out rows for a missing rate
+    (`ConversionRecord.rate_omitted`), which `composite.compose_components` settles."""
     if served_rows:
         return
     converted = [record for record in records if record is not None]
+    if any(record.rate_omitted for record in converted):
+        return
     omitted = {entity for record in converted for entity in record.omitted_entities}
     if omitted:
         raise currency_unmapped_error(omitted)

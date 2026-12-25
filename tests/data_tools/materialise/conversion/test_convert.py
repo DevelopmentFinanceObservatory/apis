@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import cast
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
 from dfo_data_tools.materialise.conversion import convert as convert_module
 from dfo_data_tools.materialise.conversion.convert import (
     ConversionRecord,
+    RateOmission,
     ResolvedUnitRequest,
     RoleShapedTarget,
     UniformTarget,
@@ -121,6 +123,7 @@ def _convert(
     deflator: RateTable | None = None,
     base_year: int | None = None,
     declared_roles: tuple[str, ...] = _ROLES,
+    leave_out_missing_rates: bool = False,
 ):
     prices = "current" if base_year is None and deflator is None else "constant"
     converted, record, _markers = convert_member_marked(
@@ -132,6 +135,7 @@ def _convert(
         declared_roles=declared_roles,
         exchange_rate_table=exchange,
         deflator_table=deflator,
+        leave_out_missing_rates=leave_out_missing_rates,
     )
     return converted, record
 
@@ -460,6 +464,55 @@ def test_a_rate_gap_refuses_even_in_a_row_a_missing_deflator_leaves_out() -> Non
             rows, target=UniformTarget(_KES), exchange=exchange, deflator=deflator, base_year=2010
         )
     assert exc_info.value.cause == "rate_missing"
+
+
+def test_a_component_leaves_out_and_records_the_rows_whose_year_lacks_a_rate() -> None:
+    """2019 lacks both the native and the target rate, so its two rows count once each under
+    both keys. A null value reads no rate. The rows kept convert as they do alone."""
+    kept = [_row(year="2020", value="10"), _row(year="2021", value="20")]
+    rows = _member_rows(
+        [
+            _row(year="2019", value="1"),
+            kept[0],
+            _row(provider="country/BEN", year="2019", value="2"),
+            _row(year="2018", value=""),
+            kept[1],
+        ]
+    )
+    exchange = _rates(
+        *((_USD, year, 1.0, "actual") for year in (2020, 2021)),
+        *((_KES, year, 110.0, "actual") for year in (2020, 2021)),
+    )
+    target = UniformTarget(_KES)
+
+    converted, record = _convert(
+        rows, target=target, exchange=exchange, leave_out_missing_rates=True
+    )
+
+    assert record.rate_omitted == (
+        RateOmission(year=2019, rows=2, keys=("CurrencyKES@2019", "CurrencyUSD@2019")),
+    )
+    alone, _record = _convert(_member_rows(kept), target=target, exchange=exchange)
+    observed = converted.filter(pc.not_equal(converted["OBS_VALUE"], ""))
+    assert observed.to_pylist() == alone.to_pylist()
+
+
+def test_a_component_missing_its_base_year_rate_refuses() -> None:
+    rows = _member_rows([_row(year="2019", value="250")])
+    exchange = _rates((_USD, 2019, 1.0, "actual"))  # X[KES, 2010] missing
+    deflator = _deflators(
+        ("country/FRA", 2010, 88.0, "actual"), ("country/FRA", 2019, 98.0, "actual")
+    )
+    with pytest.raises(RateCoverageGapError) as exc_info:
+        _convert(
+            rows,
+            target=UniformTarget(_KES),
+            exchange=exchange,
+            deflator=deflator,
+            base_year=2010,
+            leave_out_missing_rates=True,
+        )
+    assert exc_info.value.entities == ("CurrencyKES@2010",)
 
 
 def test_a_row_with_no_deflator_entity_refuses_rather_than_leaving_it_out() -> None:
@@ -828,8 +881,12 @@ def _part_record(**changes: object) -> ConversionRecord:
 def test_merged_record_sums_parts_under_one_recipe_and_table_versions() -> None:
     merged = merged_record(
         [
-            _part_record(),
-            _part_record(fallback_examples=(("SEN", "2021"),), projected_examples=("SEN@2025",)),
+            _part_record(rate_omitted=(RateOmission(year=2019, rows=2, keys=("KEN@2019",)),)),
+            _part_record(
+                fallback_examples=(("SEN", "2021"),),
+                projected_examples=("SEN@2025",),
+                rate_omitted=(RateOmission(year=2019, rows=1, keys=("SEN@2019",)),),
+            ),
         ]
     )
     assert merged is not None
@@ -837,6 +894,7 @@ def test_merged_record_sums_parts_under_one_recipe_and_table_versions() -> None:
     assert merged.fallback_examples == (("KEN", "2020"), ("SEN", "2021"))
     assert merged.projected_count == 2
     assert merged.projected_examples == ("KEN@2025", "SEN@2025")
+    assert merged.rate_omitted == (RateOmission(year=2019, rows=3, keys=("KEN@2019", "SEN@2019")),)
 
 
 @pytest.mark.parametrize(
