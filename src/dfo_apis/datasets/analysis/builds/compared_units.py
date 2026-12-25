@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from typing import Final
 
-from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitPart
+from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitPart, UnitRequest
 
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_apis.datasets.frames.groupby import bare_dcid
@@ -48,9 +48,12 @@ def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUni
     declared = None if native.amount is None else native.amount.currency
     nameless = unit is None and native.unnamed
     kind = unnamed_currency(unit) if isinstance(unit, str) else declared if nameless else None
-    if isinstance(unit, str) and (is_purchasing_power(unit) or declared == "international"):
-        # Some purchasing-power amounts are served in US dollars.
-        kind = "international" if unit == _DOLLARS or is_purchasing_power(unit) else kind
+    if isinstance(unit, str) and is_purchasing_power(unit):
+        kind = "international"
+    elif declared == "international" and (unit == _DOLLARS or isinstance(unit, UnitRequest)):
+        # Some purchasing-power amounts are served in US dollars, and a definition that states US
+        # dollars for them converts nothing.
+        kind = "international"
     if kind == "international":
         named = (
             isinstance(unit, str) and is_purchasing_power(unit) and native.shared != native.amount
@@ -61,7 +64,7 @@ def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUni
     if kind == "USD":
         unit = _DOLLARS
     elif kind is not None or nameless:
-        local = kind not in ("USD", "other")
+        local = kind == "local"
         return _of_what_is_shared(unit, native, currency="local" if local else None, by_place=local)
     parts = split_unit(unit, currency_of=unit_currency, native_price_basis=native.one)
     if parts is None or parts.currency is None:
@@ -127,9 +130,10 @@ def _amount(
     vouched: bool = False,
 ) -> ComparedUnit:
     """An amount of money, with what a refusal tells of it: its currency (`local`,
-    `international`, a code, or `None`), the one place of its rows, its prices and base year, whether a definition can state
-    another unit for it, or can state that it is in current US dollars, which the data does not say
-    (`vouched`), the collection it matches, and the series of its measure in current US dollars."""
+    `international`, a code, or `None`), the one place of its rows, its prices and base year,
+    whether a definition can state another unit for it, or can state that it is in current US
+    dollars, which the data does not say (`vouched`), the collection it matches, and the series of
+    its measure in current US dollars."""
     collection = None if native.amount is None else native.amount.collection
     return ComparedUnit(
         key=key,

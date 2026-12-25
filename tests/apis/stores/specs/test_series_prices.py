@@ -79,6 +79,9 @@ _WDI = "World Development Indicators"
         ("undata/ilo/SERIES-EAR_EMTA_NB_LCU", SeriesAmount("local", "not_known")),
         # The registry alone declares this one.
         ("undata/sdg/SERIES-GF_COM_PPPI_KD", SeriesAmount("not_known", "constant")),
+        ("undata/ilo/SERIES-GDP_211P_NB", SeriesAmount("international", "not_known")),
+        ("worldBank/HF_UHC_NOP1_CG", SeriesAmount("international", "not_known")),
+        ("worldBank/HF_UHC_NOP1_ZS", None),
         ("worldBank/NY_GDP_MKTP_KD_ZG", None),
         ("worldBank/PA_NUS_FCRF", None),
     ],

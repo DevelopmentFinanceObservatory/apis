@@ -539,6 +539,27 @@ def test_local_currency_is_one_unit_at_one_place_alone(monkeypatch, step, totals
     assert len(_built(monkeypatch, (unit, unit), paired, **of_one, **both)) == 4
 
 
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE])
+def test_totals_that_dropped_the_one_place_a_filter_kept_say_to_keep_it(monkeypatch, step):
+    """The definitions hold two places, so the rows of a total no longer tell which one it is of."""
+    of_two = {
+        "qualifiers": ("", ""),
+        "measures": (_LOCAL_GDP, _LOCAL_GDP),
+        "places": (_TWO_PLACES, _TWO_PLACES),
+    }
+    of_one = [{**each, "as": f"{each['input']}_one"} for each in _FILTERED]
+    totals = [{**each, "input": f"{each['input']}_one"} for each in _TOTALS]
+    ratio = {**_two(step), "input": "a_total", "of": "b_total"}
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, (None, None), *of_one, *totals, ratio, **of_two)
+
+    edit = "Keep place in the by of a_total and b_total, and pair the two sides by place"
+    assert edit in str(refused.value)
+    kept = [{**each, "by": ["place", "period"]} for each in totals]
+    paired = {**ratio, "by": ["place"], "match": "keyed"}
+    assert len(_built(monkeypatch, (None, None), *of_one, *kept, paired, **of_two)) == 2
+
+
 @pytest.mark.parametrize(
     ("measure", "unit"),
     [(_LOCAL_GDP, None), ("undata/ilo/SERIES-EAR_EMTA_NB_LCU", "undata/UNIT_MEASURE-CR_LCU")],
@@ -567,6 +588,8 @@ def test_local_currency_of_several_places_makes_no_one_figure(
     # Each edit it names builds: the places apart, and the series in dollars.
     assert len(built({**total, "by": ["place", "period"]})) == 4
     assert len(built(total, series=_GDP, cell="USDollar")) == 2
+    # A total of one place is of one currency.
+    assert len(built({**total, "input": "b"})) == 2
     rank = {"as": "top", "op": "rank", "input": "a", "by": "value", "period": 2021}
     rank |= {"order": "desc", "limit": 10}
     with pytest.raises(AnalysisRefused) as refused:
@@ -584,6 +607,46 @@ def test_local_currency_of_several_places_makes_no_one_figure(
     assert len(built(of_itself)) == 4
     kept = {"column": "place", "in": list(_TWO_PLACES)}
     assert len(built({"as": "l", "op": "filter", "input": "a", "where": kept})) == 4
+
+
+def test_a_currency_that_nothing_states_is_not_called_local(monkeypatch):
+    series = "undata/sdg/SERIES-GF_COM_PPPI_KD"
+    of_two = {"measures": (series, series), "places": _TWO_PLACES, "qualifiers": ("", "")}
+
+    assert len(_built(monkeypatch, (None, None), _two(_DIFFERENCE), **of_two)) == 2
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+@pytest.mark.parametrize("indicator", ["GDP_211P_NB", "GDP_2HRW_NB", "NOT_LISTED"])
+def test_purchasing_power_dollars_of_two_places_are_one_unit(monkeypatch, step, indicator):
+    """The unit says so, also for a series that nothing declares."""
+    series = f"undata/ilo/SERIES-{indicator}"
+    rows = _built(
+        monkeypatch,
+        ("undata/UNIT_MEASURE-CR_USD_PPP",) * 2,
+        _two(step),
+        qualifiers=("", ""),
+        measures=(series, series),
+        places=_TWO_PLACES,
+    )
+
+    assert len(rows) == 2
+
+
+@pytest.mark.parametrize("names", [("a", "b"), ("b", "a")])
+@pytest.mark.parametrize("unit", ["USDollar", _CURRENT])
+def test_purchasing_power_dollars_that_a_definition_calls_us_dollars_are_no_us_dollars(
+    monkeypatch, names, unit
+):
+    step = {"as": "r", "input": names[0], "of": names[1], **_QUOTIENT}
+    power = _OUTPUT + "PP_CD"
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, (unit, "USDollar"), step, qualifiers=("", ""), measures=(power, _GDP))
+
+    assert "a is in purchasing-power dollars at current prices" in str(refused.value)
+    assert f"Read {_GDP} for a." in str(refused.value)
+    cells = (unit, "USDollar")
+    assert _built(monkeypatch, cells, step, qualifiers=("", ""), measures=(power, power))
 
 
 def test_a_total_of_two_units_at_two_places_is_refused_for_its_units(monkeypatch):
