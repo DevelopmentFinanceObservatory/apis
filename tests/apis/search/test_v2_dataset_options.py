@@ -34,10 +34,10 @@ from dfo_apis.search.models.spec.resolved_facts import (
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.units import conversion
 from dfo_apis.search.runtime.errors import (
-    ConvertibleBaseYears,
     EngineInputError,
     GraphDeadlineFailure,
     GraphInfraError,
+    RateGap,
 )
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -909,9 +909,7 @@ def test_a_dataset_route_7_cannot_describe_answers_404(
                 code="rate_coverage_gap",
                 status=422,
                 cause=Cause(code="rate_missing", entities=["CurrencySAR@2023"], truncated=False),
-                convertible_base_years=ConvertibleBaseYears(
-                    asked=2023, accepted=(2020, 2021, 2025)
-                ),
+                rate_gap=RateGap(unrated={"SAR": (2023,)}, asked=2023, accepted=(2020, 2021, 2025)),
             ),
             {
                 "code": "rate_coverage_gap",
@@ -952,41 +950,57 @@ def test_a_definition_the_engine_refuses_states_the_reason_on_routes_7_and_4(
     assert params == stated.get("params", {})
 
 
-def test_a_dataset_refused_for_a_rate_gap_lists_the_reason_in_place_of_options(
-    rig: Rig, monkeypatch
-):
-    """The describe of a constant-price definition at a base year without a rate is a
-    refused part, which has no options."""
-    described_part = options_module.described_part
-
-    async def refused(*args, **kwargs):
-        found = await described_part(*args, **kwargs)
-        part = NoDataPart(
-            status="no_data",
-            no_data=NoData(
+@pytest.mark.parametrize("axis", ["currency", "provider"])
+@pytest.mark.parametrize(
+    ("no_data", "stated"),
+    [
+        (
+            NoData(
                 reason="rate_coverage_gap",
                 message="No data is available for this query.",
                 cause=Cause(code="rate_missing", entities=["CurrencySAR@2024"], truncated=False),
-                refused_base_year=2024,
-                convertible_base_years=[2023, 2025],
+                rate_gap={"unrated": {"SAR": [2024]}, "asked": 2024, "accepted": [2023, 2025]},
             ),
-        )
+            {
+                "code": "rate_coverage_gap",
+                "cause": "rate_missing",
+                "params": {"base_years": [{"from": 2023, "to": 2023}, {"from": 2025, "to": 2025}]},
+            },
+        ),
+        (
+            NoData(reason="facet_not_available", message="No facet serves this unit."),
+            {"code": "facet_not_available", "detail": "No facet serves this unit."},
+        ),
+    ],
+    ids=["rate-gap", "no-facet"],
+)
+def test_a_dataset_the_engine_refuses_as_a_part_lists_the_reason_in_place_of_options(
+    rig: Rig, monkeypatch, no_data: NoData, stated: dict[str, Any], axis: str
+):
+    """The describe of a definition whose unit cannot be served is a refused part, which has
+    no options on any axis, the entity axes included."""
+    described_part = options_module.described_part
+    described_identity = options_module.described_identity
+
+    async def refused(*args, **kwargs):
+        found = await described_part(*args, **kwargs)
+        part = NoDataPart(status="no_data", no_data=no_data)
         resolution = found.resolution.model_copy(update={"parts": [part]})
         return dataclasses.replace(found, resolution=resolution)
 
+    async def stating_a_unit(*args, **kwargs):
+        found = await described_identity(*args, **kwargs)
+        unit = {"unit": {"currency": "SAR", "prices": "current"}}
+        return dataclasses.replace(found, definition=dict(found.definition or {}) | unit)
+
     monkeypatch.setattr(options_module, "described_part", refused)
+    monkeypatch.setattr(options_module, "described_identity", stating_a_unit)
     with rig.v2() as v2:
-        page = _options(v2, GERMANY_TO_GUATEMALA, "currency")
+        page = _options(v2, GERMANY_TO_GUATEMALA, axis)
 
     problem = page.json()
-    assert (page.status_code, problem["code"], problem["cause"]) == (
-        422,
-        "rate_coverage_gap",
-        "rate_missing",
-    )
-    assert problem["params"] == {
-        "base_years": [{"from": 2023, "to": 2023}, {"from": 2025, "to": 2025}]
-    }
+    assert page.status_code == 422
+    assert {key: problem.get(key) for key in stated} == stated
 
 
 def test_a_quarantined_definition_answers_404(rig: Rig):

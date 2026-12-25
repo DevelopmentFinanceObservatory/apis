@@ -623,6 +623,16 @@ class ConversionCurrency(StrictModel):
             "current_unrated is"
         ),
     )
+    current_shown: SkipJsonSchema[TimeWindow | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the first and last years a current-price build in this currency can read: the "
+            "longest run of the years the answer serves without one in current_unrated. A row the "
+            "source publishes in this currency reads no rate, which current_years does not "
+            "say. None where the answer states no years. Set and dumped as current_unrated is"
+        ),
+    )
     current_unrated: SkipJsonSchema[list[int]] = Field(
         default_factory=list,
         exclude=True,
@@ -647,6 +657,8 @@ class ConversionCurrency(StrictModel):
             for name in ("base_years", "current_unrated", "constant_unrated"):
                 if years := getattr(self, name):
                     data[name] = years
+            if self.current_shown is not None:
+                data["current_shown"] = self.current_shown.model_dump(exclude_none=True)
         return data
 
 

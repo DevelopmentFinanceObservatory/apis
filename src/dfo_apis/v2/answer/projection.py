@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any
 from urllib.parse import quote
@@ -34,7 +34,6 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
 from dfo_apis.search.models.parts.warning_codes import (
-    DATE_COVERAGE_PARTIAL,
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
     OBSERVATIONS_WITHDRAWN,
@@ -447,7 +446,7 @@ def _part(
     assumptions = [_assumption(a, base_id, base) for a in p.get("assumptions") or []]
     assumptions += _expansions(res, base_id, base)
     _put(out, "assumptions", assumptions)
-    narrowed = any(w.get("code") == DATE_COVERAGE_PARTIAL for w in p.get("warnings") or [])
+    narrowed = any(d.get("by_conversion") for d in p.get("departures") or [])
     departures = [
         _departure(d, base_id, base, narrowed=narrowed) for d in p.get("departures") or []
     ]
@@ -1046,7 +1045,7 @@ def _departure(
     d: Mapping[str, Any], base_id: str | None, base: dict | None, *, narrowed: bool
 ) -> dict:
     """A departure of the part, with the edit that clears it. On a part `narrowed` to the years
-    its conversion tables hold (`date_coverage_partial`), `year_unavailable` has none: the
+    its conversion tables hold (`Departure.by_conversion`), `year_unavailable` has none: the
     unit leaves the other years out, and a build of every year refuses one without a rate."""
     clears = not (narrowed and d.get("code") == "year_unavailable")
     return _compact(
@@ -1766,7 +1765,8 @@ def _unit_alternatives(
 
     def price_row(code: str, prices: str) -> None:
         currency = currencies.get(code) or {}
-        years = currency.get(f"{prices}_years")
+        years = currency.get("current_shown") if prices == "current" else None
+        years = years or currency.get(f"{prices}_years")
         target: dict[str, Any] = {"currency": code, "prices": prices}
         if prices == "constant":
             if not (accepted := currency.get("base_years")):
@@ -2198,9 +2198,10 @@ _GAP_CAUSES = {
 
 def _rate_gap(nd: Mapping[str, Any]) -> str | None:
     """What a `rate_coverage_gap` refusal lacks, in words: the rate and its years, or the
-    deflators, then the base years nearest to the one asked that convert the same rows
-    (`NoData.convertible_base_years`, `nearest_base_years`), or that none does. None for any other refusal."""
-    cause = nd.get("cause") or {}
+    deflators, then what converts instead (`_converts_instead`). None for any other
+    refusal. The cause names its first years alone, and the rest are those the tables lack
+    (`RateGap.unrated`), stated where they hold every year the cause names."""
+    cause, gap = nd.get("cause") or {}, nd.get("rate_gap") or {}
     if nd.get("reason") != "rate_coverage_gap" or not cause:
         return None
     if cause["code"] == "rate_missing":
@@ -2209,28 +2210,46 @@ def _rate_gap(nd: Mapping[str, Any]) -> str | None:
             unit, _, year = key.partition("@")
             if year.isdigit():
                 lacking.setdefault(unit.removeprefix("Currency"), []).append(int(year))
+        cut = bool(cause.get("truncated"))
+        unrated = gap.get("unrated") or {}
+        if cut and all(
+            set(years) <= set(unrated.get(code) or ()) for code, years in lacking.items()
+        ):
+            lacking, cut = {code: list(years) for code, years in unrated.items()}, False
         named = [
             f"{currency_noun(code, label=None)} in "
             + join_labels([_span(first, last) for first, last in edits.year_runs(years)])
             for code, years in lacking.items()
-        ]
-        text = f"There is no exchange rate for {join_labels(named)}." if named else ""
+        ] + (["other years"] if cut else [])
+        text = f"There is no exchange rate for {join_labels(named)}." if lacking else ""
     else:
         text = _GAP_CAUSES.get(cause["code"], "")
     text = text or "The conversion tables do not cover these figures in this unit."
-    base_years = nd.get("convertible_base_years")
-    if base_years is None:
-        return text
-    if not (years := nearest_base_years(base_years, nd["refused_base_year"])):
-        return f"{text} No base year works for constant prices in this currency."
-    return f"{text} Constant prices in this currency work with base year {' or '.join(map(str, years))}."
+    return " ".join([text, *_converts_instead(gap)])
+
+
+def _converts_instead(gap: Mapping[str, Any]) -> list[str]:
+    """The sentences on what converts where a unit request is refused (`RateGap`): at constant
+    prices the base years nearest to the one asked at which the same rows convert
+    (`nearest_base_years`), or that none does, then the narrower window that converts."""
+    out = []
+    if (base_years := gap.get("accepted")) is not None:
+        if years := nearest_base_years(base_years, gap["asked"]):
+            named = " or ".join(map(str, years))
+            return [f"Constant prices in this currency work with base year {named}."]
+        out.append("No base year converts these figures in this currency.")
+    if window := gap.get("window"):
+        year = gap.get("window_base_year")
+        at = f", with base year {year}" if year is not None else ""
+        out.append(f"The years {_span(*window)} convert{at}.")
+    return out
 
 
 def _rate_gap_params(nd: Mapping[str, Any]) -> dict[str, Any]:
     """The `params` of a refusal `_rate_gap` words: what the conversion lacks, and at constant
     prices every base year that converts the same rows, as spans (`edits.year_spans`)."""
     params: dict[str, Any] = {"cause": nd["cause"]["code"]}
-    if (base_years := nd.get("convertible_base_years")) is not None:
+    if (base_years := (nd.get("rate_gap") or {}).get("accepted")) is not None:
         params["base_years"] = edits.year_spans(base_years)
     return params
 
@@ -2241,13 +2260,12 @@ def described_rate_gap(error: EngineInputError) -> tuple[str, dict[str, Any]] | 
     answer refused for the same gap. None for any other refusal."""
     if error.cause is None:
         return None
-    years = error.convertible_base_years
+    gap = error.rate_gap
     return rate_gap_facts(
         {
             "reason": error.code,
             "cause": error.cause.model_dump(),
-            "refused_base_year": None if years is None else years.asked,
-            "convertible_base_years": None if years is None else years.accepted,
+            "rate_gap": None if gap is None else asdict(gap),
         }
     )
 

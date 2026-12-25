@@ -31,6 +31,7 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.reading.words.unit_text import (
@@ -38,6 +39,9 @@ from dfo_apis.search.reading.words.unit_text import (
     UnitDefaultPolicy,
     bind_unit_text,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.render.parts.departures import departures_from_facts
+from dfo_apis.search.retrieval.units.departures import conversion_period_fact, stale_trailing_fact
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -1268,17 +1272,48 @@ def test_a_window_departure_is_added_where_the_engine_states_none() -> None:
     assert schema_errors(answer) == []
 
 
-@pytest.mark.parametrize("converted", [False, True])
-@pytest.mark.usefixtures("fixture_rules")
-def test_a_year_departure_the_conversion_causes_has_no_edit(converted: bool) -> None:
-    """Every year of a dataset whose unit lacks a rate in some is a build that refuses. A
-    departure on a year the data lacks keeps the edit that returns the window to unstated."""
-    base = _FLOW_BASE | {"window": {"kind": "range", "from": 2016, "to": 2023}}
-    stated = {"code": "year_unavailable", "binding_ref": "when:", "shown": "2016 to 2023"}
-    departure = projection._departure(stated, "spec_x", base, narrowed=converted)
-    other = stated | {"code": "forecast_values"}
-    assert "edit" in projection._departure(other, "spec_x", base, narrowed=converted)
-    assert ("edit" in departure) is not converted
+@pytest.mark.parametrize(
+    ("fact", "clears"),
+    [
+        (
+            conversion_period_fact(
+                served=(2000, 2024),
+                converted=(2016, 2023),
+                limited_by="exchange_rates",
+                requested=None,
+                shown=(2016, 2023),
+            ),
+            False,
+        ),
+        (
+            stale_trailing_fact(asked=(2020, 2024), data_years=(2000, 2017), shown=(2013, 2017)),
+            True,
+        ),
+    ],
+    ids=["conversion", "stale-trailing"],
+)
+def test_a_year_departure_has_an_edit_unless_the_conversion_causes_it(
+    fact: DepartureFact, clears: bool
+) -> None:
+    """Every year of a dataset whose unit lacks a rate in some is a build that refuses. The
+    departure of a trailing window on stale data raises the same warning and keeps the edit
+    that returns the window to every year."""
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    definition = wire["parts"][0]["spec"]["definition"]["identity"]
+    definition["requested_window"] = {"kind": "range", "start_year": 2013, "end_year": 2017}
+    (departure,) = departures_from_facts([fact], family=None, shows_data=True)
+    wire["parts"][0]["departures"] = [
+        departure.model_dump(mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT)
+    ]
+    wire["parts"][0]["warnings"] = [
+        {"code": "date_coverage_partial", "severity": "warn", "message": "Fewer years."}
+    ]
+    answer: dict[str, Any] = {}
+    projection._resolution(answer, wire, {})
+    (stated,) = answer["parts"][0]["departures"]
+    assert stated["code"] == "year_unavailable"
+    assert ("edit" in stated) is clears
 
 
 @pytest.mark.parametrize("kind", ["exact", "breadth", "bare"])
@@ -2227,7 +2262,7 @@ def test_a_price_row_without_every_rate_offers_only_an_edit_a_build_accepts(kind
             ["country/DEU@2024"],
             [],
             "No deflator covers these figures at this base year. "
-            "No base year works for constant prices in this currency.",
+            "No base year converts these figures in this currency.",
         ),
     ],
     ids=["base-year", "current-prices", "nothing-works"],
@@ -2247,7 +2282,7 @@ def test_a_refused_conversion_says_what_it_lacks_and_which_base_years_work(
         "cause": {"code": cause, "entities": entities, "truncated": False},
     }
     if years is not None:
-        refused |= {"refused_base_year": 2024, "convertible_base_years": years}
+        refused["rate_gap"] = {"unrated": {}, "asked": 2024, "accepted": years}
     part = {"status": "no_data", "no_data": refused, "rendered_sentence": general}
     wire = {
         "parts": [part | {"sentence_plan": [token]}],
@@ -2265,6 +2300,50 @@ def test_a_refused_conversion_says_what_it_lacks_and_which_base_years_work(
     )
     tokens = "".join(t["text"] for t in stated["tokens"])
     assert (stated["sentence"], tokens, answer["sentence"]) == (said, said, said)
+
+
+@pytest.mark.parametrize(
+    ("gap", "said"),
+    [
+        (
+            {"unrated": {"KES": [*range(1960, 1980)]}, "window": [1980, 2025]},
+            "There is no exchange rate for Kenyan shillings in 1960 to 1979. "
+            "The years 1980 to 2025 convert.",
+        ),
+        (
+            {"unrated": {}},
+            "There is no exchange rate for Kenyan shillings in 1960 to 1969 and other years.",
+        ),
+        (
+            {
+                "unrated": {"KES": [*range(1960, 1980)], "SAR": [2024]},
+                "asked": 2024,
+                "accepted": [],
+                "window": [1980, 2025],
+                "window_base_year": 2023,
+            },
+            "There is no exchange rate for Kenyan shillings in 1960 to 1979 and Saudi riyals in "
+            "2024. No base year converts these figures in this currency. "
+            "The years 1980 to 2025 convert, with base year 2023.",
+        ),
+    ],
+    ids=["whole-gap", "cut-short", "no-base-year"],
+)
+def test_a_long_gap_is_stated_whole_with_the_years_that_convert(
+    gap: dict[str, Any], said: str
+) -> None:
+    """The cause names ten years at most, and the tables say the rest."""
+    cause = {
+        "code": "rate_missing",
+        "entities": [f"CurrencyKES@{year}" for year in range(1960, 1970)],
+        "truncated": True,
+    }
+    facts = projection.rate_gap_facts(
+        {"reason": "rate_coverage_gap", "cause": cause, "rate_gap": gap}
+    )
+    assert facts is not None
+    assert facts[0] == said
+    assert facts[1].get("base_years") == ([] if "accepted" in gap else None)
 
 
 _KES = {"code": "KES", "noun": "Kenyan shillings", "base_years": [*range(2000, 2024), 2025]}

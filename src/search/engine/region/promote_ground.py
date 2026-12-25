@@ -24,6 +24,7 @@ from dfo_apis.search.families.values.walked_members import (
     apply_declaration_version,
     apply_slot_expansions,
 )
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -65,10 +66,10 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import current_convers
 from dfo_apis.search.retrieval.units.departures import window_gap_fact
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime.errors import (
-    ConvertibleBaseYears,
     EngineInfraError,
     EngineInputError,
     MintedQueryMismatch,
+    RateGap,
 )
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -97,12 +98,12 @@ from search.engine.region.convertibility import (
     bound_facet_refs,
     conversion_period_departure,
     convertible_answer,
-    convertible_base_years,
     decide_spec_unit,
     deflator_omission_departure,
     elected_unit_refs,
     narrowed_request,
     over_conversion_period,
+    rate_gap,
     survivor_declared_roles,
     unit_gate,
     unit_request_period,
@@ -254,7 +255,8 @@ def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) 
         raise unit_refusal_input_error(exc) from exc
     except RateCoverageGapError as exc:
         raise unit_refusal_input_error(
-            exc, base_years=convertible_base_years(mat_result, _convertibility_request)
+            exc,
+            gap=rate_gap(mat_result, _convertibility_request, whole=keeps_every_year(state.inp)),
         ) from exc
     except (FacetNotAvailableError, DefaultFacetUndefinedError) as exc:
         # No facet a mint would elect (no candidate on some axis, or
@@ -270,11 +272,11 @@ def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) 
 
 
 def unit_refusal_input_error(
-    exc: UnitCoverageRefusal, *, base_years: ConvertibleBaseYears | None = None
+    exc: UnitCoverageRefusal, *, gap: RateGap | None = None
 ) -> EngineInputError:
     """The input error a resubmit raises when its unit cannot be converted: the error's
     code and status at the unit pointer, with the recipe or rate cause it includes and the
-    `base_years` a refused constant-price request could name."""
+    `gap` in the tables it states."""
     if isinstance(exc, NonCurrencyUnitError):
         detail = str(exc)
         return EngineInputError(
@@ -290,7 +292,7 @@ def unit_refusal_input_error(
         status=exc.status,
         pointer="/input/facets/unit",
         cause=cause_from_recipe_error(exc),
-        convertible_base_years=base_years,
+        rate_gap=gap,
     )
 
 
@@ -338,14 +340,24 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
     _install_narrowed_answer(state, mat_result, _filtered)
 
 
+def keeps_every_year(inp: ResubmitIdentityPayload) -> bool:
+    """Whether the answer to `inp` is minted under an id that names every year of its window,
+    so it reads each one: a stored definition (`ResubmitIdentityPayload.minted_as`), or a
+    composite of identity version 2, which is minted as itself. A narrower read would state
+    fewer years than the dataset names and its build reads."""
+    if inp.minted_as is not None:
+        return True
+    return inp.composite is not None and inp.composite.identity_version == 2
+
+
 def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> Materialised:
     """The answer the unit request shows when its conversion tables cover only part of the
     years the narrowed plan serves (`convertibility.unit_request_period`): the identity reads
     the period's window from here on (`_requested_window_for_id`), the plan is read over it
     and narrowed again, and the answer departs `year_unavailable` naming the table, as a
-    fresh request's does. Otherwise `mat_result` as it is, as for an answer minted as a posted
-    definition (`ResubmitIdentityPayload.minted_as`): that id names every year of its window,
-    so the conversion refuses the year without a rate, as a build does. Either way an answer
+    fresh request's does. Otherwise `mat_result` as it is, as for an answer minted as a stored
+    definition (`keeps_every_year`), whose conversion refuses the year without a rate, as a
+    build does. Either way an answer
     whose deflators leave out some entities' rows departs `year_unavailable` naming them
     (`convertibility.deflator_omission_departure`)."""
     request = _converted_by(state)
@@ -360,7 +372,7 @@ def _over_conversion_period(state: _PromoteState, mat_result: Materialised) -> M
             declared_roles=survivor_declared_roles(mat_result),
             catalogue=catalogue,
         )
-        if state.inp.minted_as is None
+        if not keeps_every_year(state.inp)
         else None
     )
     if period is not None:

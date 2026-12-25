@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import (
     Field,
@@ -520,20 +520,13 @@ class NoData(StrictModel):
             "without unit_alternatives"
         ),
     )
-    refused_base_year: SkipJsonSchema[int | None] = Field(
+    rate_gap: SkipJsonSchema[dict[str, Any] | None] = Field(
         default=None,
         exclude=True,
         description=(
-            "on a rate_coverage_gap refusal of a constant-price request, the base year it "
-            "names. Set and dumped as search_unfinished is"
-        ),
-    )
-    convertible_base_years: SkipJsonSchema[list[int] | None] = Field(
-        default=None,
-        exclude=True,
-        description=(
-            "beside refused_base_year, every base year at which the same rows convert, in "
-            "order, empty where none does. Set and dumped as search_unfinished is"
+            "on a rate_coverage_gap refusal, the members of `runtime.errors.RateGap`: the "
+            "years without a rate, and the base years and window that convert. Set and "
+            "dumped as search_unfinished is"
         ),
     )
     search_unfinished: SkipJsonSchema[bool] = Field(
@@ -559,9 +552,8 @@ class NoData(StrictModel):
         # Left unannotated for the reason `PartSource._serialize` gives.
         data = handler(self)
         if info.context and info.context.get(ROW_IDENTITY):
-            if self.convertible_base_years is not None:
-                data["refused_base_year"] = self.refused_base_year
-                data["convertible_base_years"] = self.convertible_base_years
+            if self.rate_gap is not None:
+                data["rate_gap"] = self.rate_gap
             if self.search_unfinished:
                 data["search_unfinished"] = True
             if self.source_unsearched:

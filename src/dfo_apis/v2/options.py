@@ -16,7 +16,8 @@ alternatives use (`AlternativeScope.axis`). Each item states its `kind`: `entity
   bind and `remove` on one it binds. The page has `clear`, the edit that leaves the role
   unstated. Every one is a route 5 edit, absent where route 5 refuses it or the item's
   coverage is unknown. These roles read the stored identity (`described.described_identity`)
-  and run the options door's coverage once, with no describe.
+  and run the options door's coverage once. A definition that states a unit or a facet is
+  described beside it, since the engine can refuse either.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
   method.
 - `currency` lists the currencies the part's unit conversion converts to
@@ -124,6 +125,7 @@ from dfo_apis.v2.answer.projection import (
     dataset_warnings,
     described_rate_gap,
     rate_gap_facts,
+    refusal_code,
     unit_in_force,
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
@@ -366,12 +368,13 @@ async def _role_listing(
 ) -> RoleListing:
     """The options `role` lists on the dataset `dataset_id`. An entity role reads the
     dataset's stored identity (`described_identity`) and runs the options door's coverage
-    once (`entity_listing`). It has the `clear` member (`_role_clear`). Any other role reads
+    once (`entity_listing`), beside a describe where the definition states a unit or a facet,
+    which the engine can refuse. It has the `clear` member (`_role_clear`). Any other role reads
     the described part (`role_listing`), asking for option coverage for a constraint slot alone.
 
     Raises:
-        ProblemError: for a dataset the engine cannot describe (`_undescribed`),
-            `rate_coverage_gap` where its unit reads a rate the tables lack, and as
+        ProblemError: for a dataset the engine cannot describe (`_undescribed`) or refuses
+            as a part (`_check_answered`), and as
             `entity_listing` and `role_listing` raise.
     """
     try:
@@ -384,7 +387,23 @@ async def _role_listing(
                 )
                 return _slot_properties(described.part)
 
-            return await entity_listing(found, role, deps=deps, slots=slots)
+            if not {"unit", "facets"} & (found.definition or {}).keys():
+                return await entity_listing(found, role, deps=deps, slots=slots)
+            # The listing reads the identity alone, and the engine refuses a unit or a facet
+            # it cannot serve only once it reads the rows.
+            described, listing = await asyncio.gather(
+                described_part(
+                    dataset_id, coverage=False, menus=False, deps=deps, store=store, parts=parts
+                ),
+                entity_listing(found, role, deps=deps, slots=slots),
+                return_exceptions=True,
+            )
+            if isinstance(described, BaseException):
+                raise described
+            _check_answered(described.part)
+            if isinstance(listing, BaseException):
+                raise listing
+            return listing
         described = await described_part(
             dataset_id,
             coverage=role not in RESERVED_ROLES,
@@ -395,18 +414,26 @@ async def _role_listing(
         )
     except NotDescribed as exc:
         raise _undescribed(exc) from exc
-    part = described.part
-    if isinstance(part, NoDataPart):
-        refused = part.no_data.model_dump(
-            mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT
-        )
-        if gap := rate_gap_facts(refused):
-            raise _rate_gap_problem(*gap)
+    _check_answered(described.part)
     listing = role_listing(
         described.part, role, base_id=dataset_id, base=described.definition, currency=currency
     )
     menu = "facet" if role in FACET_ROLES else "currency" if role in CONVERSION_ROLES else "slot"
     return replace(listing, cut=described.cuts(menu) or listing.cut)
+
+
+def _check_answered(part: Part) -> None:
+    """Refuse a described `part` the engine refuses for a reason route 7 lists as a code, such
+    as a unit no facet serves (`facet_not_available`), or a rate the tables lack, whose problem
+    states what they lack (`rate_gap_facts`). A definition with no data in its window has
+    options, since one of them can bring data."""
+    if not isinstance(part, NoDataPart):
+        return
+    refused = part.no_data.model_dump(mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT)
+    if gap := rate_gap_facts(refused):
+        raise _rate_gap_problem(*gap)
+    if (code := refusal_code(refused)) in _problem_codes():
+        raise ProblemError(code, detail=refused.get("message"))
 
 
 def _undescribed(exc: NotDescribed) -> ProblemError:
@@ -830,7 +857,7 @@ def _current(
     """The current-price offer of `currency`: the years it shows, the dataset's years its
     rates lack and the edit that states it (`_conversion_edit`), or `None` when no closed run
     of years converts (`_years`)."""
-    coverage = _years(currency.current_years)
+    coverage = _years(currency.current_shown or currency.current_years)
     if coverage is None:
         return None
     unit = {"currency": currency.code, "prices": "current"}
@@ -892,7 +919,8 @@ def _conversion_edit(
     (`edits.conversion_edit`). `{}` with no `base`, or where route 5 or a build refuses it, the
     unit `base` already states included."""
     current = unit["prices"] == "current"
-    coverage = _years(currency.current_years if current else currency.constant_years)
+    shown = currency.current_shown or currency.current_years
+    coverage = _years(shown if current else currency.constant_years)
     if base is None or coverage is None:
         return {}
     edit = edits.conversion_edit(

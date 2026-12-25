@@ -79,6 +79,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     kept_points,
     opt_in,
     role_election,
+    series_dates,
     served_dates_hull,
     year_of,
 )
@@ -470,6 +471,38 @@ def served_role_entities(plan: ReadPlan, role: str) -> frozenset[str]:
 def dated_without_complete_dates(facets: Iterable[Facet]) -> bool:
     """Whether any data-bearing facet lacks a complete dated read."""
     return any(f.obs_count > 0 and (not f.dates or not f.dates_complete) for f in facets)
+
+
+def series_years(series: PlanSeries, years: PlanYears) -> frozenset[int]:
+    """The years a standard observation group serves under `years`: its kept dates' years when its
+    facets include them all (`PlanSeries.point_dates`), else every year of its span."""
+    if years != "latest" and not dated_without_complete_dates(series.group):
+        read = years if isinstance(years, TimeWindow) else None
+        return frozenset(year for d in series.point_dates(read) if (year := year_of(d)) is not None)
+    span = series_dates(series, years)
+    first, last = (year_of(span[0]), year_of(span[1])) if span is not None else (None, None)
+    return (
+        frozenset(range(first, last + 1)) if first is not None and last is not None else frozenset()
+    )
+
+
+def read_years(plan: ReadPlan) -> frozenset[int]:
+    """The years a read of `plan` can find a row in: each pair series' own (`series_years`),
+    under `latest` the one year it serves (`PairPlan.series_dates`), and for a bulk plan every
+    year of each member's span (`served_dates`)."""
+    if isinstance(plan, PairPlan) and plan.years != "latest":
+        return frozenset[int]().union(*(series_years(s, plan.years) for s in plan.served))
+    spans = (
+        [plan.series_dates(s) for s in plan.served]
+        if isinstance(plan, PairPlan)
+        else served_dates(plan).values()
+    )
+    years: set[int] = set()
+    for span in spans:
+        first, last = (year_of(span[0]), year_of(span[1])) if span else (None, None)
+        if first is not None and last is not None:
+            years.update(range(first, last + 1))
+    return frozenset(years)
 
 
 def series_points(series: PlanSeries, read: TimeWindow | None) -> int:

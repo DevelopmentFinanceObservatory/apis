@@ -1644,7 +1644,7 @@
       "name": "axis",
       "in": "query",
       "required": true,
-      "description": "The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as route 4 does for the same base; rate_coverage_gap states in detail and params what the conversion lacks, and at constant prices the base years that work. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "description": "The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code on every axis, as route 4 does for the same base; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
       "schema": {
        "type": "string"
       }
@@ -6155,7 +6155,7 @@
        },
        "base_years": {
         "type": "array",
-        "description": "With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year, as a refusal's params state it. Empty where none does.",
+        "description": "With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year, as a refusal's params state it. Empty where none does, as for a dataset whose own years lack a rate.",
         "items": {
          "type": "object",
          "required": [
@@ -7567,7 +7567,7 @@
      },
      "detail": {
       "type": "string",
-      "description": "A no_data refusal states the count of readings DFO elected, such as \"DFO elected 3 readings and none has data at Kenya.\" It ends \"No other dataset serves this.\" when no dataset can serve the request. With rate_coverage_gap it states what the conversion lacks, and, at constant prices, the base years that work or that none does."
+      "description": "A no_data refusal states the count of readings DFO elected, such as \"DFO elected 3 readings and none has data at Kenya.\" It ends \"No other dataset serves this.\" when no dataset can serve the request. With rate_coverage_gap it states what the conversion lacks, at constant prices the base years that work or that none does, and, for a stored dataset whose own years lack a rate, the years that convert."
      },
      "params": {
       "type": "object",
@@ -7584,7 +7584,7 @@
        },
        "base_years": {
         "type": "array",
-        "description": "With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year. Empty where none does. detail names the nearest to the one asked.",
+        "description": "With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year. Empty where none does, as for a dataset whose own years lack a rate. detail names the nearest to the one asked.",
         "items": {
          "type": "object",
          "required": [
@@ -8557,7 +8557,7 @@
      },
      "years_without_rate": {
       "type": "array",
-      "description": "On a unit option, the years of the dataset in which the conversion tables have no exchange rate the option reads, as closed spans of first and last year. The edit then also sets the window to years. Absent when every year has its rates.",
+      "description": "On a unit option, the years in which the dataset has rows and the conversion tables have no exchange rate the option reads, as closed spans of first and last year. The edit then also sets the window to years. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.",
       "minItems": 1,
       "items": {
        "type": "array",
@@ -11957,7 +11957,7 @@
      },
      "years_without_rate": {
       "type": "array",
-      "description": "The years of the dataset in which the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the edit then also sets the window to coverage. Absent when every year has its rates.",
+      "description": "The years in which the dataset has rows and the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the edit then also sets the window to coverage. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.",
       "minItems": 1,
       "items": {
        "type": "object",

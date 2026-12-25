@@ -8,7 +8,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
-from typing import ClassVar
+from typing import Any, ClassVar, cast
 
 import pyarrow as pa
 import pytest
@@ -237,6 +237,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             base_year_max=2025,
             # The rates that miss 2022 bound no base year on either side of it.
             base_years=[year for year in range(first_year, 2026) if year != 2022],
+            current_shown=_run(1990, 2021),
             current_unrated=[2022],
         ),
         ConversionCurrency(
@@ -247,6 +248,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             base_year_min=max(first_year, 1980),
             base_year_max=2025,
             base_years=list(range(max(first_year, 1980), 2026)),
+            current_shown=served,
         ),
         ConversionCurrency(
             code="USD",
@@ -256,6 +258,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             base_year_min=first_year,
             base_year_max=2025,
             base_years=list(range(first_year, 2026)),
+            current_shown=served,
         ),
     ]
 
@@ -306,6 +309,83 @@ def test_an_offer_names_every_year_its_rates_lack(missing, shown):
     assert "current_unrated" not in euros.model_dump(mode="json")
     held = euros.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
     assert held.get("current_unrated", []) == list(missing)
+
+
+def test_rows_in_the_currency_asked_lack_no_rate_at_current_prices():
+    """Debt in dollars runs from 1970 and the dollar's rates from 1980. A build in current
+    dollars reads no rate, so it keeps every year, and constant prices read the dollar's rate
+    in each. The years version 1 states stay the table's."""
+    tables = _tables(1960)
+    rates = {**tables.rate_years, "USD": _years(1980, 2031)}
+    catalogue = replace(
+        CATALOGUE,
+        tables={**CATALOGUE.tables, "ConversionRecipeDAC": replace(tables, rate_years=rates)},
+    )
+    plan = pair_plan((1970, 2024), (("observationAbout", "country/DEU"),))
+    offer = unit_conversion(
+        _usd(served=(1970, 2024)), members=offer_members(), plans=(plan,), catalogue=catalogue
+    )
+    assert offer is not None
+    dollars, euros = (
+        next(currency for currency in offer.currencies if currency.code == code)
+        for code in ("USD", "EUR")
+    )
+    assert (dollars.current_unrated, dollars.current_shown) == ([], _run(1970, 2024))
+    assert dollars.current_years == _run(1980, 2024)
+    assert dollars.constant_unrated == list(range(1970, 1980))
+    assert euros.current_unrated == [*range(1970, 1980), 2022]
+
+
+@pytest.mark.parametrize("latest", [False, True])
+def test_a_year_without_a_row_is_not_one_without_a_rate(latest):
+    """A survey of 2000 and 2010 to 2024 has no row in 2005, so a build reads no rate there.
+    Under `latest` it reads each series' own last year: 2022 and 2024, and none in 2023."""
+    missing = {2023} if latest else {2005}
+    tables = _tables(1960)
+    rates = {**tables.rate_years, "EUR": _years(1960, 2031) - missing}
+    catalogue = replace(
+        CATALOGUE,
+        tables={**CATALOGUE.tables, "ConversionRecipeDAC": replace(tables, rate_years=rates)},
+    )
+
+    def survey(years: list[int], stat_var: str, place: str) -> PlanSeries:
+        dates = tuple(str(year) for year in years)
+        facet = Facet(
+            obs_count=len(dates),
+            earliest_date=dates[0],
+            latest_date=dates[-1],
+            facet_id="f1",
+            provenance_id=CRS,
+            unit="CurrencyUSD",
+            dates=dates,
+        )
+        roles = (("observationAbout", place),)
+        return PlanSeries(stat_var=stat_var, role_tuple=roles, candidates=(facet,), group=(facet,))
+
+    years = [2000, *range(2010, 2025)]
+    series = (
+        (
+            survey([*range(2010, 2023)], "TEST/Flow", "country/DEU"),
+            survey(years, "TEST/Other", "country/DEU"),
+        )
+        if latest
+        else (survey(years, "TEST/Flow", "country/DEU"),)
+    )
+    plan = PairPlan(
+        members=tuple(s.stat_var for s in series),
+        years="latest" if latest else None,
+        series=series,
+        roles=cast(Any, object()) if latest else None,
+        elect=(lambda _plan: {"TEST/Flow": 2022, "TEST/Other": 2024}) if latest else None,
+        declared=NO_DECLARED_POLICIES,
+    )
+    served = (2022, 2024) if latest else (2000, 2024)
+    offer = unit_conversion(
+        _usd(served=served), members=offer_members(), plans=(plan,), catalogue=catalogue
+    )
+    assert offer is not None
+    euros = next(currency for currency in offer.currencies if currency.code == "EUR")
+    assert (euros.current_unrated, euros.current_shown) == ([], _run(*served))
 
 
 def test_a_base_year_that_leaves_no_entity_a_row_is_not_accepted():
@@ -363,7 +443,7 @@ def test_the_menu_the_question_and_the_build_accept_the_same_base_years(
         plan,
         IdentityUnitRequest(currency="EUR", prices="constant", base_year=2024),
         lambda _sv, _key: True,
-        years=_years(2015, 2023),
+        whole=False,
         declared_roles=(role,),
         catalogue=catalogue,
     )

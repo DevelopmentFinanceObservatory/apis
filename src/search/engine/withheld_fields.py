@@ -376,7 +376,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     outcomes.NoData: _row(
         "reason cause category message gate entity_terms ambiguous_entities source_terms"
         " ambiguous_sources unit_alternatives unbound_qualifiers denominator options"
-        " refused_base_year convertible_base_years search_unfinished source_unsearched",
+        " rate_gap search_unfinished source_unsearched",
         rebuilt={
             "nearest_real": GIVEN,
             "flagged_match": GIVEN,
@@ -384,8 +384,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
             "elected_count": _elected,
         },
         own="elected_count",
-        # The base years are the conversion tables', which no dataset's figures say.
-        none="refused_base_year convertible_base_years",
+        # The years are the conversion tables', which no dataset's figures say.
+        none="rate_gap",
     ),
     outcomes.AmbiguousEntityGroup: _row("text candidates"),
     outcomes.AmbiguousEntityCandidate: _row("ref label kind"),
@@ -394,7 +394,9 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     outcomes.UnitAlternative: _row("currency label"),
     outcomes.NoDataDenominator: _row("asked found"),
     outcomes.NoDataOption: _row("mentions label data_query entity_choice", none="entity_choice"),
-    departure.Departure: _row("code binding_ref asked shown text undated total", unnamed="text"),
+    departure.Departure: _row(
+        "code binding_ref asked shown text undated total by_conversion", unnamed="text"
+    ),
     departure.SideTotal: _row("role refs year", pick="year"),
     assumption.Assumption: _row("kind binding_ref text refs asked"),
     # What the reader asked, and the requests that ask it again.

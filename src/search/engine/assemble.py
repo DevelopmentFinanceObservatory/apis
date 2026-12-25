@@ -118,7 +118,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
         GraphRef,
     )
-    from dfo_apis.search.runtime.errors import ConvertibleBaseYears
+    from dfo_apis.search.runtime.errors import RateGap
     from search.engine.region.result import RegionResult
 
 # Part-scoped warning for omitted observations in a candidates part.
@@ -685,7 +685,7 @@ def build_no_data_part(
     unbound_sources: list[ResolvedQualifier] | None = None,
     scope: ScopeSources | None = None,
     unit_alternatives: list[UnitAlternative] | None = None,
-    convertible_base_years: ConvertibleBaseYears | None = None,
+    rate_gap: RateGap | None = None,
     denominator: NoDataDenominator | None = None,
     held: str | None = None,
     restatement: ParsedPart | None = None,
@@ -745,7 +745,7 @@ def build_no_data_part(
     Sentence plans reuse each near-match's tokens under a gate-specific lead-in. A skills
     request adds ``skills_not_matchable`` for the answer and matches available near-matches
     when an index is available. ``cause`` is populated for ``rate_coverage_gap``, and
-    ``convertible_base_years`` for one of a constant-price request.
+    ``rate_gap`` where the tables say what it lacks.
     `window_gap_fact` is the `year_unavailable` fact for a selected reading with data
     at the requested place outside the requested years (`departures.window_gap_fact`).
     The part includes it unless it shows an alternate, and leaves out a `direction_discarded`
@@ -911,10 +911,7 @@ def build_no_data_part(
             unit_alternatives=unit_alternatives,
             denominator=denominator,
             options=options or [],
-            refused_base_year=convertible_base_years.asked if convertible_base_years else None,
-            convertible_base_years=(
-                list(convertible_base_years.accepted) if convertible_base_years else None
-            ),
+            rate_gap=dataclasses.asdict(rate_gap) if rate_gap else None,
             search_unfinished=search_unfinished,
             source_unsearched=source_unsearched,
         ),

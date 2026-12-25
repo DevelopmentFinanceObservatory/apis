@@ -173,9 +173,10 @@ from search.engine.region.phase_place_materialise import (
 from search.engine.region.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     _unsupported,
+    bind_unit_request,
     code_unit_unservable,
     national_currency_refusal,
-    settle_base_year,
+    own_base_year,
     unit_conversion_refusal,
     withdraw_typed_unit,
 )
@@ -317,7 +318,8 @@ async def _decide_bound_unit_convertibility(
 
     try:
         _decided_selections = await decided(state.unit_request)
-        if settle_base_year(state, [(mat_result, _decided_selections)]):
+        if (own := own_base_year(state, mat_result, _decided_selections)) is not None:
+            bind_unit_request(state, own)
             _decided_selections = await decided(state.unit_request)
         # Share this election with coverage narrowing and observation fetches. Repeating it
         # would repeat the graph/SDMX read.

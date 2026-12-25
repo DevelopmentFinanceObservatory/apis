@@ -9,8 +9,9 @@ one builder, `converted_years`, which needs the plan and the catalogue alone.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import Literal
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, replace
+from typing import Literal, Self
 
 from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
@@ -27,14 +28,20 @@ from dfo_apis.search.retrieval.plans.plan_series import (
 )
 from dfo_apis.search.retrieval.plans.read_plan import (
     plan_roles,
+    read_years,
     served_role_entities,
 )
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
     ConversionAvailability,
     ConvertedYears,
+    YearRun,
+    longest_run,
+    settled_base_year,
+    year_span,
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
+from dfo_apis.search.runtime.errors import RateGap
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
@@ -99,10 +106,9 @@ def converted_years(
     )
     if found is None:
         return None
-    availability, targets = found
-    return availability.converted_years(
-        years=availability.tables.years if years is None else years,
-        targets=targets,
+    return found.availability.converted_years(
+        years=found.availability.tables.years if years is None else years,
+        targets=found.targets,
         prices=unit_request.prices,
         base_year=unit_request.base_year,
     )
@@ -113,22 +119,136 @@ def request_base_years(
     unit_request: IdentityUnitRequest,
     reads_tables: Callable[[str, FacetKey], bool],
     *,
-    years: frozenset[int] | None,
+    whole: bool,
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue,
 ) -> tuple[int, ...] | None:
-    """The base years at which the constant-price `unit_request` converts `plan`'s rows of
-    `years`, whatever base year it names (`ConversionAvailability.accepted_base_years`), the
-    arguments as `converted_years` takes them. None where the rows' availability is unknown
-    (`_request_availability`)."""
+    """The base years at which the constant-price `unit_request` converts the rows a read of
+    `plan` finds, whatever base year it names (`ConversionAvailability.accepted_base_years`),
+    `reads_tables` and the rest as `converted_years` takes them. None where the rows'
+    availability is unknown (`_request_availability`).
+
+    `whole` is whether the answer reads every year of its plan (`read_years`), as a stored
+    definition does. One without a native rate then refuses at every base year. Any other
+    answer is narrowed to its longest run that converts (`conversion.conversion_period`), but
+    for `latest`, whose years no window states."""
     found = _request_availability(
         plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
     )
     if found is None:
         return None
-    availability, targets = found
-    run = availability.constant_run(availability.tables.years if years is None else years)
-    return () if run is None else availability.accepted_base_years(targets=targets, run=run)
+    years = _RequestYears.of(plan, found.availability, whole=whole)
+    return years.accepted(found)
+
+
+def request_rate_gap(
+    plan: ReadPlan,
+    unit_request: IdentityUnitRequest,
+    reads_tables: Callable[[str, FacetKey], bool],
+    *,
+    whole: bool,
+    declared_roles: tuple[str, ...],
+    catalogue: ConversionCatalogue,
+) -> RateGap | None:
+    """What the tables lack for the refused `unit_request` over `plan`, and what converts
+    instead (`RateGap`), the arguments and None as in `request_base_years`."""
+    found = _request_availability(
+        plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
+    )
+    if found is None:
+        return None
+    availability, asked = found.availability, unit_request.base_year
+    constant = unit_request.prices == "constant"
+    years = _RequestYears.of(plan, availability, whole=whole)
+    span = years.span
+    run = (
+        years.constant_run
+        if constant
+        else longest_run(
+            availability.converted_years(
+                years=span, targets=found.targets, prices="current", base_year=None
+            ).rates
+        )
+    )
+    # An answer narrowed to a run that converts reads no year without a native rate.
+    rows = years.read if years.whole or run is None else frozenset[int]()
+    base_year = frozenset(() if asked is None else (asked,))
+    held = availability.tables.rate_years
+    lacking: dict[str, frozenset[int]] = {}
+    for codes, needed in (
+        (found.natives, rows),
+        (found.targets, base_year if constant else rows),
+    ):
+        for code in codes:
+            missing = needed - held.get(code, frozenset())
+            if missing:
+                lacking[code] = lacking.get(code, frozenset()) | missing
+    gap = RateGap(
+        unrated={code: tuple(sorted(missing)) for code, missing in sorted(lacking.items())},
+        asked=asked if constant else None,
+        accepted=years.accepted(found) if constant else None,
+    )
+    if gap.accepted or not lacking or not whole or plan.years == "latest" or run is None:
+        return gap
+    if not constant:
+        return replace(gap, window=run)
+    over = availability.accepted_base_years(targets=found.targets, years=year_span(run))
+    if asked is None or (named := settled_base_year(over, asked)) is None:
+        return gap
+    return replace(gap, window=run, window_base_year=None if named == asked else named)
+
+
+@dataclass(frozen=True)
+class _RequestYears:
+    """The years a refused or settled constant-price request reads: `read`, those a read finds
+    rows in, `whole`, whether the answer reads every one, and `constant_run`, the longest run
+    of their span that converts."""
+
+    read: frozenset[int]
+    whole: bool
+    constant_run: YearRun | None
+
+    @classmethod
+    def of(cls, plan: ReadPlan, availability: ConversionAvailability, *, whole: bool) -> Self:
+        read = read_years(plan) or availability.tables.years
+        return cls(
+            read=read,
+            whole=whole or plan.years == "latest",
+            constant_run=availability.constant_run(_hull(read)),
+        )
+
+    @property
+    def span(self) -> frozenset[int]:
+        """Every year from the first read to the last."""
+        return _hull(self.read)
+
+    def accepted(self, found: _RequestAvailability) -> tuple[int, ...]:
+        """The base years at which the rows read convert (`request_base_years`)."""
+        availability = found.availability
+        if self.whole:
+            native = availability.native_years
+            if native is not None and not self.read <= native:
+                return ()
+            years: Collection[int] = self.read
+        elif self.constant_run is None:
+            return ()
+        else:
+            years = year_span(self.constant_run)
+        return availability.accepted_base_years(targets=found.targets, years=years)
+
+
+def _hull(years: frozenset[int]) -> frozenset[int]:
+    return frozenset(range(min(years), max(years) + 1)) if years else years
+
+
+@dataclass(frozen=True)
+class _RequestAvailability:
+    """The availability of the rows a unit request converts, the currencies they convert from
+    (`natives`) and those it converts them into (`targets`)."""
+
+    availability: ConversionAvailability
+    natives: frozenset[str]
+    targets: frozenset[str]
 
 
 def _request_availability(
@@ -138,7 +258,7 @@ def _request_availability(
     *,
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue,
-) -> tuple[ConversionAvailability, frozenset[str]] | None:
+) -> _RequestAvailability | None:
     """The availability of the rows of `plan` that `reads_tables` says read the tables, and the
     currencies `unit_request` converts them into.
 
@@ -166,13 +286,11 @@ def _request_availability(
         return None
     if not targets:
         return None
+    codes = frozenset(code for code in natives if code is not None)
     availability = ConversionAvailability.of(
-        tables,
-        recipe,
-        natives=[code for code in natives if code is not None],
-        deflator_entities=deflator_entities,
+        tables, recipe, natives=codes, deflator_entities=deflator_entities
     )
-    return availability, targets
+    return _RequestAvailability(availability=availability, natives=codes, targets=targets)
 
 
 def request_rate_years(

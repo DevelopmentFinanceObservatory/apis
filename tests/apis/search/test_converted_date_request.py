@@ -96,15 +96,26 @@ def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.Mon
     assert state.narrowed_plan is converted.plan
 
 
-@pytest.mark.parametrize(("minted", "narrowed"), [(False, True), (True, False)])
+@pytest.mark.parametrize(
+    ("stored", "narrowed"),
+    [
+        ({}, True),
+        ({"minted_as": object()}, False),
+        ({"composite": SimpleNamespace(identity_version=2)}, False),
+        ({"composite": SimpleNamespace(identity_version=1)}, True),
+    ],
+    ids=["question", "stored", "stored-composite", "version-1-composite"],
+)
 def test_a_rate_gap_narrows_the_answer_unless_a_stored_definition_names_its_years(
-    monkeypatch: pytest.MonkeyPatch, minted: bool, narrowed: bool
+    monkeypatch: pytest.MonkeyPatch, stored: dict[str, Any], narrowed: bool
 ) -> None:
     """The id of a stored definition names every year of its window, so its description is
-    refused at the conversion, as its build is, and never becomes another dataset's."""
+    refused at the conversion, as its build is, and never becomes another dataset's. A
+    composite is minted as itself. One of version 1 narrows, as `/api` answers it."""
     state = _promoted()
     state.inp = cast(
-        ResubmitIdentityPayload, SimpleNamespace(minted_as=object() if minted else None)
+        ResubmitIdentityPayload,
+        SimpleNamespace(**{"minted_as": None, "composite": None} | stored),
     )
     monkeypatch.setattr(promote_ground, "_converted_by", lambda _state: object())
     monkeypatch.setattr(promote_ground, "current_conversion_catalogue", lambda: None)

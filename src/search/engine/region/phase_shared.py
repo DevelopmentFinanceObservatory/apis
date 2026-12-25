@@ -52,7 +52,6 @@ from dfo_apis.search.reading.matches.qualifier_match import match_qualifiers
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, with_base_year
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.units.conversion import settled_base_year
-from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import measure_not_applied, price_basis_not_applied
 from dfo_apis.search.retrieval.units.unit_refs import satisfies as unit_satisfies
 from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
@@ -74,7 +73,7 @@ from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.region.base_year_default import settles_base_years
 from search.engine.region.convertibility import (
     accepted_base_years,
-    convertible_base_years,
+    rate_gap,
     served_units,
 )
 from search.engine.region.facets import national_currency_unservable
@@ -258,12 +257,17 @@ UNIT_CONVERSION_REFUSALS = (NonCurrencyUnitError, RateCoverageGapError, RecipeNo
 type UnitConversionRefusal = NonCurrencyUnitError | RateCoverageGapError | RecipeNotDeclaredError
 
 
+def unit_request_of(outcome: BoundUnitRequest) -> IdentityUnitRequest:
+    """The identity's unit request `outcome` completes."""
+    return IdentityUnitRequest(
+        currency=outcome.currency, prices=outcome.prices, base_year=outcome.base_year
+    )
+
+
 def bind_unit_request(state: ResolveState, outcome: BoundUnitRequest) -> None:
     """Bind the part's unit facet to the completed request `outcome`: the identity's request,
     the filter its display facets and coverage read, and the basis of each member."""
-    request = IdentityUnitRequest(
-        currency=outcome.currency, prices=outcome.prices, base_year=outcome.base_year
-    )
+    request = unit_request_of(outcome)
     state.unit_request = request
     state.bound_unit_outcome = outcome
     state.unit_request_basis = outcome.request_basis
@@ -279,18 +283,19 @@ def bind_unit_request(state: ResolveState, outcome: BoundUnitRequest) -> None:
     }
 
 
-def settle_base_year(
+def own_base_year(
     state: ResolveState,
-    answers: Sequence[tuple[Materialised, Mapping[str, tuple[Mapping[str, FacetSelection], ...]]]],
-) -> bool:
-    """Whether the part's constant-price request now names another base year, because its
-    words name none and `answers`, each answer it reads with its elected units, convert at
-    none in the year it completed to (`conversion.settled_base_year`).
+    mat: Materialised,
+    elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
+) -> BoundUnitRequest | None:
+    """The part's constant-price request at the base year `mat`, read under its `elected`
+    units, converts at (`conversion.settled_base_year`), where the part's words name none and
+    `mat` does not convert at the year the request completed to.
 
-    The year is one every answer that converts accepts, else one the first accepts. The
-    request stays as it is outside `settling_base_years`, and where no base year
-    converts, which refuses. The caller elects units again after a change, since a unit
-    the source publishes at that base year serves the request unconverted."""
+    None where the request stays as it is: outside `settling_base_years`, where that year
+    converts or the source publishes the rows so, and where no base year does, which
+    refuses. The caller elects units again under the request returned, since a unit the
+    source publishes at that base year serves it unconverted."""
     outcome = state.bound_unit_outcome
     if (
         outcome is None
@@ -298,21 +303,17 @@ def settle_base_year(
         or outcome.request_basis.get("base_year") != "declared_default"
         or not settles_base_years()
     ):
-        return False
-    catalogue = current_conversion_catalogue()
-    accepted = [
-        years
-        for mat, elected in answers
-        if (years := accepted_base_years(mat, state.unit_request, elected, catalogue=catalogue))
-    ]
-    if not accepted:
-        return False
-    shared = sorted(frozenset(accepted[0]).intersection(*accepted[1:])) or accepted[0]
-    settled = settled_base_year(shared, outcome.base_year)
-    if settled is None or settled == outcome.base_year:
-        return False
-    bind_unit_request(state, with_base_year(outcome, settled))
-    return True
+        return None
+    accepted = accepted_base_years(mat, state.unit_request, elected)
+    if not accepted or (year := settled_base_year(accepted, outcome.base_year)) is None:
+        return None
+    return None if year == outcome.base_year else with_base_year(outcome, year)
+
+
+def candidate_unit(state: ResolveState, cand: _Candidate) -> IdentityUnitRequest | None:
+    """The unit request `cand` is served under: its own where it takes another base year than
+    the part's (`own_base_year`), else the part's."""
+    return state.unit_request if cand.unit is None else unit_request_of(cand.unit)
 
 
 def unit_conversion_refusal(
@@ -336,7 +337,7 @@ def unit_conversion_refusal(
         return state.no_data(
             "rate_coverage_gap",
             cause=cause_from_recipe_error(exc),
-            convertible_base_years=convertible_base_years(
+            rate_gap=rate_gap(
                 mat, unit_request, state.unit_elected_selections if candidate is None else None
             )
             if isinstance(mat, Materialised)

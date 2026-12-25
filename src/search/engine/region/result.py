@@ -120,7 +120,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.retrieval.plans.coverage import CoverageForm
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.runtime.degraded_reads import DegradedReads
-    from dfo_apis.search.runtime.errors import ConvertibleBaseYears
+    from dfo_apis.search.runtime.errors import RateGap
     from search.engine.region.observations.dispatch import PreviewRead
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.promote_relaunch import PromoteRelaunch
@@ -359,9 +359,9 @@ class RegionResult:
     # Why a no_data outcome fired (models.NoData's `cause`), populated
     # only for no_data_reason=="rate_coverage_gap".
     cause: Cause | None = None
-    # The base years at which the rows of a refused constant-price request convert
-    # (`convertibility.convertible_base_years`). None where unknown and on other outcomes.
-    convertible_base_years: ConvertibleBaseYears | None = None
+    # What the conversion tables lack for a refused unit request
+    # (`convertibility.rate_gap`). None where unknown and on other outcomes.
+    rate_gap: RateGap | None = None
     # Capped currencies a `unit_not_resolved` refusal offers. Empty for every other
     # outcome and for a refusal with no candidates.
     unit_alternatives: tuple[UnitAlternative, ...] = ()
