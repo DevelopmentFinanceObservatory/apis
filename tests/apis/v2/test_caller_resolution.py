@@ -1368,6 +1368,53 @@ def test_each_credential_resolves_as_it_does_today(tmp_path, monkeypatch, source
     assert _outcome(site, request, _PRINCIPALS[source]) == _EXPECTED[source, site][case]
 
 
+@pytest.mark.parametrize("operation", ["restore", "share"])
+def test_website_grant_admits_the_operation_but_each_visitor_has_a_bucket(monkeypatch, operation):
+    from dfo_apis.v2.limits.minute import MinuteBuckets
+    from tests.apis.v2.answer.test_route import REFRESH
+    from tests.apis.v2.test_components_routes import _REFRESH
+
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "caller-secret")
+    charges = []
+    original = MinuteBuckets.take
+
+    def take(self, caller, metered_class):
+        charges.append(caller.key)
+        return original(self, caller, metered_class)
+
+    monkeypatch.setattr(MinuteBuckets, "take", take)
+    if operation == "restore":
+        client = TestClient(_app(_services(Definitions(), Ledger())))
+        path = "/internal/search/restore"
+        grant = REFRESH
+    else:
+        client = _client(Store())
+        path = "/internal/presentation/shares/invalid"
+        grant = _REFRESH
+
+    def send(proof, visitor):
+        headers = {
+            "x-dfo-principal": proof,
+            "x-dfo-caller-principal": "caller-secret",
+            "x-dfo-caller": visitor,
+        }
+        if operation == "restore":
+            return client.post(path, headers=headers, json={})
+        return client.get(path, headers=headers)
+
+    refused = send("wrong", ADDRESS)
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
+    assert not charges
+    for visitor in [ADDRESS, caller_cases.ACCOUNT_DIGEST]:
+        reply = send(grant, visitor)
+        expected = (400, "request_invalid") if operation == "restore" else (404, "not_found")
+        assert (reply.status_code, reply.json()["code"]) == expected
+    assert charges == [ADDRESS, caller_cases.ACCOUNT_DIGEST]
+    invalid = send(grant, "bad")
+    assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
+    assert charges == [ADDRESS, caller_cases.ACCOUNT_DIGEST]
+
+
 def test_one_request_keeps_one_caller_per_site(tmp_path, monkeypatch):
     """A route and a component write name different callers for the same headers, and each
     keeps its own on the request."""
