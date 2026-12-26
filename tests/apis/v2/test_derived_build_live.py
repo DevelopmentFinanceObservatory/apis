@@ -6748,3 +6748,28 @@ def test_a_withdrawn_dataset_leaves_nothing_in_a_description_made_from_the_rows(
                 tx, version_id=of_base, withdrawn_by="t", reason="Taken down"
             )
         assert reads.read([created["id"], of_base]) == {}
+
+
+@pytest.mark.parametrize(
+    ("explicit_end", "rank", "expected"),
+    [(True, False, ["2015"]), (False, False, ["2015", "2016"]), (False, True, ["2015", "2016"])],
+)
+def test_saved_frame_uses_recorded_growth_periods(rig, explicit_end, rank, expected):
+    from tests.apis.v2.test_saved_frame_reference import reference_client
+
+    step = {"as": "grown", "op": "growth", "input": "aid"}
+    if explicit_end:
+        step["period"] = {"to": 2016}
+    dataset = _derived(rig, {"inputs": {"aid": _base(rig)}, "steps": [step]})
+    if rank:
+        dataset = _derived(rig, {"inputs": {"change": dataset}, "steps": [_rank("change")]})
+    built = _build(rig, dataset)
+    assert built.status_code == 201, built.text
+    version = built.json()["id"]
+    response = reference_client(rig.store).get(
+        f"/internal/presentation/datasets/{dataset}/versions/{version}/reference",
+        params={"expand": "timing"},
+        headers={"x-dfo-principal": "refresh"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["timing"]["periods"] == expected

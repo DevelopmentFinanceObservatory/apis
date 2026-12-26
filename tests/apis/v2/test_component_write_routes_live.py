@@ -4801,3 +4801,34 @@ def test_stored_snapshot_slot_reports_when_its_exact_frame_was_served(
     assert opened(share.id) == served.first_served_at.isoformat()
     legacy._share(presentation, "Imported", version=version, dataset=rig.dataset)
     assert opened("Imported") is None
+
+
+def test_live_search_keeps_the_live_reference_when_its_old_fallback_is_withdrawn(
+    store, presentation, tmp_path
+):
+    from dfo_apis.presentation.store.shares import LiveShareStore
+
+    _, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    live = {"part_index": 0, "spec_id": rig.dataset, "content_version": None}
+    pinned = {**live, "content_version": version}
+    payload = {"query": "Aid", "parts": [pinned], "version_parts": [live]}
+    share = LiveShareStore(store=presentation).create_share(
+        kind="search",
+        mode="live",
+        title="Aid",
+        write_token_sha256=None,
+        cards=[],
+        renderings={},
+        payload=payload,
+    )
+    client = _drawing_client(presentation, rig)
+    path = f"/internal/presentation/shares/{share.id}"
+    assert client.get(path, headers=_FIRST_PARTY).json()["payload"] == payload
+    with store.transaction() as tx:
+        insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
+    opened = client.get(path, headers=_FIRST_PARTY)
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["payload"] == {**payload, "parts": []}
+    assert "withdrawn_parts" not in opened.json()
+    assert version not in opened.text

@@ -553,14 +553,21 @@ def _withhold_search_parts(
     if not references or not (removed := withdrawn(references)):
         return
     lost = {index for index, refs in by_position.items() if not refs.isdisjoint(removed)}
-    document["withdrawn_parts"] = sorted(lost)
-    document["payload"] = {
-        **payload,
-        **{
-            group: [part for part in payload[group] if part["part_index"] not in lost]
-            for group in groups
-        },
-    }
+    # A live answer can also carry a pinned copy for older readers. Withdrawing
+    # that copy leaves the live reference subject to the current dataset check.
+    kept = dict(payload)
+    for group in groups:
+        kept[group] = [part for part in payload[group] if part["part_index"] not in lost]
+    if document["mode"] == "live" and "version_parts" in payload:
+        kept["version_parts"] = [
+            part
+            for part in payload["version_parts"]
+            if part["part_index"] not in lost or part.get("content_version") is None
+        ]
+        lost.difference_update(part["part_index"] for part in kept["version_parts"])
+    if lost:
+        document["withdrawn_parts"] = sorted(lost)
+    document["payload"] = kept
 
 
 @_bodiless

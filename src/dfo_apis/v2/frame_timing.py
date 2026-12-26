@@ -64,10 +64,17 @@ def frame_timing(tx: Transaction, saved: SavedFrame) -> dict[str, object]:
                 raise ProblemError("version_unknown")
         if len({inputs[version].dataset for version in row.inputs.values()}) > 1:
             single = False
-        if offsets := _offsets(definition["steps"]):
-            if not row.period or not row.period.isdecimal():
+        # A rank over a span ignores its default latest bound. Only a recorded
+        # anchor makes the relative bounds of this version effective.
+        if row.period is not None:
+            if not row.period.isdecimal():
                 raise ProblemError("service_unavailable")
-            periods.update(int(row.period) + offset for offset in offsets)
+            periods.update(int(row.period) + offset for offset in _offsets(definition["steps"]))
+        for step in definition["steps"]:
+            if step["op"] == "growth" and (start := row.growth_from.get(step["as"])) is not None:
+                if not isinstance(start, str) or not start.isdecimal():
+                    raise ProblemError("service_unavailable")
+                periods.add(int(start))
     window = None
     if single and len(sources) == 1:
         window = definitions[sources.pop()].get("window", {"kind": "all"})

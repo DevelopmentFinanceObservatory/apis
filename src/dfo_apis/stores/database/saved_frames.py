@@ -28,13 +28,14 @@ class FrameInput:
     dataset: str
     inputs: Mapping[str, str]
     period: str | None
+    growth_from: Mapping[str, str]
 
 
 def recorded_inputs(tx: Transaction, saved: SavedFrame) -> dict[str, FrameInput]:
     """Read the recorded lineage without loading manifests or opening any data file."""
     rows = tx.fetch_all(
-        "SELECT id, dataset_id, inputs, resolved_periods ->> 'period' AS period "
-        "FROM datasets.v2_version WHERE id = ANY(%s)",
+        "SELECT id, dataset_id, inputs, resolved_periods ->> 'period' AS period, "
+        "resolved_periods -> 'from' AS growth_from FROM datasets.v2_version WHERE id = ANY(%s)",
         (sorted(saved.chain),),
     )
     return {
@@ -42,6 +43,7 @@ def recorded_inputs(tx: Transaction, saved: SavedFrame) -> dict[str, FrameInput]
             cast(str, row["dataset_id"]),
             cast(Mapping[str, str], row["inputs"]),
             cast(str | None, row["period"]),
+            cast(Mapping[str, str], row["growth_from"] or {}),
         )
         for row in rows
     }
