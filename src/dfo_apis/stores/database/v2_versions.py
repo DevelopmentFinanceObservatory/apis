@@ -949,18 +949,17 @@ def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str
     return [cast(str, row["id"]) for row in rows]
 
 
-def derived_closure(tx: Transaction, version_id: str) -> list[str]:
-    """The ids of the versions with a row derived from `version_id`, directly or through
-    others: each whose `inputs` name it or a version in the result. Sorted, without
-    `version_id`."""
+def derived_from(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
+    """The ids of the versions with a row derived from one of `version_ids`, directly or through
+    others: each whose `inputs` name one of them or a version in the result. Sorted, without
+    `version_ids`."""
     rows = tx.fetch_all(
-        "WITH RECURSIVE closure(id) AS ("
-        "SELECT v.id FROM datasets.v2_version v "
-        "WHERE EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i WHERE i.value = %s) "
-        "UNION SELECT v.id FROM datasets.v2_version v JOIN closure c "
-        "ON EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i WHERE i.value = c.id)) "
-        "SELECT id FROM closure WHERE id <> %s ORDER BY id",
-        (version_id, version_id),
+        "WITH RECURSIVE closure(id) AS (SELECT unnest(%s::text[]) UNION "
+        "SELECT v.id FROM closure c JOIN datasets.v2_version v "
+        # The expression the index `v2_version_inputs` is on.
+        "ON jsonb_path_query_array(v.inputs, '$.*') ? c.id) "
+        "SELECT id FROM closure WHERE id <> ALL(%s) ORDER BY id",
+        (list(version_ids), list(version_ids)),
     )
     return [cast(str, row["id"]) for row in rows]
 

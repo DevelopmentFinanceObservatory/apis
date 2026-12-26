@@ -345,6 +345,7 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1034_v2_version_data_built_at.sql",
         "1036_v2_dataset_block_content.sql",
         "1037_v2_version_description.sql",
+        "1038_v2_takedown_indexes.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
