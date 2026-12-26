@@ -1015,7 +1015,7 @@
             "additionalProperties": {
               "oneOf": [
                 {
-                  "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+                  "description": "A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
                   "oneOf": [
                     {
                       "type": "string",
@@ -1036,7 +1036,7 @@
                   ],
                   "properties": {
                     "dataset": {
-                      "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+                      "description": "A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
                       "oneOf": [
                         {
                           "type": "string",
