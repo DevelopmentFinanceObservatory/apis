@@ -34,7 +34,6 @@ finite doubles of large magnitude can still add to an infinite result, so
 from __future__ import annotations
 
 import math
-import operator
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, cast
@@ -71,7 +70,7 @@ from dfo_analysis_engine.kernel.common import (
     agreed_facets,
     facet_columns,
 )
-from dfo_analysis_engine.kernel.compared_units import UnitsDiffer
+from dfo_analysis_engine.kernel.compared_units import ComparesUnits, compare_cells
 from dfo_analysis_engine.verbs.aggregate import ComposedUnitSumError
 from dfo_analysis_engine.verbs.compare import (
     CompareNonFiniteResultError,
@@ -153,7 +152,7 @@ def run_sum_of(
     right_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
     read: SlicesRead | None = None,
-    units_differ: UnitsDiffer = operator.ne,
+    compare_units: ComparesUnits = compare_cells,
 ) -> SumOfResult:
     """Add `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
     (narrowed by `right_entity`) single-entity observations over their
@@ -163,7 +162,7 @@ def run_sum_of(
     composed raises `ComposedUnitSumError`, after the pairing's unit
     rules. `overlapping_reporters` names the member provenances whose accounts
     overlap, which `SumOfResult.reporters_summed` counts. `read` is told the
-    rows of each side. `units_differ` is `compare.slice_pair`'s.
+    rows of each side. `compare_units` is `compare.slice_pair`'s.
     """
     left, right = slice_pair(
         left_frame,
@@ -173,7 +172,7 @@ def run_sum_of(
         left_pinned_unit=left_pinned_unit,
         right_pinned_unit=right_pinned_unit,
         read=read,
-        units_differ=units_differ,
+        compare_units=compare_units,
     )
     for side, side_slice in (("left", left), ("right", right)):
         if isinstance(side_slice.unit, ComposedUnit):

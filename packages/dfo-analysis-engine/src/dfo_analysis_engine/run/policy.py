@@ -1,0 +1,92 @@
+"""How a tree is evaluated: the limits of a run (`Policy`), and what a caller knows of its frames
+beyond their cells (`Rules`)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
+
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_analysis_engine.kernel.keys import ZeroYears
+from dfo_analysis_engine.kernel.memberships import Memberships
+from dfo_analysis_engine.refusal import Refusal
+from dfo_analysis_engine.run.anchor import Asked
+from dfo_analysis_engine.run.calls import DEFAULT_COVERAGE_FLOOR, DEFAULT_MAX_FRAME_ROWS
+from dfo_analysis_engine.spec.steps import TotalMembers
+
+
+class Rules(Protocol):
+    """What a caller knows of the frames a tree reads. Each method is given a frame's node of the
+    computed tree (`evaluate.Evaluation.tree`), which says what made it."""
+
+    def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> Refusal | None:
+        """The refusal of a step that puts the rows of `frame` under one key, as those of two
+        measures, `None` where it may. It is asked of every input of every step, a stored result's
+        as a step's, except one that keeps each variable apart."""
+        ...
+
+    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
+        """`unit`, a cell of the frame, as every two-sided step compares it. By it a quotient of two
+        unlike units of money is refused, and a step that puts the local currencies of several
+        places into one figure (`kernel.compared_units`)."""
+        ...
+
+    def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
+        """The years without a row that a mean, lowest value or sum over years of the frame counts as
+        zero, or a change between two (`kernel.keys.ZeroYears`), `None` where its missing rows say
+        nothing. A sum over years covers such years too, and its period says so
+        (`kernel.keys.years_summed`). In the latest period a step that reads it alone has a row of
+        zero for each named place or party the period counts as zero for."""
+        ...
+
+
+@dataclass(frozen=True, kw_only=True)
+class Policy:
+    """The limits of a run.
+
+    `latest` rewrites each rolling literal to the latest period of the roots,
+    where `False` requires it to be that period already. `coverage_floor` is the
+    least share of the expected grid an `aggregate` or `rank` result covers, and
+    `max_frame_rows` the most rows a `join` writes. `overlapping_reporters` names
+    the member provenances, as `reporting_organisation` cells have them, whose
+    accounts overlap, so that a value adding rows of two or more of them counts
+    them (`evaluate.EvaluatedStep.reporters_summed`). `total_members`, given the indices of the
+    roots whose rows a call reads, gives the members of each party total those
+    roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
+    the totals it leaves out that it does not rank, and the totals with no declared group
+    (`steps.unranked_counts`). `None` counts none. `memberships` says which places and parties
+    overlap, by which the values of the last step state what they count twice
+    (`evaluate.Evaluation.counted_twice`). `None` checks nothing. `is_ratio` says of a unit whether
+    its values are ratios, and has a step that adds several years of them into one value refused,
+    with the periods in the refusal's `fix`, whatever steps are between it and the ratio. `None`
+    refuses a sum of composed units alone (`composed_unit_sum_unsupported`). `asked` says how a
+    reader asked for the latest period (`anchor.Asked`), and `None` leaves it to the recipe's rule.
+
+    With `rules` the caller answers for its frames, and tells its reader how much each step lacks
+    (`evaluate.EvaluatedStep.years_held`, `evaluate.EvaluatedStep.cells_short`). Every sum over a
+    flow role then leaves out the totals its members add up to, by the `memberships`, and adds
+    places of any level, and the floor holds only for an `aggregate` that can add rows and does not
+    set `allow_sparse_breakdowns`, and never counts a `stat_var_<axis>` column. With `None` the
+    cells of a frame decide: its party and place-type columns say what a sum leaves out or refuses,
+    its units are compared as they are, any two of them divide, and a missing row is no zero."""
+
+    latest: bool = False
+    coverage_floor: float = DEFAULT_COVERAGE_FLOOR
+    max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
+    overlapping_reporters: frozenset[str] = frozenset()
+    total_members: Callable[[frozenset[int]], TotalMembers] | None = None
+    memberships: Memberships | None = None
+    is_ratio: Callable[[UnitCell], bool] | None = None
+    asked: Asked | None = None
+    rules: Rules | None = None
+
+
+EXACT = Policy()
+"""The policy of a call that states none."""
+
+
+__all__ = ["EXACT", "Policy", "Rules"]

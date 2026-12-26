@@ -18,10 +18,7 @@ from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
 from dfo_analysis_engine.run.calls import CarriedFacts, facts_stand
 from dfo_analysis_engine.run.evaluate import (
-    ComparesUnits,
-    CountsZeroYears,
     Evaluation,
-    InputRefused,
     Policy,
     RootFrame,
     StepCall,
@@ -75,19 +72,14 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     AnalysisStores,
     AnalysisTooLarge,
-    AsksForLatest,
-    ComparesInputUnits,
-    CountsAbsentYears,
     EvaluationFacts,
     HeadsUnsettled,
-    KnowsRatios,
     Latest,
-    LatestAsked,
     LocatedRoot,
-    RefusesInputs,
     RenderNeeded,
     ResolvedRoot,
     RootSource,
+    SourceRules,
     StepNode,
     party_total_members,
 )
@@ -575,10 +567,10 @@ def evaluated(
     run's ledger reservation. With `enrichment`, the result states the places or parties its
     values count twice (`counted_twice.run_memberships`), and its figures are as without.
     `memberships`, for a build of a derived version, decide as well which group totals a sum
-    leaves out (`dfo_analysis_engine.run.evaluate.Policy.sums_by_members`). Its price counts
+    leaves out, by the `rules` of its source (`dfo_analysis_engine.run.policy.Policy`). Its price counts
     `priced_amounts` rows for the check (`amount_rows`). A caller gives one of the two or neither.
     `overlapping` is as `compute_analysis` takes it. With `adds_ratios`, a step may add several
-    years of a ratio, whatever `source` says of ratios (`KnowsRatios`): a stored recipe computed
+    years of a ratio, whatever `source` says of ratios (`RootSource.is_ratio`): a stored recipe computed
     again on newer data keeps the steps it was stored with.
 
     Raises:
@@ -600,11 +592,8 @@ def evaluated(
         memberships=memberships,
         overlapping=overlapping,
         enrichment=enrichment,
-        input_refused=source.input_refused if isinstance(source, RefusesInputs) else None,
-        compared_unit=source.compared_unit if isinstance(source, ComparesInputUnits) else None,
-        zero_years=source.zero_years if isinstance(source, CountsAbsentYears) else None,
-        is_ratio=source.is_ratio if isinstance(source, KnowsRatios) and not adds_ratios else None,
-        latest_asked=source.latest_asked if isinstance(source, AsksForLatest) else None,
+        rules=source.rules(),
+        is_ratio=None if adds_ratios else source.is_ratio,
     )
     if source.code_index is None:
         return computed
@@ -645,20 +634,17 @@ def evaluated_frames(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
-    input_refused: InputRefused | None,
+    rules: SourceRules | None,
     memberships: Memberships | None = None,
     overlapping: frozenset[str] | None = None,
     enrichment: EnrichmentLookup | None = None,
-    compared_unit: ComparesUnits | None = None,
-    zero_years: CountsZeroYears | None = None,
     is_ratio: Callable[[UnitCell], bool] | None = None,
-    latest_asked: LatestAsked | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
     (`Engine.matched`). `memberships`, `overlapping` and `enrichment` are as `evaluated` takes
-    them, and `input_refused`, `compared_unit`, `zero_years` and `is_ratio` as
-    `evaluate.Policy` does. `latest_asked` is how the reader asked for the latest period.
+    them, `rules` are those of the source the frames came from (`RootSource.rules`), and `is_ratio`
+    is as `policy.Policy` has it.
     Times under the `evaluate` phase.
 
     Raises:
@@ -676,11 +662,8 @@ def evaluated_frames(
             memberships=memberships,
             overlapping=overlapping,
             enrichment=enrichment,
-            input_refused=input_refused,
-            compared_unit=compared_unit,
-            zero_years=zero_years,
+            rules=rules,
             is_ratio=is_ratio,
-            latest_asked=latest_asked,
         )
 
 
@@ -695,11 +678,8 @@ def _evaluated_tree(
     memberships: Memberships | None,
     overlapping: frozenset[str] | None,
     enrichment: EnrichmentLookup | None,
-    input_refused: InputRefused | None,
-    compared_unit: ComparesUnits | None,
-    zero_years: CountsZeroYears | None,
+    rules: SourceRules | None,
     is_ratio: Callable[[UnitCell], bool] | None,
-    latest_asked: LatestAsked | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
@@ -721,15 +701,13 @@ def _evaluated_tree(
     ordered = [resolved[index] for index in order]
     frames = [frames[index] for index in order]
     fill_populations(tree, ordered, frames)
-    asked = (
-        None
-        if latest_asked is None
-        else replace(
+    asked = None
+    if rules is not None and (latest_asked := rules.latest_asked) is not None:
+        asked = replace(
             asked_populations(tree, ordered, frames, latest_asked),
-            zero_years=zero_years,
+            zero_years=rules.zero_years,
             period=latest_asked.period,
         )
-    )
     inputs = {
         index: RootFrame(
             ref=root.frame,
@@ -745,8 +723,6 @@ def _evaluated_tree(
         fill_literals(tree, anchor.period)
     if overlapping is None:
         overlapping = overlapping_reporters(codes)
-    # The caller's memberships settle the totals of its sums. Those read here only check them.
-    sums_by_members = memberships is not None
     overlap_reads = None
     if memberships is None and codes is not None and enrichment is not None:
         overlap_reads = OverlapReads(enrichment=enrichment)
@@ -764,14 +740,9 @@ def _evaluated_tree(
                 overlapping_reporters=overlapping,
                 total_members=party_total_members(codes, ordered),
                 memberships=memberships,
-                sums_by_members=sums_by_members,
-                input_refused=input_refused,
-                compared_unit=compared_unit,
-                zero_years=zero_years,
                 is_ratio=is_ratio,
                 asked=asked,
-                # A derived version states them as warnings (`builds.build.build_derived`).
-                states_coverage=sums_by_members,
+                rules=rules,
             ),
         )
     except AnalysisRefused as refused:

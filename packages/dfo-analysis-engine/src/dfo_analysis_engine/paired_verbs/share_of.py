@@ -80,7 +80,6 @@ together.
 
 from __future__ import annotations
 
-import operator
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -120,7 +119,7 @@ from dfo_analysis_engine.kernel.common import (
     first_cross_side_facet_mismatch,
     frame_keeping_role_types,
 )
-from dfo_analysis_engine.kernel.compared_units import UnitsDiffer
+from dfo_analysis_engine.kernel.compared_units import ComparesUnits, UnitVerdict, compare_cells
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.paired_verbs.two_sided import (
     DenominatorByPartialError,
@@ -193,10 +192,15 @@ class ShareOfUnitMismatchError(Exception):
     """
 
     def __init__(
-        self, *, numerator_unit: UnitCell | None, denominator_unit: UnitCell | None
+        self,
+        *,
+        numerator_unit: UnitCell | None,
+        denominator_unit: UnitCell | None,
+        verdict: UnitVerdict,
     ) -> None:
         self.numerator_unit = numerator_unit
         self.denominator_unit = denominator_unit
+        self.verdict = verdict
         super().__init__(
             f"numerator resolved to unit {numerator_unit!r}, denominator to {denominator_unit!r}"
         )
@@ -214,10 +218,13 @@ class ShareOfUnitUnboundError(Exception):
     CompareUnitUnboundError` already draws for `compare`.
     """
 
-    def __init__(self, *, unbound_side: str, bound_side: str, bound_unit: UnitCell) -> None:
+    def __init__(
+        self, *, unbound_side: str, bound_side: str, bound_unit: UnitCell, verdict: UnitVerdict
+    ) -> None:
         self.unbound_side = unbound_side
         self.bound_side = bound_side
         self.bound_unit = bound_unit
+        self.verdict = verdict
         super().__init__(
             f"{unbound_side} side's own rows leave `unit` unbound; {bound_side} resolved "
             f"to {bound_unit!r}"
@@ -473,7 +480,7 @@ def run_share_of(
     overlapping_reporters: frozenset[str] = frozenset(),
     memberships: Memberships | None = None,
     summed: SummedRows | None = None,
-    units_differ: UnitsDiffer = operator.ne,
+    compare_units: ComparesUnits = compare_cells,
 ) -> ShareOfResult:
     """Compute `numerator_frame`'s (narrowed by `numerator_entity`) share of
     `denominator_frame`'s (narrowed by `denominator_entity`) value, per
@@ -485,7 +492,7 @@ def run_share_of(
     `overlapping_reporters` names the member provenances whose accounts overlap,
     which the result's `reporters_summed` counts. `memberships` is
     `without_party_totals`'s `members`, for both sides. `summed` is told the rows of each side.
-    `units_differ` says whether two units are unlike, by their cells where it is not given.
+    `compare_units` says whether two units are one, by their cells where it is not given.
     """
     numerator_by = tuple(numerator_by)
     denominator_by = dict(denominator_by or {})
@@ -550,17 +557,23 @@ def run_share_of(
     denominator_has_rows = len(denominator_cells) > 0
     cross_side_facet_warnings: tuple[str, ...] = ()
     if numerator_has_rows and denominator_has_rows:
-        if units_differ(numerator_unit, denominator_unit):
+        if (verdict := compare_units(numerator_unit, denominator_unit)).reason is not None:
             if numerator_unit is None and denominator_unit is not None:
                 raise ShareOfUnitUnboundError(
-                    unbound_side="numerator", bound_side="denominator", bound_unit=denominator_unit
+                    unbound_side="numerator",
+                    bound_side="denominator",
+                    bound_unit=denominator_unit,
+                    verdict=verdict,
                 )
             if denominator_unit is None and numerator_unit is not None:
                 raise ShareOfUnitUnboundError(
-                    unbound_side="denominator", bound_side="numerator", bound_unit=numerator_unit
+                    unbound_side="denominator",
+                    bound_side="numerator",
+                    bound_unit=numerator_unit,
+                    verdict=verdict,
                 )
             raise ShareOfUnitMismatchError(
-                numerator_unit=numerator_unit, denominator_unit=denominator_unit
+                numerator_unit=numerator_unit, denominator_unit=denominator_unit, verdict=verdict
             )
 
         facet_mismatch = first_cross_side_facet_mismatch(

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.builds.lines import Lines
@@ -705,6 +706,12 @@ class _Frames:
         return self.frames[root.dataset.spec_id]
 
     def recipe(self, **_: object) -> None:
+        return None
+
+    def is_ratio(self, _unit: UnitCell) -> bool:
+        return False
+
+    def rules(self) -> None:
         return None
 
 

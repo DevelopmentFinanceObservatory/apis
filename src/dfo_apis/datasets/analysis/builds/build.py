@@ -1905,6 +1905,10 @@ class StoredVersions:
             resolved=part.resolved,
         )
 
+    def rules(self) -> StoredVersions:
+        """The rules of every step over these versions (`policy.Rules`)."""
+        return self
+
     def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> Refusal | None:
         """The refusal of a step that puts the rows of `frame`, which `tree` computed, under one key
         though they are of two measures, which names both, `None` where they are of one. The name of

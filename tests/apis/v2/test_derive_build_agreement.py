@@ -28,6 +28,7 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.edit_checks import check_buildable
 from dfo_apis.v2.problems import ProblemError
+from tests.apis.datasets._analysis_doubles import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import (
     _built,
@@ -342,14 +343,11 @@ _UNCHECKED = Memberships(
 )
 
 
-class _Asked(_Frames):
+class _Asked(CellRules, _Frames):
     """The frames of a build whose variables are in no code index, so no two are two measures."""
 
     units_as_stated = False
     is_ratio = StoredVersions.is_ratio
-
-    def input_refused(self, *_: object) -> None:
-        return None
 
 
 def _build(

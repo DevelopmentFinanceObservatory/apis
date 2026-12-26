@@ -760,7 +760,7 @@ def _computed_under(
             latest=False,
             codes=source.code_index,
             # A stored result of version 1 is computed as it was, with no question.
-            input_refused=None,
+            rules=None,
         )
     )
 

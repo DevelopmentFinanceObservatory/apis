@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Literal
+
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.kernel.common import (
     FacetHeterogeneousError,
@@ -12,6 +14,7 @@ from dfo_analysis_engine.kernel.common import (
     UnitNotPresentError,
     UnknownEntityColumnError,
 )
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit, PlaceCurrency, UnitVerdict
 from dfo_analysis_engine.paired_verbs.paired import (
     PairedNoKeyMatchedError,
     PairedUnknownColumnError,
@@ -78,6 +81,7 @@ from dfo_analysis_engine.verbs.rank import RankAmbiguousEntityError, RankNoRowsI
 __all__ = [
     "CompositeComponent",
     "composite_refusal",
+    "places_apart_refusal",
     "refusal_for_engine_error",
 ]
 
@@ -293,10 +297,16 @@ _VERBS: Mapping[str, _Vocabulary] = {
 }
 
 
-def refusal_for_engine_error(verb: str, exc: Exception) -> Refusal | None:
+def refusal_for_engine_error(
+    verb: str,
+    exc: Exception,
+    *,
+    lacking: Callable[[], Mapping[str, Sequence[int]]] | None = None,
+) -> Refusal | None:
     """The refusal `verb` gives for `exc`, an exception its `run_<verb>` raised, or
     `None` when `exc` is none of the exceptions `verb` refuses, which then
-    propagates as a failure of the engine.
+    propagates as a failure of the engine. `lacking` gives the years each side of a ratio has no
+    row in, which the refusal of two sides that share no period states.
 
     Raises:
         KeyError: `verb` is no verb.
@@ -304,7 +314,45 @@ def refusal_for_engine_error(verb: str, exc: Exception) -> Refusal | None:
     vocabulary = _VERBS[verb]
     if not isinstance(exc, vocabulary.errors):
         return None
-    return _refusal(verb, vocabulary, exc)
+    refusal = _refusal(verb, vocabulary, exc)
+    apart = isinstance(exc, ShareOfGrainMismatchError | QuotientOfPeriodsDisjointError)
+    if apart and lacking is not None and (years := lacking()):
+        return refusal.lacking_years(years)
+    return refusal
+
+
+def places_apart_refusal(
+    units: Sequence[UnitCell], *, side: ComparedUnit, early: Mapping[str, PlaceCurrency]
+) -> Refusal:
+    """The refusal of one figure or ranking of several places, whose `units` are each in the currency
+    of its place. `side` is what the first of them is read as, and `early` has the currency of each
+    place with a year read before it had it: the `fix` then has the year `shared_from` which every
+    such place does."""
+    refusal = Refusal.unit_heterogeneous(parameter="unit", units=[*units])
+    fix = dict(refusal.fix)
+    if early:
+        fix["shared_from"] = max(each.since for each in early.values())
+        fix["places_before"] = sorted(early)
+    return _telling_apart(replace(refusal, fix=fix), UnitVerdict("place", {"frame_ref": side}))
+
+
+def _telling_apart(refusal: Refusal, verdict: UnitVerdict) -> Refusal:
+    """`refusal` of two units with what `verdict` read of each side and why they are no one unit. Two
+    units of which one is no money tell themselves apart."""
+    sides = {slot: dict(each.about) for slot, each in verdict.sides.items()}
+    match verdict.reason:
+        case "place":
+            found = {"sides": sides, "places_apart": True}
+        case "series":
+            found = {
+                "sides": sides,
+                "unlike_at": sorted(verdict.unlike_at),
+                "alike_elsewhere": verdict.alike_elsewhere,
+            }
+        case _:
+            money = bool(sides) and all(each.money for each in verdict.sides.values())
+            found = {"sides": sides} if money else {}
+    return replace(refusal, fix={**refusal.fix, **found})
 
 
 def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
@@ -448,18 +496,20 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 left_periods=list(exc.left_periods), right_periods=list(exc.right_periods)
             )
         case CompareUnitMismatchError():
-            return Refusal.cross_frame_unit_mismatch(
+            refusal = Refusal.cross_frame_unit_mismatch(
                 left_label="left",
                 left_unit=exc.left_unit,
                 right_label="right",
                 right_unit=exc.right_unit,
             )
+            return _telling_apart(refusal, exc.verdict)
         case CompareUnitUnboundError() | ShareOfUnitUnboundError():
-            return Refusal.cross_frame_unit_unbound(
+            refusal = Refusal.cross_frame_unit_unbound(
                 unbound_label=exc.unbound_side,
                 bound_label=exc.bound_side,
                 bound_unit=exc.bound_unit,
             )
+            return _telling_apart(refusal, exc.verdict)
         case CompareFacetMismatchError():
             return Refusal.cross_frame_facet_mismatch(
                 left_label="left",
@@ -503,12 +553,13 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 group_key={"time_period": exc.time_period}, aggregation="share_of"
             )
         case ShareOfUnitMismatchError() | QuotientOfUnitMismatchError():
-            return Refusal.cross_frame_unit_mismatch(
+            refusal = Refusal.cross_frame_unit_mismatch(
                 left_label="numerator",
                 left_unit=exc.numerator_unit,
                 right_label="denominator",
                 right_unit=exc.denominator_unit,
             )
+            return _telling_apart(refusal, exc.verdict)
         case ShareOfFacetMismatchError():
             return Refusal.cross_frame_facet_mismatch(
                 left_label="numerator",

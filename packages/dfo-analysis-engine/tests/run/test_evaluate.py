@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from typing import Any
 
 import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow, frame_sha256
-from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
+from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, parse_time_period
 from frame_fixtures import (
     join_compatible_frame_pair,
     multi_unit_frame,
     plain_single_unit_frame,
     time_series_with_gap_year_frame,
 )
+from known_rules import KnownRules
 from pydantic import ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
@@ -25,11 +27,11 @@ from dfo_analysis_engine.identity.identity import (
     op_spec_hash_for,
 )
 from dfo_analysis_engine.kernel.columnar import reporter_sets
-from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit, PlaceCurrency
 from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.paired_verbs.paired import run_paired_compare
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
-from dfo_analysis_engine.run import calls, checked_calls
+from dfo_analysis_engine.run import calls, checked_calls, step_places
 from dfo_analysis_engine.run.calls import derive_frame_content_version
 from dfo_analysis_engine.run.evaluate import (
     Policy,
@@ -1568,7 +1570,7 @@ def test_two_sums_over_years_divide_where_the_years_one_lacks_count_as_zero(verb
     roots = {0: RootFrame(ref=_ROOT, frame=part), 1: RootFrame(ref=_OTHER_ROOT, frame=whole)}
     zeros = ZeroYears(of_line=lambda _: {2022}, first=2020, last=2022)
 
-    evaluation = evaluate(tree, roots, policy=Policy(zero_years=lambda _: zeros))
+    evaluation = evaluate(tree, roots, policy=Policy(rules=KnownRules(zeros=zeros)))
     with pytest.raises(AnalysisRefused) as refused:
         evaluate(tree, roots)
 
@@ -1605,7 +1607,7 @@ def test_a_sum_is_over_no_year_a_line_may_have_an_unknown_figure_in(
     evaluation = evaluate(
         tree,
         {0: RootFrame(ref=_ROOT, frame=frame)},
-        policy=Policy(zero_years=lambda _: zeros),
+        policy=Policy(rules=KnownRules(zeros=zeros)),
     )
 
     rows = evaluation.frame.table.to_pylist()
@@ -1732,7 +1734,7 @@ def test_a_step_that_keeps_each_variable_apart_reads_what_the_policy_refuses() -
 
     def run(tree: dict[str, Any]) -> Frame:
         roots = {0: RootFrame(ref=_ROOT, frame=frame)}
-        return evaluate(tree, roots, policy=Policy(input_refused=refused)).frame
+        return evaluate(tree, roots, policy=Policy(rules=KnownRules(refuses=refused))).frame
 
     apart = _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["stat_var"])
 
@@ -1740,12 +1742,6 @@ def test_a_step_that_keeps_each_variable_apart_reads_what_the_policy_refuses() -
     with pytest.raises(AnalysisRefused) as caught:
         run(_TOTAL)
     assert caught.value.refusal.fix["slot"] == "frame_ref"
-
-
-def test_a_policy_that_sums_by_members_states_which_inputs_it_refuses() -> None:
-    with pytest.raises(TypeError, match="input_refused"):
-        Policy(sums_by_members=True)
-    assert Policy().input_refused is None
 
 
 @pytest.mark.parametrize("verb", ["quotient_of", "share_of", "compare", "sum_of"])
@@ -1783,7 +1779,7 @@ def test_the_policy_reads_the_units_a_two_sided_step_compares(
 
     other = "denominator_frame_ref" if verb in ("quotient_of", "share_of") else "right_frame_ref"
     tree = _node(verb, {"frame_ref": _root(0), other: _root(1)})
-    policy = Policy(compared_unit=None if one_unit is None else compared)
+    policy = Policy(rules=None if one_unit is None else KnownRules(reads=compared))
 
     if verb in refused:
         with pytest.raises(AnalysisRefused) as caught:
@@ -1796,6 +1792,11 @@ def test_the_policy_reads_the_units_a_two_sided_step_compares(
 
 
 _KENYA, _GHANA = "country/KEN", "country/GHA"
+
+
+def _local(_unit: object, _tree: Mapping[str, Any]) -> ComparedUnit:
+    """An amount in the currency of its own place."""
+    return ComparedUnit(key="local", money=True, by_place=True)
 
 
 @pytest.mark.parametrize("verb", ["quotient_of", "share_of", "compare", "sum_of"])
@@ -1851,7 +1852,7 @@ def test_amounts_in_the_currency_of_a_place_are_taken_together_at_one_place(
         }
     other = "denominator_frame_ref" if ratio else "right_frame_ref"
     tree = _node(verb, {"frame_ref": _root(0), other: _root(1)}, **parameters)
-    policy = Policy(compared_unit=lambda *_: ComparedUnit(key="local", money=True, by_place=True))
+    policy = Policy(rules=KnownRules(reads=_local))
 
     if same:
         assert evaluate(tree, roots, policy=policy).frame.num_rows
@@ -1910,7 +1911,7 @@ def test_two_series_are_refused_at_the_places_where_they_are_no_one_unit(
             series=series[side["root"]],
         )
 
-    policy = Policy(compared_unit=compared)
+    policy = Policy(rules=KnownRules(reads=compared))
     if unlike is None:
         assert evaluate(tree, roots, policy=policy).frame.num_rows
         return
@@ -1950,7 +1951,7 @@ def test_local_currency_of_several_places_is_refused_only_where_a_step_puts_them
             for reporter, value in (("one", 1.0), ("two", 2.0))
         ],
     )
-    policy = Policy(compared_unit=lambda *_: ComparedUnit(key="local", money=True, by_place=True))
+    policy = Policy(rules=KnownRules(reads=_local))
     tree = _node(verb, {"frame_ref": _root(0)}, **parameters)
 
     def built() -> Any:
@@ -1963,3 +1964,83 @@ def test_local_currency_of_several_places_is_refused_only_where_a_step_puts_them
         built()
     assert error.value.code is RefusalCode.UNIT_HETEROGENEOUS
     assert error.value.refusal.fix["places_apart"] is True
+
+
+_EURO = {
+    "country/DEU": PlaceCurrency("CurrencyEUR", 1999),
+    "country/HRV": PlaceCurrency("CurrencyEUR", 2023),
+}
+
+
+def _in_euros(tree: dict[str, Any], *, local: bool, reporters: int = 1) -> Any:
+    """`tree` over amounts of Germany and Croatia, in the euro or, where `local`, in the currency of
+    each place."""
+    frame = Frame.build(
+        role_keys=["observationAbout", "reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount",
+                "observationAbout": place,
+                "reporter": f"dcid:{reporter}",
+                "time_period": year,
+                "value": 1.0,
+                "unit": "NationalCurrency" if local else "CurrencyEUR",
+            }
+            for place in _EURO
+            for reporter in range(reporters)
+            for year in ("2000", "2022", "2023")
+        ],
+    )
+    unit = ComparedUnit(key="amount", money=True, by_place=local, currencies=_EURO)
+    policy = Policy(rules=KnownRules(reads=lambda _unit, _tree: unit))
+    return evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)}, policy=policy)
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameters", "early"),
+    [
+        ("aggregate", {"group_by": ["time_period"]}, {2000, 2022}),
+        ("aggregate", {"group_by": ["observationAbout"]}, None),
+        ("rank", {"rank_by": ["observationAbout"], "window": ("2022", "2023")}, {2022}),
+        ("rank", {"rank_by": ["observationAbout"], "window": ("2023", "2023")}, None),
+    ],
+    ids=["a-total", "each-place-apart", "a-ranking", "a-ranking-since-both-had-it"],
+)
+def test_the_refusal_and_the_caution_read_the_same_places_and_years(
+    verb: str, parameters: dict[str, Any], early: set[int] | None
+) -> None:
+    stated = {**parameters, "aggregation": "sum"}
+    if window := stated.pop("window", None):
+        stated |= dict(zip(("window_start", "window_end"), window, strict=True))
+    tree = _node(verb, {"frame_ref": _root(0)}, **stated)
+
+    [step] = _in_euros(tree, local=False).steps
+
+    if early is None:
+        assert step.early_years == {}
+        assert _in_euros(tree, local=True).frame.num_rows
+        return
+    assert step.early_years == {"country/HRV": (2022, frozenset(early))}
+    with pytest.raises(AnalysisRefused) as refused:
+        _in_euros(tree, local=True)
+    fix = refused.value.refusal.fix
+    assert (fix["shared_from"], fix["places_before"]) == (2023, ["country/HRV"])
+
+
+@pytest.mark.parametrize("local", [False, True], ids=["caution", "refusal"])
+def test_the_places_of_a_step_are_read_once_for_each_place_and_period(
+    monkeypatch: pytest.MonkeyPatch, local: bool
+) -> None:
+    read: list[str] = []
+
+    def counted(period: str) -> Any:
+        read.append(period)
+        return parse_time_period(period)
+
+    monkeypatch.setattr(step_places, "parse_time_period", counted)
+    tree = _node("aggregate", {"frame_ref": _root(0)}, group_by=["time_period"], aggregation="sum")
+
+    with pytest.raises(AnalysisRefused) if local else nullcontext():
+        _in_euros(tree, local=local, reporters=50)
+
+    assert len(read) == 6
