@@ -37,7 +37,9 @@ class AnswerProfile:
     """A constant-price question that names no base year takes the nearest one its currency
     has a rate for (`conversion.settled_base_year`) and states it as an assumption, where
     the conversion tables' declared year can lack a rate and refuse `rate_coverage_gap`. A
-    base year the question names is kept."""
+    base year the question names is kept. A series declared in the unit asked for answers as it
+    is (`phase_shared.asks_for_declared_unit`), and one whose figures the unit would only rename
+    answers without it or refuses (`phase_shared.renamed_by_unit`)."""
     unread_base_warned: bool = False
     """A posted `quantity.base` the part's words do not ground, so that no base is read from
     it (`phase_rank_bind._names_base`), carries a `query_qualifier_dropped` warning."""

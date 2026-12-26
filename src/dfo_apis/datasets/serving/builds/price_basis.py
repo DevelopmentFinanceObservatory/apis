@@ -23,7 +23,6 @@ from dfo_apis.datasets.render.unit_labels import unit_currency
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
 from dfo_apis.datasets.serving.reads.other_amounts import (
     declared_names,
-    declared_series,
     shape_member,
 )
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
@@ -51,6 +50,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     rate_currency,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
+from dfo_data_tools.materialise.facets.other_amounts import declared_series
 from dfo_data_tools.materialise.output.projection import PriceBasis
 
 _DATASET = "spec_"

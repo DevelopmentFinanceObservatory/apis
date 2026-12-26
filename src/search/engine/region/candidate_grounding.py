@@ -157,6 +157,8 @@ from search.engine.region.phase_shared import (
     candidate_unit_bound,
     code_unit_unservable,
     own_base_year,
+    renamed_by_unit,
+    withdraw_typed_unit,
 )
 from search.engine.region.place_roles import request_named_groups
 from search.engine.region.reading import (
@@ -261,12 +263,18 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     batch covers their union.
 
     A candidate whose series is declared in the unit asked for (`_Candidate.as_declared`) elects
-    no unit and converts nothing.
+    no unit and converts nothing. One whose figures the unit would only rename is refused it
+    (`renamed_by_unit`), and where every candidate is, a typed unit phrase is withdrawn
+    (`withdraw_typed_unit`).
 
     An alternate whose unit election raises `DatasetDisagreementError` is dropped with a
     warning, as an alternate whose mint raises it is; the elected shape's propagates.
     """
     _cand_obs_entities = [_candidate_observation_entities(cand) for cand in candidates]
+    renamed_as = [renamed_by_unit(state, cand.shape, cand.mat.sv_dcids) for cand in candidates]
+    if renamed_as and (first := renamed_as[0]) is not None and all(renamed_as):
+        one = {renamed.are for renamed in renamed_as if renamed is not None} == {first.are}
+        withdraw_typed_unit(state, first.refusal, shown=first.are if one else None)
     if state.unit_request is not None:
         if state.materialise_graph is None or state.materialise_sdmx is None:
             raise EngineInfraError(
@@ -286,6 +294,10 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         def _elections_of(cand: _Candidate, bindings: Mapping[str, Sequence[str]]):
             if cand.as_declared:
                 return CandidateUnitElections(elected={}, refusals={})
+            if renamed := renamed_by_unit(state, cand.shape, cand.mat.sv_dcids):
+                return CandidateUnitElections(
+                    elected={}, refusals=dict.fromkeys(cand.mat.sv_dcids, renamed.refusal)
+                )
             unit_request = candidate_unit(state, cand)
             assert unit_request is not None
             assert state.materialise_graph is not None and state.materialise_sdmx is not None
