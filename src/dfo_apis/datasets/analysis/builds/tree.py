@@ -367,13 +367,13 @@ class _Builder:
                 return self._step("growth", self._growth(step, source), step["input"], step=name)
             case "compare":
                 on = self._pairs(step, line_rules.compare_pairs(step, self.lines))
-                arguments: dict[str, Any] = {}
+                arguments: dict[str, Any] = _units(step, "left_unit", "right_unit")
                 if on:
                     arguments["on"] = on if _renames(on) else sorted(on)
                 return self._step(verb_of(step), arguments, step["input"], step["of"], step=name)
             case "join":
                 keys = self._pairs(step, line_rules.pairs_of(step["by"]))
-                arguments = {"join_keys": sorted(keys)}
+                arguments = {"join_keys": sorted(keys), **_units(step, "left_unit", "right_unit")}
                 if _renames(keys):
                     arguments["right_keys"] = keys
                 return self._step("join", arguments, step["input"], step["of"], step=name)
@@ -435,6 +435,7 @@ class _Builder:
         arguments: dict[str, Any] = {
             "rank_by": [column for column in self._members(source) if column not in within],
             "ascending": step["order"] == "asc",
+            **_unit(step),
         }
         if step["limit"] != "all":
             arguments["limit"] = step["limit"]
@@ -465,6 +466,7 @@ class _Builder:
         start = period.get("from")
         return {
             "entity_by": self._members(source),
+            **_unit(step),
             "change": "absolute" if step["operation"] == "difference" else "relative",
             "window_start": (
                 self._bound(start, step=step["as"])
@@ -486,6 +488,7 @@ class _Builder:
         arguments: dict[str, Any] = {
             "group_by": sorted({*columns} | kept),
             "aggregation": step["operation"],
+            **_unit(step),
         }
         if step.get("allow_sparse"):
             arguments["allow_sparse_breakdowns"] = True
@@ -497,7 +500,7 @@ class _Builder:
         }
 
     def _share(self, step: Mapping[str, Any]) -> dict[str, Any]:
-        arguments: dict[str, Any] = {}
+        arguments: dict[str, Any] = _units(step, "numerator_unit", "denominator_unit")
         if pairs := line_rules.pairs_of(step.get("by")):
             keys = self._pairs(step, pairs)
             arguments["numerator_by"] = sorted(keys)
@@ -553,6 +556,18 @@ class _Builder:
             "op": _THRESHOLDS[where["comparison"]],
             "value": value,
         }
+
+
+def _unit(step: Mapping[str, Any]) -> dict[str, Any]:
+    return {"unit": step["unit"]} if "unit" in step else {}
+
+
+def _units(step: Mapping[str, Any], left: str, right: str) -> dict[str, Any]:
+    return {
+        target: step[source]
+        for source, target in (("input_unit", left), ("of_unit", right))
+        if source in step
+    }
 
 
 def _renames(pairs: Mapping[str, str]) -> bool:

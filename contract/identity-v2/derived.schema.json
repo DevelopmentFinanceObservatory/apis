@@ -14,6 +14,9 @@
           "title": "Input",
           "type": "string"
         },
+        "unit": {
+          "$ref": "#/$defs/ExactUnit"
+        },
         "op": {
           "const": "aggregate",
           "title": "Op",
@@ -116,6 +119,12 @@
           "minLength": 1,
           "title": "Input",
           "type": "string"
+        },
+        "input_unit": {
+          "$ref": "#/$defs/ExactUnit"
+        },
+        "of_unit": {
+          "$ref": "#/$defs/ExactUnit"
         },
         "op": {
           "const": "compare",
@@ -227,6 +236,284 @@
       "title": "Comparison",
       "type": "object"
     },
+    "ExactUnit": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "else": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "base_year"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "deflation_basis"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "if": {
+                "properties": {
+                  "prices": {
+                    "const": "constant"
+                  }
+                },
+                "required": [
+                  "prices"
+                ]
+              },
+              "then": {
+                "required": [
+                  "base_year"
+                ]
+              }
+            }
+          ],
+          "properties": {
+            "currency": {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            "prices": {
+              "enum": [
+                "current",
+                "constant"
+              ]
+            },
+            "base_year": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "recipe": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "deflation_basis": {
+              "enum": [
+                "donor",
+                "national",
+                "recipient"
+              ]
+            }
+          },
+          "required": [
+            "currency",
+            "prices"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "numerator": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "else": {
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "base_year"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "deflation_basis"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "if": {
+                        "properties": {
+                          "prices": {
+                            "const": "constant"
+                          }
+                        },
+                        "required": [
+                          "prices"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "base_year"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "currency": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "prices": {
+                      "enum": [
+                        "current",
+                        "constant"
+                      ]
+                    },
+                    "base_year": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "recipe": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "deflation_basis": {
+                      "enum": [
+                        "donor",
+                        "national",
+                        "recipient"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "prices"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "stat_var": {
+                      "maxLength": 200,
+                      "pattern": "^dcid:.+",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "stat_var"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "denominator": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "else": {
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "base_year"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "deflation_basis"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "if": {
+                        "properties": {
+                          "prices": {
+                            "const": "constant"
+                          }
+                        },
+                        "required": [
+                          "prices"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "base_year"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "currency": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "prices": {
+                      "enum": [
+                        "current",
+                        "constant"
+                      ]
+                    },
+                    "base_year": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "recipe": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "deflation_basis": {
+                      "enum": [
+                        "donor",
+                        "national",
+                        "recipient"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "prices"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "stat_var": {
+                      "maxLength": 200,
+                      "pattern": "^dcid:.+",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "stat_var"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Filter": {
       "additionalProperties": false,
       "properties": {
@@ -302,6 +589,9 @@
           "minLength": 1,
           "title": "Input",
           "type": "string"
+        },
+        "unit": {
+          "$ref": "#/$defs/ExactUnit"
         },
         "op": {
           "const": "growth",
@@ -381,6 +671,12 @@
           "minLength": 1,
           "title": "Input",
           "type": "string"
+        },
+        "input_unit": {
+          "$ref": "#/$defs/ExactUnit"
+        },
+        "of_unit": {
+          "$ref": "#/$defs/ExactUnit"
         },
         "op": {
           "const": "join",
@@ -574,6 +870,9 @@
           "title": "Input",
           "type": "string"
         },
+        "unit": {
+          "$ref": "#/$defs/ExactUnit"
+        },
         "op": {
           "const": "rank",
           "title": "Op",
@@ -701,6 +1000,12 @@
           "minLength": 1,
           "title": "Input",
           "type": "string"
+        },
+        "input_unit": {
+          "$ref": "#/$defs/ExactUnit"
+        },
+        "of_unit": {
+          "$ref": "#/$defs/ExactUnit"
         },
         "op": {
           "const": "share",

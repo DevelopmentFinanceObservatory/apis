@@ -27,7 +27,7 @@ import functools
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Set
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -52,7 +52,11 @@ from dfo_apis.datasets.shared_amounts import REFUSED_REASONS
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+from dfo_apis.presentation.reads.withdrawn import withdrawn_among
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
+from dfo_apis.presentation.shares.visible import share_document, visible_share
+from dfo_apis.presentation.shares.withdrawn_cards import ShareWithheld
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound, frame_references
 from dfo_apis.presentation.store.v2_component_reads import (
     COMPONENT_ID,
     ComponentRevision,
@@ -66,7 +70,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
-from dfo_apis.stores.database.pinned_map import pinned_versions_under
+from dfo_apis.stores.database.pinned_map import VersionReference, pinned_versions_under
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_apis.v2.builds import serving_release
@@ -531,6 +535,51 @@ def _fits(raw: bytes, *, counted: Callable[[], bytes]) -> bool:
 
 
 @_bodiless
+def _stored_share(
+    *,
+    store: DatasetStore,
+    request: Request,
+    share_id: str,
+    window: Window,
+    runtime: DatasetsRuntime,
+) -> Response:
+    """Open a pre-component share. Authorisation never implies that its data still stands."""
+    if not re.fullmatch(r"[A-Za-z0-9]{8}", share_id):
+        raise missing()
+    shares = LiveShareStore(store=store)
+
+    def withdrawn(references: Set[VersionReference]) -> Set[VersionReference]:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            return withdrawn_among(tx, references)
+
+    try:
+        shown = visible_share(
+            shares.read_share(share_id=share_id), store=shares, withdrawn=withdrawn
+        )
+    except ShareNotFound:
+        raise missing() from None
+    except ShareWithheld:
+        raise ProblemError("version_withdrawn") from None
+    # Search records hold references where a canvas stores drawings. Check these
+    # before the site opens any part of a snapshot or offers its download.
+    if shown.kind == "search" and isinstance(shown.payload, Mapping):
+        parts = shown.payload.get("version_parts", shown.payload.get("parts"))
+        if not isinstance(parts, list):
+            raise missing()
+        references = {
+            ref
+            for part in parts
+            if isinstance(part, Mapping)
+            for ref in frame_references(part.get("spec_id"), part.get("content_version"))
+        }
+        if references and withdrawn(references):
+            raise ProblemError("version_withdrawn")
+    result = cached_response(request, encoded(share_document(shown)), CacheClass.NO_STORE)
+    result.headers.update(window.headers())
+    return result
+
+
+@_bodiless
 def _legacy(
     *,
     store: DatasetStore,
@@ -784,6 +833,19 @@ def component_legacy_router(
     """`GET /internal/presentation/components/{id}/legacy?revision=`, admitting a principal
     of `principals` with the `refresh` grant."""
     router = APIRouter(route_class=first_party_route_class(principals))
+
+    @router.get("/internal/presentation/shares/{share_id}", include_in_schema=False)
+    async def get_stored_share(request: Request, share_id: str) -> Response:
+        runtime = datasets()
+        admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
+        return await run_read(
+            _stored_share,
+            store=presentation(),
+            request=request,
+            share_id=share_id,
+            window=admitted.window,
+            runtime=runtime,
+        )
 
     @router.get(LEGACY_PATH, include_in_schema=False)
     async def get_component_legacy(

@@ -267,7 +267,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated, Protocol, cast
@@ -401,11 +401,11 @@ from dfo_apis.presentation.shares.slots import (
     shown_card,
     withheld,
 )
+from dfo_apis.presentation.shares.visible import visible_share
 from dfo_apis.presentation.shares.withdrawn_cards import (
     PayloadWithdrawn,
     ShareWithheld,
     require_unwithdrawn,
-    withhold,
 )
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
@@ -1090,21 +1090,13 @@ def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
         SharesUnavailable, DatasetsStoreUnavailable: As `_withdrawn`.
     """
     try:
-        payload, title = withhold(
-            share.payload,
-            kind=share.kind,
-            title=share.title,
-            slots=partial(deps.share_store.slot_cards, share_id=share.id),
-            drawn=deps.share_store.card_versions,
-            withdrawn=partial(_withdrawn, deps=deps),
-            removed=deps.share_store.removed_components,
-            served=partial(deps.share_store.slot_versions, share_id=share.id),
+        return visible_share(
+            share, store=deps.share_store, withdrawn=partial(_withdrawn, deps=deps)
         )
     except ShareWithheld:
         raise FrameUnavailable(
             reason="revoked", detail=f"the data share {share.id!r} shows was withdrawn"
         ) from None
-    return replace(share, payload=payload, title=title)
 
 
 def _answer_keeps(share: ShareRecord) -> list[str]:

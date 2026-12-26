@@ -110,11 +110,12 @@ _BY_MIGRATION = {
     "presentation/shares/slot_pass.py": {"withdrawals_of"},
     "v2/builds.py": {"get_withdrawal"},
     "v2/citation_links.py": {"get_withdrawal"},
+    "v2/component_answers.py": {"withdrawals_of"},
     "v2/component_edits.py": {"saved_frames"},
     "v2/component_page.py": {"historical_page_drawings"},
     "v2/component_render.py": {"withdrawals_of"},
-    "v2/components.py": {"withdrawals_of"},
-    "v2/datasets.py": {"get_withdrawal", "list_versions"},
+    "v2/components.py": {"withdrawals_of", "withdrawn_among"},
+    "v2/datasets.py": {"get_withdrawal", "list_versions", "saved_frames", "resolve_saved_frame"},
     "v2/derive.py": {"get_withdrawal"},
     "v2/mount.py": {"saved_frames"},
     "v2/versions.py": {
@@ -165,7 +166,8 @@ _BY_STATEMENT = {
     },
     "withdrawn_components_and_inputs_in_shares": {
         "presentation/reads/withdrawn.py": {"withdrawn_references"},
-        "presentation/shares/door.py": {"removed_components", "slot_cards"},
+        "presentation/shares/door.py": {"removed_components"},
+        "presentation/shares/visible.py": {"removed_components", "slot_cards"},
         "presentation/shares/mapped_titles.py": {
             "closed_cards",
             "removed_by_operator",

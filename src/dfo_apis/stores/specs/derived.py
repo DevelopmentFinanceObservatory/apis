@@ -4,9 +4,18 @@ from collections.abc import Mapping
 from typing import Annotated, Any, Literal, NotRequired, get_args
 from unicodedata import normalize
 
+from dfo_frame_grammar.grammar import DEFLATION_BASES, unit_cell_from_json, unit_cell_to_json
 from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, with_config
+from pydantic import (
+    AfterValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+    with_config,
+)
 from pydantic.config import JsonDict
 from typing_extensions import TypedDict
 
@@ -16,6 +25,7 @@ from dfo_analysis_engine.spec.op_spec import (
     MAX_COLUMN_NAME_CHARS,
     MAX_ORDERED_THRESHOLD_STRING_CHARS,
     MIN_ROLLING_OFFSET,
+    PinnedUnit,
 )
 from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
 from dfo_apis.stores.specs.definition import invalid
@@ -27,6 +37,68 @@ ColumnName = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS
 CategoryCode = Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)]
 ThresholdString = Annotated[str, Field(max_length=MAX_ORDERED_THRESHOLD_STRING_CHARS)]
 DatasetId = Annotated[str, Field(pattern=r"^spec_[a-f0-9]{32}$")]
+# The exact frame unit, including conversion provenance. A candidate returned by a
+# unit refusal is a valid pin without losing its recipe or deflation basis.
+_UNIT_REF = {"type": "string", "minLength": 1, "maxLength": MAX_COLUMN_NAME_CHARS}
+_CONVERTED_UNIT = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["currency", "prices"],
+    "properties": {
+        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+        "prices": {"enum": ["current", "constant"]},
+        "base_year": {"type": "integer", "minimum": -(2**53 - 1), "maximum": 2**53 - 1},
+        "recipe": {"type": "string", "minLength": 1},
+        "deflation_basis": {"enum": sorted(DEFLATION_BASES)},
+    },
+    "allOf": [
+        {
+            "if": {"properties": {"prices": {"const": "constant"}}, "required": ["prices"]},
+            "then": {"required": ["base_year"]},
+            "else": {
+                "not": {"anyOf": [{"required": ["base_year"]}, {"required": ["deflation_basis"]}]}
+            },
+        }
+    ],
+}
+_UNIT_PART = {
+    "anyOf": [
+        _UNIT_REF,
+        _CONVERTED_UNIT,
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["stat_var"],
+            "properties": {
+                "stat_var": {
+                    "type": "string",
+                    "pattern": "^dcid:.+",
+                    "maxLength": MAX_COLUMN_NAME_CHARS,
+                }
+            },
+        },
+    ]
+}
+_UNIT_SCHEMA = {
+    "anyOf": [
+        _UNIT_REF,
+        _CONVERTED_UNIT,
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["numerator", "denominator"],
+            "properties": {"numerator": _UNIT_PART, "denominator": _UNIT_PART},
+        },
+    ]
+}
+
+
+def _checked_unit(value: Any) -> Any:
+    return unit_cell_from_json(unit_cell_to_json(value))
+
+
+type ExactUnit = Annotated[PinnedUnit, AfterValidator(_checked_unit), WithJsonSchema(_UNIT_SCHEMA)]
+
 MAX_PAIRS = 8
 # The most columns an `aggregate` groups by or a `rank` ranks within.
 MAX_COLUMNS = 8
@@ -115,6 +187,7 @@ _OPERATION_NEEDS_YEARS: JsonDict = {
 
 @with_config(ConfigDict(**_CLOSED, json_schema_extra=_OPERATION_NEEDS_YEARS))
 class Rank(Step):
+    unit: NotRequired[ExactUnit]
     op: Literal["rank"]
     by: Literal["value"]
     order: NotRequired[Literal["asc", "desc"]]
@@ -132,6 +205,7 @@ class Rank(Step):
 
 
 class Aggregate(Step):
+    unit: NotRequired[ExactUnit]
     op: Literal["aggregate"]
     # Empty only beside `period: "all"`, for one figure over every line and year.
     by: ColumnName | Level | Annotated[list[ColumnName | Level], Field(max_length=MAX_COLUMNS)]
@@ -141,6 +215,8 @@ class Aggregate(Step):
 
 
 class Share(Step):
+    input_unit: NotRequired[ExactUnit]
+    of_unit: NotRequired[ExactUnit]
     op: Literal["share"]
     of: Name
     by: NotRequired[Pairing]
@@ -152,12 +228,15 @@ class Share(Step):
 
 
 class Growth(Step):
+    unit: NotRequired[ExactUnit]
     op: Literal["growth"]
     period: NotRequired[Interval]
     operation: NotRequired[Literal["difference", "relative"]]
 
 
 class Compare(Step):
+    input_unit: NotRequired[ExactUnit]
+    of_unit: NotRequired[ExactUnit]
     op: Literal["compare"]
     of: Name
     # Left out where the sides have the same key columns and match on all of them, which route 5
@@ -167,6 +246,8 @@ class Compare(Step):
 
 
 class Join(Step):
+    input_unit: NotRequired[ExactUnit]
+    of_unit: NotRequired[ExactUnit]
     op: Literal["join"]
     of: Name
     by: Pairing

@@ -1479,7 +1479,7 @@
      "datasets"
     ],
     "summary": "Store a definition, apply an edit, derive, or import a version 1 definition",
-    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. Where the full list of places is too large or cannot be read, its version holds the countries with data alone and says so in a coverage_below_scope warning. A definition of a flow that names its provider or its recipient and says nothing of the other holds the rows of every one, published group totals such as DAC countries among them. A derive reads those rows without the group totals, as from a definition that opens the party with party_totals left_out, and no step can name the party. That holds where the definition opens the other party with party_totals kept too, since party_totals speaks of the parties in open_roles alone. A step that does answers 422 derive_step_invalid, with a next that stores the input with the party opened, unless its definition names a variable, which opens no party. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and give a code column, such as crsPurpose, a line for each code by an aggregate step over the dataset, or by binding it to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank's period is one year (latest, the default, {\"latest\":-2} or 2020), {\"last\":3}, a span such as {\"from\":2015,\"to\":\"latest\"}, whose two bounds are both stated, or all. Over several years it ranks each line by one value, which operation makes of them, sum by default, mean, max or min. operation goes with a period of several years alone, and beside a period of one year, which latest is and a rank with no period reads, it answers 400 request_invalid at operation. With per_period true it ranks each of the years apart and takes no operation. Its limit is 1 to 1000 or all, and 10 by default. Its values are the amounts, and with output position, which takes per_period true and limit all, each line's position in its year. A rank with those two and no output answers 400 request_invalid at limit. partition_by names the columns to rank within, one or a list, and leaves out a key column of the input to rank. An aggregate gives one row for each year, and with period all one row for all years, a sum or a mean labelled with the years it covers and a max or a min with the year it comes from. Its by may then be an empty list, for one figure. An aggregate whose input is a definition may name in by, plain or at a level, a code column the definition leaves out, when every variable of its datasets has a code in that column and the codes do not overlap, as crsPurpose does. It may name a column bound to one code too, whose lines are then that code and the codes below it. A level above a bound code answers 422 rollup_not_summable, unless the definition binds the code at that level as well. Its lines add up to the total without the column, and a code nobody listed has a line of its own. Any other step that names such a column answers 422 derive_step_invalid, with the edit in its detail; it reads that aggregate instead. A line for a code is what was reported under that code alone, so 112 leaves out what stands under 11220. The latest year of the steps over such an aggregate is counted over its totals, without the column, since a code with no figure in a year has no amount, and so is that of the steps over a stored calculation that holds the aggregate. The steps over any other stored calculation, such as a filter or a rank, count their latest year over its own rows, so it can be another year than the same steps give in one derive. A quotient, share, difference or sum of two amounts of money needs one currency, the same prices, one base year and one deflator on both sides, and its build answers 422 derive_step_invalid with cause cross_frame_unit_mismatch where they differ or are not known, unless both sides are the same series in the same unit, or series that one publisher keeps in one currency at one base year, such as exports and GDP in the World Development Indicators. Amounts in local currency also need one place on both sides, so pair them by place, and no step puts those of several places into one figure or ranks them together, which answers cause unit_heterogeneous. A stored calculation is served as it was built, and these rules and the prices in unit_label apply from its next build. A definition with several statistical variables is read as their sum by every step but a filter, and one whose variables are of two measures, such as gross and net, answers 422 derive_step_invalid at the build, naming both. A filter on value keeps them apart, so a step over it that takes one variable refuses it. A step reads one code of a column whose codes overlap, such as dac2aAidType, from each dataset. A rank or an aggregate that makes one value of several years is served whatever the share of years its members have, and the version's date_coverage_partial warning states how many years it asks for and names the members with fewer. To aggregate some of the years, add a filter step on period before it. An aggregate that adds rows together and has a value in under half of the combinations of its members, and of its years where it keeps them apart, answers 422 derive_step_invalid with cause coverage_insufficient. Codes are not counted, since a member with nothing under a code is no gap. An aggregate adds rows together unless its input has one member of each column its by leaves out, and one year where it keeps no years. With allow_sparse true it is served at any share. A rank is served at any share with or without allow_sparse. A combinations_missing warning states how many of the combinations have a value where such an aggregate, or a rank with per_period true, has under half. A filter compares period with a year, latest or {\"latest\":-4}, counted from the one latest period of the derive, which resolved_periods states. Members of a step that contradict one another answer 400 request_invalid at the member. The output of a growth, and of a rank or an aggregate that makes one value of several years, has one value a line for all of them, through any filter. A rank over it takes only period latest; any other answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over it answers it at the growth's input. Positions are no amounts, so a rank, a share, a relative growth, or an aggregate or compare whose operation is sum over them answers 422 derive_step_invalid with cause derived_input_ordinal at the side that has them, and a growth by difference is allowed. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched, and members a quotient would divide by zero in every period under kind zero_denominator. Whatever else a step leaves out unasked the same warning names, under the kinds of x-warning-codes, such as single periods one side lacks, members of a growth with no value in its first or last year or no change to state, and members of a rank with no value in its period. A period that runs backwards once the latest period is known fails the build with derive_step_invalid and cause period_ends_before_it_starts. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A total that sums places of several levels, such as countries beside regions, fails the build with derive_step_invalid and cause place_levels_mixed; a filter step on place that keeps members of one level settles it. Places of a level the graph does not state count as mixed. A step whose figures surely count the same amounts twice fails the build with derive_step_invalid too. The cause is series_counted_twice where it adds two series of which one includes some of the other, such as total and long-term debt; stock_added_over_years where it adds the years of an amount of money at one date, such as a debt; and share_part_outside where it divides a part by a total that has none of it, or that lies inside it. pointer names the step, and params the inputs and the series. Where it is not certain, the version is stored with an amounts_overlap warning, and so is a rebuild that gives a stored version again. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
+    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. Where the full list of places is too large or cannot be read, its version holds the countries with data alone and says so in a coverage_below_scope warning. A definition of a flow that names its provider or its recipient and says nothing of the other holds the rows of every one, published group totals such as DAC countries among them. A derive reads those rows without the group totals, as from a definition that opens the party with party_totals left_out, and no step can name the party. That holds where the definition opens the other party with party_totals kept too, since party_totals speaks of the parties in open_roles alone. A step that does answers 422 derive_step_invalid, with a next that stores the input with the party opened, unless its definition names a variable, which opens no party. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and give a code column, such as crsPurpose, a line for each code by an aggregate step over the dataset, or by binding it to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank's period is one year (latest, the default, {\"latest\":-2} or 2020), {\"last\":3}, a span such as {\"from\":2015,\"to\":\"latest\"}, whose two bounds are both stated, or all. Over several years it ranks each line by one value, which operation makes of them, sum by default, mean, max or min. operation goes with a period of several years alone, and beside a period of one year, which latest is and a rank with no period reads, it answers 400 request_invalid at operation. With per_period true it ranks each of the years apart and takes no operation. Its limit is 1 to 1000 or all, and 10 by default. Its values are the amounts, and with output position, which takes per_period true and limit all, each line's position in its year. A rank with those two and no output answers 400 request_invalid at limit. partition_by names the columns to rank within, one or a list, and leaves out a key column of the input to rank. An aggregate gives one row for each year, and with period all one row for all years, a sum or a mean labelled with the years it covers and a max or a min with the year it comes from. Its by may then be an empty list, for one figure. An aggregate whose input is a definition may name in by, plain or at a level, a code column the definition leaves out, when every variable of its datasets has a code in that column and the codes do not overlap, as crsPurpose does. It may name a column bound to one code too, whose lines are then that code and the codes below it. A level above a bound code answers 422 rollup_not_summable, unless the definition binds the code at that level as well. Its lines add up to the total without the column, and a code nobody listed has a line of its own. Any other step that names such a column answers 422 derive_step_invalid, with the edit in its detail; it reads that aggregate instead. A line for a code is what was reported under that code alone, so 112 leaves out what stands under 11220. The latest year of the steps over such an aggregate is counted over its totals, without the column, since a code with no figure in a year has no amount, and so is that of the steps over a stored calculation that holds the aggregate. The steps over any other stored calculation, such as a filter or a rank, count their latest year over its own rows, so it can be another year than the same steps give in one derive. A quotient, share, difference or sum of two amounts of money needs one currency, the same prices, one base year and one deflator on both sides, and its build answers 422 derive_step_invalid with cause cross_frame_unit_mismatch where they differ or are not known, unless both sides are the same series in the same unit, or series that one publisher keeps in one currency at one base year, such as exports and GDP in the World Development Indicators. Amounts in local currency also need one place on both sides, so pair them by place, and no step puts those of several places into one figure or ranks them together, which answers cause unit_heterogeneous. A stored calculation is served as it was built, and these rules and the prices in unit_label apply from its next build. A definition with several statistical variables is read as their sum by every step but a filter, and one whose variables are of two measures, such as gross and net, answers 422 derive_step_invalid at the build, naming both. A filter on value keeps them apart, so a step over it that takes one variable refuses it. A step reads one code of a column whose codes overlap, such as dac2aAidType, from each dataset. A rank or an aggregate that makes one value of several years is served whatever the share of years its members have, and the version's date_coverage_partial warning states how many years it asks for and names the members with fewer. To aggregate some of the years, add a filter step on period before it. An aggregate that adds rows together and has a value in under half of the combinations of its members, and of its years where it keeps them apart, answers 422 derive_step_invalid with cause coverage_insufficient. Codes are not counted, since a member with nothing under a code is no gap. An aggregate adds rows together unless its input has one member of each column its by leaves out, and one year where it keeps no years. With allow_sparse true it is served at any share. A rank is served at any share with or without allow_sparse. A combinations_missing warning states how many of the combinations have a value where such an aggregate, or a rank with per_period true, has under half. A filter compares period with a year, latest or {\"latest\":-4}, counted from the one latest period of the derive, which resolved_periods states. Members of a step that contradict one another answer 400 request_invalid at the member. The output of a growth, and of a rank or an aggregate that makes one value of several years, has one value a line for all of them, through any filter. A rank over it takes only period latest; any other answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over it answers it at the growth's input. Positions are no amounts, so a rank, a share, a relative growth, or an aggregate or compare whose operation is sum over them answers 422 derive_step_invalid with cause derived_input_ordinal at the side that has them, and a growth by difference is allowed. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched, and members a quotient would divide by zero in every period under kind zero_denominator. Whatever else a step leaves out unasked the same warning names, under the kinds of x-warning-codes, such as single periods one side lacks, members of a growth with no value in its first or last year or no change to state, and members of a rank with no value in its period. A period that runs backwards once the latest period is known fails the build with derive_step_invalid and cause period_ends_before_it_starts. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A total that sums places of several levels, such as countries beside regions, fails the build with derive_step_invalid and cause place_levels_mixed; a filter step on place that keeps members of one level settles it. Places of a level the graph does not state count as mixed. A step whose figures surely count the same amounts twice fails the build with derive_step_invalid too. The cause is series_counted_twice where it adds two series of which one includes some of the other, such as total and long-term debt; stock_added_over_years where it adds the years of an amount of money at one date, such as a debt; and share_part_outside where it divides a part by a total that has none of it, or that lies inside it. pointer names the step, and params the inputs and the series. Where it is not certain, the version is stored with an amounts_overlap warning, and so is a rebuild that gives a stored version again. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. An aggregate, rank or growth may state unit, and a share, compare or join may state input_unit and of_unit, each copied from a unit_heterogeneous candidate. The step reads only rows whose unit cell exactly matches, including conversion recipe and deflation basis; rows with no unit are left out with a unit_missing warning. A candidate absent from its nonempty input refuses with unit_heterogeneous. The input is read before the step selects its unit. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -4520,6 +4520,208 @@
     }
    }
   },
+  "/internal/search/restore": {
+   "post": {
+    "operationId": "restoreSearch",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Reopen a search with its saved edits",
+    "description": "Requires the publish grant and counts one answer against the end caller. Reads the question and applies the saved edits under the same deadline. A changed part or an invalid edit refuses the request.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the publish grant",
+    "x-sse-events": {
+     "description": "Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.",
+     "accepted": {
+      "$ref": "#/components/schemas/SseAccepted"
+     },
+     "interpretation": {
+      "$ref": "#/components/schemas/SseInterpretation"
+     },
+     "part": {
+      "$ref": "#/components/schemas/Part"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Answer"
+     },
+     "error": {
+      "$ref": "#/components/schemas/Problem"
+     }
+    },
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/AcceptAnswer"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "query",
+         "edits"
+        ],
+        "properties": {
+         "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+         },
+         "edits": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "part",
+            "variableText",
+            "entry"
+           ],
+           "properties": {
+            "part": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 31
+            },
+            "variableText": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "entry": {
+             "type": "object",
+             "description": "A parsed part or an edited identity as the link stored it. Search validates the complete entry before reading the question.",
+             "required": [
+              "entry_kind"
+             ],
+             "additionalProperties": true,
+             "properties": {
+              "entry_kind": {
+               "enum": [
+                "parsed",
+                "identity"
+               ]
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "x-problem-codes": [
+     "request_invalid",
+     "payload_too_large",
+     "unauthenticated",
+     "invalid_api_key",
+     "forbidden",
+     "dataset_unknown",
+     "dataset_not_carried_over",
+     "identity_quarantined",
+     "rate_limited",
+     "allowance_exhausted",
+     "capacity_exhausted",
+     "model_unavailable",
+     "upstream_unavailable",
+     "internal_error",
+     "service_unavailable",
+     "invalid_role_ref",
+     "role_incompatible",
+     "role_signature_incompatible",
+     "facet_not_available",
+     "unsupported_media_type"
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, buffered or streamed. A declined question is a 200 with a refusal.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Answer"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "415": {
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
   "/internal/search/stated-scope": {
    "post": {
     "operationId": "readStatedScope",
@@ -4897,6 +5099,108 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/LegacyCardRead"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/shares/{id}": {
+   "get": {
+    "operationId": "getStoredShare",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read a saved share by its original address",
+    "description": "Returns the current visible revision for the website. Checks withdrawals before each read. A missing or hidden share answers 404. No owner credentials or storage URLs are returned.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9]{8}$"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "invalid_api_key",
+     "forbidden",
+     "not_found",
+     "version_withdrawn",
+     "rate_limited",
+     "allowance_exhausted",
+     "capacity_exhausted",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The saved share after checking withdrawals.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredShare"
         }
        }
       }
@@ -8713,6 +9017,23 @@
      "step": {
       "type": "string",
       "description": "The as of the step at fault. It is the last step where the build could not tell which."
+     },
+     "side": {
+      "type": "string",
+      "enum": [
+       "input",
+       "of"
+      ],
+      "description": "The side of a step whose unit candidates are listed, as it is named in the derive definition."
+     },
+     "units": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "description": "The complete exact unit candidates for a unit_heterogeneous cause. Absent where the set or its byte size exceeds the response bound, or its side is not known.",
+      "items": {
+       "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      }
      },
      "inputs": {
       "type": "array",
@@ -12910,6 +13231,9 @@
       "title": "Input",
       "type": "string"
      },
+     "unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+     },
      "op": {
       "const": "aggregate",
       "title": "Op",
@@ -13012,6 +13336,12 @@
       "minLength": 1,
       "title": "Input",
       "type": "string"
+     },
+     "input_unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+     },
+     "of_unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
      },
      "op": {
       "const": "compare",
@@ -13123,6 +13453,284 @@
     "title": "Comparison",
     "type": "object"
    },
+   "StoredDerivedV2_ExactUnit": {
+    "anyOf": [
+     {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+     },
+     {
+      "additionalProperties": false,
+      "allOf": [
+       {
+        "else": {
+         "not": {
+          "anyOf": [
+           {
+            "required": [
+             "base_year"
+            ]
+           },
+           {
+            "required": [
+             "deflation_basis"
+            ]
+           }
+          ]
+         }
+        },
+        "if": {
+         "properties": {
+          "prices": {
+           "const": "constant"
+          }
+         },
+         "required": [
+          "prices"
+         ]
+        },
+        "then": {
+         "required": [
+          "base_year"
+         ]
+        }
+       }
+      ],
+      "properties": {
+       "currency": {
+        "pattern": "^[A-Z]{3}$",
+        "type": "string"
+       },
+       "prices": {
+        "enum": [
+         "current",
+         "constant"
+        ]
+       },
+       "base_year": {
+        "maximum": 9007199254740991,
+        "minimum": -9007199254740991,
+        "type": "integer"
+       },
+       "recipe": {
+        "minLength": 1,
+        "type": "string"
+       },
+       "deflation_basis": {
+        "enum": [
+         "donor",
+         "national",
+         "recipient"
+        ]
+       }
+      },
+      "required": [
+       "currency",
+       "prices"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "numerator": {
+        "anyOf": [
+         {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+         },
+         {
+          "additionalProperties": false,
+          "allOf": [
+           {
+            "else": {
+             "not": {
+              "anyOf": [
+               {
+                "required": [
+                 "base_year"
+                ]
+               },
+               {
+                "required": [
+                 "deflation_basis"
+                ]
+               }
+              ]
+             }
+            },
+            "if": {
+             "properties": {
+              "prices": {
+               "const": "constant"
+              }
+             },
+             "required": [
+              "prices"
+             ]
+            },
+            "then": {
+             "required": [
+              "base_year"
+             ]
+            }
+           }
+          ],
+          "properties": {
+           "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+           },
+           "prices": {
+            "enum": [
+             "current",
+             "constant"
+            ]
+           },
+           "base_year": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+           },
+           "recipe": {
+            "minLength": 1,
+            "type": "string"
+           },
+           "deflation_basis": {
+            "enum": [
+             "donor",
+             "national",
+             "recipient"
+            ]
+           }
+          },
+          "required": [
+           "currency",
+           "prices"
+          ],
+          "type": "object"
+         },
+         {
+          "additionalProperties": false,
+          "properties": {
+           "stat_var": {
+            "maxLength": 200,
+            "pattern": "^dcid:.+",
+            "type": "string"
+           }
+          },
+          "required": [
+           "stat_var"
+          ],
+          "type": "object"
+         }
+        ]
+       },
+       "denominator": {
+        "anyOf": [
+         {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+         },
+         {
+          "additionalProperties": false,
+          "allOf": [
+           {
+            "else": {
+             "not": {
+              "anyOf": [
+               {
+                "required": [
+                 "base_year"
+                ]
+               },
+               {
+                "required": [
+                 "deflation_basis"
+                ]
+               }
+              ]
+             }
+            },
+            "if": {
+             "properties": {
+              "prices": {
+               "const": "constant"
+              }
+             },
+             "required": [
+              "prices"
+             ]
+            },
+            "then": {
+             "required": [
+              "base_year"
+             ]
+            }
+           }
+          ],
+          "properties": {
+           "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+           },
+           "prices": {
+            "enum": [
+             "current",
+             "constant"
+            ]
+           },
+           "base_year": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+           },
+           "recipe": {
+            "minLength": 1,
+            "type": "string"
+           },
+           "deflation_basis": {
+            "enum": [
+             "donor",
+             "national",
+             "recipient"
+            ]
+           }
+          },
+          "required": [
+           "currency",
+           "prices"
+          ],
+          "type": "object"
+         },
+         {
+          "additionalProperties": false,
+          "properties": {
+           "stat_var": {
+            "maxLength": 200,
+            "pattern": "^dcid:.+",
+            "type": "string"
+           }
+          },
+          "required": [
+           "stat_var"
+          ],
+          "type": "object"
+         }
+        ]
+       }
+      },
+      "required": [
+       "numerator",
+       "denominator"
+      ],
+      "type": "object"
+     }
+    ]
+   },
    "StoredDerivedV2_Filter": {
     "additionalProperties": false,
     "properties": {
@@ -13198,6 +13806,9 @@
       "minLength": 1,
       "title": "Input",
       "type": "string"
+     },
+     "unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
      },
      "op": {
       "const": "growth",
@@ -13277,6 +13888,12 @@
       "minLength": 1,
       "title": "Input",
       "type": "string"
+     },
+     "input_unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+     },
+     "of_unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
      },
      "op": {
       "const": "join",
@@ -13470,6 +14087,9 @@
       "title": "Input",
       "type": "string"
      },
+     "unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+     },
      "op": {
       "const": "rank",
       "title": "Op",
@@ -13597,6 +14217,12 @@
       "minLength": 1,
       "title": "Input",
       "type": "string"
+     },
+     "input_unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+     },
+     "of_unit": {
+      "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
      },
      "op": {
       "const": "share",
@@ -16887,6 +17513,112 @@
      ]
     }
    },
+   "StoredShare": {
+    "type": "object",
+    "required": [
+     "id",
+     "kind",
+     "mode",
+     "title",
+     "revision",
+     "created_at",
+     "slots",
+     "payload"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{8}$"
+     },
+     "kind": {
+      "enum": [
+       "card",
+       "canvas",
+       "search",
+       "conversation"
+      ]
+     },
+     "mode": {
+      "enum": [
+       "live",
+       "snapshot"
+      ]
+     },
+     "title": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "payload": {
+      "description": "The public content of this kind of share."
+     },
+     "slots": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "slot",
+        "card"
+       ],
+       "properties": {
+        "slot": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "card": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "required": [
+          "component_id",
+          "revision",
+          "frame"
+         ],
+         "properties": {
+          "component_id": {
+           "type": "string"
+          },
+          "revision": {
+           "type": "integer",
+           "minimum": 1
+          },
+          "frame": {
+           "type": [
+            "object",
+            "null"
+           ],
+           "required": [
+            "spec_id",
+            "content_version"
+           ],
+           "properties": {
+            "spec_id": {
+             "type": "string"
+            },
+            "content_version": {
+             "type": "string"
+            }
+           }
+          }
+         }
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
    "PageAnswerRequest": {
     "type": "object",
     "description": "A search answer in question order. Positions are distinct. Either every part names a version, fixing the snapshot, or none does and the page opens the latest versions. The page is published and immutable. A snapshot keeps every named version. The page has no separate child components.",
@@ -16942,7 +17674,6 @@
    "PageAnswer": {
     "type": "object",
     "description": "A search answer in question order. Positions are distinct. Either every part names a version, fixing the snapshot, or none does and the page opens the latest versions. The page is published and immutable. A snapshot keeps every named version. The page has no separate child components.",
-    "additionalProperties": false,
     "required": [
      "query",
      "parts"
@@ -16965,7 +17696,6 @@
         "dataset",
         "question"
        ],
-       "additionalProperties": false,
        "properties": {
         "part_index": {
          "type": "integer",
@@ -16991,10 +17721,12 @@
          "description": "The digest of the plain CSV, present only for a snapshot.",
          "pattern": "^sha256:[0-9a-f]{64}$"
         }
-       }
+       },
+       "additionalProperties": false
       }
      }
-    }
+    },
+    "additionalProperties": false
    },
    "ComponentBase": {
     "type": "object",
@@ -20262,6 +20994,23 @@
      "step": {
       "type": "string",
       "description": "The as of the step at fault. It is the last step where the build could not tell which."
+     },
+     "side": {
+      "type": "string",
+      "enum": [
+       "input",
+       "of"
+      ],
+      "description": "The side of a step whose unit candidates are listed, as it is named in the derive definition."
+     },
+     "units": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "description": "The complete exact unit candidates for a unit_heterogeneous cause. Absent where the set or its byte size exceeds the response bound, or its side is not known.",
+      "items": {
+       "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      }
      },
      "inputs": {
       "type": "array",

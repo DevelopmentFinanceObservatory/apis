@@ -437,6 +437,11 @@ def run_probes(base: str, world: str) -> None:
         call("GET", "/v2/graph/node/detail", params={"id": "country/KEN"})
         call("GET", "/v2/graph/node/members", params={"id": "dc/g/DAC", "relation": "includes"})
         probe_saved_frame_reference(http, ids)
+        assert call("POST", "/internal/search/restore", json={}).status_code == 403
+        share = "/internal/presentation/shares/Saved001"
+        assert call("GET", share).status_code == 401
+        opened = call("GET", share, headers={"X-DFO-Principal": "trial-refresh"})
+        assert opened.status_code == 200 and opened.json()["id"] == "Saved001"
         probe_answer_pages(http, sid, cv)
         made = create({"kind": "source", "source": {"dataset": sid, "version": cv}})
         cid = made.json()["id"]

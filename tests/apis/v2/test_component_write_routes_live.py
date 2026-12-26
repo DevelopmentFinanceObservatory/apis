@@ -4832,3 +4832,47 @@ def test_answer_page_rechecks_a_takedown_even_with_an_old_validator(
         gone = client.get(path, headers=headers)
         assert (gone.status_code, gone.json()["code"]) == (410, "version_withdrawn")
         assert "answer" not in gone.json()
+
+
+def test_stored_search_share_is_private_and_rechecks_its_original_references(
+    store, presentation, tmp_path
+):
+    from dfo_apis.presentation.store.shares import LiveShareStore
+
+    _, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    payload = {
+        "query": "Aid",
+        "parts": [{"part_index": 0, "spec_id": rig.dataset, "content_version": version}],
+    }
+    share = LiveShareStore(store=presentation).create_share(
+        kind="search",
+        mode="snapshot",
+        title="Aid",
+        write_token_sha256=b"a" * 32,
+        cards=[],
+        renderings={},
+        payload=payload,
+    )
+    client = _drawing_client(presentation, rig)
+    path = f"/internal/presentation/shares/{share.id}"
+    denied = client.get(path)
+    assert (denied.status_code, denied.json()["code"]) == (401, "unauthenticated")
+    opened = client.get(path, headers=_FIRST_PARTY)
+    assert opened.status_code == 200, opened.text
+    assert opened.headers["cache-control"].startswith("no-store")
+    assert opened.json() == {
+        "id": share.id,
+        "kind": "search",
+        "mode": "snapshot",
+        "title": "Aid",
+        "revision": 1,
+        "created_at": share.created_at.isoformat(),
+        "slots": [],
+        "payload": payload,
+    }
+    with store.transaction() as tx:
+        insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
+    gone = client.get(path, headers=_FIRST_PARTY)
+    assert (gone.status_code, gone.json()["code"]) == (410, "version_withdrawn")
+    assert "payload" not in gone.json()
