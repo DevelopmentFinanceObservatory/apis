@@ -145,6 +145,7 @@ from search.engine.entry.parsed_fields import (
     qualifier_phrases,
     read_qualifiers,
     scope_text,
+    with_excluded_parties,
     with_excluded_sources,
     without_excluded,
     without_unmatched_sources,
@@ -551,7 +552,8 @@ def interpret_parts(
         )
     operations = [(*p.operations, *read.operations) for p, read in zip(parts, derived, strict=True)]
     restatements = [
-        _part_restatement(p, variable_text=v) for p, v in zip(posted, variable_texts, strict=True)
+        _part_restatement(with_excluded_parties(p, parties), variable_text=v)
+        for p, v, parties in zip(posted, variable_texts, exclusions.parties, strict=True)
     ]
     part_pins = pins if pins is not None else [{} for _ in parts]
     part_table_words = table_words if table_words is not None else [None] * len(parts)

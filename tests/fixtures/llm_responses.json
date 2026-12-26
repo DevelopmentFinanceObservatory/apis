@@ -26739,5 +26739,37 @@
     ],
     "dates": [],
     "analysis": "none"
+  },
+  "Target@cfa546e7984d:b48408e4b73bdd02d65b17434f3c422ef8bc9957": {
+    "kind": "resolution",
+    "parts": [
+      {
+        "measure": "aid",
+        "code": null,
+        "unit": null,
+        "quantity": null,
+        "sources": [
+          {
+            "name": "DAC2a",
+            "exclude": false
+          }
+        ],
+        "qualifiers": [],
+        "purpose": [],
+        "members": [],
+        "breakdowns": [],
+        "entities": [],
+        "dates": []
+      }
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "role": "destination",
+        "excluded": false
+      }
+    ],
+    "dates": [],
+    "analysis": "none"
   }
 }

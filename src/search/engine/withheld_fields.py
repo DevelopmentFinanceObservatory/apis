@@ -598,7 +598,9 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     resolved_facts.ResolvedScope: _row("axis members unsettled"),
     resolved_facts.ResolvedFacet: _row(
         "basis ref label currency source data_commons documentation account selection refs prices"
-        " stated_prices request_basis"
+        # Whether the engine narrowed the unit itself, and whether the request asks for the
+        # declared unit: how the question was read, with no figure.
+        " stated_prices request_basis chosen_by_engine asked_as_declared"
     ),
     resolved_facts.SpecAlternativeMeasure: _row(
         "definition label axis measure_axis_values",

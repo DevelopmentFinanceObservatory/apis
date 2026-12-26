@@ -220,7 +220,7 @@ def test_an_excluded_organisation_leaves_its_source_out(
     """The World Bank, excluded by its bare name, is a source the part's scope leaves out
     and an organisation whose parties a reading may still count, as on the raw-text door,
     whether its reader posts it as a place or as a source. Excluded as a publisher of data, it
-    is a source alone."""
+    is a source alone. A client that posts the part's restatement with no query reads the same."""
     rows = [
         ProvenanceRow(
             id=f"provenance/{name}",
@@ -242,6 +242,13 @@ def test_an_excluded_organisation_leaves_its_source_out(
     assert part.exclusions.stretches == ()
     assert [o.stretch.phrase for o in part.organisation_exclusions] == phrases
     assert _dropped_warnings(part) == []
+    assert part.restatement is not None
+    (again,) = interpret_parts([part.restatement], pointer_prefixes=["/input/parts/0"]).parts
+    assert again.source_scope == scope
+    assert again.exclusions == part.exclusions
+    assert [o.organisations for o in again.organisation_exclusions] == [
+        o.organisations for o in part.organisation_exclusions
+    ]
 
 
 def test_with_no_query_a_negated_qualifier_is_read_from_its_part() -> None:

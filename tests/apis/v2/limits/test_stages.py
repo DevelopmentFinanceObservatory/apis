@@ -31,8 +31,8 @@ _HOUR = SpendSettings().anonymous_hourly_micros
 @pytest.mark.parametrize(
     ("parser_service_url", "binder", "one_part", "six_parts", "in_flight"),
     [
-        ("", "jev", 53_305, 94_593, (12, 7)),
-        ("", "gemini", 111_096, 441_336, (6, 1)),
+        ("", "jev", 53_419, 94_707, (12, 7)),
+        ("", "gemini", 111_210, 441_450, (5, 1)),
         ("http://parser.invalid", "jev", 8_258, 49_546, (80, 13)),
         ("http://parser.invalid", "gemini", 66_049, 396_289, (10, 1)),
     ],

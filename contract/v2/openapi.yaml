@@ -2198,7 +2198,7 @@ components:
                 {
                   "kind": "period",
                   "text": "1960 to 2024",
-                  "origin": "asked",
+                  "origin": "assumed",
                   "about": "when:",
                   "segment": "heading"
                 },
@@ -2241,7 +2241,7 @@ components:
                 {
                   "kind": "period",
                   "label": "1960 to 2024",
-                  "origin": "asked",
+                  "origin": "assumed",
                   "about": "when:"
                 },
                 {
@@ -2413,7 +2413,7 @@ components:
                 {
                   "kind": "period",
                   "text": "1960 to 2024",
-                  "origin": "asked",
+                  "origin": "assumed",
                   "about": "when:",
                   "segment": "heading"
                 },
@@ -2431,7 +2431,7 @@ components:
                   "kind": "unit",
                   "text": "Current US dollars",
                   "node": "USDollar",
-                  "origin": "asked",
+                  "origin": "assumed",
                   "about": "unit:",
                   "segment": "byline"
                 },
@@ -2469,14 +2469,14 @@ components:
                 {
                   "kind": "period",
                   "label": "1960 to 2024",
-                  "origin": "asked",
+                  "origin": "assumed",
                   "about": "when:"
                 },
                 {
                   "kind": "unit",
                   "node": "USDollar",
                   "label": "Current US dollars",
-                  "origin": "asked",
+                  "origin": "assumed",
                   "about": "unit:"
                 },
                 {

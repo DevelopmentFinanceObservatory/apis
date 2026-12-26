@@ -64,7 +64,7 @@ _GAPS = {
     "scope entries": 26,
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
     # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
-    "excluded entity wording": 8,
+    "excluded entity wording": 10,
     # The word a query asks for givers by where the part opens no side for it. An answer that
     # notes it restates it (`interpreted._restated_givers`).
     "giving_role": 6,

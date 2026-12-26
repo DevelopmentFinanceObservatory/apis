@@ -443,12 +443,12 @@ def test_each_shard_that_could_not_judge_names_its_reason():
     reasons = re.findall(r'echo (\w+) > "\$out/reason"', run)
 
     assert reasons == [
-        "head_crash",  # the reader bank does not cover the head app's readings
-        "infra",  # the reader bank does not cover the base app's readings
-        "infra",  # the base tree cannot replay its fallback
         "infra",  # staging found no deployed build
         "head_crash",  # head could not rebuild the DFO layer
         "crash",  # staging failed otherwise
+        "head_crash",  # the reader bank does not cover the head app's readings
+        "infra",  # the reader bank does not cover the base app's readings
+        "infra",  # the base tree cannot replay its fallback
         "head_crash",  # head migrations
         "infra",  # base migrations
         "head_crash",  # head parser replay did not serve
