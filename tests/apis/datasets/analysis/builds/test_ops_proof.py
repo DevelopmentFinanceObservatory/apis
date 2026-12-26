@@ -341,7 +341,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     )
 
     stored = {"open_roles": ["recipient"], "party_totals": "kept", "window": {"kind": "all"}}
-    source.definitions[A2] = stored
+    source.stored_inputs.definitions[A2] = stored
     monkeypatch.setattr(ops_proof, "_mapped_dataset", lambda tx, old: A2)
     monkeypatch.setattr(ops_proof, "input_lines", lambda tx, definition, **_: {A2: _BY_RECIPIENT})
     monkeypatch.setattr(
