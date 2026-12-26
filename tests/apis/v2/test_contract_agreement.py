@@ -20,11 +20,33 @@ from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_covera
 from dfo_apis.search.retrieval.plans.read_plan import confirming_years, plan_standard
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.v2 import definitions, options
+from dfo_apis.v2.limits import ledger
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.v2.support import contract, schema_errors
 
 _DATASET = f"spec_{'0' * 32}"
+
+
+def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
+    """The contract lists the classes with a daily limit, and every class the ledger counts by the
+    day is one of them, so a client finds the limit it met."""
+    limits = [tier for tier in contract()["x-limits"].values() if isinstance(tier, dict)]
+    daily = {name for tier in limits for name, limit in tier.items() if "day" in limit}
+    allowances = contract()["components"]["schemas"]["ProblemParams"]["properties"]["allowance"]
+    assert set(allowances["enum"]) == daily
+
+    window = ledger.Window(limit=1, used=1, reset_seconds=60)
+    counted = {
+        value
+        for name, value in vars(ledger).items()
+        if name.endswith("_CLASS") and isinstance(value, str) and name != "SPEND_CLASS"
+    }
+    named = {
+        ledger.CountExhausted(metered_class=each, window=window).params["allowance"]
+        for each in counted
+    }
+    assert named == daily
 
 
 @pytest.mark.parametrize(

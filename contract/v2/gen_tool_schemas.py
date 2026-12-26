@@ -179,12 +179,12 @@ def run_steps() -> dict:
 
 
 def chart() -> dict:
-    create = schema("ComponentCreateRequest")["properties"]
+    create = schema("ComponentRequestBase")["properties"]
     patch = schema("ComponentPatch")["properties"]
     needs_source = ["line", "bar", "key_number", "table", "source", "citation"]
     return closed(
         {
-            "kind": create["kind"],
+            "kind": schema("ComponentKind"),
             "dataset": dataset_id(),
             "version": schema("VersionId"),
             "title": create["title"],

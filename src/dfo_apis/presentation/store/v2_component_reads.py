@@ -206,6 +206,21 @@ def mapped_revision(tx: Transaction, component_id: str, old_id: str, revision: i
     return cast(int, row["revision"]) if row else None
 
 
+def mapped_page_versions(tx: Transaction, component_id: str) -> set[str]:
+    """The versions that the revisions of a page mapped from a v1 share saved, up to the one the
+    mapping made last. They stay kept once the page is edited in v2."""
+    return {
+        cast(str, row["version_id"])
+        for row in tx.fetch_all(
+            "SELECT DISTINCT v.version_id FROM presentation.v2_component_map m "
+            "JOIN presentation.v2_component_version v ON v.comp_id = m.comp_id "
+            "WHERE m.comp_id = %s AND m.kind = 'share' AND v.role = 'snapshot' "
+            "AND v.revision <= m.legacy_revision",
+            (component_id,),
+        )
+    }
+
+
 def _entries(
     tx: Transaction, revisions: Iterable[ComponentRevision]
 ) -> dict[str, list[RevisionEntry]]:

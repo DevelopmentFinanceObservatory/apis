@@ -21,7 +21,8 @@ from PIL import Image
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.v2.callers import address_caller, v2_caller
-from dfo_apis.v2.component_writes import _items_refused, _request_key
+from dfo_apis.v2.component_access import STATE_HEX
+from dfo_apis.v2.component_edits import request_key
 from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
@@ -30,6 +31,7 @@ from dfo_apis.v2.components import (
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
+from dfo_apis.v2.page_items import items_refused
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import VersionStates, encode_page_token
@@ -366,7 +368,7 @@ def test_a_page_body_states_whether_an_item_has_no_fixed_revision(tmp_path, monk
     ],
 )
 def test_request_bodies_are_compared_by_value(one, other, equal):
-    assert (_request_key(one) == _request_key(other)) is equal
+    assert (request_key(one) == request_key(other)) is equal
 
 
 def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_path, monkeypatch):
@@ -944,7 +946,7 @@ def test_a_writers_read_is_never_shared_and_its_problems_have_the_validator(
     check has the validator, a connection borrow that times out included. An anonymous reader's
     tag is the body digest alone, and their problems have none."""
     from dfo_apis.stores.database.errors import PoolTimeoutError
-    from dfo_apis.v2 import component_page, components
+    from dfo_apis.v2 import component_page
 
     mint = install_signer(tmp_path, monkeypatch)
     writer = (
@@ -967,7 +969,7 @@ def test_a_writers_read_is_never_shared_and_its_problems_have_the_validator(
         shared, own = client.get(form), client.get(form, headers=writer)
         assert shared.status_code == own.status_code == 200, own.text
         assert "public" in shared.headers["cache-control"] and len(shared.headers["etag"]) == 66
-        states[form] = own.headers["etag"][: 1 + components.STATE_HEX] + '"'
+        states[form] = own.headers["etag"][: 1 + STATE_HEX] + '"'
         again = client.get(form, headers={**writer, "If-None-Match": own.headers["etag"]})
         assert again.status_code == 304
         for response in (own, again):
@@ -1343,7 +1345,7 @@ def _writes_client(monkeypatch, runtime):
         pytest.param(
             {"my secret": 1},
             "request_invalid",
-            "code=request_invalid pointer= cause=ValidationError:additionalProperties "
+            "code=request_invalid pointer= cause=ValidationError:{closed_by} "
             "raised_in=None cause_pointer=None",
             id="a-member-the-contract-lacks",
         ),
@@ -1353,7 +1355,7 @@ def _writes_client(monkeypatch, runtime):
 def test_a_refused_write_logs_why_without_the_callers_words(
     monkeypatch, caplog, method, change, code, logged
 ):
-    from dfo_apis.v2 import component_writes
+    from dfo_apis.v2 import component_edits, component_writes
     from tests.apis.presentation.components.test_chart import source
 
     stream, version = source(
@@ -1367,7 +1369,7 @@ def test_a_refused_write_logs_why_without_the_callers_words(
     )
 
     def write(*, runtime, payload, **_):
-        component_writes._check_selection(runtime, version, kind="bar", state=payload)
+        component_edits._check_selection(runtime, version, kind="bar", state=payload)
 
     monkeypatch.setattr(component_writes, "_create", write)
     monkeypatch.setattr(component_writes, "_revise", write)
@@ -1390,6 +1392,9 @@ def test_a_refused_write_logs_why_without_the_callers_words(
         record.getMessage() for record in caplog.records if record.name == component_writes.__name__
     ]
     digest = None if method == "POST" else key_digest("component", NOTE)
+    # A create is closed over the members it shares with an item of a page.
+    closed_by = "unevaluatedProperties" if method == "POST" else "additionalProperties"
+    logged = logged.format(closed_by=closed_by)
     assert line == f"component_write_refused route={method} component_digest={digest} {logged}"
     assert "secret" not in caplog.text
 
@@ -1440,7 +1445,7 @@ def test_the_bound_of_a_component_leaves_out_its_description():
 )
 def test_a_refused_page_leads_with_a_fault_that_a_repeat_does_not_clear(codes, lead):
     """A caller told to retry would meet the item to correct again."""
-    refusal = _items_refused({place: ProblemError(code) for place, code in enumerate(codes)})
+    refusal = items_refused({place: ProblemError(code) for place, code in enumerate(codes)})
 
     assert (refusal.code, refusal.pointer) == (codes[lead], f"/items/{lead}")
     assert [item["code"] for item in refusal.params["items"]] == [*codes]

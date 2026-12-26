@@ -110,9 +110,9 @@ _BY_MIGRATION = {
     "presentation/shares/slot_pass.py": {"withdrawals_of"},
     "v2/builds.py": {"get_withdrawal"},
     "v2/citation_links.py": {"get_withdrawal"},
+    "v2/component_edits.py": {"saved_frames"},
     "v2/component_page.py": {"historical_page_drawings"},
     "v2/component_render.py": {"withdrawals_of"},
-    "v2/component_writes.py": {"saved_frames"},
     "v2/components.py": {"withdrawals_of"},
     "v2/datasets.py": {"get_withdrawal", "list_versions"},
     "v2/derive.py": {"get_withdrawal"},
@@ -130,7 +130,8 @@ reads, or when it guards a write of its own module alone, which an image without
 make (`amounts_check.py`), or when it decides only whether a new version may be built
 (`has_version`), whose rows the reads of its build and its publication check, or when an image
 without the module makes the same read in another one (`admission.py` and `staleness.py`, in
-`publication.py` and `v2/versions.py`, and `component_page.py`, in `components.py`). Any other new read of an older marker goes in
+`publication.py` and `v2/versions.py`, `component_page.py`, in `components.py`, and
+`component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
 `_BY_STATEMENT`, since an image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {

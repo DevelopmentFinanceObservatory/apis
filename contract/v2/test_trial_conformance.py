@@ -1297,8 +1297,16 @@ def test_a_page_creates_its_inline_items_with_itself():
     assert itself == card != copy and copied["title"] == "Other"
     assert copied["source"]["version"] == drawn
     assert set(mock_server.WORLDS[name].component_writes.values()) == {6}
+    noted = show(
+        {"from": made.json()["items"][1], "revision": 1, "note": "Mine"}, shown | {"note": "Mine"}
+    )
+    texts = [client.get(f"components/{each}").json()["text"] for each in noted.json()["items"]]
+    assert texts == ["Hi\n\nMine", "Mine"]
     before = set(mock_server.WORLDS[name].components)
     for item, pointer in (
+        (shown | {"note": "A" * 1001}, "/items/1/note"),
+        (shown | {"text": "Other", "note": "Mine"}, "/items/1"),
+        ({"kind": "note", "text": "A" * 1001}, "/items/1/text"),
         (shown | {"revision": 2}, "/items/1"),
         (shown | {"title": "A" * 121}, "/items/1/title"),
         ({"kind": "note", "text": "Hi", "published": False}, "/items/1"),
@@ -1361,6 +1369,7 @@ def test_only_a_bare_unpublish_of_a_published_component_is_not_counted_by_the_da
     used[subject] = 500
     refused = revise(client, here, tag, {"published": False, "title": "c"})
     assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.json()["params"] == {"allowance": "component_writes"}
     assert revise(client, here, tag, {"published": False}).status_code == 200
 
 

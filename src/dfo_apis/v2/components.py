@@ -38,7 +38,6 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
-from dfo_apis.contract import header_const
 from dfo_apis.datasets.admission.principals import (
     Grant,
     Principal,
@@ -71,18 +70,26 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_apis.v2.builds import serving_release
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.callers import V2Caller
+from dfo_apis.v2.component_access import (
+    check_visible,
+    component_owner,
+    may_write,
+    missing,
+    state_part,
+    validator_cache_control,
+    withdrawal_validator,
+    withdrawn,
+)
 from dfo_apis.v2.component_compatibility import legacy_card_projection, read_legacy_card_record
 from dfo_apis.v2.component_export import component_csv, component_png
 from dfo_apis.v2.component_page import (
     draw_component,
+    item_problem,
     json_within_bound,
-    missing,
     read_component,
     response_body,
     revision_body,
-    withdrawn,
-    withheld,
 )
 from dfo_apis.v2.component_render import (
     ROW_ENVELOPE_BYTES,
@@ -96,13 +103,12 @@ from dfo_apis.v2.component_render import (
 )
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
-from dfo_apis.v2.problems import ProblemError, problem_body
+from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class, refuse_view
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_apis.v2.work import blocking
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
-from dfo_data_tools.platform.web.static_response import strong_etag
 
 SAMPLE_PATH = "/internal/components/sample"
 DRAWING_PATH = "/internal/presentation/components/{component_id}/drawing"
@@ -116,85 +122,9 @@ _FRESHNESS_SECONDS = 1.0
 logger = logging.getLogger(__name__)
 
 
-_ITEM_PROBLEM = ("code", "action", "cause", "detail", "params", "next")
-
-
-def item_problem(problem: ProblemError, pointer: str) -> dict[str, Any]:
-    """The contract's `ItemProblem` for the `problem` of the page item at `pointer`: the members
-    of the problem that the item alone would answer (`problem_body`)."""
-    stated = problem_body(
-        problem.code,
-        detail=problem.detail,
-        cause=problem.cause,
-        params=problem.params,
-        next_requests=problem.next_requests,
-    )
-    return {"pointer": pointer} | {name: stated[name] for name in _ITEM_PROBLEM if name in stated}
-
-
 def component_href(component_id: str) -> str:
     """The public component read path."""
     return f"/v2/components/{component_id}"
-
-
-def _owner(caller: V2Caller) -> tuple[OwnerKind, str] | None:
-    if not caller.token or caller.subject is None or not caller.may("components"):
-        return None
-    match caller.tier:
-        case Tier.ANONYMOUS:
-            return "guest", caller.subject
-        case Tier.SIGNED_IN:
-            return "user", caller.subject
-        case Tier.FIRST_PARTY:
-            return "first_party", caller.subject
-
-
-def _owns(caller: V2Caller, revision: ComponentRevision) -> bool:
-    return _owner(caller) == (revision.owner_kind, revision.owner)
-
-
-def _may_write(caller: V2Caller, component: ComponentRevision) -> bool:
-    """Whether `caller` may write `component`: its owner, or a curator of a public one."""
-    return _owns(caller, component) or (component.public and caller.may("listed"))
-
-
-def _visible(revision: ComponentRevision, caller: V2Caller) -> None:
-    if (problem := withheld(revision, (), owned=_owns(caller, revision))) is not None:
-        raise problem
-
-
-def validator_cache_control(cache: CacheClass) -> str:
-    """Preserve the exact bytes named by a strong component validator."""
-    if cache is CacheClass.STORED:
-        return header_const("ComponentCacheStored")
-    return f"{cache.cache_control}, no-transform"
-
-
-STATE_HEX = 16
-"""The hex width of an owner validator's state part."""
-
-_OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
-
-
-def state_part(component_id: str, state_seq: int) -> str:
-    """The state part of an owner's validators of a component: a digest of its id and stored
-    `state_seq`, the sequence a write compares as its `base_seq`, so a write knows it from its
-    own result and a drawing that changes leaves it unchanged."""
-    return strong_etag(encoded(["withdraw", component_id, state_seq]), hex_chars=STATE_HEX)[1:-1]
-
-
-def withdrawal_validator(component_id: str, state_seq: int) -> str:
-    """The withdrawal validator of a component at `state_seq`, its state part alone as one
-    strong tag. An owner's representation `ETag` is that part followed by the body's digest."""
-    return f'"{state_part(component_id, state_seq)}"'
-
-
-def matched_state(if_match: str) -> str | None:
-    """The state part an `If-Match` value names: one strong tag that is a withdrawal
-    validator or an owner's representation `ETag`, or `None` for any other value, a public
-    digest, a weak tag, a list or `*` included."""
-    matched = _OWNER_TAG.fullmatch(if_match.strip())
-    return matched.group(1) if matched else None
 
 
 @dataclass(slots=True)
@@ -208,7 +138,7 @@ class ReadAccess:
     def resolve(self, component: ComponentRevision, caller: V2Caller) -> None:
         """Record that `caller` may read `component`."""
         self.component = component
-        if _may_write(caller, component):
+        if may_write(caller, component):
             self.validator = withdrawal_validator(component.id, component.state_seq)
 
 
@@ -222,7 +152,7 @@ async def serve_component(read: Callable[..., Response], **kwargs: Any) -> Respo
     """
     access = ReadAccess()
     try:
-        return await _run_read(read, access=access, **kwargs)
+        return await run_read(read, access=access, **kwargs)
     except (ProblemError, PoolTimeoutError) as exc:
         if access.validator is None:
             raise
@@ -276,7 +206,7 @@ def _list(
     page_token: str | None,
     window: Window,
 ) -> Response:
-    owner = _owner(caller) if mine else None
+    owner = component_owner(caller) if mine else None
     if mine and owner is None:
         raise ProblemError("unauthenticated", detail="The owner listing needs a visitor token.")
     with store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -443,7 +373,7 @@ def _get(
             target = component_revision(tx, canonical) if canonical else None
             if target is None:
                 raise missing()
-            _visible(target, caller)
+            check_visible(target, caller)
             url = request.url
             if revision is not None:
                 saved_revision = mapped_revision(tx, target.id, component_id, revision)
@@ -466,7 +396,7 @@ def _get(
         selected = component_revision(tx, component_id, revision=revision)
         if selected is None:
             raise missing()
-        _visible(selected, caller)
+        check_visible(selected, caller)
         if closed_with_card(tx, [selected]):
             raise missing()
         if format_ == "png" and not selected.public:
@@ -526,7 +456,7 @@ def _get(
     # may store it. Anyone else's is the body digest, which a hidden change of state leaves
     # alone.
     etag_state = (
-        state_part(selected.id, selected.state_seq) if _may_write(caller, selected) else None
+        state_part(selected.id, selected.state_seq) if may_write(caller, selected) else None
     )
     # Drawn rows carry labels read from the graph when served, so a response with rows, an
     # older revision's CSV or PNG included, is short-lived. A page with an item that a later read
@@ -642,7 +572,7 @@ def _legacy(
     return result
 
 
-async def _run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
+async def run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
     """Run `fn(**kwargs)` on a worker thread under the components timeout, bound as the request
     deadline, so every store transaction it opens ends its connection borrow by that deadline
     (`request_deadline.bounded_deadline`) and a timed-out read gives up its executor slot."""
@@ -687,7 +617,7 @@ def components_router(
         admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
         if (owner == "me" and listed is not None) or (owner is None and listed is not True):
             raise ProblemError("request_invalid", detail="Use either owner=me or listed=true.")
-        return await _run_read(
+        return await run_read(
             _list,
             store=presentation(),
             datasets=runtime.store,
@@ -749,7 +679,7 @@ def component_drawing_router(
     ) -> Response:
         runtime = datasets()
         admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
-        return await _run_read(
+        return await run_read(
             _get,
             store=presentation(),
             request=request,
@@ -827,7 +757,7 @@ def component_sample_router(
             raise ProblemError(
                 "request_invalid", detail="created_after must precede created_before."
             )
-        return await _run_read(
+        return await run_read(
             _sample,
             store=presentation(),
             limit=limit,
@@ -857,7 +787,7 @@ def component_legacy_router(
     ) -> Response:
         runtime = datasets()
         admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
-        return await _run_read(
+        return await run_read(
             _legacy,
             store=presentation(),
             request=request,
