@@ -184,17 +184,34 @@ def known_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
     return definition_at_id(tx, dataset_id)
 
 
-def definition_at_id(tx: Transaction, dataset_id: str) -> KnownDefinition:
-    """Read the definition by its stored id. A fixed version can refer to the
-    old id after a move. Apply the same quarantine and existence checks."""
+def _registry_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None:
     quarantined_ids, found = read_stored_definitions(tx, [dataset_id])
     if quarantined_ids:
         raise DefinitionQuarantined(dataset_id)
+    return found.get(dataset_id)
+
+
+def record_definition(tx: Transaction, dataset_id: str) -> StoredDefinition:
+    """Read the exact identity for a record, even after a public move or expiry.
+
+    A Search answer can name an unregistered definition. Read its validated row
+    without promoting it or changing its retention.
+    """
+    stored = _registry_definition(tx, dataset_id) or _row_definition(tx, dataset_id)
+    if stored is None:
+        raise dataset_unknown(dataset_id)
+    return stored
+
+
+def definition_at_id(tx: Transaction, dataset_id: str) -> KnownDefinition:
+    """Read the definition by its stored id. A fixed version can refer to the
+    old id after a move. Apply the same quarantine and existence checks."""
+    registered = _registry_definition(tx, dataset_id)
     identity_version = v2_versions.registered_identity_version(tx, dataset_id)
     if identity_version is not None:
         known = KnownDataset(id=dataset_id, identity_version=identity_version)
         if dataset_stands(tx, known):
-            return KnownDefinition(dataset=known, stored=found.get(dataset_id), registered=True)
+            return KnownDefinition(dataset=known, stored=registered, registered=True)
     stored = _row_definition(tx, dataset_id)
     if stored is None:
         raise dataset_unknown(dataset_id)
@@ -369,6 +386,7 @@ __all__ = [
     "known_definition",
     "missing_input_code",
     "moved_derived_version",
+    "record_definition",
     "registered_dataset",
     "resolve_version",
 ]

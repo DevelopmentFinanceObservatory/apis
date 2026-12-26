@@ -61,6 +61,7 @@ from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.minting import definition
+from dfo_apis.datasets.execution import verify
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render import render_and_store, renditions, streaming
@@ -2412,6 +2413,7 @@ def _verifying(
 
     monkeypatch.setattr(analysis_door, "analysis_permit", counted)
     monkeypatch.setattr(analysis_routes, "analysis_permit", counted)
+    monkeypatch.setattr(verify, "analysis_permit", counted)
     return client, store, root, taken
 
 
@@ -2426,16 +2428,12 @@ def _verify_capped(
     monkeypatch: pytest.MonkeyPatch, client: Any, tree: dict, *, max_root_rows: int
 ) -> Any:
     bounds = analysis_door.analysis_bounds
-    monkeypatch.setattr(
-        analysis_door,
-        "analysis_bounds",
-        lambda current: replace(bounds(current), max_root_rows=max_root_rows),
-    )
-    monkeypatch.setattr(
-        analysis_routes,
-        "analysis_bounds",
-        lambda current: replace(bounds(current), max_root_rows=max_root_rows),
-    )
+    for module in (analysis_door, analysis_routes, verify):
+        monkeypatch.setattr(
+            module,
+            "analysis_bounds",
+            lambda current: replace(bounds(current), max_root_rows=max_root_rows),
+        )
     return client.post(
         "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
     )
@@ -2754,6 +2752,7 @@ def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
 
     monkeypatch.setattr(analysis_door, "analysis_permit", revoking)
     monkeypatch.setattr(analysis_routes, "analysis_permit", revoking)
+    monkeypatch.setattr(verify, "analysis_permit", revoking)
 
     verified = client.post(
         "/api/datasets/analysis", json={"tree": _filter(root), "verify": True}, headers=_PROBE
@@ -2789,6 +2788,7 @@ def test_a_root_read_from_a_file_and_revoked_as_it_is_read_is_named_unavailable(
 
     monkeypatch.setattr(analysis_door, "analysis_permit", revoking)
     monkeypatch.setattr(analysis_routes, "analysis_permit", revoking)
+    monkeypatch.setattr(verify, "analysis_permit", revoking)
 
     verified = client.post(
         "/api/datasets/analysis", json={"tree": _filter(root), "verify": True}, headers=_PROBE
@@ -2830,6 +2830,7 @@ def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tu
 
     monkeypatch.setattr(analysis_door, "analysis_permit", asking)
     monkeypatch.setattr(analysis_routes, "analysis_permit", asking)
+    monkeypatch.setattr(verify, "analysis_permit", asking)
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},

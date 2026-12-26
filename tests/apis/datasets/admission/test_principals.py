@@ -339,3 +339,12 @@ def test_the_served_request_line_carries_verified_account_and_grants(verify_acco
     assert log["principal_grants"] == ["publish", "refresh"]
     assert _TOKEN not in str(log)
     assert _PRINCIPAL not in str(log)
+
+
+def test_topics_account_only_grants_record_reads(verify_accounts) -> None:
+    settings = _settings(principal_accounts={"records": [_ACCOUNT]})
+    request = _with_service_token(_TOKEN, secret=None)
+    assert not Principals.resolve(settings=settings).parse(request).grants
+    readers = Principals.resolve(settings=settings, record_reads=True)
+    assert readers.parse(request).grants == {Grant.records}
+    assert verify_accounts == [(_TOKEN, _AUDIENCE)]

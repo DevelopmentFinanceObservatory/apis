@@ -29,6 +29,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
 )
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, input_root, is_difference
 from dfo_apis.datasets.analysis.builds.variable_names import naming_of, resolved_variables
+from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.stores.database import dataset_blocks, v2_versions
@@ -82,14 +83,30 @@ class StoredInputs:
     _bases: dict[str, Version | None] = field(default_factory=dict, init=False)
     _contributors: dict[str, Mapping[str, None]] = field(default_factory=dict, init=False)
 
-    def read(self, version_ids: Iterable[str]) -> None:
+    def read(
+        self,
+        version_ids: Iterable[str],
+        *,
+        max_versions: int | None = None,
+        deadline: float | None = None,
+    ) -> None:
         """Read `version_ids`, every version under them and the definitions of them all, in one
         transaction with one read for each level."""
         level = sorted(set(version_ids) - self.versions.keys())
         if not level:
             return
-        with self.store.transaction() as tx:
+        transaction = (
+            self.store.transaction()
+            if deadline is None
+            else self.store.transaction(deadline=deadline)
+        )
+        with transaction as tx:
             while level:
+                count = len(self.versions) + len(level)
+                if max_versions is not None and count > max_versions:
+                    raise AnalysisTooLarge(
+                        ceiling_kind="analysis_nodes", count=count, cap=max_versions
+                    )
                 rows = v2_versions.get_versions(tx, level)
                 self.versions |= {each: rows.get(each) for each in level}
                 below = {each for row in rows.values() for each in row.inputs.values()}

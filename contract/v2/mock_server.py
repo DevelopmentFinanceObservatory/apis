@@ -2796,7 +2796,7 @@ def get_citation_data(ctx: Ctx, cv: str) -> Response:
 def first_party(ctx: Ctx, **_: str) -> Response:
     """A missing proof answers 401 and an insufficient proof answers 403."""
     if "x-dfo-principal" in ctx.request.headers or "x-dfo-service-token" in ctx.request.headers:
-        return ctx.problem("forbidden", "The proof holds no refresh grant.")
+        return ctx.problem("forbidden", "The proof lacks the required grant.")
     return ctx.problem("unauthenticated", "A first-party operation needs a principal proof.")
 
 
@@ -2962,6 +2962,9 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("GET", rf"internal/presentation/shares/{ID}/slots/[0-9]+/data", first_party),
         ("GET", rf"internal/presentation/components/{ID}/legacy/data", first_party),
         ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/recipe", first_party),
+        ("GET", rf"internal/datasets/records/{ID}/members", first_party),
+        ("GET", rf"internal/datasets/records/{ID}/versions/[^/]+/inputs", first_party),
+        ("POST", rf"internal/datasets/records/{ID}/versions/[^/]+/verify", first_party),
         ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/download", first_party),
         ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/files/[^/]+", first_party),
     ]

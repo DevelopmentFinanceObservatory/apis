@@ -16,10 +16,7 @@ from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_apis.datasets.admission.admission import (
     bound_release_served,
     keying_holds_no_bytes,
-    refusing_materialise_waits,
 )
-from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as
-from dfo_apis.datasets.admission.pricing import class_cap
 from dfo_apis.datasets.admission.principals import VerifyNotPermitted
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason
 from dfo_apis.datasets.analysis.recipes.store import RunWarningsRefused
@@ -48,11 +45,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SeveralMembers,
 )
 from dfo_apis.datasets.analysis.runner.verification import (
-    UNPRICED,
     AnchorRequest,
-    VerificationCharge,
     parsed_populations,
-    verify_analysis,
 )
 from dfo_apis.datasets.doors.computed.analysis import (
     ANALYSIS_PATH,
@@ -100,6 +94,7 @@ from dfo_apis.datasets.doors.minting.definition import (
     run_retrieval,
 )
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
+from dfo_apis.datasets.execution.verify import verify_request
 from dfo_apis.datasets.runtime.delivery import record_analysis
 from dfo_apis.datasets.runtime.timings import PhaseTimings, door_call
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
@@ -118,48 +113,12 @@ __all__ = [
 ]
 
 
-def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationCharge:
-    """How a verification run by the caller in context reserves (`analysis.verify_analysis`):
-    its price, through a run's permit (`analysis_permit`), within the cap of the caller's
-    class, a background caller limited to the outside class's cap (`pricing.class_cap`). The
-    verification job reserves inside `admission.refusing_materialise_waits`, so it never
-    waits. A background caller whose price passes its cap declines at the reservation
-    (`admission.bounded_materialise_slot`)."""
-    ledger = current.materialise_ledger
-    if ledger is None:
-        return UNPRICED
-    return VerificationCharge(cap=class_cap(ledger), reserve=analysis_permit(current, deps))
-
-
 def verify_job(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> dict[str, Any]:
-    """Verify `body` as the ledger's outside class (`ledger.admitting_as`), reserving every
-    charge without waiting (`refusing_materialise_waits`), so it is taken within the outside
-    cap and only when no ask waits ahead of it. Its source is given no settled versions, so it
-    settles no head: a request validated for `verify` names no newest root, and one that did
-    would raise `HeadsUnsettled` here.
-
-    Raises:
-        AnalysisBackpressure: A reservation could not be taken at once.
-    """
-    bounds = analysis_bounds(current)
+    """Project a read-only verification as the v1 analysis response."""
     try:
-        with admitting_as(CallerClass.outside), refusing_materialise_waits():
-            verification = verify_analysis(
-                body,
-                source=LiveRootSource(
-                    deps=deps,
-                    recipes=current.recipe_store,
-                    render=False,
-                    defer_renders=True,
-                    settled={},
-                ),
-                stores=analysis_stores(current, deps=deps),
-                bounds=bounds,
-                charge=verification_charge(current, deps),
-                trace_id=trace_id,
-            )
+        verification = verify_request(deps=deps, current=current, body=body, trace_id=trace_id)
     except MintBackpressure:
         raise AnalysisBackpressure() from None
     return AnalysisVerified.model_validate(verification.body()).model_dump(mode="json")

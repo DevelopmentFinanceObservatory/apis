@@ -140,6 +140,10 @@
       "action": "fix_request"
     },
     {
+      "code": "derived_membership_requires_version",
+      "action": "fix_request"
+    },
+    {
       "code": "directional_children_unsupported",
       "action": "fix_request"
     },

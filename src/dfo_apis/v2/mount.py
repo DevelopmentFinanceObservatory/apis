@@ -98,6 +98,7 @@ if TYPE_CHECKING:
 PREFIX = "/v2"
 PRESENTATION_PREFIX = "/internal/presentation/"
 GRAPH_PREFIX = "/internal/graph/"
+RECORDS_PREFIX = "/internal/datasets/records/"
 SEARCH_PREFIX = "/internal/search/"
 CITATION_PREFIX = "/v/"
 
@@ -120,6 +121,7 @@ _PREFIX_GROUPS: dict[str, frozenset[RouteGroup]] = {
         {RouteGroup.SERVICE, RouteGroup.DATASETS, RouteGroup.COMPONENTS}
     ),
     GRAPH_PREFIX: frozenset({RouteGroup.GRAPH}),
+    RECORDS_PREFIX: frozenset({RouteGroup.DATASETS}),
     SEARCH_PREFIX: frozenset({RouteGroup.SEARCH}),
     CITATION_PREFIX: frozenset({RouteGroup.DATASETS}),
 }
@@ -163,6 +165,7 @@ OPERATION_ROUTERS: tuple[str, ...] = (
     "component_drawing",
     "component_legacy",
     "stored_shares",
+    "records",
     "stored_files",
     "dataset_drawing",
     "internal_graph",
@@ -178,6 +181,7 @@ _OPERATION_GROUPS: dict[str, RouteGroup] = {
     "component_drawing": RouteGroup.COMPONENTS,
     "component_legacy": RouteGroup.COMPONENTS,
     "stored_shares": RouteGroup.COMPONENTS,
+    "records": RouteGroup.DATASETS,
     "stored_files": RouteGroup.DATASETS,
     "dataset_drawing": RouteGroup.DATASETS,
     "internal_graph": RouteGroup.GRAPH,
@@ -213,6 +217,10 @@ def operation_router(name: str, deps: OperationDeps) -> APIRouter:
             return component_legacy_router(
                 presentation=deps.presentation, datasets=deps.cell.get, principals=deps.principals
             )
+        case "records":
+            from dfo_apis.v2.records import records_router
+
+            return records_router(deps.cell, principals=deps.principals)
         case "stored_files":
             from dfo_apis.v2.stored_files import stored_files_router
 
