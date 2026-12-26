@@ -416,6 +416,13 @@ def build_v2_app(
             include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
+    operation_deps = OperationDeps(
+        cell=cell,
+        presentation=presentation,
+        legacy_frames=saved_frames,
+        graph_deps=graph_deps,
+        read_principals=read_principals,
+    )
     if search_deps is not None and searches:
 
         def store() -> DatasetStore:
@@ -428,6 +435,7 @@ def build_v2_app(
                 search_deps,
                 store=store,
                 checks=edit_checks,
+                principals=operation_deps.first_party_reads,
                 answers=search_answers,
                 allowed_origins=origins,
             ),
@@ -463,17 +471,7 @@ def build_v2_app(
                     allowed_origins=origins,
                 ),
             )
-    include_operations(
-        app,
-        groups,
-        OperationDeps(
-            cell=cell,
-            presentation=presentation,
-            legacy_frames=saved_frames,
-            graph_deps=graph_deps,
-            read_principals=read_principals,
-        ),
-    )
+    include_operations(app, groups, operation_deps)
     app.state.private_prefixes = operation_prefixes(groups)
     app.state.route_groups = frozenset(groups)
     app.state.openapi_bytes = served_openapi_bytes(

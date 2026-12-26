@@ -22,6 +22,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.service import first_party_route_class
 from search.catalogue.response import catalogue_response, place_catalogue_response
 from search.engine.deps import SearchDeps, SearchDepsCell
 from search.engine.stated_scopes import read_scopes
@@ -78,6 +79,7 @@ def search_router(
     *,
     store: Callable[[], DatasetStore],
     checks: Callable[[], EditChecks],
+    principals: Callable[[], Principals],
     answers: AnswerServices | None = None,
     allowed_origins: frozenset[str] = frozenset(),
 ) -> APIRouter:
@@ -95,7 +97,9 @@ def search_router(
     checks = services.checks or checks
     router = APIRouter()
 
-    @router.get("/v2/search/catalogue")
+    internal = APIRouter(route_class=first_party_route_class(principals))
+
+    @internal.get("/internal/search/catalogue")
     async def catalogue(request: Request, place: str | None = None) -> Response:
         """Counts and examples from one published build, optionally scoped to a country."""
         for key in request.query_params:
@@ -124,8 +128,9 @@ def search_router(
                 parameter="place",
                 detail="The catalogue holds no data for this country.",
             )
-        return cached_response(request, catalogue.model_dump_json().encode(), CacheClass.SHORT)
+        return cached_response(request, catalogue.model_dump_json().encode(), CacheClass.NO_STORE)
 
+    router.include_router(internal)
     router.include_router(
         answer_router(cell, services, store=store, checks=checks, allowed_origins=allowed_origins)
     )

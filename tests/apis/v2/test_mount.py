@@ -656,15 +656,28 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
     from tests.search_catalogue.support import publish_catalogue
 
     _checked_by_fake_graph(monkeypatch)
+    principals = Principals(
+        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
+    )
+    monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     monkeypatch.setenv("SEARCH_CATALOGUE_URI", tmp_path.as_uri())
     published = publish_catalogue(tmp_path.as_uri())
-    path = "/v2/search/catalogue"
+    path = "/internal/search/catalogue"
     with TestClient(composed()) as client:
         control = client.get("/api/search/catalogue")
         assert control.status_code == (200 if WITH_V1 else 404)
-        response = client.get(path)
+        unauthenticated = client.get(path, params={"place": "bad"})
+        assert (unauthenticated.status_code, unauthenticated.json()["code"]) == (
+            401,
+            "unauthenticated",
+        )
+        forbidden = client.get(path, headers={"x-dfo-principal": "pin"}, params={"place": "bad"})
+        assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden")
+        assert client.get("/v2/search/catalogue").status_code == 404
+        response = client.get(path, headers={"x-dfo-principal": "refresh"})
         assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
         if WITH_V1:
             assert response.content == control.content
         body = response.json()
@@ -673,12 +686,9 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
         assert body["examples"] == [
             example.model_dump(mode="json", exclude={"id"}) for example in published.examples
         ]
-        assert (
-            client.get(path, headers={"If-None-Match": response.headers["etag"]}).status_code == 304
-        )
         for place in ("country/KEN", "country/TUV"):
             params = {"place": place}
-            scoped = client.get(path, params=params)
+            scoped = client.get(path, params=params, headers={"x-dfo-principal": "refresh"})
             assert scoped.status_code == 200
             if WITH_V1:
                 assert scoped.content == client.get("/api/search/catalogue", params=params).content
@@ -699,16 +709,22 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
                 else []
             )
             assert body["examples"] == expected
-        invalid = client.get(path, params={"place": "country/ZZZ"})
+        invalid = client.get(
+            path, params={"place": "country/ZZZ"}, headers={"x-dfo-principal": "refresh"}
+        )
         assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
 
 
 def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):
     _checked_by_fake_graph(monkeypatch)
+    principals = Principals(
+        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
+    )
+    monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     monkeypatch.delenv("SEARCH_CATALOGUE_URI", raising=False)
     with TestClient(composed()) as client:
-        response = client.get("/v2/search/catalogue")
+        response = client.get("/internal/search/catalogue", headers={"x-dfo-principal": "refresh"})
         assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
 
 

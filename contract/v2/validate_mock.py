@@ -341,8 +341,12 @@ def run_probes(base: str, world: str) -> None:
         call("GET", "/internal/graph/schema/node?id=country/KEN")
         call("POST", "/internal/graph/schema/check", json={"rows": []})
         call("GET", "/internal/graph/schema/search?q=Kenya")
-        call("GET", "/v2/search/catalogue")
-        call("GET", "/v2/search/catalogue", params={"place": "country/KEN"})
+        catalogue = "/internal/search/catalogue"
+        proof = {"X-DFO-Principal": "trial-refresh"}
+        assert call("GET", catalogue).status_code == 401
+        assert call("GET", catalogue, headers=proof).status_code == 200
+        place = call("GET", catalogue, headers=proof, params={"place": "country/KEN"})
+        assert place.status_code == 200 and place.json()["counts"]["variables"] == 1
         call("POST", "/internal/search/stated-scope", json={"texts": []})
         call("GET", "/v2/graph/node", params={"name": "Kenya"})
         call("GET", "/v2/graph/node", params={"kind": "place"})

@@ -1175,15 +1175,14 @@
     }
    }
   },
-  "/v2/search/catalogue": {
+  "/internal/search/catalogue": {
    "get": {
     "operationId": "getSearchCatalogue",
     "tags": [
-     "answers"
+     "internal"
     ],
     "summary": "Read coverage counts and example questions",
-    "description": "Counts and examples come from one published search catalogue. Counts by origin can overlap. A deployment without a published catalogue answers 503. Supply a country id to read its counts and example questions.",
-    "x-route": 3,
+    "description": "Counts and examples come from one published search catalogue. Counts by origin can overlap. A deployment without a published catalogue answers 503. Supply a country id to read its counts and example questions. This first-party operation requires a principal proof with the refresh grant; missing proof answers 401 and insufficient proof 403.",
     "parameters": [
      {
       "name": "place",
@@ -1195,12 +1194,12 @@
       }
      }
     ],
-    "x-cache-class": "short",
-    "x-caller": "any",
-    "x-reads-headers": [
-     "If-None-Match"
-    ],
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
     "x-problem-codes": [
+     "unauthenticated",
+     "forbidden",
      "request_invalid",
      "internal_error",
      "service_unavailable"
@@ -1210,7 +1209,7 @@
       "description": "The published catalogue.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheShort"
+        "$ref": "#/components/headers/CacheNoStore"
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -1220,9 +1219,6 @@
        },
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
-       },
-       "ETag": {
-        "$ref": "#/components/headers/ETag"
        }
       },
       "content": {
@@ -1233,10 +1229,13 @@
        }
       }
      },
-     "304": {
-      "$ref": "#/components/responses/NotModified"
-     },
      "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {

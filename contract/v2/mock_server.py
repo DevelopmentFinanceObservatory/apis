@@ -151,6 +151,7 @@ def digest_tag(content: bytes) -> str:
 
 STATE_HEX = 16
 CURATOR_TOKEN = "trial-curator"
+REFRESH_PRINCIPAL = "trial-refresh"
 ENVELOPE_BYTES = 2 * 1024 * 1024
 PAGE_BYTES = 8 * 1024 * 1024
 OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
@@ -2793,8 +2794,7 @@ def get_citation_data(ctx: Ctx, cv: str) -> Response:
 
 
 def first_party(ctx: Ctx, **_: str) -> Response:
-    """The /internal operations take a first-party principal proof with the refresh grant. The
-    mock holds no grant: a request with no proof answers 401, and one with a proof 403."""
+    """A missing proof answers 401 and an insufficient proof answers 403."""
     if "x-dfo-principal" in ctx.request.headers or "x-dfo-service-token" in ctx.request.headers:
         return ctx.problem("forbidden", "The proof holds no refresh grant.")
     return ctx.problem("unauthenticated", "A first-party operation needs a principal proof.")
@@ -2804,6 +2804,8 @@ def first_party(ctx: Ctx, **_: str) -> Response:
 
 
 def get_search_catalogue(ctx: Ctx) -> Response:
+    if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
+        return first_party(ctx)
     query = ctx.request.query_params
     if query and list(query.multi_items()) != [("place", "country/KEN")]:
         return ctx.problem(
@@ -2822,9 +2824,7 @@ def get_search_catalogue(ctx: Ctx) -> Response:
             "by_origin": {"dfo": sample, "data_commons": empty, "un": empty},
         }
     )
-    return ctx.json(
-        {"catalogue_version": "sample", "counts": counts, "examples": []}, cache="short"
-    )
+    return ctx.json({"catalogue_version": "sample", "counts": counts, "examples": []})
 
 
 def stated_scope(ctx: Ctx) -> Response:
@@ -2869,7 +2869,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
     for m, p, h in [
         ("GET", r"", get_service),
         ("GET", r"/openapi\.json", get_openapi),
-        ("GET", r"/search/catalogue", get_search_catalogue),
+        ("GET", r"internal/search/catalogue", get_search_catalogue),
         ("POST", r"/search/resolve", post_answers),
         ("POST", r"/datasets", post_datasets),
         ("GET", rf"/datasets/{ID}", get_dataset),

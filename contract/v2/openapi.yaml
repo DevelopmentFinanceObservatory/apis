@@ -357,36 +357,35 @@ paths:
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/search/catalogue:
+  /internal/search/catalogue:
     get:
       operationId: getSearchCatalogue
-      tags: [answers]
+      tags: [internal]
       summary: Read coverage counts and example questions
-      description: Counts and examples come from one published search catalogue. Counts by origin can overlap. A deployment without a published catalogue answers 503. Supply a country id to read its counts and example questions.
-      x-route: 3
+      description: Counts and examples come from one published search catalogue. Counts by origin can overlap. A deployment without a published catalogue answers 503. Supply a country id to read its counts and example questions. This first-party operation requires a principal proof with the refresh grant; missing proof answers 401 and insufficient proof 403.
       parameters:
         - name: place
           in: query
           description: A country id. A country absent from the catalogue answers request_invalid.
           schema: { type: string, pattern: '^country/\S+$' }
-      x-cache-class: short
-      x-caller: any
-      x-reads-headers: [If-None-Match]
-      x-problem-codes: [request_invalid, internal_error, service_unavailable]
+      x-internal: true
+      x-cache-class: no-store
+      x-caller: first-party principal proof with the refresh grant
+      x-problem-codes: [unauthenticated, forbidden, request_invalid, internal_error, service_unavailable]
       responses:
         "200":
           description: The published catalogue.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
-            ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SearchCatalogue" }
-        "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
