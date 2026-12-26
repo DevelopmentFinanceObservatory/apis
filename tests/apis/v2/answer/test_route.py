@@ -2106,3 +2106,18 @@ def test_restore_keeps_matching_edits_and_warns_once_per_unmatched_edit():
 
     assert stale(answer) == [2]
     assert [stale(part) for part in answer["parts"]] == [[0], []]
+
+    ids = set(SPEC_ID.findall(json.dumps(answer["parts"][1])))
+    assert ids
+    held = _app(_services(Definitions(quarantined=sorted(ids)), Ledger()))
+    posted["edits"] = [edit(1, "old")]
+    with patch.object(route, "resolve_async", engine):
+        buffered, streamed = _both(
+            held, posted, path="/internal/search/restore", headers={PRINCIPAL_HEADER: REFRESH}
+        )
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    hidden = buffered.json()["parts"][1]
+    assert hidden["refusal"]["code"] == "identity_quarantined"
+    assert not any(key in buffered.body.decode() for key in ids)
+    assert stale(hidden) == [1]
