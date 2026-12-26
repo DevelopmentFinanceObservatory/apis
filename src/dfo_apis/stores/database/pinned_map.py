@@ -182,15 +182,19 @@ def withdrawn_references(
     """The `references` that name a withdrawn version. A `cv_` is withdrawn when it has a
     `withdrawal` row. A v1 pair is when the pair, or the version it groups or cuts, is revoked
     (`datasets.version_revocation`) or is mapped to a withdrawn version. As for a v1 read, a
-    pair under a posted id is also looked up under each served id bound to it."""
-    versions = sorted(ref for ref in references if isinstance(ref, str))
+    pair under a posted id is also looked up under each served id bound to it.
+
+    When classifying a replacement, ignore that withdrawal and only those legacy
+    revocations caused solely by it. An older or unattributed revocation still wins.
+    """
+    versions = sorted(
+        ref for ref in references if isinstance(ref, str) and ref != exclude_withdrawal
+    )
     pairs = sorted(ref for ref in references if not isinstance(ref, str))
     found: set[VersionReference] = set()
     if versions:
         rows = tx.fetch_all(
-            "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s) "
-            "AND version_id IS DISTINCT FROM %s",
-            (versions, exclude_withdrawal),
+            "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)", (versions,)
         )
         found.update(cast(str, row["version_id"]) for row in rows)
     if pairs:
@@ -212,15 +216,22 @@ def withdrawn_references(
                 WHERE r.base_content_version IS NOT NULL
             )
             SELECT DISTINCT dataset, version FROM held h
+            CROSS JOIN (SELECT %s::text AS excluded) AS replacement
             WHERE EXISTS (
                 SELECT 1 FROM datasets.version_revocation x
                 WHERE x.subject_id = h.id AND x.content_version = h.held_version
+                AND (excluded IS NULL OR NOT COALESCE((
+                    SELECT bool_and(c.root = excluded)
+                    FROM datasets.takedown_cause c
+                    WHERE c.closed = x.subject_id || '@' || x.content_version
+                    AND c.set_at >= x.revoked_at
+                ), false))
             ) OR EXISTS (
                 SELECT 1 FROM datasets.pinned_version_map m
                 JOIN datasets.withdrawal w ON w.version_id = m.new_version
                 WHERE m.old_version = h.held_version
                 AND (m.old_dataset = h.id OR m.dataset_id = h.id)
-                AND w.version_id IS DISTINCT FROM %s
+                AND w.version_id IS DISTINCT FROM excluded
             )
             """,
             (list(datasets), list(old_versions), exclude_withdrawal),
