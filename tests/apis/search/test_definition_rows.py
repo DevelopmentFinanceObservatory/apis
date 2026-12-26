@@ -464,6 +464,7 @@ def test_every_row_an_identity_version_2_answer_writes_defines_its_dataset(monke
     with version_2():
         offline_resolve(
             SCENARIOS["H1"](),
+            identity_version=2,
             graph=dac2a.graph_with_parties(),
             llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
             sdmx=dac2a.fake_sdmx(),

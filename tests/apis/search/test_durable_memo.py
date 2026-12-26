@@ -303,6 +303,7 @@ def test_only_an_answer_whose_reading_states_a_date_expires_at_midnight(dated) -
             asyncio.run(
                 resolve_async(
                     make_request(QUERY_A),
+                    identity_version="spec1",
                     graph=FakeGraph(),
                     llm=llm,
                     sdmx=EMPTY_SDMX,

@@ -175,6 +175,7 @@ from dfo_apis.search.scope.axes.region import (
 )
 from dfo_apis.search.scope.axes.sector import sector_concept
 from dfo_apis.search.scope.sources import SourceScope, admitted_refs, source_label
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.description.text.blocks import ranked_values
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -1460,6 +1461,7 @@ def answer_identity(
     stat_vars: list[StatVar],
     entities: list[Entity],
     *,
+    identity_version: IdentityVersion,
     identity_entities: list[Entity] | None,
     open_roles: Collection[RoleAxis],
     requested_window: RequestedWindow | None,
@@ -1492,6 +1494,7 @@ def answer_identity(
     spec_id, identity_doc = build_spec_identity(
         identity_shape_from_wire(shape),
         slots,
+        identity_version=identity_version,
         entities=hashed_entities,
         open_roles=open_roles,
         requested_window=requested_window,
@@ -1543,6 +1546,7 @@ def build_spec(
     entities: list[Entity],
     coverage: Coverage,
     *,
+    identity_version: IdentityVersion,
     headline: Headline | None = None,
     coverage_stamp: str | None = None,
     resolved_sources: list[ProvenanceRef] | None = None,
@@ -1710,6 +1714,7 @@ def build_spec(
             slots,
             stat_vars,
             entities,
+            identity_version=identity_version,
             identity_entities=identity_entities,
             open_roles=open_roles,
             requested_window=requested_window,
@@ -2057,6 +2062,7 @@ def build_unsupported_definition(
     shape: Mapping[str, object],
     slots: list[Slot],
     *,
+    identity_version: IdentityVersion,
     entities: list[Entity] | None = None,
     open_roles: Collection[RoleAxis] = (),
     requested_window: RequestedWindow | None = None,
@@ -2071,6 +2077,7 @@ def build_unsupported_definition(
     projection = build_identity_projection(
         shape,
         slots,
+        identity_version=identity_version,
         entities=entities,
         open_roles=open_roles,
         requested_window=requested_window,

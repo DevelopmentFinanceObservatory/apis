@@ -68,7 +68,9 @@ async def describe_resolution(
         input=DescribeInput(entry=describe_entry(stored)), response_options=options
     )
     with answering(description(option_coverage=option_coverage, answer=answer)):
-        response = await resolve_async(request, budget=budget, **pipeline_deps(context))
+        response = await resolve_async(
+            request, identity_version=2, budget=budget, **pipeline_deps(context)
+        )
     if not isinstance(response, Resolution):
         raise TypeError(f"A described dataset resolved to a {response.kind} answer")
     return response

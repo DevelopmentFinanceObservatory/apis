@@ -88,6 +88,7 @@ def test_a_resubmit_keeps_a_donor_group_whose_role_binds_a_residual_beside_its_m
     _spec_id, identity = build_spec_identity(
         DECLARING_SHAPE,
         [],
+        identity_version="spec1",
         entities=[origin_entity(dcid) for dcid in sorted(_BOUND)],
         open_roles=(),
     )

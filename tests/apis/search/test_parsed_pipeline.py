@@ -136,6 +136,7 @@ def resolve_parsed(
     return asyncio.run(
         resolve_async(
             request,
+            identity_version="spec1",
             graph=graph if graph is not None else FakeGraph(),
             llm=FakeLLM(),
             sdmx=sdmx if sdmx is not None else FakeSdmxClient(),
@@ -693,6 +694,7 @@ class TestUnitBoundSentenceEventSpecIdAgreement:
                 ResolveRequest(
                     input=ParsedInput(parts=[fertility_kenya_part(unit_text="US dollars")])
                 ),
+                identity_version="spec1",
                 graph=_graph_with_usd_unit_on_fertility_kenya(),
                 llm=FakeLLM(),
                 sdmx=FakeSdmxClient(),
@@ -1023,6 +1025,7 @@ class TestEntityPreResolutionBounding:
             asyncio.run(
                 resolve_async(
                     request,
+                    identity_version="spec1",
                     graph=fake_graph,
                     resolver=resolver,
                     llm=FakeLLM(),
@@ -1093,6 +1096,7 @@ class TestRoleBearingThroughTheParsedDoor:
         result = asyncio.run(
             resolve_async(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=_FixedBindLLM(),
@@ -1391,7 +1395,12 @@ class TestPinnedDcidC2:
         request = ResolveRequest(input=ParsedInput(parts=parts))
         result = asyncio.run(
             resolve_async(
-                request, graph=graph, llm=FakeLLM(), sdmx=FakeSdmxClient(), resolver=resolver
+                request,
+                identity_version="spec1",
+                graph=graph,
+                llm=FakeLLM(),
+                sdmx=FakeSdmxClient(),
+                resolver=resolver,
             )
         )
         assert result.status == "definite", result

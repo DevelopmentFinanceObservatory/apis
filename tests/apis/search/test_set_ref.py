@@ -271,6 +271,7 @@ def _entity_slot(axis: Axis, val: str) -> Slot:
 
 def _region(shape: Shape, slot: Slot, sv: str = "sv/X", index: int = 0) -> RegionResult:
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -306,7 +307,9 @@ def test_collapse_same_shape_what_axis_set_ref_for_called() -> None:
         captured.append(list(dcids))
         return parent_ref
 
-    effective, residual = collapse_same_shape([r1, r2], set_ref_for=fake_set_ref_for)
+    effective, residual = collapse_same_shape(
+        [r1, r2], identity_version="spec1", set_ref_for=fake_set_ref_for
+    )
     assert residual == []
     assert len(effective) == 1
     merged = effective[0].spec
@@ -324,7 +327,7 @@ def test_collapse_same_shape_set_ref_for_none_leaves_set_ref_none() -> None:
     r1 = _region(sh, _value_slot("what", "c1"), sv="sv/1", index=0)
     r2 = _region(sh, _value_slot("what", "c2"), sv="sv/2", index=1)
 
-    effective, residual = collapse_same_shape([r1, r2])
+    effective, residual = collapse_same_shape([r1, r2], identity_version="spec1")
     assert residual == []
     diff_slot = next(s for s in effective[0].spec.resolved.slots if s.binding.kind == "set")
     assert isinstance(diff_slot.binding, BindingSet)
@@ -343,7 +346,9 @@ def test_collapse_same_shape_where_axis_not_labelled() -> None:
         called.append(True)
         return GraphRef(ref="WRONG", label="WRONG")
 
-    effective, _ = collapse_same_shape([r1, r2], set_ref_for=should_not_call)
+    effective, _ = collapse_same_shape(
+        [r1, r2], identity_version="spec1", set_ref_for=should_not_call
+    )
     assert called == [], "set_ref_for must not be called for where-axis slots"
     diff_slot = next(s for s in effective[0].spec.resolved.slots if s.binding.kind == "set")
     assert isinstance(diff_slot.binding, BindingSet)
@@ -365,7 +370,9 @@ def test_collapse_same_shape_how_axis_set_ref_for_called() -> None:
     r2 = _region(sh, slot2, sv="sv/2", index=1)
 
     how_ref = GraphRef(ref="HowParent", label="How Parent")
-    effective, _ = collapse_same_shape([r1, r2], set_ref_for=lambda _: how_ref)
+    effective, _ = collapse_same_shape(
+        [r1, r2], identity_version="spec1", set_ref_for=lambda _: how_ref
+    )
     diff_slot = next(s for s in effective[0].spec.resolved.slots if s.binding.kind == "set")
     assert isinstance(diff_slot.binding, BindingSet)
     assert diff_slot.binding.set_ref == how_ref
@@ -377,7 +384,9 @@ def test_collapse_same_shape_set_ref_for_returns_none_propagates() -> None:
     r1 = _region(sh, _value_slot("what", "c1"), sv="sv/1", index=0)
     r2 = _region(sh, _value_slot("what", "c2"), sv="sv/2", index=1)
 
-    effective, _ = collapse_same_shape([r1, r2], set_ref_for=lambda _: None)
+    effective, _ = collapse_same_shape(
+        [r1, r2], identity_version="spec1", set_ref_for=lambda _: None
+    )
     diff_slot = next(s for s in effective[0].spec.resolved.slots if s.binding.kind == "set")
     assert isinstance(diff_slot.binding, BindingSet)
     assert diff_slot.binding.set_ref is None
@@ -421,6 +430,6 @@ def test_collapse_same_shape_refuses_a_set_it_cannot_union(axis: Axis, second: S
     r1 = _region(sh, first, sv="sv/1", index=0)
     r2 = _region(sh, second, sv="sv/2", index=1)
 
-    (kept,), residual = collapse_same_shape([r1, r2])
+    (kept,), residual = collapse_same_shape([r1, r2], identity_version="spec1")
 
     assert (kept, residual) == (r1, [("test", 1)])

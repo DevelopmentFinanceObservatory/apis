@@ -930,7 +930,9 @@ def _pick(spec: Spec, pick: Pick) -> Spec:
     axis, value = pick
     if axis != "scope":
         binding = SlotBinding(slot=axis, state="value", refs=[value])
-        return provider._resubmit(apply_binding(spec.definition.identity, binding, ()), None)
+        return provider._resubmit(
+            apply_binding(spec.definition.identity, binding, (), identity_version="spec1"), None
+        )
     choice = provider._provider(spec)
     return provider._resubmit(
         provider._scope(spec).base.identity, [provider._switch(value, choice)]
@@ -996,7 +998,10 @@ def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset()
             conflict = Conflict("provider:inclusive", basis.active, "test")
             switch = provider._switch("provider:inclusive", provider._provider(spec))
             compiled = compile_scope(
-                scope.base.identity, [switch], CompileFacts(axes=tables, conflicts=(conflict,))
+                scope.base.identity,
+                [switch],
+                CompileFacts(axes=tables, conflicts=(conflict,)),
+                identity_version="spec1",
             )
             assert isinstance(compiled, Compiled)
             assert next(c.active for c in compiled.choices if c.axis == "measure_basis") in others
@@ -1174,7 +1179,9 @@ def test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn(
     assert isinstance(part, DefinitePart)
     if time == "2021":
         binding = SideBinding(role="origin", refs=["DACOfficialDonors"])
-        total = identity_spec_id(apply_binding(part.spec.definition.identity, binding, ()))
+        total = identity_spec_id(
+            apply_binding(part.spec.definition.identity, binding, (), identity_version="spec1")
+        )
     else:
         (named,) = asked(time).parts
         assert isinstance(named, DefinitePart)

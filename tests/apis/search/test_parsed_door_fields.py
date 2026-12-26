@@ -53,6 +53,7 @@ def _resolve(inp: ParsedInput):
     return asyncio.run(
         resolve_async(
             ResolveRequest(input=inp),
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(),

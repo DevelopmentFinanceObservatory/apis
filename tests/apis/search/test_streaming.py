@@ -182,6 +182,7 @@ def test_dropped_qualifier_note_matches_raw_text_sentence_event(monkeypatch):
                     input=RawTextInput(query=query),
                     response_options=ResolveOptions(),
                 ),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=_SelectFirstShapeLLM(),
                 sdmx=EMPTY_SDMX,
@@ -377,6 +378,7 @@ def test_soft_deadline_yields_partial_response_with_timed_out_done(monkeypatch, 
         events = await _collect(
             resolve_events(
                 make_request("test soft deadline"),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=EMPTY_SDMX,
@@ -414,6 +416,7 @@ def test_soft_deadline_single_variable_n1_path(monkeypatch, search_settings):
         events = await _collect(
             resolve_events(
                 make_request("test n1 soft deadline"),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=EMPTY_SDMX,
@@ -452,6 +455,7 @@ def test_resolve_async_surfaces_timed_out_in_diagnostics(monkeypatch, search_set
     async def _body():
         result = await resolve_async(
             make_request("test buffered soft deadline"),
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=FakeLLM(),
             sdmx=EMPTY_SDMX,
@@ -477,6 +481,7 @@ def test_resolve_async_timed_out_false_on_normal_completion():
     async def _body():
         result = await resolve_async(
             make_request("total population India"),
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=ReadingLLM(target(measures=["total population"], entities=["India"])),
             sdmx=EMPTY_SDMX,
@@ -506,6 +511,7 @@ def test_per_branch_non_infra_failure_degrades_without_killing_stream(monkeypatc
         events = await _collect(
             resolve_events(
                 make_request("test per-branch failure"),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=EMPTY_SDMX,
@@ -543,6 +549,7 @@ def test_infra_failure_fails_loud_after_all_branches_finish(monkeypatch):
             await _collect(
                 resolve_events(
                     make_request("test infra failure"),
+                    identity_version="spec1",
                     graph=FakeGraph(),
                     llm=FakeLLM(),
                     sdmx=EMPTY_SDMX,
@@ -567,6 +574,7 @@ def test_n1_any_exception_fails_loud(monkeypatch):
             await _collect(
                 resolve_events(
                     make_request("test n1 failure"),
+                    identity_version="spec1",
                     graph=FakeGraph(),
                     llm=FakeLLM(),
                     sdmx=EMPTY_SDMX,
@@ -886,7 +894,11 @@ def test_disconnect_cancels_fanout_no_orphaned_tasks(monkeypatch):
 
         async def _consume():
             async for ev in resolve_events(
-                make_request("test disconnect"), graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX
+                make_request("test disconnect"),
+                identity_version="spec1",
+                graph=FakeGraph(),
+                llm=FakeLLM(),
+                sdmx=EMPTY_SDMX,
             ):
                 collected.append(ev)
                 if isinstance(ev, InterpretationEvent):
@@ -958,6 +970,7 @@ def _same_shape_region_with_obs_task(
     """Build a same-shape result with a pending observations task and relaunch callback."""
     stat_var_ref = GraphRef(ref=sv_dcid, label=sv_dcid)
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -1022,6 +1035,7 @@ def test_same_shape_merge_reconciles_every_observations_task(monkeypatch):
         events = await _collect(
             resolve_events(
                 make_request("var A and var B by place"),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=EMPTY_SDMX,
@@ -1091,6 +1105,7 @@ def _same_shape_region_with_place_options_task(
     """Build a same-shape result with a pending place-options task and relaunch callback."""
     stat_var_ref = GraphRef(ref=sv_dcid, label=sv_dcid)
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -1167,6 +1182,7 @@ def test_same_shape_merge_relaunches_place_options_under_the_merged_spec_id_only
         events = await _collect(
             resolve_events(
                 make_request("var A and var B by place"),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=EMPTY_SDMX,
@@ -1243,6 +1259,7 @@ def test_drain_reraises_a_non_infra_error_from_a_trailing_task():
         with pytest.raises(TypeError):
             async for _ev in _stream_slot_options(
                 [region],
+                identity_version="spec1",
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
                 late_departures_out=[],
@@ -1270,6 +1287,7 @@ def test_drain_degrades_a_graph_infra_error_without_suppressing_a_sibling_task(c
             ev
             async for ev in _stream_slot_options(
                 [region],
+                identity_version="spec1",
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
                 late_departures_out=[],
@@ -1311,6 +1329,7 @@ def test_drain_retrieves_a_sibling_tasks_exception_from_the_same_wait_batch():
         with pytest.raises(ValueError):
             async for _ev in _stream_slot_options(
                 [region],
+                identity_version="spec1",
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
                 late_departures_out=[],
@@ -1351,6 +1370,7 @@ def test_deadline_synthesizes_observations_timed_out_event_for_a_pending_task():
             ev
             async for ev in _stream_slot_options(
                 [region],
+                identity_version="spec1",
                 deadline=time.monotonic() + 0.05,
                 warnings_out=warnings_out,
                 late_departures_out=[],
@@ -1444,6 +1464,7 @@ def test_done_carries_the_departures_a_streamed_read_adds(projected_count, late)
         late_departures: list = []
         async for _ev in _stream_slot_options(
             [region],
+            identity_version="spec1",
             deadline=time.monotonic() + 5,
             warnings_out=[],
             late_departures_out=late_departures,
@@ -1724,7 +1745,13 @@ def test_parsed_door_entity_pre_resolution_deadline_leaves_no_orphaned_tasks(
     async def _body():
         with pytest.raises(asyncio.TimeoutError):
             await _collect(
-                resolve_events(request, graph=fake_graph, llm=FakeLLM(), sdmx=EMPTY_SDMX)
+                resolve_events(
+                    request,
+                    identity_version="spec1",
+                    graph=fake_graph,
+                    llm=FakeLLM(),
+                    sdmx=EMPTY_SDMX,
+                )
             )
         await asyncio.sleep(0.4)  # let the background resolve_entity thread return
         _assert_no_orphaned_tasks({asyncio.current_task()})
@@ -1816,6 +1843,7 @@ def test_raw_text_single_variable_entity_resolution_deadline_times_out_softly(
         events = await _collect(
             resolve_events(
                 make_request("test raw_text single variable entity deadline"),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=EMPTY_SDMX,
@@ -1852,7 +1880,13 @@ def test_raw_text_entity_pre_resolution_deadline_leaves_no_orphaned_tasks(
     async def _body():
         with pytest.raises(asyncio.TimeoutError):
             await _collect(
-                resolve_events(request, graph=fake_graph, llm=FakeLLM(), sdmx=EMPTY_SDMX)
+                resolve_events(
+                    request,
+                    identity_version="spec1",
+                    graph=fake_graph,
+                    llm=FakeLLM(),
+                    sdmx=EMPTY_SDMX,
+                )
             )
         await asyncio.sleep(0.4)  # let the background resolve_entity thread return
         _assert_no_orphaned_tasks({asyncio.current_task()})
@@ -1873,6 +1907,7 @@ def test_extract_step_event_precedes_first_per_variable_event():
         events = await _collect(
             resolve_events(
                 make_request("health ODA grants from USA to Ethiopia"),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=ReadingLLM(HEALTH_ODA),
                 sdmx=FakeSdmxClient(),

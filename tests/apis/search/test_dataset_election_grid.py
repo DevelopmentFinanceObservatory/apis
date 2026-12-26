@@ -663,6 +663,7 @@ def _minted(
             meas_denom_dcid=None,
         ),
         slots,
+        identity_version="spec1",
         entities=_identity_entities(roles),
         requested_window=window,
         open_roles=sorted(role_keys.open),
@@ -1720,6 +1721,7 @@ def _repair_state(
     """The state `settle_shape` reads, for a question naming `places` whose bind
     model binds `model` on `shape`."""
     return ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=list(places),
         date_request=None,
@@ -2158,6 +2160,7 @@ def _option_points(
             )
             for prop, codes in _CODES.items()
         ],
+        identity_version="spec1",
         entities=_ENTITIES["donor"],
         date_request=None,
         materialise_graph=reader,
@@ -2418,7 +2421,9 @@ def test_each_pick_counts_the_facets_of_its_own_election_where_picks_share_a_row
         shape,
         [],
         menus={"flow": ["F1"], "sector": ["A"]},
-        plan=PairPlan(members=(), years=None, declared=NO_DECLARED_POLICIES),
+        plan=PairPlan(
+            share_latest_year=False, members=(), years=None, declared=NO_DECLARED_POLICIES
+        ),
         member_facts={},
         served_members=(),
         served_filter=cast(RoleServedFilter, _DatasetRowsFilter()),
@@ -2466,6 +2471,7 @@ def _place_plan(years: PlanYears, *, unit_b: str = "USD") -> PairPlan:
             )
             for sv, last, unit in (("place_a", "2023", "USD"), ("place_b", "2020", unit_b))
         ],
+        share_latest_year=False,
         members=["place_a", "place_b"],
         years=years,
         places=["geoId/1"],
@@ -2572,6 +2578,7 @@ def test_a_place_option_whose_facets_tie_is_listed_uncounted_with_no_read(
                 dataclasses.replace(s, candidates=(*s.candidates, euros)) if s is b else s
                 for s in plan.series
             ],
+            share_latest_year=False,
             members=plan.members,
             years=years,
             places=plan.places,
@@ -3128,6 +3135,7 @@ def test_the_wire_slots_and_the_identity_agree_when_the_role_class_election_rebi
             meas_denom_dcid=None,
         ),
         slots,
+        identity_version="spec1",
         entities=[],
         open_roles=(),
     )

@@ -63,6 +63,7 @@ def test_a_standard_merge_at_one_place_reads_no_breadth_to_break_a_tie(counts, t
         plans = [
             plan_standard(
                 {(sv, _KEN): [_facet(f"f_{sv}", count)]},
+                share_latest_year=False,
                 members=[sv],
                 years=None,
                 places=[_KEN],
@@ -88,6 +89,7 @@ def test_a_standard_merge_with_rows_a_conversion_left_out_rebuilds_no_plan(omitt
     plans = [
         plan_standard(
             {(sv, _KEN): [_facet(f"f_{sv}", count)]},
+            share_latest_year=False,
             members=[sv],
             years=None,
             declared=NO_DECLARED_POLICIES,
@@ -126,6 +128,7 @@ def test_a_merge_of_answers_narrowed_to_their_own_elected_units_rebuilds_no_plan
             sv,
             plan_standard(
                 {(sv, _KEN): [_facet(f"f_{sv}", count)]},
+                share_latest_year=False,
                 members=[sv],
                 years=None,
                 declared=NO_DECLARED_POLICIES,
@@ -135,6 +138,7 @@ def test_a_merge_of_answers_narrowed_to_their_own_elected_units_rebuilds_no_plan
         for sv, count in (("sv_a", 5), ("sv_b", 3))
     ]
     reads = ComponentReads(
+        identity_version="spec1",
         graph=cast(Any, None),
         sdmx=cast(Any, None),
         coverage=empty_coverage_snapshot(),

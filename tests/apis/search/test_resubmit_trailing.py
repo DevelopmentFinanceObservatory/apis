@@ -201,6 +201,7 @@ def test_resubmit_response_event_arrives_before_slow_probe_completes(monkeypatch
                 input=_identity_entry(_fertility_resubmit_payload()),
                 response_options=ResolveOptions(include_option_coverage=True),
             ),
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=FakeLLM(),
             stream_slot_options=True,
@@ -238,6 +239,7 @@ def test_resolve_resubmit_default_stream_slot_options_false_matches_prior_behavi
         }
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=payload,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -317,6 +319,7 @@ async def _collect_kinds(request: ResolveRequest, *, stream_slot_options: bool) 
         ev.kind
         async for ev in resolve_events(
             request,
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=FakeLLM(),
             stream_slot_options=stream_slot_options,

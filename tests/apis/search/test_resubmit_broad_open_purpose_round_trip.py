@@ -192,6 +192,7 @@ def _round_trip(*, name: str, identity, expect_label: str, monkeypatch) -> None:
         identity=identity,
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,
@@ -389,6 +390,7 @@ def test_narrowing_crs_type_of_finance_from_the_rollup_to_a_real_leaf_elects_tha
 
     inp = ResubmitIdentityPayload(identity=_narrowed_identity(leaf))
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,
@@ -454,6 +456,7 @@ def test_unedited_resubmit_of_a_posted_leaf_set_still_reads_as_that_set(monkeypa
 
     inp = ResubmitIdentityPayload(identity=identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,

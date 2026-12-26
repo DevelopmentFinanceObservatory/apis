@@ -1692,6 +1692,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Testland"],
             date_request=None,
             detect_query=query,

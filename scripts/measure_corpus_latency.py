@@ -312,7 +312,9 @@ def main() -> None:
                 measure(
                     selected,
                     runs=args.runs,
-                    resolve=functools.partial(resolve_async, shared_skills_index=skills_index),
+                    resolve=functools.partial(
+                        resolve_async, identity_version="spec1", shared_skills_index=skills_index
+                    ),
                     out_path=args.out,
                     deadline_seconds=deadline_seconds,
                     engine_build=settings().engine_build,

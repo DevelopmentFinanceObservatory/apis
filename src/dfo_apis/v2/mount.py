@@ -60,7 +60,7 @@ from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
-from dfo_apis.stores.specs.issued import Issuing
+from dfo_apis.stores.specs.issued import IdentityAdmission
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.callers import resolved_caller
 from dfo_apis.v2.datasets import datasets_router
@@ -401,7 +401,7 @@ def build_v2_app(
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.offered_routes = ()
-    app.add_middleware(Issuing, version=2)
+    app.add_middleware(IdentityAdmission, version=2)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
     if not shared_class_admission:
         install_class_admission(app)

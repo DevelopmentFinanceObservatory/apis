@@ -38,7 +38,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     SnapshotRevoked,
 )
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import (
     import_search_query,
     registry_bytes,
@@ -477,7 +477,7 @@ def _under_every_id(definition: Mapping[str, Any]) -> dict[str, BaseIdentity]:
         "named": {**query, "facets": source},
     }.items():
         document = registry_projection(json.loads(registry_bytes(stated)), "2")
-        with issuing(2):
+        with admitting(2):
             identities[way] = BaseIdentity.model_validate(document)
     return identities
 
@@ -629,7 +629,7 @@ def _on_v2(definition: Mapping[str, Any], source: str | None = None) -> tuple[st
     canonical = registry_bytes(stated)
     dataset = identity.mint_spec_id(canonical)
     _v2_dataset(dataset, canonical)
-    with issuing(2):
+    with admitting(2):
         return dataset, BaseIdentity.model_validate(registry_projection(json.loads(canonical), "2"))
 
 

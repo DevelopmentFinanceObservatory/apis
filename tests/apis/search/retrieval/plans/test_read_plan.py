@@ -1078,7 +1078,11 @@ def test_a_member_whose_candidates_carry_no_facet_id_is_not_populated() -> None:
         for sv, facet_id in ((_FLOW, "f1"), (_FLOW_B, None))
     )
     plan = PairPlan(
-        members=(_FLOW, _FLOW_B), years=None, series=series, declared=NO_DECLARED_POLICIES
+        share_latest_year=False,
+        members=(_FLOW, _FLOW_B),
+        years=None,
+        series=series,
+        declared=NO_DECLARED_POLICIES,
     )
 
     assert plan_kinds.populated_members(plan) == {_FLOW}
@@ -1513,6 +1517,7 @@ def test_a_pair_plan_read_in_years_states_a_continuation_only_past_the_selection
                 candidates=(recorded, estimate),
             )
         ],
+        share_latest_year=False,
         members=["sv"],
         years=TimeWindow(start_year=2010, end_year=2020),
         declared=NO_DECLARED_POLICIES,
@@ -1542,7 +1547,12 @@ def test_a_plan_names_the_entities_it_was_asked_for_and_serves_no_point_at(
     }
 
     plan = plan_standard(
-        series, members=["sv"], years=None, places=places, declared=NO_DECLARED_POLICIES
+        series,
+        share_latest_year=False,
+        members=["sv"],
+        years=None,
+        places=places,
+        declared=NO_DECLARED_POLICIES,
     )
 
     assert unserved_entities(plan) == {
@@ -1555,6 +1565,7 @@ def test_a_plan_names_the_entities_it_was_asked_for_and_serves_no_point_at(
         unserved_entities(
             plan_standard(
                 series,
+                share_latest_year=False,
                 members=["sv"],
                 years=None,
                 scope=True,
@@ -1567,7 +1578,12 @@ def test_a_plan_names_the_entities_it_was_asked_for_and_serves_no_point_at(
     assert (
         unserved_entities(
             plan_standard(
-                {}, members=["sv"], years=None, places=places, declared=NO_DECLARED_POLICIES
+                {},
+                share_latest_year=False,
+                members=["sv"],
+                years=None,
+                places=places,
+                declared=NO_DECLARED_POLICIES,
             )
         )
         == set()
@@ -1641,7 +1657,11 @@ def _facet(
 def _dateless(facets: list[Facet]) -> PairPlan:
     """The plan a one-place answer holding `facets` builds with no window."""
     return plan_standard(
-        {("sv", "country/KEN"): facets}, members=["sv"], years=None, declared=NO_DECLARED_POLICIES
+        {("sv", "country/KEN"): facets},
+        share_latest_year=False,
+        members=["sv"],
+        years=None,
+        declared=NO_DECLARED_POLICIES,
     )
 
 
@@ -1693,10 +1713,20 @@ def test_a_window_gap_is_the_span_the_dateless_plan_of_the_same_series_serves(sc
     ):
         series = {("sv", "country/KEN"): kenya, ("sv", "country/GHA"): ghana}
         windowed = plan_standard(
-            series, members=["sv"], years=years, scope=scope, declared=NO_DECLARED_POLICIES
+            series,
+            share_latest_year=False,
+            members=["sv"],
+            years=years,
+            scope=scope,
+            declared=NO_DECLARED_POLICIES,
         )
         dateless = plan_standard(
-            series, members=["sv"], years=None, scope=scope, declared=NO_DECLARED_POLICIES
+            series,
+            share_latest_year=False,
+            members=["sv"],
+            years=None,
+            scope=scope,
+            declared=NO_DECLARED_POLICIES,
         )
         gap = read_plan.plan_window_gap(
             windowed, DateRequest(window=TimeWindow(start_year=2028, end_year=2030), latest=False)
@@ -1831,6 +1861,7 @@ def test_each_series_serves_its_joint_dispatch_group() -> None:
                 _facet("f-c", range(2000, 2005), provenance="dc/base/Q"),
             ],
         },
+        share_latest_year=False,
         members=["sv"],
         years="latest",
         declared=NO_DECLARED_POLICIES,
@@ -1852,6 +1883,7 @@ def test_a_series_whose_group_misses_the_window_is_not_served() -> None:
             ("sv", "country/KEN"): [_facet("f-a", range(2010, 2025))],
             ("sv", "country/NOR"): [_facet("f-b", range(2000, 2006))],
         },
+        share_latest_year=False,
         members=["sv"],
         years=TimeWindow(start_year=2020, end_year=2022),
         declared=NO_DECLARED_POLICIES,
@@ -1869,7 +1901,12 @@ def test_a_scope_read_serves_one_facet_at_every_place() -> None:
     series[("sv", "country/A")].append(_facet("f-deep", range(1950, 2021), provenance="dc/base/Q"))
 
     plan = plan_standard(
-        series, members=["sv"], years="latest", scope=True, declared=NO_DECLARED_POLICIES
+        series,
+        share_latest_year=False,
+        members=["sv"],
+        years="latest",
+        scope=True,
+        declared=NO_DECLARED_POLICIES,
     )
 
     assert plan.scope_facet_id == "f-wide"
@@ -1894,14 +1931,24 @@ def test_narrowing_a_pair_plan_equals_planning_the_admitted_candidates(scope: bo
         return candidate.unit == "USD"
 
     plan = plan_standard(
-        _UNIT_SERIES, members=["sv"], years="latest", scope=scope, declared=NO_DECLARED_POLICIES
+        _UNIT_SERIES,
+        share_latest_year=False,
+        members=["sv"],
+        years="latest",
+        scope=scope,
+        declared=NO_DECLARED_POLICIES,
     )
     admitted = {key: [f for f in facets if usd(key[0], f)] for key, facets in _UNIT_SERIES.items()}
 
     narrowed = plan.narrowed(usd)
 
     assert narrowed == plan_standard(
-        admitted, members=["sv"], years="latest", scope=scope, declared=NO_DECLARED_POLICIES
+        admitted,
+        share_latest_year=False,
+        members=["sv"],
+        years="latest",
+        scope=scope,
+        declared=NO_DECLARED_POLICIES,
     )
     assert [(s.key, s.group_ids) for s in narrowed.served] == [
         (("sv", "country/KEN"), frozenset({"f-usd"}))
@@ -2013,6 +2060,7 @@ def test_a_scope_facet_with_a_short_read_spanning_the_window_stays_elected() -> 
     fy_b = _facet("fY", range(2022, 2024), provenance="p2")
     plan = plan_standard(
         {("sv", "A"): [fx_a], ("sv", "B"): [fx_b, fy_b]},
+        share_latest_year=False,
         members=["sv"],
         years=_SCOPE_WINDOW,
         scope=True,
@@ -2039,6 +2087,7 @@ def test_a_scope_place_whose_short_read_ends_before_the_window_is_not_served() -
     fx_b = _facet("fX", range(2022, 2024), provenance="p1")
     plan = plan_standard(
         {("sv", "A"): [fx_a], ("sv", "B"): [fx_b]},
+        share_latest_year=False,
         members=["sv"],
         years=_SCOPE_WINDOW,
         scope=True,
@@ -2188,6 +2237,7 @@ def test_a_plan_lists_its_served_facets_by_points_served_whatever_its_series_ord
             f.provenance_id
             for f in read_plan.facets_served(
                 PairPlan(
+                    share_latest_year=False,
                     members=tuple(by_series),
                     years=None,
                     series=tuple(order),
@@ -2213,6 +2263,7 @@ def test_a_series_elects_the_facet_holding_the_most_points_in_the_years_read() -
     def group(years) -> frozenset[str]:
         (series,) = plan_standard(
             {("V", "country/KEN"): candidates},
+            share_latest_year=False,
             members=["V"],
             years=years,
             declared=NO_DECLARED_POLICIES,
@@ -2252,6 +2303,7 @@ def test_a_plan_holding_only_unservable_series_still_answers() -> None:
     undispatchable = replace(_facet("f", range(2010, 2021)), facet_id=None)
     plan = plan_standard(
         {("V", "country/KEN"): [undispatchable]},
+        share_latest_year=False,
         members=["V"],
         years=None,
         declared=NO_DECLARED_POLICIES,
@@ -2320,6 +2372,7 @@ def test_a_plan_at_one_place_breaks_a_tie_on_the_variable_s_whole_breadth(
     with bound_variable_breadth(reader, refuse_unread=False):
         plan = plan_standard(
             {("sv", place): (eur, usd) for place in places},
+            share_latest_year=False,
             members=["sv"],
             years=None,
             places=places,
@@ -2366,6 +2419,7 @@ def test_search_falls_back_on_an_unread_breadth_and_notes_a_degraded_read(
     ):
         plan = plan_standard(
             {("sv", "country/FRA"): (eur, usd)},
+            share_latest_year=False,
             members=["sv"],
             years=None,
             places=["country/FRA"],
@@ -2501,6 +2555,7 @@ def test_a_plan_read_in_years_keeps_a_series_by_its_group_or_its_filtered_candid
         "unservable": ((unservable,), ()),
     }
     plan = PairPlan(
+        share_latest_year=False,
         members=tuple(series),
         years=None,
         series=tuple(
@@ -2578,6 +2633,7 @@ def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monke
 
     ledger, plain = series(LEDGER, 2025), series(PLAIN, 2024)
     plan = PairPlan(
+        share_latest_year=False,
         members=(LEDGER, PLAIN),
         years="latest",
         series=(ledger, plain),

@@ -64,6 +64,7 @@ def _mat_result() -> Materialised:
 
 def fresh_state(*, materialise_graph: GraphReader = _MATERIALISE_GRAPH) -> ResolveState:
     return ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=[],
         date_request=None,

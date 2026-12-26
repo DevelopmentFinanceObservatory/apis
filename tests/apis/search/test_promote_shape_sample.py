@@ -242,6 +242,7 @@ def _promote(
 ):
     identity = BaseIdentity.model_validate(identity_document)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -353,6 +354,7 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     deadline = time.monotonic() + 60
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),

@@ -773,6 +773,7 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> CoverageSnapshot:
 
 def _reads(coverage: Any = None) -> ComponentReads:
     return ComponentReads(
+        identity_version="spec1",
         graph=cast(Any, None),
         sdmx=cast(Any, None),
         coverage=coverage,
@@ -1711,6 +1712,8 @@ def test_a_merge_of_composite_parts_with_no_axis_states_the_composite_scope(
     )
     group = [cast(RegionResult, SimpleNamespace(scope_choices=single))] * 2
 
-    decision = pipeline.merged_scope_choices(merged, group, coverage=facts.coverage)
+    decision = pipeline.merged_scope_choices(
+        merged, group, identity_version="spec1", coverage=facts.coverage
+    )
     assert decision is not None
     assert (decision.scope, decision.warnings) == (single, ())

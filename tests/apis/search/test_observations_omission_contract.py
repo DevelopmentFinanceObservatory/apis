@@ -303,6 +303,7 @@ def test_deadline_synthesized_event_is_emitted_through_the_real_pipeline(
                         input=RawTextInput(query="total population India"),
                         response_options=ResolveOptions(include_observations=True),
                     ),
+                    identity_version="spec1",
                     graph=FakeGraph(),
                     llm=FakeLLM(),
                     sdmx=FakeSdmxClient(),

@@ -39,6 +39,7 @@ _VARIABLE = "education spend per student"
 def _state() -> ResolveState:
     """An empty menu, with no interpretation judged."""
     return ResolveState(
+        identity_version="spec1",
         variable=_VARIABLE,
         entities=[],
         date_request=None,

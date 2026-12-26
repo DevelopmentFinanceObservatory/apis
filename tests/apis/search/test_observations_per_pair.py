@@ -645,6 +645,7 @@ def _span_preview(
 def _plan(candidates: Sequence[MaterialiseFacet], *, years: TimeWindow | None) -> PairPlan:
     return plan_pairs(
         [PlanSeries(stat_var="Count_Person", role_tuple=_KEN, candidates=tuple(candidates))],
+        share_latest_year=False,
         members=["Count_Person"],
         years=years,
         declared=NO_DECLARED_POLICIES,

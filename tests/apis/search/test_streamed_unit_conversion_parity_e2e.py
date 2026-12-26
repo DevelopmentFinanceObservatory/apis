@@ -138,6 +138,7 @@ def _run_buffered():
     return asyncio.run(
         resolve_variable(
             "amount",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -165,6 +166,7 @@ def _run_streamed(*, rate_cache: RateTableCache | None):
         async with scoped_concurrency():
             result = await resolve_variable(
                 "amount",
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=_QUERY,

@@ -124,6 +124,7 @@ def _resolve() -> RegionResult:
     return asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Rwanda"],
             date_request=None,
             detect_query=_QUERY,

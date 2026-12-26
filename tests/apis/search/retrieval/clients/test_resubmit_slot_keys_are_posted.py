@@ -162,6 +162,7 @@ def test_noop_resubmit_of_the_served_definition_remints_the_base_spec_id(monkeyp
         identity=base_identity,
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_graph(),
         sdmx=_sdmx(),
@@ -198,6 +199,7 @@ def test_resubmit_origin_edit_resolves(edit_entities, check, monkeypatch):
         identity=identity,
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_graph(),
         sdmx=_sdmx(),
@@ -227,6 +229,7 @@ def test_candidate_promote_remints_the_candidates_own_spec_id():
     )
     inp = ResubmitIdentityPayload(identity=candidate_identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),

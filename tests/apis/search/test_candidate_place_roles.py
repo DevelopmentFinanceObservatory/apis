@@ -211,6 +211,7 @@ def _resolve(query: str, order: list[str], scores: list[float], entities: list[s
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=query,
@@ -457,6 +458,7 @@ def _resolve_mixed():
     return asyncio.run(
         resolve_variable(
             _MIXED_QUERY,
+            identity_version="spec1",
             entities=_MIXED_ENTITIES,
             date_request=None,
             detect_query=_MIXED_QUERY,
@@ -482,6 +484,7 @@ def _resolve_electing_first(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=query,
@@ -593,6 +596,7 @@ def _resolve_nordia(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=list(entities),
             date_request=None,
             detect_query=query,
@@ -829,6 +833,7 @@ def test_alternate_whose_role_cannot_take_the_place_is_dropped() -> None:
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Norway"],
             date_request=None,
             detect_query=query,
@@ -864,6 +869,7 @@ def _state(*, names_and_roles: dict[str, list[DoorRole]], places: dict[str, str]
         return None
 
     return ResolveState(
+        identity_version="spec1",
         variable="flow",
         entities=list(places),
         entity_roles=names_and_roles,
@@ -1779,6 +1785,7 @@ def _resolve_directed(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=[place],
             date_request=None,
             detect_query=query,
@@ -3371,6 +3378,7 @@ def _resolve_gni_request(
         try:
             return await resolve_async(
                 ResolveRequest(input=RawTextInput(query=scenario.query)),
+                identity_version="spec1",
                 graph=graph,
                 llm=_GniRequestLLM(),
                 sdmx=FakeSdmxClient(

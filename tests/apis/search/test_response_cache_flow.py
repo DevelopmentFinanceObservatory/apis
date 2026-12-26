@@ -38,6 +38,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.fake import (
@@ -108,6 +109,7 @@ def make_scope(
     cache: ResponseCache | None,
     *,
     request: ResolveRequest | None = None,
+    identity_version: IdentityVersion = "spec1",
     deadline: float | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     coverage: CoverageSnapshot = _COVERAGE_SNAPSHOT,
@@ -118,6 +120,7 @@ def make_scope(
 ) -> CacheScope:
     return CacheScope(
         cache,
+        identity_version=identity_version,
         request=request or ResolveRequest(input=RawTextInput(query="placeholder")),
         start_ms=now_ms(),
         deadline=deadline if deadline is not None else time.monotonic() + _DEADLINE_HORIZON_S,
@@ -1430,3 +1433,22 @@ def test_identical_requests_that_read_their_words_run_the_pipeline_once(door: st
         return runs
 
     assert asyncio.run(run()) == 1
+
+
+def test_cache_separates_explicit_versions_even_under_one_ambient_version():
+    base = _base_response()
+
+    async def run():
+        cache = _new_cache()
+        with admitting("spec1"):
+            first = make_scope(cache, identity_version="spec1")
+            assert await first.lookup_raw("q", reader=READER) is None
+            await observe_answer(first, base)
+            second = make_scope(cache, identity_version=2)
+            assert await second.lookup_raw("q", reader=READER) is None
+            await second.release()
+            same = make_scope(cache, identity_version="spec1")
+            assert await same.lookup_raw("q", reader=READER) is not None
+            await same.release()
+
+    asyncio.run(run())

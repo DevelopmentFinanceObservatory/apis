@@ -334,6 +334,7 @@ class TestPlaceOptionsBudget:
                 ev
                 async for ev in _stream_slot_options(
                     [region],
+                    identity_version="spec1",
                     deadline=time.monotonic() + 30.0,  # generous shared deadline
                     warnings_out=warnings_out,
                     late_departures_out=[],
@@ -397,6 +398,7 @@ class TestPlaceOptionsBudget:
                 ev
                 async for ev in _stream_slot_options(
                     [region],
+                    identity_version="spec1",
                     deadline=time.monotonic() + 0.05,  # near shared deadline
                     warnings_out=warnings_out,
                     late_departures_out=[],
@@ -469,6 +471,7 @@ class TestPlaceOptionsBudget:
                 ]
                 events = _stream_slot_options(
                     regions,
+                    identity_version="spec1",
                     deadline=30.0,
                     warnings_out=[],
                     late_departures_out=[],

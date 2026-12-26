@@ -209,7 +209,11 @@ def pair_plan(
         for roles in tuples
     )
     return PairPlan(
-        members=("TEST/Flow",), years=None, series=series, declared=NO_DECLARED_POLICIES
+        share_latest_year=False,
+        members=("TEST/Flow",),
+        years=None,
+        series=series,
+        declared=NO_DECLARED_POLICIES,
     )
 
 
@@ -386,6 +390,7 @@ def test_a_year_without_a_row_is_not_one_without_a_rate(latest):
         else (survey(years, "TEST/Flow", "country/DEU"),)
     )
     plan = PairPlan(
+        share_latest_year=False,
         members=tuple(s.stat_var for s in series),
         years="latest" if latest else None,
         series=series,
@@ -448,7 +453,11 @@ def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices, dates, 
     roles = (("observationAbout", "country/DEU"),)
     series = PlanSeries(stat_var="TEST/Flow", role_tuple=roles, candidates=(facet,), group=(facet,))
     plan = PairPlan(
-        members=("TEST/Flow",), years=None, series=(series,), declared=NO_DECLARED_POLICIES
+        share_latest_year=False,
+        members=("TEST/Flow",),
+        years=None,
+        series=(series,),
+        declared=NO_DECLARED_POLICIES,
     )
     offer = unit_conversion(
         _usd(served=(int(dates[0]), int(dates[-1]))),
@@ -858,6 +867,7 @@ def test_request_rate_years_read_every_served_currency_and_the_one_the_request_n
     quetzales = pair_plan((1990, 2024), (("observationAbout", "country/GTM"),), unit="CurrencyGTQ")
     dollars = pair_plan((1990, 2024), (("observationAbout", "country/DEU"),))
     plan = PairPlan(
+        share_latest_year=False,
         members=quetzales.members,
         years=None,
         series=quetzales.series + dollars.series,

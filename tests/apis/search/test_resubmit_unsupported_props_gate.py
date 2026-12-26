@@ -121,6 +121,7 @@ class TestRatioBackedNarrowAnswersFromFullAssertingSurvivor:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_ratio_gate_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -214,6 +215,7 @@ class TestASetBindingElectsEveryMemberAssertingTheBoundValues:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_adult_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -290,6 +292,7 @@ class TestAResidenceSetElectsTheMembersAssertingTheBoundAge:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_mv_gate_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),

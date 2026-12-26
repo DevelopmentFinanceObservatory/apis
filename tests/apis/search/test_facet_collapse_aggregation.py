@@ -98,6 +98,7 @@ def test_collapse_to_definite_aggregates_resolved_facets_with_no_bound_unit():
     result = asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,

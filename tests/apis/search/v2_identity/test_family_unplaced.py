@@ -22,7 +22,7 @@ from dfo_apis.search.models.request import (
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.v2 import FamilyUnplaced, Taxonomy
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from search.engine import app as search_app_module
@@ -77,7 +77,15 @@ _TYPED = "callerTypedThisText"
 @pytest.fixture
 def _doors_issue_version_2(monkeypatch: pytest.MonkeyPatch) -> None:
     """Search's own doors, which issue version 1, here serve what `/v2` runs the engine for."""
-    monkeypatch.setattr(search_app_module, "issuing", lambda _version: issuing(2))
+    monkeypatch.setattr(search_app_module, "admitting", lambda _version: admitting(2))
+    for name in ("resolve_async", "resolve_events"):
+        resolve = getattr(search_app_module, name)
+
+        def version_2(*args, _resolve=resolve, **kwargs):
+            kwargs["identity_version"] = 2
+            return _resolve(*args, **kwargs)
+
+        monkeypatch.setattr(search_app_module, name, version_2)
 
 
 @pytest.fixture
@@ -116,6 +124,7 @@ def _two_candidates() -> RegionResult:
     return two_candidates.run(
         two_candidates.QUERY,
         two_candidates.ElectShape0AlsoPlausibleShape1LLM(),
+        identity_version=2,
         binder=ReplyBinder(),
     )
 
@@ -337,6 +346,7 @@ def test_a_merge_reads_only_the_sources_its_family_publishes(datasets, source, y
     def previewed(posted: list[BaseIdentity]) -> list[tuple[str, str]]:
         observations, _codes = merged_download._merged_preview(
             posted,
+            identity_version=2,
             mode="buffered",
             graph=graph,
             materialise_graph=member_walk_reader(graph),
@@ -347,6 +357,7 @@ def test_a_merge_reads_only_the_sources_its_family_publishes(datasets, source, y
     with _families(("people", _PEOPLE, datasets, ["gender"])):
         merged, alone = merged_download._merged_and_resubmitted(
             identities,
+            identity_version=2,
             graph=graph,
             mode="buffered",
             materialise_graph=member_walk_reader(graph),
@@ -392,6 +403,7 @@ def test_a_merge_that_loses_its_breadth_read_is_degraded(lost):
     ):
         events = offline_events(
             ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+            identity_version=2,
             graph=graph,
             materialise_graph=member_walk_reader(graph),
             sdmx=FakeSdmxClient(observations={}, availability={}),

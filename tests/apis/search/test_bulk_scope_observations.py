@@ -668,6 +668,7 @@ def _run_pipeline(
     return asyncio.run(
         resolve_variable(
             _DETECT_QUERY,
+            identity_version="spec1",
             entities=entities or [],
             date_request=date_request,
             detect_query=_DETECT_QUERY,
@@ -769,6 +770,7 @@ def test_named_region_query_never_calls_subject_observations(declare_regions):
     result = asyncio.run(
         resolve_variable(
             "test bulk scope population in Blocland",
+            identity_version="spec1",
             entities=["Blocland"],
             date_request=None,
             detect_query="test bulk scope population in Blocland",
@@ -953,6 +955,7 @@ def test_placeless_candidates_with_bound_unit_never_hits_per_pair_ceiling():
     result = asyncio.run(
         resolve_variable(
             _CAND_DETECT_QUERY,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=_CAND_DETECT_QUERY,

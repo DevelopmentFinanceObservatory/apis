@@ -289,6 +289,7 @@ def test_a_resubmit_drops_a_label_only_group_and_states_a_spec_sentence_without_
     _spec_id, identity = build_spec_identity(
         GDP_SHAPE,
         [_ACTIVITY_SOURCE_SLOT],
+        identity_version="spec1",
         entities=entities,
         open_roles=(),
     )
@@ -480,6 +481,7 @@ def gender_entry(
     _, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,
         [gender_slot, *where_slots_for(entities)],
+        identity_version="spec1",
         entities=entities,
         requested_window=window,
         open_roles=(),
@@ -1046,6 +1048,7 @@ def test_n_equals_1_resolves_like_a_single_resubmit():
         identity=entry.identity,
     )
     plain_region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=plain_input,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -1358,6 +1361,7 @@ def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1437,6 +1441,7 @@ def test_successful_streaming_request_keeps_parsed_trailing_tasks_alive_after_re
             ev.kind
             async for ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1506,6 +1511,7 @@ def test_parsed_entry_streaming_launches_exactly_one_slot_options_and_observatio
             ev.kind
             async for ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1745,6 +1751,7 @@ def test_region_assembly_failure_still_cancels_live_parsed_trailing_tasks(monkey
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1847,6 +1854,7 @@ def test_parsed_fanout_timeout_cancels_a_completed_sibling_parsed_trailing_tasks
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1933,6 +1941,7 @@ def test_parsed_fanout_infra_error_cancels_a_completed_sibling_parsed_trailing_t
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -2041,6 +2050,7 @@ def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),

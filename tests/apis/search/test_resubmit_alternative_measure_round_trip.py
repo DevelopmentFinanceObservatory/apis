@@ -128,6 +128,7 @@ def test_an_identity_padded_with_never_asserted_measure_axes_resolves_with_inapp
 
     inp = ResubmitIdentityPayload(identity=padded_identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

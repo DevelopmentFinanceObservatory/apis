@@ -94,7 +94,7 @@ def _headline(
         prices = {"prices": "constant", "base_year": base_year}
     document["facets"]["unit"] = {"state": "value", "request": {"currency": "USD", **prices}}
     identity = BaseIdentity.model_validate(document)
-    facts = composite_facts(facts.coverage, catalogue=_CATALOGUE)
+    facts = composite_facts(facts.coverage, identity_version="spec1", catalogue=_CATALOGUE)
     return CompositeMint(
         identity=identity,
         spec_id=identity_spec_id(identity),

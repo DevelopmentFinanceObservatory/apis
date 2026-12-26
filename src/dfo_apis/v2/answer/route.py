@@ -456,7 +456,10 @@ async def _engine_answer(
 
     async def run(parsed: ParsedInput) -> ResolveResponse:
         return await resolve_async(
-            ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
+            ResolveRequest(input=parsed, response_options=options),
+            identity_version=2,
+            budget=budget,
+            **bound,
         )
 
     with (
@@ -466,7 +469,12 @@ async def _engine_answer(
     ):
         async with _within(budget):
             response = await resolve_async(
-                request, budget=budget, record=record, on_interpretation=on_interpretation, **bound
+                request,
+                identity_version=2,
+                budget=budget,
+                record=record,
+                on_interpretation=on_interpretation,
+                **bound,
             )
             if spend.refusal is not None:
                 raise spend.refusal

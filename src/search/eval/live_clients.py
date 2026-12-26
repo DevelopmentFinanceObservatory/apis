@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_data_tools.indexes.binding.catalogue import bind_catalogue, bound_catalogue
 from dfo_data_tools.indexes.binding.release import bind_release, bound_served_release
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
@@ -53,7 +53,7 @@ def live_engine_clients() -> Generator[tuple[LiveGraphClient, LiveSdmxClient]]:
     sdmx = LiveSdmxClient()
     try:
         with (
-            issuing("spec1"),
+            admitting("spec1"),
             bound_catalogue(catalogue.snapshot()),
             bound_served_release(release),
         ):

@@ -63,6 +63,7 @@ def _slot_options(prop: str, *dcids: str, truncated: bool = True) -> SlotOptions
 def _spec_with_extra_slots(shape, constraint_val: str, *extra_slots, sv_dcid: str = "test_sv"):
     """Build a spec with extra slots to test unbound-slot roster merging (#590)."""
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -167,7 +168,7 @@ def test_collapse_same_shape_does_not_merge_across_denominator_resolution_states
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 2
     assert residual == []
@@ -185,7 +186,7 @@ def test_collapse_same_shape_single_slot_merges():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -212,7 +213,7 @@ def test_collapse_same_shape_unions_slot_options():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -255,7 +256,7 @@ def test_collapse_same_shape_preserves_entity_options():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0].spec.resolved.entity_options == donor_options
@@ -272,7 +273,7 @@ def test_collapse_same_shape_unions_equivalent_readings():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged_twins = effective[0].spec.resolved.equivalent_readings
     assert merged_twins is not None
@@ -288,7 +289,7 @@ def test_collapse_same_shape_equivalent_readings_dedupes_by_spec_id():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged_twins = effective[0].spec.resolved.equivalent_readings
     assert merged_twins is not None
@@ -301,7 +302,7 @@ def test_collapse_same_shape_equivalent_readings_none_when_absent():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert effective[0].spec.resolved.equivalent_readings is None
 
@@ -322,7 +323,7 @@ def test_collapse_same_shape_slot_options_dedupe_and_truncated_is_disjunctive():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged_options = effective[0].spec.resolved.slot_options[0]
     option_dcids = [ref_dcid(o.value.ref) for o in merged_options.options]
@@ -346,7 +347,7 @@ def test_union_slot_options_recaps_when_merge_exceeds_search_max_options(search_
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -371,7 +372,7 @@ def test_union_slot_options_under_cap_truncated_is_member_or(search_settings):
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged_options = effective[0].spec.resolved.slot_options[0]
     assert [ref_dcid(o.value.ref) for o in merged_options.options] == ["ValA", "ValB"]
@@ -389,7 +390,7 @@ def test_collapse_same_shape_states_its_set_in_identity_order(asked: tuple[str, 
     r_a = region_result(_spec(PERSON_SHAPE, first), "var A", earliest_index=0)
     r_b = region_result(_spec(PERSON_SHAPE, second), "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     spec = effective[0].spec
     binding = spec.resolved.slots[0].binding
@@ -418,6 +419,7 @@ def _purpose_region(
         else _set_slot("what", "crsPurpose", "crsPurpose", list(code))
     )
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -496,7 +498,7 @@ def test_collapse_same_shape_keeps_a_value_nested_under_another_apart(
     r_a = _purpose_region(first, 0, _record("first", _first_code(first), union=union))
     r_b = _purpose_region(second, 1, _record("second", _first_code(second)))
 
-    (merged,), residual = collapse_same_shape([r_a, r_b])
+    (merged,), residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     if expected is None:
         assert (merged, residual) == (r_a, [("part 1", 1)])
@@ -523,7 +525,7 @@ def test_collapse_same_shape_keeps_every_union_record_of_one_text():
     r_a = _purpose_region(_HIV, 0, plain)
     r_b = _purpose_region(_HEALTH, 1, joined, _record("HIV/AIDS", _HIV))
 
-    (merged,), _ = collapse_same_shape([r_a, r_b])
+    (merged,), _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert merged.spec.resolved.trace.query_qualifiers == [plain, joined]
     assert isinstance(merged.spec.resolved.slots[0].binding, BindingSet)
@@ -537,7 +539,7 @@ def test_collapse_same_shape_dedupe_same_value():
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
     # < 2 distinct refs → SAME_SHAPE_MULTISLOT rule kicks in
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == [("var B", 1)]
@@ -563,7 +565,7 @@ def test_collapse_same_shape_folds_absent_vs_unbound_slot_roster():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -595,7 +597,7 @@ def test_collapse_same_shape_does_not_fold_unbound_against_a_real_bound_value():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     # Refused merge: group[0] stands alone in `effective` and "var B" is
     # named in residual -- conjoin.py's _group_definite_regions reads this
@@ -613,7 +615,7 @@ def test_collapse_same_shape_unions_unresolved_slots():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert effective[0].spec.resolved.unresolved_slots == ["otherProp"]
 
@@ -625,7 +627,7 @@ def test_collapse_same_shape_unresolved_slots_empty_when_none_present():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert effective[0].spec.resolved.unresolved_slots == []
 
@@ -638,7 +640,7 @@ def test_collapse_same_shape_unresolved_slots_excludes_axis_bound_on_merged_spec
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged = effective[0]
     assert isinstance(merged.spec.resolved.slots[0].binding, BindingSet)
@@ -652,7 +654,7 @@ def test_collapse_same_shape_spec_id_recomputed():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged_id = effective[0].spec.spec_id
     assert merged_id != spec_a.spec_id
@@ -669,6 +671,7 @@ def _named_member_region(slot: Slot, sv_dcid: str, name: str, index: int, *place
     slot_key = SlotKey(axis=slot.key.axis, property=slot.key.property, label=slot.key.label)
     shape = PERSON_SHAPE.model_copy(update={"label": _FAMILY_LABEL, "slot_keys": [slot_key]})
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -733,7 +736,7 @@ def test_a_merged_reading_is_labelled_for_the_members_it_serves(regions, members
     """Each part serves one named series, so each part's label is that series' name. Two
     series merged read as the shape was labelled before either part named its own series,
     and one series merged over two places keeps its name."""
-    effective, residual = collapse_same_shape(regions)
+    effective, residual = collapse_same_shape(regions, identity_version="spec1")
 
     assert residual == []
     (merged,) = effective
@@ -749,7 +752,7 @@ def test_collapse_same_shape_earliest_index_is_min():
     r_a = region_result(spec_a, "var A", earliest_index=2)
     r_b = region_result(spec_b, "var B", earliest_index=0)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert effective[0].earliest_index == 0
 
@@ -759,7 +762,7 @@ def test_collapse_same_shape_passthrough_single_region():
     spec_a = _spec(PERSON_SHAPE, "ValA")
     r_a = region_result(spec_a, "var A")
 
-    effective, residual = collapse_same_shape([r_a])
+    effective, residual = collapse_same_shape([r_a], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0] is r_a

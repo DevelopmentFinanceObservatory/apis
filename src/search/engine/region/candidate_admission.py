@@ -117,6 +117,7 @@ async def _materialise_candidates(
         read = await asyncio.to_thread(
             _materialise_alt_shapes,
             [walked[i].alternate for i in unread],
+            identity_version=state.identity_version,
             places=places,
             over_bound=refused,
             presence=state.default_presence,

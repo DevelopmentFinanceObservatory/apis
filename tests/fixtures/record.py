@@ -942,7 +942,11 @@ def main() -> None:
             bound_catalogue(catalogue),
             patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
         ):
-            asyncio.run(resolve_async(request, graph=rec_graph, llm=rec_llm, sdmx=rec_sdmx))
+            asyncio.run(
+                resolve_async(
+                    request, identity_version="spec1", graph=rec_graph, llm=rec_llm, sdmx=rec_sdmx
+                )
+            )
 
     failures = record_cases(cases, resolve)
     if failures:

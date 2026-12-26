@@ -55,6 +55,7 @@ def _native_usd() -> Facet:
 def _narrow_plan() -> PairPlan:
     """One series in its native US dollars at Senegal."""
     return PairPlan(
+        share_latest_year=False,
         members=("Test_SV",),
         years=None,
         series=(
@@ -74,6 +75,7 @@ def _wide_plan() -> PairPlan:
     preview is withheld (`observations.fetch._bulk_scope_dispatch`)."""
     places = ("country/SEN", "country/MLI", "country/NER")
     return PairPlan(
+        share_latest_year=False,
         members=("Test_SV",),
         years=None,
         series=tuple(

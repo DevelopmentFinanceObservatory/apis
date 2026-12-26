@@ -734,6 +734,7 @@ def test_a_stream_closed_at_a_yield_closes_the_pipeline_first(monkeypatch):
     async def _run() -> None:
         stream = resolve_events(
             make_request("q"),
+            identity_version="spec1",
             resolver=make_resolver(FakeGraph()),
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(),
@@ -778,6 +779,7 @@ def test_each_request_keeps_its_own_facets_until_it_ends(monkeypatch, ending):
     async def _request() -> None:
         stream = resolve_events(
             make_request("q"),
+            identity_version="spec1",
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),
@@ -826,6 +828,7 @@ def test_a_request_cancelled_in_the_cache_lookup_reports_its_cache(monkeypatch, 
     async def _drain() -> None:
         async for _event in resolve_events(
             make_request("q"),
+            identity_version="spec1",
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),

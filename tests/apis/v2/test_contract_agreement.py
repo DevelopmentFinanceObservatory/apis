@@ -156,6 +156,7 @@ def test_an_option_of_a_half_open_window_states_no_coverage(window, coverage) ->
     )
     plan = plan_standard(
         {("sv", "country/KEN"): [no_year]},
+        share_latest_year=False,
         members=["sv"],
         years=confirming_years(DateRequest(window=window, latest=False)),
         places=("country/KEN",),

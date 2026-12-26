@@ -363,6 +363,7 @@ def _part_scope() -> dict:
         _axes.BASE,
         (_axes.explicit(_axes.GRANT_EQUIVALENT), _axes.carried(_axes.REGION_ALL)),
         _axes.facts(),
+        identity_version="spec1",
     )
     assert isinstance(compiled, Compiled)
     return {

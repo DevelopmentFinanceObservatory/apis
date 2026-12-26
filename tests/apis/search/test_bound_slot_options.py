@@ -235,6 +235,7 @@ def _describe(
         entities=[destination_entity(_KEN) if role_bearing else subject_entity(_KEN)],
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

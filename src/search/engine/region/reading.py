@@ -66,6 +66,7 @@ from dfo_apis.search.scope.axes.provider_options import Withheld
 from dfo_apis.search.scope.edits import follows_latest_year
 from dfo_apis.search.scope.state import ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -200,6 +201,7 @@ class ReadingDecision:
 def composite_as_read(
     reading: ReadingDecision | None,
     *,
+    identity_version: IdentityVersion,
     unit_request: IdentityUnitRequest | None,
     date_request: DateRequest | None,
     coverage: CoverageSnapshot,
@@ -229,15 +231,25 @@ def composite_as_read(
             requested_window_from_date_request(date_request)
         )
     elif reading.composite.requested_window.kind == "latest" and not follows_latest_year(
-        reading.composite
+        reading.composite, identity_version=identity_version
     ):
         return None
     composite = BaseIdentity.model_validate(document)
     try:
-        mint = composite_mint(composite, coverage=coverage, facts=reading.composite_facts)
+        mint = composite_mint(
+            composite,
+            identity_version=identity_version,
+            coverage=coverage,
+            facts=reading.composite_facts,
+        )
     except CompositeNotServable:
         return None
-    return None if follows_latest_year(composite) and not mint.data_years() else mint
+    return (
+        None
+        if follows_latest_year(composite, identity_version=identity_version)
+        and not mint.data_years()
+        else mint
+    )
 
 
 class ElectionFacts:
@@ -251,10 +263,12 @@ class ElectionFacts:
     def __init__(
         self,
         *,
+        identity_version: IdentityVersion,
         coverage: CoverageSnapshot,
         operations: Sequence[Operation],
         excluded: frozenset[str],
     ) -> None:
+        self.identity_version = identity_version
         self.coverage = coverage
         self._operations = tuple(operations)
         self._excluded = excluded
@@ -267,6 +281,7 @@ class ElectionFacts:
         if held is None or held.index is not index:
             datasets = () if dataset is None else (dataset,)
             held = ScopeFacts(
+                identity_version=self.identity_version,
                 index=index,
                 coverage=self.coverage,
                 part=PartFacts(
@@ -356,7 +371,9 @@ def elect_reading(
             window=window,
             composite=composite,
             composite_facts=composite_facts(
-                facts.coverage, catalogue=current_conversion_catalogue()
+                facts.coverage,
+                identity_version=facts.identity_version,
+                catalogue=current_conversion_catalogue(),
             ),
         )
     except Exception as exc:
@@ -595,6 +612,7 @@ def decide_read_scope(
     answer: AnswerIdentity,
     reading: ReadingDecision | None,
     *,
+    identity_version: IdentityVersion,
     selection: ScopeState,
     operations: Sequence[Operation],
     excluded: frozenset[str],
@@ -634,6 +652,7 @@ def decide_read_scope(
 
     def decide() -> ScopeDecision:
         facts = answer_scope_facts(
+            identity_version=identity_version,
             entity_groups=answer.entity_groups,
             facets=answer.facets or {},
             sources=answer.resolved_sources,
@@ -662,6 +681,7 @@ def decide_read_scope(
         with bound_catalogue(catalogue or current_catalogue()):
             mint = composite_mint(
                 built.compiled.identity,
+                identity_version=identity_version,
                 coverage=coverage,
                 read=read,
                 read_populations=populations,
@@ -681,6 +701,7 @@ def decide_read_scope(
     decision = guarded_scope_decision(
         answer.spec_id,
         decide,
+        identity_version=identity_version,
         identity=identity,
         selection=selection,
         operations=operations,

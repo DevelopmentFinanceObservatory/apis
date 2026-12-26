@@ -78,6 +78,7 @@ def _run(*, rate_cache: RateTableCache | None):
     return asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,

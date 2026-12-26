@@ -231,6 +231,7 @@ class _Request:
 
     def resolve(self) -> RegionResult:
         return resolve_spec_resubmit(
+            identity_version="spec1",
             inp=self.inp,
             graph=self.graph,
             sdmx=self.sdmx,
@@ -499,6 +500,7 @@ def test_a_part_memo_hit_previews_as_the_miss_does():
     assert stored.preview_read == miss.preview_read is not None
     hit = bind_relaunches(
         stored,
+        identity_version="spec1",
         graph=request.graph,
         sdmx=request.sdmx,
         coverage=request.coverage,
@@ -622,6 +624,7 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
 
     with patch.object(preview_dispatch, "_build_observations", _spy):
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -673,6 +676,7 @@ def _resubmit_source_b(extra_facets: dict):
         ),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

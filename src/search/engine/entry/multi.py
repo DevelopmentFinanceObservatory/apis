@@ -69,6 +69,7 @@ async def _stream_combined_regions(
         combine_call = asyncio.to_thread(
             combine_regions,
             regions,
+            identity_version=params.identity_version,
             query=query,
             extra_warnings=extra_warnings,
             start_ms=start_ms,
@@ -86,7 +87,11 @@ async def _stream_combined_regions(
                 coverage=params.coverage.index,
                 deadline=params.deadline,
             ),
-            scope_for=functools.partial(merged_scope_choices, coverage=params.coverage),
+            scope_for=functools.partial(
+                merged_scope_choices,
+                coverage=params.coverage,
+                identity_version=params.identity_version,
+            ),
             preview_reads=preview_reads,
         )
         # A timed-out fan-out still combines completed regions into its partial answer.
@@ -97,6 +102,7 @@ async def _stream_combined_regions(
         response = await listed_sources(
             response,
             regions,
+            identity_version=params.identity_version,
             coverage=params.coverage,
             deadline=params.deadline,
             timed_out=timed_out,
@@ -122,6 +128,7 @@ async def _stream_combined_regions(
         async with aclosing(
             _stream_slot_options(
                 streaming_regions,
+                identity_version=params.identity_version,
                 deadline=params.deadline,
                 warnings_out=warnings,
                 late_departures_out=late_departures,

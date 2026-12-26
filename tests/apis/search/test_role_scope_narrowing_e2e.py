@@ -186,6 +186,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=[],
             date_request=date_request,
             detect_query="aid disbursed",
@@ -580,6 +581,7 @@ def test_candidates_each_narrow_their_own_scope_to_the_surviving_role_index(monk
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=[],
             date_request=DateRequest(window=None, latest=True),
             detect_query="aid disbursed",

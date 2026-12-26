@@ -159,7 +159,9 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
         echo = make_query_echo("price of X in PPP terms", extract_skipped=True)
         diag = make_diagnostics("test-build", [], {}, 0)
         shape = {"kind": "statvar_schema", "population_type": "sh1"}
-        definition = build_unsupported_definition(shape, [], entities=None, requested_window=None)
+        definition = build_unsupported_definition(
+            shape, [], identity_version="spec1", entities=None, requested_window=None
+        )
         part = build_unsupported_part(
             "unit_request_unsupported",
             "/identity/facets/unit",

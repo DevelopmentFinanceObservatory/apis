@@ -653,6 +653,7 @@ class Doors:
             return run_pinned(
                 resolve_async(
                     request,
+                    identity_version="spec1",
                     graph=self._graph,
                     resolver=make_resolver(self._graph),
                     admission=Admission(self._graph),

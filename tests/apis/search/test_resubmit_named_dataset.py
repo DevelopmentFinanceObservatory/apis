@@ -135,6 +135,7 @@ def _resubmit_education(
         },
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=identity,
         ),
@@ -320,6 +321,7 @@ def _resubmit_gdp_of_india(facets: dict[str, IdentityBindingValue]) -> Spec:
         }
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=edited_identity(
                 GDP_SHAPE,

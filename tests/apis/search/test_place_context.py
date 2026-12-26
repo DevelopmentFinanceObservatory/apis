@@ -620,6 +620,7 @@ class TestDefaultScopeStatVars:
 
         with pytest.raises(DefaultScopeIndexSourcedError):
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=placeless_resubmit.entity_less_input(),
                 graph=graph,
                 sdmx=FakeSdmxClient(observations={}, availability={}),

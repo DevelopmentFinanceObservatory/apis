@@ -86,6 +86,7 @@ from dfo_apis.search.scope.axes.region import without_residuals
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
@@ -525,6 +526,7 @@ def served_posted_identity(
     identity: BaseIdentity,
     entries: Sequence[Entry] | None,
     *,
+    identity_version: IdentityVersion,
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> tuple[BaseIdentity, Sequence[Entry] | None]:
@@ -537,7 +539,12 @@ def served_posted_identity(
     that scope a included entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
     and scans families, so callers run it off the event loop."""
     bound = with_containing_total(identity, coverage=coverage.index)
-    facts = ScopeFacts(index=get_index(), coverage=coverage, part=PartFacts(excluded=excluded))
+    facts = ScopeFacts(
+        identity_version=identity_version,
+        index=get_index(),
+        coverage=coverage,
+        part=PartFacts(excluded=excluded),
+    )
     return without_uncounted_inclusive(bound, entries, facts=facts)
 
 

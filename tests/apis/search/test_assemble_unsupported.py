@@ -56,7 +56,7 @@ def test_build_unsupported_definition_projects_identity_without_spec_id():
 
     shape = {"kind": "statvar_schema", "population_type": "some_shape_id"}
     definition = build_unsupported_definition(
-        shape, slots, entities=entities, requested_window=None
+        shape, slots, identity_version="spec1", entities=entities, requested_window=None
     )
 
     assert definition["schema_version"] == SCHEMA_VERSION
@@ -78,6 +78,7 @@ def test_build_unsupported_definition_rejects_a_zero_member_shape():
         build_unsupported_definition(
             {"kind": "statvar_schema"},
             [],
+            identity_version="spec1",
             entities=None,
             requested_window=None,
         )
@@ -87,6 +88,7 @@ def test_build_unsupported_part_wraps_definition_into_part():
     definition = build_unsupported_definition(
         {"kind": "statvar_schema", "population_type": "shape_x"},
         [],
+        identity_version="spec1",
         entities=None,
         requested_window=None,
     )

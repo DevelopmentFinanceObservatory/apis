@@ -65,7 +65,7 @@ def opens_new_definitions() -> bool:
     (`dfo_apis.v2.mount.build_v2_app`), and route 4 for a question or parts
     (`dfo_apis.v2.answer.route`). A stored one is read, built and refreshed whatever it says, and
     `/api` takes version 1 alone (`identity.posted_identity`). The version an answer issues is
-    its surface's (`stores.specs.issued.issued_version`)."""
+    stated by its surface."""
     return IdentitySettings().v2_identity
 
 

@@ -1204,6 +1204,7 @@ def _settled_read(
 
     def read(place: PlaceContext, facet_batch: FacetBatch | None) -> object:
         return standard_resolve(
+            identity_version="spec1",
             shape=shape,
             bindings=[],
             entities=place.roles.resolved_entities,

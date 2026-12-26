@@ -172,6 +172,7 @@ def _answer(case: str, names: tuple[str, str]) -> tuple[RegionResult, list[str]]
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=query,

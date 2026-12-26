@@ -170,6 +170,7 @@ def resubmits(monkeypatch: pytest.MonkeyPatch) -> _Resubmits:
 
 def _reads() -> ComponentReads:
     return ComponentReads(
+        identity_version="spec1",
         graph=cast(Any, None),
         sdmx=cast(Any, None),
         coverage=cast(Any, None),
@@ -514,6 +515,7 @@ def test_a_streamed_merged_read_that_swallowed_a_read_leaves_the_stream_incomple
             )
             async for _event in _stream_slot_options(
                 [streaming],
+                identity_version="spec1",
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
                 late_departures_out=[],

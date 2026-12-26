@@ -150,6 +150,7 @@ def test_query_entity_text_never_relabels_stat_vars_or_sources() -> None:
                     )
                 ]
             },
+            share_latest_year=False,
             members=["Count_Person_Swaziland"],
             years=None,
             declared=NO_DECLARED_POLICIES,
@@ -206,6 +207,7 @@ def test_pipeline_threads_accepted_place_text_to_resolved_entity_and_sentence() 
     result = asyncio.run(
         resolve_variable(
             "population",
+            identity_version="spec1",
             entities=["Eswatini"],
             date_request=None,
             detect_query="population",

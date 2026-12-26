@@ -38,6 +38,7 @@ from dfo_apis.search.scope.edits import applies_in_pass, apply_binding
 from dfo_apis.search.scope.rules import AxisRule
 from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict, ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -70,7 +71,9 @@ def part_tables(
     one."""
     rules = scope_rules.AXIS_RULES if rules is None else rules
     tables = _tables(base, records, facts, rules)
-    composed, settled = _with_recorded_composites(base, records, tables)
+    composed, settled = _with_recorded_composites(
+        base, records, tables, identity_version=facts.identity_version
+    )
     if composed is not base or settled != records:
         base, records = composed, settled
         tables = _tables(base, records, facts, rules)
@@ -157,6 +160,7 @@ def build_part_scope(
             base,
             compiling,
             _compile_facts(base, compiling, tables, records, facts, rules, conflicts),
+            identity_version=facts.identity_version,
             held=held,
             stored=stored,
         ),
@@ -264,7 +268,12 @@ def _requested_tables(
         edited = base
         for other, table in tables.items():
             if other != axis and (option := edits.get(other)) is not None:
-                edited = apply_binding(edited, option.binding, [o.binding for o in table.options])
+                edited = apply_binding(
+                    edited,
+                    option.binding,
+                    [o.binding for o in table.options],
+                    identity_version=facts.identity_version,
+                )
         if (table := rules[axis](edited, records.get(axis), facts)) is not None:
             requested[axis] = table
     return tuple(requested.values())
@@ -274,6 +283,8 @@ def _with_recorded_composites(
     base: BaseIdentity,
     records: Mapping[ScopeAxis, AxisRecord],
     tables: Mapping[ScopeAxis, AxisTable],
+    *,
+    identity_version: IdentityVersion,
 ) -> tuple[BaseIdentity, dict[ScopeAxis, AxisRecord]]:
     """`base` with the source set by each option the binder settled that has yet
     to be applied (`edits.applies_in_pass`): the inclusive or bilateral provider scope
@@ -311,7 +322,9 @@ def _with_recorded_composites(
         binding = option.binding
         if isinstance(binding, ProviderBinding):
             binding = binding.model_copy(update={"window": None})
-        base = apply_binding(base, binding, [o.binding for o in table.options])
+        base = apply_binding(
+            base, binding, [o.binding for o in table.options], identity_version=identity_version
+        )
     return base, settled
 
 

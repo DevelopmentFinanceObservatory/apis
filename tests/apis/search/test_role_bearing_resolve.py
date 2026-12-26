@@ -148,6 +148,7 @@ def test_materialise_confirms_against_every_named_destination(monkeypatch):
         shape,
         [],
         {"debtor": ["country/KEN", "country/UGA"], "creditor": ["country/FRA"]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),  # coverage supplies role facets
         coverage=coverage,
@@ -181,6 +182,7 @@ def test_materialise_headline_reflects_both_named_destinations(monkeypatch):
         shape,
         [],
         {"debtor": ["country/KEN", "country/UGA"], "creditor": ["country/FRA"]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),  # coverage supplies role facets
         coverage=coverage,
@@ -212,6 +214,7 @@ def test_materialise_windowed_to_a_year_with_no_data_reports_no_data(monkeypatch
         shape,
         [],
         {"debtor": ["country/KEN"], "creditor": ["country/FRA"]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
         date_request=DateRequest(window=TimeWindow(start_year=2015, end_year=2015), latest=False),
@@ -243,6 +246,7 @@ def test_materialise_windowed_to_a_year_with_data_reports_the_exact_count(monkey
         shape,
         [],
         {"debtor": ["country/KEN"], "creditor": ["country/FRA"]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
         date_request=DateRequest(window=TimeWindow(start_year=2022, end_year=2022), latest=False),
@@ -280,6 +284,7 @@ def test_materialise_windowed_count_sums_across_donor_recipient_rows_sharing_a_f
             "debtor": ["country/KEN", "country/UGA"],
             "creditor": ["country/FRA"],
         },
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
         date_request=DateRequest(window=TimeWindow(start_year=2021, end_year=2022), latest=False),
@@ -307,6 +312,7 @@ def test_materialise_confirms_when_only_the_second_named_origin_has_data(monkeyp
         shape,
         [],
         {"debtor": ["country/KEN"], "creditor": origins},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),  # coverage supplies role facets
         coverage=coverage,
@@ -392,6 +398,7 @@ def test_materialise_forks_on_the_declaration_alone():
         role_bearing,
         [],
         {"debtor": ["country/KEN"], "creditor": ["country/FRA"]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=sdmx,
         coverage=empty_coverage_snapshot(),
@@ -407,6 +414,7 @@ def test_materialise_forks_on_the_declaration_alone():
         non_role_bearing,
         [],
         {"observationAbout": ["country/KEN"]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}),
         coverage=empty_coverage_snapshot(),
@@ -433,6 +441,7 @@ def test_materialise_reads_entities_by_the_declared_names():
         shape,
         [],
         {"debtor": ["country/KEN"], "creditor": ["country/FRA"]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations=observations),
         coverage=empty_coverage_snapshot(),
@@ -445,6 +454,7 @@ def test_materialise_reads_entities_by_the_declared_names():
         shape,
         [],
         {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations=observations),
         coverage=empty_coverage_snapshot(),
@@ -1173,6 +1183,7 @@ def _relax_the_role_bearing_shape(monkeypatch, *, dropped: tuple[tuple[str, str]
     )
     roles = dataclasses.replace(place.roles, discarded_directions=dropped)
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
+        identity_version="spec1",
         scope_selection=ScopeState(),
         operations=(),
         excluded=frozenset(),

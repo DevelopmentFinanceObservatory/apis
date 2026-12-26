@@ -28,6 +28,7 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -67,6 +68,7 @@ class PromoteRelaunch:
 def bind_relaunches(
     region: RegionResult,
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     coverage: CoverageSnapshot,
@@ -90,6 +92,7 @@ def bind_relaunches(
             facts.shape_draft,
             list(facts.bindings),
             opts,
+            identity_version=identity_version,
             entities=facts.entities,
             open_axes=facts.open_axes,
             date_request=facts.date_request,

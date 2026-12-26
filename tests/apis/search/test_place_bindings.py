@@ -111,6 +111,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=role_query,
@@ -315,6 +316,7 @@ def test_directional_binding_replays_to_the_same_status(monkeypatch):
     fresh = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=role_query,

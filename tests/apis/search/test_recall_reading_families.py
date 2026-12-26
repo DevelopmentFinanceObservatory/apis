@@ -521,6 +521,7 @@ def test_the_injected_climate_family_is_elected_with_the_objective_the_query_rea
         result = asyncio.run(
             resolve_variable(
                 variable,
+                identity_version="spec1",
                 entities=["Germany"],
                 date_request=None,
                 detect_query=query,
@@ -570,6 +571,7 @@ def test_a_part_scans_its_variable_in_every_system_once(monkeypatch):
         result = asyncio.run(
             resolve_variable(
                 "adaptation finance disbursements",
+                identity_version="spec1",
                 entities=["Germany"],
                 date_request=None,
                 detect_query=query,

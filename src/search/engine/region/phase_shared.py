@@ -177,6 +177,7 @@ def _unsupported_definition(
             meas_denom_unresolved=shape.meas_denom_unresolved,
         ),
         id_slots,
+        identity_version=state.identity_version,
         entities=id_entities,
         open_roles=place_roles.open_axes,
         requested_window=requested_window_from_date_request(state.date_request),
@@ -626,6 +627,7 @@ async def _elected_flagged_match(
         slots,
         stat_vars,
         entities,
+        identity_version=state.identity_version,
         identity_entities=identity_entities,
         open_roles=open_roles,
         requested_window=requested_window,
@@ -646,6 +648,7 @@ async def _elected_flagged_match(
         return failed_closed(state, mark)
     minted = scoped.minted
     spec = build_spec(
+        identity_version=state.identity_version,
         composite=None if minted is None else minted.mint,
         answer=answer,
         shape=shape,
@@ -705,6 +708,7 @@ def _flagged_scope(state: ResolveState, answer: AnswerIdentity) -> ReadScope:
         return decide_read_scope(
             answer,
             reading,
+            identity_version=state.identity_version,
             selection=state.scope_selection,
             operations=state.operations,
             excluded=state.excluded_sources,
@@ -754,6 +758,7 @@ def _flagged_reading(state: ResolveState) -> ReadingDecision | None:
         date_request=state.date_request,
         selection=state.scope_selection,
         facts=ElectionFacts(
+            identity_version=state.identity_version,
             coverage=state.coverage,
             operations=state.operations,
             excluded=state.excluded_sources,

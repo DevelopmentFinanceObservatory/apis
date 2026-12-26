@@ -425,6 +425,7 @@ def test_a_resubmit_labels_a_held_family_as_its_first_answer_does(
     first = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -441,6 +442,7 @@ def test_a_resubmit_labels_a_held_family_as_its_first_answer_does(
     )
     (answer,) = first.specs
     resubmit = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=answer.definition.identity),
         graph=graph,
         sdmx=sdmx,

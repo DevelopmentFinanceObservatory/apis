@@ -118,7 +118,9 @@ def _two_facet_plan(*, dated: bool) -> PairPlan:
         for facet_id, dates in spans.items()
     )
     series = PlanSeries(stat_var=_SV, role_tuple=(("observationAbout", _PLACE),), candidates=facets)
-    return plan_pairs([series], members=[_SV], years=None, declared=NO_DECLARED_POLICIES)
+    return plan_pairs(
+        [series], share_latest_year=False, members=[_SV], years=None, declared=NO_DECLARED_POLICIES
+    )
 
 
 @pytest.mark.parametrize(
@@ -173,7 +175,9 @@ def test_a_series_with_an_unknown_bound_states_no_window(
     series = PlanSeries(
         stat_var=_SV, role_tuple=(("observationAbout", _PLACE),), candidates=tuple(facets)
     )
-    plan = plan_pairs([series], members=[_SV], years=None, declared=NO_DECLARED_POLICIES)
+    plan = plan_pairs(
+        [series], share_latest_year=False, members=[_SV], years=None, declared=NO_DECLARED_POLICIES
+    )
 
     download = download_facts(
         plan, _EMPTY_INDEX, requested_window=None, conversion=None, provenance=None
@@ -186,6 +190,7 @@ def test_a_series_with_an_unknown_bound_states_no_window(
 def test_a_role_answer_reading_a_member_coverage_lacks_states_no_rows() -> None:
     """The mint reads the member from SDMX, so a count from coverage would understate."""
     plan = PairPlan(
+        share_latest_year=False,
         members=("Amount_Uncovered",),
         years=None,
         roles=PlanRoles(
@@ -257,7 +262,9 @@ def _standard_plan(series: dict[str, list[Facet]], *, years: TimeWindow | None =
         PlanSeries(stat_var=_SV, role_tuple=(("observationAbout", place),), candidates=tuple(f))
         for place, f in series.items()
     ]
-    return plan_pairs(planned, members=[_SV], years=years, declared=NO_DECLARED_POLICIES)
+    return plan_pairs(
+        planned, share_latest_year=False, members=[_SV], years=years, declared=NO_DECLARED_POLICIES
+    )
 
 
 def _deflating(place: str, years: range) -> CountedConversion:
@@ -536,7 +543,13 @@ def _invariant_plan(
             for place, f in by_place.items()
         ]
         years = ("latest" if request.latest else request.window) if request is not None else None
-        plan = plan_pairs(planned, members=[_SV], years=years, declared=NO_DECLARED_POLICIES)
+        plan = plan_pairs(
+            planned,
+            share_latest_year=False,
+            members=[_SV],
+            years=years,
+            declared=NO_DECLARED_POLICIES,
+        )
         return plan, build_coverage_index([], role_names={}, facet_metadata=usd)
     search_settings(obs_preview_max_pairs=1 if kind == "bulk" else 120)
     index = build_coverage_index(
@@ -773,6 +786,7 @@ def test_the_years_with_data_elect_nothing_again_and_read_no_breadth() -> None:
     with bound_variable_breadth(reader, refuse_unread=False, on_fallback=_note_breadth_fallback):
         plan = plan_standard(
             {(_SV, _PLACE): (eur, usd)},
+            share_latest_year=False,
             members=[_SV],
             years=TimeWindow(start_year=1990, end_year=1995),
             places=[_PLACE],

@@ -756,6 +756,7 @@ def _ground_and_build_spec(
                 slots,
                 stat_vars,
                 entities,
+                identity_version=state.identity_version,
                 identity_entities=None,
                 open_roles=mat_result.open_axes,
                 requested_window=requested_window,
@@ -770,6 +771,7 @@ def _ground_and_build_spec(
         )
     )
     spec = state.spec = build_spec(
+        identity_version=state.identity_version,
         composite=state.composite,
         answer=minted,
         shape=shape_model,

@@ -62,6 +62,7 @@ from dfo_apis.search.retrieval.units.conversion import conversion_unavailable_wa
 from dfo_apis.search.retrieval.units.departures import surviving_facts
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import compile_part_sources
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS, DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE
@@ -1298,6 +1299,7 @@ def assemble_region(
 def combine_regions(
     regions: list[RegionResult],
     *,
+    identity_version: IdentityVersion,
     extra_warnings: list[Warning],
     start_ms: int,
     engine_build: str,
@@ -1337,6 +1339,7 @@ def combine_regions(
     """
     collapsed, residual_texts = collapse_same_shape(
         [r for r in regions if r.status == "definite"],
+        identity_version=identity_version,
         set_ref_for=set_ref_for,
         facet_options_for=facet_options_for,
         scope_for=scope_for,

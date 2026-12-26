@@ -54,7 +54,12 @@ GDP_ENTITY_DCID = "country/IND"
 
 def edited_identity(shape, slots, *, entities=None, facets=None):
     return build_spec_identity(
-        shape, slots, entities=entities, explicit_facets=facets, open_roles=()
+        shape,
+        slots,
+        identity_version="spec1",
+        entities=entities,
+        explicit_facets=facets,
+        open_roles=(),
     )[1]
 
 
@@ -107,6 +112,7 @@ class TestMeasurementMethodNarrowsResponseMetadata:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -162,6 +168,7 @@ class TestInexpressibleUnitHoistedBeforeGraphAccess:
         )
         with pytest.raises(EngineInputError) as exc_info:
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(raise_on_call=True),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -199,6 +206,7 @@ class TestInexpressibleUnitHoistedBeforeGraphAccess:
         )
         with pytest.raises(EngineInputError) as exc_info:
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(raise_on_call=True),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -240,6 +248,7 @@ class TestRefusals:
         )
         with pytest.raises(EngineInputError) as exc_info:
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(raise_on_call=True),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -265,6 +274,7 @@ class TestExactBindingRefusal:
         )
         with pytest.raises(EngineInputError) as exc_info:
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(raise_on_call=True),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -353,6 +363,7 @@ def _resubmit_national_currency(places: list[str]):
     )
     with bound_conversion_catalogue(catalogue):
         return resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -499,6 +510,7 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
     )
     with bound_conversion_catalogue(catalogue):
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -530,6 +542,7 @@ def _resubmit_unit(binding, places: list[str], *, obs: dict | None = None, graph
     )
     graph = graph if graph is not None else FakeGraph(obs=_WEO_GDP_OBS if obs is None else obs)
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

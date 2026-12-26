@@ -363,7 +363,7 @@ def test_same_shape_merge_over_two_regions_one_admitting_suppresses_the_phrase()
         timing_by_step={},
         earliest_index=1,
     )
-    effective, residual = collapse_same_shape([region_a, region_b])
+    effective, residual = collapse_same_shape([region_a, region_b], identity_version="spec1")
     assert residual == []
     assert len(effective) == 1
     merged = effective[0]
@@ -393,7 +393,7 @@ def test_same_shape_merge_states_a_shared_slot_default_once():
             [("A", (slot_warning,)), ("B", (slot_warning, other))]
         )
     ]
-    effective, residual = collapse_same_shape(regions)
+    effective, residual = collapse_same_shape(regions, identity_version="spec1")
     assert residual == []
     assert len(effective) == 1
     merged = effective[0]
@@ -427,8 +427,11 @@ def test_spec_id_is_byte_identical_with_and_without_provenance_populated():
         "coverage": CoverageBare(has_data=True),
         "open_roles": (),
     }
-    without = build_spec(composite=None, measure_elected_properties=frozenset(), **common)
+    without = build_spec(
+        identity_version="spec1", composite=None, measure_elected_properties=frozenset(), **common
+    )
     with_provenance = build_spec(
+        identity_version="spec1",
         composite=None,
         measure_elected_properties=frozenset(),
         **common,
@@ -456,6 +459,7 @@ def test_measure_elected_properties_stamps_forced_slot_and_leaves_the_rest():
         StatVar(ref=_gr("sv"), shape_id=shape.shape_id, slot_values=[], constraint_properties=[])
     ]
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         shape=shape,
@@ -493,6 +497,7 @@ def test_measure_elected_and_text_recognized_overlap_raises():
 
     with pytest.raises(ValueError, match="sharedProp"):
         build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             shape=shape,
@@ -537,7 +542,7 @@ def test_merged_spec_keeps_provenance_through_collapse_same_shape(grouped):
         timing_by_step={},
         earliest_index=1,
     )
-    effective, residual = collapse_same_shape([region_a, region_b])
+    effective, residual = collapse_same_shape([region_a, region_b], identity_version="spec1")
     assert residual == []
     merged_spec = effective[0].spec
     assert merged_spec.resolved.slots[0].binding.kind == "set"
@@ -577,7 +582,7 @@ def test_merged_spec_keeps_measure_elected_provenance_through_collapse_same_shap
         timing_by_step={},
         earliest_index=1,
     )
-    effective, residual = collapse_same_shape([region_a, region_b])
+    effective, residual = collapse_same_shape([region_a, region_b], identity_version="spec1")
     assert residual == []
     merged_spec = effective[0].spec
     merged_filter = next(
@@ -627,7 +632,7 @@ def test_merged_spec_prefers_text_recognized_over_measure_elected_on_conflict():
         timing_by_step={},
         earliest_index=1,
     )
-    effective, residual = collapse_same_shape([region_a, region_b])
+    effective, residual = collapse_same_shape([region_a, region_b], identity_version="spec1")
     assert residual == []
     merged_spec = effective[0].spec
     merged_filter = next(
@@ -666,6 +671,7 @@ def test_e2e_forced_binding_carries_text_recognized_provenance_binder_elects_the
     result = asyncio.run(
         resolve_variable(
             E2E_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=E2E_QUERY,
@@ -780,6 +786,7 @@ def test_synthetic_code_system_admission_reaches_both_halves(monkeypatch, search
     result = asyncio.run(
         resolve_variable(
             _SYN_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_SYN_QUERY,

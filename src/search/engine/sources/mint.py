@@ -66,6 +66,7 @@ from dfo_apis.search.scope.axes.provider import elect_latest_window, with_bilate
 from dfo_apis.search.scope.axes.region import published_residuals
 from dfo_apis.search.scope.composite import CompositeMint
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_apis.stores.specs.runtime import import_search_query
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
@@ -185,6 +186,7 @@ type MintedSource = SourceOffer | GreyedSource
 def mint_sources(
     origin: PartOrigin,
     *,
+    identity_version: IdentityVersion,
     variable_text: str | None,
     operations: Sequence[Operation] = (),
     excluded: frozenset[str] = frozenset(),
@@ -220,6 +222,7 @@ def mint_sources(
     if quantity is None:
         return ()
     context = _Context(
+        identity_version=identity_version,
         origin=origin,
         variable_text=variable_text,
         operations=tuple(operations),
@@ -275,6 +278,7 @@ def _row(context: _Context, dataset: str) -> MintedSource:
 class _Context:
     """What every row of one menu reads."""
 
+    identity_version: IdentityVersion
     origin: PartOrigin
     variable_text: str | None
     operations: tuple[Operation, ...]
@@ -289,7 +293,10 @@ class _Context:
     def facts(self) -> ScopeFacts:
         """The scope facts a minted identity is served under, the part's exclusions in them."""
         return ScopeFacts(
-            index=self.index, coverage=self.coverage, part=PartFacts(excluded=self.excluded)
+            identity_version=self.identity_version,
+            index=self.index,
+            coverage=self.coverage,
+            part=PartFacts(excluded=self.excluded),
         )
 
     def entry(
@@ -888,7 +895,11 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
         identity = _identity(index, {**document, "facets": facets}, target=target)
     identity = with_bilateral_default(identity, context.facts)
     identity, _ = served_posted_identity(
-        identity, None, excluded=context.excluded, coverage=context.coverage
+        identity,
+        None,
+        identity_version=context.identity_version,
+        excluded=context.excluded,
+        coverage=context.coverage,
     )
     return identity
 
@@ -945,7 +956,9 @@ def _offer(
         MeasurePartition(values=partition, members=tuple(variables)), identity=table
     ).text
     if composite_ref(served.model_dump(mode="json", include={"facets"})) is not None:
-        composite = composite_mint(served, coverage=context.coverage)
+        composite = composite_mint(
+            served, identity_version=context.identity_version, coverage=context.coverage
+        )
         label = composite.measure_label(label)
         held = _composite_coverage(composite)
     else:

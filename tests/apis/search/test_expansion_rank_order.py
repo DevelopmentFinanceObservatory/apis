@@ -253,6 +253,7 @@ def _state(
     non-empty and no place set that expands together skip the
     sibling-availability probe, leaving the graph field unused."""
     return ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=["Kenya"],
         date_request=None,
@@ -1020,6 +1021,7 @@ def _derive_real_tb_pool() -> list[ShapeDraft]:
 
 def _run_prune_over(shapes_found: list[ShapeDraft], *, variable: str) -> list[ShapeDraft]:
     state = ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=["Ethiopia"],
         date_request=None,

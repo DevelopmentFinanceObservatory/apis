@@ -20,6 +20,7 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.config import settings
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.envelope import now_ms
@@ -56,6 +57,7 @@ def _resolve_standard_promote(
     inp: ResubmitIdentityPayload,
     graph: EngineGraphClient,
     *,
+    identity_version: IdentityVersion,
     sdmx: EngineSdmxClient,
     include_option_coverage: bool = False,
     stream_slot_options: bool = False,
@@ -96,6 +98,7 @@ def _resolve_standard_promote(
     `resolve_spec_resubmit` marks the region `degraded`.
     """
     state = _PromoteState(
+        identity_version=identity_version,
         inp=inp,
         graph=graph,
         sdmx=sdmx,

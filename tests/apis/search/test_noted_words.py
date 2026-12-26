@@ -175,6 +175,7 @@ def _resolve(query, variable, recalled, elect, entities):
         return asyncio.run(
             resolve_variable(
                 variable,
+                identity_version="spec1",
                 entities=entities,
                 date_request=None,
                 detect_query=query,
@@ -373,6 +374,7 @@ def test_a_noted_word_beside_phrases_a_rival_reads_keeps_every_family(query, cli
         asyncio.run(
             resolve_variable(
                 query,
+                identity_version="spec1",
                 entities=[],
                 date_request=None,
                 detect_query=query,
@@ -461,6 +463,7 @@ def _first_answer(shared, rows, coverage, *, date_request=None):
     first = asyncio.run(
         resolve_variable(
             "climate aid",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=date_request,
             detect_query=_CLIMATE_AID,
@@ -866,6 +869,7 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
         first = asyncio.run(
             resolve_variable(
                 "climate aid",
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=_CLIMATE_AID,

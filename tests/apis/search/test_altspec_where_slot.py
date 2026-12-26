@@ -128,6 +128,7 @@ class TestFixDoesNotPerturbSpecIdentity:
             pre_fix_id = compute_spec_id(
                 spec.definition.identity.shape.model_dump(exclude_none=True),
                 pre_fix_slots,
+                identity_version="spec1",
                 entities=[entity_from_resolved(e) for e in spec.resolved.entities],
                 requested_window=spec.resolved.trace.requested_window,
                 open_roles=(),

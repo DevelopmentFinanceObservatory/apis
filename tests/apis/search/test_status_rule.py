@@ -446,6 +446,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=["Brazil"],
             date_request=None,
             detect_query=variable,
@@ -506,6 +507,7 @@ def test_the_only_reading_with_data_is_high_confidence_despite_a_weak_score():
     result = asyncio.run(
         resolve_variable(
             "land use statistic",
+            identity_version="spec1",
             entities=["Brazil"],
             date_request=None,
             detect_query="land use statistic",
@@ -632,6 +634,7 @@ def test_the_guards_read_the_rules_open_axes_before_the_budget(
     result = asyncio.run(
         resolve_variable(
             "GDP",
+            identity_version="spec1",
             entities=["Brazil"],
             date_request=None,
             detect_query="GDP",
@@ -715,6 +718,7 @@ def test_the_rank_elects_between_two_shapes_the_menu_states_alike(variable, also
     result = asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=["Brazil"],
             date_request=None,
             detect_query=variable,

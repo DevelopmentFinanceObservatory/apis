@@ -307,7 +307,7 @@ def test_search_states_how_the_mints_time_sum_collapses_every_composite(
         artifact_store=FakeArtifactStore(),
         settings=DatasetsBuildSettings.from_env(),
     )
-    facts = ScopeFacts(index=get_index(), coverage=coverage.snapshot())
+    facts = ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage.snapshot())
     declaration = get_index().composite(identity["facets"]["provenance"]["ref"])
     assert declaration is not None
 

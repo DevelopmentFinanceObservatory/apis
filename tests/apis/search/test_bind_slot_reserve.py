@@ -52,6 +52,7 @@ def shape(shape_id: str, *, score: float, recalled: bool) -> ShapeDraft:
 def reserve_state(shapes_found: list[ShapeDraft]) -> ResolveState:
     """Build minimal state. `entities` skips graph probing."""
     return ResolveState(
+        identity_version="spec1",
         variable="aid to Kenya",
         entities=["Kenya"],
         date_request=None,

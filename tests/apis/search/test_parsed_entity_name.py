@@ -166,7 +166,7 @@ def test_each_part_resolves_its_own_words_for_a_shared_name(monkeypatch):
 
     async def _recording(*args, **kwargs):
         seen[kwargs["variable_index"]] = kwargs["entity_surfaces"]
-        return await resolve_variable(*args, **kwargs)
+        return await resolve_variable(*args, identity_version="spec1", **kwargs)
 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _recording)
     client = fertility_client()
@@ -249,7 +249,7 @@ def test_words_that_differ_from_the_name_only_in_case_read_as_the_name(monkeypat
 
     async def _recording(*args, **kwargs):
         seen[kwargs["variable_index"]] = kwargs["entity_surfaces"]
-        return await resolve_variable(*args, **kwargs)
+        return await resolve_variable(*args, identity_version="spec1", **kwargs)
 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _recording)
     client = fertility_client()
@@ -291,7 +291,7 @@ def test_a_pinned_row_s_words_reach_the_leg(monkeypatch, beside):
 
     async def _recording(*args, **kwargs):
         seen[kwargs["variable_index"]] = kwargs["entity_words"]
-        return await resolve_variable(*args, **kwargs)
+        return await resolve_variable(*args, identity_version="spec1", **kwargs)
 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _recording)
     client = fertility_client()

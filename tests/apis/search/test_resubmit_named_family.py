@@ -122,6 +122,7 @@ def test_named_family_round_trip_with_no_seed():
     _spec_id, identity = _b_identity()
     inp = ResubmitIdentityPayload(identity=identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_graph(),
         sdmx=FakeSdmxClient(),
@@ -138,6 +139,7 @@ def test_a_standard_identity_declaring_none_of_its_members_constraints_answers_n
     entities = [subject_entity(_ENTITY_DCID)]
     inp = ResubmitIdentityPayload(identity=make_identity(GDP_SHAPE, entities=entities))
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_graph(),
         sdmx=FakeSdmxClient(),
@@ -155,6 +157,7 @@ def test_recovered_member_disagreeing_with_posted_shape_raises_shape_mismatch():
     graph = _graph(sv_arcs=_sv_arcs(stat_type="medianValue"))
     with pytest.raises(EngineInputError) as exc_info:
         resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(),
@@ -181,6 +184,7 @@ def test_named_family_with_no_recoverable_members_refuses_as_no_data():
     _spec_id, identity = _b_identity(bogus_slots)
     inp = ResubmitIdentityPayload(identity=identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_graph(),
         sdmx=FakeSdmxClient(),
@@ -207,6 +211,7 @@ def test_named_family_with_an_empty_election_answers_no_data_beside_a_posted_see
         identity=identity,
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_graph(),
         sdmx=FakeSdmxClient(),
@@ -224,6 +229,7 @@ def test_named_family_whose_index_family_holds_no_row_answers_no_matching_slice(
     monkeypatch.setattr(promote_reread, "shape_member_facts", lambda shape, query: ({}, True))
     _spec_id, identity = _b_identity()
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=_graph(),
         sdmx=FakeSdmxClient(),

@@ -100,6 +100,7 @@ def test_a_standard_plan_reads_the_members_holding_a_point_in_its_years() -> Non
 
     def plan_members(date_request: DateRequest | None) -> tuple[str, ...]:
         result = standard_resolve(
+            identity_version="spec1",
             shape=shape,
             bindings=[],
             entities={"observationAbout": ["country/KEN"]},

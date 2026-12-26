@@ -50,6 +50,7 @@ def _relaunch_slot_options(
         shape_draft,
         bindings,
         opts,
+        identity_version=state.identity_version,
         entities=entities,
         open_axes=open_axes,
         date_request=date_request,

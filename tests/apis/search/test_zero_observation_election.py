@@ -210,6 +210,7 @@ def run(
     return asyncio.run(
         resolve_variable(
             QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=QUERY,
@@ -479,6 +480,7 @@ def test_different_measured_property_siblings_stay_no_observations():
     result = asyncio.run(
         resolve_variable(
             QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=QUERY,
@@ -531,6 +533,7 @@ def test_single_sibling_different_measured_property_stays_no_observations():
     result = asyncio.run(
         resolve_variable(
             QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=QUERY,
@@ -558,6 +561,7 @@ def _run_qualified(*, svs: list[str], scores: list[float], obs: dict, chosen_sha
     return asyncio.run(
         resolve_variable(
             _QUALIFIED_QUERY,
+            identity_version="spec1",
             entities=["Ghana"],
             date_request=None,
             detect_query=_QUALIFIED_QUERY,
@@ -633,6 +637,7 @@ def test_stat_type_differing_sibling_is_never_probed():
     result = asyncio.run(
         resolve_variable(
             QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=QUERY,
@@ -697,6 +702,7 @@ def test_an_unscored_expansion_sibling_answers_for_an_empty_election():
     result = asyncio.run(
         resolve_variable(
             QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=QUERY,
@@ -762,6 +768,7 @@ def test_an_unscored_empty_election_is_answered_by_its_scored_sibling():
     result = asyncio.run(
         resolve_variable(
             QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=QUERY,
@@ -858,6 +865,7 @@ def _run_measure(*, svs: list[str], scores: list[float], obs: dict):
     return asyncio.run(
         resolve_variable(
             _MEASURE_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_MEASURE_QUERY,
@@ -965,6 +973,7 @@ def _run_placeless(
     return asyncio.run(
         resolve_variable(
             _PLACELESS_QUERY,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=_PLACELESS_QUERY,
@@ -1321,6 +1330,7 @@ def test_each_answer_is_judged_on_the_requested_value(
     result = asyncio.run(
         resolve_variable(
             _LITERACY_QUERY,
+            identity_version="spec1",
             entities=["Bangladesh"],
             date_request=None,
             detect_query=_LITERACY_QUERY,
@@ -1392,6 +1402,7 @@ def test_a_stray_value_is_met_by_a_stand_in_holding_it(sibling, outcome):
     result = asyncio.run(
         resolve_variable(
             _LITERACY_QUERY,
+            identity_version="spec1",
             entities=["Bangladesh"],
             date_request=None,
             detect_query=_LITERACY_QUERY,
@@ -1464,6 +1475,7 @@ def test_a_rider_holding_the_stray_value_keeps_the_refusal_it_rides_on():
     result = asyncio.run(
         resolve_variable(
             _LITERACY_QUERY,
+            identity_version="spec1",
             entities=["Bangladesh"],
             date_request=None,
             detect_query=_LITERACY_QUERY,
@@ -1579,6 +1591,7 @@ def resolve_stray_gender(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Bangladesh"],
             date_request=None,
             detect_query=query,
@@ -1914,6 +1927,7 @@ def resolve_by_sex(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Bangladesh"],
             date_request=None,
             detect_query=query,

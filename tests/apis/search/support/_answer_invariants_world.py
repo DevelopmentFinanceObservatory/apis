@@ -41,6 +41,7 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import SourceScope
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
@@ -1038,6 +1039,7 @@ class World:
         date_request: DateRequest | None,
         *,
         preview: bool,
+        identity_version: IdentityVersion = "spec1",
         unit_text: str | None,
         source_scope: SourceScope | None = None,
     ) -> Answer:
@@ -1070,6 +1072,7 @@ class World:
 
             return await resolve_variable(
                 "amount",
+                identity_version=identity_version,
                 entities=names,
                 date_request=date_request,
                 detect_query=query,
@@ -1118,6 +1121,7 @@ class World:
         with recorded() as recorder:
             try:
                 result = resolve_spec_resubmit(
+                    identity_version="spec1",
                     inp=ResubmitIdentityPayload(
                         identity=identity,
                     ),

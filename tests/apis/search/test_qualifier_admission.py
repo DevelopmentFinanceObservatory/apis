@@ -938,6 +938,7 @@ def _vet_state(
 ) -> ResolveState:
     """Build election state with a fixed score so margin checks stay inactive."""
     return ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=[],
         date_request=None,
@@ -1650,6 +1651,7 @@ def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
                     reader=reader_of("a raw query naming two variables"),
                 ),
                 deps=FanOutDeps(
+                    identity_version="spec1",
                     graph=graph,
                     resolver=resolver,
                     admission=admission,
@@ -2083,6 +2085,7 @@ def _run_e2e(
         result = asyncio.run(
             resolve_variable(
                 variable,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=_E2E_QUERY,

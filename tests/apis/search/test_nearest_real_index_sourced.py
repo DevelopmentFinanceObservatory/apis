@@ -107,6 +107,7 @@ _ROLES = {_KEN_DCID: "observationAbout"}
 def _run():
     graph = FakeGraph(nodes=_NODES, obs=_OBS, detect={}, resolve={})
     return _suggest_nearest_real(
+        identity_version="spec1",
         scope_selection=ScopeState(),
         operations=(),
         excluded=frozenset(),

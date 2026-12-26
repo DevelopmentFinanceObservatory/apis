@@ -160,6 +160,7 @@ def make_spec(
     ]
 
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -232,6 +233,7 @@ def make_promoting_spec(purpose_dcid: str | None, place_dcid: str):
     ]
 
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),

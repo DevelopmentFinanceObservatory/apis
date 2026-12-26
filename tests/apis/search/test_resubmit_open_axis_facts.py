@@ -37,6 +37,7 @@ def test_a_widened_axis_the_served_member_still_declares_is_reported_open():
         identity=make_identity(GDP_SHAPE, [ACTIVITY_SOURCE_UNBOUND], entities=entities),
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -77,6 +78,7 @@ def test_a_request_with_no_open_axis_still_publishes_none():
         identity=make_identity(GDP_SHAPE, [ACTIVITY_SOURCE_BOUND], entities=entities),
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),

@@ -172,6 +172,7 @@ def raw_text_events(
             ev
             async for ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph if graph is not None else _CountingGraph(),
                 resolver=resolver,
                 llm=llm,
@@ -489,6 +490,7 @@ def test_the_parsed_and_resubmit_doors_always_resolve(request_input):
     response = asyncio.run(
         resolve_async(
             ResolveRequest(input=request_input),
+            identity_version="spec1",
             graph=FakeGraph(),
             resolver=StubResolver(),
             llm=llm,

@@ -47,6 +47,7 @@ from dfo_apis.search.retrieval.materialise.standard_members import (
     Keep,
     Narrow,
 )
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.closest_match import substituted_measure_fact
@@ -74,6 +75,7 @@ def run_materialise(
     bindings: list[SlotBindingDraft],
     entities: Mapping[str, list[str]],
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     date_request: DateRequest | None,
@@ -94,6 +96,7 @@ def run_materialise(
         shape_draft,
         bindings,
         entities,
+        identity_version=identity_version,
         graph=graph,
         sdmx=sdmx,
         date_request=date_request,

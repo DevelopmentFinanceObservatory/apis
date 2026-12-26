@@ -130,6 +130,7 @@ def _run_mixed_shapes() -> tuple[RegionResult, _RecordingBindLLM]:
     result = asyncio.run(
         resolve_variable(
             detect_query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=detect_query,
@@ -190,6 +191,7 @@ def _run_all_below_threshold() -> RegionResult:
     return asyncio.run(
         resolve_variable(
             detect_query,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=detect_query,
@@ -239,6 +241,7 @@ def _run_recall_floor_empties_pool() -> RegionResult:
     return asyncio.run(
         resolve_variable(
             detect_query,
+            identity_version="spec1",
             entities=[],  # no entity named in this query
             date_request=None,
             detect_query=detect_query,

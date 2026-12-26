@@ -126,6 +126,7 @@ def _resolve_declaring(monkeypatch, declared: str | None, *, unread: bool = Fals
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,

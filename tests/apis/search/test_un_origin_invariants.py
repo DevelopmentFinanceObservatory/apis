@@ -255,6 +255,7 @@ def _search(graph: LiveGraphClient) -> Spec:
     result = asyncio.run(
         resolve_variable(
             QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=QUERY,
@@ -281,6 +282,7 @@ def _served(spec: Spec) -> list[str]:
 
 def _resubmit(graph: LiveGraphClient, spec: Spec) -> RegionResult:
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=spec.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

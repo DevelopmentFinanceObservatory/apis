@@ -162,6 +162,7 @@ def fresh_discover(
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query="aid disbursed",
@@ -208,6 +209,7 @@ def _resubmit(
         identity=fresh_spec.definition.identity.model_copy(update={"entities": identity_entities}),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,
@@ -436,6 +438,7 @@ def _standard_shape_with_origin_inp() -> ResubmitIdentityPayload:
 def test_origin_dcids_against_a_standard_shape_raises_role_incompatible():
     with pytest.raises(EngineInputError) as exc_info:
         resolve_spec_resubmit(
+            identity_version="spec1",
             inp=_standard_shape_with_origin_inp(),
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -459,6 +462,7 @@ def test_a_reversed_requested_window_refuses_before_the_role_check():
     )
     with pytest.raises(EngineInputError) as exc_info:
         resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -914,6 +918,7 @@ def test_place_bound_counts_distinct_refs_per_role_before_graph_work(counts, poi
     )
     with pytest.raises(EngineInputError) as exc_info:
         resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_NoGraph(),
             sdmx=FakeSdmxClient(),
@@ -1103,6 +1108,7 @@ def _pinned_resubmit(monkeypatch, axis: str, binding: IdentityFacetBinding):
         identity=identity.model_copy(update={"facets": {**(identity.facets or {}), axis: binding}}),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(
             nodes=nodes(
@@ -1202,6 +1208,7 @@ def test_a_role_resubmit_whose_years_hold_no_point_names_the_span(monkeypatch, r
     if recipient is not None:
         entities["destination"] = [recipient]
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=identity.model_copy(update={"entities": entities}),
         ),

@@ -369,7 +369,11 @@ def test_a_summed_donor_side_is_served_open_where_a_containing_total_exists(monk
     identity = whole.compiled.identity
     assert "origin" not in identity.entities and identity.open_roles == ["origin"]
     served, _ = served_posted_identity(
-        identity, whole.entries, excluded=frozenset(), coverage=facts.coverage
+        identity,
+        whole.entries,
+        identity_version="spec1",
+        excluded=frozenset(),
+        coverage=facts.coverage,
     )
     assert served == identity
     assert whole.derived.members
@@ -801,6 +805,7 @@ def test_a_whole_serving_fewer_years_than_the_part_refuses():
     reason."""
     rows, extra = provider_fixture._coverage_rows(range(2018, 2025))
     facts = ScopeFacts(
+        identity_version="spec1",
         index=get_index(),
         coverage=FakeCoverageService(build_coverage_index(rows, **extra)).snapshot(),
     )

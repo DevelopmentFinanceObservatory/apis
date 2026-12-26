@@ -35,7 +35,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
-from dfo_apis.stores.specs.issued import issued_version
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_apis.stores.specs.runtime import family_datasets, import_search_query
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -71,7 +71,7 @@ class Edit:
     """The identity members an edit touches and the edit itself."""
 
     members: frozenset[IdentityMember]
-    apply: Callable[[BaseIdentity, OptionBinding, Sequence[OptionBinding]], BaseIdentity]
+    apply: Callable[[BaseIdentity, OptionBinding, Sequence[OptionBinding]], BaseIdentity] | None
 
 
 AXIS_BINDING: Mapping[ScopeAxis, BindingKind] = {
@@ -169,7 +169,11 @@ def _edit_shape(
 
 
 def _edit_provider(
-    identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
+    identity: BaseIdentity,
+    binding: OptionBinding,
+    siblings: Sequence[OptionBinding],
+    *,
+    identity_version: IdentityVersion,
 ) -> BaseIdentity:
     """Bind the stacked composite the option names (`ProviderBinding.provenance`) as the
     identity's source, with the option's window when it sets one (`ProviderBinding.window`) and
@@ -194,7 +198,7 @@ def _edit_provider(
         return spanning_destinations(identity, _with_source(identity, None, kind="stacked"))
     edited = _with_source(identity, binding.provenance, kind="stacked")
     rebound = rebound_destinations(edited, binding.provenance)
-    if follows_latest_year(rebound):
+    if follows_latest_year(rebound, identity_version=identity_version):
         return rebound
     return _with_window(rebound, binding.window)
 
@@ -289,12 +293,12 @@ def counted_bilateral_source(
     return next((row for row in sources if row.dataset == dataset), None)
 
 
-def follows_latest_year(identity: BaseIdentity) -> bool:
+def follows_latest_year(identity: BaseIdentity, *, identity_version: IdentityVersion) -> bool:
     """Whether a dataset of composite `identity` keeps its `latest` window, so that each build
     elects its year: the request issues identity version 2, whose build elects one, and the
     composite reads one line (`reads_one_line`). The Datasets mint refuses any other
     composite's `latest` window."""
-    if identity.requested_window.kind != "latest" or issued_version() != 2:
+    if identity.requested_window.kind != "latest" or identity_version != 2:
         return False
     ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
     return ref is not None and reads_one_line(DECLARED_COMPOSITES[ref])
@@ -358,9 +362,7 @@ EDITS: Mapping[BindingKind, Edit] = {
     "slot": Edit(members=frozenset({"slots", "requested_window"}), apply=_edit_slot),
     "entities": Edit(members=frozenset({"entities"}), apply=_edit_entities),
     "shape": Edit(members=frozenset({"shape", "slots", "facets"}), apply=_edit_shape),
-    "provider": Edit(
-        members=frozenset({"facets", "entities", "requested_window"}), apply=_edit_provider
-    ),
+    "provider": Edit(members=frozenset({"facets", "entities", "requested_window"}), apply=None),
     "side": Edit(members=frozenset({"entities"}), apply=_edit_side),
 }
 """The edit of each binding kind."""
@@ -378,11 +380,17 @@ def applies_in_pass(binding: OptionBinding) -> bool:
 
 
 def apply_binding(
-    identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
+    identity: BaseIdentity,
+    binding: OptionBinding,
+    siblings: Sequence[OptionBinding],
+    *,
+    identity_version: IdentityVersion,
 ) -> BaseIdentity:
     """`identity` edited onto `binding`, among its axis's `siblings`. Raises
     `ScopeTableError` for a binding kind with no edit."""
     edit = EDITS.get(binding.kind)
     if edit is None:
         raise ScopeTableError(f"no identity edit is declared for a {binding.kind!r} binding")
+    if edit.apply is None:
+        return _edit_provider(identity, binding, siblings, identity_version=identity_version)
     return edit.apply(identity, binding, siblings)

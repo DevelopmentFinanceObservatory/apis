@@ -95,6 +95,7 @@ def test_the_preview_reads_the_plans_candidates_and_probes_nothing() -> None:
                 _facet("f-short", "dc/base/Short", range(2018, 2021)),
             ]
         },
+        share_latest_year=False,
         members=[_SV],
         years=None,
         declared=NO_DECLARED_POLICIES,
@@ -199,6 +200,7 @@ def test_a_result_dispatching_outside_its_planned_group_is_never_served(
     without a unit request converting the read."""
     plan = plan_standard(
         {(_SV, _KEN): [replace(_facet("f-a", "prov1", range(2015, 2021)), unit="CurrencyUSD")]},
+        share_latest_year=False,
         members=[_SV],
         years=None,
         declared=NO_DECLARED_POLICIES,
@@ -283,6 +285,7 @@ def test_an_open_role_read_gives_each_series_its_own_rows_and_conversion_record(
             )
             for creditor in (_NOR, _FRA)
         ],
+        share_latest_year=False,
         members=["V"],
         years=None,
         declared=NO_DECLARED_POLICIES,

@@ -116,6 +116,7 @@ def test_a_v2_describe_and_a_v1_resubmit_of_one_identity_key_the_part_memo_apart
     def key() -> str:
         scope = PartMemoScope(
             None,
+            identity_version="spec1",
             request_reads=DegradedReads(),
             build_commit="b",
             today="2026-12-18",

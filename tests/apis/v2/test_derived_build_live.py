@@ -166,7 +166,7 @@ from tests.apis.v2.test_versions_live import (
     inline_builds_left,
 )
 from tests.data_tools.release.support import release_with
-from tests.version_2 import with_no_version_stated
+from tests.version_2 import with_no_admission_policy
 
 # Route 8's inline start, kept before `_held_inline` replaces it.
 _START_INLINE = builds._start_inline
@@ -1448,7 +1448,7 @@ def test_a_stale_version_2_dataset_is_rebuilt_in_the_process_whose_api_issues_ve
         rebuilt = _deliver(rig, _queued(rig, derived, "ops").id)
         return answer.json()["parts"][0]["spec"]["definition"]["identity"], rebuilt.status
 
-    identity, rebuilt = with_no_version_stated(search_then_rebuild)
+    identity, rebuilt = with_no_admission_policy(search_then_rebuild)
 
     assert (identity["identity_version"], rebuilt) == ("spec1", "succeeded")
     for dataset in (base, derived):

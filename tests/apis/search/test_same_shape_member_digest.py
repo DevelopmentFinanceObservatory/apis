@@ -91,7 +91,7 @@ def test_collapse_same_shape_single_slot_merge_counts_the_admitted_union_and_sta
         region_result(spec_b, "var B", earliest_index=1), _population(["sv_b", "sv_z"])
     )
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -118,7 +118,7 @@ def test_collapse_same_shape_roster_merge_counts_the_admitted_union():
         _population(["sv_a", "sv_y"]),
     )
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -143,7 +143,7 @@ def test_collapse_same_shape_no_member_digest_when_a_member_is_inexact():
         _population(["sv_a", "sv_y", "sv_z"], exact=False),
     )
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -166,7 +166,7 @@ def test_collapse_same_shape_no_member_digest_when_a_member_has_no_population():
     r_b = region_result(spec_b, "population of Kenya", earliest_index=1)
     assert r_b.member_population is None
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -217,7 +217,7 @@ def test_collapse_same_shape_where_axis_merge_keeps_the_walk_its_parts_share(
         _sized_population(uganda_admitted),
     )
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -246,7 +246,7 @@ def test_collapse_same_shape_recomputed_member_count_does_not_move_spec_id():
             region_result(spec_b, "population of Kenya", earliest_index=1),
             _population(second_admitted),
         )
-        effective, _residual = collapse_same_shape([r_a, r_b])
+        effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
         return effective[0].spec
 
     distinct = _merge(["sv_a", "sv_x"])

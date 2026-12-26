@@ -77,8 +77,7 @@ def current() -> AnswerProfile:
 
 
 def key_members(profile: AnswerProfile, identity_version: IdentityVersion) -> dict[str, object]:
-    """What a cache key states of the answers under `profile` issued at `identity_version`
-    (`stores.specs.issued.issued_version`): each field that is not its default, under its
+    """What a cache key states of the answers under `profile` issued at `identity_version`: each field that is not its default, under its
     name, and the version where it is 2. A `/api` run adds none."""
     members: dict[str, object] = {
         field.name: value

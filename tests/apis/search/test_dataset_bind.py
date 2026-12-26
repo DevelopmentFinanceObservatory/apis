@@ -370,6 +370,7 @@ def test_an_alternate_whose_bindings_hold_the_pins_mints_the_canonical_spec_id(m
             "measurement_qualifier": imputed.meas_qual_dcid,
         },
         slots,
+        identity_version="spec1",
         open_roles=(),
     )
 

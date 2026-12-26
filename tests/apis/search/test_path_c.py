@@ -261,6 +261,7 @@ class TestStandardPromote:
         """Standard promote with valid SV + entity → definite."""
         inp = self._make_inp()
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -273,6 +274,7 @@ class TestStandardPromote:
         """Five-tuple anchors come from re-reading SV arcs, not from the posted shape."""
         inp = self._make_inp()
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -315,6 +317,7 @@ class TestStandardPromote:
         which the mint refuses, so it answers `variable_not_resolved`."""
         inp = ResubmitIdentityPayload(identity=make_identity(shape, entities=entities))
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -328,6 +331,7 @@ class TestStandardPromote:
         inp = self._make_inp(origin_dcids=["country/USA"])
         with pytest.raises(EngineInputError) as exc_info:
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(),
                 sdmx=FakeSdmxClient(),
@@ -344,6 +348,7 @@ class TestStandardPromote:
         inp = self._make_inp(entity_dcid="NONEXISTENT_ENTITY_XYZ")
         with pytest.raises(EngineInputError) as exc_info:
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(),
                 sdmx=FakeSdmxClient(),
@@ -362,6 +367,7 @@ class TestStandardPromote:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -379,6 +385,7 @@ class TestStandardPromote:
             identity=make_identity(PERSON_COUNT_SHAPE, [unbound_slot], entities=entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -396,6 +403,7 @@ class TestStandardPromote:
         """An identity entity is not a what/how refine constraint."""
         inp = self._make_inp(entity_dcid="country/BRA")
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -408,6 +416,7 @@ class TestStandardPromote:
         """A standard promote without an entity returns `no_data`."""
         inp = self._make_inp(slots=[_ACTIVITY_SOURCE_SLOT], entity_dcid=None)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -527,6 +536,7 @@ def _resubmit_refine(inp: ResubmitIdentityPayload):
     graph = standard_refine_graph()
     family = (PERSON_FEMALE_SV, PERSON_MALE_SV, PERSON_URBAN_FEMALE_SV, _PERSON_RURAL_FEMALE_SV)
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(),
@@ -641,6 +651,7 @@ class TestRefineSupported:
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -663,6 +674,7 @@ class TestRefineSupported:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -688,6 +700,7 @@ class TestRefineSupported:
         )
         graph = FakeGraph()
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(),
@@ -722,6 +735,7 @@ class TestSpecIdIdentityFloor:
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=brazil_entities),
         )
         region_india = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_india,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -729,6 +743,7 @@ class TestSpecIdIdentityFloor:
             options=walk_options(FakeGraph()),
         )
         region_brazil = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_brazil,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -761,6 +776,7 @@ class TestSpecIdIdentityFloor:
             ),
         )
         region_first = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_first,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
             sdmx=FakeSdmxClient(),
@@ -768,6 +784,7 @@ class TestSpecIdIdentityFloor:
             options=walk_options(fake_graph_with_provenances(GDP_INDIA_PROVENANCES)),
         )
         region_promoted = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_promoted,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
             sdmx=FakeSdmxClient(),
@@ -803,6 +820,7 @@ class TestSpecIdIdentityFloor:
             ),
         )
         region_original = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_original,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
             sdmx=FakeSdmxClient(),
@@ -810,6 +828,7 @@ class TestSpecIdIdentityFloor:
             options=walk_options(fake_graph_with_provenances(GDP_INDIA_PROVENANCES)),
         )
         region_edited = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_edited,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
             sdmx=FakeSdmxClient(),
@@ -838,6 +857,7 @@ class TestSpecIdIdentityFloor:
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
         )
         region_a = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_a,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -845,6 +865,7 @@ class TestSpecIdIdentityFloor:
             options=walk_options(FakeGraph()),
         )
         region_b = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_b,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),

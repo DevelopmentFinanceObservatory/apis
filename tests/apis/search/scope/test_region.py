@@ -86,6 +86,7 @@ def _facts(
     regions_by_members: bool = False,
 ) -> ScopeFacts:
     return ScopeFacts(
+        identity_version="spec1",
         index=get_index(),
         coverage=empty_coverage_snapshot(),
         part=PartFacts(
@@ -403,6 +404,7 @@ def test_a_region_the_oecd_counts_otherwise_has_no_axis_off_dac_data():
     row = next(r for r in REGION_READINGS if r.region == "SubSaharanAfrica")
     _summed, listed, _group = _oecd_case(row)
     facts = ScopeFacts(
+        identity_version="spec1",
         index=get_index(),
         coverage=empty_coverage_snapshot(),
         part=PartFacts(

@@ -784,6 +784,7 @@ def _first_answer(case: _Case, graph: _Graph) -> RegionResult:
     return asyncio.run(
         resolve_variable(
             case.route.query,
+            identity_version="spec1",
             entities=entities,
             date_request=case.date_request,
             detect_query=case.route.query,
@@ -816,6 +817,7 @@ def _resubmit(
     arcs = graph.member_arcs()
     walked = {sv: arcs[sv] for sv in stat_vars or _stat_vars(spec)}
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=identity,
         ),

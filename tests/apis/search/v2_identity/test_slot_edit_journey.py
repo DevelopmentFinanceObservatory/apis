@@ -97,7 +97,9 @@ def first(monkeypatch: pytest.MonkeyPatch) -> Spec:
         monkeypatch.setattr(
             module, "get_coverage_service", lambda: search_core.get_coverage_service()
         )
-    return provider._ask("health aid from the United States to Kenya", time="2015-2020")
+    return provider._ask(
+        "health aid from the United States to Kenya", identity_version=2, time="2015-2020"
+    )
 
 
 def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
@@ -257,7 +259,9 @@ def two_donors(monkeypatch: pytest.MonkeyPatch) -> Spec:
         monkeypatch.setattr(
             module, "get_coverage_service", lambda: search_core.get_coverage_service()
         )
-    return provider._ask("health aid from the United States to Kenya", time="2015-2020")
+    return provider._ask(
+        "health aid from the United States to Kenya", identity_version=2, time="2015-2020"
+    )
 
 
 def _page(client: TestClient, dataset_id: str, role: str) -> dict[str, Any]:
@@ -413,6 +417,7 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
     )
     with bound_release(origin_release({dcid: node["arcs"] for dcid, node in nodes.items()})):
         region = resolve_spec_resubmit(
+            identity_version=2,
             inp=ResubmitIdentityPayload(identity=identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -478,7 +483,7 @@ def test_an_option_states_nothing_of_the_dataset_route_5_gives_for_it_while_that
     # The imputed table starts later than the CRS, so the inclusive scope states its years.
     provider._cover(monkeypatch, range(2016, 2024))
     words, time = asked
-    spec = provider._ask(f"{words} from the United States to Kenya", time=time)
+    spec = provider._ask(f"{words} from the United States to Kenya", identity_version=2, time=time)
     stored = _stored(spec)
     client = TestClient(
         _app(

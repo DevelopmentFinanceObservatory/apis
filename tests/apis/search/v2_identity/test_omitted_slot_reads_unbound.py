@@ -103,7 +103,8 @@ def _resubmitted(document: dict[str, Any]) -> Part:
     """The part a spec1 identity entry answers for `document`."""
     entry = {"entry_kind": "identity", "variable_text": "gdp", "identity": document}
     (part,) = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput.model_validate({"entries": [entry]}))
+        ResolveRequest(input=DatasetResubmitInput.model_validate({"entries": [entry]})),
+        identity_version=2,
     ).parts
     return part
 
@@ -113,7 +114,9 @@ def _described(document: dict[str, Any], *, graph: FakeGraph | None = None) -> P
     or the fixture graph."""
     stored = BaseIdentity.model_validate(document)
     entry = DescribeEntry(dataset_id=identity_spec_id(stored), identity=stored)
-    (part,) = offline_resolve(DescribeRequest(input=DescribeInput(entry=entry)), graph=graph).parts
+    (part,) = offline_resolve(
+        DescribeRequest(input=DescribeInput(entry=entry)), identity_version=2, graph=graph
+    ).parts
     return part
 
 

@@ -86,7 +86,13 @@ def test_a_share_of_a_sibling_part_answers_both_amounts(
     body = {"kind": "parsed", "raw_query": query, "user_message": query, "parts": parts}
     request = ResolveRequest(input=ParsedInput.model_validate(body))
     response = asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=FakeLLM(),
+            sdmx=FakeSdmxClient(),
+        )
     )
     assert isinstance(response, Resolution)
     assert [part.variable_text for part in response.parts] == [p["variable_text"] for p in parts]
@@ -129,6 +135,7 @@ def _read(query: str, target: dict) -> tuple[Resolution, dict[str, bool], list[b
         response = asyncio.run(
             resolve_async(
                 ResolveRequest(input=post),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=_ElectFirstLLM(),
                 sdmx=FakeSdmxClient(),

@@ -148,6 +148,7 @@ def _resolve(
     date_request: DateRequest | None = None,
 ) -> Materialised:
     result = standard_resolve(
+        identity_version="spec1",
         shape=shape,
         bindings=bindings or [],
         entities={},
@@ -410,6 +411,7 @@ def test_a_presence_read_beside_a_subject_entity_raises() -> None:
 
     with pytest.raises(AssertionError, match=_KEN):
         standard_resolve(
+            identity_version="spec1",
             shape=_shape(_FEMALE),
             bindings=[],
             entities={"observationAbout": [_KEN]},
@@ -528,7 +530,7 @@ def test_both_plans_give_the_same_answer(monkeypatch) -> None:
 _BREAKDOWNS = [f"Count_Death_Breakdown{i}DefaultScope" for i in range(6)]
 _THREE = (_GHA, _KEN, _TZA)
 
-# The bytes of an observation GET's URL that fit two short StatVars at two places, not three.
+# The byte limit for an observation GET URL that fit two short StatVars at two places, not three.
 _TWO_VARIABLES = 200
 
 
@@ -581,6 +583,7 @@ def test_an_answer_naming_one_member_reads_the_family_only_until_its_election_se
     )
 
     result = standard_resolve(
+        identity_version="spec1",
         shape=shape,
         bindings=[],
         entities={},

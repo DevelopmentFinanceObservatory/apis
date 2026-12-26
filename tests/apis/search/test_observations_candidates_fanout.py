@@ -214,6 +214,7 @@ def run_candidate_unit(
     return asyncio.run(
         resolve_variable(
             UNIT_CAND_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=UNIT_CAND_QUERY,
@@ -390,6 +391,7 @@ def test_candidates_sse_trailing_facet_options_match_buffered_embed():
         async with scoped_concurrency():
             result = await resolve_variable(
                 UNIT_CAND_QUERY,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=UNIT_CAND_QUERY,
@@ -444,6 +446,7 @@ def test_single_spec_sse_trailing_facet_options_unchanged():
         async with scoped_concurrency():
             result = await resolve_variable(
                 UNIT_CAND_QUERY,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=UNIT_CAND_QUERY,
@@ -497,6 +500,7 @@ def test_candidates_lone_survivor_collapse_launches_place_options_task():
             async with scoped_concurrency():
                 result = await resolve_variable(
                     UNIT_CAND_QUERY,
+                    identity_version="spec1",
                     entities=["Kenya"],
                     date_request=None,
                     detect_query=UNIT_CAND_QUERY,
@@ -581,6 +585,7 @@ def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(m
         resolve_task = asyncio.create_task(
             resolve_variable(
                 UNIT_CAND_QUERY,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=UNIT_CAND_QUERY,
@@ -668,6 +673,7 @@ def test_a_collapsed_survivor_labels_its_preview_from_its_member_facts(stream: b
         async with scoped_concurrency():
             result = await resolve_variable(
                 UNIT_CAND_QUERY,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=UNIT_CAND_QUERY,

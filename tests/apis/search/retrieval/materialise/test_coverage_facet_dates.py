@@ -113,6 +113,7 @@ def _resolve(
         _shape(),
         [],
         entities,
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
         date_request=(

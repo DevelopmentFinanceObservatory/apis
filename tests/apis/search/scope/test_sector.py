@@ -820,7 +820,9 @@ def test_every_declared_grouping_is_read_from_a_word_the_matcher_reads_on_its_sy
 
 
 def _facts() -> ScopeFacts:
-    return ScopeFacts(index=get_index(), coverage=empty_coverage_snapshot())
+    return ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=empty_coverage_snapshot()
+    )
 
 
 def _base(binding: dict | None) -> BaseIdentity:

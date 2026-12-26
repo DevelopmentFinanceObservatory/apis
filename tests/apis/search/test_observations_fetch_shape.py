@@ -123,6 +123,7 @@ def test_build_observations_candidate_with_no_facet_dispatchable_still_warns():
                 Facet(earliest_date="2020", latest_date="2020", obs_count=1, dates=("2020",))
             ]
         },
+        share_latest_year=False,
         members=["Count_Person"],
         years=None,
         declared=NO_DECLARED_POLICIES,

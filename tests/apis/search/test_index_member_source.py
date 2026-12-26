@@ -266,6 +266,7 @@ def test_standard_resolve_confirms_an_index_sourced_member_never_in_the_recall_p
         shape,
         [],
         {"observationAbout": [recipient]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -441,6 +442,7 @@ def test_the_resolver_reads_the_dataset_a_source_binding_names():
         shape,
         [*bindings, source_binding(IMPUTED_PROVENANCE)],
         {"financingRecipient": ["country/KEN"]},
+        identity_version="spec1",
         graph=FakeGraph(
             nodes={
                 row.dcid: {

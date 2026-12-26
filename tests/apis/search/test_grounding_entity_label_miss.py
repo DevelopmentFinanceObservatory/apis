@@ -204,7 +204,9 @@ def test_spec_id_distinguishes_two_different_missed_entities():
         )
         entity_objects_data, role_refs = result[5], result[1]
         entities = [_build_entity(rd, er, etr, role_refs) for rd, er, etr in entity_objects_data]
-        return compute_spec_id(PERSON_COUNT_SHAPE, slots=[], entities=entities, open_roles=())
+        return compute_spec_id(
+            PERSON_COUNT_SHAPE, identity_version="spec1", slots=[], entities=entities, open_roles=()
+        )
 
     assert _spec_id_for("country/AAA") != _spec_id_for("country/BBB")
 

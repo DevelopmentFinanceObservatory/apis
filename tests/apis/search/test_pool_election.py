@@ -259,6 +259,7 @@ async def _resolving(
 ) -> RegionResult:
     return await resolve_variable(
         query,
+        identity_version="spec1",
         entities=list(entities),
         date_request=None,
         detect_query=query,

@@ -136,6 +136,7 @@ def test_a_standard_answer_states_the_rows_its_mint_wrote(name: str) -> None:
                 candidates=facets,
             )
         ],
+        share_latest_year=False,
         members=[series["stat_var"]],
         years=plan_years(_date_request(case["requested_window"])),
         declared=NO_DECLARED_POLICIES,

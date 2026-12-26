@@ -106,7 +106,7 @@ def _run(
                 return alternate_unsupported
             elif alternate_reason is not None:
                 return NoDataDraft(reason=alternate_reason)
-            return _real_materialise(shape, *args, **kwargs)
+            return _real_materialise(shape, *args, identity_version="spec1", **kwargs)
 
         assert monkeypatch is not None
         monkeypatch.setattr("search.engine.region.materialise_step.materialise", _fake_materialise)
@@ -121,6 +121,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             "indicators in Kenya",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="indicators in Kenya",
@@ -405,6 +406,7 @@ def test_place_less_split_ownership_no_matching_slice_defers_to_mint_with_flagge
     result = asyncio.run(
         resolve_variable(
             _PC_NO_ENTITY_QUERY,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=_PC_NO_ENTITY_QUERY,
@@ -461,6 +463,7 @@ def test_place_less_per_capita_fully_asserted_member_reports_denominator_not_ava
     result = asyncio.run(
         resolve_variable(
             _PC_FULLY_ASSERTED_QUERY,
+            identity_version="spec1",
             posted_quantity=ParsedQuantity(form="per_person"),
             entities=[],
             date_request=None,

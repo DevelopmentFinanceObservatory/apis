@@ -119,6 +119,7 @@ def _resubmit(where_slot: Slot, obs: dict):
         ),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_graph(obs),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -278,6 +279,7 @@ def test_unresolvable_base_entity_alongside_valid_where_set_is_inert():
         ),
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_graph(obs),
         sdmx=FakeSdmxClient(observations={}, availability={}),

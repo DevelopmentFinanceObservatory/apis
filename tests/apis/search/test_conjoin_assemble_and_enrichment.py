@@ -123,7 +123,7 @@ def test_the_envelope_total_covers_building_the_parts(monkeypatch, assemble):
     if assemble == "one":
         response = assemble_region(region, **kwargs)
     else:
-        response, _effective = combine_regions([region], **kwargs)
+        response, _effective = combine_regions([region], identity_version="spec1", **kwargs)
 
     assert response.diagnostics.timing_ms is not None
     assert response.diagnostics.timing_ms.total == 250
@@ -199,6 +199,7 @@ def test_combine_regions_default_echo_uses_raw_text():
     ]
     response, _effective = combine_regions(
         regions,
+        identity_version="spec1",
         query="population and GDP",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -232,6 +233,7 @@ def test_combine_regions_no_data_part_carries_gate_and_alternate_match():
 
     response, _effective = combine_regions(
         regions,
+        identity_version="spec1",
         query="population and GDP",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -639,6 +641,7 @@ def test_combine_regions_supplied_echo_used_verbatim():
     supplied = _resubmit_echo("population and GDP")
     response, _effective = combine_regions(
         regions,
+        identity_version="spec1",
         query="population and GDP",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -663,6 +666,7 @@ def test_combine_regions_full_collapse_threads_echo():
     supplied = _resubmit_echo("grants and loans")
     response, _effective = combine_regions(
         regions,
+        identity_version="spec1",
         query="grants and loans",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -687,7 +691,9 @@ def test_each_doubted_part_of_a_merge_marks_the_merged_readings(doubted):
         )
         for i, (name, closest_only) in enumerate(zip(("grants", "loans"), doubted, strict=True))
     ]
-    response, _effective = combine_regions(regions, **_assemble_kwargs(regions[0]))
+    response, _effective = combine_regions(
+        regions, identity_version="spec1", **_assemble_kwargs(regions[0])
+    )
 
     assert response.parts[0].spec.spec_id == response.parts[1].spec.spec_id
     said = [[d.text for d in p.departures if d.code == "closest_match"] for p in response.parts]
@@ -713,7 +719,7 @@ def test_collapse_same_shape_propagates_enum_value_kind():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -791,6 +797,7 @@ def test_reconcile_after_collapse_relaunches_merged_region_against_its_own_spec_
 
         _response, effective = combine_regions(
             [r_a, r_b, r_c],
+            identity_version="spec1",
             query="var A and var B and var C",
             extra_warnings=[],
             start_ms=now_ms(),
@@ -857,6 +864,7 @@ def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_respon
 
         response, effective = combine_regions(
             [r_a, r_b],
+            identity_version="spec1",
             query="var A and var B",
             extra_warnings=[],
             start_ms=now_ms(),
@@ -873,6 +881,7 @@ def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_respon
             ev
             async for ev in _stream_slot_options(
                 streaming_regions,
+                identity_version="spec1",
                 deadline=time.monotonic() + 5,
                 warnings_out=warnings_out,
                 late_departures_out=[],
@@ -898,6 +907,7 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
     async def _body():
         call_log: list[str] = []
         spec_a = build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
@@ -916,6 +926,7 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
             requested_window=TimeWindow(start_year=2015, end_year=2020),
         )
         spec_b = build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
@@ -949,6 +960,7 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
 
         response, effective = combine_regions(
             [r_a, r_b],
+            identity_version="spec1",
             query="var A and var B",
             extra_warnings=[],
             start_ms=now_ms(),
@@ -972,6 +984,7 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
             event
             async for event in _stream_slot_options(
                 streaming_regions,
+                identity_version="spec1",
                 deadline=time.monotonic() + 5,
                 warnings_out=warnings_out,
                 late_departures_out=[],
@@ -1072,6 +1085,7 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
 
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", _resubmit)
     reads = ComponentReads(
+        identity_version="spec1",
         graph=cast(Any, None),
         sdmx=cast(Any, None),
         coverage=cast(Any, None),
@@ -1099,7 +1113,7 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
             ),
         ]
         response, effective = combine_regions(
-            regions, **_assemble_kwargs(regions[0], preview_reads=reads)
+            regions, identity_version="spec1", **_assemble_kwargs(regions[0], preview_reads=reads)
         )
         late: list = []
         # The merged preview's task is request-owned (`composite_answer.IdentityPreview`).
@@ -1108,6 +1122,7 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
             await asyncio.gather(*(cancel_and_await(t) for t in stale), return_exceptions=True)
             async for _event in _stream_slot_options(
                 streaming,
+                identity_version="spec1",
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
                 late_departures_out=late,

@@ -138,6 +138,7 @@ def _elect_and_decide(
                 date_request=state.date_request,
                 selection=copy.deepcopy(state.scope_selection),
                 facts=ElectionFacts(
+                    identity_version="spec1",
                     coverage=state.coverage,
                     operations=state.operations,
                     excluded=state.excluded_sources,
@@ -485,7 +486,7 @@ def test_a_finished_answer_decided_again_chooses_no_composite(
 
     def deciding(spec: Any, **kwargs: Any) -> Any:
         decided_again.append(spec.spec_id)
-        return decide_spec_scope(spec, **kwargs)
+        return decide_spec_scope(spec, identity_version="spec1", **kwargs)
 
     monkeypatch.setattr(scope_decision, "decide_spec_scope", deciding)
     related, release = slow_related_reads(monkeypatch)
@@ -893,7 +894,12 @@ def test_a_reversed_window_elects_no_reading(
             empty_place_context(),
             date_request=None,
             selection=ScopeState(),
-            facts=ElectionFacts(coverage=cast(Any, None), operations=(), excluded=frozenset()),
+            facts=ElectionFacts(
+                identity_version="spec1",
+                coverage=cast(Any, None),
+                operations=(),
+                excluded=frozenset(),
+            ),
         )
 
     if raises:
@@ -1004,7 +1010,10 @@ def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
         date_request=state.date_request,
         selection=ScopeState(),
         facts=ElectionFacts(
-            coverage=state.coverage, operations=state.operations, excluded=state.excluded_sources
+            identity_version="spec1",
+            coverage=state.coverage,
+            operations=state.operations,
+            excluded=state.excluded_sources,
         ),
     )
 
@@ -1029,7 +1038,10 @@ def test_the_elections_of_one_part_s_reads_share_one_set_of_scope_facts(
 
     monkeypatch.setattr(reading, "choose_provider", choosing)
     facts = ElectionFacts(
-        coverage=state.coverage, operations=state.operations, excluded=state.excluded_sources
+        identity_version="spec1",
+        coverage=state.coverage,
+        operations=state.operations,
+        excluded=state.excluded_sources,
     )
     node, members = state.place, dataclasses.replace(state.place)
 

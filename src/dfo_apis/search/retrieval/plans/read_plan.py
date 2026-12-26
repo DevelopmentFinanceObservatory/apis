@@ -165,12 +165,16 @@ def _range_years(
     return years
 
 
-def reads_dates(date_request: DateRequest | None, places: Collection[str] = ()) -> bool:
+def reads_dates(
+    date_request: DateRequest | None, places: Collection[str] = (), *, share_latest_year: bool
+) -> bool:
     """Whether a facet read that elects for `date_request` reads each facet's dates: under a
     range alone, the one window an election judges by dates
     (`dfo_data_tools.materialise.facets.facets.overlaps_window`), as a mint's probe does, and under
     `latest` where the answer names `places` (`names_places`)."""
-    return date_request is not None and (not date_request.latest or names_places(places))
+    return date_request is not None and (
+        not date_request.latest or names_places(places, share_latest_year=share_latest_year)
+    )
 
 
 @dataclass(frozen=True)
@@ -966,6 +970,7 @@ def plan_role_read(
     if mode is not PreviewMode.ROLE_BULK:
         return plan_pairs(
             pair_series(members),
+            share_latest_year=False,
             members=members,
             years=years,
             roles=roles,
@@ -997,6 +1002,7 @@ _HELD_NATIONAL_CURRENCY = NationalCurrency(role="observationAbout")
 def plan_standard(
     facets_by_series: Mapping[tuple[str, str], Sequence[Facet]],
     *,
+    share_latest_year: bool,
     members: Sequence[str],
     years: PlanYears,
     scope: bool = False,
@@ -1021,6 +1027,7 @@ def plan_standard(
             for (sv, entity), facets in facets_by_series.items()
             if sv in kept
         ),
+        share_latest_year=share_latest_year,
         members=members,
         years=years,
         scope=scope,

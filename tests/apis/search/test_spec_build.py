@@ -174,6 +174,7 @@ class TestBuildSpecStatVars:
 
     def _build(self, stat_vars: list[StatVar], **kwargs) -> Spec:
         return build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
@@ -543,6 +544,7 @@ class TestBuildSpecEntityGroups:
         entities = [Entity(ref=GraphRef(ref=d, label=d), role=origin) for d in origin_dcids]
         entities.append(Entity(ref=GraphRef(ref="country/ETH", label="Ethiopia"), role=destination))
         return build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),

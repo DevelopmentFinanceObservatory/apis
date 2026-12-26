@@ -450,6 +450,7 @@ def test_the_final_sentence_event_states_no_slot_default():
                     input=RawTextInput(query="aid flows to Kenya"),
                     response_options=ResolveOptions(),
                 ),
+                identity_version="spec1",
                 graph=e2e_graph_for("aid flows"),
                 llm=OpenFlowAndSectorBindLLM(reading("aid flows")),
                 sdmx=EMPTY_SDMX,

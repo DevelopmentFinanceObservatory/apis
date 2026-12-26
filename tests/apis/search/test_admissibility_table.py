@@ -1759,6 +1759,7 @@ def resolve_gdp_of_kenya(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=list(places),
             date_request=None,
             detect_query=query,
@@ -2526,6 +2527,7 @@ def test_a_nominal_span_around_the_year_keeps_the_only_reading_holding_it():
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=DateRequest(
                 window=TimeWindow(start_year=2015, end_year=2015), latest=False
@@ -2649,6 +2651,7 @@ def _part(
 
     places = places or {}
     state = ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=list(places),
         date_request=None,

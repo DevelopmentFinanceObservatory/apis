@@ -242,6 +242,7 @@ def _collapse(regions, coverage: CoverageIndex):
     """`collapse_same_shape` judging the merged facet options over `coverage`."""
     return collapse_same_shape(
         regions,
+        identity_version="spec1",
         facet_options_for=functools.partial(
             _maybe_build_facet_options, graph=FakeGraph(), coverage=coverage, deadline=None
         ),
@@ -349,6 +350,7 @@ def _crs_region(
     # The conversion catalogue a unit request's offers and counts read.
     with bound_conversion_catalogue(catalogue if converts else None):
         return resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(
                 identity=definition.identity if definition is not None else edited
             ),
@@ -564,6 +566,7 @@ def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list
         shape,
         bindings,
         slot_options,
+        identity_version="spec1",
         entities={"observationAbout": ["country/KEN"]},
         date_request=None,
         graph=FakeGraph(),
@@ -660,7 +663,7 @@ def test_a_merged_menu_counts_a_series_two_members_serve_once():
         1,
     )
 
-    [merged], _residual = collapse_same_shape([kenya, ethiopia])
+    [merged], _residual = collapse_same_shape([kenya, ethiopia], identity_version="spec1")
 
     assert _menu(merged.spec, _PURPOSE) == {"CRSPurposeCode110": 3, "CRSPurposeCode120": 1}
 
@@ -746,6 +749,7 @@ def _debt_resubmit(monkeypatch: pytest.MonkeyPatch, *, rows: list = _DS_ROWS, **
     release = origin_release({dcid: _ds_arcs(dcid) for dcid in _DS_CONSTRAINTS})
     with bound_release(release):
         return resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(
                 identity=identity,
             ),
@@ -1452,6 +1456,7 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
             )
         ],
         [_gender_options("Female", "Male")],
+        identity_version="spec1",
         entities={"observationAbout": [_KEN]},
         date_request=None,
         graph=FakeGraph(obs=obs),
@@ -1472,6 +1477,7 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
         entities=[subject_entity(_KEN)],
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=identity,
         ),
@@ -1638,6 +1644,7 @@ def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
         shape,
         [],
         [],
+        identity_version="spec1",
         entities={},
         date_request=None,
         graph=FakeGraph(),

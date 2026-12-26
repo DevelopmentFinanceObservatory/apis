@@ -446,6 +446,7 @@ def _resolve_live(upstream: _Upstream) -> Spec:
     region = asyncio.run(
         resolve_variable(
             "amount",
+            identity_version="spec1",
             entities=upstream.entities,
             date_request=None,
             detect_query=upstream.query,

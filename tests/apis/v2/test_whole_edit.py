@@ -24,7 +24,7 @@ from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLa
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.stored_scope import read_stored_scope
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.v2 import definitions, scope_edit, whole_edit
@@ -197,10 +197,14 @@ def _asked_part(*, published: bool) -> Callable[[pytest.MonkeyPatch], _WholeCase
                 },
             )
             row = basis_fixture._CELLS["donor-only-2019"]
-            spec = basis_fixture._ask(row.variable, time=row.time, recipient=row.recipient)
+            spec = basis_fixture._ask(
+                row.variable, time=row.time, recipient=row.recipient, identity_version=2
+            )
         else:
             basis_fixture._cover(monkeypatch, basis_fixture._DAC1_MEMBERS)
-            spec = basis_fixture._ask("health aid", time="2023", recipient=False)
+            spec = basis_fixture._ask(
+                "health aid", time="2023", recipient=False, identity_version=2
+            )
         scope = spec.resolved.scope_choices
         assert scope is not None
         coverage = search_core.get_coverage_service().snapshot()
@@ -278,10 +282,10 @@ def _version_1(case: _WholeCase) -> tuple[PartScope, PartScope | _Refused]:
         scope_entries=list(case.entries),
         entity_groups=case.groups,
     )
-    part = _compiled_scope(entry, index=0, coverage=case.coverage)
+    part = _compiled_scope(entry, identity_version=2, index=0, coverage=case.coverage)
     asked = entry.model_copy(update={"whole": _request(case)})
     try:
-        return part, _compiled_scope(asked, index=0, coverage=case.coverage)
+        return part, _compiled_scope(asked, identity_version=2, index=0, coverage=case.coverage)
     except EngineInputError as refused:
         assert refused.cause is not None
         alternatives = tuple((a.ref, a.label) for a in refused.alternatives or ())
@@ -293,7 +297,7 @@ def _request(case: _WholeCase) -> WholeRequest:
 
 
 @pytest.mark.parametrize("name", list(_WHOLE_CASES))
-@issuing(2)
+@admitting(2)
 def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
     monkeypatch: pytest.MonkeyPatch, name: str
 ):
@@ -322,7 +326,7 @@ def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
     assert member.get("rebind", {}).get("id") == derived.rebind
 
 
-@issuing(2)
+@admitting(2)
 def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.MonkeyPatch):
     """A part asking for the latest year whose provider whole is the inclusive composite:
     the part keeps `latest`, and the whole reads the one year its tables both cover, so the
@@ -339,7 +343,7 @@ def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.M
     assert window.kind == "range" and window.start_year == window.end_year
 
 
-@issuing(2)
+@admitting(2)
 def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elects_its_year(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -352,7 +356,9 @@ def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elec
     part, _ = _version_1(case)
     base = part.compiled.identity
 
-    edited = read_stored_scope(base, coverage=case.coverage).compile([switch("provider:inclusive")])
+    edited = read_stored_scope(base, identity_version=2, coverage=case.coverage).compile(
+        [switch("provider:inclusive")]
+    )
 
     assert isinstance(edited, PartScope)
     window = edited.compiled.identity.requested_window
@@ -360,7 +366,7 @@ def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elec
     composite = edited.compiled.identity.model_copy(
         update={"requested_window": IdentityWindowLatest()}
     )
-    stored = read_stored_scope(composite, coverage=case.coverage)
+    stored = read_stored_scope(composite, identity_version=2, coverage=case.coverage)
     untabled = dataclasses.replace(stored, tables=dataclasses.replace(stored.tables, tables={}))
     assert untabled.tables.held == ()
     for scope in (stored, untabled):
@@ -463,7 +469,9 @@ def test_the_options_of_a_version_1_base_ignore_an_open_slot_its_dataset_fixes(
 
     whole = described_fixture.IMPUTED
     base = BaseIdentity.model_validate(whole)
-    scope = read_stored_scope(base, coverage=search_core.get_coverage_service().snapshot())
+    scope = read_stored_scope(
+        base, identity_version=2, coverage=search_core.get_coverage_service().snapshot()
+    )
     option = next(choice.active for choice in scope.compile(()).choices)
 
     opened = described_fixture.with_slots(whole, **{slot: described_fixture.UNBOUND})

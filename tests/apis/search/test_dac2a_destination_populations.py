@@ -63,6 +63,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import composite as scope_composite
 from dfo_apis.search.scope.axes import provider, provider_options
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -374,11 +375,15 @@ def ended_state(
 
 
 def resolve_resubmit(
-    identity: BaseIdentity, *, held: dict[tuple[str, str, str], int] = HELD
+    identity: BaseIdentity,
+    *,
+    identity_version: IdentityVersion = "spec1",
+    held: dict[tuple[str, str, str], int] = HELD,
 ) -> DefinitePart:
     return definite_part(
         offline_resolve(
             resubmit_request(identity),
+            identity_version=identity_version,
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
             sdmx=fake_sdmx(held),
@@ -616,6 +621,7 @@ def _converted(
     monkeypatch: pytest.MonkeyPatch,
     scenario: str,
     *,
+    identity_version: IdentityVersion = "spec1",
     unit_text: str,
     rate_years: dict[str, set[int]],
     deflator_years: set[int],
@@ -632,6 +638,7 @@ def _converted(
         return definite_part(
             offline_resolve(
                 request,
+                identity_version=identity_version,
                 graph=graph,
                 llm=ScriptedLLM(VARIABLE),
                 sdmx=fake_sdmx(unit="CurrencyUSD"),
@@ -1170,7 +1177,11 @@ def test_a_component_counts_the_places_every_role_key_binds(
     identity = base_identity(DAC2A).model_dump(mode="json", exclude_none=True)
     del identity["facets"]
     del identity["open_roles"]
-    facts = ScopeFacts(index=get_index(), coverage=FakeCoverageService(_coverage).snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1",
+        index=get_index(),
+        coverage=FakeCoverageService(_coverage).snapshot(),
+    )
 
     def years(entities: dict[str, list[str]]) -> dict[int, int]:
         return dict(

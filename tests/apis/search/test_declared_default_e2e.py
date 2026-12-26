@@ -75,6 +75,7 @@ def test_grants_question_with_no_flow_type_defaults_crs_type_of_flow_to_oda():
     result = asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -111,6 +112,7 @@ def test_a_flow_type_named_in_text_keeps_its_own_binding_not_the_default():
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -140,6 +142,7 @@ def test_non_concessional_aid_still_refuses_qualifier_not_bound():
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,

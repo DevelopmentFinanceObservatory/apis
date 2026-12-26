@@ -45,6 +45,7 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import elect_latest_window
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -339,6 +340,7 @@ async def resolve_candidates_entry(
     index: int,
     entry: ResubmitCandidatesEntry,
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     materialise_graph: GraphReader | None,
@@ -366,7 +368,7 @@ async def resolve_candidates_entry(
     posting it does. Each candidate is served with the entry's `excluded_sources`, as an
     identity entry's identity is, and the part keeps them, so its entry posts them again.
     """
-    facts = ScopeFacts(index=get_index(), coverage=coverage)
+    facts = ScopeFacts(identity_version=identity_version, index=get_index(), coverage=coverage)
     excluded = frozenset(entry.excluded_sources)
 
     def _promote(candidate: ResubmitCandidate) -> RegionResult:
@@ -378,7 +380,11 @@ async def resolve_candidates_entry(
         # A candidate has no scope entries, so the included entry a served bilateral line
         # would report has no scope to state it.
         posted, _ = served_posted_identity(
-            candidate.identity, None, excluded=excluded, coverage=coverage
+            candidate.identity,
+            None,
+            identity_version=identity_version,
+            excluded=excluded,
+            coverage=coverage,
         )
         identity = elect_latest_window(posted, facts)
         # The table identity of the posted one stands where the window election and the
@@ -387,6 +393,7 @@ async def resolve_candidates_entry(
             table = composite_table_identity(identity, pointer="/input/identity", coverage=coverage)
         # A composite is minted as itself (`ResubmitIdentityPayload.composite`).
         return resolve_spec_resubmit(
+            identity_version=identity_version,
             inp=ResubmitIdentityPayload(
                 identity=table.identity,
                 entity_groups=candidate.entity_groups,
@@ -429,6 +436,7 @@ async def resolve_candidates_entry(
 async def resolve_parsed_entries(
     entries: list[tuple[int, ResubmitParsedEntry]],
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     resolver: EntityResolver,
     admission: Admission,
@@ -469,6 +477,7 @@ async def resolve_parsed_entries(
     async for _ev in run_parts(
         request,
         deps=FanOutDeps(
+            identity_version=identity_version,
             graph=graph,
             resolver=resolver,
             admission=admission,

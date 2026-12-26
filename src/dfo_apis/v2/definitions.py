@@ -553,7 +553,9 @@ def _options_definition(
     base = stored_base(known)
     with runtime.request_scope():
         try:
-            stored = read_stored_scope(base, coverage=get_coverage_service().snapshot())
+            stored = read_stored_scope(
+                base, coverage=get_coverage_service().snapshot(), identity_version=2
+            )
         except ScopeTableError as exc:
             raise not_applicable(known.dataset.id, exc) from None
         return options_definition(stored, options, base_id=known.dataset.id)

@@ -196,6 +196,7 @@ def answered(
     with bound_conversion_catalogue(catalogue):
         response = offline_resolve(
             request,
+            identity_version=2,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             materialise_graph=SampleReader(serve=False, arcs=walk_arcs(graph) | arcs),

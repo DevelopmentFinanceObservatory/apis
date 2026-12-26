@@ -176,6 +176,7 @@ def run(
     return asyncio.run(
         resolve_variable(
             variable_text,
+            identity_version="spec1",
             entities=entities,
             date_request=date_request,
             detect_query=role_query,
@@ -404,6 +405,7 @@ def test_candidate_filtering_keeps_every_named_provider(monkeypatch):
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Norway", "USA", "Kenya"],
             date_request=None,
             detect_query="aid from Norway and USA to Kenya",
@@ -753,6 +755,7 @@ def _relaxed_usa_to_kenya(monkeypatch, date_request: DateRequest | None):
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["USA", "Kenya"],
             date_request=date_request,
             detect_query=role_query,
@@ -1256,6 +1259,7 @@ def _candidates_with_flagged_alt(
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Norway", "Kenya"],
             date_request=None,
             detect_query=role_query,

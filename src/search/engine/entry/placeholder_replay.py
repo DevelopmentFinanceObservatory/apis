@@ -45,6 +45,7 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS, settings
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -143,6 +144,7 @@ _EXPECTED_FAILURES = (TimeoutError, EngineInfraError, EngineInputError)
 async def replayed_regions(
     entries: list[tuple[int, ResubmitPlaceholderEntry]],
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     resolver: EntityResolver,
     admission: Admission,
@@ -173,6 +175,7 @@ async def replayed_regions(
         try:
             regions = await resolve_parsed_entries(
                 [(index, ResubmitParsedEntry(part=entry.form))],
+                identity_version=identity_version,
                 graph=graph,
                 resolver=resolver,
                 admission=admission,

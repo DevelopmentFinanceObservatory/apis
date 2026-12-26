@@ -175,7 +175,10 @@ def _relaxation_ctx(**changes: object) -> SimpleNamespace:
             "scope_selection": ScopeState(),
             "operations": (),
             "election_facts": ElectionFacts(
-                coverage=cast(Any, None), operations=(), excluded=frozenset()
+                identity_version="spec1",
+                coverage=cast(Any, None),
+                operations=(),
+                excluded=frozenset(),
             ),
             **changes,
         }

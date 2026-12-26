@@ -134,6 +134,7 @@ def _state(
     """A part whose seated menu is `_MENU`, asking for `variable` under `operations`. The
     services bind does not read are unset."""
     state = ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=[],
         date_request=None,

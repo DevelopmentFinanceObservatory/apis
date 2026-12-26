@@ -51,6 +51,7 @@ from dfo_apis.search.runtime.errors import (
     graph_read_cut,
 )
 from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, without_source_words
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -157,6 +158,7 @@ class FanOutDeps:
     coverage snapshot, and the optional materialisation readers, rate tables, population
     memo and place-options pool (`EngineOptions`)."""
 
+    identity_version: IdentityVersion
     graph: EngineGraphClient
     resolver: EntityResolver
     admission: Admission
@@ -367,6 +369,7 @@ async def _stream_one_variable(
             pac=policy.pac,
             graph=deps.graph,
             resolver=deps.resolver,
+            identity_version=deps.identity_version,
             admission=deps.admission,
             llm=deps.llm,
             binder=deps.binder,

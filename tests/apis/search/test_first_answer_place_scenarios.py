@@ -1003,6 +1003,7 @@ def _resolve_scenario(
     entities = list(scenario.entities)
     resolved = resolve_variable(
         scenario.query,
+        identity_version="spec1",
         entities=entities,
         date_request=scenario.date_request,
         detect_query=scenario.query,

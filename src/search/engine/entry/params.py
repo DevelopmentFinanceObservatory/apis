@@ -12,6 +12,7 @@ from typing import Literal
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 
@@ -37,6 +38,8 @@ class ReadRecord:
 
 @dataclass(frozen=True)
 class EntryParams:
+    identity_version: IdentityVersion
+
     # Shared monotonic deadline for extraction, resubmit, fan-out, and combining.
     # It uses the same clock as now_ms(), so every stage compares it directly.
     deadline: float

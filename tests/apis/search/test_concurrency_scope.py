@@ -129,6 +129,7 @@ def test_run_parts_use_semaphore_without_a_scope_raises():
                     interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
                 ),
                 deps=FanOutDeps(
+                    identity_version="spec1",
                     graph=graph,
                     resolver=resolver,
                     admission=admission,
@@ -166,6 +167,7 @@ def test_scoped_concurrency_lets_the_same_call_succeed():
                     interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
                 ),
                 deps=FanOutDeps(
+                    identity_version="spec1",
                     graph=graph,
                     resolver=resolver,
                     admission=admission,
@@ -281,6 +283,7 @@ def test_mixed_dataset_resubmit_request_shares_one_semaphore(search_settings):
         graph = FakeGraph()
         async for _ev in resolve_events(
             request,
+            identity_version="spec1",
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),

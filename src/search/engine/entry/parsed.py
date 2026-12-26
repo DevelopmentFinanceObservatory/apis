@@ -1396,6 +1396,7 @@ async def _answer(
     )
 
     deps = FanOutDeps(
+        identity_version=params.identity_version,
         graph=graph,
         resolver=resolver,
         admission=admission,
@@ -1462,6 +1463,7 @@ async def _answer(
         response = await listed_sources(
             response,
             [region],
+            identity_version=params.identity_version,
             coverage=params.coverage,
             deadline=params.deadline,
             timed_out=out.timed_out,
@@ -1474,6 +1476,7 @@ async def _answer(
         async with aclosing(
             _stream_slot_options(
                 [region],
+                identity_version=params.identity_version,
                 deadline=params.deadline,
                 warnings_out=slot_options_warnings,
                 late_departures_out=late_departures,
@@ -1546,6 +1549,7 @@ async def _answer(
             # Built once every part's source scope has exited, so the reads run
             # through the request's catalogue.
             preview_reads=ComponentReads(
+                identity_version=params.identity_version,
                 graph=graph,
                 sdmx=sdmx,
                 coverage=params.coverage,

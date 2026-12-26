@@ -76,6 +76,7 @@ def _new_cache() -> ResponseCache:
 def _make_scope(cache: ResponseCache | None, *, deadline: float | None = None) -> CacheScope:
     return CacheScope(
         cache,
+        identity_version="spec1",
         request=ResolveRequest(input=RawTextInput(query="placeholder")),
         start_ms=now_ms(),
         deadline=deadline if deadline is not None else time.monotonic() + _DEADLINE_HORIZON_S,
@@ -222,6 +223,7 @@ def test_leader_timeout_wakes_every_follower_with_timed_out_done(monkeypatch, se
             _collect(
                 resolve_events(
                     make_request(query),
+                    identity_version="spec1",
                     graph=FakeGraph(),
                     llm=reader(),
                     sdmx=EMPTY_SDMX,
@@ -236,6 +238,7 @@ def test_leader_timeout_wakes_every_follower_with_timed_out_done(monkeypatch, se
                 _collect(
                     resolve_events(
                         make_request(query),
+                        identity_version="spec1",
                         graph=FakeGraph(),
                         llm=reader(),
                         sdmx=EMPTY_SDMX,
@@ -282,6 +285,7 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
     async def _run_one(query: str) -> ResolveResponse:
         return await resolve_async(
             make_request(query),
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=llm,
             sdmx=EMPTY_SDMX,
@@ -325,6 +329,7 @@ def test_layer2_multivariable_leader_timeout_wakes_the_follower_with_timed_out_d
             _collect(
                 resolve_events(
                     request,
+                    identity_version="spec1",
                     graph=FakeGraph(),
                     llm=reader(),
                     sdmx=EMPTY_SDMX,
@@ -338,6 +343,7 @@ def test_layer2_multivariable_leader_timeout_wakes_the_follower_with_timed_out_d
             _collect(
                 resolve_events(
                     request,
+                    identity_version="spec1",
                     graph=FakeGraph(),
                     llm=reader(),
                     sdmx=EMPTY_SDMX,

@@ -315,6 +315,7 @@ class TestFoldedPartKeepsItsOwnRestatement:
                     entity_refs={"Angola": ("country/AGO",)},
                 ),
             ],
+            identity_version="spec1",
             query="test",
             extra_warnings=[],
             start_ms=now_ms(),

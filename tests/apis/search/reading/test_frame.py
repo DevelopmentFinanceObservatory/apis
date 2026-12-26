@@ -67,7 +67,11 @@ def _events(request: ResolveRequest) -> list[Any]:
         return [
             event
             async for event in resolve_events(
-                request, graph=e2e_graph_for(_VARIABLE), llm=_llm(), sdmx=_EMPTY_SDMX
+                request,
+                identity_version="spec1",
+                graph=e2e_graph_for(_VARIABLE),
+                llm=_llm(),
+                sdmx=_EMPTY_SDMX,
             )
         ]
 

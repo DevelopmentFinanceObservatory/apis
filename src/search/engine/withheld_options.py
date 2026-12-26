@@ -42,7 +42,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from search.engine.events import EntityOptionsEvent, PlaceOptionsEvent, SlotOptionsEvent
 from search.engine.withheld_fields import log_failure
@@ -262,7 +262,7 @@ class Picks:
             if kind == "slot"
             else SideBinding(role=bound, refs=[ref])
         )
-        yield partial(apply_binding, content.identity, binding, ())
+        yield partial(apply_binding, content.identity, binding, (), identity_version=2)
 
     def _withdrawn(
         self,
@@ -289,7 +289,7 @@ class Picks:
         names: set[str] = set()
         try:
             # An edit of a version 2 identity is read as one on `/api` too.
-            with issuing(2):
+            with admitting(2):
                 for edited in edits(key):
                     with suppress(ScopeTableError):
                         names |= self._contents[key[0]].names(edited())
@@ -344,7 +344,9 @@ def _compiled(
     `scope.compile` edits them."""
     for choice in scope.choices:
         if (option := picked.get(choice.axis)) is not None:
-            base = apply_binding(base, option.binding, [o.binding for o in choice.options])
+            base = apply_binding(
+                base, option.binding, [o.binding for o in choice.options], identity_version=2
+            )
     return base
 
 
@@ -372,7 +374,9 @@ def _total_windows(identity: BaseIdentity, year: int) -> list[IdentityWindow]:
 
 def _read_whole(identity: BaseIdentity, total: SideTotal, window: IdentityWindow) -> BaseIdentity:
     """`identity` reading `total` on its side over the years `window`."""
-    whole = apply_binding(identity, SideBinding(role=total.role, refs=total.refs), ())
+    whole = apply_binding(
+        identity, SideBinding(role=total.role, refs=total.refs), (), identity_version=2
+    )
     return whole.model_copy(update={"requested_window": window})
 
 

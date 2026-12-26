@@ -124,6 +124,7 @@ def _answer(facets: list[dict], date_request: DateRequest | None) -> RegionResul
         return asyncio.run(
             resolve_variable(
                 "population of zeta",
+                identity_version="spec1",
                 entities=["Zeta"],
                 date_request=date_request,
                 detect_query="population",
@@ -558,6 +559,7 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
     )
     with bound_catalogue(catalogue()):
         result = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(identity=parsed.definition.identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),

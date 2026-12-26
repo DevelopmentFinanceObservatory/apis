@@ -79,6 +79,7 @@ class TestUnresolvedDenominatorPromote:
             identity=make_identity(_UNRESOLVED_SHAPE, entities=entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_graph_with_unresolved_sv(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -114,6 +115,7 @@ class TestUnresolvedDenominatorShapeDraftFlag:
             identity=make_identity(_UNRESOLVED_SHAPE, entities=entities),
         )
         resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_graph_with_unresolved_sv(),
             sdmx=FakeSdmxClient(observations={}, availability={}),

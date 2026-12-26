@@ -87,7 +87,10 @@ def test_a_pick_the_importer_refuses_is_known_by_the_edit_of_the_import() -> Non
     document = spec.definition.identity.model_dump(mode="json", exclude_none=True)
     prop, code = "guaranteeStatus", "PublicOrPubliclyGuaranteed"
     picked = apply_binding(
-        spec.definition.identity, SlotBinding(slot=prop, state="value", refs=[code]), ()
+        spec.definition.identity,
+        SlotBinding(slot=prop, state="value", refs=[code]),
+        (),
+        identity_version=2,
     )
     assert edits.public_of(picked.model_dump(mode="json", exclude_none=True)) is None
     base = edits.public_of(document)

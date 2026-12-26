@@ -33,7 +33,7 @@ from dfo_spec_kit import identity as identity_core
 
 from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import (
     enabled_rules,
     legacy_member_document,
@@ -79,14 +79,14 @@ def content_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> f
         ReleaseNotBound: no graph release is bound.
     """
     # A request on `/api` refuses to read a version 2 identity (`issued.admits_version_2`).
-    with issuing(2):
+    with admitting(2):
         return frozenset(_names(identity, sources))
 
 
 def lookup_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> frozenset[str]:
     """`content_names` with the id of `identity`, for a look-up among withdrawn datasets: one whose
     definition is gone is known by its id alone."""
-    with issuing(2):
+    with admitting(2):
         return frozenset({unrecorded_spec_id(identity), *_names(identity, sources)})
 
 
@@ -104,7 +104,7 @@ def stored_names(
     document = json.loads(definition)
     if "inputs" in document:
         return frozenset()
-    with issuing(2):
+    with admitting(2):
         stated = BaseIdentity.model_validate(registry_projection(document, version))
         return content_names(stated, sources=sources)
 
@@ -176,7 +176,7 @@ def version_2_ids(definition: Mapping[str, Any]) -> dict[str, str | None]:
     Raises:
         IdentityError, ValueError, ReleaseNotBound: as `stored_names` raises.
     """
-    with issuing(2):
+    with admitting(2):
         first = _version_1(BaseIdentity.model_validate(definition))
         query = project_v1(_document(first), enabled_rules())
         read = _dataset_read(first, ())

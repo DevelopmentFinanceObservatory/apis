@@ -59,7 +59,7 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.durable_memo import active_request, request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting, validate_identity_version
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.graph.request_facets import keeping_request_facets
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -547,6 +547,7 @@ def _build_live_graph_client() -> LiveGraphClient:
 async def resolve_events(
     request: ResolveRequest | DescribeRequest,
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
     admission: Admission | None = None,
@@ -616,6 +617,7 @@ async def resolve_events(
     ``binder`` reads the quantity and binds every part. ``None`` takes the one the request
     routes to (``binder_choice.configured_binder``). The cache key reads it.
     """
+    validate_identity_version(identity_version)
     if budget is None:
         budget = request_budget(kind=request.input.kind)
     start_ms = budget.start_ms
@@ -664,6 +666,7 @@ async def resolve_events(
                 record.graph_reads = graph_reads
                 pipeline = _resolve_pipeline_events(
                     request,
+                    identity_version=identity_version,
                     graph=_graph,
                     resolver=_resolver,
                     admission=_admission,
@@ -802,6 +805,7 @@ def _with_stale_catalogue_warning(event: Event) -> Event:
 async def _resolve_pipeline_events(
     request: ResolveRequest | DescribeRequest,
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     resolver: EntityResolver,
     admission: Admission,
@@ -905,6 +909,7 @@ async def _resolve_pipeline_events(
         record.studio_route = RouteRecord.router_off()
 
     params = EntryParams(
+        identity_version=identity_version,
         deadline=deadline,
         max_candidates=_max_cand,
         pac=pac,
@@ -922,6 +927,7 @@ async def _resolve_pipeline_events(
     if isinstance(inp, DatasetResubmitInput | DescribeInput):
         memo = PartMemoScope(
             part_memo,
+            identity_version=identity_version,
             request_reads=request_reads,
             build_commit=build_commit(),
             today=today,
@@ -962,6 +968,7 @@ async def _resolve_pipeline_events(
     # response event lacks the trailing ones.
     scope = CacheScope(
         response_cache,
+        identity_version=identity_version,
         injected_binder=injected_binder,
         llm=llm,
         request=request,
@@ -1106,6 +1113,7 @@ async def _resolve_pipeline_events(
 async def resolve_async(
     request: ResolveRequest | DescribeRequest,
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
     admission: Admission | None = None,
@@ -1152,6 +1160,7 @@ async def resolve_async(
     timed_out: bool = False
     events = resolve_events(
         request,
+        identity_version=identity_version,
         graph=graph,
         resolver=resolver,
         admission=admission,
@@ -1242,14 +1251,20 @@ def resolve(request: ResolveRequest) -> ResolveResponse:
     the pipeline in a worker thread. Its loop is asyncio's on either path. Use
     ``resolve_async`` for dependency injection.
     """
-    with issuing("spec1"):
+    with admitting("spec1"):
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return asyncio.run(resolve_async(request), loop_factory=asyncio.SelectorEventLoop)
+            return asyncio.run(
+                resolve_async(request, identity_version="spec1"),
+                loop_factory=asyncio.SelectorEventLoop,
+            )
         # Serial offload (one thread, blocks caller), keeping the caller's bound catalogue.
         with ThreadPoolExecutor(max_workers=1) as pool:
             return submit_with_context(
                 pool,
-                lambda: asyncio.run(resolve_async(request), loop_factory=asyncio.SelectorEventLoop),
+                lambda: asyncio.run(
+                    resolve_async(request, identity_version="spec1"),
+                    loop_factory=asyncio.SelectorEventLoop,
+                ),
             ).result()

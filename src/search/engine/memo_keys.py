@@ -13,7 +13,7 @@ from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm_clients import STAGE_THINKING_LEVELS
 from dfo_apis.search.runtime.durable_memo import memo_key as memo_key
 from dfo_apis.search.runtime.observation_settings import observation_settings
-from dfo_apis.stores.specs.issued import issued_version
+from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_apis.stores.specs.runtime import rules_digest
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -87,7 +87,7 @@ def engine_digest() -> str | None:
         return None
 
 
-def memo_scope(scope: dict, *, route: bool) -> dict | None:
+def memo_scope(scope: dict, *, route: bool, identity_version: IdentityVersion) -> dict | None:
     """Capture the bound views once, before a release or catalogue swap can intervene.
 
     Release.content_key hashes the code and measure indexes, coverage, entities and
@@ -95,6 +95,7 @@ def memo_scope(scope: dict, *, route: bool) -> dict | None:
     durable memo in that case. The separate origin catalogue can rebuild identical
     tables under a new build id, so use its verified file digests where available.
     """
+    validate_identity_version(identity_version)
     release = bound_release_or_none()
     engine = engine_digest()
     if release is None or release.unkeyed or not release.inputs or engine is None:
@@ -112,7 +113,7 @@ def memo_scope(scope: dict, *, route: bool) -> dict | None:
     ):
         return None
     document = {key: value for key, value in scope.items() if key not in _LOCAL_STAMPS}
-    if issued_version() == 2:
+    if identity_version == 2:
         document["identity"] = {"version": 2, "rules": rules_digest()}
     catalogue = current_catalogue()
     if isinstance(catalogue, CatalogueSnapshot) and catalogue.manifest.file_sha256:

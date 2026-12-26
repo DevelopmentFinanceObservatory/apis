@@ -114,6 +114,7 @@ def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_e
     result = asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -173,6 +174,7 @@ def test_a_breakdown_the_answer_leaves_open_is_met(phrase, purposes, met) -> Non
     result = asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,

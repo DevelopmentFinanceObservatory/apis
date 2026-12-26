@@ -34,6 +34,7 @@ _MARKER = object()
 
 def params() -> EntryParams:
     return EntryParams(
+        identity_version="spec1",
         deadline=time.monotonic() + 30,
         max_candidates=5,
         pac=True,

@@ -137,6 +137,7 @@ def test_a_per_series_answer_names_the_variables_its_plans_serve() -> None:
             )
 
         return PairPlan(
+            share_latest_year=False,
             members=tuple(ends),
             years="latest",
             series=tuple(series(dcid, end) for dcid, end in ends.items()),

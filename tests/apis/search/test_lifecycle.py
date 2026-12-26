@@ -102,7 +102,9 @@ class _TrackingGraph(FakeGraph):
 def _run(query: str, graph=None, sdmx=_DEFAULT_SDMX):
     req = ResolveRequest(input=RawTextInput(query=query))
     with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
-        return asyncio.run(resolve_async(req, graph=graph, llm=_FAKE_LLM, sdmx=sdmx))
+        return asyncio.run(
+            resolve_async(req, identity_version="spec1", graph=graph, llm=_FAKE_LLM, sdmx=sdmx)
+        )
 
 
 class _TrackingSdmx(FakeSdmxClient):
@@ -287,7 +289,9 @@ def _stand_in_resolution() -> Resolution:
     echo = make_query_echo("x", extract_skipped=True)
     diag = make_diagnostics("test-build", [], {}, 0)
     shape = {"kind": "statvar_schema", "population_type": "sh1"}
-    definition = build_unsupported_definition(shape, [], entities=None, requested_window=None)
+    definition = build_unsupported_definition(
+        shape, [], identity_version="spec1", entities=None, requested_window=None
+    )
     part = build_unsupported_part(
         "unit_request_unsupported",
         "/identity/facets/unit",
@@ -642,7 +646,9 @@ class TestOfflineContractGuardFires:
     def test_missing_sdmx_injection_raises_offline_contract_violation(self):
         req = ResolveRequest(input=RawTextInput(query="health ODA grants from USA to Ethiopia"))
         with pytest.raises(OfflineContractViolation, match="LiveSdmxClient"):
-            asyncio.run(resolve_async(req, graph=FakeGraph(), llm=_FAKE_LLM))
+            asyncio.run(
+                resolve_async(req, identity_version="spec1", graph=FakeGraph(), llm=_FAKE_LLM)
+            )
 
     def test_transport_guard_blocks_outbound_http(self):
         transport = httpx.HTTPTransport()

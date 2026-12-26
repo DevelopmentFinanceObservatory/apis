@@ -97,6 +97,7 @@ def _combine(regions):
     region list, which this file's tests don't need."""
     response, _effective = combine_regions(
         regions,
+        identity_version="spec1",
         query="test query",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -269,6 +270,7 @@ def test_same_shape_multislot_refusal_keeps_each_members_own_spec():
 
     def _two_slot_spec(val_a: str, val_b: str):
         return build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),

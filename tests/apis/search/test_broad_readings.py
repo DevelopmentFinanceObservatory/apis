@@ -215,6 +215,7 @@ def _answer(
             ResolveRequest(
                 input=ParsedInput(parts=[ParsedPart(variable_text=variable, entities=entities)])
             ),
+            identity_version="spec1",
             graph=graph,
             resolver=make_resolver(graph),
             llm=_BindLLM(_mentioned(bound)),

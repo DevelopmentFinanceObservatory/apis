@@ -199,6 +199,7 @@ def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
     _spec_id, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,
         [],
+        identity_version="spec1",
         entities=[subject_entity("a")],
         open_roles=(),
     )
@@ -286,6 +287,7 @@ def _group_payload():
     _spec_id, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,
         [],
+        identity_version="spec1",
         entities=[subject_entity("a")],
         open_roles=(),
     )
@@ -439,6 +441,7 @@ def test_resubmit_groups_drop_a_group_naming_no_graph_node() -> None:
     _spec_id, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,
         [],
+        identity_version="spec1",
         entities=[subject_entity("a")],
         open_roles=(),
     )

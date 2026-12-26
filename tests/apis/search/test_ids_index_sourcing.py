@@ -601,6 +601,7 @@ def _resubmit_electing(monkeypatch, members: list[str]) -> RegionResult:
         [_slot("financialFlowType", None), _slot("guaranteeStatus", None)]
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(),

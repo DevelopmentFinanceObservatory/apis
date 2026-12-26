@@ -159,6 +159,7 @@ def test_apply_declaration_version_stamps_a_plain_spec_the_index_resolves():
     ]
     shape = shape_five_tuple("FinancialFlow", "amount", "Nominal")
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         shape=shape,
@@ -401,6 +402,7 @@ class TestNearestRealWiresBothFields:
         """Relaxing prop_b leaves Health bound, so expansion and version metadata remain."""
         bindings = [_nr_prop_b_binding([_NR_VAL_B1]), _nr_crs_purpose_binding([_HEALTH])]
         suggestions, warnings, _reads, _presence = _suggest_nearest_real(
+            identity_version="spec1",
             scope_selection=ScopeState(),
             operations=(),
             excluded=frozenset(),
@@ -441,6 +443,7 @@ class TestNearestRealWiresBothFields:
             _nr_prop_b_binding([_NR_VAL_B1]),
         ]
         suggestions, warnings, _reads, _presence = _suggest_nearest_real(
+            identity_version="spec1",
             scope_selection=ScopeState(),
             operations=(),
             excluded=frozenset(),

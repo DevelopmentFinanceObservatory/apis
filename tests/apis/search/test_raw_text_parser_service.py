@@ -169,6 +169,7 @@ def _resolve(
     return asyncio.run(
         resolve_async(
             request,
+            identity_version="spec1",
             graph=graph,
             llm=llm if llm is not None else _ReadingLLM(),
             sdmx=FakeSdmxClient(),
@@ -534,7 +535,13 @@ def test_a_reading_needing_analysis_moves_to_studio_on_a_routed_request(
     _serve(monkeypatch, _ok(target))
     request = ResolveRequest(input=RawTextInput(query=query, studio_routing=studio_routing))
     response = asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(target), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=_ReadingLLM(target),
+            sdmx=FakeSdmxClient(),
+        )
     )
     route = response.route.mode if response.route is not None else None
     assert (response.kind, getattr(response, "reason", None), route) == expected
@@ -581,7 +588,13 @@ def _resolve_query(
     _serve(monkeypatch, _ok(reply))
     request = ResolveRequest(input=RawTextInput(query=query))
     response = asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=llm or _ReadingLLM(), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=llm or _ReadingLLM(),
+            sdmx=FakeSdmxClient(),
+        )
     )
     return response, seen
 
@@ -606,7 +619,13 @@ def test_a_typed_whole_set_refuses_without_naming_request_fields(monkeypatch, wo
     }
     request = ResolveRequest(input=ParsedInput.model_validate(post))
     posted = asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=_ReadingLLM(),
+            sdmx=FakeSdmxClient(),
+        )
     )
     for response, names_field in ((typed, False), (posted, True)):
         (part,) = response.parts
@@ -660,7 +679,11 @@ def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> No
     async def events() -> list:
         request = ResolveRequest(input=RawTextInput(query="every donor's fertility rate"))
         stream = resolve_events(
-            request, graph=FakeGraph(), llm=_ElectingLLM(), sdmx=FakeSdmxClient()
+            request,
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=_ElectingLLM(),
+            sdmx=FakeSdmxClient(),
         )
         return [event async for event in stream]
 
@@ -964,7 +987,13 @@ def test_a_local_currency_that_the_reading_leaves_out_is_read_from_the_question(
     asked = ResolveRequest(input=RawTextInput(query=query))
     with pytest.raises(_ReadAlone):
         asyncio.run(
-            resolve_async(asked, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
+            resolve_async(
+                asked,
+                identity_version="spec1",
+                graph=FakeGraph(),
+                llm=_ReadingLLM(),
+                sdmx=FakeSdmxClient(),
+            )
         )
     [request] = seen
     assert [part.unit_text for part in request.parts] == read
@@ -1019,7 +1048,15 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
     _serve(monkeypatch, _ok(_target()))
     _resolve()
     request = ResolveRequest(input=_parsed_post())
-    asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
+    asyncio.run(
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=FakeLLM(),
+            sdmx=FakeSdmxClient(),
+        )
+    )
     assert read == [_QUERY]
     assert interpreted == [_QUERY, None]
 
@@ -1119,7 +1156,13 @@ def test_a_catalogue_reading_scopes_to_its_posted_and_scanned_sources(
     _serve(monkeypatch, _ok(target))
     request = ResolveRequest(input=RawTextInput(query=query))
     response = asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(target), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=_ReadingLLM(target),
+            sdmx=FakeSdmxClient(),
+        )
     )
     assert isinstance(response, CatalogueAnswer)
     assert response.scope is not None
@@ -1139,6 +1182,7 @@ def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch)
         graph = FakeGraph()
         events = resolve_events(
             request,
+            identity_version="spec1",
             graph=graph,
             llm=_ReadingLLM(),
             sdmx=FakeSdmxClient(),

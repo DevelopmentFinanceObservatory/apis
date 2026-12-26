@@ -603,6 +603,7 @@ def test_a_resubmit_waits_for_its_related_read_however_it_answers(
 
     try:
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(
                 identity=identity,
             ),
@@ -634,6 +635,7 @@ def test_a_resubmit_logs_a_failed_related_read_it_answers_without(monkeypatch, c
 
     with caplog.at_level(logging.WARNING, logger=related_read.__name__):
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(
                 identity=identity,
             ),
@@ -694,6 +696,7 @@ def _resubmit(measure: RelatedMeasure, graph: FakeGraph) -> RegionResult:
     """`measure` posted back as its identity, as a client switching to it does."""
     definition = measure.definition
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=definition.identity,
         ),
@@ -830,7 +833,11 @@ def test_an_offline_read_stalled_past_its_deadline_is_still_stated(
 
 def _first_answer() -> Coroutine[Any, Any, object]:
     return resolve_async(
-        make_request("population of Kenya"), graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()
+        make_request("population of Kenya"),
+        identity_version="spec1",
+        graph=FakeGraph(),
+        llm=FakeLLM(),
+        sdmx=FakeSdmxClient(),
     )
 
 
@@ -928,6 +935,7 @@ def _population_and_gdp() -> Coroutine[Any, Any, object]:
     candidates, which take none of the read the elected `_GDP_NOMINAL` started."""
     return resolve_async(
         make_request("population and GDP in Brazil"),
+        identity_version="spec1",
         graph=FakeGraph(),
         llm=FakeLLM(),
         sdmx=FakeSdmxClient(),

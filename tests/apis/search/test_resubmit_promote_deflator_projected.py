@@ -144,6 +144,7 @@ def _run(*, eur_projected: bool):
         ),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

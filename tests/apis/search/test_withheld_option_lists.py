@@ -24,7 +24,7 @@ from dfo_apis import contract
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS
@@ -86,7 +86,7 @@ def _place(ref: str) -> tuple[str, BaseIdentity]:
         meas_qual_dcid=None,
         meas_denom_dcid=None,
     )
-    with issuing("spec1"):
+    with admitting("spec1"):
         return make_base(shape, [], entities=[subject_entity(ref)])
 
 

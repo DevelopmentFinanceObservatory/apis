@@ -97,6 +97,7 @@ from dfo_apis.search.scope.sources import (
     source_label,
 )
 from dfo_apis.search.scope.state import ScopeIntake
+from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
@@ -253,6 +254,7 @@ _UN_PASS_INCOMPLETE: Final = (
 async def resolve_variable(
     variable: str,
     *,
+    identity_version: IdentityVersion,
     entities: list[str],
     date_request: DateRequest | None,
     detect_query: str,
@@ -398,6 +400,7 @@ async def resolve_variable(
     withholds the provenances publishing its data (`region.withheld`). The result is `degraded`
     when the call swallowed a read (`degraded_reads`).
     """
+    validate_identity_version(identity_version)
     _admission = admission if admission is not None else Admission(graph=graph)
     _options = options if options is not None else EngineOptions()
     _binder = binder if binder is not None else GeminiBinder()
@@ -432,6 +435,7 @@ async def resolve_variable(
         """A resolution of the part in `pool`. `scope` is the part's source scope, unless a
         pass reads it under another."""
         return ResolveState(
+            identity_version=identity_version,
             sources_alone=sources_alone,
             posted_quantity=posted_quantity,
             givers_alone=givers_alone,
@@ -942,7 +946,11 @@ def _stated_warnings(result: RegionResult, decision: ScopeDecision) -> tuple[War
 
 
 def merged_scope_choices(
-    merged: RegionResult, group: Sequence[RegionResult], *, coverage: CoverageSnapshot
+    merged: RegionResult,
+    group: Sequence[RegionResult],
+    *,
+    coverage: CoverageSnapshot,
+    identity_version: IdentityVersion,
 ) -> ScopeDecision | None:
     """The scope decision of `merged`, the region a same-shape merge folded `group` into.
     Its scope is built as a resubmit of its identity builds it, over the merged identity, with
@@ -976,6 +984,7 @@ def merged_scope_choices(
     basis = identity_basis_record(identity, get_index(), entries)
     facts = scope_facts(
         spec,
+        identity_version=identity_version,
         operations=merged.operations,
         excluded=merged.excluded_sources,
         coverage=coverage,

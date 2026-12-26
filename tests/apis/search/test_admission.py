@@ -56,6 +56,7 @@ def test_population_with_a_bank_entity_refuses_entity_role_not_admitted(entities
     result: RegionResult = asyncio.run(
         resolve_variable(
             "population",
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query="population",
@@ -85,6 +86,7 @@ def test_ambiguous_entity_refuses_entity_ambiguous_before_admission_ever_runs():
     result: RegionResult = asyncio.run(
         resolve_variable(
             "zzz nonexistent indicator zzz",
+            identity_version="spec1",
             entities=["Congo"],
             date_request=None,
             detect_query="zzz nonexistent indicator zzz",
@@ -114,6 +116,7 @@ def test_unresolved_entity_alongside_not_admitted_entity_refuses_entity_not_reso
     result: RegionResult = asyncio.run(
         resolve_variable(
             "population",
+            identity_version="spec1",
             entities=["African Development Bank", "Republic of Atlantis"],
             date_request=None,
             detect_query="population",
@@ -138,6 +141,7 @@ def test_ambiguous_entity_alongside_not_admitted_entity_refuses_entity_ambiguous
     result: RegionResult = asyncio.run(
         resolve_variable(
             "population",
+            identity_version="spec1",
             entities=["African Development Bank", "Congo"],
             date_request=None,
             detect_query="population",
@@ -182,6 +186,7 @@ def test_crs_role_bearing_shape_admits_a_bank_on_the_provider_axis():
     result: RegionResult = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Asian Development Bank"],
             date_request=None,
             detect_query="aid",
@@ -207,6 +212,7 @@ def test_income_in_california_reaches_materialise_not_a_resolution_time_refusal(
     result: RegionResult = asyncio.run(
         resolve_variable(
             "income",
+            identity_version="spec1",
             entities=["California"],
             date_request=None,
             detect_query="income",
@@ -256,6 +262,7 @@ def pruning_state(place_sets: dict[str, PlaceSet]) -> ResolveState:
     admits every place, and the flow roles countries and organisations."""
     graph = FakeGraph()
     return ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=list(place_sets),
         date_request=None,
@@ -457,6 +464,7 @@ def test_a_group_with_no_node_is_admitted_by_its_registry_members_type():
     result: RegionResult = asyncio.run(
         resolve_variable(
             "GDP",
+            identity_version="spec1",
             entities=["euro area"],
             date_request=None,
             detect_query="GDP",

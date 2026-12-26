@@ -199,7 +199,7 @@ def test_the_in_memory_count_is_the_minted_frame_s(identity: dict, populated: _P
         artifact_store=FakeArtifactStore(),
         settings=DatasetsBuildSettings.from_env(),
     )
-    facts = ScopeFacts(index=get_index(), coverage=coverage.snapshot())
+    facts = ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage.snapshot())
 
     minted = _mint(client, identity=identity)
     counted = composite_download(
@@ -235,7 +235,9 @@ def test_a_member_the_snapshot_does_not_hold_leaves_the_counts_null_and_keeps_th
     identity = _identity()
 
     def count(held: _Populated):
-        facts = ScopeFacts(index=get_index(), coverage=_coverage(held).snapshot())
+        facts = ScopeFacts(
+            identity_version="spec1", index=get_index(), coverage=_coverage(held).snapshot()
+        )
         return composite_download(
             served_components(identity, facts=facts),
             BaseIdentity.model_validate(identity),
@@ -267,7 +269,9 @@ def test_the_snapshot_settles_a_component_s_years_only_while_it_holds_every_memb
     partial = {dcid: held for dcid, held in populated.items() if dcid != missing}
 
     def settled(held: _Populated) -> dict[str, bool]:
-        facts = ScopeFacts(index=get_index(), coverage=_coverage(held).snapshot())
+        facts = ScopeFacts(
+            identity_version="spec1", index=get_index(), coverage=_coverage(held).snapshot()
+        )
         return {
             item.component.role: item.years.settled
             for item in served_components(_identity(), facts=facts)
@@ -306,7 +310,7 @@ def _dac2a_case(
         settings=DatasetsBuildSettings.from_env(),
     )
     identity = _dac2a_oda_identity("Net")
-    facts = ScopeFacts(index=get_index(), coverage=coverage.snapshot())
+    facts = ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage.snapshot())
     return _mint(client, identity=identity), served_components(identity, facts=facts)
 
 
@@ -404,8 +408,13 @@ def test_a_part_s_source_scope_leaves_a_composite_s_component_reads_alone():
     identity = _dac2a_oda_identity("Net")
 
     with scoped_reads(frozenset({_PROVENANCE[_CRS_FACET]})):
-        scoped = served_components(identity, facts=ScopeFacts(index=get_index(), coverage=coverage))
-    unscoped = served_components(identity, facts=ScopeFacts(index=get_index(), coverage=coverage))
+        scoped = served_components(
+            identity,
+            facts=ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage),
+        )
+    unscoped = served_components(
+        identity, facts=ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage)
+    )
 
     assert [(item.served, item.years) for item in scoped] == [
         (item.served, item.years) for item in unscoped
@@ -418,7 +427,11 @@ def test_a_plain_pinned_table_read_keeps_the_part_s_source_scope():
     Under a part's CRS source scope its pin narrows that scope, which admits none of its
     rows, as a plain answer read under that scope admits none."""
     populated: _Populated = {_DAC2A_IMPUTED: (_DAC2A_FACET, 7, (2020, 2021))}
-    facts = ScopeFacts(index=get_index(), coverage=_dac2a_coverage(_rows_of(populated)).snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1",
+        index=get_index(),
+        coverage=_dac2a_coverage(_rows_of(populated)).snapshot(),
+    )
     components = component_identities(get_index(), _dac2a_oda_identity("Net"))
     assert components is not None
     table = next(c.identity for c in components if c.role == "imputed")
@@ -449,7 +462,11 @@ def test_a_composite_mint_reads_its_counts_under_the_request_s_catalogue():
         _BILATERAL_206: (_DAC2A_FACET, 100, (2020, 2021)),
         _DAC2A_IMPUTED: (_DAC2A_FACET, 7, (2020, 2021)),
     }
-    facts = ScopeFacts(index=get_index(), coverage=_dac2a_coverage(_rows_of(populated)).snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1",
+        index=get_index(),
+        coverage=_dac2a_coverage(_rows_of(populated)).snapshot(),
+    )
     identity = _dac2a_oda_identity("Net")
 
     def mint() -> CompositeMint:

@@ -118,6 +118,7 @@ def test_preview_enabled_buffered_definite_populates_resolved_facets_with_fallba
                 ),
                 response_options=ResolveOptions(include_observations=True),
             ),
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),

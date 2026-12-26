@@ -123,6 +123,7 @@ def collapse_state(
 
     Kenya and default child places skip graph probes; role-bearing shapes bypass score gating."""
     return ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=["Kenya"],
         date_request=None,

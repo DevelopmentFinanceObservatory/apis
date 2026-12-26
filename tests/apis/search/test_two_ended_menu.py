@@ -340,6 +340,7 @@ def resolve_two_ended(
     result = asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=query,

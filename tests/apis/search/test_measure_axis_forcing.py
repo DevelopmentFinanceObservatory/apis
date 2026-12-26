@@ -119,6 +119,7 @@ def _shape(
 def _state(*, shape_draft: ShapeDraft, bindings: list[SlotBindingDraft]) -> ResolveState:
     """Build a minimal state for binding repair; service dependencies are unused by these tests."""
     return ResolveState(
+        identity_version="spec1",
         variable="a widget query",
         entities=["Kenya"],
         date_request=None,

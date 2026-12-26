@@ -56,6 +56,7 @@ def test_kenya_resolves_to_country_ken_and_the_response_carries_it():
     result = asyncio.run(
         resolve_async(
             req,
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=ReadingLLM(target(measures=["fertility rate"], entities=["Kenya"])),
             sdmx=FakeSdmxClient(),
@@ -91,6 +92,7 @@ def test_africa_resolves_and_expands_to_its_member_countries():
     result: RegionResult = asyncio.run(
         resolve_variable(
             "gdp",
+            identity_version="spec1",
             entities=["Africa"],
             date_request=None,
             detect_query="gdp",
@@ -125,6 +127,7 @@ def test_dcid_absent_from_graph_node_table_yields_entity_not_resolved():
     result: RegionResult = asyncio.run(
         resolve_variable(
             "gdp",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="gdp",
@@ -164,6 +167,7 @@ def test_lagos_resolves_to_a_place_other_kind_and_admission_lets_it_through():
     result: RegionResult = asyncio.run(
         resolve_variable(
             "gdp",
+            identity_version="spec1",
             entities=["Lagos"],
             date_request=None,
             detect_query="gdp",
@@ -218,6 +222,7 @@ def test_two_variable_legs_naming_the_same_entities_resolve_in_one_call():
         asyncio.run(
             resolve_async(
                 req,
+                identity_version="spec1",
                 graph=fake_graph,
                 resolver=resolver,
                 llm=FakeLLM(),

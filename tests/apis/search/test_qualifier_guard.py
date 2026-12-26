@@ -161,6 +161,7 @@ def qualifier_state(
 ) -> ResolveState:
     """Build the hand-crafted state consumed by qualifier repair."""
     return ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=list(entities),
         date_request=None,

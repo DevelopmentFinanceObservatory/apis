@@ -92,6 +92,7 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
 
     with patch.object(preview_dispatch, "_build_observations", _spy):
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=resubmit_sdmx,

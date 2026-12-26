@@ -105,6 +105,7 @@ def test_lone_also_plausible_survivor_refuses_qualifier_not_bound():
     result = asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -149,6 +150,7 @@ def test_two_survivors_candidates_carries_query_qualifier_dropped_warning():
     result = asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,

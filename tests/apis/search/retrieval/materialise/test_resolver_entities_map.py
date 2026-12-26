@@ -62,6 +62,7 @@ class TestStandardResolverEntitiesMap:
         graph = _obs_graph("sv_a", "country/KEN", 1)
 
         result = standard_resolve(
+            identity_version="spec1",
             shape=shape,
             bindings=[],
             entities={"observationAbout": ["country/KEN"]},
@@ -77,6 +78,7 @@ class TestStandardResolverEntitiesMap:
         shape = _standard_shape(["sv_a"])
 
         result = standard_resolve(
+            identity_version="spec1",
             shape=shape,
             bindings=[],
             entities={},
@@ -98,6 +100,7 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         assert entities == {"observationAbout": ["country/KEN"]}
 
         result = standard_resolve(
+            identity_version="spec1",
             shape=shape,
             bindings=[],
             entities=entities,
@@ -135,6 +138,7 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         )
 
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -177,6 +181,7 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             role_names={sv_dcid: RoleNames(donor="provider", recipient="recipient")},
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -213,6 +218,7 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         )
 
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),
             sdmx=FakeSdmxClient(observations={}, availability={}),

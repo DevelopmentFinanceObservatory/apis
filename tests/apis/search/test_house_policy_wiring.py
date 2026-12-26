@@ -514,6 +514,7 @@ def _state(
 ) -> ResolveState:
     """A part whose seated menu is `shapes`; the services bind never reads are unset."""
     state = ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=[],
         date_request=None,

@@ -156,7 +156,7 @@ def stored_whole(
     is `base` described as stored (`stored_scope.StoredScope.compile`), and the whole
     derives over the records, facts and stored options that scope is built over. Call it with
     the release bound."""
-    stored = read_stored_scope(base, coverage=coverage)
+    stored = read_stored_scope(base, coverage=coverage, identity_version=2)
     part = stored.compile()
     assert isinstance(part, PartScope), "a stored scope posts no entry to refuse"
     records, facts = stored.records, stored.facts

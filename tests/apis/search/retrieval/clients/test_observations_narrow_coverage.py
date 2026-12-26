@@ -71,7 +71,9 @@ def test_a_filtered_place_count_counts_the_places_the_narrowed_plan_serves():
         ("sv", "country/B"): [_entity_facet(measurement_method="Wanted"), unwanted],
         ("sv", "country/C"): [unwanted],
     }
-    plan = plan_standard(series, members=["sv"], years=None, declared=NO_DECLARED_POLICIES)
+    plan = plan_standard(
+        series, share_latest_year=False, members=["sv"], years=None, declared=NO_DECLARED_POLICIES
+    )
     form = CoverageForm(facet_label="countries", counts_places=True)
 
     assert dimensions_of(answer_coverage(plan, form))[0] == BreadthDim(label="countries", count=3)
@@ -94,7 +96,11 @@ def test_a_filtered_source_count_recounts_the_served_group():
         ("sv-c", "country/A"): [unwanted],
     }
     plan = plan_standard(
-        series, members=["sv-a", "sv-b", "sv-c"], years=None, declared=NO_DECLARED_POLICIES
+        series,
+        share_latest_year=False,
+        members=["sv-a", "sv-b", "sv-c"],
+        years=None,
+        declared=NO_DECLARED_POLICIES,
     )
     narrowed = plan.narrowed(_wanted)
     form = CoverageForm(variables=True)
@@ -116,6 +122,7 @@ def test_a_filtered_window_count_sets_has_data_from_the_recount():
     """A narrowed exact count answers the plan's window, not lifetime availability."""
     plan = plan_standard(
         {("sv", "country/A"): [_entity_facet(measurement_method="Wanted")]},
+        share_latest_year=False,
         members=["sv"],
         years=TimeWindow(start_year=2024, end_year=2024),
         declared=NO_DECLARED_POLICIES,

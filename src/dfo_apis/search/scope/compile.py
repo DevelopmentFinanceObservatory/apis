@@ -61,6 +61,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 
@@ -157,6 +158,7 @@ def compile(
     entries: Sequence[Entry],
     facts: CompileFacts,
     *,
+    identity_version: IdentityVersion,
     held: Sequence[HeldEntry] = (),
     stored: bool = False,
 ) -> Compiled | Refusal:
@@ -220,7 +222,9 @@ def compile(
         active[axis] = settled
 
     base_spec_id = identity_spec_id(base)
-    identity, spec_id = _compiled_identity(base, base_spec_id, tables, order, active, stored=stored)
+    identity, spec_id = _compiled_identity(
+        base, base_spec_id, tables, order, active, stored=stored, identity_version=identity_version
+    )
     choices = tuple(
         ScopeChoice(
             id=f"{base_spec_id}:{axis}",
@@ -351,6 +355,7 @@ def _compiled_identity(
     order: Sequence[ScopeAxis],
     active: Mapping[ScopeAxis, _Settled],
     *,
+    identity_version: IdentityVersion,
     stored: bool,
 ) -> tuple[BaseIdentity, str]:
     """`base` edited on every axis whose active option differs from its current value, in its
@@ -364,7 +369,12 @@ def _compiled_identity(
             continue
         option = table.option(active[axis].option_id)
         assert option is not None
-        identity = apply_binding(identity, option.binding, [o.binding for o in table.options])
+        identity = apply_binding(
+            identity,
+            option.binding,
+            [o.binding for o in table.options],
+            identity_version=identity_version,
+        )
         edited = True
     if stored and not edited:
         return base, base_spec_id

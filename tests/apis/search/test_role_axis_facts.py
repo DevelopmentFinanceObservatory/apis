@@ -143,6 +143,7 @@ def test_bound_destination_open_origin_makes_no_extra_sdmx_call(monkeypatch):
         shape,
         [],
         {"financingRecipient": ["country/KEN"]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=sdmx,
         discover_scope=True,

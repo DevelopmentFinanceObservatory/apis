@@ -100,6 +100,7 @@ def test_a_resubmit_validates_a_definition_before_it_reads_its_family():
     inp = ResubmitIdentityPayload(identity=posted)
     with pytest.raises(EngineInputError) as caught:
         resolve_spec_resubmit(
+            identity_version=2,
             inp=inp,
             graph=FakeGraph(),
             sdmx=None,

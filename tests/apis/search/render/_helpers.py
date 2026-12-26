@@ -162,6 +162,7 @@ def _spec(
     _, identity_doc = build_spec_identity(
         identity_shape,
         slots or [],
+        identity_version="spec1",
         entities=entities,
         requested_window=requested_window,
         explicit_facets=identity_facets,

@@ -679,13 +679,13 @@ def project_envelope(
         return Projected(
             {"status": "not_projected", "reason": "v1_invalid", "detail": detail}, None
         )
-    from dfo_apis.stores.specs.issued import issuing
+    from dfo_apis.stores.specs.issued import admitting
     from dfo_apis.v2 import edit_checks
 
     try:
         # The fixtures carry each edit as the projection builds it, unchecked by route 5, with
         # the identities `/v2` issues.
-        with issuing(2), edit_checks.unchecked():
+        with admitting(2), edit_checks.unchecked():
             _restore_source_identities(response)
             restore_base_years(response)
             expanded = _expand_recorded(response, reasks) if reasks is not None else response

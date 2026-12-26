@@ -72,6 +72,7 @@ def test_standard_resolve_probes_every_place_of_a_where_set():
     """The set binds Guatemala and El Salvador. A probe of Guatemala alone finds nothing;
     the plan probes both and serves El Salvador's series."""
     result = standard_resolve(
+        identity_version="spec1",
         shape=_shape(),
         bindings=[
             SlotBindingDraft(axis="where", property_dcid=None, kind="set", value_dcids=[_GTM, _SLV])
@@ -110,6 +111,7 @@ def test_a_first_answer_over_two_named_places_serves_the_second_places_data():
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Guatemala", "El Salvador"],
             date_request=None,
             detect_query=query,

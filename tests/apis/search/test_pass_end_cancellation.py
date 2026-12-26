@@ -96,6 +96,7 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Pool]:
 def _state() -> ResolveState:
     """Build a pass's state. The fake phases read none of its fields."""
     return ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=[],
         date_request=None,

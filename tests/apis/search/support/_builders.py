@@ -193,6 +193,7 @@ def conjoin_spec(
     """
     slot = constraint_value_slot("constraintProp", constraint_val)
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         shape=shape,
@@ -362,6 +363,7 @@ def materialise_alternates(
     ]
     read = _materialise_alt_shapes(
         [alternate for alternate, _ in kept],
+        identity_version="spec1",
         places=[place for _, place in kept],
         graph=graph,
         **kwargs,

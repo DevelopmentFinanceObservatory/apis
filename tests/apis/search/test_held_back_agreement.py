@@ -123,6 +123,7 @@ def _searched(source: sources.Source, years: PlanYears) -> list[_Stated]:
             )
             for place in places
         ],
+        share_latest_year=False,
         members=[weo.GDP],
         years=years,
         declared=NO_DECLARED_POLICIES,
@@ -461,7 +462,7 @@ def _composite_searched(
     each component resolved as a request reading no preview resolves it, over a graph holding
     every member and both places. A streamed answer states them as its `response` event
     carries it, before its preview task runs."""
-    facts = ScopeFacts(index=get_index(), coverage=coverage.snapshot())
+    facts = ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage.snapshot())
     mint = CompositeMint(
         identity=BaseIdentity.model_validate(identity),
         spec_id="spec_test",
@@ -470,6 +471,7 @@ def _composite_searched(
     )
     spec = make_spec(sv_dcid="Amount_Aid", purpose_dcid="DAC/Education", place_dcid="Kenya")
     answered = build_spec(
+        identity_version="spec1",
         composite=mint,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -488,6 +490,7 @@ def _composite_searched(
         }
     )
     reads = ComponentReads(
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=coverage.snapshot(),
@@ -596,7 +599,9 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
         )
         for dcid, facet, method, years in _composite_rows(unelected=False)
     ]
-    facts = ScopeFacts(index=get_index(), coverage=_composite_coverage(rows).snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=_composite_coverage(rows).snapshot()
+    )
 
     found = {
         item.component.role: (item.served & {2025}, item.preview_years & {2025})

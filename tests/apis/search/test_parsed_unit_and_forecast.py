@@ -189,7 +189,11 @@ def _fan_out_inputs(
     else:
         request = ResolveRequest(input=RawTextInput(query=body["raw_query"]))
     with contextlib.suppress(_Captured):
-        asyncio.run(resolve_async(request, graph=FakeGraph(), llm=llm, sdmx=FakeSdmxClient()))
+        asyncio.run(
+            resolve_async(
+                request, identity_version="spec1", graph=FakeGraph(), llm=llm, sdmx=FakeSdmxClient()
+            )
+        )
     (inputs,) = seen
     return inputs
 

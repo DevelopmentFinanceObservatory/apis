@@ -171,6 +171,7 @@ def _resolve_part(*places: str) -> DefinitePart:
     result = asyncio.run(
         resolve_async(
             _latest_request(*places),
+            identity_version="spec1",
             graph=graph,
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(),

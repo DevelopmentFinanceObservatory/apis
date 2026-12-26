@@ -149,7 +149,9 @@ _PIN_ENTITIES = [
 
 def test_pin_known_input_exact_hash() -> None:
     """The hash changes only when spec1's normalization, JCS, or SHA-256 rules rotate."""
-    result = compute_spec_id(DECLARING_SHAPE, _PIN_SLOTS, entities=_PIN_ENTITIES, open_roles=())
+    result = compute_spec_id(
+        DECLARING_SHAPE, _PIN_SLOTS, identity_version="spec1", entities=_PIN_ENTITIES, open_roles=()
+    )
     assert result == "spec_ecd79c14914a8d66bbf557969cdf3fa2"
 
 
@@ -163,9 +165,9 @@ def test_slot_order_independence() -> None:
     a = _value_slot("what", "PropA", "ValA")
     b = _value_slot("how", "PropB", "ValB")
     c = _value_slot("how", "PropC", "ValC")
-    id_abc = compute_spec_id(shape_for("shape"), [a, b, c], open_roles=())
-    id_cba = compute_spec_id(shape_for("shape"), [c, b, a], open_roles=())
-    id_bac = compute_spec_id(shape_for("shape"), [b, a, c], open_roles=())
+    id_abc = compute_spec_id(shape_for("shape"), [a, b, c], identity_version="spec1", open_roles=())
+    id_cba = compute_spec_id(shape_for("shape"), [c, b, a], identity_version="spec1", open_roles=())
+    id_bac = compute_spec_id(shape_for("shape"), [b, a, c], identity_version="spec1", open_roles=())
     assert id_abc == id_cba == id_bac
 
 
@@ -177,7 +179,7 @@ def test_served_document_rfc8785_hash_reproduces_spec_id() -> None:
     z_first = _value_slot("what", "ZLastProp", "ValZ")
     a_second = _value_slot("how", "AFirstProp", "ValA")
     spec_id, base_identity = build_spec_identity(
-        shape_for("shape"), [z_first, a_second], open_roles=()
+        shape_for("shape"), [z_first, a_second], identity_version="spec1", open_roles=()
     )
 
     assert [s.property for s in base_identity.slots] == ["AFirstProp", "ZLastProp"]
@@ -203,7 +205,11 @@ def test_served_multi_dcid_entity_bucket_reproduces_spec_id() -> None:
         _directional_entity("country/KEN", "destination", "DevelopmentFinanceRecipient"),
     ]
     spec_id, base_identity = build_spec_identity(
-        shape_for("directional_roles"), slots, entities=entities, open_roles=()
+        shape_for("directional_roles"),
+        slots,
+        identity_version="spec1",
+        entities=entities,
+        open_roles=(),
     )
     assert base_identity.entities["destination"] == ["country/ETH", "country/KEN", "country/USA"]
     _assert_served_document_reproduces_spec_id(spec_id, base_identity)
@@ -217,7 +223,11 @@ def test_served_multi_entity_request_reproduces_spec_id() -> None:
         _directional_entity("country/ETH", "destination", "DevelopmentFinanceRecipient"),
     ]
     spec_id, base_identity = build_spec_identity(
-        shape_for("directional_roles"), [], entities=entities, open_roles=()
+        shape_for("directional_roles"),
+        [],
+        identity_version="spec1",
+        entities=entities,
+        open_roles=(),
     )
     assert base_identity.entities["destination"] == ["country/ETH", "country/USA"]
     assert base_identity.entities["origin"] == ["country/KEN"]
@@ -231,7 +241,7 @@ def test_open_roles_round_trip_to_the_identity_cores_spec_id(open_roles: list[Ro
     entities = [_directional_entity("country/NGA", "destination", "debtor")]
     shape = shape_for("directional_roles")
     spec_id, base_identity = build_spec_identity(
-        shape, [], entities=entities, open_roles=open_roles
+        shape, [], identity_version="spec1", entities=entities, open_roles=open_roles
     )
     document = base_identity.model_dump(mode="json", exclude_none=True)
 
@@ -239,7 +249,12 @@ def test_open_roles_round_trip_to_the_identity_cores_spec_id(open_roles: list[Ro
     _assert_served_document_reproduces_spec_id(spec_id, base_identity)
     if open_roles:
         assert document["open_roles"] == ["origin"]
-        assert spec_id != build_spec_identity(shape, [], entities=entities, open_roles=())[0]
+        assert (
+            spec_id
+            != build_spec_identity(
+                shape, [], identity_version="spec1", entities=entities, open_roles=()
+            )[0]
+        )
     else:
         assert "open_roles" not in document
 
@@ -253,7 +268,7 @@ def test_open_roles_round_trip_to_the_identity_cores_spec_id(open_roles: list[Ro
 )
 def test_base_identity_refuses_an_open_role_bound_or_pinned(entities, shape, message) -> None:
     _, base_identity = build_spec_identity(
-        shape_for("directional_roles"), [], entities=None, open_roles=()
+        shape_for("directional_roles"), [], identity_version="spec1", entities=None, open_roles=()
     )
     document = base_identity.model_dump(mode="json", exclude_none=True)
     document.update(entities=entities, open_roles=["origin"])
@@ -281,7 +296,7 @@ def test_served_multi_value_slot_reproduces_spec_id() -> None:
         ),
     ]
     spec_id, base_identity = build_spec_identity(
-        shape_for("directional_roles"), slots, open_roles=()
+        shape_for("directional_roles"), slots, identity_version="spec1", open_roles=()
     )
     set_slot = next(s for s in base_identity.slots if s.property == "DevelopmentFinancePurpose")
     assert isinstance(set_slot.binding, IdentityBindingSet)
@@ -295,6 +310,7 @@ def test_served_facet_set_reproduces_spec_id() -> None:
     spec_id, base_identity = build_spec_identity(
         shape_for("shape"),
         common,
+        identity_version="spec1",
         explicit_facets={
             "measurementMethod": IdentityBindingSet(refs=["OECD_Estimate", "IMF_Estimate"])
         },
@@ -338,9 +354,16 @@ def test_a_facet_value_pin_mints_its_own_id_matching_the_spec_kit_vector(
     entities = [_directional_entity("country/FRA", "origin")]
 
     spec_id, base_identity = build_spec_identity(
-        shape, slots, entities=entities, explicit_facets={axis: binding}, open_roles=()
+        shape,
+        slots,
+        identity_version="spec1",
+        entities=entities,
+        explicit_facets={axis: binding},
+        open_roles=(),
     )
-    unpinned_id, _ = build_spec_identity(shape, slots, entities=entities, open_roles=())
+    unpinned_id, _ = build_spec_identity(
+        shape, slots, identity_version="spec1", entities=entities, open_roles=()
+    )
 
     assert spec_id == vector_id
     assert spec_id != unpinned_id
@@ -353,7 +376,9 @@ def test_served_duplicate_set_members_reproduce_spec_id() -> None:
     """#572. Served set bindings deduplicate duplicate DCIDs before hashing."""
     common = [_value_slot("what", "SomeProp", "SomeValue")]
     slots = [*common, _set_slot("source", None, ["OECD_DAC1", "OECD_DAC2A", "OECD_DAC1"])]
-    spec_id, base_identity = build_spec_identity(shape_for("shape"), slots, open_roles=())
+    spec_id, base_identity = build_spec_identity(
+        shape_for("shape"), slots, identity_version="spec1", open_roles=()
+    )
     assert base_identity.facets is not None
     provenance = base_identity.facets["provenance"]
     assert isinstance(provenance, IdentityBindingSet)
@@ -365,7 +390,9 @@ def test_served_singleton_set_collapses_and_reproduces_spec_id() -> None:
     """#572. A singleton set is served as a value before hashing."""
     common = [_value_slot("what", "SomeProp", "SomeValue")]
     slots = [*common, _set_slot("source", None, ["OECD_DAC1", "OECD_DAC1"])]
-    spec_id, base_identity = build_spec_identity(shape_for("shape"), slots, open_roles=())
+    spec_id, base_identity = build_spec_identity(
+        shape_for("shape"), slots, identity_version="spec1", open_roles=()
+    )
     assert base_identity.facets is not None
     provenance = base_identity.facets["provenance"]
     assert isinstance(provenance, IdentityBindingValue)
@@ -382,15 +409,19 @@ def test_set_binding_order_independent() -> None:
     set_ba = _set_slot(
         "how", "DevelopmentFinancePurpose", ["DAC/Medicaleducationtraining", "DAC/Healtheducation"]
     )
-    id_ab = compute_spec_id(shape_for("directional_roles"), [set_ab], open_roles=())
-    id_ba = compute_spec_id(shape_for("directional_roles"), [set_ba], open_roles=())
+    id_ab = compute_spec_id(
+        shape_for("directional_roles"), [set_ab], identity_version="spec1", open_roles=()
+    )
+    id_ba = compute_spec_id(
+        shape_for("directional_roles"), [set_ba], identity_version="spec1", open_roles=()
+    )
     assert id_ab == id_ba
 
 
 def test_different_shape_ids_produce_different_spec_ids() -> None:
     slots = [_value_slot("what", "SomeProp", "SomeValue")]
-    id_a = compute_spec_id(shape_for("shape_a"), slots, open_roles=())
-    id_b = compute_spec_id(shape_for("shape_b"), slots, open_roles=())
+    id_a = compute_spec_id(shape_for("shape_a"), slots, identity_version="spec1", open_roles=())
+    id_b = compute_spec_id(shape_for("shape_b"), slots, identity_version="spec1", open_roles=())
     assert id_a != id_b
 
 
@@ -408,10 +439,12 @@ def test_mint_identity_matches_build_spec_identity_for_the_equivalent_slots() ->
         ),
     ]
     expected_spec_id, expected_definition = build_spec_identity(
-        shape_for("shape"), slots, open_roles=()
+        shape_for("shape"), slots, identity_version="spec1", open_roles=()
     )
 
-    projection = build_identity_projection(shape_for("shape"), slots, open_roles=())
+    projection = build_identity_projection(
+        shape_for("shape"), slots, identity_version="spec1", open_roles=()
+    )
     spec_id, definition = mint_identity(projection)
 
     assert spec_id == expected_spec_id
@@ -427,11 +460,13 @@ def test_unbound_and_absent_converge() -> None:
     unbound_id = compute_spec_id(
         shape_for("directional_roles"),
         [*base, _unbound_slot("what", "DevelopmentFinanceScheme")],
+        identity_version="spec1",
         open_roles=(),
     )
     absent_id = compute_spec_id(
         shape_for("directional_roles"),
         [*base, _absent_slot("what", "DevelopmentFinanceScheme")],
+        identity_version="spec1",
         open_roles=(),
     )
     assert unbound_id == absent_id
@@ -445,6 +480,7 @@ def test_unbound_sentinel_stable_across_other_changes() -> None:
             _value_slot("how", "DevelopmentFinancePurpose", "DAC/Health"),
             _unbound_slot("what", "DevelopmentFinanceScheme"),
         ],
+        identity_version="spec1",
         open_roles=(),
     )
     id_b = compute_spec_id(
@@ -453,6 +489,7 @@ def test_unbound_sentinel_stable_across_other_changes() -> None:
             _value_slot("how", "DevelopmentFinancePurpose", "DAC/Malariacontrol"),
             _unbound_slot("what", "DevelopmentFinanceScheme"),
         ],
+        identity_version="spec1",
         open_roles=(),
     )
     assert id_a != id_b
@@ -473,12 +510,14 @@ class TestWhereSlotNeverAffectsIdentity:
         id_a = compute_spec_id(
             shape_for("directional_roles"),
             [*common, _value_slot("where", "DevelopmentFinanceRecipient", "country/ETH")],
+            identity_version="spec1",
             entities=entities,
             open_roles=(),
         )
         id_b = compute_spec_id(
             shape_for("directional_roles"),
             [*common, _value_slot("where", "DevelopmentFinanceRecipient", "country/KEN")],
+            identity_version="spec1",
             entities=entities,
             open_roles=(),
         )
@@ -501,9 +540,19 @@ class TestWhereSlotNeverAffectsIdentity:
                 ),
             ),
         ]
-        id_a = compute_spec_id(shape_for("shape"), slots_no_where, entities=entities, open_roles=())
+        id_a = compute_spec_id(
+            shape_for("shape"),
+            slots_no_where,
+            identity_version="spec1",
+            entities=entities,
+            open_roles=(),
+        )
         id_b = compute_spec_id(
-            shape_for("shape"), slots_with_where, entities=entities, open_roles=()
+            shape_for("shape"),
+            slots_with_where,
+            identity_version="spec1",
+            entities=entities,
+            open_roles=(),
         )
         assert id_a == id_b
 
@@ -516,6 +565,7 @@ class TestWhereSlotNeverAffectsIdentity:
         id_eth = compute_spec_id(
             shape_for("directional_roles"),
             slots,
+            identity_version="spec1",
             entities=[
                 _directional_entity("country/ETH", "destination", "DevelopmentFinanceRecipient")
             ],
@@ -524,6 +574,7 @@ class TestWhereSlotNeverAffectsIdentity:
         id_ken = compute_spec_id(
             shape_for("directional_roles"),
             slots,
+            identity_version="spec1",
             entities=[
                 _directional_entity("country/KEN", "destination", "DevelopmentFinanceRecipient")
             ],
@@ -539,15 +590,20 @@ class TestWhenSlotNeverAffectsIdentity:
     def test_when_slot_binding_ignored_regardless_of_value(self) -> None:
         slots_a = [_when_slot_value(2010, 2020)]
         slots_b = [_when_slot_value(2015, 2018)]
-        assert compute_spec_id(shape_for("shape"), slots_a, open_roles=()) == compute_spec_id(
-            shape_for("shape"), slots_b, open_roles=()
-        )
+        assert compute_spec_id(
+            shape_for("shape"), slots_a, identity_version="spec1", open_roles=()
+        ) == compute_spec_id(shape_for("shape"), slots_b, identity_version="spec1", open_roles=())
 
     def test_when_slot_present_vs_absent_from_the_list_agrees(self) -> None:
         other = _value_slot("what", "SomeProp", "SomeValue")
-        id_without = compute_spec_id(shape_for("shape"), [other], open_roles=())
+        id_without = compute_spec_id(
+            shape_for("shape"), [other], identity_version="spec1", open_roles=()
+        )
         id_with = compute_spec_id(
-            shape_for("shape"), [other, _when_slot_value(2015, 2018)], open_roles=()
+            shape_for("shape"),
+            [other, _when_slot_value(2015, 2018)],
+            identity_version="spec1",
+            open_roles=(),
         )
         assert id_without == id_with
 
@@ -574,8 +630,10 @@ class TestSourceSlotMapsToProvenanceFacet:
     def test_bound_source_forms_produce_distinct_ids(self, source_a: Slot, source_b: Slot) -> None:
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         assert compute_spec_id(
-            shape_for("shape"), [*common, source_a], open_roles=()
-        ) != compute_spec_id(shape_for("shape"), [*common, source_b], open_roles=())
+            shape_for("shape"), [*common, source_a], identity_version="spec1", open_roles=()
+        ) != compute_spec_id(
+            shape_for("shape"), [*common, source_b], identity_version="spec1", open_roles=()
+        )
 
     @pytest.mark.parametrize(
         ("slots_a", "slots_b"),
@@ -592,19 +650,23 @@ class TestSourceSlotMapsToProvenanceFacet:
         """An inapplicable, omitted, or unbound source slot hashes identically."""
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         assert compute_spec_id(
-            shape_for("shape"), [*common, *slots_a], open_roles=()
-        ) == compute_spec_id(shape_for("shape"), [*common, *slots_b], open_roles=())
+            shape_for("shape"), [*common, *slots_a], identity_version="spec1", open_roles=()
+        ) == compute_spec_id(
+            shape_for("shape"), [*common, *slots_b], identity_version="spec1", open_roles=()
+        )
 
     def test_source_set_binding_order_independent(self) -> None:
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         id_ab = compute_spec_id(
             shape_for("shape"),
             [*common, _set_slot("source", None, ["OECD_DAC1", "OECD_DAC2A"])],
+            identity_version="spec1",
             open_roles=(),
         )
         id_ba = compute_spec_id(
             shape_for("shape"),
             [*common, _set_slot("source", None, ["OECD_DAC2A", "OECD_DAC1"])],
+            identity_version="spec1",
             open_roles=(),
         )
         assert id_ab == id_ba
@@ -618,7 +680,7 @@ class TestSourceSlotMapsToProvenanceFacet:
             _value_slot("source", None, "OECD_DAC2A"),
         ]
         with pytest.raises(ValueError, match="at most one source-axis slot"):
-            compute_spec_id(shape_for("shape"), slots, open_roles=())
+            compute_spec_id(shape_for("shape"), slots, identity_version="spec1", open_roles=())
 
 
 # Explicit measurementMethod and unit facets.
@@ -627,10 +689,13 @@ class TestSourceSlotMapsToProvenanceFacet:
 class TestExplicitFacetBindings:
     def test_measurement_method_ref_binding_changes_id(self) -> None:
         common = [_value_slot("what", "SomeProp", "SomeValue")]
-        id_unbound = compute_spec_id(shape_for("shape"), common, open_roles=())
+        id_unbound = compute_spec_id(
+            shape_for("shape"), common, identity_version="spec1", open_roles=()
+        )
         id_bound = compute_spec_id(
             shape_for("shape"),
             common,
+            identity_version="spec1",
             explicit_facets={"measurementMethod": IdentityBindingValue(ref="GrossDisbursement")},
             open_roles=(),
         )
@@ -638,10 +703,13 @@ class TestExplicitFacetBindings:
 
     def test_unit_ref_binding_changes_id(self) -> None:
         common = [_value_slot("what", "SomeProp", "SomeValue")]
-        id_unbound = compute_spec_id(shape_for("shape"), common, open_roles=())
+        id_unbound = compute_spec_id(
+            shape_for("shape"), common, identity_version="spec1", open_roles=()
+        )
         id_bound = compute_spec_id(
             shape_for("shape"),
             common,
+            identity_version="spec1",
             explicit_facets={"unit": IdentityBindingValue(ref="USD")},
             open_roles=(),
         )
@@ -649,10 +717,13 @@ class TestExplicitFacetBindings:
 
     def test_unit_request_form_binding_changes_id(self) -> None:
         common = [_value_slot("what", "SomeProp", "SomeValue")]
-        id_unbound = compute_spec_id(shape_for("shape"), common, open_roles=())
+        id_unbound = compute_spec_id(
+            shape_for("shape"), common, identity_version="spec1", open_roles=()
+        )
         id_bound = compute_spec_id(
             shape_for("shape"),
             common,
+            identity_version="spec1",
             explicit_facets={
                 "unit": IdentityFacetValueRequest(
                     request=IdentityUnitRequest(currency="USD", prices="current")
@@ -668,10 +739,13 @@ class TestExplicitFacetBindings:
         Ignore explicit provenance to avoid hashing the same source twice.
         """
         common = [_value_slot("what", "SomeProp", "SomeValue")]
-        id_no_explicit = compute_spec_id(shape_for("shape"), common, open_roles=())
+        id_no_explicit = compute_spec_id(
+            shape_for("shape"), common, identity_version="spec1", open_roles=()
+        )
         id_with_ignored_provenance = compute_spec_id(
             shape_for("shape"),
             common,
+            identity_version="spec1",
             explicit_facets={"provenance": IdentityBindingValue(ref="OECD_DAC1")},
             open_roles=(),
         )
@@ -680,10 +754,13 @@ class TestExplicitFacetBindings:
     def test_measurement_method_and_source_slot_provenance_both_apply(self) -> None:
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         slots_with_source = [*common, _value_slot("source", None, "OECD_DAC1")]
-        id_source_only = compute_spec_id(shape_for("shape"), slots_with_source, open_roles=())
+        id_source_only = compute_spec_id(
+            shape_for("shape"), slots_with_source, identity_version="spec1", open_roles=()
+        )
         id_both = compute_spec_id(
             shape_for("shape"),
             slots_with_source,
+            identity_version="spec1",
             explicit_facets={"measurementMethod": IdentityBindingValue(ref="GrossDisbursement")},
             open_roles=(),
         )
@@ -716,6 +793,7 @@ class TestExplicitFacetBindings:
         spec_id, base_identity = build_spec_identity(
             shape_for("shape"),
             common,
+            identity_version="spec1",
             explicit_facets={
                 "measurementMethod": IdentityBindingValue(ref="GrossDisbursement"),
                 "unit": IdentityBindingValue(ref="USD"),
@@ -733,6 +811,7 @@ class TestExplicitFacetBindings:
         spec_id_again, _ = build_spec_identity(
             shape_for("shape"),
             common,
+            identity_version="spec1",
             explicit_facets={
                 "measurementMethod": IdentityBindingValue(ref="GrossDisbursement"),
                 "unit": IdentityBindingValue(ref="USD"),
@@ -750,7 +829,9 @@ class TestExplicitFacetBindings:
             _value_slot("what", "BoundProp", "BoundValue"),
             _unbound_slot("how", "UnboundProp"),
         ]
-        spec_id, base_identity = build_spec_identity(shape_for("shape"), slots, open_roles=())
+        spec_id, base_identity = build_spec_identity(
+            shape_for("shape"), slots, identity_version="spec1", open_roles=()
+        )
         assert any(s.binding.state == "unbound" for s in base_identity.slots)
         rehashed = _identity_core.spec_id_from_value(base_identity.model_dump(exclude_none=True))
         assert rehashed == spec_id
@@ -758,6 +839,7 @@ class TestExplicitFacetBindings:
         spec_id_without_unbound, _ = build_spec_identity(
             shape_for("shape"),
             [_value_slot("what", "BoundProp", "BoundValue")],
+            identity_version="spec1",
             open_roles=(),
         )
         assert spec_id_without_unbound != spec_id
@@ -774,7 +856,9 @@ class TestFailLoudOnMalformedInput:
             binding=BindingValue(value=SlotValue(ref=None, value_kind="literal", literal="foo")),
         )
         with pytest.raises(ValueError, match="no ref"):
-            compute_spec_id(shape_for("shape"), [literal_slot], open_roles=())
+            compute_spec_id(
+                shape_for("shape"), [literal_slot], identity_version="spec1", open_roles=()
+            )
 
     def test_binding_set_member_with_no_ref_raises(self) -> None:
         set_slot = Slot(
@@ -787,12 +871,14 @@ class TestFailLoudOnMalformedInput:
             ),
         )
         with pytest.raises(ValueError, match="no ref"):
-            compute_spec_id(shape_for("shape"), [set_slot], open_roles=())
+            compute_spec_id(shape_for("shape"), [set_slot], identity_version="spec1", open_roles=())
 
     def test_what_slot_with_no_property_raises(self) -> None:
         no_prop_slot = Slot(key=_slot_key("what", None, "label"), binding=BindingUnbound())
         with pytest.raises(ValueError, match="no constraint property"):
-            compute_spec_id(shape_for("shape"), [no_prop_slot], open_roles=())
+            compute_spec_id(
+                shape_for("shape"), [no_prop_slot], identity_version="spec1", open_roles=()
+            )
 
     def test_unknown_binding_type_raises_value_error(self) -> None:
         """An unknown binding type raises ValueError from the adapter helper."""
@@ -809,11 +895,15 @@ def test_entities_absent_none_and_empty_list_all_agree() -> None:
     """entities=None, entities=[], and omitting the kwarg entirely must all
     map to the same `{}` entities member."""
     slots = [_value_slot("what", "SomeProp", "SomeValue")]
-    assert compute_spec_id(shape_for("shape"), slots, open_roles=()) == compute_spec_id(
-        shape_for("shape"), slots, entities=None, open_roles=()
+    assert compute_spec_id(
+        shape_for("shape"), slots, identity_version="spec1", open_roles=()
+    ) == compute_spec_id(
+        shape_for("shape"), slots, identity_version="spec1", entities=None, open_roles=()
     )
-    assert compute_spec_id(shape_for("shape"), slots, open_roles=()) == compute_spec_id(
-        shape_for("shape"), slots, entities=[], open_roles=()
+    assert compute_spec_id(
+        shape_for("shape"), slots, identity_version="spec1", open_roles=()
+    ) == compute_spec_id(
+        shape_for("shape"), slots, identity_version="spec1", entities=[], open_roles=()
     )
 
 
@@ -823,8 +913,20 @@ def test_entities_same_role_bucket_order_independent() -> None:
     slots = [_value_slot("what", "DevelopmentFinanceScheme", "ODAGrants")]
     e1 = _directional_entity("country/ETH", "destination", "DevelopmentFinanceRecipient")
     e2 = _directional_entity("country/KEN", "destination", "DevelopmentFinanceRecipient")
-    id_ab = compute_spec_id(shape_for("directional_roles"), slots, entities=[e1, e2], open_roles=())
-    id_ba = compute_spec_id(shape_for("directional_roles"), slots, entities=[e2, e1], open_roles=())
+    id_ab = compute_spec_id(
+        shape_for("directional_roles"),
+        slots,
+        identity_version="spec1",
+        entities=[e1, e2],
+        open_roles=(),
+    )
+    id_ba = compute_spec_id(
+        shape_for("directional_roles"),
+        slots,
+        identity_version="spec1",
+        entities=[e2, e1],
+        open_roles=(),
+    )
     assert id_ab == id_ba
 
 
@@ -862,8 +964,10 @@ def test_entity_role_buckets_remain_distinct(
 ) -> None:
     """Entity identity distinguishes entity values and their role buckets."""
     assert compute_spec_id(
-        shape_for(shape_name), slots, entities=entities_a, open_roles=()
-    ) != compute_spec_id(shape_for(shape_name), slots, entities=entities_b, open_roles=())
+        shape_for(shape_name), slots, identity_version="spec1", entities=entities_a, open_roles=()
+    ) != compute_spec_id(
+        shape_for(shape_name), slots, identity_version="spec1", entities=entities_b, open_roles=()
+    )
 
 
 def test_directional_role_dcid_does_not_affect_identity() -> None:
@@ -872,6 +976,7 @@ def test_directional_role_dcid_does_not_affect_identity() -> None:
     id_a = compute_spec_id(
         shape_for("directional_roles"),
         slots,
+        identity_version="spec1",
         entities=[
             _directional_entity(
                 "country/ETH", "destination", role_dcid="DevelopmentFinanceRecipient"
@@ -882,6 +987,7 @@ def test_directional_role_dcid_does_not_affect_identity() -> None:
     id_b = compute_spec_id(
         shape_for("directional_roles"),
         slots,
+        identity_version="spec1",
         entities=[_directional_entity("country/ETH", "destination", role_dcid="someOtherProperty")],
         open_roles=(),
     )
@@ -896,10 +1002,18 @@ class TestRequestedWindow:
 
     def test_none_maps_to_all_distinct_from_latest(self) -> None:
         id_none = compute_spec_id(
-            shape_for("shape"), self._SLOTS, requested_window=None, open_roles=()
+            shape_for("shape"),
+            self._SLOTS,
+            identity_version="spec1",
+            requested_window=None,
+            open_roles=(),
         )
         id_latest = compute_spec_id(
-            shape_for("shape"), self._SLOTS, requested_window="latest", open_roles=()
+            shape_for("shape"),
+            self._SLOTS,
+            identity_version="spec1",
+            requested_window="latest",
+            open_roles=(),
         )
         assert id_none != id_latest
 
@@ -943,9 +1057,17 @@ class TestRequestedWindow:
         window_b: TimeWindow | str | None,
     ) -> None:
         assert compute_spec_id(
-            shape_for("shape"), self._SLOTS, requested_window=window_a, open_roles=()
+            shape_for("shape"),
+            self._SLOTS,
+            identity_version="spec1",
+            requested_window=window_a,
+            open_roles=(),
         ) != compute_spec_id(
-            shape_for("shape"), self._SLOTS, requested_window=window_b, open_roles=()
+            shape_for("shape"),
+            self._SLOTS,
+            identity_version="spec1",
+            requested_window=window_b,
+            open_roles=(),
         )
 
 
@@ -959,6 +1081,7 @@ def test_reversed_requested_window_raises_identity_error() -> None:
         compute_spec_id(
             shape_for("shape"),
             slots,
+            identity_version="spec1",
             requested_window=TimeWindow(start_year=2020, end_year=2015),
             open_roles=(),
         )
@@ -978,6 +1101,7 @@ def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() ->
     mid_stream_id = compute_spec_id(
         shape_for("shape"),
         [*slots, _when_slot_value(requested.start_year, requested.end_year)],
+        identity_version="spec1",
         entities=entities,
         requested_window=requested,
         open_roles=(),
@@ -985,6 +1109,7 @@ def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() ->
     final_id = compute_spec_id(
         shape_for("shape"),
         [*slots, _when_slot_value(coverage.start_year, coverage.end_year)],
+        identity_version="spec1",
         entities=entities,
         requested_window=requested,
         open_roles=(),
@@ -1017,6 +1142,7 @@ class TestMidStreamAndFinalIdsAgreeAcrossPlaceConstraintModes:
             final_id = ""
             async for ev in resolve_events(
                 ResolveRequest(input=RawTextInput(query=query)),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=FakeSdmxClient(),

@@ -112,6 +112,7 @@ class TestUnassertedAxisResolvesUnboundAndInapplicable:
             identity=make_identity(PERSON_COUNT_SHAPE, [age_unbound], entities=entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -148,6 +149,7 @@ class TestUnassertedAxisAdmittedAndFilled:
             identity=make_identity(PERSON_COUNT_SHAPE, [gender_unbound], entities=entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -183,6 +185,7 @@ class TestBoundAssertedAxisUnaffected:
             identity=make_identity(PERSON_COUNT_SHAPE, [GENDER_FEMALE], entities=entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -212,6 +215,7 @@ class TestMissingMaterialiseGraphRaises:
         )
         with pytest.raises(EngineInfraError):
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -249,6 +253,7 @@ class TestUnanchoredFiveTupleSkipsConfirmation:
         )
         reader = _CountingGraphReader(inner=_family_reader())
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -274,6 +279,7 @@ class TestForeignFamilyExcluded:
         )
         reader = axis_confirming_reader(*_FAMILY, _FOREIGN_DENOMINATOR_AGE_ASSERTER)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -299,6 +305,7 @@ class TestForeignFamilyExcluded:
             *_FAMILY, _EXACT_FAMILY_AGE_ASSERTER, _FOREIGN_DENOMINATOR_AGE_ASSERTER
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -367,6 +374,7 @@ class TestUnconfirmedAxisCallCount:
         )
         reader = _CountingGraphReader(inner=_family_reader())
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -409,6 +417,7 @@ class TestConfirmedAxisSampleNeverDecidesClassification:
             graph=FakeGraph(),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),

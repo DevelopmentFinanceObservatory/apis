@@ -187,6 +187,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=role_query,
@@ -355,6 +356,7 @@ def test_candidates_single_survivor_collapse_populates_entity_options(monkeypatc
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="aid to Kenya",

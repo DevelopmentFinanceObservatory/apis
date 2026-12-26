@@ -82,6 +82,7 @@ async def _run_cancellation_scenario() -> tuple[_FanOutResult, asyncio.Task]:
                 interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
             ),
             deps=FanOutDeps(
+                identity_version="spec1",
                 graph=graph,
                 resolver=resolver,
                 admission=admission,
@@ -159,6 +160,7 @@ def test_infra_error_cancels_a_completed_siblings_live_task_unread():
                         interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
                     ),
                     deps=FanOutDeps(
+                        identity_version="spec1",
                         graph=graph,
                         resolver=resolver,
                         admission=admission,

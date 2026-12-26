@@ -212,6 +212,7 @@ def test_a_resubmit_passes_the_preview_years_its_options_name_to_the_promote(mon
     for years in (frozenset({2019, 2020}), None):
         with pytest.raises(_Stopped):
             resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=_payload(),
                 graph=FakeGraph(),
                 sdmx=FakeSdmxClient(),
@@ -238,6 +239,7 @@ def test_the_scope_keys_on_the_origin_catalogue_it_was_built_under(live, same: b
     def scope_key() -> str:
         scope = PartMemoScope(
             PartMemo(),
+            identity_version="spec1",
             request_reads=DegradedReads(),
             build_commit="b",
             today="2026-10-06",
@@ -294,6 +296,7 @@ def _edited_debt_resubmit(
         obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=payload,
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -317,6 +320,7 @@ def test_a_region_that_swallowed_a_failed_read_is_not_stored(group_read_fails, s
     memo = PartMemo()
     scope = PartMemoScope(
         memo,
+        identity_version="spec1",
         request_reads=DegradedReads(),
         build_commit="b",
         today="2026-10-06",
@@ -557,6 +561,7 @@ def test_a_streamed_hit_still_emits_its_trailing_observations_event():
             event
             async for event in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=FakeSdmxClient(),
@@ -686,6 +691,7 @@ def test_a_zero_byte_bound_turns_the_memo_off():
     memo = PartMemo(max_bytes=0)
     scope = PartMemoScope(
         memo,
+        identity_version="spec1",
         request_reads=DegradedReads(),
         build_commit="b",
         today="2026-10-06",

@@ -134,6 +134,7 @@ def _run(*, denominator: dict | None, monkeypatch):
     return asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Vietnam"],
             date_request=None,
             detect_query=_QUERY,
@@ -302,6 +303,7 @@ def _resolve(
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             posted_quantity=llm.posted,
             entities=[name],
             date_request=None,
@@ -1056,6 +1058,7 @@ def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monke
     )
 
     back = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=level.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

@@ -117,7 +117,13 @@ def _resolve(monkeypatch, query: str, part: dict, *, elect: str) -> ResolveRespo
     graph = _AnyQueryGraph(nodes=_NODES, resolve={"Ghana": "country/GHA"}, obs={})
     request = ResolveRequest(input=RawTextInput(query=query))
     return asyncio.run(
-        resolve_async(request, graph=graph, llm=_ReadingLLM(elect), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=graph,
+            llm=_ReadingLLM(elect),
+            sdmx=FakeSdmxClient(),
+        )
     )
 
 
@@ -143,7 +149,13 @@ def _resolve_parts(parts: list[dict], *, elect: str) -> ResolveResponse:
     assert isinstance(request, ResolveRequest)
     graph = _AnyQueryGraph(nodes=_NODES, resolve={"Ghana": "country/GHA"}, obs={})
     return asyncio.run(
-        resolve_async(request, graph=graph, llm=_ReadingLLM(elect), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=graph,
+            llm=_ReadingLLM(elect),
+            sdmx=FakeSdmxClient(),
+        )
     )
 
 

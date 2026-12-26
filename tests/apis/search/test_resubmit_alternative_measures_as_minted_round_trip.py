@@ -163,6 +163,7 @@ def _round_trip(alternative, monkeypatch) -> str:
 
     inp = ResubmitIdentityPayload(identity=identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,

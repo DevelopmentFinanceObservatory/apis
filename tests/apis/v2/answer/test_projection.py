@@ -46,7 +46,7 @@ from dfo_apis.search.retrieval.units.departures import conversion_period_fact, s
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.v2.answer import edits, projection, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
@@ -216,9 +216,10 @@ def _offline(case_id: str) -> ResolveResponse | None:
 def _resolved(request: ResolveRequest) -> ResolveResponse | None:
     materialise_graph, materialise_sdmx, _ = build_materialise_double({})
     try:
-        with issuing(2):
+        with admitting(2):
             events = offline_events(
                 request,
+                identity_version=2,
                 llm=QuestionLLM(),
                 sdmx=FakeSdmxClient(),
                 materialise_graph=materialise_graph,

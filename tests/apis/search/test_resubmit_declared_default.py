@@ -171,6 +171,7 @@ def _resolve(slots: list[Slot], *, monkeypatch):
         identity=identity,
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,

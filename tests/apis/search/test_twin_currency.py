@@ -22,7 +22,7 @@ from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.reading.words.dates import DateRequest
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
@@ -189,6 +189,7 @@ def _resolve(
     bindings: Sequence[SlotBindingDraft],
     places: Mapping[str, str],
     *,
+    identity_version: IdentityVersion = "spec1",
     binder: Binder | None = None,
     wb_absent: frozenset[str] = frozenset(),
     imf_absent: frozenset[str] = frozenset(),
@@ -226,6 +227,7 @@ def _resolve(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version=identity_version,
             entities=list(places),
             date_request=date_request,
             detect_query=query,
@@ -308,12 +310,13 @@ def test_a_latest_answer_elected_among_twins_merges_by_its_plan_on_v2(version):
     """A same-shape merge rebuilds the plan of a region with a `coverage_form`, and so elects one
     latest year over the places of its parts. An answer of version 1 keeps its parts' years."""
     latest = DateRequest(window=None, latest=True)
-    with issuing(version):
+    with admitting(version):
         result = _resolve(
             {**WB_NOMINAL_GDP_NODES, IMF_GDP_SV: IMF_GDP_NODE},
             GDP_SOLE_OPTION,
             KENYA,
             date_request=latest,
+            identity_version=version,
         )
     assert result.status == "definite", result
     assert (result.coverage_form is not None) is (version == 2)
@@ -466,6 +469,7 @@ def test_a_cluster_currency_answer_serves_what_its_resubmit_serves(svs, bindings
         obs={f"{IMF_GDP_SV}|{KEN}": _imf_with_unitless(KEN, usd=True)},
     )
     posted = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=spec.definition.identity,
         ),

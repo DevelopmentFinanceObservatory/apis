@@ -63,7 +63,9 @@ _PLACE_URBAN = _value_slot(
 
 
 def _edited_identity(shape: dict, slots: list, entities: list):
-    return build_spec_identity(shape, slots, entities=entities, open_roles=())[1]
+    return build_spec_identity(
+        shape, slots, identity_version="spec1", entities=entities, open_roles=()
+    )[1]
 
 
 class TestWidening:
@@ -77,6 +79,7 @@ class TestWidening:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -99,6 +102,7 @@ class TestWidening:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -128,6 +132,7 @@ class TestBoundAxes:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=standard_refine_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -150,6 +155,7 @@ class TestMixedPresenceAndPlurality:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=standard_refine_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -167,6 +173,7 @@ class TestMixedPresenceAndPlurality:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=standard_refine_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),

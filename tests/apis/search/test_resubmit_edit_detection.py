@@ -173,6 +173,7 @@ class TestNoOpAndCoveredEdits:
 
         inp = ResubmitIdentityPayload(identity=base_identity)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=sdmx,
@@ -213,6 +214,7 @@ class TestNoOpAndCoveredEdits:
 
         inp = ResubmitIdentityPayload(identity=edited_identity)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=sdmx,
@@ -245,6 +247,7 @@ class TestNoOpAndCoveredEdits:
 
         inp = ResubmitIdentityPayload(identity=edited_identity)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=sdmx,
@@ -284,6 +287,7 @@ class TestRollupLeafEditDetectionBothDirections:
 
         inp = ResubmitIdentityPayload(identity=edited_identity)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=sdmx,
@@ -322,6 +326,7 @@ class TestRollupLeafEditDetectionBothDirections:
 
         inp = ResubmitIdentityPayload(identity=edited_identity)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=sdmx,

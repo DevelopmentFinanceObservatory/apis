@@ -222,6 +222,7 @@ def _state(result: BindResult, request: BindRequest) -> ResolveState:
     """The part state the election reads once `request`'s binder returned `result`; the
     services it never reads are unset."""
     state = ResolveState(
+        identity_version="spec1",
         variable=request.variable,
         entities=[],
         date_request=None,

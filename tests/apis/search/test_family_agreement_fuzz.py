@@ -606,6 +606,7 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
     )
     try:
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(
                 identity=identity,
             ),

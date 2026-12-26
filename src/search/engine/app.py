@@ -98,7 +98,7 @@ from dfo_apis.search.runtime.errors import (
     served_problem,
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
@@ -693,7 +693,12 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
         # Constructing the async generator binds this request's clients. No work
         # starts until the producer advances it after the optional first frame.
         stream = resolve_events(
-            body, stream_slot_options=True, budget=budget, record=record, **bound
+            body,
+            identity_version="spec1",
+            stream_slot_options=True,
+            budget=budget,
+            record=record,
+            **bound,
         )
         if deps.definition_rows is not None:
             stream = definitions_first(stream, deps.definition_rows)
@@ -730,6 +735,7 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
             async with asyncio.timeout(budget.hard - time.monotonic()):
                 result: ResolveResponse = await resolve_async(
                     body,
+                    identity_version="spec1",
                     budget=budget,
                     record=record,
                     definition_rows=deps.definition_rows,
@@ -1607,10 +1613,12 @@ async def _run_first_search(
     failure: BaseException | None = None
     try:
         # The request deadline stops the reads of worker threads the timeout cannot cancel.
-        with issuing("spec1"), request_scope(), request_deadline(limit):
+        with admitting("spec1"), request_scope(), request_deadline(limit):
             async with asyncio.timeout(limit - started):
                 await refresh_generation(deps)
-                await resolve_async(body, **pipeline_deps(deps, uncached=True))
+                await resolve_async(
+                    body, identity_version="spec1", **pipeline_deps(deps, uncached=True)
+                )
     except asyncio.CancelledError as exc:
         # A shared read whose job was cancelled raises this with startup's task uncancelled.
         task = asyncio.current_task()
@@ -1697,7 +1705,7 @@ def search_surface(
     @contextmanager
     def api_request_scope() -> Generator[None]:
         # The platform runs the whole request in this block, a streamed answer to its last byte.
-        with issuing("spec1"), request_scope():
+        with admitting("spec1"), request_scope():
             yield
 
     @asynccontextmanager

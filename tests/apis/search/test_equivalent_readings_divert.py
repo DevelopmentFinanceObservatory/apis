@@ -143,6 +143,7 @@ def run(
     return asyncio.run(
         resolve_variable(
             "indicators in Kenya",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="indicators in Kenya",
@@ -196,6 +197,7 @@ def _placeless(
     return asyncio.run(
         resolve_variable(
             "electricity access",
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query="electricity access",

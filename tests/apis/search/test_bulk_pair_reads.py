@@ -258,6 +258,7 @@ def _plan(holdings: Sequence[_Holding], case: _Case) -> PairPlan:
             )
             for (sv, creditor, debtor), facets in by_series.items()
         ],
+        share_latest_year=False,
         members=members,
         years=case.years,
         roles=PlanRoles(

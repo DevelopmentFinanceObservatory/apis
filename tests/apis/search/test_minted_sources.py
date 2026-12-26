@@ -265,7 +265,7 @@ def dac2a(code: str, *, finance: bool = False) -> dict:
 
 
 def _menu(origin: PartOrigin) -> tuple[MintedSource, ...]:
-    return mint_sources(origin, variable_text="aid", coverage=_snapshot())
+    return mint_sources(origin, identity_version="spec1", variable_text="aid", coverage=_snapshot())
 
 
 def _offers(menu: Sequence[MintedSource]) -> dict[str, SourceOffer]:

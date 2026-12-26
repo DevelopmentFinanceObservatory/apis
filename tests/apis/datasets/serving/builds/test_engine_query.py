@@ -24,7 +24,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
 from dfo_apis.search.retrieval.plans.plan_kinds import names_places
 from dfo_apis.stores.specs import definition_plan as definition_plan_module
 from dfo_apis.stores.specs import runtime
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition, project_v1
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -346,5 +346,10 @@ def test_a_build_shares_a_year_where_search_names_the_places(places: int, shared
         window=RequestedWindow(kind="latest"),
     )
     (built,) = sharing_years(_stored(_PINNED), [request])
-    with issuing(2):
-        assert (built.window.shared, names_places(named)) == (shared, shared)
+    with admitting("spec1"):
+        assert (built.window.shared, names_places(named, share_latest_year=True)) == (
+            shared,
+            shared,
+        )
+    with admitting(2):
+        assert not names_places(named, share_latest_year=False)

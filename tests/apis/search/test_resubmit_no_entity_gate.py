@@ -97,6 +97,7 @@ def test_no_entity_split_ownership_neither_asserter_answers_no_matching_slice():
     inp = ResubmitIdentityPayload(identity=make_identity(_SHAPE, [gender_slot, residence_slot]))
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

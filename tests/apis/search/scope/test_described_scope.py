@@ -87,6 +87,7 @@ def _described(stored: StoredDefinition, graph: FakeGraph) -> DefinitePart:
     )
     response = offline_resolve(
         request,
+        identity_version=2,
         graph=graph,
         llm=FailingLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),

@@ -12,6 +12,7 @@ from dfo_apis.search.models.spec.scope import Option
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.vocab import ScopeAxis
 from dfo_apis.search.scope.edits import AXIS_BINDING, PUBLISHED_BINDING, ScopeTableError
+from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
@@ -154,6 +155,7 @@ class ScopeFacts:
     and memoises shared family scans (`family_values`) and years read for a composite's
     components (`remembered`), each keyed by the data it reads."""
 
+    identity_version: IdentityVersion
     index: CodeIndex
     coverage: CoverageSnapshot
     part: PartFacts = field(default_factory=PartFacts)
@@ -166,6 +168,9 @@ class ScopeFacts:
     _years: dict[tuple[tuple[str, ...] | None, tuple[str, ...], str], object] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
+
+    def __post_init__(self) -> None:
+        validate_identity_version(self.identity_version)
 
     def remembered[T](self, key: str, read: Callable[[], T]) -> T:
         """`read()`, read once per build for `key`, a canonical document of what it reads

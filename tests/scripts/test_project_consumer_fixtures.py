@@ -16,7 +16,7 @@ import pytest
 from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_publishable
-from dfo_apis.stores.specs.issued import issued_version
+from dfo_apis.stores.specs.issued import admits_version_2, admitting
 from dfo_apis.stores.specs.runtime import runtime_rules
 from scripts import project_consumer_fixtures, replay_v1_v2
 from scripts.consumer_equality import envelope_paths, load_register, walk
@@ -301,23 +301,18 @@ def test_an_envelope_that_cannot_be_parsed_is_a_row_with_its_reason(
     assert "v2" not in row
 
 
-def test_an_envelope_is_projected_with_the_identities_v2_issues(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A scope option of a recorded answer can compile a definition, which needs the version."""
-    adapter, _, *rest = project_consumer_fixtures._engine()
-    issued: list[object] = []
-
-    def project(*_: object, **__: object) -> dict[str, object]:
-        issued.append(issued_version())
-        return {}
-
-    monkeypatch.setattr(project_consumer_fixtures, "_engine", lambda: (adapter, project, *rest))
-    scenario = json.loads((SCENARIOS / "answer-declined.json").read_text(encoding="utf-8"))
+def test_projection_restores_wire_admission_after_building_scope_edits() -> None:
+    scenario = json.loads((SCENARIOS / "answer-definite-fetch.json").read_text(encoding="utf-8"))
     envelope = scenario["exchanges"][0]["response"]["json"]
-    project_consumer_fixtures.project_envelope(envelope, release="r", as_of=date(2026, 1, 1))
-
-    assert issued == [2]
+    with admitting("spec1"):
+        projected = project_consumer_fixtures.project_envelope(
+            envelope, release="ab" * 32, as_of=date(2026, 12, 14)
+        )
+        assert not admits_version_2()
+    assert projected.row["status"] == "valid", projected.row
+    assert projected.answer is not None
+    alternatives = projected.answer["parts"][0]["alternatives"]
+    assert any(option.get("id") == "provider:inclusive" for option in alternatives)
 
 
 def test_the_committed_v2_scenarios_match_their_projection() -> None:

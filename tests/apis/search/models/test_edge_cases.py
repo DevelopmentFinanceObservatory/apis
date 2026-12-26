@@ -262,7 +262,7 @@ class TestInapplicableSlotsIdentity:
     def test_not_a_member_of_identity_projection_or_base_identity(self):
         shape = {"kind": "statvar_schema", "population_type": "sh1"}
         projection = build_identity_projection(
-            shape, [], entities=None, requested_window=None, open_roles=()
+            shape, [], identity_version="spec1", entities=None, requested_window=None, open_roles=()
         )
         assert "inapplicable_slots" not in projection
         assert "inapplicable_slots" not in BaseIdentity.model_fields
@@ -293,6 +293,7 @@ class TestInapplicableSlotsIdentity:
             stat_vars,
             [],
             coverage,
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             inapplicable_slots=[],
@@ -304,6 +305,7 @@ class TestInapplicableSlotsIdentity:
             stat_vars,
             [],
             coverage,
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             inapplicable_slots=["SomeProperty"],

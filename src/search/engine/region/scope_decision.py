@@ -75,6 +75,7 @@ from dfo_apis.search.scope.axes.provider_options import (
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -124,6 +125,7 @@ class ProviderChoice:
 
 def answer_scope_facts(
     *,
+    identity_version: IdentityVersion,
     entity_groups: Mapping[str, EntityGroup],
     facets: Mapping[str, ResolvedFacet],
     sources: Iterable[ProvenanceRef],
@@ -137,6 +139,7 @@ def answer_scope_facts(
     (`departures.datasets_served`) and the member provenances its source mentions exclude
     (`excluded`)."""
     return ScopeFacts(
+        identity_version=identity_version,
         index=get_index(),
         coverage=coverage,
         part=PartFacts(
@@ -151,12 +154,14 @@ def answer_scope_facts(
 def scope_facts(
     spec: Spec,
     *,
+    identity_version: IdentityVersion,
     operations: Sequence[Operation],
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeFacts:
     """What the axis rules read of the part `spec` answers (`answer_scope_facts`)."""
     return answer_scope_facts(
+        identity_version=identity_version,
         entity_groups=spec.resolved.entity_groups or {},
         facets=spec.resolved.facets,
         sources=spec.resolved.trace.resolved_sources,
@@ -169,6 +174,7 @@ def scope_facts(
 def decide_spec_scope(
     spec: Spec,
     *,
+    identity_version: IdentityVersion,
     selection: ScopeState,
     operations: Sequence[Operation],
     excluded: frozenset[str],
@@ -180,7 +186,13 @@ def decide_spec_scope(
         spec.spec_id,
         spec.definition.identity,
         selection=selection,
-        facts=scope_facts(spec, operations=operations, excluded=excluded, coverage=coverage),
+        facts=scope_facts(
+            spec,
+            identity_version=identity_version,
+            operations=operations,
+            excluded=excluded,
+            coverage=coverage,
+        ),
     )
 
 
@@ -188,6 +200,7 @@ def guarded_scope_decision(
     spec_id: str,
     decide: Callable[[], ScopeDecision],
     *,
+    identity_version: IdentityVersion,
     identity: BaseIdentity,
     selection: ScopeState,
     operations: Sequence[Operation],
@@ -215,6 +228,7 @@ def guarded_scope_decision(
     except Exception as exc:
         note_undecided(spec_id, exc)
     facts = answer_scope_facts(
+        identity_version=identity_version,
         entity_groups={},
         facets={},
         sources=(),
@@ -304,6 +318,7 @@ def states_answer(decision: ScopeDecision, spec: Spec, *, minted: bool, read_wit
 def decide_after_read(
     spec: Spec,
     *,
+    identity_version: IdentityVersion,
     minted: bool,
     read_within: bool,
     selection: ScopeState,
@@ -337,7 +352,12 @@ def decide_after_read(
         return None
     try:
         decision = decide_spec_scope(
-            spec, selection=selection, operations=operations, excluded=excluded, coverage=coverage
+            spec,
+            identity_version=identity_version,
+            selection=selection,
+            operations=operations,
+            excluded=excluded,
+            coverage=coverage,
         )
     except Exception as exc:
         logger.error(
@@ -361,6 +381,7 @@ def decide_after_read(
     if minted or read_within:
         return None
     facts = answer_scope_facts(
+        identity_version=identity_version,
         entity_groups={},
         facets={},
         sources=(),
@@ -460,7 +481,10 @@ def build_part_scope(
         )
     if choice.bilateral is not None:
         identity = apply_binding(
-            identity, ProviderBinding(scope="bilateral", provenance=choice.bilateral), []
+            identity,
+            ProviderBinding(scope="bilateral", provenance=choice.bilateral),
+            [],
+            identity_version=facts.identity_version,
         )
     selection = choice.selection
     records = dict(selection.records)

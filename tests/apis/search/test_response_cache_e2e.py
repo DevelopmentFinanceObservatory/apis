@@ -138,6 +138,7 @@ def _run(
         return asyncio.run(
             resolve_async(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 llm=llm,
                 sdmx=sdmx,
@@ -220,6 +221,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
             event.kind
             async for event in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=llm,
                 sdmx=EMPTY_SDMX,
@@ -470,6 +472,7 @@ def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCach
             event
             async for event in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=reader(),
                 sdmx=EMPTY_SDMX,

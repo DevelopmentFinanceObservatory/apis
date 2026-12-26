@@ -320,6 +320,7 @@ class TestBuildSpec:
     def _spec(self, slots: list[Slot], *, pop: str = "EconomicActivity", mq: str | None = None):
         shape = shape_five_tuple(pop, "amount", mq)
         return build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             shape=shape,
@@ -361,10 +362,13 @@ class TestBuildSpec:
             value_slot("what", "gender", "gender", "Female"),
         ]
         shape = identity_shape_from_wire(shape_five_tuple("EconomicActivity", "amount"))
-        unstamped = build_spec_identity(shape, slots, entities=[], open_roles=())
+        unstamped = build_spec_identity(
+            shape, slots, identity_version="spec1", entities=[], open_roles=()
+        )
         stamped = build_spec_identity(
             shape,
             [s.model_copy(update={"summable": True}) for s in slots],
+            identity_version="spec1",
             entities=[],
             open_roles=(),
         )

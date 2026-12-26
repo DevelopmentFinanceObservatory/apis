@@ -2613,6 +2613,7 @@ def test_role_bearing_bound_unit_overflow_never_escalates_to_graph_infra_error(
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Norway", "Kenya", "Uganda"],
             date_request=None,
             detect_query=role_query,
@@ -2683,6 +2684,7 @@ def test_a_bulk_preview_keeps_the_exact_headline_of_every_confirmed_pair(
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Norway"],
             date_request=None,
             detect_query=role_query,
@@ -2744,6 +2746,7 @@ def _bulk_answer_in(monkeypatch, window: TimeWindow) -> tuple[RegionResult, Fake
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Norway", "Kenya", "Uganda"],
             date_request=DateRequest(window=window, latest=False),
             detect_query=role_query,

@@ -79,6 +79,7 @@ def _run(
             )
         ]
     params = EntryParams(
+        identity_version="spec1",
         deadline=deadline,
         max_candidates=5,
         pac=False,

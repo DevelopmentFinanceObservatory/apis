@@ -789,6 +789,7 @@ def test_a_donor_only_dac1_question_answers_the_donor_totals_the_mint_serves(
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=list(entities),
             entity_roles={
                 name: [DoorRole(axis=axis, span=name)] for name, axis in entities.items()
@@ -867,6 +868,7 @@ def test_a_question_opening_both_axes_over_two_datasets_mints_what_the_mint_serv
         result = asyncio.run(
             resolve_variable(
                 "aid",
+                identity_version="spec1",
                 entities=[],
                 entity_roles={},
                 date_request=None,

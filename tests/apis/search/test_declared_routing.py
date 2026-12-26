@@ -88,6 +88,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=["France", "Kenya"],
             date_request=date_request,
             detect_query=role_query,
@@ -246,6 +247,7 @@ def test_single_anchor_destination_on_a_declaring_recall_answers_as_subject():
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=role_query,
@@ -287,6 +289,7 @@ def test_single_anchor_source_on_a_declaring_recall_answers_as_subject():
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=role_query,
@@ -316,6 +319,7 @@ def test_no_confirmed_statvar_returns_variable_not_resolved():
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query="aid flows",

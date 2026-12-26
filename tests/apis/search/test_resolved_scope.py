@@ -132,6 +132,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             _DETECT_QUERY,
+            identity_version="spec1",
             entities=entities if entities is not None else [],
             date_request=None,
             detect_query=_DETECT_QUERY,
@@ -200,12 +201,18 @@ def _minimal_build_spec_kwargs() -> dict:
 def test_scope_is_never_folded_into_identity_or_spec_id():
     """Scope belongs to resolved data and does not change `spec_id` or identity."""
     kwargs = _minimal_build_spec_kwargs()
-    bare = build_spec(composite=None, measure_elected_properties=frozenset(), **kwargs)
+    bare = build_spec(
+        identity_version="spec1", composite=None, measure_elected_properties=frozenset(), **kwargs
+    )
     scope = build_scope(
         "observationAbout", ["country/A1", "country/A2"], {"country/A1": "Testland One"}, {}
     )
     scoped = build_spec(
-        composite=None, measure_elected_properties=frozenset(), **kwargs, scope=scope
+        identity_version="spec1",
+        composite=None,
+        measure_elected_properties=frozenset(),
+        **kwargs,
+        scope=scope,
     )
 
     assert scoped.spec_id == bare.spec_id
@@ -364,6 +371,7 @@ def test_scope_narrows_to_admitted_entities_when_unit_is_bound():
     result = asyncio.run(
         resolve_variable(
             _DETECT_QUERY,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=_DETECT_QUERY,
@@ -503,6 +511,7 @@ def test_resubmit_of_the_same_definition_carries_scope_again():
         scope_availability=graph.scope_availability,
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=_entity_less_resubmit_input(),
         graph=graph,
         sdmx=sdmx,
@@ -569,6 +578,7 @@ def test_resubmit_scope_narrows_to_admitted_entities_when_unit_is_bound():
         observations={}, availability={}, scope_availability=graph.scope_availability
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=_entity_less_resubmit_input_with_unit_binding("CurrencyUSD"),
         graph=graph,
         sdmx=sdmx,

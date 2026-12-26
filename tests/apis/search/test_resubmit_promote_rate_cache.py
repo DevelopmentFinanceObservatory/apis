@@ -60,6 +60,7 @@ def _run(*, rate_cache: RateTableCache | None):
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_GDP_OBS)
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=_GDP_OBS),
         sdmx=FakeSdmxClient(observations={}, availability={}),

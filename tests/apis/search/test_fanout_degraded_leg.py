@@ -58,6 +58,7 @@ def _fan_out(
     graph = FakeGraph()
     resolver = make_resolver(graph)
     deps = FanOutDeps(
+        identity_version="spec1",
         graph=graph,
         resolver=resolver,
         admission=Admission(graph=graph),
