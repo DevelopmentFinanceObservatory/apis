@@ -4960,6 +4960,7 @@ def test_share_operations_require_service_and_owner_proof(share_service):
     for suffix in ["/slots/1", "/slots/1/data"]:
         missing = client.get(url + suffix, headers=_FIRST_PARTY)
         assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+        assert missing.json().get("cause") != "share_not_found"
     for proof in [{}, {"x-dfo-write-token": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)}]:
         failure = client.delete(url, headers=_FIRST_PARTY | proof)
         assert (failure.status_code, failure.json()["code"]) == (403, "forbidden")
@@ -4970,6 +4971,12 @@ def test_share_operations_require_service_and_owner_proof(share_service):
     assert records.read_share(share_id=key).mode == "snapshot"
     for _ in range(2):
         assert client.delete(url, headers=owner).status_code == 204
+    wrong_owner = _FIRST_PARTY | {
+        "x-dfo-write-token": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+    }
+    missing = client.delete(url, headers=wrong_owner)
+    assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+    assert missing.json().get("cause") == "share_not_found"
     assert client.get(url, headers=_FIRST_PARTY).status_code == 404
 
 
