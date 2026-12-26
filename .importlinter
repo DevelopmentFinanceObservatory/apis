@@ -323,6 +323,8 @@ layers =
 ignore_imports =
     # Retained is imported under TYPE_CHECKING for the download annotation only.
     dfo_apis.search.retrieval.download -> search.engine.region.observations.party_totals
+    # The contract is a leaf. A mapped page's layout passes the check that a write's does.
+    dfo_apis.presentation.components.share_layout -> dfo_apis.v2.contract
 
 [importlinter:contract:datasets-layers]
 name = Datasets: doors on top, runtime settings and process state at the bottom

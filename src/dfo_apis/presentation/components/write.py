@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -68,6 +68,12 @@ class PageItem(BaseModel):
     revision: int | None = Field(default=None, gt=0)
     frame_spec_id: str | None = None
     frame_content_version: str | None = None
+
+
+def page_layout(items: Sequence[str], cards: Sequence[Mapping[str, object]]) -> dict[str, object]:
+    """The stored form of a page's layout, `cards` beside the ids of the `items` they lay out. A
+    read serves it only while the page has those items in that order."""
+    return {"items": list(items), "cards": list(cards)}
 
 
 class LegacyProjection(BaseModel):

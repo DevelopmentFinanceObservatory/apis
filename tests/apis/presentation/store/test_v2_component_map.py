@@ -553,6 +553,60 @@ def test_a_mapped_share_with_a_slot_its_page_never_draws_is_named_and_left_as_it
     assert slot is None or writer_fixtures._component(presentation, slot)["withdrawn_at"]
 
 
+_ARRANGED = {**_NAMED, "layout": {"c1": {"col": 0, "row": 0, "w": 26, "h": 14}}}
+_NOTED = {**_ARRANGED, "textCards": [{"id": "n1", "kind": "text", "body": "A note"}]}
+_LAYOUT = [{"place": "new_line", "width": 26, "height": 14}]
+
+
+def _served(client, presentation, old_id):
+    page = mapping.mapped_component_id(presentation, old_id)
+    answer = client.get(f"/v2/components/{page}")
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("mode", ["snapshot", "live"])
+def test_a_page_has_the_layout_its_share_saved(presentation, store, copies, tmp_path, mode):
+    _card_revision(presentation, 1, _DERIVED)
+    for old_id, kind, payload in (
+        ("canvasAA", "canvas", _ARRANGED),
+        ("cardAAAA", "card", _ARRANGED),
+        ("notedAAA", "canvas", _NOTED),
+        ("plainAAA", "card", _NAMED),
+    ):
+        _share(presentation, old_id, mode=mode, kind=kind, payload=payload)
+
+    planned = _map(presentation, store, copies, dry_run=True)
+    result = _map(presentation, store, copies)
+    assert planned.outcomes == result.outcomes
+    assert {o.old_id: (o.result, o.layout) for o in result.outcomes if o.mode == mode} == {
+        "canvasAA": ("mapped", "stored"),
+        "cardAAAA": ("mapped", "stored"),
+        "notedAAA": ("mapped", "cards_unlike_items"),
+        "plainAAA": ("mapped", None),
+    }
+    assert mapping.layout_counts(result.outcomes) == [
+        {"layout": "cards_unlike_items", "kind": "canvas", "mode": mode, "count": 1},
+        {"layout": "stored", "kind": "bar", "mode": mode, "count": 1},
+        {"layout": "stored", "kind": "canvas", "mode": mode, "count": 1},
+    ]
+    client, _ = _writer_client(store, presentation, tmp_path)
+    layouts = {
+        old_id: _served(client, presentation, old_id).get("layout")
+        for old_id in ("canvasAA", "cardAAAA", "notedAAA", "plainAAA")
+    }
+    assert layouts == {
+        "canvasAA": _LAYOUT,
+        "cardAAAA": _LAYOUT,
+        "notedAAA": None,
+        "plainAAA": None,
+    }
+    assert _map(presentation, store, copies) == mapping.Mapped(0, 0, None)
+
+
 _CARDS = ["cmp_first", "cmp_second", "cmp_third"]
 
 

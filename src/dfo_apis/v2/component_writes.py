@@ -17,8 +17,7 @@ from functools import cache
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
-from jsonschema import Draft202012Validator, ValidationError
-from jsonschema.protocols import Validator
+from jsonschema import ValidationError
 
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.component_retention import (
@@ -33,6 +32,7 @@ from dfo_apis.presentation.components.write import (
     KeyReused,
     PageItem,
     WriteResult,
+    page_layout,
     replay_component_write,
     write_component,
     write_components,
@@ -72,7 +72,7 @@ from dfo_apis.v2.components import (
     validator_cache_control,
     withdrawal_validator,
 )
-from dfo_apis.v2.contract import code_rules, document
+from dfo_apis.v2.contract import code_rules, document, validator
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.limits.admission import Admission
@@ -97,15 +97,8 @@ time to answer."""
 _CONFLICT_DETAIL = "The component changed since you read it. Read it again, then send the change."
 
 
-@cache
-def _schema(name: str) -> Validator:
-    return Draft202012Validator(
-        {"$ref": f"#/components/schemas/{name}", "components": document()["components"]}
-    )
-
-
 def _validate(payload: object, schema: str) -> dict[str, Any]:
-    errors = _schema(schema).iter_errors(payload)
+    errors = validator(schema).iter_errors(payload)
     if error := next(iter(errors), None):
         path = "/".join(str(key).replace("~", "~0").replace("/", "~1") for key in error.path)
         raise ProblemError(
@@ -351,8 +344,7 @@ def _items(members: tuple[ComponentRevision, ...]) -> tuple[PageItem, ...]:
 
 
 def _tie_layout(body: dict[str, Any], items: tuple[PageItem, ...]) -> None:
-    """Store the layout of `body` beside the ids of the items it lays out, as
-    `{"items": [...], "cards": [...]}`.
+    """Store the layout of `body` beside the ids of the items it lays out (`page_layout`).
 
     A layout a request sends is the contract's list, one entry per item. One carried over from
     the revision before is in the stored form, and is dropped when `items` names other cards or
@@ -375,7 +367,7 @@ def _tie_layout(body: dict[str, Any], items: tuple[PageItem, ...]) -> None:
                 detail="Give the layout one entry per page item.",
                 pointer="/layout",
             )
-        body["layout"] = {"items": ids, "cards": layout}
+        body["layout"] = page_layout(ids, layout)
     elif layout["items"] != ids:
         del body["layout"]
 
