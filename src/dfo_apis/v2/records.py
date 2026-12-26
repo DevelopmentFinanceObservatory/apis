@@ -24,6 +24,10 @@ from dfo_apis.datasets.execution.verify import (
     VerificationRecordWithdrawn,
 )
 from dfo_apis.datasets.identities.adapter import member_read_bounds, resolve_definition_members
+from dfo_apis.datasets.serving.builds.engine_query import (
+    DefinitionNotBuildable,
+    legacy_build_definition,
+)
 from dfo_apis.datasets.versions.storage.description_store import read_description
 from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
@@ -33,6 +37,7 @@ from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.errors import IdentityQuarantined, SpecRegistryError
 from dfo_apis.stores.specs.inputs import recorded_inputs
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.datasets import served_definition
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
@@ -49,13 +54,14 @@ def _members(runtime: DatasetsRuntime, dataset_id: str) -> dict[str, Any]:
     with runtime.request_scope():
         deps = runtime.definition_deps()
         try:
-            stored = deps.spec_reader.read_definition(dataset_id)
+            with runtime.store.transaction(deadline=deps.deadline) as tx:
+                stored = served_definition(tx, dataset_id).stored
             if stored is None:
                 raise dataset_unknown(dataset_id)
             if "steps" in stored.identity:
                 raise ProblemError("derived_membership_requires_version")
             resolved = resolve_definition_members(
-                stored.identity,
+                legacy_build_definition(stored).identity,
                 spec_id=stored.spec_id,
                 graph=deps.graph,
                 enumerator=deps.enumerator,
@@ -65,7 +71,7 @@ def _members(runtime: DatasetsRuntime, dataset_id: str) -> dict[str, Any]:
                 ),
                 elects_latest=stored.identity_version == "2",
             )
-        except MemberNotResolvable:
+        except (MemberNotResolvable, DefinitionNotBuildable):
             raise ProblemError("member_not_resolvable") from None
         except IdentityQuarantined:
             raise ProblemError("identity_quarantined") from None

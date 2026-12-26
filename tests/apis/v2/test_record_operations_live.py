@@ -37,7 +37,7 @@ def _client(db, *, verify=None, **options):
         live_refresh_principal="refresh", verify_principal="verify", records_principal="records"
     )
     principals = Principals.resolve(settings=settings)
-    deps = SimpleNamespace(spec_reader=LiveSpecReader(store=db), deadline=None, **options)
+    deps = SimpleNamespace(deadline=None, **options)
     runtime = cast(
         DatasetsRuntime,
         SimpleNamespace(
@@ -121,15 +121,21 @@ def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(stor
         assert (replaced.status_code, replaced.json()["code"]) == (410, "version_replaced")
 
 
-def test_members_read_all_registered_variables_without_a_build(store):  # noqa: F811
+def test_members_read_search_rows_without_promotion(store, monkeypatch, request):  # noqa: F811
     from dfo_apis.datasets.identities.adapter import build_identity_document
     from dfo_apis.datasets.identities.shape import resolve_shape
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+    from dfo_apis.stores.database.definition_rows import write_definition_rows
     from dfo_apis.stores.specs.identity import recompute_identity
     from dfo_apis.stores.specs.registry import LiveSpecRegistry
     from dfo_data_tools.indexes.code_index.model.shared import get_index
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+    from tests.apis.v2.test_versions_live import (
+        _V2_DEFINITION,
+        _enable_v2_identity,
+        _rows_search_writes,
+    )
 
     ref = "MalariaGrantDisbursements"
     graph = FakeMintGraphReader(
@@ -157,6 +163,19 @@ def test_members_read_all_registered_variables_without_a_build(store):  # noqa: 
         response = client.get(f"/internal/datasets/records/{spec_id}/members", headers=_RECORDS)
         assert response.status_code == 200, response.text
         assert response.json() == {"members": [{"ref": "dcid:" + ref}], "served_count": 1}
+
+        _enable_v2_identity(monkeypatch, request)
+        rows = _rows_search_writes(_V2_DEFINITION)
+        (search_id,) = rows
+        assert search_id != spec_id
+        reader = LiveSpecReader(store=store)
+        with store.transaction() as tx:
+            write_definition_rows(tx, rows)
+        assert reader.read_definition(search_id) is None
+        found = client.get(f"/internal/datasets/records/{search_id}/members", headers=_RECORDS)
+        assert found.status_code == 200, found.text
+        assert found.json() == response.json()
+        assert reader.read_definition(search_id) is None
 
 
 def test_the_protected_verifier_does_not_substitute_a_different_pair(store):  # noqa: F811
