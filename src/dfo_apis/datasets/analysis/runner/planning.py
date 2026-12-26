@@ -92,11 +92,13 @@ class PlannedRoot:
     code system to the code dcids the `filter` steps between the root and the nearest step
     above it that is no `filter` keep on its `stat_var_<axis>` column (`Plan.planned`), the
     `groupby.codes` selection an implied sum keeping that axis reads with
-    (`analysis_roots.implied_groupby`)."""
+    (`analysis_roots.implied_groupby`). `recorded_stamps` has the enrichment stamp the record of
+    each stored recipe that reads it states, `None` for a record stating none."""
 
     root: SpecRoot | DatasetRoot
     path_words: frozenset[str] | None = None
     codes: Mapping[str, tuple[str, ...]] | None = None
+    recorded_stamps: frozenset[str | None] = frozenset()
 
 
 # The code dcids the `filter` steps over a root keep on each code system's `stat_var_<axis>`
@@ -172,6 +174,14 @@ class Plan:
             self.indices[key] = len(self.roots)
             self.roots.append(PlannedRoot(root=root, path_words=path_words))
         return {"root": self.indices[key]}
+
+    def recorded(self, root: DatasetRoot, *, stamp: str | None) -> dict[str, Any]:
+        """`root` counted and numbered as a stored recipe names it, whose record states the
+        enrichment `stamp`."""
+        node = self.root(root)
+        held = self.roots[node["root"]]
+        self.roots[node["root"]] = replace(held, recorded_stamps=held.recorded_stamps | {stamp})
+        return node
 
     def planned(self) -> list[PlannedRoot]:
         """The roots, each with path words given the codes its reaches select when every reach
@@ -559,7 +569,8 @@ def plan_node(
                 if record.get(RENDERING_SHARED) is True:
                     dataset = record["dataset"]
                     plan.shared[(dataset["spec_id"], dataset["content_version"])] = None
-            return _expand(stored["tree"], roots, plan)
+            stamps = [record.get("enrichment_stamp") for record in stored["roots"]]
+            return _expand(stored["tree"], list(zip(roots, stamps, strict=True)), plan)
         case SpecRoot() | DatasetRoot():
             summed = reduced and not value_filtered
             return plan.root(
@@ -570,14 +581,17 @@ def plan_node(
             )
 
 
-def _expand(tree: Mapping[str, Any], roots: Sequence[DatasetRoot], plan: Plan) -> dict[str, Any]:
+def _expand(
+    tree: Mapping[str, Any], roots: Sequence[tuple[DatasetRoot, str | None]], plan: Plan
+) -> dict[str, Any]:
     """A stored recipe's `tree` as working nodes over `roots`, the dataset root each of its
-    root records names (`recipe_roots`). Under `plan.rolling_tree` each rolling overlay
+    root records names (`recipe_roots`), with the enrichment stamp the record states. Under `plan.rolling_tree` each rolling overlay
     follows the larger tree (`_follow_tree`) and the stored `anchor_roots` are dropped, so the
     period is taken over that tree. Filter values stay as stored, and are matched to the frames
     read once they are read (`Engine.matched`)."""
     if "root" in tree:
-        return plan.root(roots[tree["root"]])
+        root, stamp = roots[tree["root"]]
+        return plan.recorded(root, stamp=stamp)
     plan.count()
     op_spec = tree["op_spec"]
     parameters = copy.deepcopy(op_spec["parameters"])
@@ -736,7 +750,7 @@ def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
     dcid of the one code it names, by dcid, publisher code or label (`_codes_named`), and on any
     other column the bare dcid. Each value stays one name, since each must have a row of its
     own, so a code's label is left to what the name covers (`covering.left_out_covers`). A value
-    naming no code of the axis stays as given. The planner resolves values before the request key
+    naming no code of the axis stays as given, less any `dcid:`. The planner resolves values before the request key
     is taken, as it does a filter's (`resolved_breakdown_values`).
 
     Raises:
@@ -757,6 +771,7 @@ def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
             return value
         if codes is None or axis is None:
             return value.removeprefix("dcid:")
+        value = value.removeprefix("dcid:")
         row = _one_code_named(value, column=str(column), axis=axis, codes=codes)
         return value if row is None else row.dcid
 

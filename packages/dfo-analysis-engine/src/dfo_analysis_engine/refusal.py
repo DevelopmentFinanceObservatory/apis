@@ -41,7 +41,7 @@ read that sums them.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, Self
@@ -1189,6 +1189,28 @@ class Refusal:
                 "binding) whose stat_var, unit, or facets differ from the left side's."
             ),
             fix={"left_stat_var": left_stat_var, "right_stat_var": right_stat_var},
+        )
+
+    @classmethod
+    def join_of_two_omissions(
+        cls, *, stat_var: str, left: Collection[str], right: Collection[str]
+    ) -> Self:
+        """Both sides of a join give `stat_var`, summed without different members, `left` and
+        `right`."""
+
+        def without(names: Collection[str]) -> str:
+            shown = sorted(names)[:_DISAMBIGUATION_CANDIDATE_CAP]
+            return f"leaves out {', '.join(shown)}" if shown else "leaves out nobody"
+
+        return cls(
+            code=RefusalCode.JOIN_OUTPUT_COLLISION,
+            message=(
+                f"Both sides give StatVar {stat_var!r}, and the left {without(left)} while the "
+                f"right {without(right)}. A joined row names its StatVar alone, so it could not "
+                "say which members it leaves out. Retry with compare, sum_of, share_of or "
+                "quotient_of, which name each side, or leave the same members out of both sides."
+            ),
+            fix={"left_stat_var": stat_var, "right_stat_var": stat_var},
         )
 
     @classmethod

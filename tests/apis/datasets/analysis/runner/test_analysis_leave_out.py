@@ -11,15 +11,20 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.runner.answers import run_analysis
+from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
+from dfo_apis.datasets.analysis.runner.answers import prepare_analysis, run_analysis
 from dfo_apis.datasets.analysis.runner.computing import plan_roots
+from dfo_apis.datasets.analysis.runner.covering import left_out_covers, moved_roots
+from dfo_apis.datasets.analysis.runner.planning import PlannedRoot
 from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, AnalysisRequest
 from dfo_apis.datasets.analysis.runner.verification import verify_analysis
+from dfo_apis.datasets.doors.computed.analysis import AnalysisReady
 from dfo_data_tools.description.text.steps_text import describe_steps, name_computed
 from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, PartyClass, PartyRow
 from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, AID_V2, Stores, dataset, source, step
 from tests.apis.datasets._description_doubles import read_record
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
@@ -173,9 +178,10 @@ def _described(stores: Stores, result: Any) -> tuple[str, str | None]:
         graph_generation=None,
         catalogue_build=None,
     )
-    served = describe_steps(record.steps, vocabulary, grain="year").served
+    families: dict[str, FlowFamily] = {AID: "aid"}
+    served = describe_steps(record.steps, vocabulary, grain="year", families=families).served
     assert served is not None
-    return str(served[-1]["text"]), name_computed(record.steps, vocabulary)
+    return str(served[-1]["text"]), name_computed(record.steps, vocabulary, families=families)
 
 
 _UK_ON_IATI = _flows(
@@ -410,6 +416,76 @@ def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member() 
         assert refused.value.code == "left_out_member_held"
 
 
+@pytest.mark.parametrize(
+    ("left_out", "start_only"),
+    [
+        (None, {"count": 1, "amount": 1528.8, "largest": [("GAVI", 1528.8)]}),
+        ("GAVI", {"count": 0, "amount": 0, "largest": []}),
+    ],
+)
+def test_the_answer_states_the_donors_with_a_figure_in_one_of_the_years_compared(
+    left_out: str | None, start_only: dict[str, Any]
+) -> None:
+    """The change is asked over the sum, and again over the sum as a stored derived frame."""
+    frame = _flows(
+        _DONOR,
+        ("GAVI", "2024", 1528.8),
+        ("country/GBR", "2025", 20.0),
+        ("country/FRA", "2024", 9000.0),
+        ("country/FRA", "2025", 5400.0),
+    )
+    stores = Stores()
+    data = dataset(AID, AID_V1)
+    total = _sum(data, *([("origin", [left_out])] if left_out else []))
+    if left_out is None:
+        del total["arguments"]["leave_out"]
+    held = _run(stores, total, frame, _CRS).evaluation.ref
+
+    for read in (total, dataset(held.spec_id, held.content_version)):
+        change = step(
+            "growth",
+            read,
+            window_start="2024",
+            window_end="2025",
+            entity_by=[],
+            change="absolute",
+        )
+        body = _run(stores, change, frame, _CRS).body()
+        ready = AnalysisReady.model_validate(body).model_dump(mode="json")
+
+        assert ready["one_year_members"] == [
+            {
+                "frame": held.model_dump(),
+                "window_start": "2024",
+                "window_end": "2025",
+                "end_is_latest": True,
+                "role": _DONOR,
+                "unit": "USDollar",
+                "groups": [
+                    {
+                        "key": {},
+                        "value_start": 9000.0 if left_out else 10528.8,
+                        "value_end": 5420.0,
+                        "start_only": {
+                            **start_only,
+                            "largest": [
+                                {"member": member, "amount": amount}
+                                for member, amount in start_only["largest"]
+                            ],
+                        },
+                        "end_only": {
+                            "count": 1,
+                            "amount": 20.0,
+                            "largest": [{"member": "country/GBR", "amount": 20.0}],
+                        },
+                    }
+                ],
+                "groups_omitted": 0,
+            }
+        ]
+    assert "one_year_members" not in _run(stores, total, frame, _CRS).body()
+
+
 def test_a_request_may_not_state_what_a_name_covers() -> None:
     tree = _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
     tree["arguments"]["leave_out"][0]["covered"] = {"country/GBR": {"refs": []}}
@@ -466,30 +542,114 @@ def test_a_sum_that_may_still_include_the_member_is_refused(
     assert fix.items() <= refused.value.refusal.fix.items()
 
 
-def test_a_code_inside_a_rolled_up_row_is_held_by_it() -> None:
-    """Two sides added, one read rolled up to its sectors, leave a parent row that has the
-    child's amounts beside the child's own."""
-    from dfo_apis.datasets.analysis.runner.covering import left_out_covers
-
-    root = source(Stores()).resolve(
-        AnalysisRequest.model_validate(
-            {"tree": _sum(dataset(AID, AID_V1), ("crsPurpose", ["120"]))}
-        ).tree.inputs.data,  # ty: ignore[unresolved-attribute, invalid-argument-type]
+def _root(**record: object) -> Any:
+    """The dataset root of the runner's doubles, whose record also has `record`."""
+    tree = AnalysisRequest.model_validate({"tree": _sum(dataset(AID, AID_V1))}).tree
+    resolved = source(Stores()).resolve(
+        tree.inputs.data,  # ty: ignore[unresolved-attribute, invalid-argument-type]
         latest=False,
         trace_id=None,
     )
-    rolled = replace(
-        root,
-        record={**root.record, "options": {"groupby": {"levels": {"crsPurpose": 1}}}},
+    return replace(resolved, record={**resolved.record, **record})
+
+
+def _rolled_to(depth: int) -> Any:
+    return _root(options={"groupby": {"levels": {"crsPurpose": depth}}})
+
+
+@pytest.mark.parametrize(
+    ("roots", "code", "holders"),
+    [
+        ([], "CRSPurposeCode12220", []),
+        ([1], "CRSPurposeCode12220", ["CRSPurposeCode120"]),
+        ([2], "CRSPurposeCode12220", ["CRSPurposeCode122"]),
+        ([1, 2], "CRSPurposeCode12220", ["CRSPurposeCode120", "CRSPurposeCode122"]),
+        ([1], "CRSPurposeCode120", []),
+        ([2], "CRSPurposeCode122", []),
+    ],
+)
+def test_a_code_is_held_by_its_ancestor_at_each_depth_a_side_is_summed_up_to(
+    roots: list[int], code: str, holders: list[str]
+) -> None:
+    """A read rolled up to a depth moves a code's amounts to its ancestor there alone, so a
+    parent's row at another depth is apart from the code's."""
+    read = [_root(), *(_rolled_to(depth) for depth in roots)]
+    for_roots = left_out_covers(_INDEX, read)
+    assert for_roots is not None
+
+    held_by = for_roots(frozenset(range(len(read))))(_SECTOR, code).held_by
+
+    codes = {one.dcid for one in _INDEX.codes if one.dcid in held_by}
+    assert sorted(codes) == holders
+
+
+def test_a_code_covers_no_unstated_code_it_names() -> None:
+    for_roots = left_out_covers(_INDEX, [_root()])
+    assert for_roots is not None
+    covers = for_roots(frozenset({0}))
+
+    health, unspecified = (
+        covers(_SECTOR, code).unstated for code in ("CRSPurposeCode120", "CRSPurposeCode99810")
     )
 
-    for_roots = left_out_covers(_INDEX, [root, rolled])
+    assert "CRSPurposeCode99810" in health
+    assert "CRSPurposeCode99810" not in unspecified
 
-    assert for_roots is not None
-    alone = for_roots(frozenset({0}))(_SECTOR, "CRSPurposeCode12220")
-    beside = for_roots(frozenset({0, 1}))(_SECTOR, "CRSPurposeCode12220")
-    assert "CRSPurposeCode120" not in alone.held_by
-    assert "CRSPurposeCode120" in beside.held_by
+
+def test_a_root_whose_recorded_stamp_differs_has_moved() -> None:
+    """A change of party kinds keeps a dataset's `content_version` and moves its stamp."""
+    read = _root(enrichment_stamp="b")
+    named = DatasetRoot(spec_id=read.dataset.spec_id, content_version=read.dataset.content_version)
+
+    moved = {
+        stamps: moved_roots([PlannedRoot(root=named, recorded_stamps=frozenset(stamps))], [read])
+        for stamps in ((), ("b",), ("a",), (None,))
+    }
+
+    assert moved == {(): set(), ("b",): set(), ("a",): {0}, (None,): {0}}
+
+
+def test_a_new_holder_keys_the_request_anew_and_a_sum_without_members_keeps_its_key() -> None:
+    """An answer stored before a total came to hold the member is not served after it."""
+    frame = _flows(
+        _DONOR,
+        ("country/GBR", "2024", 1.0),
+        ("country/NLD", "2024", 2.0),
+        ("DACPrivateDonors", "2024", 4.0),
+    )
+    changed = _index(bodies=(), USA="private")
+    data = dataset(AID, AID_V1)
+
+    def key(tree: dict, index: CodeIndex) -> str:
+        return prepare_analysis(
+            AnalysisRequest.model_validate({"tree": tree}),
+            source=_reading(Stores(), frame, _DAC2A, index),
+        ).key
+
+    without = _sum(data, ("origin", ["GroupOfSeven"]))
+    assert key(without, _INDEX) != key(without, changed)
+    assert key(_sum(data), _INDEX) == key(_sum(data), changed)
+
+    stores = Stores()
+    _run(stores, without, frame, _DAC2A)
+    with pytest.raises(AnalysisRefused) as refused:
+        _run(stores, without, frame, _DAC2A, index=changed)
+    assert refused.value.code == "left_out_member_held"
+
+
+def test_a_code_named_with_its_dcid_prefix_is_the_code() -> None:
+    stores = Stores()
+    asked = [
+        _run(
+            stores,
+            _sum(dataset(AID, AID_V1), (_SECTOR, [name])),
+            _HEALTH_ON_CRS,
+            _CRS,
+        )
+        for name in ("dcid:CRSPurposeCode120", "dcid:120", "health")
+    ]
+
+    assert len({one.evaluation.ref.spec_id for one in asked}) == 1
 
 
 def test_a_left_out_axis_is_kept_apart_when_the_root_is_read() -> None:

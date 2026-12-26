@@ -36,6 +36,7 @@ from dfo_data_tools.description.text.steps_text import (
     composed_names,
     describe_steps,
     name_computed,
+    step_output_names,
     templated_operations,
 )
 from dfo_data_tools.description.words.vocabulary import (
@@ -45,6 +46,7 @@ from dfo_data_tools.description.words.vocabulary import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureIndex
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 
 _STEPS = TypeAdapter(list[Step])
 
@@ -850,7 +852,88 @@ def test_no_steps_is_null_with_a_gap() -> None:
     ],
 )
 def test_name_computed_derives_the_name_from_the_steps(steps: list[Step], name: str | None) -> None:
-    assert name_computed(steps, _vocabulary()) == name
+    assert name_computed(steps, _vocabulary(), families={_ODA.id: "aid"}) == name
+
+
+@pytest.mark.parametrize(
+    ("family", "column", "named", "noted", "unnoted"),
+    [
+        pytest.param(
+            "aid",
+            "financingProvider",
+            " from providers other than China",
+            ["1 unspecified provider", "Core contributions", "other reporting organisations"],
+            ["no stated"],
+            id="aid",
+        ),
+        pytest.param(
+            "debt_stock",
+            "financingProvider",
+            " owed to creditors other than China",
+            ["1 unspecified creditor"],
+            ["Core contributions", "provider"],
+            id="debt",
+        ),
+        pytest.param(
+            None,
+            "financingProvider",
+            " excluding China",
+            ["1 unallocated amount"],
+            ["Core contributions", "provider"],
+            id="no-known-family",
+        ),
+        pytest.param(
+            "aid",
+            "stat_var_crsPurpose",
+            " excluding China",
+            ["with no stated code"],
+            ["Core contributions", "reporting organisations"],
+            id="a-code",
+        ),
+    ],
+)
+def test_a_sum_without_members_is_worded_by_its_variables_family(
+    family: FlowFamily | None, column: str, named: str, noted: list[str], unnoted: list[str]
+) -> None:
+    """The noun of the members left out, and the note on core contributions, hold for the flow
+    family of the variable summed alone, traced through the steps before the sum."""
+    residuals = "left_out_residuals" if column == "financingProvider" else "left_out_unstated"
+    steps = [
+        _retrieve("s0", _ODA),
+        Step(id="s1", op="filter", input="s0"),
+        _sum_without("s2", column, "country/CHN").model_copy(
+            update={"kept": {residuals: 1}, "reporters_summed": True}
+        ),
+    ]
+    vocabulary = _vocabulary({"country/CHN": "China"})
+    families = {} if family is None else {_ODA.id: family}
+
+    served = describe_steps(steps, vocabulary, families=families).served
+
+    assert served is not None
+    text = str(served[-1]["text"])
+    assert [words for words in noted if words not in text] == []
+    assert [words for words in unnoted if words in text] == []
+    assert name_computed(steps, vocabulary, families=families) == f"gross ODA disbursements{named}"
+
+
+def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:
+    names = {letter: letter * 40 for letter in "ABC"}
+    steps = [
+        _retrieve("s1", _ODA),
+        _sum_without("s2", "financingProvider", *names),
+        _sum_without("s3", "financingProvider", *names),
+        Step(id="s4", op="compare", inputs={"left": "s2", "right": "s3"}),
+        _sum_without("s5", "financingProvider", *names),
+        Step(id="s6", op="sum", inputs={"left": "s4", "right": "s5"}),
+    ]
+
+    name = step_output_names(steps, _vocabulary(names))["s6"]
+
+    assert name.within(200).count("A" * 40) == 2
+    assert name.within(200).count(" and 2 others") == 2
+    assert name.within(90).count("leaving out 3") == 2
+    assert len(name.within(90)) <= 90
 
 
 def test_a_choice_of_source_words_a_source_no_label_names_as_unnamed() -> None:

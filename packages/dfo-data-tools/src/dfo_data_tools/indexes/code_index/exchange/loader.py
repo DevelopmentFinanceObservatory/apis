@@ -132,8 +132,8 @@ def parse_index(
     a `whole` key is no whole total. The index serves each of `composites` whose component
     tables it declares, and refuses one `check_composites` refuses. It serves each of
     `quantities` with the datasets it declares (`check_quantities`) and every one of
-    `concepts`, and gives each declaration the `table_local` flag and `nested_within` pairs
-    its system's entry of `code_systems` declares, less the concept members and nestings
+    `concepts`, and gives each declaration the `table_local` flag, `nested_within` pairs and
+    `not_stated` codes its system's entry of `code_systems` declares, less the concept members and nestings
     naming a code it lacks (`_served_concepts`). A code row without a
     `definition` includes none, as does a measure value or measure label in `parse_measure_axes`.
     A code row or measure label without `also_called` has none.

@@ -110,12 +110,16 @@ def check_content_hash(document: Mapping[str, object], *, source: object = "<doc
 def with_code_system_rules(
     declarations: Sequence[CodeSystemDeclaration], code_systems: Sequence[CodeSystemConfig]
 ) -> list[CodeSystemDeclaration]:
-    """`declarations`, each with the `table_local` flag and `nested_within` pairs its system's
-    entry of `code_systems` declares. A system `code_systems` does not list keeps neither."""
+    """`declarations`, each with the `table_local` flag, `nested_within` pairs and `not_stated`
+    codes its system's entry of `code_systems` declares. A system `code_systems` does not list
+    has none of them."""
     rules = {config.code_system: config for config in code_systems}
     return [
         dataclasses.replace(
-            declaration, table_local=config.table_local, nested_within=config.nested_within
+            declaration,
+            table_local=config.table_local,
+            nested_within=config.nested_within,
+            not_stated=config.not_stated,
         )
         if (config := rules.get(declaration.code_system)) is not None
         else declaration

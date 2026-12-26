@@ -267,6 +267,149 @@ def test_a_sum_leaves_out_all_a_name_covers(
     assert {gap.reason for gap in step.step.left_out} <= {"party_total"}
 
 
+def _yearly(evaluation: Evaluation) -> dict[str, float]:
+    rows = evaluation.frame.table
+    periods, values = rows.column("time_period"), rows.column("value")
+    return dict(zip(periods.to_pylist(), values.to_pylist(), strict=True))
+
+
+@pytest.mark.parametrize(
+    ("frame", "column", "name", "covered", "sums", "refs", "group"),
+    [
+        pytest.param(
+            _donors(_US, _UK, _total("dcid:Private", "2024", 5, whole="true", of_class="private")),
+            _DONOR,
+            "dcid:Private",
+            Covered(),
+            {"2024": 110},
+            ("dcid:Private",),
+            False,
+            id="a-total-with-no-members-stated",
+        ),
+        pytest.param(
+            _donors(_US, _total("dcid:Private", "2024", 5, whole="true", of_class="private")),
+            _DONOR,
+            "dcid:Private",
+            Covered(refs=frozenset({"dcid:Gates"}), group=True, classes={"dcid:Gates": "private"}),
+            {"2024": 100},
+            ("dcid:Private",),
+            False,
+            id="a-total-whose-stated-members-have-no-row",
+        ),
+    ],
+)
+def test_a_group_whose_members_have_no_row_leaves_by_its_own(
+    frame: Frame,
+    column: str,
+    name: str,
+    covered: Covered,
+    sums: dict[str, float],
+    refs: tuple[str, ...],
+    group: bool,
+) -> None:
+    """A name's own row covers it where its members have none, and it is no group then."""
+    evaluation = _run(frame, column, [name], _covering({name: covered}))
+
+    assert _yearly(evaluation) == sums
+    (step,) = evaluation.steps
+    assert step.leaving_out is not None
+    (member,) = step.leaving_out.members
+    assert (member.refs, member.group) == (refs, group)
+
+
+def test_a_sum_counts_the_codes_that_name_no_code_and_a_stored_sum_counts_them_again() -> None:
+    """The codes a system declares for amounts with no stated code stay in the sum and are
+    counted, by the coverage a step stores as by the code index's."""
+    frame = _cells(_SECTOR, ("120", "2024", 1), ("998", "2024", 2), ("110", "2024", 4))
+    covers = _covering({"120": Covered(unstated=frozenset({"998", "997"}))})
+    first = _run(frame, _SECTOR, ["120"], covers)
+    stated = with_coverage([{"column": _SECTOR, "values": ["120"]}], covers)
+
+    replayed = _run(frame, _SECTOR, ["120"], _NONE, leave_out=stated)
+
+    for evaluation in (first, replayed):
+        assert _yearly(evaluation) == {"2024": 6}
+        (step,) = evaluation.steps
+        assert step.leaving_out is not None and step.step is not None
+        assert step.leaving_out.residuals_kept == ((_SECTOR, 1),)
+        assert step.step.kept is not None
+        assert step.step.kept["left_out_unstated"] == 1
+        assert "left_out_residuals" not in step.step.kept
+
+
+def test_a_leave_out_names_at_most_a_hundred_members() -> None:
+    frame = _donors(_US, _UK)
+    names = [f"dcid:P{number}" for number in range(100)]
+
+    with pytest.raises(AnalysisRefused) as within:
+        _run(frame, _DONOR, names, _NONE)
+    with pytest.raises(AnalysisRefused) as over:
+        _run(frame, _DONOR, [*names, "dcid:P100"], _NONE)
+
+    assert within.value.code == "left_out_member_absent"
+    assert over.value.code == "op_spec_invalid"
+
+
+@pytest.mark.parametrize(
+    ("other", "refused"),
+    [(["110"], True), ([], True), (["120"], False)],
+    ids=["another-member", "none", "the-same-member"],
+)
+def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_members(
+    other: list[str], refused: bool
+) -> None:
+    """Two units of one variable join, and a joined row cannot say who its side leaves out."""
+
+    def priced(unit: str) -> Frame:
+        return Frame.build(
+            role_keys=[_SECTOR],
+            rows=[
+                {
+                    "stat_var": "dcid:X",
+                    _SECTOR: code,
+                    "time_period": "2024",
+                    "value": value,
+                    "unit": unit,
+                }
+                for code, value in (("120", 100.0), ("110", 10.0), ("130", 1.0))
+            ],
+        )
+
+    def summed(root: int, values: list[str]) -> dict[str, Any]:
+        leave_out = (
+            with_coverage([{"column": _SECTOR, "values": values}], _NONE) if values else None
+        )
+        arguments: dict[str, Any] = {"aggregation": "sum", "group_by": ["time_period"]}
+        if leave_out:
+            arguments["leave_out"] = leave_out
+        op_spec = build_op_spec(
+            {"verb": "aggregate", "frame_ref": _ROOT.model_dump(mode="json"), **arguments}
+        )
+        return {
+            "op_spec": json.loads(canonicalize_op_spec(op_spec)),
+            "inputs": {"frame_ref": {"root": root}},
+        }
+
+    ref = _ROOT.model_dump(mode="json")
+    join = build_op_spec({"verb": "join", "frame_ref": ref, "right_frame_ref": ref})
+    tree = {
+        "op_spec": json.loads(canonicalize_op_spec(join)),
+        "inputs": {"frame_ref": summed(0, ["120"]), "right_frame_ref": summed(1, other)},
+    }
+    roots = {
+        at: RootFrame(ref=_ROOT, frame=priced(unit)) for at, unit in enumerate(("USDollar", "Euro"))
+    }
+    policy = Policy(covers=lambda _: _NONE)
+
+    if not refused:
+        assert evaluate(tree, roots, policy=policy).frame.table.num_rows == 2
+        return
+    with pytest.raises(AnalysisRefused) as raised:
+        evaluate(tree, roots, policy=policy)
+    assert raised.value.code == "join_output_collision"
+    assert raised.value.refusal.fix == {"left_stat_var": "dcid:X", "right_stat_var": "dcid:X"}
+
+
 @pytest.mark.parametrize(
     ("frame", "column", "values", "covers", "parameters", "code", "fix"),
     [
@@ -311,7 +454,7 @@ def test_a_sum_leaves_out_all_a_name_covers(
             {},
             "left_out_group_without_members",
             {"member": "dcid:G7", "group": "dcid:G7"},
-            id="a-group-with-no-members-stated",
+            id="a-group-with-no-members-stated-whose-total-was-dropped",
         ),
         pytest.param(
             _donors(_FRANCE, _total("dcid:G7", "2024", 111, whole="false")),

@@ -120,7 +120,7 @@ def describe_version(
     Returns:
         The description as JSON-ready wire data.
     """
-    words = Words.for_record(record, vocabulary)
+    words = Words.for_record(record, vocabulary, inputs=inputs)
     if record.computed is not None:
         describes = {
             "kind": "computed_version",
@@ -215,7 +215,7 @@ def describe_card(
     """
     if 1 + len(steps or ()) > MAX_CARD_STEPS:
         raise ValueError(f"a card serves at most {MAX_CARD_STEPS} steps after its version's")
-    words = Words.for_record(record, vocabulary)
+    words = Words.for_record(record, vocabulary, inputs=inputs)
     version_title, composed = _version_title(record, words)
     title = clipped(f"{version_title}, {_window(selection.window)}")
     selected = _selection_step(record, selection, label=version_title)
@@ -464,7 +464,7 @@ def _computed_blocks(record: DescriptionRecord, words: Words) -> tuple[Wire, Wir
     computed = record.computed
     assert computed is not None, "a computed version's record holds what it was computed from"
     about: Wire = {
-        "name": words.known(_computed_name(record, words.vocabulary), "about.name"),
+        "name": words.known(_computed_name(record, words), "about.name"),
         "series": words.known(record.series.series, "about.series"),
         "period": blocks.period(record.series, words),
         "unit": _computed_unit(record, words),
@@ -482,10 +482,10 @@ def _computed_blocks(record: DescriptionRecord, words: Words) -> tuple[Wire, Wir
     return about, freshness
 
 
-def _computed_name(record: DescriptionRecord, vocabulary: Vocabulary) -> str | None:
+def _computed_name(record: DescriptionRecord, words: Words) -> str | None:
     if not record.steps:
         return None
-    name = name_computed(record.steps, vocabulary)
+    name = name_computed(record.steps, words.vocabulary, families=words.families)
     return _capitalised(name) if name is not None else None
 
 
@@ -529,7 +529,7 @@ def _version_title(record: DescriptionRecord, words: Words) -> tuple[str, bool]:
     served text's 512 characters. Without those words, the title composed at mint stands,
     with a gap."""
     composed = (
-        _computed_name(record, words.vocabulary)
+        _computed_name(record, words)
         if record.computed is not None
         else _dataset_title(record, words)
     )
@@ -701,6 +701,7 @@ def _served_steps(
         grain=record.series.grain,
         family=words.family,
         evidence=words.evidence,
+        families=words.families,
     )
     for gap in described.gaps:
         words.gap(gap)

@@ -8,7 +8,12 @@ from time import monotonic
 from typing import Any, assert_never, overload
 
 from dfo_frame_grammar import Frame
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, StatVarPart, UnitCell
+from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    StatVarPart,
+    UnitCell,
+)
 
 from dfo_analysis_engine.identity.identity import (
     OP_SPEC_HASH_PATTERN,
@@ -42,6 +47,7 @@ from dfo_analysis_engine.run.calls import (
     DerivedMarker,
     DroppedSeries,
     Input,
+    LeftOutNames,
     Outcome,
     VerbCall,
     admit,
@@ -281,6 +287,7 @@ def _finished(
             inputs=inputs,
             overlapping=overlapping,
         ),
+        left_out=_left_out_names(op_spec, frame, inputs),
         step=_step(
             op_spec,
             outcome,
@@ -290,6 +297,24 @@ def _finished(
             total_members=total_members,
         ),
     )
+
+
+def _left_out_names(op_spec: OpSpecVariant, frame: Frame, inputs: Sequence[Input]) -> LeftOutNames:
+    """What the sums behind each variable of the result `frame` left out: an `aggregate`'s own
+    names, with those of the inputs whose variable the result keeps. A verb that writes a
+    variable of its own names its sides by their frames, so it keeps none."""
+    own = (
+        frozenset((entry.column, value) for entry in op_spec.leave_out for value in entry.values)
+        if isinstance(op_spec, AggregateOpSpec)
+        else frozenset()
+    )
+    if not own and not any(one.left_out for one in inputs):
+        return {}
+    names = {
+        variable: own.union(*(one.left_out.get(variable, ()) for one in inputs))
+        for variable in distinct(frame.table, STAT_VAR_COLUMN)
+    }
+    return {variable: named for variable, named in names.items() if named}
 
 
 def result_facts(
@@ -1090,8 +1115,34 @@ def _quotient_of(
     )
 
 
+def _refuse_two_omissions(left: Input, right: Input) -> None:
+    """Refuse a join of two frames of one variable whose sums left out different members. A
+    joined row names its variable alone, so nothing would tell a reader which members it
+    leaves out.
+
+    Raises:
+        AnalysisRefused: `join_output_collision`.
+    """
+    if not left.left_out and not right.left_out:
+        return
+    shared = set(distinct(left.frame.table, STAT_VAR_COLUMN)).intersection(
+        distinct(right.frame.table, STAT_VAR_COLUMN)
+    )
+    for variable in sorted(shared):
+        sides = [one.left_out.get(variable, frozenset()) for one in (left, right)]
+        if sides[0] != sides[1]:
+            raise AnalysisRefused(
+                Refusal.join_of_two_omissions(
+                    stat_var=variable,
+                    left={name for _, name in sides[0]},
+                    right={name for _, name in sides[1]},
+                )
+            )
+
+
 def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> Outcome:
     join_keys = canonical_columns(op_spec.join_keys, description="join_keys")
+    _refuse_two_omissions(left, right)
     result = run_with_refusals(
         "join",
         lambda: run_join(

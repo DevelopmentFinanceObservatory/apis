@@ -229,6 +229,7 @@ from dfo_analysis_engine.run.evaluate import (
     EvaluatedStep,
     Evaluation,
 )
+from dfo_analysis_engine.run.one_year import OneYearMembers
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
@@ -1281,7 +1282,8 @@ class EvaluationFacts:
     execution identity, the latest
     period the rolling op-specs count from, `None` for a tree of fixed periods, and its steps
     (`Evaluation.steps`), which have no frame and state the reporters each step adds
-    (`analysis_warnings`)."""
+    (`analysis_warnings`), and the members a change over a sum has for one of its years alone
+    (`Evaluation.one_year_members`)."""
 
     ref: FrameRef
     tree: dict[str, Any] = field(repr=False)
@@ -1290,6 +1292,7 @@ class EvaluationFacts:
     execution_identity: ExecutionIdentity
     resolved_periods: ResolvedPeriods | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
+    one_year_members: tuple[OneYearMembers, ...] | None = None
 
     @classmethod
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
@@ -1301,6 +1304,7 @@ class EvaluationFacts:
             execution_identity=evaluation.execution_identity,
             resolved_periods=evaluation.resolved_periods,
             steps=tuple(evaluation.steps),
+            one_year_members=evaluation.one_year_members,
         )
 
 
@@ -1392,6 +1396,15 @@ class AnalysisResult:
                 warning.model_dump(mode="json")
                 for warning in analysis_warnings(self.evaluation, self.roots)
             ],
+            **(
+                {}
+                if evaluation.one_year_members is None
+                else {
+                    "one_year_members": [
+                        entry.model_dump(mode="json") for entry in evaluation.one_year_members
+                    ]
+                }
+            ),
         }
 
 

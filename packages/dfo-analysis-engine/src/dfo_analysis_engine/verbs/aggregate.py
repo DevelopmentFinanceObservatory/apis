@@ -54,7 +54,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, cast
+from typing import Any, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -110,17 +110,14 @@ from dfo_analysis_engine.kernel.common import (
 )
 from dfo_analysis_engine.verbs.leave_out import (
     Checked,
-    LeaveOutRuleError,
     LeavingOut,
+    LeftOutColumn,
     named_members,
     without_members,
 )
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_analysis_engine.vocabulary.time_grain import span_label
-
-if TYPE_CHECKING:
-    from dfo_analysis_engine.spec.op_spec import LeaveOut
 
 # The closed aggregation vocabulary. `AggregateOpSpec.aggregation` is
 # a plain `str`, not a pydantic `Literal`, precisely so a value outside this
@@ -478,6 +475,7 @@ class AggregateResult:
 
     `leaving_out` is what `leave_out` took out of the sum, None without one. The
     coverage counts then describe the whole's groups, and `group_summaries` the result's.
+    `reduced_rows` are the rows the reduction read, once every other was left out.
     """
 
     frame: Frame
@@ -502,6 +500,7 @@ class AggregateResult:
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     leaving_out: LeavingOut | None = field(default=None, metadata={NOT_A_FACT: True})
+    reduced_rows: pa.Table | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
@@ -537,7 +536,7 @@ def checked_aggregate_input(
     group_by: Sequence[str],
     aggregation: str,
     pinned_unit: UnitCell | None = None,
-    leave_out: Sequence[LeaveOut] = (),
+    leave_out: Sequence[LeftOutColumn[Any]] = (),
     covers: Checked | None = None,
 ) -> CheckedAggregateInput:
     """Every refusal `run_aggregate` makes before it reduces a group, in the
@@ -549,8 +548,6 @@ def checked_aggregate_input(
     """
     if aggregation not in AGGREGATIONS:
         raise UnsupportedAggregationError(aggregation)
-    if leave_out and aggregation != "sum":
-        raise LeaveOutRuleError("leave_out takes the sum aggregation only")
 
     group_by = tuple(group_by)
     disallowed = [
@@ -859,6 +856,7 @@ def reduce_aggregate(
         leaving_out=None
         if checked.leaving_out is None
         else replace(checked.leaving_out, groups_left_empty=grid.groups_left_empty),
+        reduced_rows=table,
     )
 
 
@@ -870,7 +868,7 @@ def run_aggregate(
     pinned_unit: UnitCell | None = None,
     allow_sparse_breakdowns: bool = False,
     overlapping_reporters: frozenset[str] = frozenset(),
-    leave_out: Sequence[LeaveOut] = (),
+    leave_out: Sequence[LeftOutColumn[Any]] = (),
     covers: Checked | None = None,
 ) -> AggregateResult:
     """Group `frame`'s rows by `group_by` and reduce each group's `value` with

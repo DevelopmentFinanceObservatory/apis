@@ -10,18 +10,22 @@ What a name covers is part of the op-spec (`LeaveOut.covered`), so a changed mem
 index gives a request another id. `with_left_out` fills it before the request key is taken. A
 step takes it from the code index. A stored recipe's step keeps the coverage it holds while its
 roots are read at the versions the recipe names, and takes it from the code index once one of
-them moves, since a body that joined a member since would otherwise stay in the sum. The recipe's
+them moves, since a body that joined a member since would otherwise stay in the sum. Under
+`rolling: "tree"` it takes it from the code index whatever its roots' versions
+(`planning._follow_tree`). The recipe's
 normal form leaves coverage out (`dfo_analysis_engine.spec.recipe`), so a card stored on the
 recipe is drawn on either frame.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cache
 from typing import Any
 
-from dfo_analysis_engine.run.evaluate import REPLAYED
+from dfo_analysis_engine.run.evaluate import REPLAYED, data_roots
 from dfo_analysis_engine.verbs.leave_out import Covered, Covers, with_coverage
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot, leave_out_entries
@@ -42,7 +46,8 @@ def left_out_covers(
     `leave_out` names covers in a column, `None` with no code index:
 
     - A code covers itself and the codes below it, and is held by the codes above it where a
-      parent's row totals its children's (`_code_covers`).
+      parent's row totals its children's (`_code_covers`). The codes its system declares for
+      amounts with no stated code go with it, to be counted where they stay.
     - A party covers its bodies in the datasets the roots read (`CodeIndex.party_closure`).
     - A party total with a declared group, or a group the membership policy lists, covers its
       current members (`policy_members`), each with its bodies, and the residuals the total
@@ -56,13 +61,13 @@ def left_out_covers(
     def for_roots(roots: frozenset[int]) -> Covers:
         read = [resolved[root] for root in sorted(roots)]
         datasets = _datasets_read(index, read)
-        rolled_up = frozenset(axis for root in read for axis in _rolled_up_axes(root))
 
         @cache
         def covers(column: str, member: str) -> Covered:
             system = column.removeprefix(STAT_VAR_PREFIX)
             if system in index.declarations:
-                return _code_covers(index, member, system=system, rolled_up=system in rolled_up)
+                depths = {depth for root in read if (depth := _depth(root, system)) is not None}
+                return _code_covers(index, member, system=system, depths=depths)
             axis = role_key_axis(column)
             if axis is None:
                 members = policy_members(member)
@@ -98,7 +103,7 @@ def with_left_out(
         entries = leave_out_entries(parameters)
         if not entries or len(entries) != len(parameters["leave_out"]):
             return node
-        roots = _data_roots(node)
+        roots = data_roots(node)
         if step is None and all("covered" in entry for entry in entries):
             if not roots.intersection(moved):
                 return {**node, REPLAYED: True}
@@ -118,20 +123,56 @@ def with_left_out(
 
 def moved_roots(planned: Sequence[PlannedRoot], resolved: Sequence[ResolvedRoot]) -> set[int]:
     """The indices of `resolved` read at another version than `planned` names, a root that names
-    none included."""
+    none included, or under another enrichment stamp than a recipe's record of it states. A
+    version keeps its `content_version` across a change of party kinds, which moves the stamp
+    alone (`dfo_analysis_engine.spec.recipe.root_identity`)."""
     return {
         index
         for index, (named, read) in enumerate(zip(planned, resolved, strict=True))
         if not isinstance(named.root, DatasetRoot)
         or named.root.content_version != read.dataset.content_version
+        or named.recorded_stamps - {read.record.get("enrichment_stamp")}
     }
 
 
-def _data_roots(node: Mapping[str, Any]) -> frozenset[int]:
-    """The indices of the roots under `node`'s inputs, whose rows its step reads."""
-    if "root" in node:
-        return frozenset({node["root"]})
-    return frozenset().union(*(_data_roots(child) for child in node["inputs"].values()))
+def holders_digest(
+    working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, codes: CodeIndex | None
+) -> str | None:
+    """The sha256 of what may hold each member the tree `working` leaves out, and of the class
+    of each party it covers, `None` where no node is checked for them. Both decide refusals
+    alone, so the op-spec leaves them out (`Covered`) and the request key has them
+    (`answers.request_key`)."""
+    for_roots = left_out_covers(codes, resolved)
+    if for_roots is None:
+        return None
+    held: list[object] = []
+
+    def walk(node: Mapping[str, Any]) -> None:
+        if "root" in node:
+            return
+        for _, child in sorted(node["inputs"].items()):
+            walk(child)
+        step = node.get("step")
+        entries = leave_out_entries(
+            node["op_spec"]["parameters"] if step is None else step.arguments
+        )
+        if not entries or node.get(REPLAYED):
+            return
+        covers = for_roots(data_roots(node))
+        for entry in entries:
+            column, values = entry.get("column"), entry.get("values")
+            if not isinstance(column, str) or not isinstance(values, list):
+                continue
+            for value in values:
+                if isinstance(value, str):
+                    covered = covers(column, value)
+                    classes = sorted(covered.classes.items())
+                    held.append([column, value, sorted(covered.held_by), classes])
+
+    walk(working)
+    if not held:
+        return None
+    return hashlib.sha256(json.dumps(held, separators=(",", ":")).encode()).hexdigest()
 
 
 def _datasets_read(index: CodeIndex, roots: Sequence[ResolvedRoot]) -> frozenset[str]:
@@ -146,36 +187,39 @@ def _datasets_read(index: CodeIndex, roots: Sequence[ResolvedRoot]) -> frozenset
     )
 
 
-def _rolled_up_axes(root: ResolvedRoot) -> Collection[str]:
-    """The axes `root` was read summed up to a depth of (`GroupbyOptions.levels`), where a
-    parent's row has its children's amounts."""
+def _depth(root: ResolvedRoot, system: str) -> int | None:
+    """The depth `root` was read with `system`'s codes summed up to (`GroupbyOptions.levels`),
+    `None` where it was read by its own codes."""
     options: Any = root.record.get("options") or {}
-    return ((options.get("groupby") or {}).get("levels") or {}).keys()
+    return ((options.get("groupby") or {}).get("levels") or {}).get(system)
 
 
-def _code_covers(index: CodeIndex, code: str, *, system: str, rolled_up: bool) -> Covered:
+def _code_covers(index: CodeIndex, code: str, *, system: str, depths: Collection[int]) -> Covered:
     """What `code` covers in a column of `system`'s codes. In a system whose parent rows total
-    their children's (`CodeSystemDeclaration.disjoint_from_children` false), and in one read
-    `rolled_up`, the codes above it hold it."""
+    their children's (`CodeSystemDeclaration.disjoint_from_children` false), every code above it
+    holds it. In any other, a parent's row is apart from its children's, and a read summed up
+    to one of `depths` moves a code's amounts to its ancestor at that depth alone
+    (`CodeIndex.ancestor_at_depth`)."""
     row = index.code_by_dcid(code)
     if row is None or row.code_system != system:
         return Covered()
-    totals_children = not index.declarations[system].disjoint_from_children
-    siblings = [one.dcid for one in index.codes if one.code_system == system]
-    below = (
-        {code, *(one for one in siblings if index.code_within(one, code))}
-        if totals_children
-        else set(index.expansion(code))
-    )
-    above = (
-        {one for one in siblings if index.code_within(code, one)}
-        if totals_children or rolled_up
-        else set()
-    )
+    declaration = index.declarations[system]
+    if declaration.disjoint_from_children:
+        below = set(index.expansion(code))
+        rolled = {index.ancestor_at_depth(code, depth) for depth in depths}
+        above = {one for one in rolled if one is not None and one != code}
+    else:
+        listed = [one.dcid for one in index.codes_by_system[system]]
+        below = {code, *(one for one in listed if index.code_within(one, code))}
+        above = {one for one in listed if index.code_within(code, one)}
     own, shared = _labels(index, below, system=system)
     above_own, above_shared = _labels(index, above, system=system)
+    unstated = declaration.not_stated - below
+    unstated_own, _ = _labels(index, unstated, system=system)
     return Covered(
-        refs=frozenset(below | own), held_by=frozenset(above | shared | above_own | above_shared)
+        refs=frozenset(below | own),
+        held_by=frozenset(above | shared | above_own | above_shared),
+        unstated=frozenset(unstated | unstated_own),
     )
 
 

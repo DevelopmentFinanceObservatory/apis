@@ -685,12 +685,21 @@ def _one_spelling(values: tuple[str, ...]) -> tuple[str, ...]:
 
 class Coverage(BaseModel):
     """What one name in a `leave_out` covers: the cells `refs` besides the name's own whose rows
-    go with it, and whether the name is a `group`, which `refs` are then the members of."""
+    go with it, whether the name is a `group`, which `refs` are then the members of, and the
+    column's cells for rows that state no code, `unstated`, which a sum counts where they stay."""
 
     model_config = ConfigDict(extra="forbid")
 
     refs: Annotated[tuple[_CellValue, ...], AfterValidator(_one_spelling)]
     group: Annotated[bool, HASHED_WHEN_SET] = False
+    unstated: Annotated[tuple[_CellValue, ...], AfterValidator(_one_spelling), HASHED_WHEN_SET] = ()
+
+
+MAX_LEFT_OUT_VALUES = 100
+"""The most names one `leave_out` entry takes. A step served with a frame has at most
+`MAX_STEPS_BYTES` (65,536) for all its steps, and one over it is published with none. A
+hundred dcids of up to 80 bytes are about 8 KB, an eighth of that, and more than any source
+lists of donors in one group."""
 
 
 class LeaveOut(BaseModel):
@@ -706,7 +715,9 @@ class LeaveOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
-    values: Annotated[tuple[_CellValue, ...], AfterValidator(_one_spelling)] = Field(min_length=1)
+    values: Annotated[tuple[_CellValue, ...], AfterValidator(_one_spelling)] = Field(
+        min_length=1, max_length=MAX_LEFT_OUT_VALUES
+    )
     covered: Annotated[dict[str, Coverage] | None, HASHED_WHEN_SET] = None
 
     @field_validator("column")

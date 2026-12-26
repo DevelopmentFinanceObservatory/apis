@@ -62,6 +62,7 @@ from dfo_analysis_engine.verbs.join import JoinResult
 from dfo_analysis_engine.verbs.leave_out import LeavingOut
 from dfo_analysis_engine.verbs.rank import RankResult
 from dfo_analysis_engine.verbs.sum_of import SumOfResult
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, growth_unit
 
 __all__ = ["COVERAGE_MEMBERS", "VERB_POLICIES", "call_step", "shed_coverage"]
@@ -230,8 +231,9 @@ def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
 
     `left_out_refs` counts the distinct cells whose rows went, `left_out_groups` the names read
     by their members, `periods_short_of_left_out` the sum's periods in which a member has no
-    figure, `left_out_residuals` the unallocated residuals the sum still adds in the columns
-    named, and `groups_left_empty` the result's groups with no row left."""
+    figure, `left_out_residuals` the unallocated residuals the sum still adds in the party
+    columns named, `left_out_unstated` the cells for no stated code it still adds in the
+    others, and `groups_left_empty` the result's groups with no row left."""
     if leaving_out is None:
         return {}
     members = leaving_out.members
@@ -240,7 +242,12 @@ def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
         "left_out_refs": len({(one.column, ref) for one in members for ref in one.refs}),
         "left_out_groups": sum(one.group for one in members),
         "periods_short_of_left_out": len(leaving_out.periods) - len(in_every),
-        "left_out_residuals": sum(count for _, count in leaving_out.residuals_kept),
+        "left_out_residuals": sum(
+            count for column, count in leaving_out.residuals_kept if column in PARTY_ROLES
+        ),
+        "left_out_unstated": sum(
+            count for column, count in leaving_out.residuals_kept if column not in PARTY_ROLES
+        ),
         "groups_left_empty": len(leaving_out.groups_left_empty),
     }
     return {name: count for name, count in counts.items() if count}
