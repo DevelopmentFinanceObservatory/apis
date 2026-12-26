@@ -4156,7 +4156,8 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             (first_ref.spec_id, b"collision"),
         )
     blocked = client.get(path, headers=_FIRST_PARTY)
-    assert (blocked.status_code, blocked.json()["code"]) == (404, "not_found")
+    assert blocked.status_code == 404, blocked.text
+    assert blocked.json()["code"] == "not_found"
     with store.transaction() as tx:
         tx.execute(
             "DELETE FROM datasets.identity_quarantine WHERE subject_id = %s", (first_ref.spec_id,)
@@ -5040,7 +5041,8 @@ def test_share_slot_and_exact_card_download(share_service, monkeypatch):
         assert (denied.status_code, denied.json()["code"]) == (404, "not_found")
 
 
-def test_saved_derived_card_refuses_a_quarantined_input(store, presentation, tmp_path):
+@pytest.mark.parametrize("source", ["legacy", "canonical"])
+def test_saved_derived_card_refuses_a_quarantined_input(store, presentation, tmp_path, source):
     from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
@@ -5048,35 +5050,51 @@ def test_saved_derived_card_refuses_a_quarantined_input(store, presentation, tmp
     from tests.data_tools.assembler.pipeline import test_export_component as exports
 
     _, rig = _writer_client(store, presentation, tmp_path)
-    base = "spec_" + "a" * 32
-    base_version = "cv_" + "b" * 32
-    derived = FrameRef("ops_" + "c" * 32, "ocv_" + "d" * 32)
-    root = {"spec_id": base, "content_version": base_version}
-    with store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.version_record "
-            "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) "
-            "VALUES (%s, 'spec', %s, 1, %s, now())",
-            (base, base_version, {"prepared_at": "2026-01-01T00:00:00Z"}),
-        )
-        tx.execute(
-            "INSERT INTO datasets.version_record "
-            "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) "
-            "VALUES (%s, 'spec', %s, 1, %s, now())",
-            (derived.spec_id, derived.content_version, {"input_content_versions": [base_version]}),
-        )
-        tx.execute(
-            "INSERT INTO datasets.frame_recipe "
-            "(subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) "
-            "VALUES (%s, %s, %s, %s, %s, now())",
-            (
-                derived.spec_id,
-                derived.content_version,
-                "rnf_" + "e" * 32,
-                "rpk_" + "f" * 32,
-                {"roots": [{"dataset": root}]},
-            ),
-        )
+    if source == "canonical":
+        from tests.apis.stores.database.test_saved_frames_live import _put
+        from tests.apis.stores.database.test_v2_versions_live import _DATASET, _OTHER, _cv, _dataset
+
+        base = _OTHER
+        derived = FrameRef(_DATASET, _cv(2))
+        with store.transaction() as tx:
+            _dataset(tx, _DATASET)
+            _dataset(tx, base)
+            _put(tx, 1, dataset=base, digest="sha256:" + "b" * 64)
+            _put(tx, 2, inputs={"source": _cv(1)})
+    else:
+        base = "spec_" + "a" * 32
+        base_version = "cv_" + "b" * 32
+        derived = FrameRef("ops_" + "c" * 32, "ocv_" + "d" * 32)
+        root = {"spec_id": base, "content_version": base_version}
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_record "
+                "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) "
+                "VALUES (%s, 'spec', %s, 1, %s, now())",
+                (base, base_version, {"prepared_at": "2026-01-01T00:00:00Z"}),
+            )
+            tx.execute(
+                "INSERT INTO datasets.version_record "
+                "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) "
+                "VALUES (%s, 'spec', %s, 1, %s, now())",
+                (
+                    derived.spec_id,
+                    derived.content_version,
+                    {"input_content_versions": [base_version]},
+                ),
+            )
+            tx.execute(
+                "INSERT INTO datasets.frame_recipe "
+                "(subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) "
+                "VALUES (%s, %s, %s, %s, %s, now())",
+                (
+                    derived.spec_id,
+                    derived.content_version,
+                    "rnf_" + "e" * 32,
+                    "rpk_" + "f" * 32,
+                    {"roots": [{"dataset": root}]},
+                ),
+            )
 
     frames = FakeFrameStore()
     revisions = LivePresentationStore(store=presentation, check=refusing_withdrawn(store))
@@ -5104,7 +5122,8 @@ def test_saved_derived_card_refuses_a_quarantined_input(store, presentation, tmp
             (base, b"collision"),
         )
     blocked = client.get(path, headers=_FIRST_PARTY)
-    assert (blocked.status_code, blocked.json()["code"]) == (404, "not_found")
+    assert blocked.status_code == 404, blocked.text
+    assert blocked.json()["code"] == "not_found"
     assert "resolved_payload" not in blocked.json()
     assert "fact_summary" not in blocked.json()
 

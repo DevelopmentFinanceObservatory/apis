@@ -11,10 +11,9 @@ class OperationFailed(Exception):
     and cause entities the problem body includes. Without one the detail names the refusal
     code alone.
 
-    `retryable` is the refusal's own, or the row's when it stored none. The row's flag says that
-    a new submission resets the row, which one failed by a takedown allows for the build after the
-    lift. The refusal's tells the caller whether to submit again now, and a caller that did so for
-    a withdrawn version would build it again each time."""
+    Use the stored refusal's `retryable` flag when present. Otherwise use the row's flag.
+    The row permits a new build after a takedown ends. The refusal tells the caller whether to
+    retry now. Retrying while the version remains withdrawn would rebuild it on every request."""
 
     def __init__(
         self,

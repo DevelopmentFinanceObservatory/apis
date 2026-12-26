@@ -75,7 +75,7 @@ def saved_card_record(
     """Resolve the public mapping or require an exact revision of a never-mapped card.
 
     Read the mapping and revision together. The caller must still check the
-    stored frame against the datasets store before projecting any figures.
+    stored frame against the datasets store before showing the data.
     """
     if component_id.startswith("cmp_"):
         canonical = current_alias(tx, component_id)

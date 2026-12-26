@@ -41,13 +41,6 @@ class SavedFile:
     location: StoredArtifactLocation
 
 
-@dataclass(frozen=True)
-class _Inputs:
-    pairs: frozenset[Pair]
-    v2_versions: frozenset[str]
-    unknown: bool
-
-
 def _arrays(pairs: set[Pair]) -> tuple[list[str], list[str]]:
     datasets, versions = zip(*sorted(pairs), strict=True)
     return list(datasets), list(versions)
@@ -55,7 +48,7 @@ def _arrays(pairs: set[Pair]) -> tuple[list[str], list[str]]:
 
 def _expand_roots(
     tx: Transaction, *, dataset_id: str, version_id: str, ids: Sequence[str]
-) -> _Inputs:
+) -> saved_frames.FrameLineage:
     """Expand original pairs, provable rendering names, aliases, and v2 inputs in batches."""
     pairs: set[Pair] = {(subject, version_id) for subject in ids}
     unknown = False
@@ -167,53 +160,16 @@ def _expand_roots(
                 for pair in named
             )
             pairs.update(named)
-            unbound = sorted(version for subject, version in named if not subject)
-            if unbound:
-                rows = tx.fetch_all(
-                    "SELECT dataset_id, id FROM datasets.v2_version WHERE id = ANY(%s)", (unbound,)
-                )
-                pairs.update((cast(str, row["dataset_id"]), cast(str, row["id"])) for row in rows)
-    bound_aliases = tx.fetch_all(
-        """
-        SELECT alias.served_spec_id, named.version
-        FROM unnest(%s::text[], %s::text[]) AS named(dataset, version)
-        JOIN datasets.spec_alias alias ON alias.posted_spec_id = named.dataset
-        """,
-        _arrays(pairs),
-    )
-    pairs.update(
-        (cast(str, row["served_spec_id"]), cast(str, row["version"])) for row in bound_aliases
-    )
-    pairs.update(pinned_map.equivalent_frame_versions(tx, sorted(pairs)).values())
-    rows = tx.fetch_all(
-        """
-        WITH RECURSIVE inputs(id) AS (
-            SELECT version.id
-            FROM unnest(%s::text[], %s::text[]) AS named(dataset, version)
-            JOIN datasets.v2_version version
-              ON version.dataset_id = named.dataset AND version.id = named.version
-            UNION
-            SELECT source.value
-            FROM inputs JOIN datasets.v2_version version ON version.id = inputs.id
-            CROSS JOIN LATERAL jsonb_each_text(version.inputs) AS source(name, value)
-        )
-        SELECT inputs.id, version.dataset_id
-        FROM inputs LEFT JOIN datasets.v2_version version ON version.id = inputs.id
-        """,
-        _arrays(pairs),
-    )
-    v2_versions: set[str] = set()
-    for row in rows:
-        if not isinstance(row["dataset_id"], str) or not isinstance(row["id"], str):
-            unknown = True
-            continue
-        pairs.add((row["dataset_id"], row["id"]))
-        v2_versions.add(row["id"])
-    return _Inputs(frozenset(pairs), frozenset(v2_versions), unknown)
+    return saved_frames.frame_lineage(tx, pairs, unknown=unknown)
 
 
 def _standing(
-    tx: Transaction, *, dataset_id: str, version_id: str, ids: Sequence[str], inputs: _Inputs
+    tx: Transaction,
+    *,
+    dataset_id: str,
+    version_id: str,
+    ids: Sequence[str],
+    inputs: saved_frames.FrameLineage,
 ) -> FileRefusal | None:
     """Judge quarantine, exact pair and same-data withdrawals before unknown inputs."""
     related = dataset_blocks.built_from(tx, *(subject for subject, _ in inputs.pairs if subject))

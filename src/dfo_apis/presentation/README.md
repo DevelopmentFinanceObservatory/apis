@@ -598,7 +598,7 @@ Component and frame operations execute in dedicated `ThreadPoolExecutor` instanc
 
 ## Reading saved links after the public routes retire
 
-The website uses the refresh grant on `/internal/presentation/shares` for creation, history, slot reads, downloads, snapshots, and deletion. The API requires the original write token for owner actions. A retry of a create sends the same token and body. Both adapters share the store, allowance ledger, and frame checks. An existing share keeps its URL and owner when the website rolls back.
+The website uses the refresh grant on `/internal/presentation/shares` for creation, history, slot reads, downloads, snapshots, and deletion. The API requires the original write token for owner actions. A retry of a create sends the same token and body. Both adapters share the store, rate limit ledger, and frame checks. An existing share keeps its URL and owner when the website rolls back.
 
 Mount the Presentation and Datasets surfaces with the v2 component and dataset groups. Enable answer shares before sending v2 search answers. The public importer and sample routes are separate from these operations.
 

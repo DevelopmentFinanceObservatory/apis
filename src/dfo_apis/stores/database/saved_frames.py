@@ -61,6 +61,67 @@ _WITHDRAWN = SavedFrameRefusal("version_withdrawn")
 _QUARANTINED = SavedFrameRefusal("identity_quarantined")
 
 
+@dataclass(frozen=True)
+class FrameLineage:
+    pairs: frozenset[tuple[str, str]]
+    v2_versions: frozenset[str]
+    unknown: bool
+
+
+def frame_lineage(
+    tx: Transaction, pairs: set[tuple[str, str]], *, unknown: bool = False
+) -> FrameLineage:
+    """Follow aliases, pinned mappings, and exact v2 inputs in one read.
+
+    A legacy frame need not have a v2 mapping. Once a v2 version names an
+    input, however, a missing input record prevents us from serving the data.
+    """
+    datasets, versions = zip(*sorted(pairs), strict=True)
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE named(dataset, version) AS (
+            SELECT * FROM unnest(%s::text[], %s::text[])
+        ), bound(dataset, version) AS (
+            SELECT * FROM named
+            UNION
+            SELECT a.served_spec_id, n.version FROM named n
+            JOIN datasets.spec_alias a ON a.posted_spec_id = n.dataset
+            UNION
+            SELECT v.dataset_id, v.id FROM named n
+            JOIN datasets.v2_version v ON n.dataset = '' AND v.id = n.version
+        ), seeds(id) AS (
+            SELECT v.id FROM bound b JOIN datasets.v2_version v
+              ON v.dataset_id = b.dataset AND v.id = b.version
+            UNION
+            SELECT v.id FROM bound b JOIN datasets.pinned_version_map m
+              ON m.old_dataset = b.dataset AND m.old_version = b.version
+            JOIN datasets.v2_version v ON v.dataset_id = m.dataset_id AND v.id = m.new_version
+        ), inputs(id) AS (
+            SELECT id FROM seeds
+            UNION
+            SELECT source.value FROM inputs JOIN datasets.v2_version v ON v.id = inputs.id
+            CROSS JOIN LATERAL jsonb_each_text(v.inputs) AS source(name, value)
+        )
+        SELECT inputs.id, v.dataset_id, true AS canonical
+        FROM inputs LEFT JOIN datasets.v2_version v ON v.id = inputs.id
+        UNION ALL
+        SELECT version, dataset, false FROM bound
+        """,
+        (list(datasets), list(versions)),
+    )
+    versions_found: set[str] = set()
+    related = set(pairs)
+    for row in rows:
+        dataset, version = row["dataset_id"], row["id"]
+        if not isinstance(dataset, str) or not isinstance(version, str):
+            unknown = True
+            continue
+        related.add((dataset, version))
+        if row["canonical"]:
+            versions_found.add(version)
+    return FrameLineage(frozenset(related), frozenset(versions_found), unknown)
+
+
 def drawing_refusal(
     tx: Transaction, pair: tuple[str, str], *, mapped: str | None = None
 ) -> Literal["revoked", "unknown", "quarantined"] | None:
@@ -68,13 +129,16 @@ def drawing_refusal(
     pairs = {pair}
     if pair[1].startswith("ocv_"):
         pairs.update(ops_proofs.recipe_roots_of(tx, {pair}).get(pair, set()))
-    subjects = {dataset for dataset, _ in pairs}
+    lineage = frame_lineage(tx, pairs)
+    subjects = {dataset for dataset, _ in lineage.pairs}
     if mapped is not None:
         subjects.add(mapped)
     if _quarantined(tx, subjects):
         return "quarantined"
-    refusal = ops_proofs.refused_inputs(tx, {pair: pairs})
-    return refusal[1] if refusal else None
+    refusal = ops_proofs.refused_inputs(tx, {pair: set(lineage.pairs)})
+    if refusal:
+        return refusal[1]
+    return "unknown" if lineage.unknown else None
 
 
 def resolve_saved_frame(
@@ -158,7 +222,7 @@ def _spec_target(
 
 
 def columns_only(rendering: object) -> bool:
-    """Additional metadata columns leave the underlying figures intact."""
+    """Additional metadata columns leave the underlying data intact."""
     if not isinstance(rendering, Mapping) or rendering.keys() - {"columns"}:
         return False
     columns = rendering.get("columns", [])

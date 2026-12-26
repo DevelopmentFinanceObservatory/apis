@@ -1468,6 +1468,7 @@ _ROUTES = {
         "GET",
         "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/files/{digest}",
     ): None,
+    ("GET", "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/download"): None,
     ("GET", "/v2/components"): Site.ROUTE,
     ("GET", "/v2/components/{component_id}"): Site.ROUTE,
     ("POST", "/v2/components"): Site.COMPONENT_WRITE,

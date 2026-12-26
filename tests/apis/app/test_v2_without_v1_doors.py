@@ -357,6 +357,7 @@ client = TestClient(create_v2_app())
 paths = client.get('/v2/openapi.json').json()['paths']
 for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema',
               '/internal/presentation/shares', '/internal/presentation/shares/{id}/slots/{slot}',
+              '/internal/presentation/datasets/{id}/versions/{cv}/download',
               '/internal/presentation/datasets/{id}/versions/{cv}/files/{digest}'):
     assert route in paths, route
 os.environ["DFO_WORKER_SURFACE"] = "true"

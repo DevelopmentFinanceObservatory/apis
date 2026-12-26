@@ -440,7 +440,7 @@ def _served_frames(
 ) -> dict[int, FrameRef]:
     """The frame each slot of `kept` serves now where `current` shows the same card in it: its
     check's frame, as `slot_pass.settle_slot` keeps it, when the slot pass keeps that frame
-    (`share_holds.slot_pass_keeps`). The caller holds the slots' locks."""
+    (`share_holds.slot_pass_keeps`). The caller must lock the slots first."""
     if current is None:
         return {}
     slot_pass = deps.slot_pass
@@ -488,7 +488,7 @@ def _kept_write[R](
     keeps its card's frame on a second try.
 
     Raises:
-        FrameUnavailable: A card's own frame is withdrawn or gone at the write (`revoked`).
+        FrameUnavailable: A card's frame is withdrawn or gone at the write (`revoked`).
     """
     slot_pass, slot_pins = deps.slot_pass, deps.slot_pins
     assert slot_pass is not None and slot_pins is not None
@@ -527,9 +527,8 @@ def _keep_slots(
     caller: Caller,
     deps: SharesDeps,
 ) -> dict[int, FrameRef]:
-    """Keep, for each slot of `kept`, the frame `served` names, else, or when that one cannot be
-    kept, the card's frame, and return the frame each slot kept. The caller holds the slots'
-    locks."""
+    """Keep each slot's served frame when possible, otherwise keep the card's frame.
+    Return the frame kept for each slot. The caller must lock the slots first."""
     slot_pins = deps.slot_pins
     assert slot_pins is not None
     held: dict[int, FrameRef] = {}
@@ -708,7 +707,7 @@ def _require_unwithdrawn(
             drawn=deps.share_store.card_versions,
             withdrawn=partial(_withdrawn, deps=deps),
             removed=deps.share_store.removed_components,
-            # A slot of a share not made yet has shown its card's own frame alone.
+            # Before creation, only the card's original frame has been shown.
             served=lambda slots: {},
         )
     except PayloadWithdrawn as exc:
@@ -1502,7 +1501,7 @@ def build_shares_lifespan(
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     """Bind the share operations to one executor and the supplied or live stores.
 
-    A live frame store and allowance ledger share the datasets pool. This lifespan
+    The live frame store and rate limit ledger share the datasets pool. This lifespan
     closes each borrowed resource on shutdown. Compose it once per share surface.
     """
     _budget = budget if budget is not None else ShutdownBudget()
@@ -1587,7 +1586,7 @@ def build_shares_lifespan(
                     store=cast(LiveDatasetStore, presentation_db),
                     check=refusing_withdrawn(withdrawals),
                 )
-            # Another store than the live one answers for the frames of its own revisions.
+            # Other stores check frames directly when reading revisions.
             share_revisions = slot_revisions = card_revisions
             effective_check = check_frame
             if isinstance(card_revisions, LivePresentationStore):

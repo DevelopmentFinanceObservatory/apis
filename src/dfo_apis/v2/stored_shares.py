@@ -1,7 +1,7 @@
 """Private operations on shares that predate component pages.
 
 The service grant admits the website. Only the original write token authorises
-a snapshot or deletion. Creation uses the caller's existing allowance and the
+a snapshot or deletion. Creation uses the caller's existing limit and the
 website's token for idempotent retries, including a retry during rollback.
 """
 

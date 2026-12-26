@@ -563,7 +563,7 @@ def _withhold_search_parts(
     if not references or not (removed := withdrawn(references)):
         return
     lost = {index for index, refs in by_position.items() if not refs.isdisjoint(removed)}
-    # A live answer can also carry a pinned copy for older readers. Withdrawing
+    # A live answer can also include a pinned copy for older readers. Withdrawing
     # that copy leaves the live reference subject to the current dataset check.
     kept = dict(payload)
     live = {
