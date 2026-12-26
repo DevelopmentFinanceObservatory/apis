@@ -96,12 +96,13 @@
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs besides
    those the build waits on (`v2_jobs.input_builds`), or `CALLER_QUEUED_TOTAL_MAX` in all, and
-   one that joins a live job is never refused by those limits. The caller's daily count of builds
-   adds one for the row this step inserts, whether it runs inline or on the worker, and a caller at
-   that limit answers `429 allowance_exhausted` with no row written (`Admission.take_build`). A
-   hand-off, a repair and the builds of a derived dataset's inputs insert no row here, so they add
-   nothing. Callers of every tier share a
-   job, and the worker's recheck checks it against the limits of every caller. A job inserted for
+   one that joins a live job is never refused by those limits. The row this step inserts takes one
+   of the caller's per-minute `build` tokens and adds one to its daily count of builds, whether it
+   runs inline or on the worker. A caller with no token left answers `429 rate_limited` and one at
+   the daily limit `429 allowance_exhausted`, with no row written (`Admission.take_build`), and a
+   request that inserts none gives both back (`Admission.give_back_build`). A hand-off, a repair
+   and the builds of a derived dataset's inputs insert no row here, so they use neither. Callers
+   of every tier share a job, and the worker's recheck checks it against the limits of every caller. A job inserted for
    an anonymous caller says so (`jobs.guest_options`), and a derived one whose inputs have since
    grown past that caller's limits fails with a problem that asks each caller to ask again. A new
    inline job starts its build in
