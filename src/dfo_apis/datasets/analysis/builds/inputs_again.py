@@ -237,6 +237,7 @@ def _computed_again(
     source = replace(
         built.reading(definition, lines=lines, period=recorded.period),
         compares=True,
+        release=version.release if built.strict_replay else built.release,
         recorded_years=recorded.years_reported,
         recorded_left_out=recorded.left_out,
         states_sums=states_sums,

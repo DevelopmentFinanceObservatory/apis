@@ -83,7 +83,11 @@ def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(stor
         _put(tx, 1, dataset=_OTHER)
         _put(tx, 2, inputs={"root": _cv(1)})
         _put(tx, 3, dataset=_OTHER)
-    with _client(store) as client:
+
+    def unexpected_verification(**_):
+        raise AssertionError("an unrelated version must not reach verification")
+
+    with _client(store, verify=unexpected_verification) as client:
         result = client.get(f"{_DRAWN}/inputs", headers=_RECORDS)
         assert result.status_code == 200, result.text
         assert result.headers["cache-control"] == "no-store"
@@ -91,6 +95,22 @@ def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(stor
         mismatch = client.get(f"{_BASE}/versions/{_cv(1)}/inputs", headers=_RECORDS)
         assert mismatch.status_code == 404
         assert mismatch.json()["code"] == "version_unknown"
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+                "VALUES (%s, 'test', 'replaced', %s)",
+                (_cv(1), _cv(3)),
+            )
+        wrong = f"{_BASE}/versions/{_cv(1)}"
+        for response in (
+            client.get(f"{wrong}/inputs", headers=_RECORDS),
+            client.post(f"{wrong}/verify", headers=_VERIFY),
+        ):
+            assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
+            assert _cv(3) not in response.text
+        owner = wrong.replace(_DATASET, _OTHER)
+        replaced = client.get(f"{owner}/inputs", headers=_RECORDS)
+        assert (replaced.status_code, replaced.json()["code"]) == (410, "version_replaced")
 
 
 def test_members_read_all_registered_variables_without_a_build(store):  # noqa: F811

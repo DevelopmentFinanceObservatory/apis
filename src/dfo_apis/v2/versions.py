@@ -398,13 +398,11 @@ def available_version(tx: Transaction, *, dataset_id: str, version_id: str) -> V
             version_unknown` for an id with no row of this dataset.
     """
     version = v2_versions.get_version(tx, version_id)
-    if version is not None and version.dataset_id != dataset_id:
-        version = None
+    if version is None or version.dataset_id != dataset_id:
+        raise version_unknown(version_id, dataset_id)
     problem = version_problem(tx, dataset_id=dataset_id, version_id=version_id, version=version)
     if problem is not None:
         raise problem
-    if version is None:
-        raise version_unknown(version_id, dataset_id)
     return version
 
 
@@ -423,11 +421,11 @@ class VersionStates:
         Raises:
             ProblemError: as `available_version` does.
         """
-        if (withdrawal := self._withdrawals.get(version_id)) is not None:
-            raise _withdrawn(withdrawal, self._replacements.get(withdrawal.replaced_by or ""))
         version = self.versions.get(version_id)
         if version is None or version.dataset_id != dataset_id:
             raise version_unknown(version_id, dataset_id)
+        if (withdrawal := self._withdrawals.get(version_id)) is not None:
+            raise _withdrawn(withdrawal, self._replacements.get(withdrawal.replaced_by or ""))
         if version.expires_at is not None and self._now and version.expires_at <= self._now:
             raise _expired(dataset_id, version_id)
         return version
