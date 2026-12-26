@@ -310,6 +310,7 @@ class Grant(StrEnum):
     refresh = "refresh"
     share_import = "share_import"
     verify = "verify"
+    records = "records"
     component_accounts = "component_accounts"
 
 
@@ -359,6 +360,9 @@ class PrincipalSettings(BaseSettings):
     # Presentation share sample. Read from `VERIFY_PRINCIPAL`. Empty denies all. It opens no
     # other route.
     verify_principal: str = Field(default="", validation_alias="verify_principal")
+
+    # Only the two record readers accept this credential. It cannot sample shares or run a replay.
+    records_principal: str = Field(default="", validation_alias="records_principal", repr=False)
 
     @field_validator("principal_accounts", mode="before")
     @classmethod

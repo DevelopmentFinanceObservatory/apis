@@ -57,6 +57,7 @@ from dfo_data_tools.platform.runtime.flags import lenient_bool
 if TYPE_CHECKING:
     from fastapi import Request
 
+    from dfo_apis.datasets.analysis.runner.verification import Verification
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
@@ -204,6 +205,7 @@ class DatasetsRuntime:
     request_scope: Callable[[], AbstractContextManager[object]]
     settings: DatasetsBuildSettings
     principals: Principals
+    verify_record: Callable[..., Verification] | None = None
     enrichment: EnrichmentLookup | None = None
     build_rule: str = V2_BUILD_RULE
     slots: InlineSlots = field(default_factory=InlineSlots)
@@ -338,6 +340,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     packaged rules' (`held_digests.report_stale_holds`) before serving."""
     from dfo_apis.datasets.execution.definition import definition_deps
     from dfo_apis.datasets.execution.deps import DepsCell
+    from dfo_apis.datasets.execution.verify import verify_record
     from dfo_apis.stores.artifacts.store import LiveArtifactStore
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
     from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -398,6 +401,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
                 files=_GcsVersionFiles(artifact_store=artifact_store),
                 task_client=bundle.task_client,
                 request_scope=request_scope,
+                verify_record=lambda **kw: verify_record(current=datasets.get(), **kw),
                 settings=bundle.settings,
                 principals=Principals.resolve(settings=bundle.settings),
                 enrichment=bundle.enrichment,

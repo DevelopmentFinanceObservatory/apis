@@ -380,7 +380,11 @@ def test_a_recipient_counts_as_zero_between_its_first_and_last_year_of_aid(of_gr
 
     figures, _, read = _run(source, _MEAN)
     again, _, _ = _run(replace(source, recorded_years=read.years_reported), _MEAN)
-    assert figures == again == {_AGO: mean}
+    archived, _, _ = _run(
+        replace(source, recorded_years=read.years_reported, coverage=None, strict_replay=True),
+        _MEAN,
+    )
+    assert figures == again == archived == {_AGO: mean}
 
     [years] = read.years_reported.values()
     assert set(years.recipients) == {_AGO}

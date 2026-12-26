@@ -120,6 +120,7 @@ from dfo_apis.datasets.analysis.builds.base_definitions import variables_between
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, dataset_lines
 from dfo_apis.datasets.analysis.builds.variable_names import variable_count
 from dfo_apis.datasets.execution.licences import restricted_sources
+from dfo_apis.datasets.runtime.delivery import Delivery, delivery_measures, log_delivery
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
@@ -383,6 +384,29 @@ def _open_wait(runtime: DatasetsRuntime, caller: V2Caller) -> AbstractContextMan
     return admission.waiting(caller.key, caller.tier)
 
 
+def _record_delivery_version(event: Delivery, version: Version, *, measures: bool = False) -> None:
+    """Use the already-resolved version's recorded counts and statistical variables."""
+    event.content_version = version.version_id
+    coverage = version.facts.get("coverage")
+    if isinstance(coverage, Mapping) and type(rows := coverage.get("rows")) is int:
+        event.rows_available = rows
+    if type(series := version.facts.get("series_total")) is int:
+        event.series_count = series
+    trace = (version.manifest or {}).get("trace")
+    if isinstance(trace, Mapping) and (refs := delivery_measures(trace)) is not None:
+        event.measure_count = len(refs)
+        if measures:
+            event.measures = refs
+
+
+def _delivered(response: Response, *, door: str, event: Delivery) -> Response:
+    event.revalidated = response.status_code == 304
+    if event.revalidated:
+        event.rows_served = 0
+    log_delivery(door, event)
+    return response
+
+
 def datasets_router(
     cell: RuntimeCell | None = None, *, allowed_origins: frozenset[str] = frozenset()
 ) -> APIRouter:
@@ -401,16 +425,19 @@ def datasets_router(
         _check_dataset_id(runtime, dataset_id)
         serving = serving_release(runtime)
         observed_between_parties = between_parties(runtime)
+        event = Delivery(spec_id=dataset_id, rows_served=0)
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             body = dataset_body(
                 tx,
                 served_definition(tx, dataset_id),
                 serving=serving,
                 observed_between_parties=observed_between_parties,
+                delivery=event,
             )
         latest = body["latest_version"]
         tags = (latest["id"],) if latest is not None else ()
-        return cached_response(request, _dumps(body), CacheClass.SHORT, tags=tags)
+        response = cached_response(request, _dumps(body), CacheClass.SHORT, tags=tags)
+        return _delivered(response, door="definition", event=event)
 
     @router.post("/v2/datasets/{dataset_id}/versions")
     async def post_version(
@@ -605,7 +632,12 @@ def datasets_router(
             body = _facts_body(tx, found, site=site, series_from=offset)
             traces = read_traces(tx, found)
         body = with_latest_ends(body, traces, runtime=runtime)
-        return cached_response(request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,))
+        response = cached_response(
+            request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,)
+        )
+        event = Delivery(spec_id=found.dataset_id, rows_served=0)
+        _record_delivery_version(event, found, measures=True)
+        return _delivered(response, door="snapshot", event=event)
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
     @page_handler
@@ -649,10 +681,13 @@ def datasets_router(
         except ObjectMissing:
             raise _expired(found, what=f"{format} file") from None
         runtime.admission.count_file(caller)
-        return Response(
+        response = Response(
             status_code=302,
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
         )
+        event = Delivery(spec_id=found.dataset_id)
+        _record_delivery_version(event, found)
+        return _delivered(response, door="file_selector", event=event)
 
     return router
 
@@ -830,6 +865,7 @@ def dataset_body(
     *,
     serving: ServingRelease,
     observed_between_parties: Callable[[str], bool],
+    delivery: Delivery | None = None,
 ) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`
     (`stored_definition`), since a version 1 definition has no public form in the contract's
@@ -863,6 +899,8 @@ def dataset_body(
         body["as_input"] = facts
     if latest is not None and (variables := variable_count(latest)) is not None:
         body["variables"] = variables
+    if latest is not None and delivery is not None:
+        _record_delivery_version(delivery, latest, measures=True)
     if head is None or latest is None:
         body["latest_version"] = None
     else:
@@ -1084,7 +1122,11 @@ def _json_rows(
         page["next_page_token"] = encode_page_token(
             {"v": version.version_id, "o": offset + page_size}
         )
-    return cached_response(request, _dumps(page), CacheClass.SHORT, tags=(version.version_id,))
+    response = cached_response(request, _dumps(page), CacheClass.SHORT, tags=(version.version_id,))
+    event = Delivery(spec_id=version.dataset_id, rows_served=len(rows))
+    _record_delivery_version(event, version)
+    event.rows_available = total
+    return _delivered(response, door="observations", event=event)
 
 
 __all__ = [

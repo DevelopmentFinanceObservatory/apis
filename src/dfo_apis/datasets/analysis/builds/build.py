@@ -46,13 +46,14 @@ from datetime import datetime
 from typing import Any, cast
 
 from dfo_descriptions.structure import StepsError
-from dfo_frame_grammar import stream_frame_sha256
+from dfo_frame_grammar import Frame, stream_frame_sha256
 from pydantic import ValidationError
 
 from dfo_analysis_engine.definition.lines import Lines, by_words, left_out_words
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import (
@@ -136,11 +137,13 @@ from dfo_apis.datasets.analysis.counted_twice import (
     series_facts,
 )
 from dfo_apis.datasets.analysis.runner.computing import (
+    DEFAULT_BOUNDS,
     Computed,
     Permit,
     compute_analysis,
 )
 from dfo_apis.datasets.analysis.runner.planning import described_steps
+from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, AnalysisRequest
 from dfo_apis.datasets.frames.groupby import (
     bare_dcid,
 )
@@ -294,23 +297,84 @@ def build_derived(
     # What the names and the descriptions of the inputs rest on is read before the run, whose permit
     # holds memory that other builds wait for.
     before = build.read_before()
+    built = evaluate_derived(
+        request,
+        source=source,
+        deps=deps,
+        measured_inputs=build.measured,
+        unlisted=(before.unlisted or {}) if before.compares else None,
+        permit=permit,
+        ledger=ledger,
+        then=lambda computed: build.version(computed, before),
+    )
+    return build.published(built)
+
+
+def evaluate_derived[T](
+    request: AnalysisRequest,
+    *,
+    source: StoredVersions,
+    deps: DefinitionDeps,
+    measured_inputs: Mapping[str, Measured],
+    unlisted: Mapping[str, SeriesDefinition] | None,
+    permit: Permit,
+    ledger: ByteLedger | None,
+    then: Callable[[Computed[FrameFacts]], T],
+    bounds: AnalysisBounds = DEFAULT_BOUNDS,
+    trace_id: str | None = None,
+) -> T:
+    """Evaluate a derived tree under the build's policies, keeping its frame inside the permit."""
     memberships = replace(source.memberships, states_result=True)
-    if before.compares:
-        memberships = replace(
-            memberships, series=series_facts(deps.code_index, unlisted=before.unlisted or {})
-        )
-    with source.explains(build.measured):
-        built = compute_analysis(
+    if unlisted is not None:
+        memberships = replace(memberships, series=series_facts(deps.code_index, unlisted=unlisted))
+    with source.explains(measured_inputs):
+        return compute_analysis(
             request,
             source=source,
             permit=permit,
             ledger=ledger,
+            bounds=bounds,
+            trace_id=trace_id,
             memberships=memberships,
             overlapping=overlapping_reporters(deps.code_index),
             beside=source.held_bytes,
-            then=lambda computed: build.version(computed, before),
+            then=then,
         )
-    return build.published(built)
+
+
+def derived_rows(
+    evaluation: Evaluation[FrameFacts],
+    *,
+    dataset_id: str,
+    source: StoredVersions,
+    versions: Mapping[str, InputVersion],
+    recorded: Recorded,
+    growth_from: Mapping[str, str],
+) -> tuple[Frame, str, dict[str, Any] | None, str]:
+    """The version's frame, row hash, resolved periods, and content version before publication."""
+    supplied = source.run.temporary_fields
+    frame = without_columns(
+        evaluation.frame, [name for name in evaluation.frame.columns if supplied.get(name)]
+    )
+    resolved = resolution(
+        evaluation.resolved_periods,
+        recorded=recorded,
+        growth_from=growth_from,
+        left_out=lines_left_out(evaluation, versions),
+    )
+    rows_sha256 = stream_frame_sha256(iter((frame,)))
+    inputs = {name: each.version_id for name, each in versions.items()}
+    version_id = derived_version_id(
+        dataset_id=dataset_id,
+        rows_sha256=rows_sha256,
+        inputs=inputs,
+        resolved_periods=resolved,
+        party_totals_left_out=any(
+            source.unstated_parties(source.version(each)) for each in sorted(set(inputs.values()))
+        ),
+        left_out=[each.document for each in source.left_out],
+    )
+    return frame, rows_sha256, resolved, version_id
 
 
 def _leaves_out_places(definition: Mapping[str, Any]) -> bool:
@@ -610,27 +674,13 @@ class DerivedBuild:
             AnalysisRefused: It is not the version that `recorded` is of, and has a certain fault,
                 or the stored one was to be given again.
         """
-        # The columns the source supplied belong to the analysis, outside the stored grain.
-        supplied = self.source.run.temporary_fields
-        frame = without_columns(
-            evaluation.frame, [name for name in evaluation.frame.columns if supplied.get(name)]
-        )
-        resolved = resolution(
-            evaluation.resolved_periods,
+        frame, rows_sha256, resolved, version_id = derived_rows(
+            evaluation,
+            dataset_id=self.job.dataset,
+            source=self.source,
+            versions=self.versions,
             recorded=self.recorded,
             growth_from=self.growth_from,
-            left_out=lines_left_out(evaluation, self.versions),
-        )
-        rows_sha256 = stream_frame_sha256(iter((frame,)))
-        version_id = derived_version_id(
-            dataset_id=self.job.dataset,
-            rows_sha256=rows_sha256,
-            inputs=self.inputs,
-            resolved_periods=resolved,
-            party_totals_left_out=any(
-                self.source.unstated_parties(self.source.version(each)) for each in self.input_ids
-            ),
-            left_out=[each.document for each in self.source.left_out],
         )
         if version_id != self.recorded.version_id:
             if self.stored_fault is not None:
