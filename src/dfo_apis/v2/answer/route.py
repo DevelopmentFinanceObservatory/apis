@@ -121,6 +121,7 @@ from dfo_apis.v2.answer.request_map import (
     question_text,
     to_resolve_request,
 )
+from dfo_apis.v2.answer.restore import SavedSearch
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
@@ -131,7 +132,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.spend import RequestSpend, live_ledger, spending
 from dfo_apis.v2.naming import Named, UnnamedDataset, write_named
 from dfo_apis.v2.problems import ProblemError, problem_body, problem_response
-from dfo_apis.v2.search import bound_search_deps
+from dfo_apis.v2.search import bound_search_deps, publish_router
 from dfo_apis.v2.work import class_full
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -201,6 +202,7 @@ async def answer_events(
     store: Callable[[], DatasetStore],
     checks: Callable[[], EditChecks],
     user_agent: str | None = None,
+    saved: SavedSearch | None = None,
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
     schema, mapped to `request` (`mapped_request`), as its events (module docstring). A
@@ -246,7 +248,9 @@ async def answer_events(
         def interpreted(reading: InterpretationEvent, offer: RouteEvent | None) -> None:
             # The parts the read found past those asked reserve before their calls are sent.
             spend.found_parts(len(reading.part_texts))
-            read.read(reading, offer)
+            # Only the edited answer describes a restored link.
+            if saved is None:
+                read.read(reading, offer)
 
         run = asyncio.ensure_future(
             _engine_answer(
@@ -259,6 +263,7 @@ async def answer_events(
                 record=record,
                 named=named,
                 on_interpretation=interpreted,
+                saved=saved,
             )
         )
         try:
@@ -433,6 +438,7 @@ async def _engine_answer(
     record: ResolveRecord,
     named: Named,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None],
+    saved: SavedSearch | None = None,
 ) -> Projected:
     """Run the engine buffered with observations, read the ambiguous names, and project,
     putting every id the projection mints into `named`. The run fills `record`, the request's
@@ -478,6 +484,13 @@ async def _engine_answer(
             )
             if spend.refusal is not None:
                 raise spend.refusal
+            if saved is not None:
+                # The fresh reading supplies only the edit bases. Project and store the
+                # edited answer once, under the same release, spend and hard deadline.
+                edited = saved.apply(response)
+                response = await resolve_async(edited, identity_version=2, budget=budget, **bound)
+                if spend.refusal is not None:
+                    raise spend.refusal
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
@@ -1105,6 +1118,7 @@ def answer_router(
         record: ResolveRecord,
         definitions: DatasetStore,
         user_agent: str | None,
+        saved: SavedSearch | None,
     ) -> AsyncGenerator[AnswerEvent]:
         async with bound_search_deps(cell) as deps:
             release = services.release_id()
@@ -1121,10 +1135,19 @@ def answer_router(
                 store=store,
                 checks=checks,
                 user_agent=user_agent,
+                saved=saved,
             )
             async with aclosing(events):
                 async for event in events:
                     yield event
+
+    private = publish_router(lambda: services.callers.principals)
+
+    @private.post("/internal/search/restore", include_in_schema=False)
+    async def restore(request: Request, body: object = Depends(checked_body)) -> Response:
+        return await serve(request, body, restoring=True)
+
+    router.include_router(private)
 
     @router.post(PATH)
     async def post_answer(
@@ -1133,7 +1156,10 @@ def answer_router(
         # function's local `checked_body` inside `Annotated`.
         body: object = Depends(checked_body),
     ) -> Response:
-        reads = isinstance(body, Mapping) and "base" in body
+        return await serve(request, body, restoring=False)
+
+    async def serve(request: Request, body: object, *, restoring: bool) -> Response:
+        reads = not restoring and isinstance(body, Mapping) and "base" in body
         metered = READ_HEAVY_CLASS if reads else ANSWER_CLASS
         streamed = _accepts_sse(request)
         # A caller that fails its check, or whose bucket is empty, is refused first, and
@@ -1188,7 +1214,8 @@ def answer_router(
                 return _problem(refused, _headers({}))
             headers = _headers(admitted.window.headers())
             try:
-                checked = _check_schema(body)
+                saved = SavedSearch.read(body) if restoring else None
+                checked = _check_schema({"question": saved.query} if saved else body)
                 await services.admission.count_daily_request(caller, metered)
                 if checked.get("skip_cache") and not services.callers.first_party(request, caller):
                     raise ProblemError(
@@ -1207,7 +1234,7 @@ def answer_router(
                 ledger=ledger, caller=caller, parts=_asked_parts(checked), per_answer=True
             )
             record = ResolveRecord()
-            events = bound_events(checked, mapped, spend, record, definitions, user_agent)
+            events = bound_events(checked, mapped, spend, record, definitions, user_agent, saved)
             with (
                 admitting_as(answer_seat.caller)
                 if answer_seat is not None
