@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import importlib.resources
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from functools import cache
 from typing import cast
 
@@ -198,6 +198,66 @@ def mint_caveats(facts: ManifestFacts, steps: Sequence[Step]) -> list[CaveatFact
 def origin_gaps(facts: ManifestFacts) -> Sequence[Mapping[str, object]]:
     """The places the origin reads found the answer has no data at (`trace.origin_gaps`)."""
     return cast("Sequence[Mapping[str, object]]", facts.trace.get("origin_gaps", ()))
+
+
+def with_warning_codes(
+    record: DescriptionRecord, *, trace: Mapping[str, object], codes: Collection[str]
+) -> DescriptionRecord:
+    """`record` with the one of `codes`, those of the version's warnings, that states the same as
+    each estimate and coverage gap (`CaveatFact.code`), read from what gave the caveat: what its
+    conversion left out, or the gap of `trace` with its places."""
+    steps = {step.id: step for step in record.known_steps}
+
+    def causes(fact: CaveatFact) -> Iterable[str]:
+        if fact.kind == "estimated":
+            return ["deflator_projected"]
+        if fact.kind != "coverage_gap":
+            return []
+        if fact.step is not None:
+            step = steps[fact.step]
+            return _conversion_codes(step) if step.op == CONVERT_OP else []
+        return _gap_codes(fact, trace)
+
+    return record.model_copy(
+        update={
+            "caveats": [
+                fact.model_copy(
+                    update={"code": next((code for code in causes(fact) if code in codes), None)}
+                )
+                for fact in record.caveats
+            ]
+        }
+        if record.caveats
+        else {}
+    )
+
+
+def _conversion_codes(step: Step) -> Sequence[str]:
+    """The codes of what the conversion `step` left out, both where it does not state it."""
+    if step.left_out is MISSING or not step.left_out:
+        return CONVERSION_GAP_CODES
+    reasons = {f"{gap.reason}_omitted" for gap in step.left_out}
+    return [code for code in CONVERSION_GAP_CODES if code in reasons]
+
+
+def _gap_codes(fact: CaveatFact, trace: Mapping[str, object]) -> Sequence[str]:
+    """The codes of what left the places of `fact` without data. A sum keeps some of the places of
+    the gaps of its variables. A trace that has no gap of these places is of a version whose
+    warnings alone state them, where only a withholding names a variable."""
+    places = set(fact.entities)
+
+    def gaps(member: str) -> Iterable[Mapping[str, object]]:
+        return (
+            gap
+            for gap in cast("Sequence[Mapping[str, object]]", trace.get(member) or ())
+            if places <= {bare(ref) for ref in cast("Sequence[str]", gap["entities"])}
+        )
+
+    if codes := [cast(str, gap["code"]) for gap in gaps("origin_gaps")]:
+        return codes
+    if any(gaps("coverage_gaps")):
+        return []
+    return ["withheld_by_registry" if fact.series else "un_system_unavailable"]
 
 
 def _entities_caveat(entities: Sequence[str], *, series: Sequence[str] = ()) -> CaveatFact:

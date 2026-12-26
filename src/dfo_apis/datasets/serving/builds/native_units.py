@@ -10,13 +10,15 @@ from typing import Final
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
     StatVarPart,
+    UnitCell,
     UnitPart,
     UnitRequest,
     unit_cell_to_json,
 )
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
+from dfo_apis.datasets.render.unit_labels import composed_prices_label, unit_currency, unit_label
+from dfo_data_tools.description.records.card_facts import UnitWords
 from dfo_data_tools.description.text.steps_text import singular_label
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesCurrency,
@@ -139,14 +141,43 @@ def stated_unit(cell: object, basis: NativeBasis | None) -> dict[str, object] | 
     return stated
 
 
+def unit_words(
+    cell: UnitCell | None,
+    basis: NativeBasis | None,
+    name_of: Callable[[str], str | None],
+    *,
+    quotient_prices: PriceBasis | None,
+) -> UnitWords | None:
+    """The words that a row has for its `unit` cell, as v1's long download names it
+    (`native_label`): a currency by its price basis and noun, with the base year its series is
+    declared at, any other native unit by its graph name, which `name_of` gives. A quotient has
+    those of `quotient_words`, else the prices that both its sides are at, where a native side is
+    at `quotient_prices`. `None` for any other composed unit, whose cell states both sides."""
+    if isinstance(cell, ComposedUnit):
+        if (words := quotient_words(cell, basis, name_of)) is not None:
+            return words
+        label = composed_prices_label(cell, native_prices=quotient_prices)
+    else:
+        label = native_label(cell, basis, name_of(cell) if isinstance(cell, str) else None)
+    return UnitWords(label) if label else None
+
+
 def quotient_label(
     cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
 ) -> str | None:
-    """The label of a quotient that names its units otherwise than its cell does: `RATIO`, or
+    """The label of `quotient_words`."""
+    words = quotient_words(cell, basis, name_of)
+    return None if words is None else words.label
+
+
+def quotient_words(
+    cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
+) -> UnitWords | None:
+    """The words of a quotient that names its units otherwise than its cell does: `RATIO`, or
     "Current PPP international dollars per person" where a side is in another unit than it names
     (`_restated`), with `name_of` the graph's name of a node. `None` for any other."""
     if is_ratio(cell, basis):
-        return RATIO
+        return UnitWords(RATIO, ratio=True)
     if not any(_restated(side, basis) for side in _sides(cell)):
         return None
 
@@ -161,7 +192,8 @@ def quotient_label(
         return native_label(ref, basis, name) or name or ref
 
     numerator, denominator = map(words, _sides(cell))
-    return f"{numerator}{PER}{singular_label(denominator)}"
+    denominator = singular_label(denominator)
+    return UnitWords(f"{numerator}{PER}{denominator}", sides=(numerator, denominator))
 
 
 def _sides(cell: ComposedUnit) -> tuple[UnitPart, UnitPart]:
@@ -264,5 +296,7 @@ __all__ = [
     "native_label",
     "native_parts",
     "quotient_label",
+    "quotient_words",
     "stated_unit",
+    "unit_words",
 ]
