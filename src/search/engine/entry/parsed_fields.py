@@ -570,9 +570,9 @@ def _unit_stated(
         return None
 
 
-def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, ...]]:
-    """`part` without the included source mentions whose words name no admitted source
-    (`sources.match_source_words`), and those words. A reader's mention is soft, as the
+def with_known_sources(part: ParsedPart) -> ParsedPart:
+    """`part` with each included source mention whose words name no admitted source
+    (`sources.match_source_words`) as a qualifier. A reader's mention is soft, as the
     raw-text door's scan is: words that name no source are no mention, and the part warns
     for them as a dropped phrase in place of refusing `source_not_resolved`."""
     dictionary = source_dictionary(current_catalogue())
@@ -588,9 +588,8 @@ def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, 
             unmatched.append(mention.text)
         else:
             kept.append(mention)
-    if not unmatched:
-        return part, ()
-    return part.model_copy(update={"sources": kept}), tuple(unmatched)
+    qualifiers = [*part.qualifiers, *unmatched]
+    return part.model_copy(update={"sources": kept, "qualifiers": qualifiers})
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -691,8 +690,8 @@ def read_qualifiers(
 ) -> QualifierReading:
     """Read `part`'s qualifiers and breakdowns (`qualifier_phrases`).
 
-    A phrase an operation states (`consumed`, `operations.read_operations`) is that
-    operation's wording and none of these. A breakdown phrase opens its axis where no
+    A phrase an operation states in any case (`consumed`, `operations.read_operations`) is
+    that operation's wording and none of these. A breakdown phrase opens its axis where no
     entity of the part binds that side through role text, as `open_roles` may not. A
     negated phrase is none of these (`QualifierReading.negated`), nor is one that asks for
     givers (`QualifierReading.givers`). Each posted purpose code
@@ -702,12 +701,13 @@ def read_qualifiers(
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
     coded: list[CodedQualifier] = []
     dropped: list[str] = []
+    stated = {normalize(phrase) for phrase in consumed}
     axes: set[RoleAxis] = set()
     axis_phrases: list[str] = []
     negated: list[str] = []
     givers: list[str] = []
     for phrase in qualifier_phrases(part):
-        if phrase in consumed:
+        if normalize(phrase) in stated:
             continue
         if negated_words(phrase) is not None:
             negated.append(phrase)

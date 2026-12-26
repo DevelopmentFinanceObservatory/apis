@@ -11,8 +11,8 @@ import pytest
 from dfo_apis.search.models.doors.request import Operation, ParsedPart
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.scope.state import ScopeIntake
-from search.engine.entry.interpreted import InterpretedPart
-from search.engine.entry.parsed import _check_phrase_partition
+from search.engine.entry.interpreted import InterpretedPart, ReaderContext
+from search.engine.entry.parsed import _check_phrase_partition, interpret_parts
 from search.engine.entry.parsed_fields import QualifierReading
 from tests.apis.search.support._reading import entity, target
 from tests.apis.search.test_reader_closure import _read
@@ -86,3 +86,24 @@ def test_each_posted_phrase_lands_in_exactly_one_place(
     else:
         with pytest.raises(AssertionError, match="/input/parts/0"):
             check()
+
+
+@pytest.mark.parametrize("reader", [None, "parser"], ids=["posted", "read"])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"qualifiers": ["120"], "purpose_codes": ["120"]},
+        {"qualifiers": ["secondary education", "113"]},
+        {"qualifiers": ["top 5 donors", "Top 5 donors"]},
+        {"qualifiers": ["By top 5 donors"], "breakdowns": ["top 5 donors"]},
+    ],
+    ids=["code", "name-and-its-code", "rank-in-two-cases", "rank-and-breakdown"],
+)
+def test_a_phrase_posted_twice_is_read_once(fields: dict, reader: str | None) -> None:
+    """A purpose code or a rank owns the phrase, so the bind does not read it again and warn."""
+    (part,) = interpret_parts(
+        [ParsedPart.model_validate({"variable_text": "aid", **fields})],
+        pointer_prefixes=["/input/parts/0"],
+        reader=ReaderContext(query="", reader=reader) if reader else None,
+    ).parts
+    assert part.bind_phrases == ()

@@ -36,10 +36,10 @@ from search.engine.entry.parsed_fields import (
     extracted_dates,
     part_dates,
     with_currency_qualifier,
+    with_known_sources,
     with_local_currency,
     with_price_basis,
     with_unit_qualifiers,
-    without_unmatched_sources,
 )
 from search.engine.entry.parser_parts import with_open_sides, with_sides_asked
 from search.engine.entry.part_caps import most_parts, within_caps
@@ -71,6 +71,11 @@ class Step(NamedTuple):
     field: str
     run: Callable[[QuestionWords, Reading], Parts | Reading]
     posted: bool = False
+
+
+def _parts(correct: Callable[[QuestionWords, Parts], Parts]) -> Callable[..., Parts]:
+    """A correction that reads the words and the parts, and nothing said beside them."""
+    return lambda words, reading: correct(words, reading.parts)
 
 
 def _each(correct: Callable[[ParsedPart], ParsedPart]) -> Callable[..., Parts]:
@@ -163,13 +168,6 @@ def _with_and(part: ParsedPart) -> ParsedPart:
     return part.model_copy(update={"variable_text": measure})
 
 
-def _with_known_sources(part: ParsedPart) -> ParsedPart:
-    """`part` with the words of a source that name none it could have as a qualifier, so it warns
-    for them as not applied in place of refusing `source_not_resolved`."""
-    part, unmatched = without_unmatched_sources(part)
-    return part.model_copy(update={"qualifiers": [*part.qualifiers, *unmatched]})
-
-
 def _with_derived_operations(words: QuestionWords, reading: Reading) -> Parts:
     """The parts posting the forecast and the ranks the door derives, so a repost asks for the same
     without the question's words. A share of a sibling part is read from the parts alone on every
@@ -209,6 +207,13 @@ def with_operations(part: ParsedPart, operations: Sequence[Operation]) -> Parsed
     return part.model_copy(update=update)
 
 
+def _with_codes_once(part: ParsedPart) -> ParsedPart:
+    """`part` without each qualifier that is one of its purpose codes, which the code reads: "120"
+    beside 120."""
+    said = [text for text in part.qualifiers if text.strip() not in part.purpose_codes]
+    return part.model_copy(update={"qualifiers": said})
+
+
 def _within_caps(_: QuestionWords, reading: Reading) -> Reading:
     capped = [within_caps(part) for part in reading.parts]
     return dataclasses.replace(
@@ -221,7 +226,7 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
     "read": (
         # First, on the reader's own fields: a word that a later step claims may be the hint.
         Step("dates", _without_invented_years),
-        Step("purpose_codes", lambda words, own: with_written_codes(words, own.parts)),
+        Step("purpose_codes", _parts(with_written_codes)),
         # After the codes the question writes, which it can compare.
         Step(
             "separate",
@@ -246,7 +251,7 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
     # The normal form, which states in the fields what only the question's words say. A part in it
     # stays as it is, and is its own restatement (`parsed.interpret_parts`).
     "normal": (
-        Step("unit", lambda words, own: with_local_currency(words, own.parts)),
+        Step("unit", _parts(with_local_currency)),
         # Before the unit's own qualifiers are read, so that a currency the measure is held in is
         # one of them.
         Step(
@@ -262,13 +267,15 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
         # After the qualifiers, which can state the prices.
         Step("unit", _each(with_price_basis)),
         Step("variable_text", _each(_with_and)),
-        Step("sources", _each(_with_known_sources)),
+        Step("sources", _each(with_known_sources)),
         # After the qualifiers and dates are final, which state them.
         Step("operations", _with_derived_operations),
         # After each step that adds to a list.
         Step("qualifiers", _within_caps),
         # On both doors: a client names a sector as a reader does.
         Step("purpose_codes", _each(with_added_codes), posted=True),
+        # After the codes are final.
+        Step("purpose_codes", _each(_with_codes_once), posted=True),
     ),
 }
 
@@ -299,11 +306,9 @@ def normalise_read(
     """`parts` in the normal form, and the warnings of each: for the words of the question it does
     not apply (`Reading.unapplied`), and for what is past the door's caps. Without a `reader` only
     the `posted` steps run."""
-    given = reader.reading if reader is not None else Reading()
-    query = reader.query if reader is not None else ""
-    reading = _run(
-        "normal", dataclasses.replace(given, parts=parts), query=query, read=reader is not None
-    )
+    query, given = (reader.query, reader.reading) if reader is not None else ("", Reading())
+    given = dataclasses.replace(given, parts=parts)
+    reading = _run("normal", given, query=query, read=reader is not None)
     unapplied, cut = given.unapplied or [()] * len(parts), reading.cut or [[]] * len(parts)
     return [*reading.parts], [
         [*map(qualifier_dropped_warning, words), *own]

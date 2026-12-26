@@ -147,8 +147,8 @@ from search.engine.entry.parsed_fields import (
     scope_text,
     with_excluded_parties,
     with_excluded_sources,
+    with_known_sources,
     without_excluded,
-    without_unmatched_sources,
 )
 from search.engine.entry.parser_parts import (
     axis_entity_words,
@@ -1583,14 +1583,14 @@ def _scope_references(
 
 def _leaves_a_source(part: ParsedPart) -> bool:
     """Whether `part`, a reader's, leaves itself a source to answer from: its posted
-    sources, soft as `interpret_parts` reads a reader's (`without_unmatched_sources`),
+    sources, soft as `interpret_parts` reads a reader's (`with_known_sources`),
     compile to a scope admitting one, or it posts none. A part they leave none, or whose
     sources refuse, answers with no step run (`fanout` `empty_scope_result`,
     `source_refusal_result`)."""
     if not part.sources:
         return True
     scope = compile_part_sources(
-        without_unmatched_sources(part)[0],
+        with_known_sources(part),
         catalogue=current_catalogue(),
         pointer_prefix="",
         refuse_empty=False,
