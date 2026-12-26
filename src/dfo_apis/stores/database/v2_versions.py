@@ -28,7 +28,7 @@ from typing import Any, Literal, NamedTuple, cast
 from dfo_apis.stores.database import api_heads, component_live
 from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import BUILD, BuildFacts, build_facts
+from dfo_apis.stores.database.stored_facts import BUILD, Statement, build_facts
 
 type FileFormat = Literal["parquet", "data", "csv", "codes", "xlsx", "bundle"]
 """The key a version records a file under. `parquet` is the canonical frame and `data` the named
@@ -818,31 +818,22 @@ def replace_files(
     )
 
 
-def state_periods(tx: Transaction, version_id: str, periods: Mapping[str, object]) -> None:
-    """Make `periods` the version's `resolved_periods`, which a rebuild of it reads under. Every
-    other column stays. The caller locks the row first (`lock_version`)."""
-    tx.execute(
-        "UPDATE datasets.v2_version SET resolved_periods = %s::jsonb WHERE id = %s",
-        (dict(periods), version_id),
-    )
-
-
-def state_facts(
+def restate(
     tx: Transaction,
-    version_id: str,
+    row: Version,
+    statement: Statement,
     *,
-    warnings: Sequence[Mapping[str, object]] | None = None,
-    build: BuildFacts | None = None,
+    periods: Mapping[str, object] | None = None,
 ) -> None:
-    """Write `warnings`, and the members that `build` states, over those of the version's `facts`.
-    Every other member and column stays. The caller locks the row first (`lock_version`)."""
-    public = {} if warnings is None else {"warnings": list(warnings)}
-    recorded = {} if build is None else build.document
+    """Make `statement` what the version of the locked `row` states of its figures, and `periods`,
+    where given, the `resolved_periods` that a rebuild of it reads under. It is the one write that
+    changes a stored version without a build of its files: the rows, the files and the facts bound
+    to them stay (`stored_facts.Statement`). `row` is as the caller read it under its lock
+    (`lock_version`)."""
     tx.execute(
-        f"UPDATE datasets.v2_version SET facts = facts || %s::jsonb || "
-        f"jsonb_build_object('{BUILD}', COALESCE(facts -> '{BUILD}', '{{}}') || %s::jsonb) "
-        "WHERE id = %s",
-        (public, recorded, version_id),
+        "UPDATE datasets.v2_version SET facts = %s, "
+        "resolved_periods = COALESCE(%s::jsonb, resolved_periods) WHERE id = %s",
+        (statement.over(row.facts), None if periods is None else dict(periods), row.version_id),
     )
 
 

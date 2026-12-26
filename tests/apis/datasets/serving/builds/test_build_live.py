@@ -24,6 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
@@ -51,6 +52,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     Superseded,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_MAX_ATTEMPTS,
@@ -63,11 +65,17 @@ from dfo_apis.datasets.versions.manifests import stored_description, version_des
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.wire.records.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.stores.database import store as store_module
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
-from dfo_apis.stores.database.stored_facts import public_facts
+from dfo_apis.stores.database.stored_facts import (
+    BuildFacts,
+    CheckFacts,
+    VariableFacts,
+    public_facts,
+)
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -81,6 +89,7 @@ from dfo_data_tools.description.text import compose
 from dfo_data_tools.indexes.binding.release import (
     current_release,
 )
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -92,6 +101,7 @@ from tests.apis.datasets.serving.builds._support import (
     REFRESH_DATE,
     DirectoryObjects,
     _built,
+    _built_facts,
     _claimed,
     build_deps,
     publish_registered,
@@ -963,7 +973,7 @@ def test_a_source_the_release_moved_marks_the_published_dataset_stale(store, job
     )
 
     assert isinstance(outcome, Published)
-    assert (outcome.latest, outcome.stale) == (True, True)
+    assert outcome.latest
     assert _dataset(store, dataset).stale_at is not None
 
 
@@ -981,7 +991,7 @@ def test_an_older_serving_release_leaves_the_published_head_fresh(store, jobs):
     )
 
     assert isinstance(outcome, Published)
-    assert (outcome.latest, outcome.stale) == (True, False)
+    assert outcome.latest
     assert _dataset(store, dataset).stale_at is None
 
 
@@ -997,7 +1007,7 @@ def test_a_release_that_moved_another_source_leaves_the_published_head_fresh(sto
     )
 
     assert isinstance(outcome, Published)
-    assert (outcome.latest, outcome.stale) == (True, False)
+    assert outcome.latest
     assert _dataset(store, dataset).stale_at is None
 
 
@@ -1023,7 +1033,7 @@ def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(st
     )
 
     assert isinstance(again, Published)
-    assert (again.inserted, again.latest, again.stale) == (False, True, False)
+    assert (again.inserted, again.latest) == (False, True)
     head = _dataset(store, dataset)
     assert head.head_sources_read_at == head.head_read_at == start + timedelta(hours=1)
     with store.transaction() as tx:
@@ -1031,6 +1041,106 @@ def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(st
         recorded = v2.get_head(tx, dataset)
     assert recorded is not None
     assert recorded.sources == second
+
+
+def _stating(caution: str, *, check: CheckFacts | None = None, amount: str = "USD") -> dict:
+    """The facts of a build of the same rows that states `caution`, and `amount` of a variable."""
+    variables = {"SV": VariableFacts(amount=SeriesAmount(amount, "current"))}
+    return {
+        **_built_facts(),
+        "warnings": [{"code": "amounts_overlap", "severity": "warn", "detail": caution}],
+        "build": BuildFacts(check=check, variables=variables).document,
+    }
+
+
+@pytest.mark.parametrize("kind", ["base", "derived", "imported"])
+def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, jobs, kind):
+    """The rows, the files and what the files rest on stay. A base build checks the list of places,
+    and a derived one its amounts."""
+    settled = CheckFacts(rules=SHARED_AMOUNTS_RULES) if kind == "derived" else None
+    deps = build_deps(store)
+    dataset = register_definition(deps)
+    inputs = {}
+    if kind == "derived":
+        base = register_definition(deps, window={"kind": "latest"})
+        input_id = "cv_" + "b" * 32
+        built = _built(base, version_id=input_id, read_at=datetime.now(UTC))
+        publish_registered(store, job=_claimed(jobs, base), built=built, serving=None)
+        inputs = {"aid": input_id}
+
+    def publish(facts: dict, *, mode: str = rebuild_mode(_A), **fields) -> None:
+        name = f"{_A}/{len(_sql('SELECT 1 FROM datasets.operation'))}/data.csv"
+        files = {"csv": RecordedFile(object_name=name, bytes=1, sha256="0")}
+        built = _built(
+            dataset,
+            read_at=datetime.now(UTC),
+            facts=facts,
+            files=files,
+            inputs=inputs,
+            **fields,
+        )
+        job = _claimed(jobs, dataset, mode=mode)
+        outcome = publish_registered(store, job=job, built=built, serving=None)
+        assert isinstance(outcome, Published)
+
+    publish(_stating("first", check=settled), mode="latest")
+    if kind == "imported":
+        _sql("UPDATE datasets.v2_version SET release = NULL WHERE id = %s", _A)
+    stored = _version(store, _A)
+
+    open_check = CheckFacts(rules=SHARED_AMOUNTS_RULES, tries=1) if kind == "derived" else None
+    unchecked = _stating("not checked", check=open_check, amount="local")
+
+    publish(unchecked, scope_unsettled=kind != "derived")
+    assert _version(store, _A) == stored
+
+    # A figure listed as wrong is stated at once, and the caution goes when it is listed no more.
+    wrong = {"code": FIGURES_DIFFER, "severity": "warn", "detail": "listed"}
+    listed = {**unchecked, "warnings": [*unchecked["warnings"], wrong]}
+    publish(listed, scope_unsettled=kind != "derived")
+    cautioned = {**stored.facts, "warnings": [*stored.facts["warnings"], wrong]}
+    assert _version(store, _A) == replace(stored, facts=cautioned)
+    publish(unchecked, scope_unsettled=kind != "derived")
+    assert _version(store, _A) == stored
+
+    periods = {"latest_years": [{"stat_var": "dcid:SV", "served": 2024}]}
+    publish(_stating("second", check=settled, amount="local"), resolved_periods=periods)
+
+    again = _version(store, _A)
+    assert [each["detail"] for each in again.facts["warnings"]] == ["second"]
+    assert (again.files, again.resolved_periods) == (stored.files, periods)
+    if kind != "imported":
+        # A build completes a row that no release built, and restates any other.
+        assert again.facts["build"] == stored.facts["build"]
+
+
+def test_a_publication_ends_with_its_job_and_reads_no_staleness(store, jobs, monkeypatch):
+    """The transaction holds the retention lock and the row locks until it ends."""
+    deps = build_deps(store)
+    base = register_definition(deps)
+    derived = register_definition(deps, window={"kind": "latest"})
+    publish_registered(
+        store,
+        job=_claimed(jobs, base),
+        built=_built(base, read_at=datetime.now(UTC)),
+        serving=None,
+    )
+    job = _claimed(jobs, derived)
+    built = _built(
+        derived, version_id="cv_" + "b" * 32, read_at=datetime.now(UTC), inputs={"aid": _A}
+    )
+    statements: list[str] = []
+    fetch_all = store_module._LiveTransaction.fetch_all
+    monkeypatch.setattr(
+        store_module._LiveTransaction,
+        "fetch_all",
+        lambda tx, sql, params=(): statements.append(sql) or fetch_all(tx, sql, params),
+    )
+
+    outcome = publish_registered(store, job=job, built=built, serving=None)
+
+    assert isinstance(outcome, Published)
+    assert statements[-1].startswith("UPDATE datasets.operation SET state = 'done'")
 
 
 def test_a_stale_attempt_publishes_nothing(store, jobs):

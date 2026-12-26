@@ -29,8 +29,8 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, cast
 
@@ -47,7 +47,7 @@ from dfo_apis.datasets.wire.warnings import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import BuildFacts, CheckFacts, build_facts
+from dfo_apis.stores.database.stored_facts import CheckFacts, Statement, build_facts
 from dfo_apis.stores.database.v2_versions import Version
 
 MOST_TRIES = 3
@@ -132,14 +132,15 @@ def record_unmade_check(
     check = AmountsCheck.of(row.facts)
     if not checked_before(row) and not check.tries:
         return
+    statement = Statement.of(row.facts)
     if retryable:
         if check.tried_at is not None and check.tried_at >= began:
             return
-        check = check.failed(v2_versions.database_now(tx))
-        v2_versions.state_facts(tx, version_id, build=BuildFacts(check=check.stated))
+        failed = check.failed(v2_versions.database_now(tx))
+        v2_versions.restate(tx, row, replace(statement, check=failed.stated))
         return
-    stated = cast("list[Mapping[str, Any]]", row.facts.get("warnings") or [])
-    settled = BuildFacts(check=AmountsCheck(rules=SHARED_AMOUNTS_RULES).stated)
+    stated = cast("Sequence[Mapping[str, Any]]", statement.warnings)
+    settled = AmountsCheck(rules=SHARED_AMOUNTS_RULES).stated
     cause = None if problem is None else certain_cause(problem)
     if cause is not None and cause in STORED_FAULTS:
         caution = stored_fault_caution(STORED_FAULTS[cause])
@@ -149,7 +150,7 @@ def record_unmade_check(
             if each["detail"] != _NOT_MADE["detail"]
             and (each["code"] not in UNIT_NOT_AS_STATED_CODES or "inputs" in each)
         ]
-        v2_versions.state_facts(tx, version_id, warnings=[*others, caution], build=settled)
+        v2_versions.restate(tx, row, replace(statement, warnings=[*others, caution], check=settled))
         return
     warned = any(
         each["code"] == AMOUNTS_OVERLAP
@@ -157,9 +158,8 @@ def record_unmade_check(
         and ("cause" in (each.get("params") or {}) or each["detail"] == _NOT_MADE["detail"])
         for each in stated
     )
-    v2_versions.state_facts(
-        tx, version_id, warnings=stated if warned else [*stated, _NOT_MADE], build=settled
-    )
+    warnings = stated if warned else [*stated, _NOT_MADE]
+    v2_versions.restate(tx, row, replace(statement, warnings=warnings, check=settled))
 
 
 __all__ = ["MOST_TRIES", "AmountsCheck", "checked_before", "record_unmade_check"]

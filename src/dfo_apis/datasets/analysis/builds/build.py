@@ -343,10 +343,8 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.unstated_parties import (
     reads_without_totals,
-    states_absent_years,
     unstated_parties,
 )
-from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -378,8 +376,6 @@ from dfo_apis.stores.database.stored_facts import (
     written_variables,
 )
 from dfo_apis.stores.database.v2_versions import (
-    FileFormat,
-    RecordedFile,
     Version,
     VersionSource,
 )
@@ -3159,8 +3155,7 @@ def build_derived(
         built=built,
         serving=ServingRelease.of(served),
         copies=services.copies,
-        lost=lost_files(services.store, services.reads, built.version_id)
-        or _recautioned_files(services.store, built, steps=definition["steps"]),
+        lost=lost_files(services.store, services.reads, built.version_id),
     )
 
 
@@ -3180,39 +3175,6 @@ def _input_descriptions(
     except Exception:
         logger.exception("a version of %s is stored without a description", dataset_id)
         return None
-
-
-def _recautioned_files(
-    store: DatasetStore, built: BuiltVersion, *, steps: Sequence[Mapping[str, Any]]
-) -> Mapping[FileFormat, RecordedFile] | None:
-    """The files of the stored version that `built` gives again and says more of, so that publication
-    replaces it whole, and `None` for any other. It was checked under earlier rules, or states other
-    cautions of amounts that count twice, or of figures that are not their publisher's. A version
-    whose check was settled keeps what it states where a later one could not be made. One that does
-    not say how its `steps` count the years without a row (`states_absent_years`) is replaced where
-    `built` does."""
-    with store.transaction() as tx:
-        row = v2_versions.get_version(tx, built.version_id)
-    if row is None:
-        return None
-    if states_absent_years(steps, built.facts) and not states_absent_years(steps, row.facts):
-        return row.files
-    before, now = AmountsCheck.of(row.facts), AmountsCheck.of(built.facts)
-    if before.rules == now.rules and now.tries and not before.tries:
-        return None
-
-    def said(facts: Mapping[str, object]) -> list[Mapping[str, object]]:
-        warnings = cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ())
-        about = {
-            AMOUNTS_OVERLAP,
-            CURRENCY_NOT_YET_SHARED,
-            FIGURES_DIFFER,
-            PLACES_OR_DONORS_OVERLAP,
-            *UNIT_NOT_AS_STATED_CODES,
-        }
-        return [each for each in warnings if each["code"] in about]
-
-    return None if before == now and said(row.facts) == said(built.facts) else row.files
 
 
 @dataclass(frozen=True)
