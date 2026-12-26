@@ -261,6 +261,7 @@ _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
         "VersionFactsBaseExtensible/trace/conversions/items",
         "VersionFactsBaseExtensible/trace/facets/items",
     ),
+    "a unit as the version's rows carry it": ("OneYearMembers/unit",),
     "the members depend on the step's op": (
         "DescriptionStep/options",
         "DescriptionStep/params",

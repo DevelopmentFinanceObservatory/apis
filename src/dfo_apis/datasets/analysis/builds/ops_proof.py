@@ -378,8 +378,10 @@ def _with_left_out(body: dict[str, Any], *, source: StoredVersions) -> dict[str,
         for node in derived_nodes(body["tree"])
         if leave_out_entries(node["op_spec"]["parameters"])
     ]
+    if not nodes:
+        return body
     roots = []
-    for record in body["roots"] if nodes else ():
+    for record in body["roots"]:
         pair = FrameRef(**record["dataset"])
         roots.append(
             ResolvedRoot(
