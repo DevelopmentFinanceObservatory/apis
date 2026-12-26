@@ -84,7 +84,7 @@ jobs:
               echo "::error::CI for $GITHUB_SHA ended with $result."
               exit 1
             fi
-            sleep 30
+            sleep 10
           done
 
   deploy:

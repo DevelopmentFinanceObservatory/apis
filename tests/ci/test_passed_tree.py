@@ -236,6 +236,7 @@ class _GitHub:
         self.fail: set[str] = set()
         self.requests: list[str] = []
         self.sha = ""
+        self.event: dict = {}
         self.output = tmp_path / "github_output"
         self.output.write_text("")
         monkeypatch.chdir(repo)
@@ -244,7 +245,7 @@ class _GitHub:
         for name, value in {
             "REPO": _REPO,
             "REPO_ID": _REPO_ID,
-            "DEFAULT_BRANCH": _BRANCH,
+            "BRANCH": _BRANCH,
             "RUN_ATTEMPT": "1",
             "GITHUB_OUTPUT": str(self.output),
             "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
@@ -260,7 +261,7 @@ class _GitHub:
             return _jwks()
         # The token service mints for the audience the request names.
         audience = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["audience"]
-        return {"value": _token(_claims(self.sha, aud=audience[0]))}
+        return {"value": _token(_claims(self.sha, aud=audience[0], **self.event))}
 
     def _gh(self, path: str) -> bytes:
         self.requests.append(path)
@@ -306,6 +307,35 @@ def test_lookup_finds_the_record_that_record_wrote_for_the_same_tree(
     assert passed_tree.main(["lookup"]) == 0
 
     assert github.outputs() == {"tree": commit.tree, "passed": "true", "run": "4242"}
+
+
+@pytest.mark.parametrize(
+    ("event", "branch", "passed"),
+    [
+        ({"base_ref": "v2"}, "v2", "true"),
+        ({"event_name": "push", "ref": "refs/heads/v2", "base_ref": ""}, "v2", "true"),
+        ({"base_ref": "dev"}, "v2", "false"),
+        ({"base_ref": "feat/x"}, "v2", "false"),
+        ({"base_ref": "v2", "run_attempt": "2"}, "v2", "false"),
+        ({"base_ref": "v2"}, "dev", "false"),
+    ],
+)
+def test_a_record_counts_only_on_the_branch_its_run_was_for(
+    github: _GitHub,
+    tmp_path: Path,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    event: dict,
+    branch: str,
+    passed: str,
+):
+    monkeypatch.setenv("BRANCH", branch)
+    github.event = event
+    github.record(tmp_path, _Commit(repo, "1"))
+
+    assert passed_tree.main(["lookup"]) == 0
+
+    assert github.outputs()["passed"] == passed
 
 
 @pytest.mark.parametrize(
@@ -402,16 +432,102 @@ def test_a_rerun_runs_the_suite_without_looking_for_a_record(
     assert github.requests == []
 
 
+def _durations_artifact(
+    github: _GitHub, files: dict[str, str], *, created: str, repo_id: str = _REPO_ID
+) -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, text in files.items():
+            archive.writestr(name, text)
+    number = len(github.artifacts) + 1
+    github.artifacts.append(
+        {
+            "id": number,
+            "name": passed_tree.DURATIONS_ARTIFACT,
+            "expired": False,
+            "created_at": created,
+            "workflow_run": {"id": 7, "head_repository_id": int(repo_id)},
+        }
+    )
+    github.archives[number] = buffer.getvalue()
+
+
+def _split_by(repo: Path) -> list[dict]:
+    return [json.loads((repo / name).read_text()) for name in passed_tree.DURATIONS_FILES]
+
+
+def test_durations_come_from_the_newest_run_of_this_repository(github: _GitHub, repo: Path):
+    def files(seconds: float) -> dict[str, str]:
+        return {
+            ".test_durations": json.dumps({"test_a.py::t": seconds}),
+            ".live_durations": json.dumps({"test_b.py::t": seconds}),
+        }
+
+    (repo / "test_a.py").touch()
+    (repo / "test_b.py").touch()
+    _durations_artifact(github, files(1.5), created="2026-01-01T00:00:00Z")
+    _durations_artifact(github, files(2.5), created="2026-01-02T00:00:00Z")
+    _durations_artifact(github, files(9.5), created="2026-01-03T00:00:00Z", repo_id="7")
+
+    assert passed_tree.main(["durations"]) == 0
+
+    assert _split_by(repo) == [{"test_a.py::t": 2.5}, {"test_b.py::t": 2.5}]
+
+
+def test_no_recorded_duration_can_leave_a_shard_empty(github: _GitHub, repo: Path):
+    """Weightless tests would all go to one shard, and files of another branch or without
+    tests would take shards that then hold nothing."""
+    (repo / "test_a.py").touch()
+    (repo / "README.md").touch()
+    recorded = json.dumps(
+        {"test_a.py::t": 0, "test_a.py::u": 0.0, "test_gone.py::t": 900, "README.md::t": 9}
+    )
+    files = dict.fromkeys(passed_tree.DURATIONS_FILES, recorded)
+    _durations_artifact(github, files, created="2026-01-01T00:00:00Z")
+
+    assert passed_tree.main(["durations"]) == 0
+
+    for split in _split_by(repo):
+        assert set(split) == {"test_a.py::t", "test_a.py::u"}
+        assert min(split.values()) > 0
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["not json", "[]", '{"a": "1"}', '{"a": true}', '{"a": -1}', '{"a": NaN}', '{"a": 1e999}', None],
+)  # fmt: skip
+def test_durations_that_are_no_map_of_seconds_split_nothing(
+    github: _GitHub, repo: Path, capsys, content: str | None
+):
+    files = {".test_durations": '{"test_a.py::t": 1.0}'}
+    if content is not None:
+        files[".live_durations"] = content
+    _durations_artifact(github, files, created="2026-01-01T00:00:00Z")
+
+    assert passed_tree.main(["durations"]) == 0
+
+    assert _split_by(repo) == [{}, {}]
+    assert "::warning::" in capsys.readouterr().out
+
+
+def test_an_unreadable_listing_leaves_empty_durations(github: _GitHub, repo: Path):
+    github.fail.add("listing")
+
+    assert passed_tree.main(["durations"]) == 0
+
+    assert _split_by(repo) == [{}, {}]
+
+
 def test_the_lookup_job_passes_the_script_its_inputs_and_exposes_its_outputs():
     job = _JOBS[_LOOKUP]
-    step = next(step for step in job["steps"] if "run" in step)
+    step = next(step for step in job["steps"] if step.get("id") == "lookup")
 
     assert step["run"] == "python3 .github/scripts/passed_tree.py lookup"
     assert step["env"] == {
         "GH_TOKEN": "${{ github.token }}",
         "REPO": "${{ github.repository }}",
         "REPO_ID": "${{ github.repository_id }}",
-        "DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+        "BRANCH": "${{ github.base_ref || github.ref_name }}",
         "RUN_ATTEMPT": "${{ github.run_attempt }}",
     }
     assert job["outputs"] == {
@@ -480,59 +596,54 @@ def test_the_record_names_the_success_of_every_suite_job():
     assert sorted(record["needs"]) == sorted([_LOOKUP, *_SUITE])
     assert clauses == {
         "github.run_attempt == 1",
-        "(github.event_name == 'push' || github.base_ref == github.event.repository.default_branch)",
-        "needs.passed-tree.outputs.passed == 'false'",
+        "(github.event_name == 'push' || github.base_ref == 'dev' || github.base_ref == 'v2')",
+        "needs.passed-tree.outputs.passed != 'true'",
         *(f"needs.{name}.result == 'success'" for name in _SUITE),
     }
 
 
+# The variable `test` reads each job's result from, with the job.
+_GATED = {
+    "SHARDS": "test-shard",
+    "EXTRAS": "test-extras",
+    "CONTRACT": "contract-tools",
+    "LIVE": "live-stores",
+    "PACKAGES": "package-install",
+}
+
+
 @pytest.mark.parametrize(
-    ("passed", "shards", "extras", "live", "packages", "code"),
+    ("passed", "changed", "code"),
     [
-        ("true", "skipped", "skipped", "skipped", "skipped", 0),
-        ("false", "success", "success", "success", "success", 0),
-        ("false", "success", "success", "success", "failure", 1),
-        ("false", "success", "success", "success", "skipped", 1),
-        ("true", "skipped", "skipped", "skipped", "failure", 1),
-        ("false", "failure", "success", "success", "success", 1),
-        ("false", "cancelled", "success", "success", "success", 1),
-        ("", "skipped", "success", "success", "success", 1),
-        ("", "success", "success", "success", "success", 0),
-        ("true", "failure", "skipped", "skipped", "skipped", 1),
-        ("false", "success", "failure", "success", "success", 1),
-        ("false", "success", "cancelled", "success", "success", 1),
-        ("false", "success", "skipped", "success", "success", 1),
-        ("", "success", "skipped", "success", "success", 1),
-        ("true", "skipped", "failure", "skipped", "skipped", 1),
-        ("true", "skipped", "success", "skipped", "skipped", 1),
-        ("false", "success", "success", "failure", "success", 1),
-        ("false", "success", "success", "cancelled", "success", 1),
-        ("", "success", "success", "skipped", "success", 1),
-        ("true", "skipped", "skipped", "failure", "skipped", 1),
+        ("false", {}, 0),
+        ("", {}, 0),
+        ("true", dict.fromkeys(_GATED, "skipped"), 0),
+        ("", dict.fromkeys(_GATED, "skipped"), 1),
+        *(
+            ("false", {name: result}, 1)
+            for name in _GATED
+            for result in ("failure", "cancelled", "skipped")
+        ),
+        *(
+            ("true", {**dict.fromkeys(_GATED, "skipped"), name: result}, 1)
+            for name in _GATED
+            for result in ("failure", "success")
+        ),
     ],
 )
 def test_the_test_check_passes_on_passing_jobs_or_a_record(
-    passed: str, shards: str, extras: str, live: str, packages: str, code: int
+    passed: str, changed: dict[str, str], code: int
 ):
     step = _JOBS["test"]["steps"][0]
+    assert sorted(_JOBS["test"]["needs"]) == sorted([_LOOKUP, *_GATED.values()])
     assert step["env"] == {
         "PASSED": "${{ needs.passed-tree.outputs.passed }}",
-        "SHARDS": "${{ needs.test-shard.result }}",
-        "EXTRAS": "${{ needs.test-extras.result }}",
-        "LIVE": "${{ needs.live-stores.result }}",
-        "PACKAGES": "${{ needs.package-install.result }}",
+        **{name: f"${{{{ needs.{job}.result }}}}" for name, job in _GATED.items()},
     }
 
     done = subprocess.run(
         ["bash", "-c", step["run"]],
-        env={
-            **os.environ,
-            "PASSED": passed,
-            "SHARDS": shards,
-            "EXTRAS": extras,
-            "LIVE": live,
-            "PACKAGES": packages,
-        },
+        env={**os.environ, "PASSED": passed, **dict.fromkeys(_GATED, "success"), **changed},
         capture_output=True,
         text=True,
         check=False,
@@ -541,21 +652,18 @@ def test_the_test_check_passes_on_passing_jobs_or_a_record(
     assert done.returncode == code, done.stdout
 
 
-def test_durations_are_saved_on_pushes_to_dev_and_v2_whose_shards_ran():
-    """A pull request into either branch splits by that branch's timings. A push that passed
-    on a record has no shard durations to merge."""
-    pushed = {
-        "github.event_name == 'push'",
-        "(github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/v2')",
-    }
+def test_every_run_whose_suites_passed_saves_its_durations_and_none_fails_on_them():
+    """Runs that pass on a record record no durations, so pull requests save theirs too. The
+    durations only balance later runs."""
     (upload,) = [s for s in _JOBS["test-shard"]["steps"] if "upload-artifact@" in s.get("uses", "")]
-    assert _clauses(upload["if"]) == pushed
-    steps = [s for s in _JOBS["test"]["steps"][1:] if "durations" in s["name"]]
-    assert len(steps) == 3
-    for step in steps:
-        assert _clauses(step["if"]) == pushed | {"needs.test-shard.result == 'success'"}, step[
-            "name"
-        ]
+    download, merge, save = (s for s in _JOBS["test"]["steps"][1:] if "durations" in s["name"])
+
+    assert "if" not in upload
+    assert download["if"] == merge["if"] == "needs.test-shard.result == 'success'"
+    assert save["if"] == f"steps.{merge['id']}.outcome == 'success'"
+    assert save["with"]["name"] == passed_tree.DURATIONS_ARTIFACT
+    assert save["with"]["path"].split() == list(passed_tree.DURATIONS_FILES)
+    assert all(step["continue-on-error"] is True for step in (upload, download, merge, save))
 
 
 def test_registry_is_rechecked_when_a_record_skips_the_shards():
