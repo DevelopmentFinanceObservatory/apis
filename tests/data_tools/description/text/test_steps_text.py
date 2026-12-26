@@ -13,7 +13,11 @@ import pytest
 from dfo_descriptions import operations, schema_dir
 from pydantic import TypeAdapter
 
-from dfo_data_tools.description.records.facts import ComposedVariable
+from dfo_data_tools.description.records.facts import (
+    ComposedVariable,
+    DescriptionRecord,
+    VariableFacts,
+)
 from dfo_data_tools.description.records.steps import (
     Choice,
     ComposedUnit,
@@ -32,13 +36,15 @@ from dfo_data_tools.description.text.citation import (
     FIGURE_PRESERVING_OPS,
     citation_line,
 )
+from dfo_data_tools.description.text.names import Name
 from dfo_data_tools.description.text.steps_text import (
     composed_names,
     describe_steps,
     left_out_texts,
     name_computed,
-    step_output_names,
     templated_operations,
+    variable_names,
+    without_left_out,
 )
 from dfo_data_tools.description.words.vocabulary import (
     COMPOSER_VERSION,
@@ -978,15 +984,38 @@ def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -
         _sum_without("s3", "financingProvider", *names),
         Step(id="s4", op="compare", inputs={"left": "s2", "right": "s3"}),
         _sum_without("s5", "financingProvider", *names),
-        Step(id="s6", op="sum", inputs={"left": "s4", "right": "s5"}),
+        Step(id="s6", op="sum", inputs={"left": "s4", "right": "s5"}, stat_var="ops_a"),
     ]
 
-    name = step_output_names(steps, _vocabulary(names))["s6"]
+    name = variable_names(steps, _vocabulary(names), inputs=[]).made["ops_a"]
 
     assert name.within(200).count("A" * 40) == 2
     assert name.within(200).count(" and 2 others") == 2
     assert name.within(90).count("leaving out 3") == 2
     assert len(name.within(90)) <= 90
+
+
+def test_a_sum_of_a_join_words_each_variable_by_the_family_it_comes_from() -> None:
+    """A made variable the last step no longer has keeps the name its own step gave it."""
+    steps = [
+        Step(id="s1", op="growth", input=_ODA, stat_var="ops_kept"),
+        Step(id="s2", op="growth", input=_GNI, stat_var="ops_dropped"),
+        Step(id="s3", op="join", inputs={"left": "s1", "right": _GNI}),
+        _sum_without("s4", "financingProvider", "A").model_copy(update={"input": "s3"}),
+    ]
+    aid = DescriptionRecord.model_construct(
+        id=_ODA.id, variables=VariableFacts.model_construct(variable=None, family="aid")
+    )
+
+    names = variable_names(steps, _vocabulary({"A": "China"}), inputs=[aid])
+
+    assert {variable: str(name) for variable, name in names.made.items()} == {
+        "ops_kept": "change in gross ODA disbursements from providers other than China",
+        "ops_dropped": "change in gross national income",
+    }
+    assert [(one, str(without_left_out(Name.of("GNI"), left))) for one, left in names.read] == [
+        (_GNI.id, "GNI excluding China")
+    ]
 
 
 def test_a_choice_of_source_words_a_source_no_label_names_as_unnamed() -> None:

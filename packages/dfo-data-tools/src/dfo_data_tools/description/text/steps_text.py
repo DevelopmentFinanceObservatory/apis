@@ -3,7 +3,8 @@
 `describe_steps` serves each stored step as its JSON plus `text`, one sentence worded by its
 operation's template and clipped to `LONG_TEXT_MAX_LENGTH`, since a template copies posted
 strings such as a source step's description. `name_computed` names what a step list computes, such as "gross ODA
-disbursements per gross national income", and `stored_chain` says whether its values are
+disbursements per gross national income", `variable_names` names each variable its
+steps write or keep, and `stored_chain` says whether its values are
 stored values of its one input. `left_out_of` words what one step left out, for a
 caveat that points at it. `bound_entities` lists the entities on a step's sides and those a sum
 leaves out, whose labels the vocabulary must contain for a sentence to name them. All are pure and read only the
@@ -35,7 +36,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
 from pydantic import MISSING
@@ -1006,13 +1007,13 @@ def _capped_labels(members: Sequence[str], vocabulary: Vocabulary, *, cap: int) 
     return series_text(names)
 
 
-def without_left_out(
-    name: Name, step: Step, vocabulary: Vocabulary, *, family: FlowFamily | None
-) -> Name:
-    """`name`, what `step` reads, followed by the members the step leaves out of its sum: "gross
-    ODA disbursements from providers other than United Kingdom". On a column no flow axis names,
-    and for a variable of no known `family`, it reads "excluding health". The words hold
-    whatever parties `name` already states."""
+def _omissions(
+    step: Step, vocabulary: Vocabulary, *, family: FlowFamily | None
+) -> tuple[Omission, ...]:
+    """The words for the members `step` leaves out of its sum, a column each: "from providers
+    other than United Kingdom". On a column no flow axis names, and for a variable of no known
+    `family`, they read "excluding health"."""
+    omissions: list[Omission] = []
     for column, members in _left_out_members(step):
         axis = role_key_axis(column) if family is not None else None
         noun = vocabulary.roles(family).noun(axis) if axis is not None else None
@@ -1021,7 +1022,15 @@ def without_left_out(
         def words(named: int, *, joiner: str = joiner, members: list[str] = members) -> str:
             return f"{joiner} {_capped_labels(members, vocabulary, cap=named)}"
 
-        name = name.without(Omission(words=words, count=len(members)))
+        omissions.append(Omission(words=words, count=len(members)))
+    return tuple(omissions)
+
+
+def without_left_out(name: Name, omissions: Sequence[Omission]) -> Name:
+    """`name` followed by each of `omissions`: "gross ODA disbursements from providers other than
+    United Kingdom". The words hold whatever parties `name` already states."""
+    for omission in omissions:
+        name = name.without(omission)
     return name
 
 
@@ -1392,7 +1401,7 @@ def _output_name(words: _Words) -> Name | None:
             if name is None:
                 return None
             return without_left_out(
-                name, words.step, words.vocabulary, family=words.summed_family()
+                name, _omissions(words.step, words.vocabulary, family=words.summed_family())
             )
         case "growth":
             name = words.input_name()
@@ -1581,21 +1590,80 @@ def _join_labels(step: Step, served: _Json, words: _Words) -> None:
 # Names of the variables a computed version writes
 
 
-def step_output_names(
-    steps: Sequence[Step],
-    vocabulary: Vocabulary,
-    *,
-    families: Mapping[str, FlowFamily] | None = None,
-) -> dict[str, Name]:
-    """The name of what each step produces, by step id, worded mid-sentence from its inputs
-    and operation as `name_computed` words the last one ("gross ODA disbursements per gross
-    national income"), in its parts, for the caller to fit (`Name.within`). A step whose
-    output has no name is left out."""
-    names: dict[str, Name] = {}
+@dataclass(frozen=True, slots=True)
+class VariableNames:
+    """The variables a step list names (`variable_names`): the name of each one its steps `made`,
+    by bare dcid, and each one the last step's rows have as it was `read` from a version, by
+    bare dcid, with the omissions that follow its own label."""
+
+    made: dict[str, Name]
+    read: list[tuple[str, tuple[Omission, ...]]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Held:
+    """A variable a step's rows have: its bare dcid, whether a step made it, the flow family of
+    the one version it comes from, and what the sums since then left out of it."""
+
+    variable: str
+    made: bool
+    family: FlowFamily | None
+    omissions: tuple[Omission, ...] = ()
+
+
+def variable_names(
+    steps: Sequence[Step], vocabulary: Vocabulary, *, inputs: Sequence[DescriptionRecord]
+) -> VariableNames:
+    """The names of the variables `steps` write and keep, in parts, for the caller to fit
+    (`Name.within`).
+
+    A step with a `stat_var` makes that variable, named by its output as `name_computed` words
+    the last one. Any other step keeps the variables of what it reads, and an aggregate adds the
+    members it leaves out, worded by the flow family of the version of `inputs` the variable
+    comes from. A variable read from a version is the one that version resolved to, or the
+    version's own id for one summed over several, whose cells name its definition. A made
+    variable's name ends with what the last step's rows leave out of it. One whose output has no
+    name is left out."""
+    families = input_families(inputs)
+    resolved = {
+        held.id: held.variables.variable
+        for held in inputs
+        if held.variables is not None and held.variables.variable is not None
+    }
+    made: dict[str, Name] = {}
+    held: dict[str, list[_Held]] = {}
+    rows: list[_Held] = []
     for words in _walk(steps, vocabulary, grain=None, family=None, gaps=[], families=families):
-        if (name := _output_name(words)) is not None:
-            names[words.step.id] = name
-    return names
+        step = words.step
+        if step.stat_var is not MISSING:
+            if (name := _output_name(words)) is not None:
+                made[step.stat_var] = name
+            rows = [_Held(step.stat_var, made=True, family=words.summed_family())]
+        else:
+            rows = []
+            for source in [step.input] if step.input is not MISSING else _inputs(step).values():
+                if isinstance(source, VersionRef):
+                    variable = resolved.get(source.id, source.id)
+                    kept = [_Held(variable, made=False, family=families.get(source.id))]
+                else:
+                    kept = held.get(source, [])
+                rows += [
+                    replace(
+                        one,
+                        omissions=one.omissions + _omissions(step, vocabulary, family=one.family),
+                    )
+                    for one in kept
+                ]
+        held[step.id] = rows
+    # Both sides of a join leave the same members out of a variable they share.
+    ends = {one.variable: one.omissions for one in rows if one.made}
+    return VariableNames(
+        made={
+            variable: without_left_out(name, ends.get(variable, ()))
+            for variable, name in made.items()
+        },
+        read=[(one.variable, one.omissions) for one in rows if not one.made],
+    )
 
 
 _COMPOSED_JOINERS: Final = {
