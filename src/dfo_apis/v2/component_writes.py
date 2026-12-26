@@ -1,8 +1,8 @@
 """Validate component mutations and submit them through the settlement protocol.
 
-Every write answers the component as its commit left it, in the form an owner's listing gives it,
-and draws nothing: a GET draws. A new source or selection is drawn before the commit, so a write
-stores none that a read would refuse.
+Every write answers with the component as its commit left it, in the form an owner's listing gives
+it. The answer has no drawing, and a GET draws the component. A new source or selection is drawn
+before the commit, so a write stores none that a read would refuse.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def _logged_pointer(pointer: str | None) -> str | None:
 
 
 def _origin(exc: BaseException) -> BaseException:
-    """The exception `exc` was first raised for, through each one raised in its place. A
+    """The first exception behind `exc`, found by following each `__cause__` or `__context__`. A
     chain that comes back to an exception ends at the last new one."""
     seen = {id(exc)}
     while (earlier := exc.__cause__ or exc.__context__) is not None and id(earlier) not in seen:
@@ -154,10 +154,11 @@ def _origin(exc: BaseException) -> BaseException:
 def _refusal_logged(route: str, *, component_id: str | None = None) -> Generator[None]:
     """Log `component_write_refused` at info for a write refused as the caller's mistake, a 4xx.
 
-    The line has the problem's code and pointer, and as its cause the class of the exception it
-    was first raised for, with the schema keyword a body breaks, the function that raised that
-    exception and the pointer it names. The text of a refusal can quote the request, so it is
-    left out."""
+    The line has the problem's code and pointer. Its cause is the one the problem states
+    (`ProblemError.cause`), or else the class of the first exception (`_origin`), with the schema
+    keyword a body breaks. The line also has the function that raised that exception and the pointer
+    that the exception names. The text of a refusal can quote the request, so the line leaves it
+    out."""
     try:
         yield
     except ProblemError as exc:
@@ -226,8 +227,8 @@ class StoredAnswer:
 def _write_errors(
     runtime: DatasetsRuntime, stored: StoredAnswer, *, items: Sequence[PageItem] = ()
 ) -> Generator[None]:
-    """Raise the problem of a write that fails. The one for a version that cannot be kept names
-    those of the page's `items` saved on it."""
+    """Raise the problem of a write that fails. The problem for an expired or withdrawn version
+    names those of the page's `items` that are saved on that version."""
     try:
         yield
     except CountRefused as refused:
@@ -280,7 +281,7 @@ def _write_errors(
 
 
 async def _answer_write(write: Callable[..., None], **kwargs: Any) -> Response:
-    """Run `write` and answer it.
+    """Run `write` and return its response.
 
     `write` puts its answer in the `StoredAnswer` it is passed as `stored` as soon as its commit
     returns. From then on a failure of any kind, in the settlement or the components timeout, is
@@ -467,9 +468,9 @@ def _change(
     stored: StoredAnswer,
     withdraws: bool = False,
 ) -> None:
-    """Store `edits` of `component` under the `If-Match` value `match`, or confirm the request
-    `key` names, which an earlier call stored. An edit is confirmed only while the state it stored
-    still stands."""
+    """Store `edits` of `component` under the `If-Match` value `match`. Where an earlier call
+    stored the request that `key` names, confirm that request. An edit is confirmed only while the
+    state it stored still stands."""
 
     def committed(written: WriteResult, after: StoredComponent) -> None:
         if written.replayed and not withdraws:
@@ -738,7 +739,7 @@ def component_writes_router(
         schema: str = "",
         **kwargs: Any,
     ) -> Response:
-        """Admit `request` and answer it with `write`, a refusal of any part logged under
+        """Admit `request` and answer it with `write`. A refusal at any step is logged under
         `route`. A write with a `body` takes it as `payload`, checked against `schema`."""
         with _refusal_logged(route, component_id=kwargs.get("component_id")):
             check_request_origin(request, origins)

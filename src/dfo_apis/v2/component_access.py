@@ -1,9 +1,10 @@
-"""Who owns a component, who may read or write it, and the validator of its stored state.
+"""Decide who owns a component and who may read or write it, and make the validator of its stored
+state.
 
-An owner is a visitor whose token has the `components` scope, of the kind its tier gives it
-(`component_owner`). A curator, whose token has the `listed` scope, may write a public component of
-another owner too. A caller who may not read a component is told what they would be told of one that
-does not exist.
+An owner is a visitor whose token has the `components` scope. The token's tier gives the owner's
+kind (`component_owner`). A curator, whose token has the `listed` scope, may write a public
+component of another owner too. A private component answers a caller who does not own it as one that
+does not exist. A withdrawn component answers `component_withdrawn` to a caller who may read it.
 
 The state part of an owner's validators names the stored state a write is based on. A read sends it
 in `ETag`, and a write sends it back in `If-Match`.
@@ -136,7 +137,8 @@ def existing_component(
 def writable_component(
     presentation: DatasetStore, caller: V2Caller, component_id: str, *, curates: bool = False
 ) -> ComponentRevision:
-    """The component `caller` may revise: its owner, or with `curates` a curator of a public one."""
+    """The component, where `caller` may revise it: as its owner, or with `curates` as a curator of
+    a public one."""
     if not curates:
         require_owner(caller)
     component = existing_component(presentation, component_id, shown=True)

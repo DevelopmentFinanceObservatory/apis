@@ -58,23 +58,26 @@ _DATASET = "spec_"
 
 @dataclass(frozen=True, slots=True)
 class NativePrices:
-    """What is known of the native units of money under a frame: the `prices` they are at, `None` for
-    prices that are not known, the `series` they are of, what is declared for each of those
-    (`amounts`), the series of its measure in current US dollars (`in_dollars`, `None` where none is
-    served) and in constant ones (`in_constant_dollars`), the one place each holds (`places`, `None`
-    for several), and whether one of them has no unit at all (`unnamed`) or is an amount served in
-    per cent (`in_percent`). A series is its name (`_series_name`) and its sources, or its dataset
-    where no variable is known. `unsaid` are the series of which nothing says that they are money or
-    not. `rates` are the native units of no money, each with the currency that the exchange rate in
-    it converts into, `None` for any other series. `by_variable` has what is declared for the series
-    of each statistical variable, and of each dataset of one series, which its sums are written
-    under. `unsure_at` are the places at which it cannot be checked whether one of the series has the
-    base year of others of its collection (`base_year_not_checked`). `not_amounts` is what the steps
-    under the frame give that is no amount of what their inputs are amounts of, each by the word that
-    `analysis.builds.stored_kinds.not_amounts` has for it. With one of them, a value with no unit is
-    not known to be money. `stated` is the prices that the variables of a base version state, those of
-    every variable but the ones listed beside it with their own. It names the units of that version's
-    rows alone, so no union has it."""
+    """What is known of the native units of money under a frame.
+
+    `prices` are those the units are at, `None` for prices that are not known. `series` are the
+    series they are of, and `amounts` what is declared for each of those. `in_dollars` has the
+    series of its measure in current US dollars, `None` where none is served, and
+    `in_constant_dollars` the one in constant dollars. `places` has the one place of each series,
+    `None` for several. `unnamed` says that one of the series has no unit at all, and `in_percent`
+    that one is an amount served in per cent. A series is its name (`_series_name`) and its sources,
+    or its dataset where no variable is known. `unsaid` are the series of which nothing says that
+    they are money or not. `rates` are the native units of no money, each with the currency that the
+    exchange rate in it converts into, `None` for any other series. `by_variable` has what is
+    declared for the series of each statistical variable. It also has this for each dataset of one
+    series, under which the dataset's sums are written. `unsure_at` are the places at which it
+    cannot be checked whether one of the series has the base year of others of its collection
+    (`base_year_not_checked`). `not_amounts` is what the steps under the frame give that is no
+    amount of what their inputs are amounts of, each by the word that
+    `analysis.builds.stored_kinds.not_amounts` has for it. Where there is one, a value with no unit
+    is not known to be money. `stated` has the prices that the variables of a base version state:
+    first the prices they share, then each variable that states others, with its own. It names the
+    units of that version's rows alone, so a union does not keep it."""
 
     prices: frozenset[PriceBasis | None] = frozenset()
     series: frozenset[Hashable] = frozenset()
@@ -116,8 +119,8 @@ class NativePrices:
     @property
     def of_currency(self) -> PriceBasis | None:
         """The prices of an amount whose native unit names a currency, `None` where they are
-        several or not known, or where a series is declared in purchasing-power dollars, some of
-        which are served in the unit of US dollars."""
+        several or not known. Also `None` where a series is declared in purchasing-power dollars,
+        since some of those are served in the unit of US dollars."""
         if any(each is not None and each.currency == "international" for each in self.amounts):
             return None
         return self.one
@@ -335,8 +338,8 @@ def _sorted[T](values: Iterable[T]) -> tuple[T, ...]:
 def priced_unit(
     unit: object, stat_var: object, *, prices: NativePrices
 ) -> dict[str, object] | str | None:
-    """The `unit` of a drawn row of `stat_var`, a ref or the JSON form of a cell, as its card states it
-    (`stated_unit`). `None` for one that is stated as it is."""
+    """The `unit` of a drawn row of `stat_var` as its card states it (`stated_unit`). `unit` is a
+    ref or the JSON form of a cell. `None` for one that is stated as it is."""
     if isinstance(unit, str):
         unit = bare_dcid(unit)
     elif unit is not None:

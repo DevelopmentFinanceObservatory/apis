@@ -1,8 +1,8 @@
 """Which statistical variables are of one measure, and so may be added.
 
-A measure is what a variable states beside its codes: gross and net disbursements are two. The
-parts of a composite are of unlike measures by its declaration, so each part is held to this
-apart.
+A measure is what a variable states beside its codes. Gross and net disbursements are two
+measures. The parts of a composite are of unlike measures by its declaration, so this rule applies
+to each part separately.
 """
 
 from __future__ import annotations
@@ -52,9 +52,9 @@ def two_measures(
 ) -> dict[str, Any] | None:
     """The first `property` that the statistical variables of two names of `parts_of` differ in
     beside their codes, with the two `variables` and the `values` they state of it, `None` for one
-    that states none. Two such, as gross and net, are two measures, which no sum may add.
-    `stands_for` gives the variables of each name, which a sum has added already. Each part of a
-    composite is held to this apart."""
+    that states none. Variables that differ so, as gross and net do, are of two measures, which no
+    sum may add. `stands_for` gives the variables of each name, which a sum has added already. Each
+    part of a composite is checked separately."""
     first: dict[object, _Measured] = {}
     for refs in stands_for:
         held: dict[object, _Measured] = {}
@@ -127,8 +127,8 @@ def measure_of_each(
 
 
 def unsummable_codes(frame: Frame, index: CodeIndex) -> str | None:
-    """The first code column whose codes are not declared to add up that the statistical variables of `frame` state
-    several codes of."""
+    """The first code column of which the statistical variables of `frame` state several codes,
+    where its codes are not declared to add up."""
     stated: dict[str, set[str]] = {}
     for ref in distinct_cells(frame.table, STAT_VAR_WORD):
         if (row := index.statvar_by_dcid(bare_dcid(ref))) is not None:
@@ -145,8 +145,8 @@ def unsummable_codes(frame: Frame, index: CodeIndex) -> str | None:
 
 
 def unindexed(frame: Frame, index: CodeIndex) -> list[str]:
-    """The statistical variables of `frame` that `index` has no row for, or states a code of that
-    it has no row for."""
+    """The statistical variables of `frame` that `index` has no row for, and those that state a
+    code it has no row for."""
     return [
         bare_dcid(ref)
         for ref in distinct_cells(frame.table, STAT_VAR_WORD)

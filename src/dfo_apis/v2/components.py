@@ -1,14 +1,15 @@
-"""The component readers, mounted independently of durable writes.
+"""Serve reads of components, on routers mounted independently of durable writes.
 
 `components_router` serves routes 17 and 18. Route 18 takes no `view=`, which answers `400
 request_invalid` naming the parameter. `component_drawing_router` serves the first-party
-`GET /internal/presentation/components/{id}/drawing?revision=&expand=items`, the component body
-with its saved drawing, and with `expand=items` those of a page's items, in the `no-store` class,
-for a caller whose principal holds the `refresh` grant (`service.first_party_route_class`). The
-visitor token beside the principal names the reader, so an owner reads an unpublished component. An
-old component id answers `308` to the drawing of the id it maps to. Route 18's JSON leaves out
-`payload.chart`, which only the drawing serves. Every response names a source's dataset as a dataset
-reference, `{id, href}`, where a request names it by id.
+`GET /internal/presentation/components/{id}/drawing?revision=&expand=items`: the component body
+with its saved drawing, and with `expand=items` the drawings of a page's items too. It answers in
+the `no-store` class, to a caller whose principal has the `refresh` grant
+(`service.first_party_route_class`). The visitor token beside the principal names the reader, so
+an owner reads an unpublished component. An old component id answers `308` to the drawing of the id
+it maps to. Route 18's JSON leaves out `payload.chart`, which only the drawing serves. Every
+response has a source's dataset as a dataset reference, `{id, href}`, where a request has its
+id.
 
 `component_legacy_router` serves the first-party
 `GET /internal/presentation/components/{id}/legacy?revision=`, under the same grant: the
@@ -147,8 +148,8 @@ async def serve_component(read: Callable[..., Response], **kwargs: Any) -> Respo
 
     Once the read has resolved the access of a caller who may write the component, every
     problem it answers has the withdrawal validator in `ETag` and `current`, so its owner can
-    take down a component that cannot be drawn: a drawing's problem, the components timeout and
-    a connection borrow that times out alike, for every form of the read.
+    take down a component that cannot be drawn. This applies to a drawing's problem, the components
+    timeout and a connection borrow that times out alike, for every form of the read.
     """
     access = ReadAccess()
     try:
@@ -263,15 +264,15 @@ def _bodiless[**P](read: Callable[P, Response]) -> Callable[P, Response]:
 
 
 def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntime) -> None:
-    """State `drawn_on.stale` on each of `cards`, bodies of current reads, that follows its
-    dataset's latest version: whether the card draws another version than that one, or the
-    dataset's head is stale, by the rule route 6 states as `latest_version.stale`
-    (`staleness.dataset_stale_reasons`). A drawn version that the pinned map names as the latest
-    one (`pinned_map.pinned_versions_under`) is that version. One transaction answers every card,
-    in as many reads however many there are. A card whose dataset has no latest version, or a withdrawn
-    one, states nothing, as route 6 then has no `latest_version`. While the refusal of the dataset's
-    next version stands (`StaleReason.REFUSED`), `drawn_on.stale_reason` states why
-    (`shared_amounts.REFUSED_REASONS`).
+    """State `drawn_on.stale` on each of `cards` that follows its dataset's latest version.
+    `cards` are bodies of current reads. The member says whether the card draws another version
+    than the latest one, or the dataset's head is stale, by the rule route 6 states as
+    `latest_version.stale` (`staleness.dataset_stale_reasons`). A drawn version that the pinned map
+    names as the latest one (`pinned_map.pinned_versions_under`) is that version. One transaction
+    answers every card, in a number of reads that does not grow with the cards. A card whose
+    dataset has no latest version, or a withdrawn one, states nothing, as route 6 then has no
+    `latest_version`. While the refusal of the dataset's next version stands
+    (`StaleReason.REFUSED`), `drawn_on.stale_reason` states why (`shared_amounts.REFUSED_REASONS`).
 
     The member is a note about a drawing that is already made, so the reads for it have
     `_FRESHNESS_SECONDS`, and when the store cannot answer them in that time no card states

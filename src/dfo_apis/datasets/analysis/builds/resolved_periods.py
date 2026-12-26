@@ -81,12 +81,13 @@ def resolution(
     growth_from: Mapping[str, str],
     left_out: list[dict[str, str]],
 ) -> dict[str, Any] | None:
-    """The `resolved_periods` a derived version records: the latest period, rule and lines
-    left out (`left_out`) that its run resolved (`periods`), with the newer period some of the
-    named lack where there is one, or, for a rebuild under a recorded period, which resolves none,
-    what its version recorded;
-    with each `growth` start in `growth_from`. The starts alone for a tree with no relative
-    period, and `None` for a tree with neither."""
+    """The `resolved_periods` a derived version records.
+
+    Where the run resolved `periods`, they are the latest period, the rule and the lines left out
+    (`left_out`), with the newer period some of the named lack where there is one. A rebuild under
+    a recorded period resolves none, so it takes what its version recorded. Each `growth` start in
+    `growth_from` is added. A tree with no relative period records the starts alone, and the result
+    is `None` for a tree with neither."""
     resolved: dict[str, Any] | None = None
     if periods is not None:
         resolved = {"period": periods.period, "rule": periods.rule, "left_out": left_out}

@@ -6,12 +6,12 @@ each slot bound to a set of more than one node, since each member has a line. A 
 names no role of a measure observed at places reads every place
 (`stores.specs.runtime.holds_every_place`), and its key column is `place`. A step reads the rows of
 a party that the definition leaves unnamed without their group totals
-(`serving.builds.unstated_parties`). A slot it leaves unbound, or binds to one code, whose rows hold
-that code and those below it, is one that an `aggregate` directly over the definition may name where
-its codes add up to the total (`stores.specs.runtime.left_out_codes`), and its root is then summed by
-that slot too. An open role that is no party (`provider`, `recipient` or `place`), such as `sector`,
-and a slot bound to a set are properties of the statistical variables, which the build keeps as
-`stat_var_<slot>` columns."""
+(`serving.builds.unstated_parties`). An `aggregate` directly over the definition may name a slot
+that the definition leaves unbound, or binds to one code (the rows then contain that code and those
+below it), where the slot's codes add up to the total (`stores.specs.runtime.left_out_codes`). The
+root of the `aggregate` is then summed by that slot too. An open role that is no party
+(`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties of
+the statistical variables, which the build keeps as `stat_var_<slot>` columns."""
 
 from __future__ import annotations
 
@@ -34,11 +34,11 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 
 def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], bool]:
-    """Whether `code_index` observes a statistical variable between parties, as `base_lines`
-    asks. A variable the index lacks is taken as observed at places.
+    """A function that says whether `code_index` observes a statistical variable between parties,
+    as `base_lines` asks. A variable the index lacks is taken as observed at places.
 
     Raises:
-        ValueError: from the answer, where there is no index to ask.
+        ValueError: from the returned function, where there is no index to ask.
     """
 
     def between_parties(variable: str) -> bool:

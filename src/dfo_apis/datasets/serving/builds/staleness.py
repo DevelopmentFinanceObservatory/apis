@@ -28,16 +28,16 @@ A head is otherwise stale, checked in this order, when:
    state a lower number than `stored_facts.BUILD_RULES`, or none, or the declared tables have
    other rows for the series it read (`BuildFacts.declared`). The build that is due states
    today's, on the version it gives, which is the same one where the rules change none of its rows.
-4. The serving release was activated after the release the head was built under: the release
-   pointer named it later (`Release.activation` against `Dataset.head_activation`), so a move
-   back to an older release counts as a move. And a source the head read as known by the release, a DFO
-   source, has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
-   the revision of the provenances that source reads. An instance serving an older release
-   judges nothing by revision, since its builds cannot move the head. An import of a provenance
-   with no variable in common with them leaves the head fresh. A release without per-provenance revisions gives every source its whole import's
-   digest, so the comparison is valid across releases of both kinds. A caller that knows no
-   serving release passes `None`, and the rule skips this comparison, as it does for a serving
-   release with no activation.
+4. The serving release was activated after the release the head was built under: the release pointer
+   named it later (`Release.activation` against `Dataset.head_activation`), so a move back to an
+   older release counts as a move. And a source the head read as known by the release, a DFO source,
+   has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
+   the revision of the provenances that source reads. An instance serving an older release judges
+   nothing by revision, since its builds cannot move the head. An import of a provenance with no
+   variable in common with them leaves the head fresh. A release without per-provenance revisions
+   gives every source its whole import's digest, so the comparison is valid across releases of both
+   kinds. A caller that knows no serving release passes `None`, and the rule skips this comparison,
+   as it does for a serving release with no activation.
 5. The head's window has passed since its build began reading (`head_read_at`): `DFO_WINDOW`
    when every source was known by the release, else `BASE_WINDOW`, the window of a base Data
    Commons or UN System source known by its refresh date or its age, and of a head that read
@@ -46,11 +46,12 @@ A head is otherwise stale, checked in this order, when:
    or failed (`Dataset.scope_unsettled`), so its rows can lack places, and `SCOPE_RETRY` has
    passed since that build began reading.
 
-No build of any other head is due for `SCOPE_RETRY` after one left it in place, or after route 8
-queued the repair rule 6 asks for (`Dataset.head_kept_at`), whatever these rules say, and the head
-stays stale by them meanwhile. So a repair that can never succeed is tried once each `SCOPE_RETRY`. Publication keeps a head
-when a build takes the countries for a head that has the full list of places, and when the
-build rule 6 asked for fails (`publication.keep_after_failure`). A later stale mark ends it.
+For any other head, no build is due for `SCOPE_RETRY` after one left it in place, or after route 8
+queued the repair that rule 6 asks for (`Dataset.head_kept_at`). This is so whatever these rules
+say, and the head stays stale by them meanwhile. So a repair that can never succeed is tried once
+each `SCOPE_RETRY`. Publication keeps a head when a build takes the countries for a head that has
+the full list of places, and when the build rule 6 asked for fails
+(`publication.keep_after_failure`). A later stale mark ends it.
 
 A head whose version is withdrawn answers nothing, so a build of it is also due once
 `SCOPE_RETRY` has passed since its build began reading and since the last one that failed
@@ -75,14 +76,15 @@ is due by the same walk over the inputs' due builds. An input fixed to a version
 head stale.
 
 A derived head that nothing else makes stale is stale while the check of its amounts for a double
-count is to be made again, or that of a calculation it follows. That check was made under earlier
-rules than today's (`StaleReason.AMOUNTS_RULES`, `amounts_check.checked_before`), or a build left it
-open for a cause that a later one may not meet (`StaleReason.AMOUNTS_OPEN`): `SCOPE_RETRY` after it,
-and once `amounts_check.MOST_TRIES` builds did, `BASE_WINDOW` after the last (`check_due`). The
+count is to be made again, or that of a calculation it follows. A check is to be made again where
+it was made under earlier rules than today's (`StaleReason.AMOUNTS_RULES`,
+`amounts_check.checked_before`), or where a build left it open for a cause that a later one may not
+meet (`StaleReason.AMOUNTS_OPEN`). An open check is due `SCOPE_RETRY` after the build that left it
+so, and once `amounts_check.MOST_TRIES` builds did, `BASE_WINDOW` after the last (`check_due`). The
 figures of such a head hold, so it still answers, and what is due is a rebuild of its version by its
 id, which no fault refuses and which states what it finds in that version. However that
-rebuild ends, it records so on the version (`amounts_check.record_unmade_check`), and no next version
-is due for it. A try that failed for a passing cause waits as an open check does.
+rebuild ends, it records so on the version (`amounts_check.record_unmade_check`), and no next
+version is due for it. A try that failed for a passing cause waits as an open check does.
 
 A derived head is `StaleReason.REFUSED` in place of any reason that asks for its next version while
 the refusal of that version stands (`refusals.Refusal.stands`) and each input it follows is fresh at
@@ -227,10 +229,10 @@ def _kept_lately(dataset: Dataset, now: datetime) -> bool:
 
 
 def check_due(dataset: Dataset, version: Version, *, now: datetime) -> bool:
-    """Whether the amounts of `version`, a calculation of `dataset`, are to be checked again: they were
-    checked under earlier rules and no try under today's failed since, or the wait after the last try
-    is over. The wait counts from when that try failed, and for the latest version of `dataset` also
-    from the last build of it, or from when one was queued."""
+    """Whether the amounts of `version`, a calculation of `dataset`, are to be checked again: they
+    were checked under earlier rules and no try under today's failed since, or the wait after the
+    last try is over. The wait counts from when that try failed, and for the latest version of
+    `dataset` also from the last build of it, or from when one was queued."""
     check = AmountsCheck.of(version.facts)
     if not check.tries:
         return checked_before(version)
@@ -285,13 +287,13 @@ def judge(
     newest: int | None = None,
     by_content: bool = True,
 ) -> Judgement:
-    """The one judgement of the latest version of `head`'s dataset, by the module docstring, the
-    block that refuses its builds and its withdrawal (`admission`). A dataset the walk reaches whose
-    `Dataset.head_kept_at` is less than `SCOPE_RETRY` ago counts as fresh, unless its version has
-    rows of an excluded series. Each head, version and definition is read once, and the block only
-    where the version is stale, withdrawn or expired. A caller that serves no release gives the
-    `newest` activation that a build recorded, past which a refusal of an earlier one stands no
-    more.
+    """The one judgement of the latest version of `head`'s dataset. It follows the rules of the
+    module docstring, the block that refuses its builds and its withdrawal (`admission`). A dataset
+    the walk reaches whose `Dataset.head_kept_at` is less than `SCOPE_RETRY` ago counts as fresh,
+    unless its version has rows of an excluded series. Each head, version and definition is read
+    once, and the block only where the version is stale, withdrawn or expired. A caller that serves
+    no release gives the `newest` activation that a build recorded, past which a refusal of an
+    earlier one stands no more.
 
     Raises:
         ReleaseNotBound: As `admission.build_refusal`, by whose `by_content` the block is read.
@@ -416,8 +418,8 @@ def _walk(
     newest: int | None = None,
 ) -> Callable[[Head], StaleReason | None]:
     """The walk of `dataset_stale_reason`, with each dataset `settled` accepts fresh unless its
-    version has rows of an excluded series. It returns the judgment of one head, which keeps
-    what it read for the next in `versions`; `given` are heads already read."""
+    version has rows of an excluded series. It returns a function that judges one head and keeps
+    the versions it reads in `versions` for the next. `given` are heads already read."""
     heads: dict[str, Head | None] = {head.dataset.dataset_id: head for head in given}
     reasons: dict[str, StaleReason | None] = {}
 

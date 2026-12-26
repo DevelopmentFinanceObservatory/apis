@@ -1,14 +1,14 @@
-"""What a build of a derived version finds that its reader is told: one class for each caution.
+"""The cautions that a build of a derived version states to its reader, one class for each.
 
 A `Finding` holds facts, the members its sentence names (`refs`), how it is worded (`stated`) and
-what the version stores of it for a rule to read (`facts`). `OWN_CHECKS` says of which kinds the
-check of a calculation covers the same caution of an input, so that the input's is left out. The
-build collects its findings in the order in which a reader gets them, reads the names of all their
-members once, and words them once (`worded`). The version stores the warnings, and what each states
-as data (`stored_facts.Caution`).
+what the version stores of it for a rule to read (`facts`). `OWN_CHECKS` says, for each kind, when
+the check of a calculation covers the same caution of an input. The input's caution is then left
+out. The build collects its findings in the order in which a reader gets them, reads the names of
+all their members once, and words them once (`worded`). The version stores the warnings, and what
+each states as data (`stored_facts.Caution`).
 
-A new caution is a `FindingKind`, a class here and an entry in the list of `findings_of_run`. The
-function that finds it in an evaluation stands beside its class.
+To add a caution, add a `FindingKind`, a class here and an entry in the list of `findings_of_run`.
+The function that finds it in an evaluation stands beside its class.
 """
 
 from __future__ import annotations
@@ -90,8 +90,9 @@ from dfo_data_tools.materialise.vocabulary.named_members import (
 )
 
 type OwnCheck = Literal["never", "always", "codes", "measures"]
-"""When a calculation's own check covers a caution of an input: where it could check the codes that
-its sums over the input add up, or the measures of the input's rows, always, or never."""
+"""When a calculation's own check covers a caution of an input: `always`, `never`, `codes` where it
+could check the codes that its sums over the input add up, or `measures` where it could check the
+measures of the input's rows."""
 
 type Stated = tuple[str, Mapping[str, object] | None]
 """The sentence of a finding, and the `params` of its warning."""
@@ -163,8 +164,9 @@ class StoredFault(Finding):
 
 @dataclass(frozen=True)
 class BaseYearNotChecked(Finding):
-    """The base year of the series combined at `places` cannot be checked, of which there are
-    `two_series` or more (`base_years.places_unchecked`)."""
+    """The base year of the series combined at `places` cannot be checked
+    (`base_years.places_unchecked`). `two_series` says whether the series are two or more than
+    two."""
 
     places: tuple[str, ...]
     two_series: bool
@@ -187,8 +189,8 @@ class BaseYearNotChecked(Finding):
 
 @dataclass(frozen=True)
 class BeforeTheEuro(Finding):
-    """Euro amounts of years before a place used it are taken together with others. `until` has the
-    last such year of each place (`currency_years.last_years_before`)."""
+    """Euro amounts for years before a place used the euro are taken together with others. `until`
+    has the last such year of each place (`currency_years.last_years_before`)."""
 
     until: Mapping[str, int]
     code = CURRENCY_NOT_YET_SHARED
@@ -207,8 +209,8 @@ class BeforeTheEuro(Finding):
 
 @dataclass(frozen=True)
 class SeriesFault(Finding):
-    """The step `step` counts the amounts of its series twice, or may. The names it needs are those
-    of a refusal of the same `fault` (`shared_series.named_refs`)."""
+    """The step `step` counts, or may count, the amounts of its series twice. Its sentence needs the
+    same names as a refusal of the same `fault` (`shared_series.named_refs`)."""
 
     fault: Fault
     step: str
@@ -248,8 +250,9 @@ def series_findings(
     evaluation: Evaluation, *, definition: Mapping[str, Any], asked: Asked, several: bool
 ) -> list[Finding]:
     """Each fault of a series in `evaluation`, then each check that could not be made and says
-    something of what the calculation does (`asked`). Where one series is combined, and not
-    `several`, its amounts can overlap by their place or party alone, which `PlacesOverlap` says."""
+    something of what the calculation does (`asked`). Where `several` is false, one series is
+    combined, and its amounts can overlap by their place or party alone. `PlacesOverlap` says that,
+    so an unmade `series` check is left out."""
     return [
         *(
             SeriesFault(fault, step_of(fault, evaluation=evaluation, definition=definition))
@@ -381,11 +384,12 @@ _KINDS: Mapping[DropReason, str] = {
 
 @dataclass(frozen=True)
 class KeysLeftOut(Finding):
-    """What the step `step` leaves out of its input `input` for `reason`
-    (`evaluate.DroppedKeys`): how many keys, the first `MAX_NAMED_MEMBERS`, the `members` a warning
-    lists, and the `rows` where the step keeps other rows of a key. The members are the keys', or for
-    keys of several columns those no row of the step names. `other` is the step's `of`, where it has
-    one. `of_named` counts the keys by the member a reader names (`EvaluatedStep.of_named`)."""
+    """What the step `step` leaves out of its input `input` for `reason` (`evaluate.DroppedKeys`).
+    `count` is how many keys, and `keys` has the first `MAX_NAMED_MEMBERS` of them. `members` are
+    those a warning lists: the members of the keys or, for keys of several columns, those that no
+    row of the step names. `rows` is given where the step keeps other rows of a key. `other` is the
+    step's `of`, where it has one. `of_named` counts the keys by the member a reader names
+    (`EvaluatedStep.of_named`)."""
 
     step: str
     input: str
@@ -422,12 +426,12 @@ class KeysLeftOut(Finding):
 
 @dataclass(frozen=True)
 class YearsLacking(Finding):
-    """The step `step` makes one value of `asked` years, `present` of which have a figure, and
-    `count` keys of its input `input` have one in only some of those: the first
-    `MAX_NAMED_MEMBERS` are `keys`. With `as_zero`, the years they lack count as zero, and those
-    are among the `present`. `zero_year` is a year that counts as zero for `keys`: the first or last
-    of a change, or the one year a step reads. `again` says that a finding before it, of the same
-    figure of the same inputs, states that such years count as zero."""
+    """The step `step` makes one value of `asked` years, `present` of which have a figure. `count`
+    keys of its input `input` have a figure in only some of those years, and `keys` has the first
+    `MAX_NAMED_MEMBERS`. With `as_zero`, the years that the keys lack count as zero and are among
+    the `present`. `zero_year` is a year that counts as zero for `keys`: the first or last of a
+    change, or the one year a step reads. `again` says that an earlier finding, of the same figure
+    of the same inputs, states that such years count as zero."""
 
     step: str
     input: str
@@ -496,10 +500,10 @@ def keys_left_out(
     definition: Mapping[str, Any],
     parties: Mapping[str, PartyRow] | None = None,
 ) -> list[KeysLeftOut]:
-    """What each step of `evaluation` left out of its inputs with no predicate, period or limit of
-    the step asking it to (`EvaluatedStep.dropped_keys`), once for each step, side and reason. A
-    group of `parties`, a total or a residual, sits at no level of place, so none is named as one
-    whose level is not known."""
+    """What each step of `evaluation` left out of its inputs although no predicate, period or limit
+    of the step asked for it (`EvaluatedStep.dropped_keys`), once for each step, side and reason. A
+    group in `parties`, a total or a residual, sits at no level of place, so it is not named among
+    those whose level is not known."""
     found: dict[tuple[str, str, str], KeysLeftOut] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
         for dropped in evaluated.dropped_keys:
@@ -541,8 +545,8 @@ def years_lacking(
     and lack a figure in some of them (`EvaluatedStep.years_held`), each once. `lines` are those of
     each input. A step over values of several years each, such as a mean of every country's peak,
     asks for no years (`Lines.spans`). A mean that counts years without a row as zero
-    (`absent_years`) has an entry of its own for them, and a change between two years one for each
-    year that counts so. So has a step over the latest year alone."""
+    (`absent_years`) has a separate entry for those years. A change between two years, and a step
+    over the latest year alone, has one entry for each year that counts as zero."""
     over = line_rules.tree_lines(definition["steps"], lines)
     found: dict[tuple[str, bool | str], YearsLacking] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
@@ -578,8 +582,8 @@ def years_lacking(
 @dataclass(frozen=True)
 class CellsShort(Finding):
     """The step `step` was served though its input `input` has a figure in only `present` of the
-    `expected` combinations of `columns`, the words of the step's columns that count, and of years
-    where `years` is set."""
+    `expected` combinations of `columns`, which are the words of the step's columns that count.
+    Where `years` is set, the combinations include years."""
 
     step: str
     input: str
@@ -605,8 +609,10 @@ class CellsShort(Finding):
 
 
 def _counted_columns(step: Mapping[str, Any], source: Lines) -> tuple[str, ...]:
-    """The columns whose combinations the coverage of `step` over `source` counts, sorted. A code
-    column, the engine's `stat_var_<axis>`, is none of them."""
+    """The columns whose combinations the coverage of `step` over `source` counts, sorted.
+    A `rank` counts each column that names a line but the slots. Any other step counts the columns
+    it groups by, without the period, the slots and, over a base version, the code columns
+    (`stat_var_<axis>`)."""
     if step["op"] == "rank":
         return tuple(sorted(source.names - source.slots))
     left_out = {PERIOD} | source.slots | (source.codes if source.base else frozenset())
@@ -674,8 +680,8 @@ def _kind_of_codes(codes: Iterable[str], code_index: CodeIndex) -> str:
 
 @dataclass(frozen=True)
 class CodesLacking(Finding):
-    """A result adds codes up and lacks some of them (`absent`). Its warning has the codes and the
-    parties without them, those that lack the most first, and how many there are."""
+    """A result adds codes up and lacks some of them (`absent`). Its warning lists the codes and the
+    parties without them, the most frequent first, and says how many of each there are."""
 
     absent: AbsentCodes
     code = "coverage_below_scope"
@@ -752,9 +758,9 @@ class MeasuresInOne(Finding):
 @dataclass(frozen=True)
 class PlacesOverlap(Finding):
     """A value counts the two places or parties of `found` twice, or one member of theirs more than
-    once. `None` says that the check could not be made, and gives no params. `covering` is the
-    amount of the one that includes the other, where it is known, and `basis` what is known of the
-    money of its series."""
+    once. `found` is `None` where the check could not be made, and the warning then has no params.
+    `covering` is the amount of the one that includes the other, where it is known, and `basis` is
+    what is known of the money of its series."""
 
     found: CountedTwice | None
     covering: CoveringAmount | None = None
@@ -867,9 +873,9 @@ other."""
 
 
 def worded(findings: Iterable[Finding], words: Words) -> list[Caution]:
-    """The caution of each of `findings`. That the average, the lowest value or the total of an
-    input counts a year without aid as zero is said once, and a later finding of the same names its
-    members."""
+    """The caution of each of `findings`. It is said only once that the average, the lowest value or
+    the total of an input counts a year without aid as zero. A later finding of the same figure
+    names its members."""
     said: set[object] = set()
     cautions: list[Caution] = []
     for finding in findings:
@@ -955,8 +961,9 @@ def findings_of_run(
 def _places_overlap(
     evaluation: Evaluation, *, several: bool, basis_of: Callable[[object], NativeBasis | None]
 ) -> list[PlacesOverlap]:
-    """The two places or parties that a value of `evaluation` counts twice, and that they could not
-    be checked where one series, and not `several`, is combined (`series_findings`)."""
+    """The finding for the two places or parties that a value of `evaluation` counts twice. Where
+    `several` is false and the check could not be made, the finding says so
+    (`series_findings`)."""
     twice = evaluation.counted_twice
     if (places := of_places(evaluation)) is None:
         not_checked = twice.found is None and twice.cut is not None and not several

@@ -1,8 +1,8 @@
-"""One version read summed, each measure of it apart.
+"""Reads one version as sums, keeping each of its measures apart.
 
 `SummedRoot.summed` sums the rows. `SummedRoot.total` and `SummedRoot.check_totals` refuse a total
-that lacks a code its reporting organisation may have (`absent_codes`), and only where a step
-reads it.
+that lacks a code its reporting organisation may have (`absent_codes`). They refuse it only where a
+step reads it, or in any row where the run has no room to look for the rows its steps read.
 """
 
 from __future__ import annotations
@@ -63,9 +63,9 @@ from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 
 @dataclass(frozen=True)
 class _OfAMeasure:
-    """The rows of a stored frame that are of one measure, the statistical `variables` they
-    are under, and those with the ones its definition `resolved` to of that measure, which can
-    have no row."""
+    """The rows of a stored frame that are of one measure. `variables` are the statistical
+    variables the rows are under. `resolved` has those and the ones the definition resolved to of
+    that measure, which can have no row."""
 
     frame: Frame
     variables: tuple[str, ...]
@@ -83,8 +83,8 @@ _NAMED_VARIABLES = 5
 @dataclass(frozen=True, kw_only=True)
 class SummedRoot:
     """The rows of one `version` read as sums, each of its measures apart
-    (`variable_measures.measures_apart`), so that no row adds two. `groupby` is the sum. A `Run` and
-    the `Shared` record keep what a later check reads.
+    (`variable_measures.measures_apart`), so that no row adds two. `groupby` says how they are
+    summed. `run` and `shared` keep what later checks read.
     """
 
     version: Version
@@ -137,11 +137,11 @@ class SummedRoot:
         return stacked([part.table for part in summed], roles=roles)
 
     def total(self, frame: Frame, *, copies: bool) -> tuple[Frame, Mapping[str, Collection[str]]]:
-        """`summed`, which refuses a total that lacks a code only where a step reads it if the run
-        has room for `copies` of its rows (`copy_bytes`), and in any row if not, and the variables
-        that each name of its rows stands for. A line that every `filter` over the version
-        drops then has a row that states no total: the first of its rows, for a latest period to
-        count, under the name of the total it would be in (`_names_beside`)."""
+        """`summed`, with the variables that each name in its rows stands for. If the run has room
+        for `copies` of the rows (`copy_bytes`), a total that lacks a code is refused only where a
+        step reads it, and otherwise in any row. With copies, a line that every `filter` over the
+        version drops has a row that states no total. It is the first of the line's rows, for a
+        latest period to count, under the name of the total it would be in (`_names_beside`)."""
         try:
             return self.summed(frame), self.run.summed_variables
         except RollupNotSummableError as missing:
@@ -236,8 +236,9 @@ class SummedRoot:
 
     def _by_measure(self, frame: Frame) -> Iterator[_OfAMeasure]:
         """The rows of `frame` for each measure they are of (`measures_apart`), with the
-        variables the definition resolved to of that measure, which can have no row. The rows are
-        `frame` itself where they are of one, and a copy made as each is read where they are not."""
+        variables the definition resolved to of that measure, which can have no row. Where `frame`
+        has one measure, the rows are `frame` itself. Otherwise each measure's rows are copied as
+        they are read."""
         present = distinct_cells(frame.table, STAT_VAR_WORD)
         absent = set(self.resolved).difference(present)
         told = {

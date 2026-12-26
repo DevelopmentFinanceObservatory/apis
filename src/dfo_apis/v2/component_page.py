@@ -5,9 +5,9 @@
 that does not grow with the items. A single component is a page of one card, read and drawn the same
 way.
 
-An item that cannot be shown leaves the page as it is: its id stands in its place, and the problem
-that a reader of that component alone would get is given by its place (`Drawing.problems`). So an
-item the reader may not see has the problem of an unknown one. A store that does not answer
+An item that cannot be shown does not fail the page. Its id stands in its place, and
+`Drawing.problems` gives, by place, the problem that a reader of that component alone would get. So
+an item the reader may not see has the problem of an unknown one. A store that does not answer
 (`component_render.StoreOutage`, or an error that is no problem) says nothing of an item and fails
 the page.
 """
@@ -230,8 +230,9 @@ class _Room:
 
 @dataclass(slots=True)
 class Drawing:
-    """The body of a component, its cache tags, the problem of each item that stays an id, by its
-    place, and the `live` bodies among them that follow the current state of their component."""
+    """The body of a component and its cache tags. `problems` has, by place, the problem of each
+    item that stays an id. `live` has those bodies, of the component and its items, that follow the
+    current state of their component."""
 
     body: dict[str, Any]
     tags: list[str]

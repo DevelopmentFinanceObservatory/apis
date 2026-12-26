@@ -44,9 +44,9 @@ class ComputedAgain:
 
 @dataclass(frozen=True)
 class CodeRows:
-    """The `frame` a base version stored, of whose rows one sum read those of `variables`, the
-    release's `coverage` of its dataset, and the statistical variables its definition `resolved` to
-    of that measure."""
+    """The `frame` a base version stored, of whose rows one sum read those of `variables`.
+    `coverage` is the release's coverage of its dataset, and `resolved` are the statistical
+    variables of that measure that its definition resolved to."""
 
     frame: Frame
     variables: tuple[str, ...]

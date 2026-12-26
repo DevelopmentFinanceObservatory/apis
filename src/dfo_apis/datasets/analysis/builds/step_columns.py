@@ -1,11 +1,12 @@
-"""The columns that a step reads and no version stores: the kind, class and whole cells of a
-party, and the types of a place.
+"""Adds the columns that a step reads and no version stores: the kind, class and whole cells of
+a party, and the types of a place.
 
 The engine leaves a party that totals other parties out of a sum, a rank or a share, and reads
-which parties those are from columns the canonical frame does not store. `with_step_columns`
-supplies them for the steps that read them (`PARTY_OPS`), the place types a rank and a share read
-(`LEVEL_OPS`), and the types of each column a filter keeps a level of (`tree.level_columns_read`),
-for the length of the run. The version stores none of them (`version_frames.without_columns`).
+which parties those are from columns the canonical frame does not store. For the length of a run,
+`with_step_columns` supplies these party columns for the steps that read them (`PARTY_OPS`), the
+place types a rank and a share read (`LEVEL_OPS`), and the types of each column a filter keeps a
+level of (`tree.level_columns_read`). The version stores none of them
+(`version_frames.without_columns`).
 """
 
 from __future__ import annotations
@@ -84,9 +85,9 @@ def with_step_columns(
 ) -> Frame:
     """`frame` with the enrichment `columns` the engine reads: a party column (`PARTY_COLUMNS`)
     by dataset and year for each flow role with several parties, and the graph types of each role
-    with several places. The type columns `of_one` names are given for a role of one place too, as a
-    `filter` on its level reads that one, and a place with no type there is asked for alone
-    (`place_type_cells`, with `alone`)."""
+    with several places. A type column that `of_one` names is added for a role of one place too,
+    since a `filter` on its level reads it. In those columns, a place that comes back with no type
+    is asked for again alone (`place_type_cells`, with `alone`)."""
     table = frame.table
     roles = frame_entity_columns(frame.columns)
     extra: dict[str, pa.ChunkedArray] = {}
@@ -152,7 +153,8 @@ def place_type_cells(
 ) -> pa.ChunkedArray:
     """Look up each distinct place in bounded batches and expand the types to the rows. A place that
     comes back with no type is asked for its types alone once more, and `alone` keeps the answer for
-    the run, since a filter on a level leaves such a place out. `None` asks no second time."""
+    the run, since a filter on a level leaves such a place out. Where `alone` is `None`, there is
+    no second read."""
     refs = pc.unique(places)
     batches: list[pa.Array] = []
     for start in range(0, len(refs), ENRICHMENT_SLICE_ROWS):

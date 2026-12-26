@@ -33,9 +33,9 @@ _WRITING = frozenset({Verb.COMPARE, Verb.SUM_OF, Verb.SHARE_OF, Verb.QUOTIENT_OF
 @dataclass(frozen=True, kw_only=True)
 class FrameFacts:
     """What is known of a frame. `prices` is what is known of the native units of money of every
-    input under it, and `shared` that a step of this run divides by a whole, whose per cent is no
-    native unit. `written` has the amount that the values of each variable are that a step wrote,
-    and `kinds` the kind of the values of each variable."""
+    input under it. `shared` says that a step of this run divides by a whole, and the per cent of
+    such a share is no native unit. `written` has, for each variable that a step wrote, the amount
+    that its values are. `kinds` has the kind of the values of each variable."""
 
     prices: NativePrices
     shared: bool = False

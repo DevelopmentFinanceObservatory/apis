@@ -141,8 +141,8 @@ def _of_code_itself(label: str) -> str:
 
 def joined_within_label_max(first: str, joiner: str, second: str) -> str:
     """Two sides of a variable's name joined within `LABEL_MAX`, so both sides and the joiner stay
-    in the name. A side is shortened before the members at its end, and where those of both sides
-    would take more than half the name, neither side has them."""
+    in the name. A side is shortened before the members listed at its end. Where those lists of
+    both sides would take more than half of `LABEL_MAX`, both are dropped."""
     if len(joined := f"{first} {joiner} {second}") <= LABEL_MAX:
         return joined
     (start, ending), (other, last) = split_name(first), split_name(second)
@@ -242,8 +242,8 @@ def plain_labels(
     deadline: float | None,
     units: Iterable[str] = (),
 ) -> dict[str, str]:
-    """The labels that a card has which was saved before a name said that its values are ranks or
-    changes, or at what prices they are (`written_labels` without `led`). No version stores them, so
+    """The labels of a card that was saved before names said that values are ranks or changes, or
+    at what prices they are (`written_labels` without `led`). No version stores them, so
     they are made from the definitions under it. A failed read of the store or of a definition
     costs only the names: each id is then called `CALCULATED`. A failed read of the graph costs only
     the names it gives."""
@@ -301,15 +301,15 @@ def written_labels(
 ) -> dict[str, str]:
     """The label of each of `refs`, the ids of the rows' variables without their `dcid:`, that a
     calculation wrote, and of each such id in the unit texts `units`. An id that no step of
-    `version` is known by is called `CALCULATED`, so a reader never has the id. `refs` has the
+    `version` is known by is called `CALCULATED`, so a reader never sees the id. `refs` has the
     graph's label of each other variable, which is in the result only where the values are changes
-    of it, "Change in ...", or ranks by it, "Rank by ...". No two of the labels it gives are one.
+    of it, "Change in ...", or ranks by it, "Rank by ...". No two labels in the result are the same.
     `codes` has the graph's label of each code of the rows, which is in the result only where its
     rows are the amounts recorded on the code itself (`_parts_on_itself`).
 
-    Without `led` the labels are those that a card has whose label was made with no such words, nor
-    those of the prices (`Calculation`), nor its publisher's name for a series the graph misnames
-    (`PublisherNames`), from the same steps.
+    Without `led`, the labels come from the same steps but leave out "Change in" and "Rank by",
+    the words for prices (`Calculation`), and the publisher's name for a series the graph
+    misnames (`PublisherNames`). A card whose label was made without them has these labels.
 
     Raises:
         DatasetStoreError: the store did not answer.
@@ -444,8 +444,8 @@ def calculation_words(
 
 def _leads(ref: str, output: Output, calculation: Calculation) -> tuple[str, ...]:
     """The words that say what the values under `ref`, a variable that no step of two sides wrote,
-    are of it (`lead_of`). None where the rows can have it in two ways. A base whose trace names no
-    variables can have any."""
+    are of it (`lead_of`). Empty where the rows can have `ref` in two ways. A base whose trace
+    names no variables can have any variable."""
     own = output.own
     if ref.startswith(_SUM):
         own = [each for each in own if each[0] == ref.partition(".")[0]]
@@ -495,8 +495,8 @@ def is_calculated(ref: str) -> bool:
 def _step_name(
     ref: str, written: Sequence[Written], names: Mapping[str, str], *, sure: bool
 ) -> str | None:
-    """The name of the variable `ref`, one of `written`. With `sure` it can be another one too, so
-    only the step on record for it, or the only step there is, names it."""
+    """The name of the variable `ref`, one of `written`. With `sure`, `ref` may also be outside
+    `written`, so only the step on record for it, or the only step there is, names it."""
     found = [each for each in written if each.ref == ref]
     if not found:
         found = [each for each in written if each.ref is None]

@@ -259,7 +259,7 @@ class StoredVersions:
     def _stored_amounts(
         self, version_id: str, frame: Frame, most_rows: int | None
     ) -> Amounts | None:
-        """What the rows of the root `version_id` add up, not known for a derived version
+        """What the rows of the root `version_id` add up. That is not known for a derived version
         `inputs_again` did not compute, nor for one whose rows add up more than `most_rows`. A
         summed root is named by a pair of its own (`Run.summed`)."""
         if version_id in self.run.summed:
@@ -277,8 +277,8 @@ class StoredVersions:
     def of_members(
         self, predicates: Iterable[Mapping[str, Any]], frame: Frame
     ) -> tuple[Mapping[str, Any], ...]:
-        """`predicates` on the rows of `frame`, each on a level of place as the places at it
-        (`absent_codes.of_members`)."""
+        """`predicates` on the rows of `frame`, with each one on a level of place given as the
+        places at that level (`absent_codes.of_members`)."""
         return of_members(predicates, frame.table, types=self._place_types)
 
     def at_level(self, places: Collection[str], level: str) -> frozenset[str]:

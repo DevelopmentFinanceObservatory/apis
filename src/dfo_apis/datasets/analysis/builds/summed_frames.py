@@ -1,10 +1,11 @@
-"""The sums of a stored frame, on frames alone.
+"""Sums the rows of stored frames, working on frames alone.
 
-A root read summed over statistical variables, an input whose lines keep a slot, an `aggregate` by
-a role at a level or by a code column the input leaves out, or an input with several statistical
-variables under any step but a `filter`, is its version's canonical frame summed as v1 renders the
-same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up to its
-level. `summed_roots.SummedRoot` says which rows of a version are summed together.
+Some reads take their version's canonical frame summed as v1 renders the same `groupby`
+(`grouped_frame`): a root read summed over statistical variables, an input whose lines keep a slot,
+an `aggregate` by a role at a level or by a code column the input leaves out, and an input with
+several statistical variables under any step but a `filter`. Each kept axis is then a
+`stat_var_<axis>` column rolled up to its level. `summed_roots.SummedRoot` says which rows of a
+version are summed together.
 """
 
 from __future__ import annotations
@@ -86,7 +87,7 @@ def rows_under(frame: Frame, refs: Collection[str]) -> Frame:
 
 
 def stacked(tables: Sequence[pa.Table], *, roles: Collection[str]) -> Frame:
-    """One frame of the rows of `tables`, a column that one lacks null in its rows."""
+    """One frame of the rows of `tables`. A column that one table lacks is null in its rows."""
     table = pa.concat_tables(
         [table.drop([STATUS_COLUMN]) for table in tables], promote_options="permissive"
     )
@@ -94,9 +95,9 @@ def stacked(tables: Sequence[pa.Table], *, roles: Collection[str]) -> Frame:
 
 
 def lines_with_rows(frame: Frame, by: Collection[str], *, names: Mapping[str, str]) -> Frame:
-    """One row of `frame` for each line and period, with no code column outside `by` and under the
-    name that `names` gives its statistical variable. A latest period is counted over the lines
-    that have a row in it, so the value of a row is the first of those it stands for."""
+    """One row of `frame` for each line and period. It has no code column outside `by`, and is under
+    the name that `names` gives its statistical variable. A latest period is counted over the lines
+    that have a row in it, so each row takes the value of the first of those it stands for."""
     dropped = {
         column
         for column in frame.columns
@@ -148,7 +149,7 @@ def collapsed(
 ) -> GroupbyCollapseRendering:
     """The collapse behind `grouped_frame`, which reads a code with no row of a reporting
     organisation as zero only in the years `coverage` has data of it. `resolved` names the
-    statistical variables the definition resolved to, with rows in `frame` or none.
+    statistical variables the definition resolved to, whether or not they have rows in `frame`.
 
     Raises:
         DefinitionNotBuildable: The sum leaves the frame as it was, so nothing was summed.
@@ -189,8 +190,9 @@ def summed_amounts(
 ) -> Amounts:
     """What each row of `summed`, the `grouped_frame` of `stored`, adds up: the rows of `stored`
     with its codes, each under its own statistical variable. The summed rows are under a variable
-    named for the dataset, so the same data in two datasets compares equal by these alone. `apart`
-    gives the variables that each name of a measure summed apart stands for."""
+    named for the dataset, so the same data in two datasets compares equal only by the variables of
+    the stored rows. `apart` gives the variables that each name of a measure summed apart stands
+    for."""
     if code_index is None:
         return NOT_KNOWN
     table = stored.table

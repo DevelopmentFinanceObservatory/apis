@@ -191,7 +191,8 @@ def legacy_cards(
 
 
 def mapped_revision(tx: Transaction, component_id: str, old_id: str, revision: int) -> int | None:
-    """Translate a saved revision even when the head has since changed."""
+    """The revision of `component_id` mapped from `revision` of the v1 card or share `old_id`,
+    `None` where there is none. It is found even when the head has since changed."""
     row = tx.fetch_one(
         """
         SELECT revision FROM presentation.v2_component_revision
@@ -305,7 +306,8 @@ def item_refs(items: Iterable[ReadPageItem]) -> list[ItemRef]:
 def external_legacy_slots(
     tx: Transaction, item_ids: Sequence[str], *, page_id: str | None
 ) -> set[str]:
-    """Find v1 live slots that can be retired by a different page's legacy edit."""
+    """Those of `item_ids` that are v1 live slots which a different page's legacy edit can
+    retire."""
     if not item_ids:
         return set()
     rows = tx.fetch_all(
@@ -463,8 +465,8 @@ class StoredComponent:
 def stored_revisions(
     tx: Transaction, revisions: Sequence[ComponentRevision]
 ) -> list[StoredComponent]:
-    """Each of `revisions` with its entries, and for a page its items, in as many statements
-    however many there are."""
+    """Each of `revisions` with its entries, and for a page its items, in a number of statements
+    that does not grow with them."""
     entries = _entries(tx, revisions)
     pages = {(each.id, each.revision): each for each in revisions if each.kind == "page"}
     recorded = _recorded_items(tx, pages.keys())
