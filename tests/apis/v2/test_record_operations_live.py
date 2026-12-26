@@ -125,9 +125,13 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
     from dfo_apis.datasets.identities.adapter import build_identity_document
     from dfo_apis.datasets.identities.shape import resolve_shape
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+    from dfo_apis.datasets.wire.codes.materialise import SpecNotExportable
+    from dfo_apis.stores.database import v2_versions as v2
     from dfo_apis.stores.database.definition_rows import write_definition_rows
     from dfo_apis.stores.specs.identity import recompute_identity
-    from dfo_apis.stores.specs.registry import LiveSpecRegistry
+    from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+    from dfo_apis.v2 import records
+    from dfo_apis.v2.known import definition_at_id
     from dfo_data_tools.indexes.code_index.model.shared import get_index
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -176,6 +180,43 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
         assert found.status_code == 200, found.text
         assert found.json() == response.json()
         assert reader.read_definition(search_id) is None
+
+        def no_members(*_, **kwargs):
+            raise SpecNotExportable(spec_id=kwargs["spec_id"], detail="No matching member")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(records, "resolve_definition_members", no_members)
+            absent = client.get(f"/internal/datasets/records/{search_id}/members", headers=_RECORDS)
+            assert (absent.status_code, absent.json()["code"]) == (422, "member_not_resolvable")
+
+        # Unused-dataset cleanup retains the registry definition after the public row expires.
+        with store.transaction() as tx:
+            definition = definition_at_id(tx, search_id).stored
+            assert definition is not None
+            store_v2_definition(
+                tx,
+                dataset_id=search_id,
+                canonical=definition.identity_bytes,
+                schema_version=definition.schema_version,
+            )
+            tx.execute("DELETE FROM datasets.memo WHERE key_hash = %s", (search_id,))
+            tx.execute("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", (search_id,))
+        assert reader.read_definition(search_id) is not None
+        retained = client.get(f"/internal/datasets/records/{search_id}/members", headers=_RECORDS)
+        assert retained.status_code == 200, retained.text
+        assert retained.json() == response.json()
+
+        with store.transaction() as tx:
+            assert v2.insert_id_mapping(
+                tx, v2.IdMapping(old_id=spec_id, new_id=search_id, kind="spec_v1", support="single")
+            )
+        mapped = client.get(
+            f"/internal/datasets/records/{spec_id}/members",
+            headers=_RECORDS,
+            follow_redirects=False,
+        )
+        assert mapped.status_code == 200, mapped.text
+        assert mapped.json() == response.json()
 
 
 def test_the_protected_verifier_does_not_substitute_a_different_pair(store):  # noqa: F811
