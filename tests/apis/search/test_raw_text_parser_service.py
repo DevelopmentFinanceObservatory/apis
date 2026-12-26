@@ -824,6 +824,27 @@ def test_a_recipient_s_code_is_refused_by_its_words(
     assert "query_qualifier_dropped" not in {warning.code for warning in part.warnings}
 
 
+@pytest.mark.parametrize("role", ["origin", None, "destination"])
+@pytest.mark.parametrize(
+    ("query", "place", "words"),
+    [
+        ("US aid to recipient code 248", "US", "recipient code 248"),
+        ("Aid from Norway to recipient code 625", "Norway", "recipient code 625"),
+    ],
+)
+def test_a_recipient_s_code_is_refused_beside_another_party(
+    monkeypatch, query, place, words, role
+) -> None:
+    """The reader leaves the code out, whichever side it reads the other party on."""
+    entity = {"text": place} if role is None else {"text": place, "role": role}
+    reply = {"kind": "resolution", "parts": [{"measure": "aid"}], "entities": [entity]}
+    response, _ = _resolve_query(monkeypatch, query, reply)
+    (part,) = response.parts
+    assert part.status == "no_data"
+    assert part.no_data.reason == "entity_not_resolved"
+    assert part.no_data.entity_terms == [words]
+
+
 @pytest.mark.parametrize(
     ("measure", "words", "read"),
     [

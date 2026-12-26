@@ -56,6 +56,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
+    IdentityWindowLatest,
     IdentityWindowRange,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
@@ -82,6 +83,7 @@ from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.search.scope.rules import AXIS_RULES
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import AxisTable, PartFacts, ScopeFacts
+from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -4391,6 +4393,11 @@ def test_the_latest_bilateral_reading_elects_the_year_its_composite_reads(
     assert option.binding == ProviderBinding(
         scope="bilateral", provenance=_DAC2A_BILATERAL, window=(year, year)
     )
+    # On `/v2` the pick keeps the latest year, which each build elects.
+    for version, window in (("spec1", elected), (2, IdentityWindowLatest())):
+        with issuing(version):
+            picked = elect_latest_window(apply_binding(identity, option.binding, []), facts)
+        assert picked.requested_window == window
 
 
 _UNCLASSIFIED = "DACRecipientOnNoSide"

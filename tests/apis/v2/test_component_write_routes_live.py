@@ -1396,14 +1396,23 @@ def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
     assert removed.status_code == 200 and "title" not in removed.json(), removed.text
 
 
-def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "window",
+    [None, {"start": {"anchor": "latest", "offset": -1}, "end": {"anchor": "latest", "offset": 0}}],
+    ids=["every-year", "relative-years"],
+)
+def test_a_card_and_its_drawings_have_one_description(
+    store, presentation, tmp_path, monkeypatch, window
+):
     """The public read, the drawing and the drawing of a saved revision each state it once, beside
-    the payload. Neither has it once the version is withdrawn."""
+    the payload. Neither has it once the version is withdrawn. A card over relative years states
+    the years it draws."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = version_fixtures._built(rig)["id"]
     source = {"dataset": rig.dataset, "version": version}
-    body = {"kind": "line", "source": source, "select": {"intent": {}}}
+    intent = {} if window is None else {"window": window}
+    body = {"kind": "line", "source": source, "select": {"intent": intent}}
     made = client.post(_PATH, json=body, headers=owner)
     assert made.status_code == 201, made.text
     enrichment = rig.runtime.definition_deps().enrichment
@@ -1439,6 +1448,8 @@ def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_p
     assert repeated in bodies[0]["description"]["caveats"]
     assert not schema_errors("Description", bodies[0]["description"])
     assert bodies[0]["description"]["describes"]["component_id"] == made.json()["id"]
+    period = bodies[0]["description"]["about"]["drawn"]["period"]
+    assert (period["start"], period["end"]) == ("2015", "2016")
     assert all(each["description"] == bodies[0]["description"] for each in bodies)
     assert not any("description" in each["payload"] for each in bodies)
     with store.transaction() as tx:

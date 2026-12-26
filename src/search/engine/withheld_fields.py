@@ -465,7 +465,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     asked.AskedSet: _row("role group members named_alone"),
     asked.AskedPopulation: _row("words parties"),
     asked.AskedDirection: _row("words places axis read_by listed_by listed_label"),
-    # The definition, whose hash is the dataset's id. A composite answering "latest" holds the
+    # The definition, whose hash is the dataset's id. A composite answering "latest" can hold the
     # year it elected here, which cannot go without changing the id.
     definition.SpecDefinition: _row("schema_version spec_id identity"),
     # `family` and `party_totals` are fields at identity version 2 alone. They name the

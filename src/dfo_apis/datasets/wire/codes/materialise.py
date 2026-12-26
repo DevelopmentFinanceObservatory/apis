@@ -367,7 +367,8 @@ class CompositeUnservable(Refusal):
 
 class CompositeWindowUnsupported(Refusal):
     """A composite identity with a `latest` window. Its components could elect different
-    latest years, so the composite serves a range or every year. Wire mapping:
+    latest years, so the composite serves a range or every year. A version 2 definition of a
+    composite of one component is served (`adapter.resolve_definition_members`). Wire mapping:
     `request_invalid`, 400."""
 
     code = "request_invalid"
