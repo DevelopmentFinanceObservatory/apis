@@ -1571,385 +1571,385 @@
   {
    "pointer": "/probe/datasets-capabilities/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/probe/datasets-capabilities/0/headers/etag",
    "base": "\"b4f389f53e4c32ed\"",
-   "head": "\"b106728c4509ecf2\"",
+   "head": "\"956bc3392ea8fbfa\"",
    "why": "The ETag is the hash of the document, which holds the capability version."
   },
   {
    "pointer": "/probe/datasets-capabilities-delete/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/probe/mint-empty/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/analysis-anchor-root-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/analysis-root-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/capabilities/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/capabilities/0/headers/etag",
    "base": "\"b4f389f53e4c32ed\"",
-   "head": "\"b106728c4509ecf2\"",
+   "head": "\"956bc3392ea8fbfa\"",
    "why": "The ETag is the hash of the document, which holds the capability version."
   },
   {
    "pointer": "/replay/datasets/definition-options/0/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/definition-options/0/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/definition-options-mismatch/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/derived-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/derived-miss/1/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/derived-miss/2/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/export-frame-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/export-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/frame-publish-refused/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/frame-refresh-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/frame-refresh-refused/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/healthz/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/malformed-definition/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/malformed-file/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/malformed-id/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/malformed-observations/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/malformed-options/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/malformed-pin/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/malformed-version/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-background-tanzania/0/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-background-tanzania/0/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-background-tanzania/1/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-background-tanzania/1/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-invalid/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/0/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/0/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/1/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/1/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/2/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/2/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/5/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/5/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/8/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-two-places/0/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-population-two-places/0/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-queued/2/body/manifest/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-queued/2/body/manifest/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-queued/3/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-queued/3/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/operation-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/recipe-write-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/recipe-write-miss/1/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/recipe-write-miss/2/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/definition-members-version-2/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/definition-options-version-2/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/definition-options-version-2-unregistered/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-version-2/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/mint-version-2-unregistered/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/register-version-2/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/register-mismatch/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/datasets/stored-miss/0/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/presentation/frame-taken-down/0/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/presentation/frame-taken-down/0/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/presentation/frame-taken-down/5/body/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/presentation/mint-population-kenya/0/body/output_options/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
    "pointer": "/replay/presentation/mint-population-kenya/0/body/trace/capability_version",
    "base": "dset_a3131a8b05d77abb",
-   "head": "dset_e9b13290142c8b50",
+   "head": "dset_74b933e72afe3e27",
    "why": "The Datasets capability_version is the hash of the capability document, the code registries, whose definition of place_levels_mixed changes, and the warning catalogue, which gains places_or_donors_overlap."
   },
   {
@@ -4253,6 +4253,315 @@
    "base": "search.engine.app.read_stated_scopes",
    "head": "search.engine.v1.routes.read_stated_scopes",
    "why": "The public Search handler moved into the v1 adapter. Its HTTP method, path, and response are unchanged."
+  },
+  {
+   "pointer": "/static/codes/datasets/left_out_group_without_members",
+   "base": "<absent>",
+   "head": [
+    "Left Out Group Without Members",
+    "A sum is asked to leave out a group whose members are not known, or a name with no row that may be one."
+   ],
+   "why": "POST /api/datasets/analysis takes a `leave_out` on a sum, and this refusal answers one it cannot carry out. A request without `leave_out` never meets it."
+  },
+  {
+   "pointer": "/static/codes/datasets/left_out_member_absent",
+   "base": "<absent>",
+   "head": [
+    "Left Out Member Absent",
+    "A sum is asked to leave out members none of which has a row of its own among those it adds."
+   ],
+   "why": "POST /api/datasets/analysis takes a `leave_out` on a sum, and this refusal answers one it cannot carry out. A request without `leave_out` never meets it."
+  },
+  {
+   "pointer": "/static/codes/datasets/left_out_member_held",
+   "base": "<absent>",
+   "head": [
+    "Left Out Member Held",
+    "A sum is asked to leave out a member whose amounts another row it adds may include."
+   ],
+   "why": "POST /api/datasets/analysis takes a `leave_out` on a sum, and this refusal answers one it cannot carry out. A request without `leave_out` never meets it."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/AnalysisReady/properties/one_year_members",
+   "base": "<absent>",
+   "head": {
+    "anyOf": [
+     {
+      "items": {
+       "$ref": "#/components/schemas/OneYearMembers"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "for a tree with a growth over a sum: the members the sum pooled that have a figure in one of the two years compared and none in the other, one entry per change and pooled place or party role, whatever `include` names; empty when every such member has both. Absent when the tree computes no such change, and when its rows do not show the members, as for a root read already summed over them",
+    "title": "One Year Members"
+   },
+   "why": "The answer of an analysis says which members have a figure in one of the two years a change compares. The member is optional and null for every other analysis."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/FrameRef",
+   "base": "<absent>",
+   "head": {
+    "properties": {
+     "spec_id": {
+      "type": "string",
+      "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+      "title": "Spec Id"
+     },
+     "content_version": {
+      "type": "string",
+      "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+      "title": "Content Version"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "spec_id",
+     "content_version"
+    ],
+    "title": "FrameRef",
+    "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value."
+   },
+   "why": "A schema of the optional `one_year_members` of an analysis answer. No earlier member refers to it."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/MemberFigure",
+   "base": "<absent>",
+   "head": {
+    "additionalProperties": false,
+    "description": "One member and the sum of its rows in the one year it has any.",
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "number"
+     },
+     "member": {
+      "title": "Member",
+      "type": "string"
+     }
+    },
+    "required": [
+     "member",
+     "amount"
+    ],
+    "title": "MemberFigure",
+    "type": "object"
+   },
+   "why": "A schema of the optional `one_year_members` of an analysis answer. No earlier member refers to it."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/OneYearGroup",
+   "base": "<absent>",
+   "head": {
+    "properties": {
+     "key": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Key",
+      "description": "the entity whose change it is, by role column; empty for the one change of an ungrouped total"
+     },
+     "value_start": {
+      "type": "number",
+      "title": "Value Start",
+      "description": "the total of `window_start`"
+     },
+     "value_end": {
+      "type": "number",
+      "title": "Value End",
+      "description": "the total of `window_end`"
+     },
+     "start_only": {
+      "$ref": "#/components/schemas/YearFigures"
+     },
+     "end_only": {
+      "$ref": "#/components/schemas/YearFigures"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "value_start",
+     "value_end",
+     "start_only",
+     "end_only"
+    ],
+    "title": "OneYearGroup",
+    "description": "One change and the members behind it that have a figure in one of its two years."
+   },
+   "why": "A schema of the optional `one_year_members` of an analysis answer. No earlier member refers to it."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/OneYearMembers",
+   "base": "<absent>",
+   "head": {
+    "properties": {
+     "frame": {
+      "$ref": "#/components/schemas/FrameRef",
+      "description": "the frame of totals the change reads"
+     },
+     "roots": {
+      "items": {
+       "$ref": "#/components/schemas/RootRead"
+      },
+      "type": "array",
+      "title": "Roots",
+      "description": "the dataset versions the change's rows come from. In each group listed, every member of `role` whose rows of these the totals add, with a figure in one of the two years alone, is named or counted"
+     },
+     "window_start": {
+      "type": "string",
+      "title": "Window Start"
+     },
+     "window_end": {
+      "type": "string",
+      "title": "Window End"
+     },
+     "end_is_latest": {
+      "type": "boolean",
+      "title": "End Is Latest",
+      "description": "whether `window_end` is the newest year the sources of `roots` report for the variables read, whatever years were asked for, so a missing figure may be one not yet published. A year reported in part counts and a projected one does not. False when a later year is reported, and when the newest year is not known"
+     },
+     "role": {
+      "type": "string",
+      "title": "Role",
+      "description": "the role column whose members these are"
+     },
+     "groups_compared": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Groups Compared",
+      "description": "how many groups the change compares that the answer's frame holds, with such a member or without; those with one are `groups` and `groups_omitted`"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit",
+      "description": "the unit of every amount"
+     },
+     "groups": {
+      "items": {
+       "$ref": "#/components/schemas/OneYearGroup"
+      },
+      "type": "array",
+      "title": "Groups",
+      "description": "at most 100 of the groups with such a member that the answer's frame holds, those whose `end_only` amount less their `start_only` amount is the largest share of their absolute change first"
+     },
+     "groups_omitted": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Groups Omitted",
+      "description": "how many more groups have such a member; each has a share no larger than that of the last group listed"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "frame",
+     "roots",
+     "window_start",
+     "window_end",
+     "end_is_latest",
+     "role",
+     "groups_compared",
+     "unit",
+     "groups",
+     "groups_omitted"
+    ],
+    "title": "OneYearMembers",
+    "description": "For one change and one role its sums pooled, the members with a figure in one of the two\nyears alone. Two roles of one change count the same rows, so their amounts do not add."
+   },
+   "why": "A schema of the optional `one_year_members` of an analysis answer. No earlier member refers to it."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/RootRead",
+   "base": "<absent>",
+   "head": {
+    "additionalProperties": false,
+    "description": "The dataset version a root reads.",
+    "properties": {
+     "base_content_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the version `content_version` was summed from, where it was",
+      "title": "Base Content Version"
+     },
+     "content_version": {
+      "title": "Content Version",
+      "type": "string"
+     },
+     "spec_id": {
+      "title": "Spec Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "spec_id",
+     "content_version"
+    ],
+    "title": "RootRead",
+    "type": "object"
+   },
+   "why": "A schema of the optional `one_year_members` of an analysis answer. No earlier member refers to it."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/YearFigures",
+   "base": "<absent>",
+   "head": {
+    "additionalProperties": false,
+    "description": "The members with a figure in this year and none in the other.",
+    "properties": {
+     "amount": {
+      "description": "the sum of every counted member's figures",
+      "title": "Amount",
+      "type": "number"
+     },
+     "count": {
+      "minimum": 0.0,
+      "title": "Count",
+      "type": "integer"
+     },
+     "largest": {
+      "description": "the 3 counted members of largest absolute amount, largest first",
+      "items": {
+       "$ref": "#/components/schemas/MemberFigure"
+      },
+      "title": "Largest",
+      "type": "array"
+     }
+    },
+    "required": [
+     "count",
+     "amount",
+     "largest"
+    ],
+    "title": "YearFigures",
+    "type": "object"
+   },
+   "why": "A schema of the optional `one_year_members` of an analysis answer. No earlier member refers to it."
   }
  ],
  "pending": []
