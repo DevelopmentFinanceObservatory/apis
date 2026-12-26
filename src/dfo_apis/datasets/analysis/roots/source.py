@@ -94,6 +94,7 @@ from dfo_apis.datasets.analysis.roots.rendering import (
     root_reporters_summed,
     summed_count,
     trace_composite,
+    trace_datasets,
     with_summed,
 )
 from dfo_apis.datasets.analysis.roots.version_facts import (
@@ -142,6 +143,7 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
 from dfo_apis.datasets.serving.reads.stored_reads import (
     load_stored,
 )
+from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
 from dfo_apis.datasets.versions.manifests.description_record import summed_refs
 from dfo_apis.datasets.versions.manifests.manifest import (
     stored_output_profile,
@@ -542,8 +544,20 @@ class LiveRootSource:
                 sum_refused_by=refused_by,
                 head=resolution.head,
                 pinned=resolution.pinned,
+                newest_year=partial(self._newest_year, resolution),
             ),
             resolution.pinned if resolution.pin_linked is not None else None,
+        )
+
+    def _newest_year(self, resolution: RootPlan) -> int | None:
+        """The newest year the datasets of the version `resolution` reads report for the
+        variables it holds, whatever years its window asked for, from the bound release's
+        coverage (`CoverageIndex.reported_through`). `None` where the version's trace names no
+        dataset or variable, or the coverage lacks one of its variables."""
+        trace = resolution.stored.trace
+        return self._deps.coverage.snapshot().index.reported_through(
+            variables=[ref for ref, count in resolved_variables(trace) if count != 0],
+            provenances=trace_datasets(trace),
         )
 
     def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot | None:

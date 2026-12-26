@@ -23,6 +23,7 @@ from dfo_analysis_engine.run.evaluate import (
     evaluate,
     latest_period_of,
 )
+from dfo_analysis_engine.run.one_year import RootRead
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.admission import pricing
@@ -556,6 +557,7 @@ def _evaluated_tree(
             ref=root.frame,
             frame=frame,
             carried=root.carried if root.carried is not None else CarriedFacts(),
+            read=RootRead(**root.version()),
         )
         for index, (root, frame) in enumerate(zip(ordered, frames, strict=True))
     }
@@ -575,6 +577,7 @@ def _evaluated_tree(
                 overlapping_reporters=overlapping,
                 total_members=party_total_members(codes, ordered),
                 covers=left_out_covers(codes, ordered),
+                newest_year=_newest_year(ordered),
             ),
         )
     except AnalysisRefused as refused:
@@ -596,12 +599,26 @@ def _evaluated_tree(
     return Computed(
         evaluation=evaluation,
         # Without their read handles, so a computed frame has no root's bytes.
-        roots=tuple(replace(root, source=None) for root in ordered),
+        roots=tuple(replace(root, source=None, newest_year=None) for root in ordered),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
         facts_basis=facts_basis(evaluation, order),
         overlapping=overlapping,
     )
+
+
+def _newest_year(roots: Sequence[ResolvedRoot]) -> Callable[[frozenset[int]], int | None]:
+    """The newest year any of the roots at the indices given reports, `None` where one of them
+    does not know its own (`ResolvedRoot.newest_year`)."""
+
+    def of(indices: frozenset[int]) -> int | None:
+        years = [
+            None if (read := roots[index].newest_year) is None else read() for index in indices
+        ]
+        known = [year for year in years if year is not None]
+        return max(known) if known and len(known) == len(years) else None
+
+    return of
 
 
 def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] | None:

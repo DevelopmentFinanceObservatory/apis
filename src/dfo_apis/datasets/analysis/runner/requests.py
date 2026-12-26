@@ -1146,6 +1146,10 @@ class ResolvedRoot:
     # the statistical variables its trace resolved (`recorded_groups`), `None` where it records none. A
     # run's price reads it (`pricing.engine_bytes_per_row`).
     groups: int | None = field(default=None, compare=False)
+    # Reads the newest year the root's datasets report for its variables
+    # (`LiveRootSource._newest_year`), `None` where its source cannot. Called only for a tree
+    # that compares two years of a sum (`Policy.newest_year`).
+    newest_year: Callable[[], int | None] | None = field(default=None, compare=False, repr=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with

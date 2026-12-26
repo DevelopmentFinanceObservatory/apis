@@ -48,7 +48,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
-from dfo_analysis_engine.kernel.columnar import distinct, no_sets
+from dfo_analysis_engine.kernel.columnar import no_sets
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
@@ -73,6 +73,7 @@ from dfo_analysis_engine.run.engine_refusals import CompositeComponent
 from dfo_analysis_engine.run.one_year import (
     Change,
     OneYearMembers,
+    RootRead,
     SummedRows,
     carries_sums,
     change_of,
@@ -122,14 +123,16 @@ _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 class RootFrame:
     """A root frame: the `{spec_id, content_version}` pair a tree's op-specs
     name it by, its rows, for a composite frame, its components as its
-    manifest lists them, and the facts about its measure and periods its
-    manifest states (`calls.CarriedFacts`). The pair's `content_version` is the
+    manifest lists them, the facts about its measure and periods its
+    manifest states (`calls.CarriedFacts`), and the dataset version it was
+    read from (`read`), `None` where that is the pair itself. The pair's `content_version` is the
     `cv_` a verb reading the frame mints over."""
 
     ref: FrameRef
     frame: Frame
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = field(default_factory=CarriedFacts)
+    read: RootRead | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -149,7 +152,9 @@ class Policy:
     (`steps.unranked_counts`). `None` counts none. `covers`, given the same indices, states
     which cells of those roots' data may hold each member an `aggregate` leaves out
     (`dfo_analysis_engine.verbs.leave_out`). `None` refuses every `leave_out` but one on a node
-    marked `REPLAYED`."""
+    marked `REPLAYED`. `newest_year`, given the same indices, gives the newest year the sources
+    of those roots report for the variables read, whatever years the roots hold, and `None`
+    where it is unknown, as it is under a policy without it (`one_year.change_of`)."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -157,6 +162,7 @@ class Policy:
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     covers: Callable[[frozenset[int]], Covers] | None = None
+    newest_year: Callable[[frozenset[int]], int | None] | None = None
 
 
 REPLAYED = "replayed"
@@ -281,6 +287,7 @@ def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) 
 @dataclass(frozen=True, kw_only=True)
 class _Root:
     ref: FrameRef
+    read: RootRead
     input: Input
 
 
@@ -335,6 +342,7 @@ def _admitted_roots(
         root = input_frames[index]
         admitted[index] = _Root(
             ref=root.ref,
+            read=root.read or RootRead(**pair(root.ref)),
             input=admit(
                 root.frame,
                 content_version=root.ref.content_version,
@@ -684,16 +692,15 @@ class _Walk:
         place = (ref.content_version, growth.window_start, growth.window_end, keys)
         if place in self.changes:
             return
+        read_roots = data_roots(node)
+        newest = self.policy.newest_year
         self.changes[place] = change_of(
             growth,
             totals=read.frame,
             ref=ref,
             sums=sums,
-            end_is_latest=all(
-                period <= growth.window_end
-                for index in data_roots(node)
-                for period in distinct(self.roots[index].input.frame.table, TIME_PERIOD_COLUMN)
-            ),
+            roots=tuple(dict.fromkeys(self.roots[index].read for index in sorted(read_roots))),
+            newest_year=None if newest is None else newest(read_roots),
         )
 
 
