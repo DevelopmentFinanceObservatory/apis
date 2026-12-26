@@ -109,7 +109,9 @@ def _inputs(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[
                     "inputs": [{"id": None, "content_version": version} for version in versions]
                 }
             raise version_unknown(version_id, dataset_id)
-        version = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+        version = available_version(
+            tx, dataset_id=dataset_id, version_id=version_id, require_record=True
+        )
         _standing(tx, dataset_id, version_id)
         inputs = recorded_inputs(tx, version_id)
         if not inputs or inputs.keys() != version.inputs.keys():
@@ -142,7 +144,9 @@ def _verify(
         deps.deadline = bounded_deadline(deps.deadline)
         with runtime.store.transaction(deadline=deps.deadline) as tx:
             if dataset_id.startswith("spec_"):
-                available_version(tx, dataset_id=dataset_id, version_id=version_id)
+                available_version(
+                    tx, dataset_id=dataset_id, version_id=version_id, require_record=True
+                )
             _standing(tx, dataset_id, version_id)
         try:
             result = runtime.verify_record(
