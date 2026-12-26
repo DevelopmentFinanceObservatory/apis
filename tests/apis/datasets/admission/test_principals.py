@@ -21,7 +21,7 @@ from dfo_apis.datasets.admission.principals import (
     PublishNotPermitted,
     RefreshNotPermitted,
 )
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PrincipalSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.wire.caller import SERVICE_ACCOUNT_LOG_FIELDS
@@ -114,6 +114,23 @@ def test_parse_compares_every_configured_secret_in_constant_time(
 _ACCOUNT = "test@project.iam.gserviceaccount.com"
 _AUDIENCE = "https://api.step6.test"
 _TOKEN = "encoded.service.token"
+
+
+def test_graph_and_datasets_read_the_same_grants(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATASETS_PRINCIPAL_HEADER", "x-test-principal")
+    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "account")
+    monkeypatch.setenv("DATASETS_SERVICE_TOKEN_AUDIENCE", _AUDIENCE)
+    monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", '{"refresh": ["' + _ACCOUNT + '"]}')
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", _PRINCIPAL)
+
+    grants = PrincipalSettings()
+    assert grants.principal_header == "x-test-principal"
+    assert grants.principal_accounts == {Grant.refresh: frozenset({_ACCOUNT})}
+    assert grants.live_refresh_principal == _PRINCIPAL
+    assert (
+        DatasetsBuildSettings().model_dump(include=set(PrincipalSettings.model_fields))
+        == grants.model_dump()
+    )
 
 
 def _with_service_token(*tokens: str, secret: str | None = _PRINCIPAL) -> Request:

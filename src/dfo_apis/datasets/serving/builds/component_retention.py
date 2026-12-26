@@ -78,6 +78,7 @@ class Write:
     versions: tuple[str, ...]
     keep: bool
     saved: tuple[str, ...] = ()
+    require_keep: bool = False
     keep_existing: bool = False
     checked: bool = True
     moving: bool = False
@@ -196,7 +197,10 @@ def reserve(
             if not _is_spare_input(store, write=write, version_id=version_id, deadline=deadline):
                 raise
             left_out |= _leave_out(store, write=write, version_id=version_id, deadline=deadline)
-        except _PINS_SPENT:
+        except _PINS_SPENT as exc:
+            if write.require_keep:
+                # A snapshot cannot promise a file whose pin the allowance refused.
+                raise ReservationCancelled(write.intent_key) from exc
             left_out |= _leave_out(store, write=write, version_id=version_id, deadline=deadline)
 
 

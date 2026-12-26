@@ -122,6 +122,9 @@ def revision_body(read: StoredComponent, *, private: bool, frozen: bool = False)
         if layout is not None and layout["items"] == body["items"]:
             body["layout"] = layout["cards"]
         body["live"] = read.live
+        if answer := selected.editing_state.get("answer"):
+            body["answer"] = answer
+            body["live"] = "version" not in answer["parts"][0]
     if selected.current and not frozen and selected.drawn_on and selected.drawn_since:
         drawn: dict[str, Any] = {
             "version": selected.drawn_on,
