@@ -36,7 +36,7 @@ from dfo_apis.datasets.serving.builds.native_units import (
     is_ratio,
     names_another_unit,
     native_label,
-    quotient_label,
+    quotient_words,
 )
 from dfo_apis.datasets.serving.builds.price_basis import (
     NativePrices,
@@ -1983,7 +1983,9 @@ def test_a_figure_per_head_is_in_the_currency_of_its_series(money, cell, numerat
         else {"numerator": numerator, "denominator": composed.as_json()["denominator"]}
     )
     names = {**_NAMES, "People": "People"}
-    assert quotient_label(composed, prices.basis_of("dcid:ops_any"), names.get) == label
+    words = quotient_words(composed, prices.basis_of("dcid:ops_any"), names.get)
+    assert (words and words.label) == label
+    assert (words and words.sides) == (label and tuple(label.split(" per ")))
 
 
 @pytest.mark.parametrize(

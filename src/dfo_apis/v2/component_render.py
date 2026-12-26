@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from io import SEEK_END
-from typing import TYPE_CHECKING, Any, BinaryIO, cast
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.analysis.builds.frame_facts import holds_positions
@@ -42,8 +42,7 @@ from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
-from dfo_apis.v2.card_description import beside_rows, beside_warnings
-from dfo_apis.v2.contract import warning_severity
+from dfo_apis.v2.contract import caveat_severity, warning_severity
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -155,8 +154,6 @@ def version_payload(
         component=component,
         names=names,
     )
-    if (description := payload.get("description")) is not None:
-        payload["description"] = beside_rows(description, rows, calculation=bool(version.inputs))
     said = _ordinal(ordinal)
     if (chart := payload.get("chart")) is not None:
         payload["chart"] = stating_ranks(chart, ordinal)
@@ -219,7 +216,7 @@ def stored_payload(
                     # A read draws the version its component already stands on.
                     settled=revision is not None,
                 ),
-                describer=_describer(runtime, revision, stream, deadline=describe_by)
+                describer=_describer(runtime, revision, version, stream, deadline=describe_by)
                 if describe_by is not None and revision is not None
                 else None,
                 ordinal=ordinal,
@@ -259,10 +256,15 @@ def description_deadline() -> float:
 
 
 def _describer(
-    runtime: DatasetsRuntime, revision: ComponentRevision, stream: BinaryIO, *, deadline: float
+    runtime: DatasetsRuntime,
+    revision: ComponentRevision,
+    version: Version,
+    stream: BinaryIO,
+    *,
+    deadline: float,
 ) -> CardDescriber | None:
-    """The describer of `revision`. It reads a stored description by the request's own deadline and
-    makes none after `deadline`."""
+    """The describer of `revision`, drawn from `version`. It reads a stored description by the
+    request's own deadline and makes none after `deadline`."""
     if runtime.enrichment is None:
         return None
     from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
@@ -284,7 +286,13 @@ def _describer(
         return read_canonical_frame(stream.read())
 
     return CardDescriber(
-        reads=reads, component_id=revision.id, revision=revision.revision, frame=frame
+        reads=reads,
+        component_id=revision.id,
+        revision=revision.revision,
+        version=version,
+        warnings=stated_warnings(reader_warnings(version.facts)),
+        severity=caveat_severity,
+        frame=frame,
     )
 
 
@@ -564,9 +572,6 @@ def attach_drawing(
         warnings.append(warning)
     if warnings:
         body["warnings"] = warnings
-        if version is not None and (description := body.get("description")) is not None:
-            trace = cast("Mapping[str, Any]", (version.manifest or {}).get("trace") or {})
-            body["description"] = beside_warnings(description, warnings, trace=trace)
     if version is None:
         return None
     links = body.setdefault("links", {})

@@ -19,6 +19,7 @@ from dfo_descriptions import description_schema
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from pydantic import MISSING
 
+from dfo_data_tools.description.records.card_facts import CardFacts, UnitWords
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     ComposedVariable,
@@ -203,29 +204,39 @@ class Words:
             return {"ref": prop, "label": noun}
         return self.ref(prop, path)
 
-    def unit(self, unit: Unit, path: str) -> Wire | None:
+    def unit(self, unit: Unit, path: str, said: UnitWords | None = None) -> Wire | None:
         """A served unit, with a label on each side; `None` for a unit the data declares
-        none of."""
+        none of. The words are those of `said`, what the rows call the unit, where it has them. A
+        ratio has one unit on both sides."""
         if unit is None:
             return None
-        if isinstance(unit, ComposedUnit):
-            return {
-                "numerator": self._unit_side(unit.numerator, f"{path}.numerator"),
-                "denominator": self._unit_side(unit.denominator, f"{path}.denominator"),
-            }
-        return self._simple_unit(unit, path)
+        if not isinstance(unit, ComposedUnit):
+            return self._simple_unit(unit, path, said.label if said else None)
+        if said is not None and said.ratio:
+            side = self._unit_side(unit.numerator, f"{path}.numerator")
+            return {"numerator": side, "denominator": side}
+        over, under = said.sides if said and said.sides else (None, None)
+        return {
+            "numerator": self._unit_side(unit.numerator, f"{path}.numerator", over),
+            "denominator": self._unit_side(unit.denominator, f"{path}.denominator", under),
+        }
 
-    def _unit_side(self, side: SimpleUnit | VariableSide, path: str) -> Wire:
+    def _unit_side(
+        self, side: SimpleUnit | VariableSide, path: str, said: str | None = None
+    ) -> Wire:
         if isinstance(side, VariableSide):
+            if said is not None:
+                return {"stat_var": side.stat_var, "label": said}
             stored = side.model_dump().get("label")
             return {"stat_var": side.stat_var, **self.label(side.stat_var, path, stored)}
-        return self._simple_unit(side, path)
+        return self._simple_unit(side, path, said)
 
-    def _simple_unit(self, unit: SimpleUnit, path: str) -> Wire:
+    def _simple_unit(self, unit: SimpleUnit, path: str, said: str | None = None) -> Wire:
         held = unit.model_dump()
         ref, currency = held.get("ref"), held.get("currency")
         today = (
-            (self.vocabulary.unit_noun(ref) if ref is not None else None)
+            said
+            or (self.vocabulary.unit_noun(ref) if ref is not None else None)
             or (CURRENCY_NOUNS.get(currency) if currency is not None else None)
             or (self.vocabulary.label(ref) if ref is not None else None)
         )
@@ -446,7 +457,9 @@ def series_unit(series: SeriesFacts, words: Words, path: str = "about.unit") -> 
     return _one_unit([count.unit for count in series.by_source_unit], words, path)
 
 
-def _one_unit(units: Sequence[Unit], words: Words, path: str) -> Wire | None:
+def _one_unit(
+    units: Sequence[Unit], words: Words, path: str, said: UnitWords | None = None
+) -> Wire | None:
     distinct: list[Unit] = []
     for unit in units:
         if unit not in distinct:
@@ -454,7 +467,7 @@ def _one_unit(units: Sequence[Unit], words: Words, path: str) -> Wire | None:
     if len(distinct) > 1:
         words.gap(path)
         return None
-    return words.unit(distinct[0], path) if distinct else None
+    return words.unit(distinct[0], path, said) if distinct else None
 
 
 # Cards
@@ -599,9 +612,17 @@ def _series_codes(series: DrawnSeries, vocabulary: Vocabulary) -> Iterator[tuple
             yield from row.constraint_properties.items()
 
 
-def drawn_unit(selection: SelectionFacts, words: Words) -> Wire | None:
-    """The unit shared by the drawn observation groups. Unknown when the units differ."""
-    return _one_unit([series.unit for series in selection.series], words, "about.unit")
+def drawn_unit(
+    selection: SelectionFacts, words: Words, said: Collection[UnitWords | None] = ()
+) -> Wire | None:
+    """The unit shared by the drawn observation groups, in the words `said` of it. Unknown when
+    the units differ, or their words do."""
+    if len(said) > 1:
+        words.gap("about.unit")
+        return None
+    return _one_unit(
+        [series.unit for series in selection.series], words, "about.unit", next(iter(said), None)
+    )
 
 
 # Source codes
@@ -1184,11 +1205,13 @@ def partial_periods(
     """The `partial_periods` member of `freshness`: each source the version's record marks
     partial (`dfo_apis.datasets.wire.models.manifest.IncompleteAfter`), with the period its import recorded
     only in part, once per source and period, in source order. `[]` when the record marks none,
-    `null` when the version stores no record (`marked` `None`), and no member at all while the
-    pinned schema lacks it (`STATES_PARTIAL_PERIODS`)."""
+    `null` when the version stores no record (`marked` `None`), a gap under `/v2`, and no member at
+    all while the pinned schema lacks it (`STATES_PARTIAL_PERIODS`)."""
     if not STATES_PARTIAL_PERIODS:
         return {}
     if marked is None:
+        if words.v2:
+            words.gap("freshness.partial_periods")
         return {"partial_periods": None}
     pairs = sorted(
         {
@@ -1271,21 +1294,30 @@ def caveats(
     steps: Sequence[Step],
     grain: str | None,
     drawn_entities: Collection[str] = (),
+    opening: Sequence[Wire] = (),
+    card: CardFacts | None = None,
 ) -> list[Wire]:
-    """Each caveat with labelled references and its sentence in `text`, worded from the
-    `steps` a caveat may point at and the version's `grain`. At most `CAVEATS_MAX` are
-    served. A caveat naming more than `CAVEAT_ENTITIES_MAX` entities names that many, those in
-    `drawn_entities` first and the rest in stored order, and counts them all."""
-    served: list[Wire] = []
+    """The caveats of `opening`, then each caveat with labelled references and its sentence in
+    `text`, worded from the `steps` a caveat may point at and the version's `grain`. At most
+    `CAVEATS_MAX` are served. A caveat naming more than `CAVEAT_ENTITIES_MAX` entities names
+    that many, those in `drawn_entities` first and the rest in stored order, and counts them
+    all. With `card` each has its severity, and one that a warning states too is stated by
+    that warning, once."""
+    served: list[Wire] = list(opening[:CAVEATS_MAX])
     for fact in facts:
         if len(served) == CAVEATS_MAX:
             break
+        if card is not None and (warning := card.warnings.get(fact.code or fact.kind)) is not None:
+            if warning not in served:
+                served.append(dict(warning))
+            continue
         entities, count = fact.entities, fact.count
         if len(entities) > CAVEAT_ENTITIES_MAX:
             count = max(count or 0, len(entities))
             entities = sorted(entities, key=lambda ref: ref not in drawn_entities)
             entities = entities[:CAVEAT_ENTITIES_MAX]
-        path = f"caveats.{len(served)}"
+        # The gaps of an `/api` card count its caveats from the end of `opening`.
+        path = f"caveats.{len(served) - (len(opening) if card is None else 0)}"
         caveat: Wire = {"kind": fact.kind}
         if fact.series:
             caveat["series"] = [
@@ -1311,6 +1343,8 @@ def caveats(
             family=words.family,
             parties=words.parties,
         )
+        if card is not None:
+            caveat["severity"] = card.severity(fact.kind)
         served.append(caveat)
     return served
 

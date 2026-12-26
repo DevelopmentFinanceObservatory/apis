@@ -37,6 +37,7 @@ import json
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Final
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
@@ -107,6 +108,8 @@ def describe_steps(
     family: FlowFamily | None = None,
     evidence: Mapping[str, str] | None = None,
     parties: PartyNouns | None = None,
+    units: Mapping[str, Mapping[str, Any]] = MappingProxyType({}),
+    zero_years: Collection[str] = (),
 ) -> DescribedSteps:
     """Word each step and join its labels.
 
@@ -123,6 +126,9 @@ def describe_steps(
             none for any version, the sentences are those of `/v2`: a count says what it counts,
             a count of one is left out where the step dropped nothing, a filter names what it
             keeps, and a window of one period states it once.
+        units: the served unit of each step, by id, whose unit has words of its own.
+        zero_years: the ids of the steps that count a year without a figure as zero, whose
+            sentences do not say that they leave it out.
     """
     if steps is None:
         return DescribedSteps(served=None, gaps=["steps"])
@@ -136,10 +142,11 @@ def describe_steps(
         gaps=gaps,
         evidence=evidence or {},
         parties=parties,
+        zero_years=zero_years,
     ):
         step = words.step
         record = step.model_dump(mode="json")
-        _join_labels(step, record, words)
+        _join_labels(step, record, words, unit=units.get(step.id))
         operation = _OPERATIONS.get(step.op)
         if operation is None:
             gaps.append(f"steps.{step.id}.op")
@@ -415,6 +422,7 @@ def _walk(
     join: Join = _spaced,
     evidence: Mapping[str, str] | None = None,
     parties: PartyNouns | None = None,
+    zero_years: Collection[str] = (),
 ) -> Iterator[_Words]:
     """The words of each step in order, each naming the earlier steps by what they produce,
     with two-sided names joined by `join` and step references worded from `evidence` where
@@ -433,6 +441,7 @@ def _walk(
             join=join,
             evidence=evidence or {},
             parties=parties,
+            zero_years=step.id in zero_years,
         )
         yield words
         earlier[step.id] = step
@@ -496,7 +505,8 @@ def row_sources(steps: Sequence[Step]) -> list[tuple[Step, tuple[str, ...]]]:
 class _Words:
     """One step and the words around it: earlier steps' names, the period and party nouns,
     how a two-sided name joins its sides, and the labels the record kept at mint
-    (`evidence`), by dcid. With `parties` the sentence is one of `/v2` (`describe_steps`)."""
+    (`evidence`), by dcid. With `parties` the sentence is one of `/v2`, and `zero_years` says that
+    the step counts a year without a figure as zero (`describe_steps`)."""
 
     step: Step
     vocabulary: Vocabulary
@@ -508,6 +518,7 @@ class _Words:
     join: Join = _spaced
     evidence: Mapping[str, str] = field(default_factory=dict)
     parties: PartyNouns | None = None
+    zero_years: bool = False
 
     def input_name(self, role: str | None = None) -> str | None:
         """The name of the step's input, or of its input in `role`."""
@@ -1084,12 +1095,9 @@ def _retrieve(words: _Words) -> str:
     return _sentence(f"Retrieved {words.input_words()}", words)
 
 
-BOTH_REPORT: Final = " both report"
-"""What the text of a step of two sides says of the periods it takes."""
-
-
 def _both_report(words: _Words) -> str:
-    return f"for each {words.period()}{BOTH_REPORT}"
+    """The periods that a step of two sides takes."""
+    return f"for each {words.period()}{'' if words.zero_years else ' both report'}"
 
 
 def _sum(words: _Words) -> str:
@@ -1139,12 +1147,9 @@ def _rank(words: _Words) -> str:
     return _sentence(head, words)
 
 
-SKIPS_ABSENT: Final = ", skipping absent values"
-"""What the text of an `aggregate` says of the cells its input lacks."""
-
-
 def _aggregate(words: _Words) -> str:
-    return _sentence(f"Aggregated {words.input_words()}{SKIPS_ABSENT}", words)
+    skipping = "" if words.zero_years else ", skipping absent values"
+    return _sentence(f"Aggregated {words.input_words()}{skipping}", words)
 
 
 _COMPARISONS: Final[Mapping[str, str]] = {
@@ -1586,9 +1591,12 @@ def _join_unit_side(
         words.gaps.append(f"{path}.label")
 
 
-def _join_labels(step: Step, served: _Json, words: _Words) -> None:
+def _join_labels(
+    step: Step, served: _Json, words: _Words, *, unit: Mapping[str, Any] | None
+) -> None:
     """Join today's label, else the stored one, into every reference a served step includes,
-    and name each reference left without one in `gaps`."""
+    and name each reference left without one in `gaps`. `unit` is the step's unit where it has
+    words already."""
     path = f"steps.{step.id}"
     if isinstance(step.input, VersionRef):
         _join_ref(step.input, served["input"], words, f"{path}.input")
@@ -1608,7 +1616,9 @@ def _join_labels(step: Step, served: _Json, words: _Words) -> None:
         for index, item in enumerate(step.entity_coverage):
             entity = served["entity_coverage"][index]["entity"]
             _join_ref(item.entity, entity, words, f"{path}.entity_coverage.{index}.entity")
-    if step.unit is not MISSING:
+    if unit is not None:
+        served["unit"] = dict(unit)
+    elif step.unit is not MISSING:
         _join_unit(step.unit, served["unit"], words, f"{path}.unit")
     if step.converted_from is not MISSING:
         _join_unit(step.converted_from, served["converted_from"], words, f"{path}.converted_from")
