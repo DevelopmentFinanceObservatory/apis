@@ -12648,6 +12648,10 @@
       "$ref": "#/components/schemas/DescriptionUnit",
       "description": "The one unit that every row is in, the same value as description.about.unit of a component that draws them all. ref is the id that the rows carry. Null where the rows are in several units, or where the data declares none. Absent from a version whose build did not state it, which says nothing of its units."
      },
+     "amounts_unit": {
+      "$ref": "#/components/schemas/DescriptionUnit",
+      "description": "The unit of part_value and whole_value, the two amounts that each row of a share was divided from. Present only on a derived version whose rows are those of a share among its own steps. The last step is the share, or a filter, or a rank that gives values of one period each, with only such filters and ranks between. Its preview and its files then have the two amounts as columns. Absent after any other step, after a rank by a value over several periods or one that gives positions, and where the share is a dataset that the version reads as an input. Null where the data declares no unit for them, or the two sides name theirs in other words."
+     },
      "next_page_token": {
       "type": "string",
       "description": "Present when the version has more series than the body lists. GET /v2/datasets/{id}/versions/{cv} with this page_token lists the next ones."
@@ -16133,7 +16137,7 @@
      "period",
      "value"
     ],
-    "description": "One row of a version's facts preview. Each role of the dataset is a member holding the entity's label, such as provider Germany. variable is the variable's label, present only when the rows hold two or more variables.",
+    "description": "One row of a version's facts preview. Each role of the dataset is a member holding the entity's label, such as provider Germany. variable is the variable's label, present only when the rows hold two or more variables. part_value and whole_value are the two amounts of a share and no role.",
     "properties": {
      "period": {
       "type": "string"
@@ -16146,6 +16150,20 @@
      },
      "variable": {
       "type": "string"
+     },
+     "part_value": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "The amount that a share divides, in amounts_unit. Present only where the version states amounts_unit. Null on a row that no division gave."
+     },
+     "whole_value": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "The amount that a share divides by, in amounts_unit. Present and null where part_value is."
      }
     },
     "additionalProperties": {
@@ -16185,6 +16203,20 @@
        "number",
        "null"
       ]
+     },
+     "part_value": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "The amount that a share divides, in the amounts_unit of the version. Present only on the rows of a version that states amounts_unit. Null on a row that no division gave. A component's rows and the frame file leave it out, a calculation cannot read it, and rows_sha256 does not cover it. It is no dimension of the row."
+     },
+     "whole_value": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "The amount that a share divides by. Present and null where part_value is."
      },
      "unit": {
       "type": [

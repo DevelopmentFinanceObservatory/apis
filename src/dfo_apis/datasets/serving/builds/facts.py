@@ -156,7 +156,7 @@ def role_columns(columns: Sequence[str]) -> tuple[str, ...]:
 
 def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
     """Every node a frame names that a label is read for: each role cell, each `StatVar`
-    (bare), each measurement method, each node its units name (`_unit_refs`) and each provenance,
+    (bare), each measurement method, each node its units name (`unit_refs`) and each provenance,
     once each, in first-seen order."""
     refs: dict[str, None] = {}
     for chunk in frame_chunks():
@@ -169,20 +169,21 @@ def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
                 if isinstance(cell, str) and cell:
                     refs[cell.removeprefix(_STAT_VAR_PREFIX)] = None
         if "unit" in table.column_names:
-            refs |= dict.fromkeys(_unit_refs(table.column("unit")))
+            refs |= dict.fromkeys(unit_refs(_unit_cells(table.column("unit"))))
     return list(refs)
 
 
-def _unit_refs(unit: pa.ChunkedArray) -> Iterator[str]:
-    """The nodes the distinct cells of a `unit` column name: a native unit, and each native side
-    of a composed one, with a side's `StatVar` bare. A converted unit names none."""
+def _unit_cells(unit: pa.ChunkedArray) -> Iterable[object]:
+    """The distinct cells of a `unit` column that can name a node."""
     if pa.types.is_struct(unit.type):
         struct = cast("pa.StructType", unit.type)
-        if struct.get_field_index("ref") < 0:
-            return
-        cells: Iterable[object] = unit_cells(unit, unit_codes(unit))
-    else:
-        cells = unit.unique().to_pylist()
+        return () if struct.get_field_index("ref") < 0 else unit_cells(unit, unit_codes(unit))
+    return unit.unique().to_pylist()
+
+
+def unit_refs(cells: Iterable[object]) -> Iterator[str]:
+    """The nodes that `unit` cells name: a native unit, and each native side of a composed one,
+    with a side's `StatVar` bare. A converted unit names none."""
     for cell in cells:
         sides = (cell.numerator, cell.denominator) if isinstance(cell, ComposedUnit) else (cell,)
         for side in sides:
@@ -554,16 +555,32 @@ def unit_facts(
         return None
     table = pq.read_table(io.BytesIO(statistics), columns=["stat_var", "facet"])
     pairs = table.group_by(["stat_var", "facet"]).aggregate([]).to_pylist()
+    return unit_of_cells(
+        [(pair["stat_var"], json.loads(pair["facet"]).get("unit")) for pair in pairs],
+        fields=fields,
+        price_basis=price_basis,
+        quotient_prices=quotient_prices,
+    )
+
+
+def unit_of_cells(
+    cells: Iterable[tuple[str, Any]],
+    *,
+    fields: EntityFields,
+    price_basis: Callable[[object], NativeBasis | None],
+    quotient_prices: PriceBasis | None,
+) -> dict[str, Any] | None:
+    """The one unit of `cells`, each a `stat_var` with a `unit` cell of it in its JSON form, as
+    `unit_facts` states that of the rows of a version."""
     names = {ref: name for ref, each in fields.items() if (name := each.get("label"))}
     units: list[Unit] = []
     said: set[UnitWords | None] = set()
-    for pair in pairs:
-        cell = json.loads(pair["facet"]).get("unit")
+    for stat_var, cell in cells:
         units.append(unit_from_cell(cell))
         said.add(
             unit_words(
                 bare(cell) if isinstance(cell, str) else unit_cell_from_json(cell),
-                price_basis(pair["stat_var"]),
+                price_basis(stat_var),
                 lambda ref: None if names.get(ref) == ref else names.get(ref),
                 quotient_prices=quotient_prices,
             )
@@ -933,6 +950,8 @@ __all__ = [
     "series_entries",
     "trace_facts",
     "unit_facts",
+    "unit_of_cells",
+    "unit_refs",
     "unit_text",
     "unserved_places",
     "version_facts",

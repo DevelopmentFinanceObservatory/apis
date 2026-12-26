@@ -18,6 +18,7 @@ from dfo_spec_kit.identity.core import IdentityError
 
 from dfo_apis.datasets.analysis.builds.lines import party_word
 from dfo_apis.datasets.analysis.builds.variable_names import calculation_words, naming_of
+from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.vocabulary.roles import RoleNoun
@@ -29,8 +30,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The members of a preview row that are no column of the version (`facts.preview_facts`).
-_NOT_COLUMNS = frozenset({"period", "variable", "value"})
+# The members of a preview row that are no column of the version (`build.derived_facts`).
+_NOT_COLUMNS = frozenset({"period", "variable", "value", *AMOUNT_COLUMNS})
 _YEARS = "years"
 
 

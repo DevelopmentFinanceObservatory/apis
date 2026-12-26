@@ -80,7 +80,11 @@ from dfo_analysis_engine.kernel.memberships import (
 )
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
-from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
+from dfo_analysis_engine.paired_verbs.share_of import (
+    DividedAmounts,
+    ShareOfResult,
+    divided_amounts,
+)
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.amounts import (
     FAILED,
@@ -477,7 +481,9 @@ class Evaluation:
     does not have its part, each a fault of its own (`run.amounts`). `amounts` is
     what each row of `frame` adds up, where the policy's `Memberships.with_result` or
     `states_result` asks and a row does not name it itself. Each of the three is `Checked`: what was
-    found, and why the check was cut short where it was. Under the first of the two nothing is."""
+    found, and why the check was cut short where it was. Under the first of the two nothing is.
+    `divided` has the two amounts of each row where the rows are those of a `share_of`
+    (`_keeps_values`) and `states_result` asks."""
 
     ref: FrameRef
     frame: Frame
@@ -494,6 +500,7 @@ class Evaluation:
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
     amounts: Amounts | None = field(default=None, repr=False)
+    divided: DividedAmounts | None = field(default=None, repr=False)
 
 
 def evaluate(
@@ -536,7 +543,12 @@ def evaluate(
             for index, root in roots.items()
         }
     periods = _latest_period(recipe, roots, asked=policy.asked)
-    walk = _Walk(roots=roots, periods=periods, policy=policy)
+    walk = _Walk(
+        roots=roots,
+        periods=periods,
+        policy=policy,
+        states_result=memberships is not None and memberships.states_result,
+    )
     call, tree, carried, known = walk.derived(recipe)
     checking = (
         replace(memberships, failed=functools.cache(memberships.failed))
@@ -547,6 +559,7 @@ def evaluate(
         else None
     )
     twice = _checked(counted_twice, walk.amounts, memberships=checking)
+    divided = walk.divided.get(call.ref.content_version)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -565,6 +578,7 @@ def evaluate(
         amounts=call.amounts
         if memberships is not None and (memberships.with_result or memberships.states_result)
         else None,
+        divided=None if divided is None else divided.beside(call.frame),
     )
 
 
@@ -1027,6 +1041,15 @@ def _one_period(op_spec: OpSpecVariant) -> str | None:
     return None
 
 
+def _keeps_values(op_spec: OpSpecVariant) -> bool:
+    """Whether each row of the step's result has the value of the row of its input with the same
+    members and period: a `filter`, and a `rank` that neither reduces periods to one value nor
+    gives positions."""
+    if isinstance(op_spec, RankOpSpec):
+        return op_spec.aggregation is None and not (op_spec.per_period and op_spec.limit is None)
+    return op_spec.verb == Verb.FILTER
+
+
 def _without_period(
     op_spec: OpSpecVariant, frame: Frame, columns: Sequence[str], *, period: str
 ) -> tuple[DroppedKeys, ...]:
@@ -1049,9 +1072,11 @@ class _Walk:
     roots: Mapping[int, _Root]
     periods: ResolvedPeriods | None
     policy: Policy
+    states_result: bool
     steps: list[EvaluatedStep] = field(default_factory=list)
     amounts: list[tuple[int, Amounts | None]] = field(default_factory=list)
     place_years: dict[str, tuple[PlaceYear, ...]] = field(default_factory=dict)
+    divided: dict[str, DividedAmounts] = field(default_factory=dict)
     reached: int = 0
 
     def _years_before(
@@ -1177,6 +1202,12 @@ class _Walk:
                 for anchor in anchors
             ]
         self.amounts.append((index, call.amounts))
+        if self.states_result:
+            under = self.divided.get(pairs["frame_ref"]["content_version"])
+            if isinstance(call.result, ShareOfResult):
+                self.divided[call.ref.content_version] = divided_amounts(call.result)
+            elif under is not None and _keeps_values(built):
+                self.divided[call.ref.content_version] = under
         self.steps.append(
             EvaluatedStep(
                 node=index,

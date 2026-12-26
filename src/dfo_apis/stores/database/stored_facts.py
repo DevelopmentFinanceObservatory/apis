@@ -36,6 +36,10 @@ give a dataset other rows from the same reads. Each version states the one it wa
 the check for a double count, which change no rows, have a number of their own
 (`memberships.SHARED_AMOUNTS_RULES`)."""
 
+AMOUNT_COLUMNS = ("part_value", "whole_value")
+"""The names by which a version of the rows of a share has the two amounts of each, in its
+preview and in the files that a reader gets. They are no dimension of the rows."""
+
 BUILD = "build"
 """The member of the document that holds `BuildFacts`."""
 
@@ -204,10 +208,14 @@ def stored_facts(
     warnings: Sequence[Mapping[str, object]] = (),
     resolved_periods: Mapping[str, object] | None = None,
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    has_amounts: bool = False,
+    amounts_unit: Mapping[str, object] | None = None,
     build: BuildFacts,
 ) -> dict[str, object]:
     """The document a version stores. A member given as `None`, and `warnings` with none, is left
-    out, but for `unit`, whose `None` says that the rows are in several units or name none."""
+    out, but for `unit`, whose `None` says that the rows are in several units or name none.
+    `amounts_unit` is stated, `None` included, where the version `has_amounts`
+    (`AMOUNT_COLUMNS`)."""
     members: dict[str, object] = {
         "release": release,
         "sentence": sentence or None,
@@ -227,6 +235,7 @@ def stored_facts(
         "facts_format": FACTS_FORMAT,
         **{name: value for name, value in members.items() if value is not None},
         "unit": unit,
+        **({"amounts_unit": amounts_unit} if has_amounts else {}),
         BUILD: build.document,
     }
 
@@ -340,6 +349,7 @@ def build_facts(facts: Mapping[str, object]) -> BuildFacts:
 
 
 __all__ = [
+    "AMOUNT_COLUMNS",
     "BUILD",
     "BUILD_RULES",
     "FACTS_FORMAT",

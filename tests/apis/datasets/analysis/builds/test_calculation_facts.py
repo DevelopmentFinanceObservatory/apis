@@ -75,6 +75,14 @@ def _stated(*, gni_citation, rows=({"period": "2020", "recipient": "Kenya", "val
     return calculation_facts(version, lineage=lineage, enrichment=_NoGraph(), deadline=None)
 
 
+def test_the_amounts_of_a_share_are_no_dimension():
+    row = {"period": "2020", "recipient": "Kenya", "value": 50.0}
+    row |= {"part_value": 1.0, "whole_value": 2.0}
+    assert [each["name"] for each in _stated(gni_citation=[], rows=(row,))["dimensions"]] == [
+        "recipient"
+    ]
+
+
 def test_each_source_is_cited_once_and_nothing_unknown_is_stated():
     """The two inputs share a source and call the recipient by two nouns, and the graph does not
     answer for the name of the country that the sentence needs."""
