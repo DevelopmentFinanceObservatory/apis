@@ -1,5 +1,5 @@
 """A reader's parts, posted back as their restatements with no reader and no query, read
-as the reader's request read them (`normal_form.normalise_read`).
+as the reader's request read them (`corrections.normalise_read`).
 
 Each recorded reading in the banks is read as the parsed door reads a raw_text query a
 reader read (`parsed.read_request`, short of the resolver's party read, whose parts are
@@ -31,10 +31,12 @@ from dfo_apis.search.runtime.clients.parser_contract import (
 from dfo_apis.search.runtime.clients.parser_fallback import SYSTEM_PROMPT
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.state import ScopeIntake
+from search.engine.entry.corrections import read_parser_query
 from search.engine.entry.interpreted import (
     InterpretedPart,
     InterpretedRequest,
     ReaderContext,
+    Reading,
     finished_region,
 )
 from search.engine.entry.parsed import (
@@ -44,7 +46,7 @@ from search.engine.entry.parsed import (
     refuse_unanswerable,
 )
 from search.engine.entry.parsed_fields import negated_words
-from search.engine.entry.parser_parts import parsed_sources_alone, read_parser_query
+from search.engine.entry.parser_parts import parsed_sources_alone
 from search.engine.entry.parser_read import clamped
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from search.engine.region.state import PartExclusions
@@ -131,8 +133,7 @@ def _read(reader: str, query: str, target: dict) -> InterpretedRequest | None:
             reader=ReaderContext(
                 query=query,
                 reader=reader,
-                unclaimed=tuple(reading.unclaimed),
-                every_place=reading.every_place,
+                reading=Reading(unclaimed=reading.unclaimed, every_place=reading.every_place),
             ),
             scope_intakes=intakes,
             table_words=alone.table_words if alone is not None else None,

@@ -33,12 +33,12 @@ from dfo_data_tools.indexes.entity_resolution.types import (
     Resolved,
 )
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.corrections import read_parser_query
 from search.engine.entry.interpreted import InterpretedPart, InterpretedRequest, finished_region
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parser_parts import (
     parser_name_corrections,
     read_parser_parts,
-    read_parser_query,
     with_sectors_read_as_places,
 )
 from search.engine.entry.sector_words import sectors_named
@@ -716,7 +716,7 @@ def test_the_world_by_donor_answers_for_every_place_with_a_note(reply) -> None:
         reading.parts,
         pointer_prefixes=["/input/parts/0"],
         query=query,
-        reader=dataclasses.replace(reader_of(query), every_place=reading.every_place),
+        reader=dataclasses.replace(reader_of(query), reading=reading),
     )
     answer = _answered(read, read.parts[0], role="observationAbout")
     assert (answer.status, answer.unmarked_givers) == ("definite", None)
@@ -1513,7 +1513,7 @@ def test_no_party_of_the_code_index_reads_as_a_sector() -> None:
     index = get_index()
     labels = [row.label for row in index.parties.values() if row.label]
     assert "World Food Programme" in labels
-    assert [label for label in labels if sectors_named(label, index)] == []
+    assert [label for label in labels if sectors_named(label)] == []
 
 
 @pytest.mark.parametrize(
@@ -1552,7 +1552,7 @@ def test_each_abbreviation_that_names_a_purpose_is_a_party_or_a_sector() -> None
         for text in row.synonyms
         if re.fullmatch(r"[A-Z]{2,}(/[A-Z]{2,})*", text)
     }
-    assert {text for text in names if not sectors_named(text, index)} == {
+    assert {text for text in names if not sectors_named(text)} == {
         "ACP/EU", "ASEAN", "FTAA", "HIPC", "SADC", "UNDPA", "UNDPKO", "WFP", "WTO",
     }  # fmt: skip
     assert names >= {"AIDS", "HIV", "ICT", "STD"}

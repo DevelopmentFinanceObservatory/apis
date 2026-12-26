@@ -33,7 +33,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
-    PARSED_MAX_PARTS,
     ParsedInput,
     ParsedPart,
 )
@@ -57,7 +56,6 @@ from dfo_apis.search.runtime.errors import (
     LLMOutputInvalid,
     QuestionUnread,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.conjoin import VARIABLES_CLAMPED
 from search.engine.entry.clause_places import (
     asked_places,
@@ -65,19 +63,17 @@ from search.engine.entry.clause_places import (
     merges_clauses,
     misreads_clauses,
 )
-from search.engine.entry.currency_words import with_written_currencies
+from search.engine.entry.corrections import read_parts
 from search.engine.entry.entity_guard import (
     drops_every_place,
     unsupported_entities,
     with_english_names,
 )
-from search.engine.entry.invented_years import without_invented_years
 from search.engine.entry.params import ReadRecord
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
 from search.engine.entry.parsed_fields import measure_left_out
-from search.engine.entry.parser_parts import claimed_words
-from search.engine.entry.part_caps import PART_CAPS, dropped_warnings
-from search.engine.entry.sector_words import with_compared_apart, with_written_codes
+from search.engine.entry.part_caps import PART_CAPS, dropped_warnings, most_parts
+from search.engine.entry.question_words import question_words
 from search.engine.entry.studio_routing import RouteRecord
 from search.engine.region.state import qualifier_dropped_warning
 
@@ -149,11 +145,6 @@ def expected_reader() -> tuple[str, str | None]:
     return parser_reader(), None
 
 
-def _most_parts() -> int:
-    """The parts one request may have."""
-    return min(settings().max_variables, PARSED_MAX_PARTS)
-
-
 def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
     """`parsed`, a parsed-door request body, with its first `max_variables` parts (at most
     `PARSED_MAX_PARTS`) and each part's first qualifiers, breakdowns, purpose codes,
@@ -168,7 +159,7 @@ def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]
     if not isinstance(parts, list):
         return parsed, ()
     warnings: list[Warning] = []
-    cap = _most_parts()
+    cap = most_parts()
     if len(parts) > cap:
         warnings.append(
             Warning(
@@ -202,11 +193,8 @@ def _request(
     route_record: RouteRecord | None,
 ) -> tuple[ParsedInput, tuple[Warning, ...]]:
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
-    clamped (`clamped`), with the clamp's warnings, without the years `query` does not give
-    (`invented_years.without_invented_years`), with the purpose codes that `query` writes and
-    `target` leaves out (`sector_words.with_written_codes`), a part for each of the sectors that
-    `query` compares (`sector_words.with_compared_apart`), and the currencies that `query` names
-    (`currency_words.with_written_currencies`), with a warning for each no part takes. Without
+    clamped (`clamped`) and corrected (`corrections.read_parts`), with a warning for each cut and
+    each word of `query` that no part takes. Without
     `routing` the request's `analysis` is dropped, so the answer has no route. With it,
     `route_record` notes the route the analysis reads as.
 
@@ -216,22 +204,13 @@ def _request(
         EngineInputError: The door refuses it before any read (`refuse_unanswerable`).
     """
     for part in target.parts if target.kind == "resolution" else ():
-        if part.measure and measure_left_out(part.measure, part.qualifiers, query=query):
+        if part.measure and measure_left_out(question_words(query), part.measure, part.qualifiers):
             raise MeasureLeftOut(part.measure)
     body, warnings = clamped(door_request(target, query=query))
     request = ParsedInput.model_validate(body)
-    warnings = (*warnings, *map(qualifier_dropped_warning, target.unread))
-    parts = without_invented_years(request.parts, query=query)
-    parts = with_written_codes(
-        parts,
-        query=query,
-        claimed=[claimed_words([part], entities=False) for part in parts],
-        index=get_index(),
-    )
-    parts = with_compared_apart(parts, query=query, most=_most_parts(), index=get_index())
-    parts, unread_currencies = with_written_currencies(parts, query=query)
-    warnings = (*warnings, *map(qualifier_dropped_warning, unread_currencies))
-    request = request.model_copy(update={"parts": parts})
+    reading = read_parts(request.parts, query=query)
+    warnings = (*warnings, *map(qualifier_dropped_warning, (*target.unread, *reading.unread)))
+    request = request.model_copy(update={"parts": reading.parts})
     refuse_unanswerable(request)
     if not routing:
         request = request.model_copy(update={"analysis": "none"})
@@ -247,9 +226,10 @@ def misreading(request: ParsedInput, *, query: str) -> str | None:
     stands."""
     if request.target_kind != "resolution":
         return None
-    if lost_places(request.parts, query=query):
+    words = question_words(query)
+    if lost_places(words, request.parts):
         return ENTITY_DROPPED
-    if misreads_clauses(request.parts, query=query, index=get_index()):
+    if misreads_clauses(words, request.parts):
         return CLAUSES_MISREAD
     return None
 
@@ -260,12 +240,13 @@ def _misreading_warnings(parts: Sequence[ParsedPart], *, query: str) -> list[War
     (`clause_places.merges_clauses`). A name in a longer one ("Bank of Uganda") asks for no
     place (`clause_places.asked_places`). A sector they lack is stated with the codes
     (`sector_words.with_sector_words`)."""
-    asked = asked_places(query, parts, index=get_index())
-    lost = [place for place in lost_places(parts, query=query) if place in asked]
+    words = question_words(query)
+    asked = asked_places(words, parts)
+    lost = [place for place in lost_places(words, parts) if place in asked]
     names = dict.fromkeys(query[place.start : place.end] for place in lost)
     if names:
         return [qualifier_dropped_warning(name) for name in names]
-    if not merges_clauses(parts, query=query, index=get_index()):
+    if not merges_clauses(words, parts):
         return []
     message = (
         "The question asks for different places in different parts, and a place may stand with "

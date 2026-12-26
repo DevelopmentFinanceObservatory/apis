@@ -17,6 +17,7 @@ from dfo_apis.search.runtime.clients.parser_fallback import FallbackRead
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputInvalid, QuestionUnread
 from search.engine.entry import parser_read
 from search.engine.entry.clause_places import lost_places
+from search.engine.entry.question_words import question_words
 from tests.fixtures import FakeLLM
 
 
@@ -388,7 +389,7 @@ def test_a_donor_the_second_reader_settles_is_not_stated(monkeypatch) -> None:
     ],
 )
 def test_a_place_read_as_something_else_is_not_lost(query, part) -> None:
-    assert lost_places(_read(_target(part), query).parts, query=query) == ()
+    assert lost_places(question_words(query), _read(_target(part), query).parts) == ()
 
 
 @pytest.mark.parametrize(

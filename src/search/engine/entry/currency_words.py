@@ -14,6 +14,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
 from rapidfuzz.distance import OSA
 
@@ -37,7 +38,9 @@ from dfo_data_tools.indexes.unit_words.currency_nouns import (
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from search.engine.entry.currency_names import CURRENCY_NAMES_BY_CODE
 from search.engine.entry.entity_guard import country_names
-from search.engine.entry.parser_parts import claimed_words
+
+if TYPE_CHECKING:
+    from search.engine.entry.question_words import QuestionWords
 
 _LOCAL = "local"
 _PPP = "PPP"
@@ -503,10 +506,10 @@ def _prices_in(words: Sequence[_Word]) -> tuple[PricesKind | None, int | None]:
 
 
 def with_written_currencies(
-    parts: Sequence[ParsedPart], *, query: str
+    words: QuestionWords, parts: Sequence[ParsedPart]
 ) -> tuple[list[ParsedPart], tuple[str, ...]]:
-    """`parts`, a reader's of `query`, each in a currency that `query` names, and the words for a
-    currency that no part's unit is in.
+    """`parts`, each in a currency that the question names, and the words for a currency
+    that no part's unit is in.
 
     A part keeps the reader's code where the question's words mean it (`_in_currency`). Any other
     gives way to the one they name as the unit. Of several, each part takes its own: the one its
@@ -521,13 +524,13 @@ def with_written_currencies(
     noun ("Kenyan shilings"), and for "PPP"."""
     kept = list(parts)
     codes = [part.unit.currency if part.unit is not None else None for part in parts]
-    named = currency_mentions(query)
+    named = words.currencies
     mentions = [each for each in named if each.unit] or [each for each in named if each.trails]
     if not mentions or not (mentions[0].unit or any(codes)):
-        return _without_unnamed(kept, query=query, named=named)
+        return _without_unnamed(words, kept)
 
     own = _codes_of_places(kept)
-    words = [word.key for word in _words(query)]
+    keys = [word.key for word in _words(words.query)]
     taken: dict[int, int] = {}
     for i, code in enumerate(codes):
         fits = [
@@ -554,16 +557,16 @@ def with_written_currencies(
         kept[i] = _with_currency(part, None)
         if (
             i in taken
-            and (read := _in_currency(part, mentions[taken[i]], own=own, query=words)) is not None
+            and (read := _in_currency(part, mentions[taken[i]], own=own, query=keys)) is not None
         ):
-            kept[i] = _with_its_dates(read, part, mentions[taken[i]], query=query)
+            kept[i] = _with_its_dates(read, part, mentions[taken[i]], query=words.query)
             used.add(mentions[taken[i]].codes)
     unread = [
         mention.text
         for mention in mentions
         if mention.codes not in used
         and not any(
-            writes_words(text, mention.text) for text in claimed_words(kept, entities=False)
+            writes_words(text, mention.text) for text in words.claimed(kept, entities=False)
         )
     ]
     return kept, tuple(dict.fromkeys(unread))
@@ -660,26 +663,26 @@ def _with_currency(part: ParsedPart, code: str | None) -> ParsedPart:
 
 
 def _without_unnamed(
-    parts: list[ParsedPart], *, query: str, named: Sequence[CurrencyMention]
+    words: QuestionWords, parts: list[ParsedPart]
 ) -> tuple[list[ParsedPart], tuple[str, ...]]:
-    """`parts` without each currency that no word of `query` supports, and the words after "in"
-    that no field of theirs holds, which may have meant it. The currencies `named`, none of them a
+    """`parts` without each currency that no word of the question supports, and the words after "in"
+    that no field of theirs holds, which may have meant it. The currencies it names, none of them a
     unit, support theirs, and words `aside` do not."""
-    asides = [each for each in named if each.aside]
-    words = [
+    asides = [each for each in words.currencies if each.aside]
+    keys = [
         word.key
-        for word in _words(query)
+        for word in _words(words.query)
         if not any(each.start <= word.start < each.end for each in asides)
     ]
-    held = frozenset().union(*(each.codes for each in named if not each.aside))
+    held = frozenset().union(*(each.codes for each in words.currencies if not each.aside))
     dropped = False
     for i, part in enumerate(parts):
         code = part.unit.currency if part.unit is not None else None
-        if code is None or code in held or _supported(code, words):
+        if code is None or code in held or _supported(code, keys):
             continue
         parts[i] = _with_currency(part, None)
         dropped = True
-    return parts, tuple(_unread_units(parts, query=query)) if dropped else ()
+    return parts, tuple(_unread_units(words, parts)) if dropped else ()
 
 
 def _supported(code: str, words: Sequence[str]) -> bool:
@@ -699,9 +702,9 @@ def _supported(code: str, words: Sequence[str]) -> bool:
     return any(len(head) >= 5 and OSA.distance(head, word) <= 1 for head in heads for word in words)
 
 
-def _unread_units(parts: Sequence[ParsedPart], *, query: str) -> Iterator[str]:
-    """The stretches of `query` after "in" with a word that no field of `parts` holds."""
-    for stretch in unclaimed_stretches(query, claimed=claimed_words(parts)):
-        before = _words(query[: query.find(stretch)])
+def _unread_units(words: QuestionWords, parts: Sequence[ParsedPart]) -> Iterator[str]:
+    """The stretches of the question after "in" with a word that no field of `parts` holds."""
+    for stretch in unclaimed_stretches(words.query, claimed=words.claimed(parts)):
+        before = _words(words.query[: words.query.find(stretch)])
         if before and before[-1].key in _UNIT_LEAD | {"("}:
             yield stretch
