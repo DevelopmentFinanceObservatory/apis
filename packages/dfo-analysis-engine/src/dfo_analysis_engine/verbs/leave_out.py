@@ -401,7 +401,7 @@ def without_members(
     pooled = [one for one in named if not one.listed]
     return kept, LeavingOut(
         members=tuple(members),
-        periods=tuple(distinct(table, TIME_PERIOD_COLUMN)),
+        periods=tuple(distinct(without_listed(table, named), TIME_PERIOD_COLUMN)),
         residuals_kept=_residuals_kept(kept, pooled),
         cells_kept=tuple(
             (column, tuple(sorted(distinct(kept, column))))

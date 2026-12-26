@@ -353,6 +353,42 @@ def test_a_sum_that_lists_a_column_lists_every_member_but_those_named(
         }
 
 
+def test_a_year_only_a_member_not_listed_fills_is_no_gap_of_one_the_sum_adds_up_without() -> None:
+    frame = Frame.build(
+        role_keys=[_PLACE, _SECTOR],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                _PLACE: place,
+                _SECTOR: sector,
+                "time_period": year,
+                "value": 1,
+            }
+            for place, sector, year in (
+                ("dcid:country/KEN", "B01", "2023"),
+                ("dcid:country/UGA", "A01", "2024"),
+                ("dcid:country/UGA", "B01", "2024"),
+            )
+        ],
+    )
+    named = [
+        {"column": _PLACE, "values": ["dcid:country/KEN"]},
+        {"column": _SECTOR, "values": ["A01"]},
+    ]
+    evaluation = _run(
+        frame,
+        _PLACE,
+        [],
+        _NONE,
+        group_by=[_PLACE, "time_period"],
+        leave_out=with_coverage(named, _NONE, grouped=[_PLACE]),
+    )
+
+    (step,) = evaluation.steps
+    assert step.step is not None
+    assert "periods_short_of_left_out" not in step.step.kept
+
+
 def test_a_year_or_a_gap_of_a_member_not_listed_lowers_no_coverage() -> None:
     """The one figure of the United States is alone in its year, which fills half the grid."""
     frame = _donors(_UK, _FRANCE, _member("dcid:USA", "2023", 100))
