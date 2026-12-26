@@ -59,10 +59,12 @@ from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_TOTAL_MAX,
     JOB_KINDS,
     JOB_MAX_ATTEMPTS,
+    LiveJobStore,
     insert_file_job,
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.store import fail_abandoned_operations
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.wire.models.mint import Scope
@@ -85,7 +87,7 @@ from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2.citation_links import landing_page
-from dfo_apis.v2.component_render import version_payload
+from dfo_apis.v2.component_render import attach_drawing, version_payload
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.versions import wire_time
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
@@ -2599,6 +2601,106 @@ def test_a_check_of_a_stored_version_ends_in_a_record_and_leaves_the_version_ser
     later = _build(rig, over)
     assert (later.status_code, later.json()["id"]) == (200, stored)
     assert len(_pending(over)) == (kind == _PASSING)
+
+
+def test_the_daily_refresh_checks_an_earlier_version_that_a_card_is_fixed_to(rig, monkeypatch):
+    """It adds the years of a debt, and was stored with no word of it. The dataset has a later
+    version, and the card shows the caution of the one it is fixed to."""
+    faulty, stored = _refused_head(rig, monkeypatch)
+    later = "cv_" + "f" * 32
+    check = {"rules": SHARED_AMOUNTS_RULES}
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, inputs, manifest) SELECT %s, dataset_id, built_at, read_at, "
+        "release, release_read_at, jsonb_set(facts, '{build,check}', %s::jsonb), files, inputs, "
+        "manifest FROM datasets.v2_version WHERE id = %s",
+        later,
+        json.dumps(check),
+        stored,
+    )
+    _sql(
+        "UPDATE datasets.v2_dataset SET latest_version = %s, stale_at = NULL WHERE dataset_id = %s",
+        later,
+        faulty,
+    )
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    tasks = FakeTaskClient()
+
+    def refresh() -> tuple[int, int]:
+        return upkeep.run_refresh_live_components(
+            store=rig.store, task_client=tasks, job_store=rig.runtime.job_store
+        )
+
+    def row() -> tuple:
+        [found] = _sql(
+            "SELECT files, built_at, expires_at, inputs, facts ->> 'rows_sha256' "
+            "FROM datasets.v2_version WHERE id = %s",
+            stored,
+        )
+        return tuple(found)
+
+    assert refresh() == (0, 0)
+    hold = "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) VALUES (%s, %s, %s)"
+    for version in (stored, later):
+        _sql(hold, version, "component", "comp_" + "0" * 26)
+    before = row()
+    block = (
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'test')"
+    )
+    _sql(block, faulty, "cv_" + "e" * 32)
+    assert refresh() == (0, 0)
+    _sql("DELETE FROM datasets.dataset_block WHERE dataset_id = %s", faulty)
+
+    assert refresh() == (1, 0)
+
+    [(job_id, _)] = [each[:2] for each in tasks.enqueued]
+    job = rig.runtime.job_store.get(job_id)
+    assert (job.mode, job.priority) == (f"rebuild:{stored}", "background")
+    assert _deliver(rig, job_id).status == "succeeded"
+    assert (row(), _latest(rig, faulty)) == (before, later)
+    component = SimpleNamespace(
+        id="comp_" + "0" * 26,
+        revision=1,
+        kind="note",
+        current=True,
+        owner_kind="user",
+        drawn_version=stored,
+        drawn_on=stored,
+        frame_spec_id=None,
+        frame_content_version=None,
+        editing_state={},
+    )
+    card = {"source": {"dataset": faulty, "version": stored}, "drawn_on": {"version": stored}}
+    with rig.runtime.request_scope():
+        attach_drawing(card, component, runtime=rig.runtime, legacy_frames=lambda: None)
+    assert [each["params"]["cause"] for each in card["warnings"] if "params" in each] == [
+        "stock_added_over_years"
+    ]
+    assert refresh() == (0, 0)
+
+
+def test_a_pass_queues_the_oldest_checks_up_to_its_limit_and_a_full_backlog_fails_nothing(
+    rig, monkeypatch
+):
+    summed = _derived(rig, {"inputs": {"aid": _base(rig)}, "steps": [_SUM]})
+    due = [_due_check(rig), (summed, _build(rig, summed).json()["id"])]
+    for days, (_, version) in zip((1, 2), due, strict=True):
+        _sql(
+            "UPDATE datasets.v2_version SET cited_at = now(), expires_at = NULL, "
+            "facts = facts #- '{build,check}', "
+            "built_at = now() - make_interval(days => %s) WHERE id = %s",
+            days,
+            version,
+        )
+    newer, older = ((dataset, f"rebuild:{version}") for dataset, version in due)
+    assert upkeep.pinned_checks_due(rig.store) == [older, newer]
+    monkeypatch.setattr(upkeep, "PINNED_CHECKS_BATCH", 1)
+    assert upkeep.pinned_checks_due(rig.store) == [older]
+
+    full = LiveJobStore(store=rig.store, backlog_max=0, deadline_seconds=60)
+    tasks = FakeTaskClient()
+    assert upkeep.enqueue_pinned_checks(rig.store, jobs=full, task_client=tasks) == (0, 0)
 
 
 def _due_check(rig) -> tuple[str, str]:

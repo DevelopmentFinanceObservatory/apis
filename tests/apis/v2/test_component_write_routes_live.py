@@ -249,9 +249,20 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
         json.dumps(refusal),
         rig.dataset,
     )
-    held = client.get(live).json()
-    assert held["drawn_on"]["stale_reason"] == "stock_added_over_years"
-    assert schema_errors("Component", held) == []
+    for cause, reason in (
+        ("stock_added_over_years", "stock_added_over_years"),
+        ("unit_heterogeneous", "unlike_units"),
+        ("composed_unit_sum_unsupported", "ratio_added_over_years"),
+    ):
+        _sql(
+            "UPDATE datasets.v2_dataset SET head_refused = "
+            "jsonb_set(head_refused, '{problem,cause}', to_jsonb(%s::text)) WHERE dataset_id = %s",
+            cause,
+            rig.dataset,
+        )
+        held = client.get(live).json()
+        assert held["drawn_on"]["stale_reason"] == reason
+        assert schema_errors("Component", held) == []
     # A build is due again, and nothing is known of how it ends.
     _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
     behind = client.get(live)
