@@ -23,8 +23,9 @@ anonymous and ownerless, even when its relay has a Datasets grant.
 At the `RATE_WINDOW` site (`address_caller`), a refused request is counted for its rate headers
 under the address a relay names, else the client address. It names no caller to serve.
 
-A first-party operation under `/internal/presentation/` or `/internal/graph/` admits its
-caller by `admit_operation`: a Datasets principal proof holding the `refresh` grant.
+A private operation checks the required grant before reading the request.
+When the relay also vouches for a visitor, the visitor's key determines the limit.
+A visitor token still takes precedence.
 
 The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under.
 It is a first-party principal's label, else the resolved caller key, with an anonymous caller's
@@ -255,6 +256,11 @@ def _resolve(request: Request, site: Site, inputs: _Inputs) -> V2Caller:
                 if visitor := _verified_visitor(request):
                     return _visitor_caller(request, visitor, inputs)
             case Source.DATASETS_GRANT:
+                # A protected operation already checked the grant. If the relay also
+                # names a caller, verify that proof and charge the visitor below.
+                admitted = getattr(request.state, "principal", None)
+                if admitted is not None and request.headers.getlist(CALLER_PRINCIPAL_HEADER):
+                    continue
                 principal = inputs.principal(request)
                 if principal is not None and principal.grants and principal.label is not None:
                     return _proved(Credential.DATASETS_GRANT, principal.label)
