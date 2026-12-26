@@ -62,9 +62,9 @@ def _counting_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     reads: list[str] = []
     real = stored_scope.read_stored_scope
 
-    def counted(identity, *, coverage):
+    def counted(identity, *, coverage, identity_version):
         reads.append(identity.model_dump_json())
-        return real(identity, coverage=coverage)
+        return real(identity, coverage=coverage, identity_version=identity_version)
 
     monkeypatch.setattr(edits, "read_stored_scope", counted)
     return reads

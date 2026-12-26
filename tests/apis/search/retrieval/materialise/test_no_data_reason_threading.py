@@ -106,7 +106,7 @@ def _run(
                 return alternate_unsupported
             elif alternate_reason is not None:
                 return NoDataDraft(reason=alternate_reason)
-            return _real_materialise(shape, *args, identity_version="spec1", **kwargs)
+            return _real_materialise(shape, *args, **kwargs)
 
         assert monkeypatch is not None
         monkeypatch.setattr("search.engine.region.materialise_step.materialise", _fake_materialise)

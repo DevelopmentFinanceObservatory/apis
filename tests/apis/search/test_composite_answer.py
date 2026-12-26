@@ -169,6 +169,7 @@ class _Components:
     def __call__(
         self,
         *,
+        identity_version: object,
         inp: ResubmitIdentityPayload,
         graph: object,
         sdmx: object,

@@ -501,6 +501,7 @@ def _promote_state(graph: FakeGraph, slots: list[Slot]) -> _PromoteState:
     """A resubmit's state over `graph`, whose StatVars the member walk reads."""
     _spec_id, identity = _flow_identity(slots)
     return _PromoteState(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=cast(Any, graph),
         sdmx=cast(Any, None),

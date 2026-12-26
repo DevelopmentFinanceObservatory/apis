@@ -486,7 +486,7 @@ def test_a_finished_answer_decided_again_chooses_no_composite(
 
     def deciding(spec: Any, **kwargs: Any) -> Any:
         decided_again.append(spec.spec_id)
-        return decide_spec_scope(spec, identity_version="spec1", **kwargs)
+        return decide_spec_scope(spec, **kwargs)
 
     monkeypatch.setattr(scope_decision, "decide_spec_scope", deciding)
     related, release = slow_related_reads(monkeypatch)
@@ -785,6 +785,7 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
         slot_keys=(),
     )
     state = SimpleNamespace(
+        identity_version="spec1",
         shape_draft=shape,
         bindings=(),
         default_presence=None,

@@ -456,15 +456,15 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             from dfo_apis.graph.reads.deps import GraphDepsCell
 
             graph_deps = GraphDepsCell()
-        if (
-            flags.datasets_surface
-            or flags.presentation_surface
-            or flags.v2_mount_search
-            or flags.v2_mount_graph
-        ):
+        if flags.datasets_surface or flags.presentation_surface or flags.v2_mount_search:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
+        grant_settings = settings
+        if grant_settings is None and flags.v2_mount_graph:
+            from dfo_apis.datasets.runtime.config import PrincipalSettings
+
+            grant_settings = PrincipalSettings()
         if flags.datasets_surface:
             link = datasets_link(with_doors=with_doors)
         v2: FastAPI | None = None
@@ -483,8 +483,8 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
                 datasets_deps=link.cell if link is not None else None,
                 component_writes=component_writes,
                 search_deps=search_deps,
-                read_principals=Principals.resolve(settings=settings)
-                if (flags.v2_mount_search or flags.v2_mount_graph) and settings is not None
+                read_principals=Principals.resolve(settings=grant_settings)
+                if (flags.v2_mount_search or flags.v2_mount_graph) and grant_settings is not None
                 else None,
                 graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
@@ -520,7 +520,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             title="DFO APIs",
             version="1.0",
         )
-        if settings is not None and settings.service_token_audience:
+        if grant_settings is not None and grant_settings.service_token_audience:
             from dfo_apis.datasets.admission.principals import (
                 ObserveServiceAccount,
                 Principals,
@@ -536,7 +536,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
 
             app.add_middleware(
                 ObserveServiceAccount,
-                principals=Principals.resolve(settings=settings),
+                principals=Principals.resolve(settings=grant_settings),
                 unavailable=service_account_unavailable,
             )
         if v2 is not None:

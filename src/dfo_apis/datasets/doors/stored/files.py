@@ -76,8 +76,8 @@ from dfo_apis.datasets.doors import routing  # noqa: F401
 from dfo_apis.datasets.doors.examples import ContentVersionPath, DigestPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from dfo_apis.datasets.doors.minting.definition import request_definition_deps, run_retrieval
-from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
+from dfo_apis.datasets.execution.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.frames.frame_name import complete_rendering
 from dfo_apis.datasets.frames.party_totals import PartyTotalsCut
 from dfo_apis.datasets.frames.query_options import (

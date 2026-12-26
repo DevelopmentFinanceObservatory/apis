@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from datetime import timedelta
 
 from dfo_apis.datasets.execution.deps import MATERIALISE_RAW_FETCH_GUARD_ROWS, Deps
 from dfo_apis.datasets.execution.registration import classify_register_exception
+from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.serving.heads.heads import rehydrate_stored, served_spec
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
 )
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
@@ -68,3 +73,15 @@ def definition_deps(deps: Deps, *, deadline: float | None) -> DefinitionDeps:
         version_lister=deps.version_lister,
         variable_breadth=deps.variable_breadth,
     )
+
+
+def resolve_spec_requests(
+    *, spec_id: str, deps: DefinitionDeps
+) -> tuple[StoredDefinition, Sequence[MaterialisationRequest]]:
+    """Read a registered spec's served definition and rehydrate it.
+
+    Use the same resolution timing as a synchronous retrieval.
+    """
+    with phase("resolve"):
+        stored = served_spec(spec_id=spec_id, deps=deps)
+        return stored, rehydrate_stored(stored, deps=deps)

@@ -4,7 +4,7 @@ The worker admits the operation itself, then calls `current.serve_current` with 
 so the sync budget is not checked again and no `OperationSubmitted` is raised. The head rule is
 the doors': a current head that has the request's rendering answers with no fetch, and a
 rebuild records the version and advances the head, so the next GET of the dataset is a head
-hit. It reuses the request resolver from `dfo_apis.datasets.doors.minting.definition`, which resolves the
+hit. It reuses the request resolver from `dfo_apis.datasets.execution.definition`, which resolves the
 operation's subject to its served definition. A definition resolves its members as the door
 does, from the identity alone. When they differ from the `member_dcids` its
 operation stored, the graph changed after submission: the row fails retryable with
@@ -75,7 +75,7 @@ from dfo_apis.datasets.admission.admission import (
     refuse_async_over_ceiling,
     sync_estimate,
 )
-from dfo_apis.datasets.doors.minting.definition import (
+from dfo_apis.datasets.execution.definition import (
     classify_definition_exception,
     resolve_spec_requests,
 )

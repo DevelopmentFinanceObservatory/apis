@@ -137,6 +137,7 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
     async def _fake_resolve_async(
         request,
         *,
+        identity_version,
         graph=None,
         resolver=None,
         admission=None,
@@ -160,7 +161,7 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
         diag = make_diagnostics("test-build", [], {}, 0)
         shape = {"kind": "statvar_schema", "population_type": "sh1"}
         definition = build_unsupported_definition(
-            shape, [], identity_version="spec1", entities=None, requested_window=None
+            shape, [], identity_version=identity_version, entities=None, requested_window=None
         )
         part = build_unsupported_part(
             "unit_request_unsupported",

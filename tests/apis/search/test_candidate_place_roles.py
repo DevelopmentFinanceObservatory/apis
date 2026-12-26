@@ -3571,6 +3571,7 @@ def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatc
         )
     }
     state = SimpleNamespace(
+        identity_version="spec1",
         place=SimpleNamespace(
             roles=SimpleNamespace(resolved_entities={"financingRecipient": [_GHA]})
         ),

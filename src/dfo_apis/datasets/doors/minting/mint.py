@@ -27,7 +27,7 @@ Any other value, or none, admits it as above.
 
 The door reads its clients and stores from the surface's `Deps` and builds none. Exception
 mapping is in `dfo_apis.datasets.wire.refusals.mint` and its inventory in
-`dfo_apis.datasets.doors.minting.mint_inventory`.
+`dfo_apis.datasets.execution.mint_inventory`.
 """
 
 from __future__ import annotations
@@ -51,15 +51,15 @@ from dfo_apis.datasets.doors.minting.definition import (
     ROUTE_EXCEPTION_EXEMPLARS,
     ROUTE_EXCEPTION_TYPES,
 )
-from dfo_apis.datasets.doors.minting.mint_inventory import (
-    MINT_EXCEPTION_EXEMPLARS,
-    MINT_EXCEPTION_TYPES,
-)
 from dfo_apis.datasets.doors.minting.operation_response import (
     operation_submitted_resource,
     retry_after_headers,
 )
 from dfo_apis.datasets.execution.deps import MATERIALISE_RAW_FETCH_GUARD_ROWS, Deps, DepsCell
+from dfo_apis.datasets.execution.mint_inventory import (
+    MINT_EXCEPTION_EXEMPLARS,
+    MINT_EXCEPTION_TYPES,
+)
 from dfo_apis.datasets.models.manifest import Manifest
 from dfo_apis.datasets.render.reshape import check_options_supported
 from dfo_apis.datasets.render.retention import retaining

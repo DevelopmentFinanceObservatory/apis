@@ -255,6 +255,9 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
 
 
 def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
+    monkeypatch.delenv("DFO_PUBLIC_SITE_URL", raising=False)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
+    monkeypatch.setenv("DFO_PRESENTATION_SURFACE", "false")
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
     monkeypatch.setenv("DFO_V2_MOUNT_GRAPH", "true")
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "false")
@@ -299,6 +302,7 @@ import sys
 for folder in sys.argv[1:]:
     sys.modules[folder.removeprefix('src/').replace('/', '.')] = None
 from dfo_apis.app import create_app
+from dfo_apis.datasets.doors.worker import runner
 from fastapi.testclient import TestClient
 client = TestClient(create_app(with_doors=False))
 paths = client.get('/v2/openapi.json').json()['paths']

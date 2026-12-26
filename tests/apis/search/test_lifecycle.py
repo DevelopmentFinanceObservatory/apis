@@ -617,7 +617,8 @@ class TestResolveLoopSafe:
     """Pins sync `resolve()` both outside and inside an event loop."""
 
     def _patch_async(self, monkeypatch, sentinel):
-        async def fake_resolve_async(request):
+        async def fake_resolve_async(request, *, identity_version):
+            assert identity_version == "spec1"
             return sentinel
 
         monkeypatch.setattr("search.engine.core.resolve_async", fake_resolve_async)

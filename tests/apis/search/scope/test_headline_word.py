@@ -500,7 +500,7 @@ def test_the_latest_headline_is_judged_on_the_year_it_serves(
 def test_an_answer_whose_bases_cannot_be_read_is_no_headline(
     monkeypatch: pytest.MonkeyPatch, origin: tuple[str, ...]
 ) -> None:
-    def unread(*_args: object) -> None:
+    def unread(*_args: object, identity_version: object) -> None:
         raise ScopeTableError("no such series")
 
     monkeypatch.setattr(headline, "apply_binding", unread)

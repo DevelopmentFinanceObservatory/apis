@@ -58,6 +58,7 @@ def _answer(date_request: DateRequest, plan: ReadPlan | None = None) -> Filtered
 
 def _promoted() -> _PromoteState:
     return _PromoteState(
+        identity_version="spec1",
         inp=cast(ResubmitIdentityPayload, None),
         graph=cast(Any, None),
         sdmx=cast(Any, None),

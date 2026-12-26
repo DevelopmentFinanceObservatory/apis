@@ -28,12 +28,10 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.datasets.doors.minting.definition import (
-    ROUTE_EXCEPTION_EXEMPLARS,
-    resolve_spec_requests,
-)
-from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.execution import v2_jobs
+from dfo_apis.datasets.execution.definition import resolve_spec_requests
+from dfo_apis.datasets.execution.definition_inventory import ROUTE_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.execution.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base

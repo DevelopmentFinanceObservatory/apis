@@ -1689,7 +1689,11 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=open_axes
     )
     state = SimpleNamespace(
-        shape_draft=shape, bindings=[], place=bound_place_context(roles), date_request=None
+        identity_version="spec1",
+        shape_draft=shape,
+        bindings=[],
+        place=bound_place_context(roles),
+        date_request=None,
     )
 
     definition = _unsupported_definition(cast(Any, state))
@@ -1708,6 +1712,7 @@ def _open_creditor_promote_state(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=frozenset(posted_open)
     )
     state = _PromoteState(
+        identity_version="spec1",
         inp=cast(
             Any,
             SimpleNamespace(

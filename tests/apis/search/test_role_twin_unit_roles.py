@@ -219,6 +219,7 @@ def test_promote_path_unit_decision_hands_sdmx_the_survivors_roles(
         identity=SimpleNamespace(facets={"unit": IdentityFacetValueRequest(request=unit_request)})
     )
     state = _PromoteState(
+        identity_version="spec1",
         inp=cast(Any, inp),
         graph=cast(Any, None),
         sdmx=cast(Any, None),

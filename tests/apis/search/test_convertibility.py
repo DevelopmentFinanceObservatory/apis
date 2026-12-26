@@ -1550,6 +1550,7 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
         declared_roles=("observationAbout",),
     )
     state = _PromoteState(
+        identity_version="spec1",
         inp=inp,
         graph=None,
         sdmx=None,

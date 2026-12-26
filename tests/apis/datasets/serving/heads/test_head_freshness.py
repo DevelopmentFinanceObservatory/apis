@@ -36,7 +36,7 @@ from typing import cast, override
 import httpx
 import pytest
 
-from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
+from dfo_apis.datasets.execution.definition import resolve_spec_requests
 from dfo_apis.datasets.models.manifest import Manifest
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.serving.heads import current, head_freshness

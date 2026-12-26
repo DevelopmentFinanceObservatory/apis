@@ -1532,6 +1532,7 @@ def test_resubmit_deadline_exceeded_yields_sse_terminal_error(monkeypatch, searc
 
     def _slow_resolve_spec_resubmit(
         *,
+        identity_version,
         inp,
         graph,
         sdmx,

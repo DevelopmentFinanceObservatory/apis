@@ -74,7 +74,7 @@ def recorded_builds(monkeypatch: pytest.MonkeyPatch) -> list[_Built]:
     built: list[_Built] = []
 
     def recording(*args: Any, **kwargs: Any) -> Spec:
-        spec = spec_build.build_spec(*args, identity_version="spec1", **kwargs)
+        spec = spec_build.build_spec(*args, **kwargs)
         built.append(_Built(args, kwargs, spec))
         return spec
 

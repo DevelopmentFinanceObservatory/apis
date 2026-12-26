@@ -117,6 +117,7 @@ def _fresh() -> tuple[object, list]:
 
 def _resubmit() -> tuple[object, list]:
     state = _PromoteState(
+        identity_version="spec1",
         inp=cast(ResubmitIdentityPayload, None),
         graph=_GRAPH,
         sdmx=cast(EngineSdmxClient, None),

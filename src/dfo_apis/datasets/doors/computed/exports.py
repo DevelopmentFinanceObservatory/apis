@@ -59,13 +59,13 @@ from dfo_apis.datasets.doors.computed.export_files import (
 from dfo_apis.datasets.doors.examples import EXPORT_BODY, EXPORT_ID
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.doors.minting.definition import request_definition_deps, run_retrieval
-from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.doors.stored.files import (
     REDIRECT_RESPONSE,
     SELECTOR_RENDERING_EXCEPTION_TYPES,
     classify_files_exception,
 )
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
+from dfo_apis.datasets.execution.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.delivery import record_export
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
