@@ -264,6 +264,9 @@ class LiveRootSource:
         """Whether the values in `unit` are ratios (`additivity.is_ratio`)."""
         return is_ratio(unit)
 
+    def rules(self) -> None:
+        """None: the cells of its frames decide."""
+
     def resolve(
         self,
         root: SpecRoot | DatasetRoot,

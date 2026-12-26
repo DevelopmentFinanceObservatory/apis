@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
+from known_rules import KnownRules
 
 from dfo_analysis_engine.identity.identity import canonicalize_op_spec
 from dfo_analysis_engine.kernel.memberships import (
@@ -239,8 +240,7 @@ def _run(
     }
     policy = Policy(
         memberships=memberships,
-        sums_by_members=by_members,
-        input_refused=(lambda *_: None) if by_members else None,
+        rules=KnownRules() if by_members else None,
         coverage_floor=0.0,
     )
     result = evaluate(tree, roots, policy=policy)
@@ -524,7 +524,7 @@ def test_a_check_that_fails_leaves_the_figure_and_tells_the_caller(broken, monke
 
 
 def test_a_sum_over_place_levels_is_added_up_only_by_the_members():
-    """Without `Policy.sums_by_members` a sum over the levels its frame types is refused."""
+    """Without `Policy.rules` a sum over the levels its frame types is refused."""
     rows = _places((_W, 9.0), (_K, 1.0)).table
     types = pa.array(["Planet", "Country"])
     data = _built(rows.append_column("observationAbout_type", types))

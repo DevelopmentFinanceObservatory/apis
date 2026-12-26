@@ -665,13 +665,20 @@ def input_content_versions(first: Input, second: Input, *, second_set: bool) -> 
     return [first.content_version, second.content_version]
 
 
-def run_with_refusals[T](verb: str, engine: Callable[[], T], inputs: Sequence[Input]) -> T:
+def run_with_refusals[T](
+    verb: str,
+    engine: Callable[[], T],
+    inputs: Sequence[Input],
+    *,
+    lacking: Callable[[], Mapping[str, Sequence[int]]] | None = None,
+) -> T:
     """`engine()`, with an exception `verb` refuses raised as its refusal, which
-    names the composite components of `inputs` when it refuses their statistical variables."""
+    names the composite components of `inputs` when it refuses their statistical variables, and
+    the years each side is `lacking` when the two sides of a ratio share no period."""
     try:
         return engine()
     except Exception as exc:
-        refusal = refusal_for_engine_error(verb, exc)
+        refusal = refusal_for_engine_error(verb, exc, lacking=lacking)
         if refusal is None:
             raise
         components = (frame.components for frame in inputs)
@@ -866,7 +873,9 @@ class VerbCall:
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
     matched row of the other side behind each, and, for a result with no reporter column, every
     input row's. `amounts` is what each row of the result adds up, where `call_verb` was asked.
-    `cells_short` is the grid of a call served below the coverage floor, `None` for any other."""
+    `cells_short` is the grid of a call served below the coverage floor, `None` for any other.
+    `unsure_at` are the places at which it takes two amounts together that may be in two units
+    (`kernel.compared_units.UnitVerdict`)."""
 
     ref: FrameRef
     frame: Frame
@@ -891,6 +900,7 @@ class VerbCall:
     framed_reporters: frozenset[str] = frozenset()
     amounts: Amounts | None = field(default=None, repr=False)
     cells_short: FloorGrid | None = None
+    unsure_at: frozenset[str] = frozenset()
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when

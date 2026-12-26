@@ -280,19 +280,9 @@ def _derived_from(
     if not versions:
         return []
     return tx.fetch_all(
-        f"""
-        WITH RECURSIVE edge AS MATERIALIZED (
-            SELECT v.id, i.value AS input
-            FROM datasets.v2_version v CROSS JOIN LATERAL jsonb_each_text(v.inputs) i
-        ), closure(id) AS (
-            SELECT unnest(%s::text[])
-            UNION SELECT edge.id FROM closure JOIN edge ON edge.input = closure.id
-        )
-        SELECT {_VERSION} JOIN closure ON closure.id = v.id
-        WHERE v.id <> ALL(%s) AND {_STANDING}
-        ORDER BY v.built_at DESC, v.id
-        """,
-        (list(versions), list(excluded)),
+        f"SELECT {_VERSION} WHERE v.id = ANY(%s) AND v.id <> ALL(%s) AND {_STANDING} "
+        "ORDER BY v.built_at DESC, v.id",
+        (v2_versions.derived_from(tx, versions), list(excluded)),
     )
 
 

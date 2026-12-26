@@ -36,6 +36,7 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
     ResolveResponse,
 )
+from dfo_apis.search.runtime.answer_profile import API, current
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -61,9 +62,6 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine import core
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
-from search.engine.region.base_year_default import settles_base_years
-from search.engine.region.observations.party_totals import leaves_party_totals_out
-from search.engine.region.unread_base import warns_unread_bases
 from search.engine.withheld_figures import WithdrawnReader
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
@@ -478,7 +476,7 @@ def test_every_id_the_answer_names_has_its_row_written_before_its_part(case):
     named = set(SPEC_ID.findall(json.dumps(result)))
     assert named
     assert definitions.written == named
-    # The streamed run wrote its rows after the buffered run's: one call per part with ids.
+    # The streamed run wrote its rows after the buffered run's.
     streamed_calls = definitions.calls[len(definitions.calls) // 2 :]
     sent: set[str] = set()
     for kind, data in streamed.events():
@@ -530,13 +528,13 @@ def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
 
 def test_a_question_runs_the_engine_leaving_party_totals_out_and_settling_base_years():
     """Route 4 takes a base year the currency has a rate for where the question names none
-    (`base_year_default.settling_base_years`), which a version 1 run does not. It mints every definition with an open party role leaving party totals out, so its
-    engine run previews without them (`party_totals.leaving_party_totals_out`), and a version
+    (`AnswerProfile.base_years_settled`), which a version 1 run does not. It mints every definition with an open party role leaving party totals out, so its
+    engine run previews without them (`AnswerProfile.party_totals_left_out`), and a version
     1 run outside it keeps them."""
     seen: list[bool] = []
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
-        seen.append(leaves_party_totals_out() and settles_base_years())
+        seen.append(current().party_totals_left_out and current().base_years_settled)
         return _PANEL["weo-008"]
 
     with patch.object(route, "resolve_async", engine):
@@ -544,8 +542,7 @@ def test_a_question_runs_the_engine_leaving_party_totals_out_and_settling_base_y
     assert buffered.status == 200
     assert seen
     assert all(seen)
-    assert not leaves_party_totals_out()
-    assert not settles_base_years()
+    assert current() == API
 
 
 @pytest.mark.parametrize(
@@ -555,12 +552,12 @@ def test_a_question_runs_the_engine_leaving_party_totals_out_and_settling_base_y
 )
 def test_route_4_warns_of_an_unread_posted_base_on_a_parts_body_only(body: dict, warns: bool):
     """A parts body's engine run warns of a posted base no base is read from
-    (`unread_base.warns_unread_bases`). A question body's run does not, since its base is the
+    (`AnswerProfile.unread_base_warned`). A question body's run does not, since its base is the
     engine's own reading, and a version 1 run outside the route does not either."""
     seen: list[bool] = []
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
-        seen.append(warns_unread_bases())
+        seen.append(current().unread_base_warned)
         return _PANEL["crs-001"]
 
     with patch.object(route, "resolve_async", engine):
@@ -568,7 +565,7 @@ def test_route_4_warns_of_an_unread_posted_base_on_a_parts_body_only(body: dict,
     assert reply.status == 200
     assert seen
     assert all(seen) if warns else not any(seen)
-    assert not warns_unread_bases()
+    assert not current().unread_base_warned
 
 
 def test_a_declined_question_is_a_200_answer_that_ends_with_result():
@@ -631,38 +628,35 @@ def _two_definite_parts() -> tuple[Resolution, str, str]:
     raise AssertionError("no recorded answer has two definite parts")
 
 
-def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
+def test_an_answers_rows_are_one_write_and_its_failure_sends_no_part():
     response, first, second_only = _two_parts_apart()
-    streamed_rows, buffered_rows = Definitions(fail_on=1), Definitions(fail_on=1)
+    stored, failed = Definitions(), (Definitions(fail_on=0), Definitions(fail_on=0))
     streamed_ledger, buffered_ledger = Ledger(), Ledger()
     with _recorded({"main": response}):
 
-        async def run() -> tuple[Reply, Reply]:
+        async def run() -> tuple[Reply, Reply, Reply]:
+            whole = await call(_app(_services(stored, Ledger())), {"question": "q"})
             streamed = await call(
-                _app(_services(streamed_rows, streamed_ledger)), {"question": "q"}, sse=True
+                _app(_services(failed[0], streamed_ledger)), {"question": "q"}, sse=True
             )
-            buffered = await call(
-                _app(_services(buffered_rows, buffered_ledger)), {"question": "q"}
-            )
+            buffered = await call(_app(_services(failed[1], buffered_ledger)), {"question": "q"})
             await _drained()
-            return streamed, buffered
+            return whole, streamed, buffered
 
-        streamed, buffered = asyncio.run(run())
-    # The first part's rows are stored; a partial answer skips only the failed part's.
-    for rows in (streamed_rows, buffered_rows):
-        assert rows.calls[0] == sorted(first)
-        assert set(rows.rows) == first
+        whole, streamed, buffered = asyncio.run(run())
+    assert whole.status == 200
+    (written,) = stored.calls
+    assert first | second_only <= set(written)
     events = streamed.events()
-    assert [kind for kind, _ in events] == ["accepted", "interpretation", "part", "error"]
-    # The stream delivered one part and is charged it; the buffered caller received none.
-    assert (streamed_ledger.charged, buffered_ledger.charged) == (1, 0)
+    assert [kind for kind, _ in events] == ["accepted", "interpretation", "error"]
+    assert (streamed_ledger.charged, buffered_ledger.charged) == (0, 0)
     error = events[-1][1]
     assert (error["code"], error["status"], error["action"]) == (
         "upstream_unavailable",
         503,
         "retry",
     )
-    assert not second_only & set(SPEC_ID.findall(streamed.body.decode()))
+    assert not (first | second_only) & set(SPEC_ID.findall(streamed.body.decode()))
     _assert_contract(streamed)
     assert buffered.status == 503
     assert buffered.json()["code"] == "upstream_unavailable"
@@ -688,8 +682,7 @@ def _reserving(response: ResolveResponse) -> Iterator[None]:
     ("ending", "charged"),
     [
         ("answered", ("all", "all")),
-        ("second-part-fault", (1, 0)),
-        ("first-part-fault", (0, 0)),
+        ("write-fault", (0, 0)),
         ("cut", (0, 0)),
     ],
 )
@@ -708,7 +701,7 @@ def test_an_answer_that_called_a_model_is_charged_the_parts_it_delivered(
     def definitions() -> Definitions:
         if ending == "cut":
             return Definitions(read_gate=gate)
-        return Definitions(fail_on={"second-part-fault": 1, "first-part-fault": 0}.get(ending))
+        return Definitions(fail_on=0 if ending == "write-fault" else None)
 
     async def run() -> dict[str, Reply]:
         stream = await call(
@@ -733,26 +726,14 @@ def test_an_answer_that_called_a_model_is_charged_the_parts_it_delivered(
     assert (replies["buffered"].status == 200) is (ending == "answered")
 
 
-class _StalledSecondPart(Definitions):
-    """Definition rows whose second write, the second part's, stalls for `STALL_S`."""
-
-    STALL_S = 0.2
-
-    def execute(self, sql: str, params: Any) -> None:
-        if "INSERT INTO datasets.memo" in sql and len(self.calls) == 1:
-            time.sleep(self.STALL_S)
-        super().execute(sql, params)
-
-
 def test_the_resolve_line_records_each_stage_after_the_engine_in_order(caplog):
-    """A fast first part and a stalled second: the line lists each stage once it ends, the
-    first part sent before the second part's rows are written."""
+    """One write stores the rows, then each part is counted before it leaves."""
     response, _, _ = _two_parts_apart()
     caplog.set_level("INFO", logger="search.engine.core")
     with _recorded({"main": response}):
 
         async def run() -> None:
-            await call(_app(_services(_StalledSecondPart(), Ledger())), {"question": "q"}, sse=True)
+            await call(_app(_services(Definitions(), Ledger())), {"question": "q"}, sse=True)
             await _drained()
 
         asyncio.run(run())
@@ -762,17 +743,18 @@ def test_the_resolve_line_records_each_stage_after_the_engine_in_order(caplog):
         if r.getMessage().startswith("resolve {")
     ]
     stages = [stage["stage"] for stage in line["stages"]]
-    parts = stages.count("stored_rows")
+    parts = stages.count("count_to")
     assert parts >= 2
-    assert stages == [
+    assert stages.index("first_part_emitted") < stages.index("first_part_sent")
+    # The first part is sent while the run counts the rest, so its mark has no fixed place.
+    assert [stage for stage in stages if stage != "first_part_sent"] == [
         "engine",
         "project_checked",
         "withhold_quarantined",
         "stored_rows",
         "count_to",
         "first_part_emitted",
-        "first_part_sent",
-        *["stored_rows", "count_to"] * (parts - 1),
+        *["count_to"] * (parts - 1),
         "settled",
     ]
     ms = [stage["ms"] for stage in line["stages"]]

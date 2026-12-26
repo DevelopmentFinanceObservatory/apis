@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar import Frame
@@ -20,6 +21,7 @@ from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
+from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker import step_refusals, v2_jobs
@@ -28,6 +30,7 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.edit_checks import check_buildable
 from dfo_apis.v2.problems import ProblemError
+from tests.apis.datasets._analysis_doubles import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import (
     _built,
@@ -342,14 +345,11 @@ _UNCHECKED = Memberships(
 )
 
 
-class _Asked(_Frames):
+class _Asked(CellRules, _Frames):
     """The frames of a build whose variables are in no code index, so no two are two measures."""
 
     units_as_stated = False
     is_ratio = StoredVersions.is_ratio
-
-    def input_refused(self, *_: object) -> None:
-        return None
 
 
 def _build(
@@ -1428,7 +1428,7 @@ def test_a_ratio_of_amounts_held_at_one_date_is_refused_with_no_sum_of_their_yea
     assert "Read one year" in problem["detail"]
 
 
-def test_an_input_is_held_at_one_date_by_what_a_stored_calculation_reads(monkeypatch):
+def test_an_input_is_held_at_one_date_by_what_a_stored_calculation_reads():
     def version(*variables: str, **inputs: str) -> SimpleNamespace:
         trace = {"resolved_stat_vars": [{"ref": f"dcid:{each}"} for each in variables]}
         return SimpleNamespace(inputs=inputs, manifest={"trace": trace})
@@ -1438,10 +1438,12 @@ def test_an_input_is_held_at_one_date_by_what_a_stored_calculation_reads(monkeyp
         _VERSIONS["b"].version_id: version(under="debt"),
         "debt": version("worldBank/DT_DOD_DECT_CD"),
     }
-    monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda _tx, ref: rows[ref])
+    stored_inputs = StoredInputs(
+        store=cast(Any, None), code_index=load_index(INDEX_FIXTURE), versions=cast(Any, rows)
+    )
     versions = {name: _VERSIONS[name] for name in ("a", "b")}
 
-    held = v2_jobs._held_at_one_date(None, versions, code_index=load_index(INDEX_FIXTURE))
+    held = v2_jobs._held_at_one_date(versions, stored_inputs=stored_inputs)
 
     assert held == {"b"}
 

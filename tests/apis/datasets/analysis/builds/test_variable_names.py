@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pg8000.exceptions
 import pytest
@@ -18,7 +19,9 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     CALCULATED,
     calculation_words,
     facts_ids,
+    labels_under,
     named_facts,
+    stored_lineage,
     variable_labels,
     written_labels,
 )
@@ -149,15 +152,15 @@ def named(monkeypatch: pytest.MonkeyPatch):
             inputs = {**inputs, "made": _MADE}
         version = _version(_OVER, inputs, **({WRITTEN_BY: written} if written else {}))
         definitions[_OVER] = {"inputs": inputs, "steps": steps}
-        held = {row.version_id: variable_names._naming(row) for row in (*rows, version)}
+        held = {row.version_id: variable_names.naming_of(row) for row in (*rows, version)}
         monkeypatch.setattr(
             variable_names, "_read_lineage", lambda tx, v, also: (held, definitions)
         )
         monkeypatch.setattr(variable_names, "family_name", lambda definition, index: None)
         if words:
             return calculation_words(
-                variable_names._naming(version),
-                datasets=_STORE,
+                variable_names.naming_of(version),
+                lineage=stored_lineage(_STORE, deadline=None),
                 enrichment=_Labels(),
                 deadline=None,
             )
@@ -533,7 +536,7 @@ def _over(named, monkeypatch, steps, *refs):
             "facts": {**version.facts, "data_built_at": "2025-01-02T00:00:00Z"},
         }
     )
-    lineage = {**lineage, version.version_id: variable_names._naming(version)}
+    lineage = {**lineage, version.version_id: variable_names.naming_of(version)}
     monkeypatch.setattr(variable_names, "_read_lineage", lambda tx, v, also: (lineage, definitions))
     monkeypatch.setattr(
         "dfo_apis.presentation.components.chart.chart_manifest", lambda *_, **__: {"computed": True}
@@ -879,8 +882,8 @@ def test_a_join_with_a_base_of_unknown_variables_keeps_the_plain_name(named, mon
         found = naming(version)
         return replace(found, resolved=()) if version.dataset_id in unknown else found
 
-    naming = variable_names._naming
-    monkeypatch.setattr(variable_names, "_naming", without_variables)
+    naming = variable_names.naming_of
+    monkeypatch.setattr(variable_names, "naming_of", without_variables)
     unknown = {_GNI}
     assert named(joined, {"A": "Aid"}) == {}
     unknown = {_AID}
@@ -1007,8 +1010,35 @@ def test_a_failed_read_of_the_graph_fails_a_build_and_costs_a_reader_only_its_na
     assert variable_labels({_REF: None}, version=version, **reads) == {
         _REF: "Difference in gross ODA"
     }
+    top = held[_cv(_OVER)]
+    lineage = stored_lineage(_STORE, deadline=None)
+    # A build reads the labels before it computes its rows, and fails where a name needs one.
+    unread = labels_under(top, lineage=lineage, enrichment=Unread(), deadline=None)
     with pytest.raises(GraphReadError):
-        written_labels({_REF: None}, version=held[_cv(_OVER)], **reads)
+        written_labels({_REF: None}, version=top, lineage=lineage, enrichment=unread, deadline=None)
+
+
+def test_the_names_of_a_build_rest_on_the_labels_read_before_it(named) -> None:
+    class Counted(_Labels):
+        read: ClassVar[list[list[str]]] = []
+
+        def lookup(self, refs, *, deadline=None):
+            self.read.append(list(refs))
+            return super().lookup(refs, deadline=deadline)
+
+    named([_FRANCE, _DIVIDED | {"input": "FRA", "of": "many"}])
+    held, _ = variable_names._read_lineage(None, None, also=())
+    top, lineage = held[_cv(_OVER)], stored_lineage(_STORE, deadline=None)
+    labels = labels_under(top, lineage=lineage, enrichment=Counted(), deadline=None)
+    before = len(Counted.read)
+    reads = {"lineage": lineage, "deadline": None}
+
+    names = written_labels({_REF: None}, version=top, enrichment=labels, **reads)
+    words = calculation_words(top, enrichment=labels, **reads)
+
+    assert before == len(Counted.read) == 1
+    assert names == written_labels({_REF: None}, version=top, enrichment=_Labels(), **reads)
+    assert words == calculation_words(top, enrichment=_Labels(), **reads)
 
 
 def test_an_id_with_a_full_stop_in_its_variable_is_replaced_whole() -> None:

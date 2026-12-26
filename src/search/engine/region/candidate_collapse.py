@@ -52,6 +52,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_apis.search.retrieval.units.conversion import served_prices
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.stores.specs.issued import issued_version
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
@@ -145,7 +146,7 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.un_system import member_labels
-from search.engine.region.unshown_reads import leaves_unshown_out, shows_preview
+from search.engine.region.unshown_reads import shows_preview
 from search.engine.region.value_labels import draft_value_labels, named_values
 
 
@@ -1010,7 +1011,7 @@ async def _assemble_candidate_set(
     # Nothing of a set of candidates reads the provenance menu a definite answer's sources do.
     _candidate_specs = (
         unique_specs
-        if leaves_unshown_out()
+        if answer_profile.current().unshown_left_out
         else await _attach_candidate_facet_options(state, grounded, unique_specs)
     )
     for spec in _candidate_specs:

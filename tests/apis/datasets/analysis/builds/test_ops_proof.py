@@ -55,6 +55,7 @@ from dfo_apis.stores.database.ops_proofs import StoredRecipe
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from tests.apis.datasets._analysis_doubles import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_build import flow_source
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
@@ -127,7 +128,7 @@ def _legacy_recipe() -> dict:
 
 
 @dataclass
-class _Reread(_Frames):
+class _Reread(CellRules, _Frames):
     """`_Frames` whose frames move after `moves` reads, as a store whose rows changed between
     the two runs of check 2 would."""
 
@@ -340,7 +341,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     )
 
     stored = {"open_roles": ["recipient"], "party_totals": "kept", "window": {"kind": "all"}}
-    source.definitions[A2] = stored
+    source.stored_inputs.definitions[A2] = stored
     monkeypatch.setattr(ops_proof, "_mapped_dataset", lambda tx, old: A2)
     monkeypatch.setattr(ops_proof, "input_lines", lambda tx, definition, **_: {A2: _BY_RECIPIENT})
     monkeypatch.setattr(

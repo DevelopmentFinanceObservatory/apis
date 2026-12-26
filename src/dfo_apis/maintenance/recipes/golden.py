@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.derived import root_rendering
@@ -206,6 +207,13 @@ class FixtureRootSource:
     @classmethod
     def load(cls, case: Path) -> FixtureRootSource:
         return cls(case=case, body=json.loads((case / CASE_FILE).read_text()))
+
+    def is_ratio(self, unit: UnitCell) -> bool:
+        """False: a recorded recipe is computed with the steps it has."""
+        return False
+
+    def rules(self) -> None:
+        """None: a recorded recipe is computed with the steps it has, by the cells of its frames."""
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
         """The case's recipe when it is `{spec_id, content_version}`'s, each of its roots kept

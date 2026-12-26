@@ -1,6 +1,6 @@
 """The ratio of two totals over several years, in place of a sum of the ratio of each year.
 
-A step that adds the years of a ratio gives no ratio (`dfo_analysis_engine.run.evaluate.Policy.is_ratio`).
+A step that adds the years of a ratio gives no ratio (`dfo_analysis_engine.run.policy.Policy`).
 The ratio of the years together divides the total of one side by the total of the other. Where the
 definition has the `share` step that made the ratio, `ratio_sides` names its two sides and
 `divided_totals` writes the definition that divides their totals.

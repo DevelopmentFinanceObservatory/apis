@@ -18,7 +18,7 @@ from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_v
 from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.analysis.builds.build import input_lines
+from dfo_apis.datasets.analysis.builds.stored_inputs import input_lines
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2

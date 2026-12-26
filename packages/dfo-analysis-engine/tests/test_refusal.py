@@ -7,10 +7,13 @@ import pytest
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 
 from dfo_analysis_engine.kernel.common import StatVarUnresolvedError
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit, UnitVerdict, compare_cells
 from dfo_analysis_engine.paired_verbs.paired import (
     PairedNoKeyMatchedError,
     PairedUnknownColumnError,
 )
+from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfUnitMismatchError
+from dfo_analysis_engine.paired_verbs.share_of import ShareOfUnitMismatchError
 from dfo_analysis_engine.paired_verbs.two_sided import NonFiniteCellError
 from dfo_analysis_engine.refusal import (
     Refusal,
@@ -101,7 +104,11 @@ _NGN_RECIPIENT = UnitRequest("NGN", "constant", 2024, deflation_basis="recipient
         ),
         pytest.param(
             "compare",
-            CompareUnitMismatchError(left_unit=_NGN_DONOR, right_unit=_NGN_RECIPIENT),
+            CompareUnitMismatchError(
+                left_unit=_NGN_DONOR,
+                right_unit=_NGN_RECIPIENT,
+                verdict=compare_cells(_NGN_DONOR, _NGN_RECIPIENT),
+            ),
             "cross_frame_unit_mismatch",
             {"left": _NGN_DONOR.as_json(), "right": _NGN_RECIPIENT.as_json()},
             id="compare-deflation-bases-differ",
@@ -119,6 +126,43 @@ def test_each_verb_refuses_its_own_exceptions(
         return
     assert refusal is not None
     assert (refusal.as_json()["code"], refusal.fix) == (code, fix)
+
+
+_KWACHA = {"frame_ref": ComparedUnit(key="local", money=True, about={"prices": "current"})}
+_PEOPLE = {"frame_ref": ComparedUnit(key="people", about={"prices": None})}
+_SIDES = {"frame_ref": {"prices": "current"}}
+
+
+@pytest.mark.parametrize(
+    ("verdict", "told"),
+    [
+        (UnitVerdict("unit", _KWACHA), {"sides": _SIDES}),
+        (UnitVerdict("unit", _PEOPLE), {}),
+        (UnitVerdict("place", _KWACHA), {"sides": _SIDES, "places_apart": True}),
+        (
+            UnitVerdict("series", _KWACHA, unlike_at=frozenset({"country/ZMB"})),
+            {"sides": _SIDES, "unlike_at": ["country/ZMB"], "alike_elsewhere": False},
+        ),
+    ],
+    ids=["two-units-of-money", "a-unit-of-no-money", "two-places", "two-series"],
+)
+@pytest.mark.parametrize("verb", ["compare", "sum_of", "share_of", "quotient_of"])
+def test_a_refusal_of_two_units_says_what_the_comparison_found(
+    verb: str, verdict: UnitVerdict, told: dict[str, object]
+) -> None:
+    one, other = "ZMW", "CurrencyUSD"
+    exc: Exception
+    if verb in ("compare", "sum_of"):
+        exc = CompareUnitMismatchError(left_unit=one, right_unit=other, verdict=verdict)
+    else:
+        error = ShareOfUnitMismatchError if verb == "share_of" else QuotientOfUnitMismatchError
+        exc = error(numerator_unit=one, denominator_unit=other, verdict=verdict)
+
+    refusal = refusal_for_engine_error(verb, exc)
+
+    assert refusal is not None
+    assert refusal.fix.items() >= told.items()
+    assert ("sides" in refusal.fix) is ("sides" in told)
 
 
 @pytest.mark.parametrize(

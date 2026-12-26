@@ -12,7 +12,7 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    operator gives another; past it the run fails with `TakedownLockTimeout`, writing nothing,
    and a rerun goes on. Under the lock it reads the closure: the named
    version and every version with a row derived from it, directly or through others
-   (`v2_versions.derived_closure`). A derived publication that committed first is in it, and
+   (`v2_versions.derived_from`). A derived publication that committed first is in it, and
    one that comes later reads the withdrawal of its direct input, which this transaction
    wrote. It then takes the write lock of each (`write_grants.lock_version_writes`), the
    advisory lock every writer takes to register the names it writes, and each row lock
@@ -602,7 +602,7 @@ def planned_closure(
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         ids = takedown_causes.takedown_ids(tx, version_id, [])
         _refuse_repeat(ids, [version_id], again=again)
-        derived = v2_versions.derived_closure(tx, version_id)
+        derived = v2_versions.derived_from(tx, [version_id])
         named = [version_id, *([replaced_by] if replaced_by else [])]
         rows = [named_id for named_id in named if v2_versions.get_version(tx, named_id)]
         stored = v2_versions.get_withdrawal(tx, version_id)
@@ -635,7 +635,7 @@ def _withdraw_closure(
     root = outcome.version_id
     waits.append("the retention lock")
     v2_versions.lock_retention(tx, exclusive=True)
-    derived = v2_versions.derived_closure(tx, root)
+    derived = v2_versions.derived_from(tx, [root])
     closure = [root, *derived]
     found = takedown_closure.api_versions(tx, closure, linked=dataset_ids)
     for each in found.values():

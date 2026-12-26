@@ -1,15 +1,15 @@
 """Route 4, `POST /v2/search/resolve`: the answer, buffered or as the five-event stream.
 
 `answer_events` is the one sequence both transports drain. It sends `accepted` and builds the
-request's one budget (`request_budget`). Its absolute deadlines bound whichever leg runs. The legs are the
-describe of a `base`, or for a question or parts the engine run, buffered with its
+request's one budget (`request_budget`). Its absolute deadlines bound whichever leg runs. The legs
+are the describe of a `base`, or for a question or parts the engine run, buffered with its
 observations under the caller's spend scope, and the readings of every ambiguous name
 (`expand.expand_candidates`). The readings stop at the soft deadline. Every leg ends at the hard
 deadline. It projects the answer once, off the event loop (`base.project_checked`), and sends
-`interpretation`, then every part in order, the same object as `result.parts[i]`, and last
-`result`, the answer and the buffered body. The projection, the definition-row writes and the
-daily count start only before the hard deadline and stop being awaited at it
-(`_by_deadline`), so no step runs the answer past its budget.
+`interpretation`, then every part in order, the same object as `result.parts[i]`, and last `result`,
+the answer and the buffered body. The projection, the definition-row writes and the daily count
+start only before the hard deadline and stop being awaited at it (`_by_deadline`), so no step runs
+the answer past its budget.
 
 One event leaves before the run ends. When the engine reads a question or parts before its
 fan-out (`resolve_async`'s `on_interpretation`), `interpretation` is sent at once. It has every
@@ -37,40 +37,38 @@ a non-2xx status is the `error` event, a problem, and ends the stream; a failure
 a problem response on either transport. A refusal of the question or a part stays inside the
 answer. The buffered body is the `result` event's data, or the problem with its status.
 
-The run is a task outside the request, so it writes its definition rows and the memo
-after a client disconnects. Every instance bounds two things apart from v1's streams and the
-version request's open waits. One is the answers whose work runs (`ActiveAnswers`), buffered
-and streamed alike. Every answer keeps its permit until its run's events end, a run whose client
-has gone included, and until every worker thread the run started has ended, one cut at a
-deadline included (`executor.holding_threads`). Delivering the answer is outside the permit. The other is the open answer streams (`OpenStreams`),
-a stream taking a slot until its socket closes.
+The run is a task outside the request, so it writes its definition rows and the memo after a client
+disconnects. Every instance bounds two things apart from v1's streams and the version request's open
+waits. One is the answers whose work runs (`ActiveAnswers`), buffered and streamed alike. Every
+answer keeps its permit until its run's events end, a run whose client has gone included, and until
+every worker thread the run started has ended, one cut at a deadline included
+(`executor.holding_threads`). Delivering the answer is outside the permit. The other is the open
+answer streams (`OpenStreams`), a stream taking a slot until its socket closes.
 
 An answer to a question or parts stores the definitions it names, so while `DFO_V2_IDENTITY`
 is off (`stores.specs.runtime.opens_new_definitions`) the route answers those bodies `503
 service_unavailable` and answers a `base` alone.
 
-Before any work the route screens the caller (`admission.Admission.screen`): `401
-unauthenticated` for a caller principal that fails its check, and `429 rate_limited` for an
-empty per-minute bucket, neither taking a token. It then takes its place in the instance, a
-work permit and, for a stream, a socket slot, so a `503 capacity_exhausted` charges nothing.
-It then admits the request (`admission.Admission.admit`) as its metered class: `answer` for a
-question or parts, `read-heavy` for a base. Admission takes the per-minute token before the
-body is parsed. A base adds one to the caller's daily `read-heavy`
-count once its body passes the schema, so a malformed body is not counted. It then
-refuses `skip_cache` from a caller without the Datasets publish principal with `403
-forbidden`, and maps the body to the engine's request
-(`mapped_request`, `400 request_invalid` with a pointer for a body the engine's request models
-refuse). The parts an answer asks are counted in the caller's daily `answer` count by the
-answer's first reservation, in the same statement (`RequestSpend`). Parts no reservation
-counted are those of an answer that did not call a model and a question's parts past its first.
-They are counted under the hard deadline on either transport, a part at a time after its rows are
-written and before its `part` event leaves. Every count is a reservation. The run owns the count.
-Every exit of the answer, a failure, a cut or a success, settles it to the parts the
-response delivered once the response has ended (`_Run`, `Delivery`). So an answer is charged
-the parts it delivered, a stream whose client left is charged the `part` frames sent before
-it left. A buffered answer that fails or whose client left before the body is charged
-none. Every admitted response
-has the bucket's `X-RateLimit-*` headers. A capacity refusal takes nothing from the bucket and has none.
+Before any work the route screens the caller (`admission.Admission.screen`): `401 unauthenticated`
+for a caller principal that fails its check, and `429 rate_limited` for an empty per-minute bucket,
+neither taking a token. It then takes its place in the instance, a work permit and, for a stream, a
+socket slot, so a `503 capacity_exhausted` charges nothing. It then admits the request
+(`admission.Admission.admit`) as its metered class: `answer` for a question or parts, `read-heavy`
+for a base. Admission takes the per-minute token before the body is parsed. A base adds one to the
+caller's daily `read-heavy` count once its body passes the schema, so a malformed body is not
+counted. It then refuses `skip_cache` from a caller without the Datasets publish principal with `403
+forbidden`, and maps the body to the engine's request (`mapped_request`, `400 request_invalid` with
+a pointer for a body the engine's request models refuse). The parts an answer asks are counted in
+the caller's daily `answer` count by the answer's first reservation, in the same statement
+(`RequestSpend`). Parts no reservation counted are those of an answer that did not call a model and
+a question's parts past its first. They are counted under the hard deadline on either transport, a
+part at a time after the answer's rows are written and before its `part` event leaves. Every count
+is a reservation. The run owns the count. Every exit of the answer, a failure, a cut or a success,
+settles it to the parts the response delivered once the response has ended (`_Run`, `Delivery`). So
+an answer is charged the parts it delivered, a stream whose client left is charged the `part` frames
+sent before it left. A buffered answer that fails or whose client left before the body is charged
+none. Every admitted response has the bucket's `X-RateLimit-*` headers. A capacity refusal takes
+nothing from the bucket and has none.
 """
 
 from __future__ import annotations
@@ -84,7 +82,7 @@ import threading
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import jsonschema
@@ -103,6 +101,7 @@ from dfo_apis.datasets.admission.ledger import admitting_as
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.runtime.answer_profile import V2, answering
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, QuestionUnread
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -151,10 +150,6 @@ from search.engine.core import (
 )
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
-from search.engine.region.base_year_default import settling_base_years
-from search.engine.region.observations.party_totals import leaving_party_totals_out
-from search.engine.region.unread_base import warning_unread_bases
-from search.engine.region.unshown_reads import leaving_unshown_out
 from search.engine.withheld_figures import off_the_loop
 
 logger = logging.getLogger(__name__)
@@ -296,9 +291,10 @@ async def answer_events(
     # A question's or parts body's answer counts every part before its event leaves, on
     # either transport. A `base` is a `read-heavy` read, counted at admission.
     metered = not isinstance(request, BaseRequest)
+    # One write stores every part's rows, before the first part leaves.
+    await stored_rows("part", parts, named=named, definitions=definitions, deadline=budget.hard)
+    record.mark("stored_rows")
     for position, part in enumerate(parts):
-        await stored_rows("part", part, named=named, definitions=definitions, deadline=budget.hard)
-        record.mark("stored_rows")
         if metered:
             await _by_deadline(spend.count_to(position + 1, deadline=budget.hard), budget.hard)
             record.mark("count_to")
@@ -426,15 +422,6 @@ async def stored_rows(
         named.wrote(rows)
 
 
-def _unread_base_switch(request: ResolveRequest) -> contextlib.AbstractContextManager[None]:
-    """Warn on an unread posted base for a parts body only
-    (`unread_base.warning_unread_bases`). A question body posts no base, so the
-    engine's reading of the words supplies it."""
-    if isinstance(request.input, ParsedInput):
-        return warning_unread_bases()
-    return contextlib.nullcontext()
-
-
 async def _engine_answer(
     request: ResolveRequest,
     *,
@@ -458,13 +445,8 @@ async def _engine_answer(
     its reads, and gives up the answer's permit, at the deadline too.
 
     A refusal of the ledger raises here even where code between this call and the model
-    caught it, since every model call runs under a reservation. Every definition the answer
-    mints with an open party role leaves party totals out (`stores.specs.v2.
-    PARTY_TOTALS_DEFAULT`), so the run previews without them
-    (`party_totals.leaving_party_totals_out`). The run leaves out the previews and menus no
-    part shows (`unshown_reads.leaving_unshown_out`). A constant-price question that names no
-    base year takes one its currency has a rate for (`base_year_default.settling_base_years`). On a parts body, a part's posted base
-    that no base is read from warns that it was not applied (`_unread_base_switch`).
+    caught it, since every model call runs under a reservation. The run answers under
+    `answer_profile.V2`, and on a parts body it warns of a posted base it reads no base from.
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -479,10 +461,8 @@ async def _engine_answer(
 
     with (
         spending(spend),
-        leaving_party_totals_out(),
-        leaving_unshown_out(),
-        settling_base_years(),
-        _unread_base_switch(request),
+        # A question body posts no base: the engine reads one from the words.
+        answering(replace(V2, unread_base_warned=isinstance(request.input, ParsedInput))),
     ):
         async with _within(budget):
             response = await resolve_async(

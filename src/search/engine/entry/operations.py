@@ -302,7 +302,7 @@ def read_operations(
     for one. A client's posted time is the window it fetches, so a request no reader read
     reads no forecast. A posted forecast is taken as given, and a date it targets
     (`dates.forecast_target_of`) leaves the part's `dates`, as a reader's forecast takes its
-    target years (`normal_form.with_operations`), so the part fetches the years with data
+    target years (`corrections.with_operations`), so the part fetches the years with data
     and the forecast projects to the target."""
     stated = [
         next((phrase for phrase in part.qualifiers if _states_forecast(phrase)), None)

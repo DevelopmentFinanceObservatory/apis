@@ -16,11 +16,11 @@ from dfo_analysis_engine.run import shared_amounts
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds.build import (
-    InputUnreadable,
     StoredVersions,
     overlap_warning,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -29,6 +29,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -87,7 +88,7 @@ def test_a_run_compares_the_amounts_of_two_roots(inputs, by, compares):
         _both("t", "x", "y"),
     ]
     source = _Places(
-        store=cast(Any, None),
+        stored_inputs=no_store(),
         reads={},
         enrichment=_enrichment(),
         held={},
@@ -104,7 +105,7 @@ def test_an_input_computed_again_is_priced_beside_those_already_held():
 
     def computed(*names: str) -> tuple[list[int], _Places]:
         source = _Places(
-            store=cast(Any, None),
+            stored_inputs=no_store(),
             reads={},
             enrichment=_enrichment(),
             groupby_index=current_release().views.code_index,
@@ -160,7 +161,7 @@ def _in(year: str, *places: tuple[str, float]) -> list[_Row]:
 
 
 @dataclass(kw_only=True)
-class _Places(StoredVersions):
+class _Places(OwnInputs, StoredVersions):
     """`StoredVersions` over `held`, the rows of each dataset's one version, each dataset's of
     one variable. `derived` gives the steps of a version computed from another dataset, whose
     rows are the ones those steps give, or None for one whose definition is gone."""
@@ -170,11 +171,11 @@ class _Places(StoredVersions):
     derived: dict[str, tuple[str, list[dict[str, Any]] | None]] = field(default_factory=dict)
 
     def version(self, version_id: str) -> Any:
-        if version_id not in self.versions:
-            self.versions[version_id] = self._row(version_id)
-        return self.versions[version_id]
+        if version_id not in self.stored_inputs.versions:
+            self.stored_inputs.versions[version_id] = self._row(version_id)
+        return self.stored_inputs.versions[version_id]
 
-    def recorded_definition(self, version: Any, versions: Any) -> Any:
+    def calculation(self, version: Any) -> Any:
         source, steps = self.derived[version.dataset_id]
         if steps is None:
             raise InputUnreadable("gone")
@@ -261,7 +262,7 @@ def _built(
         lines={name: one_line if name in computed else lines for name in versions},
     )
     source = _Places(
-        store=cast(Any, None),
+        stored_inputs=no_store(),
         reads={},
         enrichment=_enrichment(),
         groupby_index=current_release().views.code_index,
@@ -784,7 +785,7 @@ def test_a_stored_growth_counts_what_its_definition_does(first, second, figure, 
 @pytest.mark.parametrize(("period", "read"), [({"last": 2}, True), ({"latest": 0}, False)])
 def test_a_rank_reads_what_its_input_adds_up_only_where_it_sums_periods(period, read):
     source = _Places(
-        store=cast(Any, None),
+        stored_inputs=no_store(),
         reads={},
         enrichment=_enrichment(),
         groupby_index=current_release().views.code_index,

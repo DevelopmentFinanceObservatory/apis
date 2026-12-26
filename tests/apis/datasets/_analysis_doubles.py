@@ -7,10 +7,12 @@ import copy
 import dataclasses
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
 
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.published import (
@@ -28,6 +30,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisStores,
     DatasetRoot,
     Latest,
+    LatestAsked,
     LocatedRoot,
     ResolvedRoot,
     RootNotStored,
@@ -236,6 +239,30 @@ class FakeRootSource:
             return None
         record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
+
+    def is_ratio(self, _unit: UnitCell) -> bool:
+        return False
+
+    def rules(self) -> None:
+        return None
+
+
+class CellRules:
+    """The rules of a source that knows no more of its frames than their cells state."""
+
+    latest_asked: LatestAsked | None = None
+
+    def rules(self) -> Self:
+        return self
+
+    def input_refused(self, _frame: Frame, _tree: Mapping[str, Any]) -> None:
+        return None
+
+    def compared_unit(self, unit: UnitCell | None, _tree: Mapping[str, Any]) -> ComparedUnit:
+        return ComparedUnit(key=unit)
+
+    def zero_years(self, _tree: Mapping[str, Any]) -> None:
+        return None
 
 
 class CarryingRootSource(FakeRootSource):

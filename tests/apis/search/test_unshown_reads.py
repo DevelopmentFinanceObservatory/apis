@@ -1,4 +1,4 @@
-"""What an answer that leaves the unshown out (`unshown_reads.leaving_unshown_out`) reads and
+"""What an answer that leaves the unshown out (`AnswerProfile.unshown_left_out`) reads and
 states, over the place set world, beside the same answer on a version 1 route."""
 
 from __future__ import annotations
@@ -17,12 +17,13 @@ from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, ReadPlan
 from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from search.engine import spec_build
 from search.engine.region import phase_answer, unshown_reads
 from search.engine.region.observations.dispatch import PreviewRead
-from search.engine.region.unshown_reads import leaving_unshown_out, shows_preview
+from search.engine.region.unshown_reads import shows_preview
 from tests.apis.search.support._place_set_world import (
     AID,
     COUNTRY_YEARS,
@@ -89,7 +90,7 @@ def test_a_preview_is_read_only_for_a_part_of_one_series(
 ) -> None:
     """A part of many series sends no observation read, and a version 1 answer sends its own.
     Nothing else the Spec states changes, its option menus aside."""
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         left = the_spec(ask(doors))
     assert (_data_reads(doors) > 0) is read
     before = _data_reads(doors)
@@ -114,7 +115,7 @@ def test_a_set_of_candidates_builds_no_facet_menu(doors: Doors) -> None:
         readings = the_readings(doors.readings([WDI, WHO], "Ghana", "Kenya"))
         return [len(spec.resolved.facet_options) for spec in readings.values()]
 
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         assert menus() == [0, 0]
     assert all(menus())
 
@@ -157,7 +158,7 @@ def test_a_per_series_answer_names_the_variables_its_plans_serve() -> None:
         {"a": ((*flow, 2020, 2023),), "b": ((*flow, 2015, 2019),)},
         years=TimeWindow(start_year=2021, end_year=2023),
     )
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         assert named(current) == ["a"]
         assert named(bulk) == ["a"]
         assert named() is None
@@ -171,7 +172,7 @@ def test_a_flow_at_the_latest_year_keeps_its_preview(doors: Doors) -> None:
         entities=[origin("France"), destination("Ghana"), destination("Kenya")],
         time_text="latest",
     )
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         spec = the_spec(doors.post(part))
 
     assert spec.resolved.download is not None and spec.resolved.download.series > 1
@@ -226,7 +227,7 @@ def test_a_part_of_many_series_keeps_a_preview_it_states_more_from(
     """`deflator_projected`, `observations_no_matching_source` and `modelled_values` come from
     the rows of the preview, whatever the number of series."""
     read, spec = many
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         assert shows_preview(change(read), spec) is shows
         assert unshown_reads.reads_preview_early(change(read)) is shows
     assert shows_preview(read, spec)
@@ -257,7 +258,7 @@ def test_a_place_the_un_refuses_departs_with_no_preview_read(
         return read(graph, stat_vars, entities, *args, **kwargs)
 
     monkeypatch.setattr(FakeGraph, "observation_facets_batch", refusing)
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         answer = doors.first_answer(UN_SERIES, "Ghana", "Kenya", "Tanzania")
 
     spec = the_spec(answer)

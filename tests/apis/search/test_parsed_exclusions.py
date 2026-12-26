@@ -20,6 +20,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine.entry.interpreted import InterpretedPart
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import measure_left_out, parsed_exclusions
+from search.engine.entry.question_words import question_words
 from search.engine.region.state import CodeRule, PartExclusions
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
@@ -207,7 +208,7 @@ def test_what_the_parse_leaves_out_is_a_stretch_its_part_discloses(
 def test_a_measure_the_question_leaves_out_is_found(
     query: str, measure: str, qualifiers: list[str], left_out: bool
 ) -> None:
-    assert measure_left_out(measure, qualifiers, query=query) is left_out
+    assert measure_left_out(question_words(query), measure, qualifiers) is left_out
 
 
 def test_a_place_left_out_with_no_cue_before_it_is_disclosed() -> None:

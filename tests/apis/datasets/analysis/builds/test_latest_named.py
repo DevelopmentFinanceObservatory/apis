@@ -17,6 +17,7 @@ from dfo_apis.datasets.analysis.builds.lines import base_lines, tree_lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from tests.apis.datasets.analysis.builds._inputs import no_store
 from tests.apis.datasets.analysis.builds.test_tree import _A, _B, _Stored
 from tests.apis.v2.support import schema_errors
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
@@ -102,7 +103,7 @@ def _evaluated(
     source = _Stored(stored, load_index(INDEX_FIXTURE))
     if asks:
         reading = StoredVersions(
-            store=None,  # ty: ignore[invalid-argument-type]
+            stored_inputs=no_store(),
             reads={},
             enrichment=None,  # ty: ignore[invalid-argument-type]
             groupby_index=None,

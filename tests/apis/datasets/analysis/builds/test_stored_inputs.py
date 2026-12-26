@@ -1,0 +1,98 @@
+"""What a calculation stands on is read once, a level at a time (`stored_inputs.StoredInputs`)."""
+
+from __future__ import annotations
+
+import json
+from contextlib import nullcontext
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from dfo_apis.datasets.analysis.builds import stored_inputs
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+
+_SPLICED = next(each for each in COMPOSITES if each.kind == "spliced")
+_STEP = {"as": "k", "op": "rank", "input": "a", "by": "value"}
+_BASE = {
+    "identity_version": 2,
+    "facets": {"provenance": _SPLICED.provenance},
+    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    "window": {"kind": "all"},
+}
+
+
+@pytest.fixture
+def store(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """A store of `top`, over `mid` and the base `low`, where `mid` is over `low` and the base
+    `gone`, whose definition is not stored. It lists what is read of it."""
+    under = {"top": {"a": "mid", "b": "low"}, "mid": {"a": "low", "b": "gone"}}
+    trace = {"continuations": [{"method": "Estimated"}]}
+    rows = {
+        name: SimpleNamespace(
+            version_id=name,
+            dataset_id=f"spec_{name}",
+            inputs=under.get(name, {}),
+            facts={},
+            manifest=None if name in under else {"trace": trace},
+        )
+        for name in ("top", "mid", "low", "gone")
+    }
+    definitions = {
+        "spec_low": _BASE,
+        **{f"spec_{name}": {"inputs": inputs, "steps": [_STEP]} for name, inputs in under.items()},
+    }
+    read: list[Any] = []
+
+    def transaction() -> Any:
+        read.append("transaction")
+        return nullcontext()
+
+    def versions(_tx: Any, ids: list[str]) -> dict[str, Any]:
+        read.append(ids)
+        return {each: rows[each] for each in ids if each in rows}
+
+    def stored(_tx: Any, ids: list[str]) -> tuple[set[str], dict[str, Any]]:
+        read.append(ids)
+        found = {each: definitions[each] for each in ids if each in definitions}
+        return set(), {
+            each: SimpleNamespace(identity_bytes=json.dumps(held)) for each, held in found.items()
+        }
+
+    monkeypatch.setattr(stored_inputs.v2_versions, "get_versions", versions)
+    monkeypatch.setattr(stored_inputs, "read_stored_definitions", stored)
+    return SimpleNamespace(transaction=transaction, read=read)
+
+
+def test_a_lineage_is_read_once_a_level_at_a_time(store):
+    inputs = StoredInputs(store=cast(Any, store), code_index=None)
+
+    inputs.read(["top"])
+
+    datasets = ["spec_gone", "spec_low", "spec_mid", "spec_top"]
+    assert store.read == ["transaction", ["top"], ["low", "mid"], ["gone"], datasets]
+    store.read.clear()
+    top = inputs.version("top")
+    assert inputs.below(top)["a"].dataset_id == "spec_mid"
+    assert inputs.definition("spec_low") == _BASE
+    assert len(inputs.continuations(["top"])) == 1
+    for _ in range(2):
+        with pytest.raises(InputUnreadable):
+            inputs.definition("spec_gone")
+        # The definition of a base under it is gone, so what else it reads is not known.
+        found = inputs.spliced("top")
+        assert found.base_gone
+        assert [read.composite for read in found.reads] == [_SPLICED]
+        assert not inputs.spliced("low").base_gone
+    assert store.read == []
+
+
+def test_a_version_with_no_row_is_unreadable_and_asked_for_once(store):
+    inputs = StoredInputs(store=cast(Any, store), code_index=None)
+
+    for _ in range(2):
+        with pytest.raises(InputUnreadable):
+            inputs.version("none")
+
+    assert store.read == ["transaction", ["none"]]

@@ -128,6 +128,7 @@ from dfo_apis.search.retrieval.materialise.standard_members import Candidates, N
 from dfo_apis.search.retrieval.units.base_year import declared_base_year
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import direction_inferred
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from dfo_apis.search.runtime.degraded_reads import (
     LOST_READ_ERRORS,
@@ -281,7 +282,6 @@ from search.engine.region.status_rule import (
     shares_role_class,
 )
 from search.engine.region.unrealisable import unbind_unrealisable
-from search.engine.region.unshown_reads import leaves_unshown_out
 from search.engine.region.value_labels import held_value_labels, named_values
 
 logger = logging.getLogger(__name__)
@@ -3715,8 +3715,12 @@ async def _suggestion_previews(
     buffered request previews: nearest-real suggestions have no SSE observation event. A
     suggestion minted as a composite has none (`SuggestionRead.composite`), since the rows
     read belong to the table, not the composite. An answer that leaves the unshown out
-    previews none (`unshown_reads.leaves_unshown_out`)."""
-    if not state.include_observations or state.stream_observations or leaves_unshown_out():
+    previews none (`AnswerProfile.unshown_left_out`)."""
+    if (
+        not state.include_observations
+        or state.stream_observations
+        or answer_profile.current().unshown_left_out
+    ):
         return [], {}
     entity_warnings: list[Warning] = []
     jobs: list[tuple[int, dict[str, list[str]]]] = []

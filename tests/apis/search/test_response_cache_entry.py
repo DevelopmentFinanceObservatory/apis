@@ -24,11 +24,11 @@ from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.v2.answer import projection
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from search.engine import response_cache_flow
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
-from search.engine.region.unshown_reads import leaving_unshown_out
 from search.engine.response_cache_keys import (
     from_bundle,
     from_entry,
@@ -92,7 +92,7 @@ def test_round_trip_preserves_parts_sentence_and_warnings():
 def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning(stored: str) -> None:
     """An answer without its preview names them from its plan, so a hit warns as the answer it
     stored did, in a process whose `/v2` routes read it."""
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         base = _base_response()
     (part,) = cast(Any, base).parts
     resolved = part.spec.resolved

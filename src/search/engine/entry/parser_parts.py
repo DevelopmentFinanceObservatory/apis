@@ -13,7 +13,7 @@ member noun names ("DAC donors", "EU members") lists its members as posted.
 The parser states a question about every country in a part's `members` alone ("GDP of every
 country"), or also posts the set's words, or the World, as an entity ("GDP of all countries").
 Such an entity names no place to resolve, so it leaves the part and its side stays open
-(`_with_open_sides`), and both readings answer alike. So does an axis word of the contract
+(`with_open_sides`), and both readings answer alike. So does an axis word of the contract
 posted as an entity ("destination") for a side the part opens. One that stays refuses the
 part, in the query's word for it (`axis_entity_words`).
 
@@ -26,14 +26,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from itertools import pairwise
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
-from dfo_apis.search.reading.matches.qualifier_lookup import COMPARISON_CONNECTIVES
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
-from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_sets import (
     GivingRole,
@@ -64,12 +61,8 @@ from dfo_data_tools.indexes.entity_resolution.types import (
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis, whole_set
 from search.engine.entry.parsed_fields import qualifier_phrases
-from search.engine.entry.sector_words import (
-    compared_sectors,
-    sectors_named,
-    with_sector_for_place,
-    with_sector_words,
-)
+from search.engine.entry.question_words import QuestionWords, question_words
+from search.engine.entry.sector_words import sectors_named, with_sector_for_place
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
@@ -82,7 +75,7 @@ _WORLD_WORD = "world"
 async def read_parser_parts(
     parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
 ) -> list[ParsedPart]:
-    """`parts`, which `read_parser_query` read against `query`, each with its unplaced party
+    """`parts`, which `corrections.read_parser_query` read against `query`, each with its unplaced party
     classes moved into its measure (`_unplaced`). Only entities on a flow side (`role_text`)
     without a pin are read, in one resolver call bounded by `deadline`; a part with none is
     returned as it is. When the call is lost to a read failure or its deadline
@@ -102,7 +95,7 @@ async def read_parser_parts(
     return [_read_part(part, query=query, resolutions=resolutions) for part in parts]
 
 
-def _with_open_sides(part: ParsedPart) -> tuple[ParsedPart, bool]:
+def with_open_sides(part: ParsedPart) -> tuple[ParsedPart, bool]:
     """`part` without the entities that name a set in place of a place: every place
     (`_asks_every_place`) or an axis the part opens (`_asks_open_axis`). Each one on a flow side that
     asks for its members opens that side as `open_roles` does; the rest leave the scope to the
@@ -277,90 +270,27 @@ def _with_words(measure: str, words: str, *, query: str) -> str:
     return f"{measure} {words}"
 
 
-@dataclass(frozen=True, slots=True)
-class ParserQueryReading:
-    """What a query's words say about the parts the parser service read from it, as the
-    raw-text door reads them about its extraction. `parts` are the parts, each one the query
-    compares with another marked `separate` (`source_spans.read_sources`), so "health ODA
-    versus education ODA" answers as two compared parts. Each part's sets of places are read as
-    open sides (`_with_open_sides`), and a side the query asks for by giver is open where the
-    parser left it out (`_with_giving_side`). A part with an open giving side states it by
-    the query's word for it (`_with_side_word`), and one asked for recipient by recipient states
-    that side as "recipient" (`_with_receiving_side`). `unclaimed` are the stretches of
-    the query with a word no part's field claims, less the comparison connectives that
-    marked a part (`source_spans.unclaimed_stretches`). `every_place` are the positions in
-    `parts` of those that named every place as an entity, which reading the open sides left out.
-    `unapplied` are the words each part that lost a purpose code says it did not apply
-    (`sector_words.with_sector_words`), and `unread_sectors` the sectors' names each part
-    leaves unread on a measure that does not ask for aid."""
-
-    parts: list[ParsedPart]
-    unclaimed: tuple[str, ...]
-    every_place: frozenset[int]
-    unapplied: tuple[tuple[str, ...], ...]
-    unread_sectors: tuple[tuple[str, ...], ...]
-
-
-def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
-    """`parts`, which the parser service read from `query`, read against its words
-    (`ParserQueryReading`). A part posted `separate` stays so. A sector the reader left out
-    or wrote as a number is first put in words, in the measure or as a qualifier
-    (`sector_words.with_sector_words`). The parts are placed in the query by the measures
-    posted, and compared by those and by their sectors (`sector_words.compared_sectors`)."""
-    measures, posted = [part.variable_text for part in parts], claimed_words(parts)
-    index = get_index()
-    reading = read_sources(query, measures)
-    sectors = compared_sectors(parts, query=query, index=index)
-    in_comparison = [not sectors.codes.isdisjoint(part.purpose_codes) for part in parts]
-    parts, unapplied, unread_sectors = with_sector_words(
-        parts,
-        query=query,
-        claimed=[claimed_words([part], entities=False) for part in parts],
-        index=index,
-    )
-    role = giver_word(query) if len(parts) == 1 else _shared_giving_role(query)
-    read = [
-        part.model_copy(
-            update={
-                "separate": True,
-                "qualifiers": [
-                    text
-                    for text in part.qualifiers
-                    if text.casefold() not in COMPARISON_CONNECTIVES
-                ],
-            }
-        )
-        if marked or compared
-        else part
-        for part, marked, compared in zip(parts, reading.separate, in_comparison, strict=True)
-    ]
-    unclaimed = unclaimed_stretches(
-        query,
-        claimed=[*posted, *claimed_words(parts)],
-        read_connectives=reading.read_connectives | sectors.connectives,
-    )
-    opened = [_with_open_sides(part) for part in read]
-    read = [part for part, _ in opened]
-    every_place = frozenset(i for i, (_, named) in enumerate(opened) if named)
+def with_sides_asked(
+    words: QuestionWords, parts: Sequence[ParsedPart], *, posted: Sequence[ParsedPart]
+) -> list[ParsedPart]:
+    """`parts` with the sides of the flow that the question asks for member by member. A side asked
+    for by giver is open where the reader left it out (`_with_giving_side`), and is stated by the
+    question's word for givers. One asked for recipient by recipient is stated as "recipient"
+    (`_with_receiving_side`). The measures of the parts as `posted` place each in the question."""
+    query, lone = words.query, len(parts) == 1
+    role = giver_word(query) if lone else _shared_giving_role(query)
     if role is not None:
-        read = [_with_side_word(part, axis="origin", word=role) for part in read]
-    word = role if len(read) == 1 else None
-    places = measure_places(query, measures)
-    read = [
-        _with_giving_side(part, query=query, place=place, lone_role=word)
-        for part, place in zip(read, places, strict=True)
+        parts = [_with_side_word(part, axis="origin", word=role) for part in parts]
+    places = measure_places(query, [part.variable_text for part in posted])
+    return [
+        _with_receiving_side(
+            _with_giving_side(part, query=query, place=place, lone_role=role if lone else None),
+            query=query,
+            place=place,
+            lone=lone,
+        )
+        for part, place in zip(parts, places, strict=True)
     ]
-    read = [
-        _with_receiving_side(part, query=query, place=place, lone=len(read) == 1)
-        for part, place in zip(read, places, strict=True)
-    ]
-    return ParserQueryReading(
-        parts=read,
-        unclaimed=unclaimed,
-        every_place=every_place,
-        unapplied=tuple(map(tuple, unapplied)),
-        unread_sectors=tuple(map(tuple, unread_sectors)),
-    )
 
 
 def _shared_giving_role(query: str) -> GivingRole | None:
@@ -427,29 +357,6 @@ def _with_side_word(part: ParsedPart, *, axis: RoleAxis, word: str) -> ParsedPar
     return part.model_copy(update={"open_roles": stated})
 
 
-def claimed_words(parts: Sequence[ParsedPart], *, entities: bool = True) -> list[str]:
-    """The query words the parts' fields claim: each measure, entity (with `entities`), source
-    mention, code, qualifier, breakdown, purpose code, operation phrase, time and unit text, and each year a date
-    gives, as the raw-text door lists its extraction's."""
-    return [
-        text
-        for part in parts
-        for text in (
-            part.variable_text,
-            *(entity.text for entity in part.entities or () if entities),
-            *(mention.text or "" for mention in part.sources),
-            part.source_code or "",
-            *part.qualifiers,
-            *part.breakdowns,
-            *part.purpose_codes,
-            *(operation.phrase for operation in part.operations),
-            part.time_text or "",
-            part.unit_text or "",
-            *(str(year) for date in part.dates or () for year in (date.start, date.end) if year),
-        )
-    ]
-
-
 async def with_sectors_read_as_places(
     parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
 ) -> list[ParsedPart]:
@@ -460,14 +367,11 @@ async def with_sectors_read_as_places(
     recipient: "Industry", a town, of "Aid to Ghana for Industry". Only such texts are resolved
     here, in one call bounded by `deadline`. When that call is lost the parts stay as they are, and
     their resolution meets the same fault."""
-    index = get_index()
     named = {
         entity.text: sectors
         for part in parts
         for entity in part.entities or ()
-        if entity.dcid is None
-        and not entity.excluded
-        and (sectors := sectors_named(entity.text, index))
+        if entity.dcid is None and not entity.excluded and (sectors := sectors_named(entity.text))
     }
     if not named:
         return list(parts)
@@ -481,10 +385,12 @@ async def with_sectors_read_as_places(
         return list(parts)
     found = dict(zip(named, answers, strict=True))
     unlisted = {
-        text: sectors for text, sectors in named.items() if not _names_a_party(found[text], index)
+        text: sectors
+        for text, sectors in named.items()
+        if not _names_a_party(found[text], get_index())
     }
     places = {text: own for text, own in unlisted.items() if isinstance(found[text], NotFound)}
-    return with_sector_for_place(parts, places, unlisted=unlisted, query=query, index=index)
+    return with_sector_for_place(question_words(query), parts, places, unlisted=unlisted)
 
 
 def _names_a_party(answer: Resolution, index: CodeIndex) -> bool:
@@ -513,7 +419,7 @@ async def parser_name_corrections(
     """The names the parser wrote in place of the query's words for them, in first-seen
     order. A name the query does not write as whole words (`word_runs.writes_words`)
     corrects the one stretch of words no
-    part claims (`unclaimed`, `ParserQueryReading.unclaimed`) that resolves to nothing but
+    part claims (`unclaimed`, `interpreted.Reading.unclaimed`) that resolves to nothing but
     offers the name's entity as a near match: "Germany" corrects "Germny". A translated or
     national name ("Deutschland", "Italian") that the resolver lists as the entity's
     name, and a name two stretches could stand for, correct nothing. Every text resolves in

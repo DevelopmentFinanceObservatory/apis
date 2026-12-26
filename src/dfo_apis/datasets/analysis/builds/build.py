@@ -2,7 +2,7 @@
 publishes it.
 
 The caller resolves the version of every input (`doors.worker.v2_jobs`) and records them on the
-job. The build reads each input's lines (`input_lines`), turns the steps into one analysis
+job. The build reads each input's lines (`StoredInputs.lines`), turns the steps into one analysis
 request (`tree.derived_request`) and computes it with nothing stored
 (`computing.compute_analysis`) over `StoredVersions`, which reads each input version's
 canonical Parquet from the bucket its row names (`keeping.file_location`) and checks its
@@ -22,7 +22,7 @@ input fits reads that input first. The start's reservation ends before the tree'
 tree's reservation lasts until the version's files are written and its facts stated, so the
 frame is freed before its bytes go back. Publication runs after.
 
-`input_lines` names a base's columns through the node alias table (`derived.column_name`). A
+`stored_inputs` names a base's columns through the node alias table (`derived.column_name`). A
 stored definition names nodes by their first names only, and no alias row is keyed by a first
 name, so the table leaves each stored column name as stored.
 
@@ -43,7 +43,7 @@ The build registers the names of its files under its `cv_` with its input versio
 uploaded and lets an input's takedown find the names, then writes the canonical Parquet and the
 CSV (`files.write_version_files`), states facts
 from the frame (`derived_facts`), each estimate continuation folded into the entry it continues
-by the continuations the base versions under its inputs recorded (`input_continuations`), as a
+by the continuations the base versions under its inputs recorded (`StoredInputs.continuations`), as a
 base build's facts fold them, records the sources its inputs' versions recorded, and
 publishes (`publication.publish_version`), which locks the input versions and refuses a version
 one of whose inputs is withdrawn.
@@ -194,11 +194,9 @@ from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MEASURES_MIXED,
     MeasuresMixed,
-    SplicedRead,
     combined,
     measure_warnings,
     measures_mixed,
-    spliced_read,
 )
 from dfo_apis.datasets.analysis.builds.passed_on import lacks_codes, passed_on, reads_others
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
@@ -226,6 +224,7 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
     several_series,
     unlisted_series,
 )
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     compared_inputs,
@@ -251,6 +250,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     family_name,
     frame_codes,
     frame_variables,
+    labels_under,
     resolved_variables,
     written_labels,
 )
@@ -380,17 +380,14 @@ from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
     FileFormat,
-    Lineage,
     RecordedFile,
     Version,
     VersionSource,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
-from dfo_apis.stores.specs.derived import column_name
-from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
-from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
-from dfo_apis.stores.specs.runtime import enabled_rules, registry_projection
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.runtime import registry_projection
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import component_of
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
@@ -427,7 +424,6 @@ from dfo_data_tools.materialise.reads.enrichment import (
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
-    continued_series_of_trace,
 )
 from dfo_data_tools.materialise.vocabulary.named_members import (
     MAX_NAMED_MEMBERS,
@@ -602,11 +598,6 @@ _TOTAL = {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
 (`analysis_roots.implied_groupby`)."""
 
 
-class InputUnreadable(RuntimeError):
-    """An input version's row or Parquet is gone, or its bytes are not the ones its row
-    records."""
-
-
 @dataclass(frozen=True, kw_only=True)
 class Recorded:
     """What a rebuild reads as its version recorded it: the latest period of its relative
@@ -719,55 +710,6 @@ def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None
     return definition if "steps" in definition else None
 
 
-def input_lines(
-    tx: Transaction,
-    definition: Mapping[str, Any],
-    *,
-    code_index: CodeIndex | None,
-    versions: Mapping[str, InputVersion] | None = None,
-) -> dict[str, Lines]:
-    """Read each input's lines from its owner's definition. A build follows the versions
-    it reads, including nested derives. A definition check has no versions yet. `code_index`
-    says what a statistical variable is observed at (`lines.variables_between_parties`)."""
-    aliases = enabled_rules().aliases
-    between_parties = line_rules.variables_between_parties(code_index)
-    cache: dict[tuple[str, str | None], Lines] = {}
-
-    def lines_of(dataset_id: str, version_id: str | None = None) -> Lines:
-        key = dataset_id, version_id
-        if key not in cache:
-            _, stored = read_stored_definitions(tx, [dataset_id])
-            document = json.loads(stored[dataset_id].identity_bytes)
-            if "steps" in document:
-                if version_id is None:
-                    inputs = resolved_inputs(tx, document["inputs"])
-                    inner = {name: lines_of(_dataset_of(value)) for name, value in inputs.items()}
-                else:
-                    inner = recorded_lines(version_id, document["inputs"])
-                cache[key] = line_rules.output_lines(document, inner)
-            else:
-                cache[key] = line_rules.base_lines(
-                    document,
-                    between_parties=between_parties,
-                    name=lambda word: column_name(word, aliases),
-                )
-        return cache[key]
-
-    def recorded_lines(version_id: str, inputs: Mapping[str, Any]) -> dict[str, Lines]:
-        recorded = recorded_inputs(tx, version_id)
-        if recorded.keys() != inputs.keys():
-            raise InputUnreadable(f"version {version_id} lacks a recorded input")
-        return {name: lines_of(*owner) for name, owner in recorded.items()}
-
-    if versions is not None:
-        return {name: lines_of(v.dataset_id, v.version_id) for name, v in versions.items()}
-    return {name: lines_of(_dataset_of(value)) for name, value in definition["inputs"].items()}
-
-
-def _dataset_of(value: Any) -> str:
-    return value if isinstance(value, str) else value["dataset"]
-
-
 _WRONG_UNIT: Mapping[str, str] = {"cause": RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value}
 _ADDED_RATIOS: Mapping[str, str] = {"cause": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value}
 
@@ -775,7 +717,8 @@ _ADDED_RATIOS: Mapping[str, str] = {"cause": RefusalCode.COMPOSED_UNIT_SUM_UNSUP
 @dataclass(kw_only=True)
 class StoredVersions:
     """`analysis.RootSource` over stored v2 versions: a root is the version it names, read
-    from the canonical Parquet its row records. `reading` gives the source a definition's steps
+    from the canonical Parquet its row records. `stored_inputs` has the versions under the
+    calculation and their definitions, for every run of a build. `reading` gives the source a definition's steps
     are computed over, whose frames carry the columns those steps read and no version stores.
     `ops` are those steps' names, and `temporary_fields` tells of each column a read met whether
     the source supplied it. `cuts` has, by version, the group totals its read left out of the
@@ -788,21 +731,16 @@ class StoredVersions:
     up, by which it finds the codes those totals lack. `adds_reporters` is the versions whose own sum adds
     the rows of two or more reporting organisations."""
 
-    store: DatasetStore
+    stored_inputs: StoredInputs
     reads: Mapping[Tier, NamedReads]
     enrichment: EnrichmentLookup
     groupby_index: CodeIndex | None = None
     deadline: float | None = None
-    versions: dict[str, Version] = field(default_factory=dict)
     ops: frozenset[str] = frozenset()
     # What the rows of each derived input add up, `None` where a row names its one amount.
     computed_again: dict[str, _ComputedAgain | None] = field(default_factory=dict)
     # The derived inputs that could not be computed again although no step adds, by version.
     not_read_again: set[str] = field(default_factory=set, init=False)
-    # What each version reads of spliced composites (`spliced`).
-    spliced_reads: dict[str, tuple[SplicedRead, ...]] = field(default_factory=dict)
-    # The versions made from a base whose definition is gone, so what it measures is not known.
-    base_gone: set[str] = field(default_factory=set, init=False)
     # Whether a run may add up rows of two roots. A summed root's rows have a label of the
     # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
@@ -846,7 +784,6 @@ class StoredVersions:
     codes_checked: frozenset[str] = field(default=frozenset(), init=False)
     # The party roles that each calculation read has several members of, as a definition names them.
     several_parties: dict[str, frozenset[str]] = field(default_factory=dict, init=False)
-    definitions: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     cuts: dict[str, TotalsCut] = field(default_factory=dict, init=False)
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
     # How many roots of a run have yet to read each version, and the frames kept until the last does.
@@ -965,7 +902,7 @@ class StoredVersions:
         summed root is named by a pair of its own (`summed`)."""
         if version_id in self.summed:
             return self.summed[version_id]
-        version = self.versions.get(version_id)
+        version = self.stored_inputs.versions.get(version_id)
         if version is None or not version.inputs:
             return None
         if version_id not in self.computed_again:
@@ -1001,10 +938,8 @@ class StoredVersions:
             for name, each in versions.items()
             if mixing
             and (
-                each.version_id in self.base_gone
-                or any(
-                    read.composite.provenance in mixing for read in self.spliced(each.version_id)
-                )
+                (read := self.stored_inputs.spliced(each.version_id)).base_gone
+                or any(one.composite.provenance in mixing for one in read.reads)
             )
         }
         if spliced:
@@ -1014,33 +949,14 @@ class StoredVersions:
                 self.computed_again[version.version_id] = None
                 self.not_read_again.add(version.version_id)
 
-    def spliced(self, version_id: str) -> tuple[SplicedRead, ...]:
-        """What the version `version_id` reads of each spliced composite, through its inputs too
-        (`measure_changes`). A base whose definition is gone names none, and `base_gone` records
-        each version made from it."""
-        if version_id not in self.spliced_reads:
-            version = self.version(version_id)
-            if version.inputs:
-                found = [each for below in version.inputs.values() for each in self.spliced(below)]
-                if self.base_gone.intersection(version.inputs.values()):
-                    self.base_gone.add(version_id)
-            else:
-                try:
-                    read = spliced_read(self._definition(version.dataset_id))
-                except InputUnreadable:
-                    read = None
-                    self.base_gone.add(version_id)
-                found = [] if read is None else [read]
-            self.spliced_reads[version_id] = combined(found)
-        return self.spliced_reads[version_id]
-
     def _may_mix(self, version_ids: Collection[str]) -> list[CompositeDeclaration]:
         """The spliced composites whose measures a value over `version_ids` can mix: those they
         read several measures of between them. A base whose definition is gone can read any measure
         of a composite that another base names, so each of those counts. Where no base names one,
         there is none to check."""
-        reads = combined(each for one in version_ids for each in self.spliced(one))
-        gone = not self.base_gone.isdisjoint(version_ids)
+        spliced = [self.stored_inputs.spliced(each) for each in version_ids]
+        reads = combined(read for each in spliced for read in each.reads)
+        gone = any(each.base_gone for each in spliced)
         return [read.composite for read in reads if gone or read.mixes]
 
     def measures_mixed(
@@ -1050,7 +966,7 @@ class StoredVersions:
         composite (`measure_changes.measures_mixed`), with the names of the inputs made from it."""
         inputs: dict[str, list[str]] = {}
         for name, version in versions.items():
-            for each in self.spliced(version.version_id):
+            for each in self.stored_inputs.spliced(version.version_id).reads:
                 inputs.setdefault(each.composite.provenance, []).append(name)
         mixed = measures_mixed(
             evaluation.amounts,
@@ -1065,13 +981,12 @@ class StoredVersions:
         row = self.version(version.version_id)
         if not row.inputs:
             return False
-        inputs = self._recorded_inputs(row)
         try:
-            definition, _ = self.recorded_definition(row, inputs)
+            definition, _ = self.stored_inputs.calculation(row)
         except InputUnreadable:
             return True
         return any(map(is_difference, definition["steps"])) or any(
-            map(self._subtracts, inputs.values())
+            map(self._subtracts, self.stored_inputs.below(row).values())
         )
 
     def check_added_codes(self, computed: Computed, *, chooses: bool = False) -> AbsentCodes:
@@ -1167,7 +1082,9 @@ class StoredVersions:
             steps = self._definition(stored.dataset_id)["steps"]
             kept = reader_words.kept_input(steps, steps[-1]["as"])
             return (
-                Measured() if kept is None else self.measured(self._recorded_inputs(stored)[kept])
+                Measured()
+                if kept is None
+                else self.measured(self.stored_inputs.below(stored)[kept])
             )
         label = None
         if self.groupby_index is not None:
@@ -1191,7 +1108,7 @@ class StoredVersions:
         for version in versions.values():
             row = self.version(version.version_id)
             if row.inputs and self.has_step(
-                self._definition(row.dataset_id), self._recorded_inputs(row), such=such
+                self._definition(row.dataset_id), self.stored_inputs.below(row), such=such
             ):
                 return True
         return False
@@ -1202,7 +1119,7 @@ class StoredVersions:
         row = self.version(version_id)
         return bool(row.inputs) and self.has_step(
             self._definition(row.dataset_id),
-            self._recorded_inputs(row),
+            self.stored_inputs.below(row),
             such=lambda step: step["op"] == "growth" or _adds_years(step),
         )
 
@@ -1304,18 +1221,10 @@ class StoredVersions:
         measure between them, no value of it mixes two, and where a base is gone and no other
         names a composite, nothing was checked."""
         if not self._may_mix([version_id]):
-            return version_id not in self.base_gone
+            return not self.stored_inputs.spliced(version_id).base_gone
         return version_id not in self.not_read_again and not any(
             each["code"] == MEASURES_MIXED and "spans" not in each["params"] for each in own
         )
-
-    def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:
-        return {
-            name: InputVersion(
-                dataset_id=self.version(version_id).dataset_id, version_id=version_id
-            )
-            for name, version_id in version.inputs.items()
-        }
 
     def _read_again(
         self,
@@ -1343,25 +1252,11 @@ class StoredVersions:
                     "What the rows of %s add up is not known: %s", version_id, type(exc).__name__
                 )
 
-    def recorded_definition(
-        self, version: Version, versions: Mapping[str, InputVersion]
-    ) -> tuple[dict[str, Any], dict[str, Lines]]:
-        """The derived definition `version` was built from, and the lines of its inputs at
-        `versions`."""
-        with self.store.transaction() as tx:
-            _, stored = read_stored_definitions(tx, [version.dataset_id])
-            definition = derived_definition(stored.get(version.dataset_id))
-            if definition is None:
-                raise InputUnreadable(f"{version.dataset_id} has no derived definition")
-            return definition, input_lines(
-                tx, definition, code_index=self.groupby_index, versions=versions
-            )
-
     def _computed_again(
         self, version: Version, *, permit: Permit, ledger: ByteLedger | None
     ) -> _ComputedAgain | None:
-        versions = self._recorded_inputs(version)
-        definition, lines = self.recorded_definition(version, versions)
+        versions = self.stored_inputs.below(version)
+        definition, lines = self.stored_inputs.calculation(version)
         steps = definition["steps"]
         recorded = Recorded.of(version)
         source = replace(
@@ -1414,13 +1309,7 @@ class StoredVersions:
         return None
 
     def version(self, version_id: str) -> Version:
-        if version_id not in self.versions:
-            with self.store.transaction() as tx:
-                version = v2_versions.get_version(tx, version_id)
-            if version is None:
-                raise InputUnreadable(f"version {version_id} has no row")
-            self.versions[version_id] = version
-        return self.versions[version_id]
+        return self.stored_inputs.version(version_id)
 
     def resolve(
         self,
@@ -1513,8 +1402,8 @@ class StoredVersions:
 
     def _filtered(self, version: Version) -> Version | None:
         try:
-            inputs = self._recorded_inputs(version)
-            definition, lines = self.recorded_definition(version, inputs)
+            inputs = self.stored_inputs.below(version)
+            definition, lines = self.stored_inputs.calculation(version)
         except InputUnreadable:
             return None
         steps = definition["steps"]
@@ -1673,18 +1562,8 @@ class StoredVersions:
             return ()
         return unstated_parties(version, definition=lambda: self._definition(version.dataset_id))
 
-    def definition_of(self, dataset_id: str) -> Mapping[str, Any]:
-        """The stored definition of `dataset_id`."""
-        return self._definition(dataset_id)
-
     def _definition(self, dataset_id: str) -> Mapping[str, Any]:
-        if dataset_id not in self.definitions:
-            with self.store.transaction() as tx:
-                _, stored = read_stored_definitions(tx, [dataset_id])
-            if (found := stored.get(dataset_id)) is None:
-                raise InputUnreadable(f"dataset {dataset_id} has no stored definition")
-            self.definitions[dataset_id] = json.loads(found.identity_bytes)
-        return self.definitions[dataset_id]
+        return self.stored_inputs.definition(dataset_id)
 
     def stored_frame(self, version: Version) -> Frame:
         """The canonical frame `version` stored (`read_version_frame`), less the group totals of
@@ -1904,6 +1783,10 @@ class StoredVersions:
             coverage=coverage,
             resolved=part.resolved,
         )
+
+    def rules(self) -> StoredVersions:
+        """The rules of every step over these versions (`policy.Rules`)."""
+        return self
 
     def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> Refusal | None:
         """The refusal of a step that puts the rows of `frame`, which `tree` computed, under one key
@@ -2253,7 +2136,9 @@ class StoredVersions:
         read as a total of each of its measures, or whose rows do not add up, has none."""
         return {
             dataset_id: held
-            for dataset_id in {version.dataset_id for version in self.versions.values()}
+            for dataset_id in {
+                version.dataset_id for version in self.stored_inputs.versions.values() if version
+            }
             if dataset_id in self.summed_variables and dataset_id not in self.unsummed
             for held in [self._with_data(dataset_id)]
             if len(held) > 1
@@ -2264,8 +2149,10 @@ class StoredVersions:
         data for, or all of them where no version says which do."""
         counted = {
             variable
-            for version in list(self.versions.values())
-            if version.dataset_id == dataset_id and (base := self._rows_of(version)) is not None
+            for version in list(self.stored_inputs.versions.values())
+            if version
+            and version.dataset_id == dataset_id
+            and (base := self._rows_of(version)) is not None
             for variable in self._contributors(base)
         }
         variables = tuple(map(bare_dcid, self.summed_variables[dataset_id]))
@@ -2845,6 +2732,7 @@ def build_derived(
     definition: Mapping[str, Any],
     versions: Mapping[str, InputVersion],
     recorded: Recorded,
+    stored_inputs: StoredInputs,
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
@@ -2867,10 +2755,10 @@ def build_derived(
     """
     release = current_release()
     read_at = began_reading_at(services.store, job)
-    with services.store.transaction() as tx:
-        lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
+    stored_inputs.read(version.version_id for version in versions.values())
+    lines = stored_inputs.lines(versions)
     source = StoredVersions(
-        store=services.store,
+        stored_inputs=stored_inputs,
         reads=services.reads,
         enrichment=deps.enrichment,
         groupby_index=deps.code_index,
@@ -2946,7 +2834,7 @@ def build_derived(
             if (found := source.certain_fault(version.version_id, first)) is not None:
                 dataset_id, caution = found
                 measure = dataset_measure(
-                    dataset_id, definition_of=source.definition_of, index=deps.code_index
+                    dataset_id, definition_of=stored_inputs.definition, index=deps.code_index
                 )
                 raise faulty_input(
                     caution,
@@ -2956,11 +2844,8 @@ def build_derived(
                     calculated=source.is_calculation(dataset_id),
                 )
 
-    def refuse_certain_faults(evaluation: Evaluation, version_id: str | None) -> None:
-        """Refuse a certain fault of the inputs or of `evaluation`, whose version is `version_id`,
-        but for one that a rebuild gives again."""
-        if version_id == recorded.version_id is not None:
-            return
+    def refuse_certain_faults(evaluation: Evaluation) -> None:
+        """Refuse a certain fault of the inputs or of `evaluation`."""
         refuse_faulty_inputs()
         faults = certain_faults(evaluation)
         if not faults:
@@ -2978,15 +2863,14 @@ def build_derived(
     ) -> StoredDescription | None:
         """How the version was made (`description`), `None` where that cannot be told, which is
         logged: a version is served without it."""
-        reads = DescriptionReads(
-            datasets=services.store,
-            code_index=deps.code_index,
-            enrichment=deps.enrichment,
-            deadline=deps.deadline,
-        )
+        if descriptions is None:
+            return None
         try:
             words = calculation_words(
-                naming, datasets=services.store, enrichment=deps.enrichment, deadline=deps.deadline
+                naming,
+                lineage=stored_inputs.lineage,
+                enrichment=input_labels,
+                deadline=deps.deadline,
             )
             roots = with_sums(
                 computed.roots, summed=source.summed_whole(), reporters=source.adds_reporters
@@ -2999,7 +2883,7 @@ def build_derived(
                 continuing=continuing,
                 steps=described_steps(computed.evaluation, roots),
                 inputs={each: source.version(each).dataset_id for each in input_ids},
-                read=reads.read(input_ids),
+                read=descriptions,
                 titles={} if words is None else words.titles,
                 labels={} if words is None else words.labels,
             )
@@ -3014,7 +2898,7 @@ def build_derived(
         )
         if recorded.version_id is None:
             # Nothing the run resolves can make the version one that is stored.
-            refuse_certain_faults(computed.evaluation, None)
+            refuse_certain_faults(computed.evaluation)
         counted_twice = computed.evaluation.counted_twice.found
         if (unread := source.overlap_reads.unread) is not None and (
             counted_twice is None or counted_twice.doubt
@@ -3052,7 +2936,8 @@ def build_derived(
         )
         if stored_fault is not None and version_id != recorded.version_id:
             raise stored_fault
-        refuse_certain_faults(computed.evaluation, version_id)
+        if recorded.version_id is not None and version_id != recorded.version_id:
+            refuse_certain_faults(computed.evaluation)
         with services.store.transaction() as tx:
             grant = write_grants.register(
                 tx,
@@ -3063,9 +2948,7 @@ def build_derived(
                 build=build,
             )
             sources = _input_sources(tx, inputs.values())
-            continuing = input_continuations(
-                inputs.values(), read=lambda ids: v2_versions.get_lineages(tx, ids)
-            )
+        continuing = stored_inputs.continuations(inputs.values())
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
         named = [party for entry in left_out for party in entry.parties]
@@ -3113,8 +2996,8 @@ def build_derived(
             {ref: fields.get(ref, {}).get("label") for ref in variables},
             codes={ref: fields.get(ref, {}).get("label") for ref in frame_codes(frame.table)},
             version=naming,
-            datasets=services.store,
-            enrichment=deps.enrichment,
+            lineage=stored_inputs.lineage,
+            enrichment=input_labels,
             deadline=deps.deadline,
         )
         quotient_at = source.quotient_prices(frame, computed.evaluation.tree)
@@ -3263,6 +3146,17 @@ def build_derived(
             description=described(computed, frame, naming=naming, continuing=continuing),
         )
 
+    # What the names and the descriptions of the inputs rest on is read before the run, whose permit
+    # holds memory that other builds wait for.
+    input_labels = labels_under(
+        v2_versions.Naming("", job.dataset, inputs),
+        lineage=stored_inputs.lineage,
+        enrichment=deps.enrichment,
+        deadline=deps.deadline,
+    )
+    descriptions = _input_descriptions(
+        input_ids, dataset_id=job.dataset, deps=deps, store=services.store
+    )
     memberships = replace(source.memberships, states_result=True)
     unlisted: dict[str, SeriesDefinition] | None = {}
     if source.compares_amounts(definition, versions):
@@ -3311,6 +3205,24 @@ def build_derived(
         lost=lost_files(services.store, services.reads, built.version_id)
         or _recautioned_files(services.store, built, steps=definition["steps"]),
     )
+
+
+def _input_descriptions(
+    version_ids: Sequence[str], *, dataset_id: str, deps: DefinitionDeps, store: DatasetStore
+) -> Mapping[str, StoredDescription] | None:
+    """The descriptions of `version_ids`, the inputs of a build of `dataset_id`, `None` where they
+    cannot be read, which is logged: the version is then stored without its own."""
+    reads = DescriptionReads(
+        datasets=store,
+        code_index=deps.code_index,
+        enrichment=deps.enrichment,
+        deadline=deps.deadline,
+    )
+    try:
+        return reads.read(version_ids)
+    except Exception:
+        logger.exception("a version of %s is stored without a description", dataset_id)
+        return None
 
 
 def _recautioned_files(
@@ -3503,33 +3415,6 @@ def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[V
         for source in v2_versions.version_sources(tx, version_id):
             found.setdefault(source.source, source)
     return tuple(found[name] for name in sorted(found))
-
-
-def input_continuations(
-    version_ids: Iterable[str], *, read: Callable[[Sequence[str]], Mapping[str, Lineage]]
-) -> tuple[ContinuedSeries, ...]:
-    """The continuations the base versions under `version_ids` recorded, each once, in input
-    order: a version with a manifest by its trace (`continued_series_of_trace`), a derived one by
-    the versions it read. `read` gives the lineages of a list of versions
-    (`v2_versions.get_lineages`), and is called once per depth with every version first met
-    there, so a tree of derived inputs costs one read per level and holds only lineages. A
-    version with no row adds none."""
-    found: dict[ContinuedSeries, None] = {}
-    level, seen = list(dict.fromkeys(version_ids)), set[str]()
-    while level:
-        seen.update(level)
-        rows = read(level)
-        below: list[str] = []
-        for version_id in level:
-            if (lineage := rows.get(version_id)) is None:
-                continue
-            if lineage.has_manifest:
-                if isinstance(lineage.trace, Mapping):
-                    found.update(dict.fromkeys(continued_series_of_trace(lineage.trace)))
-            else:
-                below.extend(lineage.inputs[name] for name in sorted(lineage.inputs))
-        level = [version_id for version_id in dict.fromkeys(below) if version_id not in seen]
-    return tuple(found)
 
 
 @dataclass(frozen=True)
@@ -4095,7 +3980,6 @@ def _year(period: str | None) -> int | None:
 
 __all__ = [
     "HALF_RULE",
-    "InputUnreadable",
     "PartiesLeftOut",
     "Recorded",
     "StoredVersions",
@@ -4106,8 +3990,6 @@ __all__ = [
     "derived_facts",
     "derived_permit",
     "half_start",
-    "input_continuations",
-    "input_lines",
     "keys_left_out",
     "keys_left_out_warnings",
     "left_out_warnings",

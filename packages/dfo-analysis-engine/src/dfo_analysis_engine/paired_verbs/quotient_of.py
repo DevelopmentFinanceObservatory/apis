@@ -8,7 +8,7 @@ binding, unit and facets resolved over that slice, then one `sums.summed_total` 
 sides by column name as they do for `share_of`. An empty `denominator_by` is
 one pooled denominator every numerator key divides by.
 
-Units: any pair of sides divides, except for a caller whose `units_clash` finds two
+Units: any pair of sides divides, except for a caller whose `compare_units` finds two
 unlike units of money (`QuotientOfUnitMismatchError`). Every output row includes
 `ComposedUnit(numerator part, denominator part)`, where a side's part is its
 resolved unit, or `StatVarPart(<the side's StatVar>)` when none of its rows
@@ -91,7 +91,7 @@ from dfo_analysis_engine.kernel.common import (
     frame_keeping_role_types,
     require_single_stat_var,
 )
-from dfo_analysis_engine.kernel.compared_units import UnitsDiffer
+from dfo_analysis_engine.kernel.compared_units import ComparesUnits, UnitVerdict
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.paired_verbs.two_sided import (
     Cells,
@@ -135,13 +135,18 @@ class QuotientOfSideUnitUnsupportedError(Exception):
 
 class QuotientOfUnitMismatchError(Exception):
     """Both sides are money, in units the caller does not divide by each other
-    (`run_quotient_of`'s `units_clash`)."""
+    (`run_quotient_of`'s `compare_units`)."""
 
     def __init__(
-        self, *, numerator_unit: UnitCell | None, denominator_unit: UnitCell | None
+        self,
+        *,
+        numerator_unit: UnitCell | None,
+        denominator_unit: UnitCell | None,
+        verdict: UnitVerdict,
     ) -> None:
         self.numerator_unit = numerator_unit
         self.denominator_unit = denominator_unit
+        self.verdict = verdict
         super().__init__(
             f"numerator unit {numerator_unit!r} and denominator unit {denominator_unit!r} "
             "are not one unit of money"
@@ -382,7 +387,7 @@ def run_quotient_of(
     overlapping_reporters: frozenset[str] = frozenset(),
     memberships: Memberships | None = None,
     summed: SummedRows | None = None,
-    units_clash: UnitsDiffer | None = None,
+    compare_units: ComparesUnits | None = None,
 ) -> QuotientOfResult:
     """Divide `numerator_frame`'s (narrowed by `numerator_entity`) sum by
     `denominator_frame`'s (narrowed by `denominator_entity`) per matched
@@ -397,7 +402,7 @@ def run_quotient_of(
     `overlapping_reporters` names the member provenances whose accounts overlap,
     which the result's `reporters_summed` counts. `memberships` is
     `without_party_totals`'s `members`, for both sides. `summed` is told the rows of each side.
-    `units_clash` says which pairs of units it refuses to divide, none where it is not given.
+    `compare_units` says which pairs of units it refuses to divide, none where it is not given.
     """
     numerator_by = tuple(numerator_by)
     denominator_columns = denominator_key_columns(
@@ -437,13 +442,13 @@ def run_quotient_of(
         denominator=_unit_part("denominator", denominator.unit, stat_var=denominator_stat_var),
     )
     if (
-        units_clash is not None
+        compare_units is not None
         and numerator.cells.keys
         and denominator.cells.keys
-        and units_clash(numerator.unit, denominator.unit)
+        and (verdict := compare_units(numerator.unit, denominator.unit)).reason is not None
     ):
         raise QuotientOfUnitMismatchError(
-            numerator_unit=numerator.unit, denominator_unit=denominator.unit
+            numerator_unit=numerator.unit, denominator_unit=denominator.unit, verdict=verdict
         )
 
     # An un-keyed side has one implicit key, `()`, whatever it summed to.
