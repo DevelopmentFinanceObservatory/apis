@@ -136,13 +136,16 @@ def _resolved(
     identity = BaseIdentity.model_validate(document)
     service = _coverage(spec1) if headline else _crs_coverage(spec1)
     rated = {"USD": frozenset(years), currency: frozenset(years) - set(unrated)}
-    return answered(monkeypatch, identity, service=service, rated=rated, described=described)
+    return answered(
+        monkeypatch, identity, identity_version=2, service=service, rated=rated, described=described
+    )
 
 
 def answered(
     monkeypatch: pytest.MonkeyPatch,
     identity: BaseIdentity,
     *,
+    identity_version: Literal["spec1", 2],
     service: FakeCoverageService,
     rated: dict[str, frozenset[int]],
     described: bool,
@@ -196,7 +199,7 @@ def answered(
     with bound_conversion_catalogue(catalogue):
         response = offline_resolve(
             request,
-            identity_version=2,
+            identity_version=identity_version,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             materialise_graph=SampleReader(serve=False, arcs=walk_arcs(graph) | arcs),

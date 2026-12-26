@@ -43,7 +43,7 @@ _BY_MIGRATION = {
     "datasets/doors/minting/heads.py": {"read_stored_heads"},
     "datasets/doors/stored/description.py": {"get_withdrawal"},
     "datasets/doors/stored/versions.py": {"read_version_state"},
-    "datasets/doors/worker/v2_jobs.py": {"get_withdrawal", "has_version"},
+    "datasets/execution/v2_jobs.py": {"get_withdrawal", "has_version"},
     "datasets/render/retention.py": {"read_version_state"},
     "datasets/serving/builds/admission.py": {
         "get_withdrawal",

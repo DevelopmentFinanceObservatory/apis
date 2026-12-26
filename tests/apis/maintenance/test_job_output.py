@@ -28,7 +28,16 @@ _SRC = _REPO / "src"
 _MARKER = "marker-7f3a"
 
 # This job reads the graph and Spanner and opens neither store, so it holds no caller's row.
-_NO_STORE = {"dfo_apis.graph.doors.release_documents"}
+_NO_STORE = {"dfo_apis.graph.release_documents", "dfo_apis.graph.doors.release_documents"}
+
+
+def test_both_graph_document_entry_points_run_the_same_job():
+    from dfo_apis.graph import release_documents
+    from dfo_apis.graph.doors import release_documents as legacy
+
+    assert legacy.main is release_documents.main
+    assert legacy.prepare is release_documents.prepare
+    assert legacy.prepare_catalogue is release_documents.prepare_catalogue
 
 
 def _module(path: Path) -> str:

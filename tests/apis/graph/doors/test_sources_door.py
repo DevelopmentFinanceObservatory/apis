@@ -14,7 +14,7 @@ import pytest
 from dfo_apis.graph import app as app_module
 from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
 from dfo_apis.graph.config import DCP_QUEUE_WAIT_WARN_SECONDS
-from dfo_apis.graph.doors.v1 import sources as sources_door
+from dfo_apis.graph.doors import sources as sources_door
 from dfo_apis.graph.operations import sources
 from dfo_apis.graph.reads import deps as deps_module
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError

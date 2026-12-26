@@ -1158,6 +1158,7 @@ _UNSET = object()
 _SHARED_FIELDS = frozenset(
     {
         # The part's clients, sinks and request-wide data, which both runs read alike.
+        "identity_version",
         "graph",
         "resolver",
         "admission",

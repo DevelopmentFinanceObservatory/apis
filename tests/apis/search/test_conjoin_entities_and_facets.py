@@ -1431,6 +1431,7 @@ def test_a_merged_relaunch_streams_options_over_every_members_places():
     kenya = facet_probe(["sv_x"], {"observationAbout": [_KEN]}, years=None)
     ethiopia = facet_probe(["sv_x"], {"observationAbout": ["country/ETH"]}, years=None)
     state = SimpleNamespace(
+        identity_version="spec1",
         graph=graph,
         sdmx=None,
         materialise_graph=None,

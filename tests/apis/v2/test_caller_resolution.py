@@ -1469,6 +1469,15 @@ _ROUTES = {
     ("GET", "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/drawing"): (
         Site.ROUTE
     ),
+    ("GET", "/internal/graph/schema"): None,
+    ("GET", "/internal/graph/schema/terms"): None,
+    ("GET", "/internal/graph/schema/terms/un_system"): None,
+    ("GET", "/internal/graph/schema/usage"): None,
+    ("GET", "/internal/graph/schema/usage/base"): None,
+    ("GET", "/internal/graph/schema/usage/un_system"): None,
+    ("GET", "/internal/graph/schema/node"): None,
+    ("POST", "/internal/graph/schema/check"): None,
+    ("GET", "/internal/graph/schema/search"): None,
     ("GET", "/internal/graph/nodes"): None,
     ("GET", "/internal/graph/names"): None,
     ("GET", "/v/{version_id}"): None,

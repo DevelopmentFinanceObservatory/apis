@@ -161,6 +161,9 @@ def test_enabled_service_round_trip():
         "stat_type": "measuredValue",
         "population_type": "FinancialFlow",
     }
+    from dfo_apis.search.models.spec.spec_id import get_index
+
+    legacy_index = get_index()
     with (
         patch.object(runtime, "runtime_rules", return_value=rules),
         patch(
@@ -201,13 +204,14 @@ def test_enabled_service_round_trip():
             validate_edited_identity(model)
             assert identity_spec_id(model) == vector["id"]
             assert recompute_identity(projection).identity_bytes == vector["canonical"].encode()
-        legacy_id, legacy_document = build_spec_identity(
-            shape, [], identity_version="spec1", open_roles=["origin"]
-        )
-        assert legacy_document.identity_version == "spec1"
-        assert legacy_id == compute_spec_id(
-            shape, [], identity_version="spec1", open_roles=["origin"]
-        )
+        with patch("dfo_apis.search.models.spec.spec_id.get_index", return_value=legacy_index):
+            legacy_id, legacy_document = build_spec_identity(
+                shape, [], identity_version="spec1", open_roles=["origin"]
+            )
+            assert legacy_document.identity_version == "spec1"
+            assert legacy_id == compute_spec_id(
+                shape, [], identity_version="spec1", open_roles=["origin"]
+            )
         spec_id, document = build_spec_identity(
             shape, [], identity_version=2, open_roles=["origin"]
         )
@@ -399,7 +403,11 @@ def _check_measure_reads(query, rules):
 
     with patch.object(basis, "table_document", return_value=None) as preview:
         option = basis._availability(
-            fixed, binding, [binding], dataset="testFlow", facts=SimpleNamespace(index=None)
+            fixed,
+            binding,
+            [binding],
+            dataset="testFlow",
+            facts=SimpleNamespace(index=None, identity_version=2),
         )
         assert option.status == "unavailable"
         assert preview.call_args.args[0].identity_version == "spec1"

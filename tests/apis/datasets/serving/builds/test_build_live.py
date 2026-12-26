@@ -1238,6 +1238,7 @@ def test_a_composite_whose_dropped_year_has_no_rate_is_built_and_described(
         part = answered(
             monkeypatch,
             BaseIdentity.model_validate(identity),
+            identity_version="spec1",
             service=coverage,
             rated={"USD": frozenset({2019, 2020, 2021}), "SAR": frozenset(rate_years)},
             described=True,

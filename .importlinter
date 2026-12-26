@@ -479,6 +479,7 @@ layers =
     app
     capability
     doors
+    release_documents
     operations
     reads
     nodes | schema

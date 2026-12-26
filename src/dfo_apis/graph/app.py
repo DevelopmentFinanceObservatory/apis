@@ -274,13 +274,13 @@ def graph_surface(
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
     doors: tuple[DoorContribution, ...] = ()
     if with_doors:
-        from dfo_apis.graph.doors.v1.members import build_members_door
-        from dfo_apis.graph.doors.v1.node import build_node_door
-        from dfo_apis.graph.doors.v1.resolve import build_resolve_door
-        from dfo_apis.graph.doors.v1.schema import build_schema_door
-        from dfo_apis.graph.doors.v1.schema_search import build_schema_search_door
-        from dfo_apis.graph.doors.v1.sources import build_sources_door
-        from dfo_apis.graph.doors.v1.variables import build_variables_door
+        from dfo_apis.graph.doors.members import build_members_door
+        from dfo_apis.graph.doors.node import build_node_door
+        from dfo_apis.graph.doors.resolve import build_resolve_door
+        from dfo_apis.graph.doors.schema import build_schema_door
+        from dfo_apis.graph.doors.schema_search import build_schema_search_door
+        from dfo_apis.graph.doors.sources import build_sources_door
+        from dfo_apis.graph.doors.variables import build_variables_door
 
         # Distinct literal prefixes keep documentation and node routes disjoint. The members
         # route goes ahead of the node route, whose dcid convertor accepts slashes and would
@@ -675,7 +675,7 @@ def graph_surface(
         try:
             warm_in_background = not warm_before_ready
             if live_reader is not None and warm_before_ready:
-                from dfo_apis.graph.doors.release_documents import (
+                from dfo_apis.graph.release_documents import (
                     MissingPair,
                     MixerMismatch,
                     PairMismatch,
