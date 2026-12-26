@@ -121,7 +121,7 @@ from dfo_apis.v2.answer.request_map import (
     question_text,
     to_resolve_request,
 )
-from dfo_apis.v2.answer.restore import SavedSearch
+from dfo_apis.v2.answer.restore import SavedSearch, warn_stale_edits
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
@@ -485,13 +485,17 @@ async def _engine_answer(
             )
             if spend.refusal is not None:
                 raise spend.refusal
+            stale: list[int] = []
             if saved is not None:
                 # The fresh reading supplies only the edit bases. Project and store the
                 # edited answer once, under the same release, spend and hard deadline.
-                edited = saved.apply(response)
-                response = await resolve_async(edited, identity_version=2, budget=budget, **bound)
-                if spend.refusal is not None:
-                    raise spend.refusal
+                edited, stale = saved.apply(response)
+                if edited is not None:
+                    response = await resolve_async(
+                        edited, identity_version=2, budget=budget, **bound
+                    )
+                    if spend.refusal is not None:
+                        raise spend.refusal
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
@@ -507,6 +511,7 @@ async def _engine_answer(
             project_checked(expanded, context=context, named=named, checks=checks()),
             budget.hard,
         )
+    warn_stale_edits(projected.answer, stale)
     record.mark("project_checked")
     return projected
 
