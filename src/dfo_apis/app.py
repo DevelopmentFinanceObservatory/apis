@@ -49,7 +49,7 @@ from search.engine.app import search_surface
 from search.engine.deps import SearchDepsCell
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+    from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
     from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.serving.operations.jobs import Job
@@ -140,14 +140,11 @@ class DatasetsLink:
         )
 
 
-def datasets_link(*, with_doors: bool = True) -> DatasetsLink:
+def datasets_link() -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
     it."""
+    from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
     from dfo_apis.datasets.execution.deps import DepsCell
-
-    if not with_doors:
-        return DatasetsLink(cell=DepsCell(), running_analyses=None)
-    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 
     return DatasetsLink(cell=DepsCell(), running_analyses=RunningAnalyses())
 
@@ -166,6 +163,7 @@ class _Shared:
     warm_before_ready: bool = False
     graph_deps: GraphDepsCell | None = None
     with_doors: bool = True
+    stored_shares: bool = False
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
@@ -199,6 +197,7 @@ def build_presentation_surface(
     rate_cache: RateTableCache,
     *,
     with_doors: bool = True,
+    stored_shares: bool = False,
     datasets: DatasetsLink | None = None,
     settings: DatasetsBuildSettings | None = None,
 ) -> Surface:
@@ -218,7 +217,7 @@ def build_presentation_surface(
     from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 
     newest = None
-    if with_doors and datasets is not None:
+    if (with_doors or stored_shares) and datasets is not None:
         from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
 
         assert datasets.running_analyses is not None
@@ -233,6 +232,7 @@ def build_presentation_surface(
     # same settings, whether or not the Datasets surface is mounted.
     settings = settings or DatasetsBuildSettings.from_env()
     return presentation_surface(
+        stored_shares=stored_shares,
         with_doors=with_doors,
         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
         principals=Principals.resolve(settings=settings),
@@ -244,6 +244,7 @@ def build_presentation_surface(
 def _presentation_factory(shared: _Shared) -> Surface:
     return build_presentation_surface(
         shared.rate_cache,
+        stored_shares=shared.stored_shares,
         datasets=shared.datasets,
         settings=shared.datasets_settings,
         with_doors=shared.with_doors,
@@ -318,14 +319,13 @@ def deployed_surfaces(
     deadline = time.monotonic() + 180.0 if flags.warm_cold_fallback else None
     shared = _Shared(
         rate_cache=rate_cache,
-        datasets=(datasets or datasets_link(with_doors=with_doors))
-        if flags.datasets_surface
-        else None,
+        datasets=(datasets or datasets_link()) if flags.datasets_surface else None,
         datasets_settings=datasets_settings,
         warm_before_ready=flags.warm_before_ready,
         graph_cold_on_missing=flags.graph_cold_on_missing,
         warm_deadline=deadline,
         graph_deps=graph_deps,
+        stored_shares=flags.v2_mount_components,
         with_doors=with_doors,
     )
     surfaces = [
@@ -471,7 +471,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
 
             grant_settings = PrincipalSettings()
         if flags.datasets_surface:
-            link = datasets_link(with_doors=with_doors)
+            link = datasets_link()
         v2: FastAPI | None = None
         v2_reads: tuple[str, ...] = ()
         v2_headers: tuple[str, ...] = ()

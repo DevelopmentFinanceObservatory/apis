@@ -53,7 +53,11 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
             "cast(str, warning['code'])",
         ),
         ("src/dfo_apis/datasets/versions/manifests/coverage.py", "reshape_warning_models", "code"),
-        ("src/dfo_apis/datasets/doors/meta.py", "classify_meta_exception", "exc.refusal_code"),
+        (
+            "src/dfo_apis/datasets/wire/refusals/operations.py",
+            "classify_meta_exception",
+            "exc.refusal_code",
+        ),
         # `UnavailableRoot.of` names an unreadable root with the code its
         # `FrameUnavailable` or `SnapshotRevoked` refusal already carries.
         ("src/dfo_apis/datasets/analysis/runner/verification.py", "of", "refused.code"),
@@ -81,7 +85,7 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
         # An engine refusal's `RefusalCode`, every member of which
         # `dfo_apis.datasets.wire.codes.analysis.ANALYSIS_DOOR_CODE_CATALOGUE` holds.
         (
-            "src/dfo_apis/datasets/doors/computed/analysis.py",
+            "src/dfo_apis/datasets/analysis/runner/runtime.py",
             "classify_analysis_exception",
             "exc.refusal.code.value",
         ),

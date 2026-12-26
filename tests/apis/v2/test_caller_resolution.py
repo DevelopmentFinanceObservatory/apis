@@ -1456,7 +1456,18 @@ _ROUTES = {
     ("POST", "/internal/search/stated-scope"): None,
     ("POST", "/internal/search/restore"): Site.ROUTE,
     ("GET", "/internal/presentation/shares/{share_id}"): Site.ROUTE,
+    ("POST", "/internal/presentation/shares"): Site.ROUTE,
+    ("DELETE", "/internal/presentation/shares/{share_id}"): None,
+    ("POST", "/internal/presentation/shares/{share_id}/snapshot"): Site.ROUTE,
+    ("GET", "/internal/presentation/shares/{share_id}/history"): Site.ROUTE,
+    ("GET", "/internal/presentation/shares/{share_id}/slots/{slot}"): Site.ROUTE,
+    ("GET", "/internal/presentation/shares/{share_id}/slots/{slot}/data"): Site.ROUTE,
     ("GET", "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/reference"): None,
+    ("GET", "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/recipe"): None,
+    (
+        "GET",
+        "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/files/{digest}",
+    ): None,
     ("GET", "/v2/components"): Site.ROUTE,
     ("GET", "/v2/components/{component_id}"): Site.ROUTE,
     ("POST", "/v2/components"): Site.COMPONENT_WRITE,
@@ -1469,6 +1480,7 @@ _ROUTES = {
     ("GET", "/internal/presentation/catalogue"): None,
     ("GET", "/internal/presentation/components/{component_id}/drawing"): Site.ROUTE,
     ("GET", "/internal/presentation/components/{component_id}/legacy"): Site.ROUTE,
+    ("GET", "/internal/presentation/components/{component_id}/legacy/data"): Site.ROUTE,
     ("GET", "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/drawing"): (
         Site.ROUTE
     ),

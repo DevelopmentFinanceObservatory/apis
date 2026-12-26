@@ -130,6 +130,8 @@ from dfo_apis.datasets.doors.stored.files import (
 from dfo_apis.datasets.doors.stored.pin import record_pin_reference
 from dfo_apis.datasets.execution.deps import Deps
 from dfo_apis.datasets.execution.licences import restricted_sources
+from dfo_apis.datasets.execution.newest import _status
+from dfo_apis.datasets.execution.newest import resolve_endpoint as resolve_endpoint
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.models.manifest import CitationModel, CoverageModel
 from dfo_apis.datasets.models.options import MintOptions
@@ -164,7 +166,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_data_tools.materialise.output.formats import DATA_SHEET_TITLE
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.caller import Caller
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
 from dfo_data_tools.platform.wire.problem import Refusal
 
 EXPORT_MAX_ROWS = PUBLISH_MAX_ROWS
@@ -765,28 +766,6 @@ def passes_through(exc: BaseException) -> bool:
     it is no refusal, so the surface classifies it, or a refusal whose code `datasets.exports`
     registers."""
     return not isinstance(exc, Refusal) or _status(exc.code, "datasets.exports") is not None
-
-
-def _status(code: str, endpoint: str) -> int | None:
-    """The status the code registry gives `code` on `endpoint`, `None` where it gives none."""
-    try:
-        with bound_registry_endpoint(endpoint):
-            return registered_status(code)
-    except LookupError:
-        return None
-
-
-def resolve_endpoint(exc: BaseException) -> str | None:
-    """The registry endpoint whose statuses classify `exc`, a failure resolving a bare
-    `spec_id`, `None` for a refusal neither reads: `datasets.analysis`, whose resolve this is,
-    else `datasets.exports`, which registers the rendering refusals a rebuild raises and the
-    analysis door serves none of. A non-refusal classifies under the first."""
-    if not isinstance(exc, Refusal):
-        return "datasets.analysis"
-    for endpoint in ("datasets.analysis", "datasets.exports"):
-        if _status(exc.code, endpoint) is not None:
-            return endpoint
-    return None
 
 
 def _unservable(spec_id: str, exc: Exception) -> NewestVersionUnservable:

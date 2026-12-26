@@ -74,20 +74,28 @@ def legacy_card_projection(
 ) -> dict[str, object] | None:
     """Expose the original public card only while its mapped drawing is exact."""
     state = selected.editing_state
+    stored = record.stored_intent
+    if (
+        state.get("legacy_payload") != record.resolved_payload
+        or state.get("title") != stored.get("title")
+        or state.get("text") != stored.get("text")
+        or state.get("view", selected.kind) != selected.kind
+        or not _same_frame(datasets, selected, stored.get("frame_ref"))
+    ):
+        return None
+    return original_card_projection(record)
+
+
+def original_card_projection(record: RevisionRecord) -> dict[str, object] | None:
+    """Return only the public fields of an original revision after checking its envelope."""
     card_id, revision = record.component_id, record.revision
     stored = record.stored_intent
     frame = stored.get("frame_ref")
     envelope = record.resolved_payload
     if (
-        state.get("legacy_payload") != envelope
-        or envelope.get("component_id") != card_id
+        envelope.get("component_id") != card_id
         or envelope.get("revision") != revision
         or envelope.get("catalog_version") != record.catalog_version
-        or state.get("title") != stored.get("title")
-        or state.get("text") != stored.get("text")
-        # The card is drawn as its kind, so any other view is a change to it.
-        or state.get("view", selected.kind) != selected.kind
-        or not _same_frame(datasets, selected, frame)
         or not _envelope_validator().is_valid(envelope)
     ):
         return None

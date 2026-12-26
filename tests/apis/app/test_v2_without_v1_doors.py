@@ -10,10 +10,13 @@ from fastapi.testclient import TestClient
 import dfo_apis.app as entry
 import dfo_apis.datasets.doors.surface as datasets
 import dfo_apis.graph.app as graph
+import dfo_apis.presentation.app as presentation
 import dfo_apis.skills.app as skills
 import dfo_apis.v2.mount as mount
 from dfo_apis.citations import CITE_PREFIX
 from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
+from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.components import DRAWING_PATH as COMPONENT_DRAWING
@@ -21,6 +24,7 @@ from dfo_apis.v2.components import LEGACY_PATH
 from dfo_apis.v2.datasets import DRAWING_PATH as VERSION_DRAWING
 from dfo_apis.v2.graph import NAMES_PATH, NODES_PATH
 from dfo_apis.v2.service import CATALOGUE_PATH
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_surface
 from tests.apis.graph.conftest import FakeGraphNodeReader
@@ -172,6 +176,25 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
     monkeypatch.setattr(datasets, "follow_stamp_moves", lambda *_: lambda: None)
     monkeypatch.setattr(mount, "open_live_runtime", open_runtime)
     allowance = Ledger()
+    present = presentation.presentation_surface
+
+    def missing_share(*, share_id, limit, before):
+        raise ShareNotFound(share_id)
+
+    monkeypatch.setattr(
+        presentation,
+        "presentation_surface",
+        lambda **kw: present(
+            **kw,
+            revision_store=FakeRevisionStore(),
+            share_store=SimpleNamespace(served_frames=missing_share),
+            frame_store=FakeFrameStore(),
+            allowances=allowance,
+            caller_settings=runtime.settings.caller,
+            dataset_store=database,
+            check_frame=refusing_withdrawn(database),
+        ),
+    )
     build = mount.build_v2_app
     monkeypatch.setattr(
         mount,
@@ -198,9 +221,19 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             "/api/datasets/healthz",
             "/api/graph/node/country/KEN",
             "/api/presentation/components",
+            "/api/presentation/shares/Ab3dEf7h",
             "/api/skills/healthz",
         ):
             assert client.get(path).status_code == 404
+        denied = client.get("/internal/presentation/shares/Ab3dEf7h/history")
+        assert denied.status_code == 401, denied.text
+        assert denied.json()["code"] == "unauthenticated"
+        missing = client.get(
+            "/internal/presentation/shares/Ab3dEf7h/history",
+            headers={"x-dfo-principal": _REFRESH},
+        )
+        assert missing.status_code == 404, missing.text
+        assert missing.json()["code"] == "not_found"
         created = client.post(
             f"/v2/datasets/{rig.dataset}/versions",
             json={},
@@ -322,7 +355,9 @@ from dfo_apis.app import create_v2_app
 from fastapi.testclient import TestClient
 client = TestClient(create_v2_app())
 paths = client.get('/v2/openapi.json').json()['paths']
-for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema'):
+for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema',
+              '/internal/presentation/shares', '/internal/presentation/shares/{id}/slots/{slot}',
+              '/internal/presentation/datasets/{id}/versions/{cv}/files/{digest}'):
     assert route in paths, route
 os.environ["DFO_WORKER_SURFACE"] = "true"
 worker = create_v2_app()

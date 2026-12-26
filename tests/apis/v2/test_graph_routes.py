@@ -666,8 +666,13 @@ def test_internal_explorer_matches_the_v1_schema_response(graph_client, suffix, 
     monkeypatch.setattr(explorer, "frozen_un_terms", un_terms)
     legacy = client.get("/api/graph/schema" + suffix)
     internal = client.get("/internal/graph/schema" + suffix, headers=_FIRST_PARTY)
-    assert legacy.status_code == internal.status_code == 200
-    assert internal.content == legacy.content
+    assert internal.status_code == 200, internal.text
+    if WITH_V1:
+        assert legacy.status_code == 200
+        assert internal.content == legacy.content
+    else:
+        assert legacy.status_code == 404
+        assert internal.json()
     assert internal.headers["cache-control"] == "no-store"
 
 

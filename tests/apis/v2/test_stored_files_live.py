@@ -1,0 +1,519 @@
+"""Exact historical artefacts are authorised before they are signed."""
+
+from contextlib import nullcontext
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.stores.database import pinned_map
+from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.v2.mount import RequestLine
+from dfo_apis.v2.problems import install_problem_handlers
+from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from dfo_apis.v2.stored_files import STORED_FILE_PATH, stored_files_router
+from tests.apis.datasets._snapshot_doubles import version_body
+from tests.apis.stores.database.live_database import live_database  # noqa: F401
+from tests.apis.stores.database.test_saved_frames_live import _put
+from tests.apis.stores.database.test_v2_versions_live import (
+    _DATASET,
+    _OTHER,
+    _cv,
+    _dataset,
+    pytestmark,  # noqa: F401
+    store,  # noqa: F401
+)
+
+_VERSION = _cv(1)
+_DIGEST = "sha256:" + "a" * 64
+_OTHER_DIGEST = "sha256:" + "b" * 64
+_URL = "https://storage.googleapis.com/example/exact.csv?signature=test"
+
+
+class _Signer:
+    def __init__(self):
+        self.calls = []
+
+    def signed_location_url(self, digest, **kwargs):
+        self.calls.append((digest, kwargs))
+        return _URL
+
+
+def _client(store, signer):  # noqa: F811
+    deps = SimpleNamespace(
+        spec_reader=LiveSpecReader(store=store),
+        artifact_store=signer,
+        now=lambda: datetime.now(UTC),
+    )
+    runtime = cast(
+        DatasetsRuntime,
+        SimpleNamespace(store=store, definition_deps=lambda: deps, request_scope=nullcontext),
+    )
+    principals = Principals(
+        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("publish", Grant.publish))
+    )
+    app = FastAPI()
+    install_problem_handlers(app)
+    cell = RuntimeCell(runtime)
+    app.add_middleware(RequestLine, runtime=cell)
+    app.include_router(stored_files_router(cell, principals=lambda: principals))
+    return TestClient(app, follow_redirects=False)
+
+
+def _seed(tx):
+    _dataset(tx)
+    _dataset(tx, _OTHER)
+    for subject in (_DATASET, _OTHER):
+        tx.execute(
+            "INSERT INTO datasets.spec_definition (spec_id, schema_version, definition) VALUES (%s, 1, %s)",
+            (subject, {}),
+        )
+    for value in (_DIGEST, _OTHER_DIGEST):
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, 7)",
+            (value,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name, stored_at) VALUES (%s, 'pinned', 'example', %s, now())",
+            (value, value),
+        )
+    for subject, version, digest in [(_DATASET, _cv(1), _DIGEST), (_OTHER, _cv(2), _OTHER_DIGEST)]:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+            (subject, version, version_body(version)),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'csv', %s, 'text/csv')",
+            (subject, version, digest, {"format": "csv"}),
+        )
+
+
+def _path(dataset=_DATASET, version=_VERSION, digest=_DIGEST):
+    return STORED_FILE_PATH.format(dataset_id=dataset, version_id=version, digest=digest)
+
+
+def test_exact_file_auth_ownership_and_withdrawal(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+    client = _client(store, signer)
+    assert client.get(_path()).status_code == 401
+    assert client.get(_path(digest="bad")).status_code == 401
+    assert client.get(_path(), headers={"x-dfo-principal": "publish"}).status_code == 403
+    assert (
+        client.get(_path(digest="bad"), headers={"x-dfo-principal": "publish"}).status_code == 403
+    )
+    headers = {"x-dfo-principal": "refresh"}
+    result = client.get(_path(), headers=headers)
+    assert result.status_code == 200, result.text
+    assert result.json() == {"url": _URL}
+    assert result.headers["cache-control"] == "no-store"
+    assert "location" not in result.headers
+    assert [call[0] for call in signer.calls] == [_DIGEST]
+    assert signer.calls[0][1]["response_type"] == "text/csv"
+    assert signer.calls[0][1]["response_disposition"].startswith("attachment;")
+    for path in (
+        _path(digest=_OTHER_DIGEST),
+        _path(dataset=_OTHER),
+        _path(version=_cv(2)),
+        _path(digest="bad"),
+    ):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 404
+        assert response.json()["code"] == "version_unknown"
+    assert len(signer.calls) == 1
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
+            (_DATASET, _cv(1)),
+        )
+    revoked = client.get(_path(), headers=headers)
+    assert (revoked.status_code, revoked.json()["code"]) == (410, "version_withdrawn")
+    assert len(signer.calls) == 1
+
+
+def test_mapped_v2_withdrawal_and_quarantine_never_sign(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3)
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_DATASET, _cv(1), _DATASET, _cv(3), "rows_equal")
+        )
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+            (_cv(3),),
+        )
+    client = _client(store, signer)
+    result = client.get(_path(), headers={"x-dfo-principal": "refresh"})
+    assert (result.status_code, result.json()["code"]) == (410, "version_withdrawn")
+    assert signer.calls == []
+
+
+def test_quarantine_and_expired_location_do_not_sign(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        tx.execute(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+            (_DATASET, b"bad"),
+        )
+    client = _client(store, signer)
+    headers = {"x-dfo-principal": "refresh"}
+    response = client.get(_path(), headers=headers)
+    assert (response.status_code, response.json()["code"]) == (409, "identity_quarantined")
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.identity_quarantine WHERE subject_id = %s", (_DATASET,))
+        tx.execute(
+            "UPDATE datasets.artifact_location SET tier = 'working', stored_at = now() - interval '40 days' WHERE artifact_digest = %s",
+            (_DIGEST,),
+        )
+    response = client.get(_path(), headers=headers)
+    assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
+    assert signer.calls == []
+
+
+def test_withdrawal_of_same_data_closes_the_legacy_artifact(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3)
+        _put(tx, 4)
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_DATASET, _cv(1), _DATASET, _cv(3), "rows_equal")
+        )
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+            (_cv(4),),
+        )
+    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+    assert signer.calls == []
+
+
+def test_derived_file_respects_the_stored_recipe_and_withdrawn_inputs(store):  # noqa: F811
+    signer = _Signer()
+    ops = "ops_" + "c" * 32
+    version = "ocv_" + "d" * 32
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3, dataset=_OTHER)
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+            (ops, version, {"input_content_versions": [_cv(3)]}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'csv', %s, 'text/csv')",
+            (ops, version, _DIGEST, {"format": "csv"}),
+        )
+        recipe = {"roots": [{"dataset": {"spec_id": _OTHER, "content_version": _cv(3)}}]}
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) VALUES (%s, %s, %s, 'replay', %s, now())",
+            (ops, version, "rnf_" + "e" * 32, recipe),
+        )
+    client = _client(store, signer)
+    headers = {"x-dfo-principal": "refresh"}
+    path = _path(dataset=ops, version=version)
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+            (_OTHER, b"bad"),
+        )
+    quarantined = client.get(path, headers=headers)
+    assert (quarantined.status_code, quarantined.json()["code"]) == (409, "identity_quarantined")
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.identity_quarantine WHERE subject_id = %s", (_OTHER,))
+        _put(tx, 4)
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+            (_cv(4),),
+        )
+    same_data = client.get(path, headers=headers)
+    assert (same_data.status_code, same_data.json()["code"]) == (410, "version_withdrawn")
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.withdrawal WHERE version_id = %s", (_cv(4),))
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+            (_cv(3),),
+        )
+    response = client.get(path, headers=headers)
+    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+    assert len(signer.calls) == 1
+
+
+def test_same_data_withdrawal_without_a_pinned_mapping_blocks_old_artifact(store):  # noqa: F811
+    signer = _Signer()
+    same = "sha256:" + "e" * 64
+    with store.transaction() as tx:
+        _seed(tx)
+        tx.execute(
+            "UPDATE datasets.version_record SET frame_sha256 = %s WHERE subject_id = %s AND content_version = %s",
+            (same, _DATASET, _cv(1)),
+        )
+        _put(tx, 3, dataset=_OTHER, digest=same)
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+            (_cv(3),),
+        )
+    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+    assert signer.calls == []
+
+
+def test_read_runs_under_the_configured_runtime_role(store):  # noqa: F811
+    import os
+
+    from dfo_apis.stores.database.pool import ConnectionPool
+    from dfo_apis.stores.database.store import LiveDatasetStore
+    from tests.apis.stores.database.live_database import connect_live, connect_live_as
+
+    with store.transaction() as tx:
+        _seed(tx)
+    role = os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER")
+    pool = ConnectionPool(connect=connect_live_as(role) if role else connect_live, size=1)
+    try:
+        signer = _Signer()
+        client = _client(LiveDatasetStore(connections=pool), signer)
+        response = client.get(_path(), headers={"x-dfo-principal": "refresh"})
+        assert response.status_code == 200, response.text
+        assert response.json() == {"url": _URL}
+    finally:
+        pool.close_all()
+
+
+def test_quarantined_mapped_identity_never_signs_the_original_file(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3, dataset=_OTHER)
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_DATASET, _cv(1), _OTHER, _cv(3), "rows_equal")
+        )
+        tx.execute(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+            (_OTHER, b"bad"),
+        )
+    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (409, "identity_quarantined")
+    assert signer.calls == []
+
+
+def test_a_blocked_unmapped_dataset_cannot_sign_its_old_file(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) VALUES (%s, %s, 'version_withdrawn', 'test')",
+            (_DATASET, _cv(1)),
+        )
+    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+    assert signer.calls == []
+
+
+@pytest.mark.parametrize(
+    "unsafe",
+    [
+        "https://storage.googleapis.com.attacker.test/file",
+        "http://storage.googleapis.com/file",
+        "https://user@storage.googleapis.com/file",
+        "https://storage.googleapis.com/file#fragment",
+        "https://storage.googleapis.com:bad/file",
+        "https://storage.googleapis.com/file\nignored",
+    ],
+)
+def test_untrusted_signed_location_is_never_returned(store, unsafe):  # noqa: F811
+    with store.transaction() as tx:
+        _seed(tx)
+
+    class UnsafeSigner(_Signer):
+        def signed_location_url(self, digest, **kwargs):
+            super().signed_location_url(digest, **kwargs)
+            return unsafe
+
+    response = _client(store, UnsafeSigner()).get(_path(), headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+    assert "url" not in response.json()
+
+
+def test_bound_alias_serves_only_its_linked_artifact_and_honours_revocation(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        tx.execute(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            (_OTHER, _DATASET),
+        )
+    client = _client(store, signer)
+    headers = {"x-dfo-principal": "refresh"}
+    path = _path(dataset=_OTHER, version=_cv(1))
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"url": _URL}
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
+            (_DATASET, _cv(1)),
+        )
+    response = client.get(path, headers=headers)
+    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+    assert len(signer.calls) == 1
+
+
+def test_quarantined_known_ancestor_blocks_an_unmapped_old_file(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        tx.execute(
+            "UPDATE datasets.spec_definition SET definition = %s WHERE spec_id = %s",
+            ({"identity": {"inputs": {"root": _OTHER}}}, _DATASET),
+        )
+        tx.execute(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+            (_OTHER, b"bad"),
+        )
+    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (409, "identity_quarantined")
+    assert signer.calls == []
+
+
+def test_derived_file_respects_transitive_v2_input_same_data_withdrawal(store):  # noqa: F811
+    signer = _Signer()
+    ops = "ops_" + "e" * 32
+    version = "ocv_" + "f" * 32
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3, dataset=_OTHER, digest="sha256:" + "1" * 64, inputs={"root": _cv(4)})
+        _put(tx, 4, digest="sha256:" + "2" * 64)
+        _put(tx, 5, dataset=_OTHER, digest="sha256:" + "2" * 64)
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+            (ops, version, {"input_content_versions": [_cv(3)]}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'csv', %s, 'text/csv')",
+            (ops, version, _DIGEST, {"format": "csv"}),
+        )
+        recipe = {"roots": [{"dataset": {"spec_id": _OTHER, "content_version": _cv(3)}}]}
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) VALUES (%s, %s, %s, 'replay', %s, now())",
+            (ops, version, "rnf_" + "b" * 32, recipe),
+        )
+    client = _client(store, signer)
+    headers = {"x-dfo-principal": "refresh"}
+    path = _path(dataset=ops, version=version)
+    assert client.get(path, headers=headers).status_code == 200
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+            (_cv(5),),
+        )
+    response = client.get(path, headers=headers)
+    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+    assert len(signer.calls) == 1
+
+
+def test_derived_file_with_unverifiable_v2_input_fails_closed(store):  # noqa: F811
+    signer = _Signer()
+    ops = "ops_" + "e" * 32
+    version = "ocv_" + "f" * 32
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3, dataset=_OTHER, inputs={"root": _cv(999)})
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+            (ops, version, {"input_content_versions": [_cv(3)]}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'csv', %s, 'text/csv')",
+            (ops, version, _DIGEST, {"format": "csv"}),
+        )
+        recipe = {"roots": [{"dataset": {"spec_id": _OTHER, "content_version": _cv(3)}}]}
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) VALUES (%s, %s, %s, 'replay', %s, now())",
+            (ops, version, "rnf_" + "b" * 32, recipe),
+        )
+    response = _client(store, signer).get(
+        _path(dataset=ops, version=version), headers={"x-dfo-principal": "refresh"}
+    )
+    assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
+    assert signer.calls == []
+
+
+def test_derived_file_with_unknown_direct_root_is_not_signed(store):  # noqa: F811
+    signer = _Signer()
+    ops = "ops_" + "1" * 32
+    version = "ocv_" + "2" * 32
+    with store.transaction() as tx:
+        _seed(tx)
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+            (ops, version, {"input_content_versions": [_cv(999)]}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'csv', %s, 'text/csv')",
+            (ops, version, _DIGEST, {"format": "csv"}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) VALUES (%s, %s, %s, 'replay', %s, now())",
+            (
+                ops,
+                version,
+                "rnf_" + "a" * 32,
+                {"roots": [{"dataset": {"spec_id": _OTHER, "content_version": _cv(999)}}]},
+            ),
+        )
+    response = _client(store, signer).get(
+        _path(dataset=ops, version=version), headers={"x-dfo-principal": "refresh"}
+    )
+    assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
+    assert signer.calls == []
+
+
+def test_derived_file_follows_pinned_root_to_its_v2_input_chain(store):  # noqa: F811
+    signer = _Signer()
+    ops = "ops_" + "3" * 32
+    version = "ocv_" + "4" * 32
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3, digest="sha256:" + "3" * 64, inputs={"root": _cv(4)})
+        _put(tx, 4, dataset=_OTHER, digest="sha256:" + "4" * 64)
+        _put(tx, 5, digest="sha256:" + "4" * 64)
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_OTHER, _cv(2), _DATASET, _cv(3), "rows_equal")
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+            (ops, version, {"input_content_versions": [_cv(2)]}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'csv', %s, 'text/csv')",
+            (ops, version, _DIGEST, {"format": "csv"}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) VALUES (%s, %s, %s, 'replay', %s, now())",
+            (
+                ops,
+                version,
+                "rnf_" + "b" * 32,
+                {"roots": [{"dataset": {"spec_id": _OTHER, "content_version": _cv(2)}}]},
+            ),
+        )
+    client = _client(store, signer)
+    path = _path(dataset=ops, version=version)
+    headers = {"x-dfo-principal": "refresh"}
+    assert client.get(path, headers=headers).status_code == 200
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+            (_cv(5),),
+        )
+    response = client.get(path, headers=headers)
+    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+    assert len(signer.calls) == 1

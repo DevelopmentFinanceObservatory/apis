@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.admission.admission as admission_module
-import dfo_apis.datasets.doors.minting.refresh as refresh_module
+import dfo_apis.datasets.serving.heads.refresh as refresh_module
 import dfo_apis.datasets.serving.reads.frame_rendering as current_module
 import dfo_apis.datasets.serving.reads.serve as serve_module
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore

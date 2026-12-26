@@ -42,8 +42,8 @@ from dfo_apis.presentation.doors import components as components_door
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.reads import retention
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
-from dfo_apis.presentation.shares import door as shares_door
 from dfo_apis.presentation.shares import mapped_titles, slot_pass, withdrawn_cards
+from dfo_apis.presentation.shares import operations as share_operations
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
 from dfo_apis.presentation.shares.mapped_titles import without_withdrawn_titles
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -2121,7 +2121,7 @@ def test_the_shares_door_a_deployment_builds_refuses_withdrawn_data(
     frames = FakeFrameStore()
     _stored_card(presentation, store, frames, monkeypatch, _DERIVED)
     map_fixtures._share(presentation, "oldOneAb", version=_DERIVED)
-    for module in (shares_door, components_door):
+    for module in (share_operations, components_door):
         monkeypatch.setattr(module, "presentation_shared_pool", lambda: presentation.connections)
         monkeypatch.setattr(module, "close_presentation_pool", lambda: None)
         monkeypatch.setattr(module, "dataset_shared_pool", lambda: store.connections)

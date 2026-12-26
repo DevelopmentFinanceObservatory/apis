@@ -27,18 +27,18 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RecipeNotMigrated,
     SpecRoot,
 )
-from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.minting import definition as definition_door
-from dfo_apis.datasets.doors.minting.refresh import (
+from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
+from dfo_apis.datasets.execution import definition
+from dfo_apis.datasets.execution.deps import DepsCell
+from dfo_apis.datasets.render.recorded_rendering import MintingOptions
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.refresh import (
     FrameMoved,
     FramePair,
     FramePending,
     RenderingNotRecorded,
     StoredRendering,
 )
-from dfo_apis.datasets.execution.deps import DepsCell
-from dfo_apis.datasets.render.recorded_rendering import MintingOptions
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations import renewal
 from dfo_apis.presentation.reads.newest_frames import (
     DatasetsNewestFrames,
@@ -338,12 +338,10 @@ def test_a_rebuild_too_large_for_the_callers_wait_goes_to_an_operation(
         definition_timeout_seconds=120, sync_budget_rows=100_000, sync_budget_requests=40
     )
     monkeypatch.setattr(
-        definition_door, "definition_deps", lambda deps, deadline: _DefinitionView(settings)
+        definition, "definition_deps", lambda deps, deadline: _DefinitionView(settings)
     )
 
-    view = definition_door.inline_definition_deps(
-        SimpleNamespace(settings=settings), seconds=seconds
-    )
+    view = definition.inline_definition_deps(SimpleNamespace(settings=settings), seconds=seconds)
 
     assert (
         within_sync_budget(

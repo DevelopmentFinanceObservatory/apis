@@ -162,6 +162,8 @@ OPERATION_ROUTERS: tuple[str, ...] = (
     "catalogue",
     "component_drawing",
     "component_legacy",
+    "stored_shares",
+    "stored_files",
     "dataset_drawing",
     "internal_graph",
     "explorer",
@@ -175,6 +177,8 @@ _OPERATION_GROUPS: dict[str, RouteGroup] = {
     "catalogue": RouteGroup.SERVICE,
     "component_drawing": RouteGroup.COMPONENTS,
     "component_legacy": RouteGroup.COMPONENTS,
+    "stored_shares": RouteGroup.COMPONENTS,
+    "stored_files": RouteGroup.DATASETS,
     "dataset_drawing": RouteGroup.DATASETS,
     "internal_graph": RouteGroup.GRAPH,
     "explorer": RouteGroup.GRAPH,
@@ -207,6 +211,16 @@ def operation_router(name: str, deps: OperationDeps) -> APIRouter:
             from dfo_apis.v2.components import component_legacy_router
 
             return component_legacy_router(
+                presentation=deps.presentation, datasets=deps.cell.get, principals=deps.principals
+            )
+        case "stored_files":
+            from dfo_apis.v2.stored_files import stored_files_router
+
+            return stored_files_router(deps.cell, principals=deps.principals)
+        case "stored_shares":
+            from dfo_apis.v2.stored_shares import stored_shares_router
+
+            return stored_shares_router(
                 presentation=deps.presentation, datasets=deps.cell.get, principals=deps.principals
             )
         case "dataset_drawing":
@@ -706,7 +720,16 @@ def mount_v2(app: FastAPI, v2: FastAPI) -> None:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
-        async with outer(application), v2.router.lifespan_context(v2):
+        async with outer(application), AsyncExitStack() as stack:
+            if RouteGroup.COMPONENTS in getattr(v2.state, "route_groups", ()):
+                from dfo_apis.presentation.shares.operations import SHARES_DEPS_SLOT
+
+                # Both apps serve the same records under the same executor and budgets.
+                shares = getattr(application.state, SHARES_DEPS_SLOT.name, None)
+                if shares is not None:
+                    SHARES_DEPS_SLOT.set(v2, shares)
+                    stack.callback(SHARES_DEPS_SLOT.clear, v2)
+            await stack.enter_async_context(v2.router.lifespan_context(v2))
             yield
 
     app.router.lifespan_context = lifespan

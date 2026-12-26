@@ -52,10 +52,11 @@ from dfo_apis.datasets.shared_amounts import REFUSED_REASONS
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-from dfo_apis.presentation.reads.withdrawn import withdrawn_among
+from dfo_apis.presentation.reads.withdrawn import draws_withdrawn, withdrawn_among
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
 from dfo_apis.presentation.shares.visible import share_document, visible_share
 from dfo_apis.presentation.shares.withdrawn_cards import ShareWithheld
+from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound, frame_references
 from dfo_apis.presentation.store.v2_component_reads import (
     COMPONENT_ID,
@@ -86,7 +87,11 @@ from dfo_apis.v2.component_access import (
     withdrawal_validator,
     withdrawn,
 )
-from dfo_apis.v2.component_compatibility import legacy_card_projection, read_legacy_card_record
+from dfo_apis.v2.component_compatibility import (
+    legacy_card_projection,
+    original_card_projection,
+    read_legacy_card_record,
+)
 from dfo_apis.v2.component_export import component_csv, component_png
 from dfo_apis.v2.component_page import (
     draw_component,
@@ -113,6 +118,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class, refuse_view
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_apis.v2.work import blocking
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
 SAMPLE_PATH = "/internal/components/sample"
@@ -614,28 +620,74 @@ def _legacy(
     window: Window,
     runtime: DatasetsRuntime,
 ) -> Response:
+    projection, tags = saved_drawing(
+        store=store, component_id=component_id, revision=revision, runtime=runtime
+    )
+    raw = encoded(projection)
+    if len(raw) > ROW_ENVELOPE_BYTES:
+        raise limited("The legacy projection must fit in 2 MiB.")
+    result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
+    result.headers.update(window.headers())
+    return result
+
+
+def saved_drawing(
+    *, store: DatasetStore, component_id: str, revision: int | None, runtime: DatasetsRuntime
+) -> tuple[dict[str, object], list[str]]:
+    """Read an original revision by capability ID or verify an exact, public mapping.
+
+    A stale mapping cannot prove that the original card is still public. Only a
+    card that has never been mapped can use its original ID and revision alone.
+    """
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         if component_id.startswith("cmp_") and _OLD_ID.fullmatch(component_id):
             canonical = current_alias(tx, component_id)
             if canonical is None:
-                raise missing()
-            if revision is not None:
-                revision = mapped_revision(tx, canonical, component_id, revision)
-                if revision is None:
+                if revision is None or tx.fetch_one(
+                    "SELECT 1 FROM presentation.v2_component_map WHERE old_id = %s", (component_id,)
+                ):
                     raise missing()
-            component_id = canonical
+                selected = None
+                record = read_revision_under(tx, component_id=component_id, revision=revision)
+            else:
+                if revision is not None:
+                    revision = mapped_revision(tx, canonical, component_id, revision)
+                    if revision is None:
+                        raise missing()
+                component_id = canonical
         elif not COMPONENT_ID.fullmatch(component_id):
             raise missing()
-        selected = component_revision(tx, component_id, revision=revision)
-        if selected is None or not selected.public or not current_card_projection(tx, selected.id):
-            raise missing()
-        if selected.withdrawn_at is not None:
-            raise withdrawn(selected.id)
-        if closed_with_card(tx, [selected]):
-            raise missing()
-        record = read_legacy_card_record(tx, selected)
+        if not component_id.startswith("cmp_"):
+            selected = component_revision(tx, component_id, revision=revision)
+            if (
+                selected is None
+                or not selected.public
+                or not current_card_projection(tx, selected.id)
+            ):
+                raise missing()
+            if selected.withdrawn_at is not None:
+                raise withdrawn(selected.id)
+            if closed_with_card(tx, [selected]):
+                raise missing()
+            record = read_legacy_card_record(tx, selected)
         if record is None:
             raise missing()
+    if selected is None:
+        frame = record.stored_intent.get("frame_ref")
+        if frame is not None:
+            if (
+                not isinstance(frame, Mapping)
+                or not isinstance(frame.get("spec_id"), str)
+                or not isinstance(frame.get("content_version"), str)
+            ):
+                raise missing()
+            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+                if draws_withdrawn(tx, FrameRef(frame["spec_id"], frame["content_version"])):
+                    raise withdrawn(component_id)
+        projection = original_card_projection(record)
+        if projection is None:
+            raise missing()
+        return projection, [component_id]
     projection = legacy_card_projection(runtime.store, selected, record)
     if projection is None:
         raise missing()
@@ -643,13 +695,8 @@ def _legacy(
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = v2_versions.get_version(tx, selected.drawn_version)
         projection = stating_ranks(projection, holds_positions(version))
-    raw = encoded(projection)
-    if len(raw) > ROW_ENVELOPE_BYTES:
-        raise limited("The legacy projection must fit in 2 MiB.")
     tags = [selected.id, selected.drawn_version] if selected.drawn_version else [selected.id]
-    result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
-    result.headers.update(window.headers())
-    return result
+    return projection, tags
 
 
 async def run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:

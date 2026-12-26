@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-import dfo_apis.presentation.shares.door as door_module
+import dfo_apis.presentation.shares.operations as share_operations
 import dfo_apis.presentation.shares.slot_pass as slot_pass
 from dfo_apis.app import DatasetsLink
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
@@ -1751,7 +1751,7 @@ def test_a_replace_keeps_the_frame_a_switch_moved_the_slot_to_before_it_took_the
         return real_pin(**kwargs)
 
     monkeypatch.setattr(slot_pins, "pin", recording_pin)
-    real_lock = door_module.lock_slot
+    real_lock = share_operations.lock_slot
 
     def switch_then_lock(tx, holder_id):
         if not pinned and holder_id == holder.id:
@@ -1772,7 +1772,7 @@ def test_a_replace_keeps_the_frame_a_switch_moved_the_slot_to_before_it_took_the
             keeping.release(store, version_id=_O, holder=holder)
         return real_lock(tx, holder_id)
 
-    monkeypatch.setattr(door_module, "lock_slot", switch_then_lock)
+    monkeypatch.setattr(share_operations, "lock_slot", switch_then_lock)
 
     resp = reads.client.put(
         f"/api/presentation/shares/{share['id']}",

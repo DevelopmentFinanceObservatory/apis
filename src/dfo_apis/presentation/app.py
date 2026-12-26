@@ -79,6 +79,7 @@ logger = logging.getLogger(__name__)
 def presentation_surface(
     *,
     with_doors: bool = True,
+    stored_shares: bool = False,
     revision_store: RevisionStore | None = None,
     frame_store: FrameStore | None = None,
     release_registry: ReleaseRegistry | None = None,
@@ -97,8 +98,8 @@ def presentation_surface(
 ) -> Surface:
     """Build the Presentation `Surface`. Unset stores use live dependencies. Injected stores
     are shared across doors. The pinned release supplies the surface capability version.
-    With `with_doors=False`, the surface keeps that capability version. The lifespan starts the
-    lifespans of installed doors, so it has no door resources to open in this mode.
+    With `with_doors=False`, the surface keeps that capability version. With `stored_shares`
+    it also opens the shared store for the private operations.
 
     `live_refresh` is the caller the render routes admit. `None`, the default, refuses every
     call to them, as an empty principal does. `snapshot_reader` and `recipe_reader` are the
@@ -144,12 +145,12 @@ def presentation_surface(
     )
 
     doors: tuple[DoorContribution, ...] = ()
+    private_shares = None
     if with_doors:
         from dfo_apis.presentation.doors.components import build_components_door
         from dfo_apis.presentation.doors.frames import build_frames_door
         from dfo_apis.presentation.doors.meta import build_meta_door
         from dfo_apis.presentation.doors.release import build_release_door
-        from dfo_apis.presentation.shares.door import build_shares_door
 
         bare_reads = build_class_executor(
             PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY, "frames-bare", surface="presentation"
@@ -175,25 +176,41 @@ def presentation_surface(
             build_frames_door(frame_store=frame_store, newest=newest_frames, bare_reads=bare_reads),
             build_release_door(release_registry=effective_release_registry),
         )
-        if share_store is not None or revision_store is None:
+    if (with_doors or stored_shares) and (share_store is not None or revision_store is None):
+        from dfo_apis.presentation.shares.operations import (
+            answer_shares_enabled,
+            build_shares_lifespan,
+        )
+
+        answer_shares = answer_shares_enabled()
+        shared_lifespan = build_shares_lifespan(
+            release_registry=effective_release_registry,
+            share_store=share_store,
+            revision_store=revision_store,
+            frame_store=frame_store,
+            snapshot_reader=snapshot_reader,
+            newest=newest_frames,
+            dispatch_pass=dispatch_pass,
+            vocabulary_source=vocabulary_source,
+            allowances=allowances,
+            caller=caller_settings,
+            dataset_store=dataset_store,
+            check_frame=check_frame,
+            answer_shares=answer_shares,
+        )
+        if with_doors:
+            from dfo_apis.presentation.shares.door import share_routes
+
             doors = (
                 *doors,
-                build_shares_door(
-                    release_registry=effective_release_registry,
-                    share_store=share_store,
-                    revision_store=revision_store,
-                    frame_store=frame_store,
-                    snapshot_reader=snapshot_reader,
-                    newest=newest_frames,
-                    dispatch_pass=dispatch_pass,
-                    vocabulary_source=vocabulary_source,
-                    allowances=allowances,
-                    caller=caller_settings,
+                share_routes(
+                    lifespan=shared_lifespan,
                     principals=principals,
-                    dataset_store=dataset_store,
-                    check_frame=check_frame,
+                    answer_shares=answer_shares,
                 ),
             )
+        else:
+            private_shares = shared_lifespan
 
     router = flatten(doors)
     # The door whose route raised classifies first. Request validation runs before route
@@ -204,6 +221,8 @@ def presentation_surface(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with AsyncExitStack() as stack:
+            if private_shares is not None:
+                await stack.enter_async_context(private_shares(app))
             for door in doors:
                 if door.lifespan is not None:
                     await stack.enter_async_context(door.lifespan(app))

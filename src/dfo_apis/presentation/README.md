@@ -595,3 +595,11 @@ The surface mounts through the platform application factory when `DFO_PRESENTATI
 ### Concurrency and thread pools
 
 Component and frame operations execute in dedicated `ThreadPoolExecutor` instances with bounded semaphores (`PRESENTATION_COMPONENTS_MAX_CONCURRENCY` and `PRESENTATION_FRAMES_MAX_CONCURRENCY`). When execution permits are saturated, component and frame requests return HTTP `503` with problem code `service_unavailable` immediately. The shares door runs on its executor of `PRESENTATION_COMPONENTS_MAX_CONCURRENCY` threads, and a share request that finds every thread busy waits up to `SHARES_ADMISSION_WAIT_SECONDS` (5 s) for one before it returns the same `503`, so a share page reading more slots than the executor can serve is served.
+
+## Reading saved links after the public routes retire
+
+The website uses the refresh grant on `/internal/presentation/shares` for creation, history, slot reads, downloads, snapshots, and deletion. The API requires the original write token for owner actions. A retry of a create sends the same token and body. Both adapters share the store, allowance ledger, and frame checks. An existing share keeps its URL and owner when the website rolls back.
+
+Mount the Presentation and Datasets surfaces with the v2 component and dataset groups. Enable answer shares before sending v2 search answers. The public importer and sample routes are separate from these operations.
+
+A saved drawing names its exact revision. An unmapped card can open on its original ID, while a mapped card must still have a current public projection. The stored file reader checks the version, digest, and withdrawals before signing a download. It never builds replacement data.

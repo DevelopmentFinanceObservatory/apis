@@ -345,6 +345,7 @@ layers =
     runtime
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.datasets.analysis.runner.runtime -> dfo_apis.datasets.execution.deps
     dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
     dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.models.manifest
     dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
@@ -551,6 +552,7 @@ containers = dfo_apis.presentation.shares
 exhaustive = True
 layers =
     door
+    operations
     search_parts | mapped_titles
     access | models | responses | slot_pass
     visible
@@ -558,7 +560,7 @@ layers =
     slots
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.presentation.shares.slots -> dfo_apis.presentation.shares.door
+    dfo_apis.presentation.shares.slots -> dfo_apis.presentation.shares.operations
 
 [importlinter:contract:search-layers]
 name = Search: retrieval on top, models at the bottom
@@ -1012,6 +1014,7 @@ forbidden_modules =
     dfo_apis.graph.doors
     dfo_apis.skills.doors
     dfo_apis.graph.app
+    dfo_apis.presentation.shares.door
     dfo_apis.datasets.doors
     dfo_apis.presentation.doors
     search.engine.app
@@ -1047,6 +1050,7 @@ type = forbidden
 source_modules =
     dfo_apis.maintenance
     dfo_apis.datasets.doors.worker
+    dfo_apis.presentation.shares.operations
     dfo_apis.presentation.shares.slot_pass
     dfo_apis.presentation.shares.visible
 forbidden_modules =
@@ -1060,8 +1064,4 @@ forbidden_modules =
     dfo_apis.datasets.doors.v1
     search.engine.v1
     dfo_apis.datasets.doors.meta
-    dfo_apis.presentation.reads.newest_frames
     dfo_apis.presentation.shares.door
-    dfo_apis.presentation.shares.access
-    dfo_apis.presentation.shares.slots
-    dfo_apis.presentation.shares.responses

@@ -112,6 +112,7 @@ from dfo_apis.presentation.wire.drawing_refusal import (
 from dfo_apis.presentation.wire.drawing_refusal import (
     classify_components_exception as classify_components_exception,
 )
+from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER as WRITE_TOKEN_HEADER
 from dfo_apis.presentation.wire.models import (
     ComponentReadResponse,
     CreateReplyResponse,
@@ -180,7 +181,6 @@ from dfo_data_tools.platform.wire.problem import PROBLEM_JSON
 
 # Includes the write token a create returned; a revise, or a create into an existing
 # composition, sends it back.
-WRITE_TOKEN_HEADER = "x-dfo-write-token"
 
 
 # The exemplars the components and shares doors' routes share, whose refusals

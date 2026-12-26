@@ -6,7 +6,7 @@ from typing import Annotated, Self
 
 from fastapi import Query
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.presentation.shares.slots import NamedFrame, SlotData
@@ -65,6 +65,20 @@ def locations(share: ShareRecord, *, site: str) -> dict[str, object]:
         "revision": share.revision,
         "latest": share.mode == "live",
     }
+
+
+def write_response(share: ShareRecord, *, site: str | None, token: str | None = None) -> Response:
+    """Project a create or snapshot reply, with browser URLs only for the public door."""
+    if site is not None:
+        document = locations(share, site=site)
+    elif token is not None:
+        document = {"id": share.id}
+    else:
+        document = {"id": share.id, "revision": share.revision}
+    if token is not None:
+        document["write_token"] = token
+    headers = {"Cache-Control": "no-store"} if token is not None or site is None else None
+    return JSONResponse(document, status_code=201 if token is not None else 200, headers=headers)
 
 
 def _data_url(share_id: str, slot: int, *, site: str) -> str:

@@ -2954,6 +2954,15 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("POST", r"internal/search/stated-scope", stated_scope),
         ("POST", r"internal/search/restore", first_party),
         ("GET", rf"internal/presentation/shares/{ID}", stored_share),
+        ("POST", r"internal/presentation/shares", first_party),
+        ("DELETE", rf"internal/presentation/shares/{ID}", first_party),
+        ("POST", rf"internal/presentation/shares/{ID}/snapshot", first_party),
+        ("GET", rf"internal/presentation/shares/{ID}/history", first_party),
+        ("GET", rf"internal/presentation/shares/{ID}/slots/[0-9]+", first_party),
+        ("GET", rf"internal/presentation/shares/{ID}/slots/[0-9]+/data", first_party),
+        ("GET", rf"internal/presentation/components/{ID}/legacy/data", first_party),
+        ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/recipe", first_party),
+        ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/files/[^/]+", first_party),
     ]
 ]
 
