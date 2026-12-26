@@ -15,7 +15,6 @@ from dfo_apis.datasets.analysis.builds.step_kinds import checks_amounts
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import derived_request, growth_inputs
-from dfo_data_tools.indexes.binding.release import current_release
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.analysis.runner.computing import Computed, Permit
@@ -68,7 +67,7 @@ def reproduce(
         deadline=deps.deadline,
         recorded_years=recorded.years_reported,
         recorded_left_out=recorded.left_out,
-        release=current_release().release_id,
+        release=version.release,
         checks_codes=checks_amounts(definition["steps"]),
         strict_replay=True,
     ).reading(definition, lines=lines, period=recorded.period)
