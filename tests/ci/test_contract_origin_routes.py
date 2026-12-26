@@ -1,6 +1,6 @@
 """The v2 contract lists exactly the routes whose handlers refuse a foreign Origin.
 
-Every Origin check under `src/dfo_apis/v2` is found: a `_check_origin` call, or a `json_body`
+Every Origin check under `src/dfo_apis/v2` is found: a `check_request_origin` call, or a `json_body`
 built without `check_origin=False`, in any shape. Each is attributed to the route handlers that
 reach it, directly or through a function or a name defined in the same module. A check no
 handler reaches fails the test with its file and line.
@@ -23,7 +23,7 @@ _SERVED_ELSEWHERE = {("post", "/v2/mcp")}
 _PHRASES = re.compile(r"^A request to |, | or ")
 _METHODS = {"get", "post", "put", "patch", "delete"}
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
-# `json_body` itself calls `_check_origin` for every body it checks.
+# `json_body` itself calls `check_request_origin` for every body it checks.
 _CHECK_IMPLEMENTATION = ("checks.py", "json_body")
 
 
@@ -59,10 +59,10 @@ def _call_name(node: ast.AST) -> str | None:
 
 
 def _checks_origin(node: ast.AST) -> bool:
-    """Whether `node` is an Origin check: `_check_origin(...)`, or `json_body(...)` without
+    """Whether `node` is an Origin check: `check_request_origin(...)`, or `json_body(...)` without
     `check_origin=False`."""
     name = _call_name(node)
-    if name == "_check_origin":
+    if name == "check_request_origin":
         return True
     if name != "json_body":
         return False
@@ -233,7 +233,7 @@ async def added(body=Depends(json_body(allowed_origins=ORIGINS))): ...
 
 
 async def unrouted(request):
-    _check_origin(request, ORIGINS)
+    check_request_origin(request, ORIGINS)
 
 
 def factory(router):
