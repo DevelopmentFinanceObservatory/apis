@@ -752,7 +752,7 @@ class StoredVersions:
     def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
         """The years without a row that a step over years of the frame `tree` computed counts as zero
         (`absent_years`)."""
-        if self.groupby_index is None or self.coverage is None:
+        if self.groupby_index is None or (self.coverage is None and self.recorded_years is None):
             return None
 
         def without(version_id: str) -> tuple[str, ...]:
@@ -793,11 +793,12 @@ class StoredVersions:
         """The years of the base `version` that a step counts by, as the version being rebuilt
         recorded them, or else by the coverage. `None` where that version counted none of it, or
         where its amounts are not declared to read a year without a row as zero."""
-        assert self.groupby_index is not None and self.coverage is not None
+        assert self.groupby_index is not None
         version_id = version.version_id
         if version_id not in self.run.base_years:
             refs = resolved_variables(version)
             if self.recorded_years is None:
+                assert self.coverage is not None
                 found = BaseYears.covered(refs, index=self.groupby_index, coverage=self.coverage)
             elif (record := self.recorded_years.get(version_id)) is not None:
                 found = BaseYears.recorded(refs, index=self.groupby_index, record=record)
