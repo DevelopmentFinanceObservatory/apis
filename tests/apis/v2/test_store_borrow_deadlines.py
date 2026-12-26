@@ -216,7 +216,7 @@ def test_a_committed_write_cut_at_its_settle_borrow_answers_as_written(
         "reserve",
         lambda *args, deadline, **kwargs: reserved.append(deadline),
     )
-    monkeypatch.setattr(write, "_commit_batch", lambda *args: ([committed], True))
+    monkeypatch.setattr(write, "_commit_batch", lambda *args: ([committed], True, None))
     source = _ExhaustedSource()
     store = _store(source)
 

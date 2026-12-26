@@ -2958,7 +2958,9 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
         assert (refused.status_code, refused.json()["code"]) == answer
     revision = writer_fixtures._component(presentation, slot)["current_revision"]
     etag = client.get(f"/v2/components/{page}", headers=headers).headers["etag"]
-    fixed = patch(page, {"fix": True}, headers, etag)
+    fixed = client.post(
+        f"/v2/components/{page}/fix", json={}, headers={**headers, "If-Match": etag}
+    )
     assert fixed.status_code == 200, fixed.text
     assert writer_fixtures._component(presentation, slot)["current_revision"] == revision
 

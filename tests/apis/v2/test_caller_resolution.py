@@ -1457,6 +1457,7 @@ _ROUTES = {
     ("POST", "/v2/components"): Site.COMPONENT_WRITE,
     ("PATCH", "/v2/components/{component_id}"): Site.COMPONENT_WRITE,
     ("DELETE", "/v2/components/{component_id}"): Site.COMPONENT_WRITE,
+    ("POST", "/v2/components/{component_id}/fix"): Site.COMPONENT_WRITE,
     ("GET", "/internal/components/sample"): None,
     ("POST", "/internal/components/delete-account"): None,
     ("POST", "/internal/components/move-guest"): None,

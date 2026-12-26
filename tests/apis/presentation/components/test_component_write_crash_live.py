@@ -269,6 +269,45 @@ def test_a_key_keeps_its_body_through_a_crash_before_settlement(
     assert _holders(store, _DERIVED) == {("component", finished.component_id)}
 
 
+@pytest.mark.parametrize("crash", ["before_commit", "after_commit"])
+def test_a_crash_leaves_a_page_and_the_item_created_with_it_whole_or_absent(
+    presentation, store, copies, monkeypatch, crash
+):
+    commit, counts = write._commit_batch, (("account", "component", 500),)
+    item = _NOTE.model_copy(
+        update={"component_id": "comp_" + "1" * 26, "dedup_key": "item", "counts": counts}
+    )
+    page = _NOTE.model_copy(
+        update={
+            "component_id": "comp_" + "2" * 26,
+            "dedup_key": "page",
+            "counts": counts,
+            "editing_state": {"kind": "page", "published": True, "items": [item.component_id]},
+            "items": (PageItem(id=item.component_id),),
+        }
+    )
+
+    def interrupted_commit(*args):
+        if crash == "after_commit":
+            commit(*args)
+        raise WriterStopped
+
+    with monkeypatch.context() as patch:
+        patch.setattr(write, "_commit_batch", interrupted_commit)
+        with pytest.raises(WriterStopped):
+            write.write_components(
+                presentation=presentation, datasets=store, copies=copies, edits=[item, page]
+            )
+    _expire(presentation)
+    write.recover_component_writes(presentation=presentation, datasets=store)
+    committed = crash == "after_commit"
+    assert _states(presentation) == ["settled" if committed else "refunded"] * 2
+    assert _counts(store)[("account", "component")] == 2 * committed
+    with presentation.transaction() as tx:
+        ids = {row["id"] for row in tx.fetch_all("SELECT id FROM presentation.v2_component")}
+    assert ids == ({item.component_id, page.component_id} if committed else set())
+
+
 def test_a_refused_create_leaves_its_key_free_for_another_body(presentation, store, copies):
     refused = _NOTE.model_copy(
         update={"body_hash": "refused", "counts": (("account", "component", 0),)}

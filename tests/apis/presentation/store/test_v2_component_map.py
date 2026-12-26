@@ -1485,8 +1485,8 @@ def test_mapped_withdrawal_closes_original_share_and_slot_reads(
                 "etag"
             ]
             deleted = client.delete(path, headers={**headers, "If-Match": etag})
-            assert deleted.status_code == 204, deleted.text
-            assert client.delete(path, headers={**headers, "If-Match": etag}).status_code == 204
+            assert deleted.status_code == 200, deleted.text
+            assert client.delete(path, headers={**headers, "If-Match": etag}).status_code == 200
         for route in ("", "/slots/1", "/slots/1/data", "/history"):
             assert v1.get(v1_path + route).status_code == 404, route
     client = _client(presentation)

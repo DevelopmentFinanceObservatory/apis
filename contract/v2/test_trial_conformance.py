@@ -853,13 +853,13 @@ def test_a_revision_sends_the_etag_it_read():
     log = http_log(name)
     here = f"/v2/components/{cid}"
     # the plain read of the component, not the image fetch that follows a draw
+    patch = next(i for i, h in enumerate(log) if h["method"] == "PATCH" and h["path"] == here)
     reads = [
         i
-        for i, h in enumerate(log)
+        for i, h in enumerate(log[:patch])
         if h["method"] == "GET" and h["path"] == here and not h["query"]
     ]
-    patch = next(i for i, h in enumerate(log) if h["method"] == "PATCH" and h["path"] == here)
-    assert reads and reads[-1] < patch, [(h["method"], h["path"]) for h in log]
+    assert reads, [(h["method"], h["path"]) for h in log]
     read = reads[-1]
     etag = {k.lower(): v for k, v in log[read]["response_headers"].items()}["etag"]
     assert log[patch]["headers"]["if-match"] == etag
@@ -878,7 +878,7 @@ def test_a_component_etag_is_a_digest_of_the_body():
     assert re.fullmatch(rf'"[0-9a-f]{{16}}{digest}"', owned.headers["etag"]), owned.headers["etag"]
 
 
-def test_a_write_compares_the_stored_state_and_an_unpublish_answers_204():
+def test_a_write_compares_the_stored_state_and_answers_it():
     name = world("R01")
     made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
     here = f"{base()}/{name}/v2/components/{made.structured['id']}"
@@ -891,9 +891,18 @@ def test_a_write_compares_the_stored_state_and_an_unpublish_answers_204():
     unpublished = httpx.patch(
         here, json={"published": False}, headers={**merge, "If-Match": refused.json()["current"]}
     )
-    assert (unpublished.status_code, unpublished.content) == (204, b""), unpublished.text
-    gone = httpx.delete(here, headers={**owner, "If-Match": unpublished.headers["etag"]})
-    assert gone.status_code == 204, gone.text
+    assert unpublished.status_code == 200, unpublished.text
+    assert unpublished.json()["published"] is False
+    fixed = httpx.post(
+        f"{here}/fix", json={}, headers={**owner, "If-Match": unpublished.headers["etag"]}
+    )
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.json()["source"]["version"] == fixed.json()["drawn_on"]["version"]
+    gone = httpx.delete(here, headers={**owner, "If-Match": fixed.headers["etag"]})
+    assert (gone.status_code, gone.json()["withdrawn"]) == (200, True), gone.text
+    for answer in (unpublished, fixed, gone):
+        assert not schema_errors(answer.json(), "ComponentStored")
+        assert {"payload", "warnings", "links"}.isdisjoint(answer.json())
 
 
 def test_only_an_unpublish_that_keeps_its_source_revises_a_component_on_an_expired_version():
@@ -917,17 +926,22 @@ def test_only_an_unpublish_that_keeps_its_source_revises_a_component_on_an_expir
         sent = owner | {"If-Match": tag, "Content-Type": "application/merge-patch+json"}
         return client.patch(here, json=body, headers=sent)
 
-    for body in (
-        {"title": "x"},
-        {"published": False, "source": source | {"version": held}},
-        {"published": False, "select": {"limit": 2}},
-        {"published": False, "fix": True},
-    ):
-        refused = patch(body)
-        assert refused.status_code == 410, (body, refused.text)
+    def fix():
+        return client.post(f"{here}/fix", json={}, headers=owner | {"If-Match": tag})
+
+    refusals = [
+        patch(body)
+        for body in (
+            {"title": "x"},
+            {"published": False, "source": source | {"version": held}},
+            {"published": False, "select": {"limit": 2}},
+        )
+    ]
+    for refused in (*refusals, fix()):
+        assert refused.status_code == 410, refused.text
         assert refused.json()["code"] == "version_expired", refused.text
     kept = patch({"published": False, "title": "x", "source": source})
-    assert (kept.status_code, kept.content) == (204, b""), kept.text
+    assert kept.status_code == 200, kept.text
     tag = kept.headers["etag"]
     assert patch({"published": True}).status_code == 410
 
@@ -939,15 +953,15 @@ def test_only_an_unpublish_that_keeps_its_source_revises_a_component_on_an_expir
     )
     assert page.status_code == 201, page.text
     here, tag = f"components/{page.json()['id']}", page.headers["etag"]
-    refused = patch({"published": False, "fix": True})
+    refused = fix()
     assert (refused.status_code, refused.json()["code"]) == (410, "version_expired")
     emptied = patch({"published": False, "items": []})
-    assert emptied.status_code == 204, emptied.text
+    assert emptied.status_code == 200, emptied.text
     tag = emptied.headers["etag"]
-    assert patch({"published": False, "fix": True}).status_code == 204
+    assert fix().status_code == 200
 
 
-def test_an_unpublish_with_fix_skips_an_item_that_is_already_fixed():
+def test_a_fix_skips_an_item_that_is_already_fixed():
     """In process, since only the mock's state can expire a version."""
     name = world("R01")
     client = TestClient(mock_server.app, base_url=f"http://testserver/w/{name}/v2/")
@@ -966,13 +980,12 @@ def test_an_unpublish_with_fix_skips_an_item_that_is_already_fixed():
     page = create({"kind": "page", "items": [fixed.json()["id"]]})
     mock_server.WORLDS[name].version(version)["state"] = "expired"
 
-    unpublished = client.patch(
-        f"components/{page.json()['id']}",
-        json={"published": False, "fix": True},
-        headers=owner
-        | {"If-Match": page.headers["etag"], "Content-Type": "application/merge-patch+json"},
+    again = client.post(
+        f"components/{page.json()['id']}/fix",
+        json={},
+        headers=owner | {"If-Match": page.headers["etag"]},
     )
-    assert unpublished.status_code == 204, unpublished.text
+    assert again.status_code == 200, again.text
 
 
 def published_note():
@@ -996,6 +1009,10 @@ def revise(client, here, tag, body, who=OWNER):
     return client.patch(here, json=body, headers=headers)
 
 
+def fixing(client, here, tag, body=None):
+    return client.post(f"{here}/fix", json=body or {}, headers=OWNER | {"If-Match": tag})
+
+
 def test_an_identical_write_is_answered_from_the_state_it_stored():
     client, here, tag = published_note()
     first = revise(client, here, tag, {"title": "a"})
@@ -1007,10 +1024,10 @@ def test_an_identical_write_is_answered_from_the_state_it_stored():
     refused = revise(client, here, tag, {"title": "a"})
     assert (refused.status_code, refused.json()["code"]) == (412, "edit_conflict")
     current = refused.json()["current"]
-    assert current == refused.headers["etag"] and later.headers["etag"].startswith(current[:-1])
+    assert current == refused.headers["etag"] == later.headers["etag"]
 
     deletes = [client.delete(here, headers=OWNER | {"If-Match": current}) for _ in range(2)]
-    assert [gone.status_code for gone in deletes] == [204, 204]
+    assert [gone.status_code for gone in deletes] == [200, 200]
     withdrawn = [
         revise(client, here, tag, {"title": "a"}),
         client.delete(here, headers=OWNER | {"If-Match": tag}),
@@ -1041,7 +1058,7 @@ def test_a_curator_patches_listed_alone_with_a_tag_no_cache_shares():
 
     stale = revise(client, here, owned, {"published": False})
     hidden = revise(client, here, stale.json()["current"], {"published": False})
-    assert hidden.status_code == 204, hidden.text
+    assert hidden.status_code == 200, hidden.text
     assert client.get(here, headers=CURATOR).status_code == 404
     unlist = revise(client, here, hidden.headers["etag"], {"listed": False}, CURATOR)
     assert unlist.status_code == 404
@@ -1154,7 +1171,6 @@ def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_
     name = world("R01")
     collection = f"{base()}/{name}/v2/components"
     owner = {"Authorization": "Bearer trial-signed-in-user"}
-    strict = {"title": "Strict snapshot", "fix": True, "require_snapshot": True}
 
     def create(body, headers=owner):
         key = {"Idempotency-Key": token_urlsafe(24)}
@@ -1167,6 +1183,14 @@ def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_
         sent = {**owner, "If-Match": etag, "Content-Type": "application/merge-patch+json"}
         return httpx.patch(f"{collection}/{id}", json=body, headers=sent)
 
+    def fix(id):
+        etag = httpx.get(f"{collection}/{id}", headers=owner).headers["etag"]
+        return httpx.post(
+            f"{collection}/{id}/fix",
+            json={"require_snapshot": True},
+            headers={**owner, "If-Match": etag},
+        )
+
     chart = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
     live = chart.structured["id"]
     assert "version" not in httpx.get(f"{collection}/{live}").json()["source"]
@@ -1178,22 +1202,21 @@ def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_
     for page in (outer, unowned):
         before = httpx.get(f"{collection}/{page}")
         assert before.json()["live"] is True
-        refused = patch(page, strict)
+        refused = fix(page)
         assert refused.status_code == 400, refused.text
         assert refused.json()["code"] == "request_invalid"
         assert refused.json()["pointer"] == "/require_snapshot"
         assert httpx.get(f"{collection}/{page}").content == before.content
-    misplaced = patch(live, strict)
+    misplaced = fix(live)
     assert (misplaced.status_code, misplaced.json()["pointer"]) == (400, "/require_snapshot")
     assert httpx.get(f"{collection}/{live}").json()["revision"] == 1
 
     for page in (inner, outer):
-        revised = patch(page, strict)
+        revised = fix(page)
         assert revised.status_code == 200, revised.text
-        assert (revised.json()["title"], revised.json()["revision"]) == ("Strict snapshot", 2)
-        assert not schema_errors(revised.json(), "Component")
+        assert revised.json()["revision"] == 2
+        assert not schema_errors(revised.json(), "ComponentStored")
         assert revised.json()["live"] is False
-        assert {"fix", "require_snapshot"}.isdisjoint(revised.json())
     empty = httpx.get(f"{collection}/{create({'kind': 'page', 'items': []})}").json()
     assert empty["live"] is False and not schema_errors(empty, "Component")
     assert schema_errors({k: v for k, v in empty.items() if k != "live"}, "Component")
@@ -1234,9 +1257,27 @@ def test_a_create_is_identified_by_its_caller_and_idempotency_key():
     assert len({made.json()["id"] for made in (first, *others)}) == 3
     etag = {"If-Match": first.headers["etag"]}
     path = f"{collection}/{first.json()['id']}"
-    assert httpx.delete(path, headers=owner | etag).status_code == 204
+    assert httpx.delete(path, headers=owner | etag).status_code == 200
     again = create({**note, "text": "Other"}, key)
     assert again.status_code == 201 and again.json()["id"] != first.json()["id"]
+
+
+def test_a_page_creates_its_inline_items_with_itself():
+    name = world("R01")
+    client = TestClient(mock_server.app, base_url=f"http://testserver/w/{name}/v2/")
+    chart = {"kind": "line", "source": {"dataset": R01["roles"]}}
+    page = {"kind": "page", "items": [chart, {"kind": "note", "text": "Hi"}]}
+    headers = OWNER | {"Idempotency-Key": token_urlsafe(24)}
+
+    unknown = {"kind": "line", "source": {"dataset": "ds_" + "0" * 26}}
+    refused = client.post("components", json=page | {"items": [chart, unknown]}, headers=headers)
+    assert refused.status_code >= 400, refused.text
+    assert not mock_server.WORLDS[name].components
+    made, again = (client.post("components", json=page, headers=headers) for _ in range(2))
+    assert (made.status_code, again.status_code) == (201, 200), again.text
+    assert again.json() == made.json() and not schema_errors(made.json(), "ComponentStored")
+    assert set(mock_server.WORLDS[name].components) == {made.json()["id"], *made.json()["items"]}
+    assert set(mock_server.WORLDS[name].component_writes.values()) == {3}
 
 
 def test_the_chart_tool_makes_the_idempotency_key_for_each_call():
@@ -1267,30 +1308,29 @@ def test_only_a_bare_unpublish_of_a_published_component_is_not_counted_by_the_da
     for body, counted in steps:
         before = used[subject]
         answer = revise(client, here, tag, body)
-        assert answer.status_code in (200, 204), (body, answer.text)
+        assert answer.status_code == 200, (body, answer.text)
         assert used[subject] - before == counted, body
         tag = answer.headers["etag"]
-    # A page's fix counts beside published false, whether or not it fixes anything.
+    # A page's fix counts whether or not it fixes anything.
     page = client.post(
         "components",
         json={"kind": "page", "items": []},
         headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
     )
     before = used[subject]
-    fixed = {"published": False, "fix": True}
     path = f"components/{page.json()['id']}"
-    assert revise(client, path, page.headers["etag"], fixed).status_code == 204
+    assert fixing(client, path, page.headers["etag"]).status_code == 200
     assert used[subject] - before == 1
 
     used[subject] = 500
     refused = revise(client, here, tag, {"published": False, "title": "c"})
     assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
-    assert revise(client, here, tag, {"published": False}).status_code == 204
+    assert revise(client, here, tag, {"published": False}).status_code == 200
 
 
 def test_a_component_write_is_refused_in_the_order_the_service_checks_it():
     client, here, tag = published_note()
-    assert client.delete(here, headers=OWNER | {"If-Match": tag}).status_code == 204
+    assert client.delete(here, headers=OWNER | {"If-Match": tag}).status_code == 200
     for match, code in (
         ({}, "precondition_required"),
         ({"If-Match": '"0000000000000000"'}, "component_withdrawn"),
@@ -1311,24 +1351,14 @@ def test_a_component_write_is_refused_in_the_order_the_service_checks_it():
     )
     assert citation.status_code == 201, citation.text
     merge = OWNER | {"Content-Type": "application/merge-patch+json"}
-    for id, body in ((citation.json()["id"], {"title": "a"}), (chart["id"], STRICT_CHART)):
-        for match in ({}, {"If-Match": '"0000000000000000"'}):
-            refused = client.patch(f"components/{id}", json=body, headers=merge | match)
-            assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid"), body
-
-
-STRICT_CHART = {"fix": True, "require_snapshot": True}
-
-
-def test_a_stored_patch_that_cannot_be_drawn_answers_204():
-    client, here, tag = published_note()
-    undrawn = OWNER | {"X-Mock-Fault": "undrawn"}
-    stored = revise(client, here, tag, {"title": "a"}, undrawn)
-    assert (stored.status_code, stored.content) == (204, b""), stored.text
-    read = client.get(here, headers=OWNER)
-    assert read.json()["title"] == "a"
-    assert read.headers["etag"].startswith(stored.headers["etag"][:-1])
-    assert revise(client, here, stored.headers["etag"], {"title": "b"}).status_code == 200
+    for match in ({}, {"If-Match": '"0000000000000000"'}):
+        cited = f"components/{citation.json()['id']}"
+        strict = f"components/{chart['id']}/fix"
+        for refused in (
+            client.patch(cited, json={"title": "a"}, headers=merge | match),
+            client.post(strict, json={"require_snapshot": True}, headers=OWNER | match),
+        ):
+            assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")
 
 
 def test_the_two_503s_of_journey_i_are_served():

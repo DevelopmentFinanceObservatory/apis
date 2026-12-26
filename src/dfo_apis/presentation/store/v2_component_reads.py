@@ -334,6 +334,34 @@ def _still_shared(tx: Transaction, share_id: str, items: list[ReadPageItem]) -> 
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class StoredComponent:
+    """One revision of a component with the listed entries, items and `live` state it is read by."""
+
+    revision: ComponentRevision
+    entries: list[RevisionEntry]
+    items: list[ReadPageItem]
+    live: bool
+
+
+def stored_revision(tx: Transaction, revision: ComponentRevision) -> StoredComponent:
+    """`revision` with its entries, and on a page its items."""
+    recorded = page_items(tx, revision.id, revision.revision) if revision.kind == "page" else []
+    return StoredComponent(
+        revision=revision,
+        entries=revision_entries(tx, revision),
+        items=revision_page_items(tx, revision, recorded_items=recorded) if recorded else [],
+        live=bool(live_pages(tx, {revision.id: item_refs(recorded)})),
+    )
+
+
+def stored_component(tx: Transaction, component_id: str) -> StoredComponent:
+    """The current revision of a component that exists, withdrawn or not."""
+    revision = component_revision(tx, component_id)
+    assert revision is not None
+    return stored_revision(tx, revision)
+
+
 def historical_page_drawings(
     tx: Transaction, page: ComponentRevision, *, before: datetime | None
 ) -> dict[int, list[SavedDrawing]]:
