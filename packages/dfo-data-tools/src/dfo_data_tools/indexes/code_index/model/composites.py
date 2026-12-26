@@ -82,6 +82,17 @@ def components_splice(composite: CompositeDeclaration) -> bool:
     return composite.kind == "spliced"
 
 
+def reads_one_line(composite: CompositeDeclaration) -> bool:
+    """Whether `composite` reads one line of data: it declares one component, so a `latest`
+    window elects the one year a plain read of that component's table elects. The lines of a
+    composite of several components can end in different years. A build of an identity version 2
+    dataset serves a `latest` window of such a composite
+    (`dfo_apis.datasets.identities.adapter.resolve_definition_members`) and Search names it on
+    `/v2` (`dfo_apis.search.scope.edits.follows_latest_year`), so the two cannot
+    disagree."""
+    return len(composite.components) == 1
+
+
 def _jsonable(value: object) -> object:
     if isinstance(value, frozenset | set):
         return sorted(str(item) for item in value)

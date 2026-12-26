@@ -43,7 +43,11 @@ from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,
     component_identities,
 )
-from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE, DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    CRS_INCLUSIVE,
+    DAC2A_BILATERAL,
+    DAC2A_INCLUSIVE,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -677,6 +681,15 @@ def test_a_composite_binding_a_slot_the_imputed_rows_do_not_declare_is_refused()
             lambda identity: identity.update(requested_window={"kind": "latest"}),
             "latest window",
             id="latest-window",
+        ),
+        pytest.param(
+            lambda identity: identity.update(
+                _dac2a_oda_identity("Net"),
+                facets={"provenance": {"state": "value", "ref": DAC2A_BILATERAL}},
+                requested_window={"kind": "latest"},
+            ),
+            "latest window",
+            id="latest-window-of-one-line",
         ),
         pytest.param(
             lambda identity: identity["slots"][0].update(

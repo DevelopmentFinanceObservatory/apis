@@ -75,7 +75,7 @@ class CardDescriber:
             return with_card_description(
                 minted=candidate.minted,
                 member=candidate.member,
-                merged_intent=candidate.stored_intent,
+                merged_intent=candidate.drawn_intent,
                 resolved_frame=replace(
                     frame, description_record=_titled(record, names), input_records=held.inputs
                 ),

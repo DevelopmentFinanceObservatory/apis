@@ -138,9 +138,11 @@ _SPAN_COMPONENT_LABELS: Mapping[str, str] = {
 @dataclass(frozen=True)
 class _Candidate:
     """Validated write candidate, built before the transaction and rebuilt against its current
-    revision if it moved."""
+    revision if it moved. `drawn_intent` is `stored_intent` with its relative periods resolved
+    on the frame, the intent the component is minted from."""
 
     stored_intent: Mapping[str, object]
+    drawn_intent: Mapping[str, object]
     member: str
     resolved_frame: ResolvedFrame | None
     series: tuple[ResolvedSeries, ...]
@@ -914,6 +916,7 @@ def _finish_candidate(
 
     return _Candidate(
         stored_intent=merged_intent if stored_intent is None else stored_intent,
+        drawn_intent=merged_intent,
         member=member,
         resolved_frame=resolved_frame,
         series=tuple(series),
