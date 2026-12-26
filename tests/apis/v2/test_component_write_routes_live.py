@@ -2904,11 +2904,14 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         problem = refused.json()
         assert refused.status_code == problem["status"] and not schema_errors("Problem", problem)
         listed = problem["params"]["items"]
+        problem["params"].pop("items")
+        about_the_response = {"type", "title", "status", "trace_id"}
         assert listed[0] == {
-            name: problem[name]
-            for name in ("pointer", "code", "action", "cause")
-            if name in problem
+            name: value
+            for name, value in problem.items()
+            if name not in about_the_response and value != {}
         }
+        assert all(each["detail"] for each in listed)
         return [(each["pointer"], each["code"], each.get("cause")) for each in listed]
 
     for item, at, cause in (
@@ -2931,6 +2934,13 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         ("/items/2", "request_invalid", "item_changed"),
         ("/items/4", "not_found", None),
     ]
+    # A fault found while a new item is drawn is named beside those found before it.
+    undrawable = {"kind": "table", "source": {"dataset": "spec_" + "0" * 32}}
+    assert refuse(owner, undrawable, changed, undrawable) == [
+        ("/items/1", "dataset_unknown", None),
+        ("/items/2", "request_invalid", "item_changed"),
+        ("/items/3", "dataset_unknown", None),
+    ]
     assert (_written(presentation), _component_count()) == (written, counted)
     # A card saved as it is on a version that has gone is found at the commit, whose write intent
     # stays, and is named there.
@@ -2944,6 +2954,9 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         ("/items/1", "version_expired", None),
         ("/items/3", "version_expired", None),
     ]
+    again = client.post(_PATH, json={"kind": "page", "items": [note, saved, saved]}, headers=owner)
+    offered = [each["next"] for each in again.json()["params"]["items"]]
+    assert offered == [again.json()["next"]] * 2 and offered[0][0]["method"] == "POST"
     assert (_written(presentation)[:3], _component_count()) == (written[:3], counted)
 
 
@@ -2969,6 +2982,7 @@ def test_a_published_page_takes_only_published_items(store, presentation, tmp_pa
                 "code": "request_invalid",
                 "action": "fix",
                 "cause": "item_unpublished",
+                "detail": "A published page takes only published items.",
             }
             for pointer in pointers
         ]
@@ -3053,8 +3067,18 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
     assert "stale" in page["items"][0]["drawn_on"] and "stale" not in page["items"][1]["drawn_on"]
     assert (page["items"][2]["text"], page["items"][3:]) == ("Words", ids[3:])
     assert page["problems"] == [
-        {"pointer": "/items/3", "code": "component_withdrawn", "action": "stop"},
-        {"pointer": "/items/4", "code": "not_found", "action": "stop"},
+        {
+            "pointer": "/items/3",
+            "code": "component_withdrawn",
+            "action": "stop",
+            "detail": "This component was withdrawn.",
+        },
+        {
+            "pointer": "/items/4",
+            "code": "not_found",
+            "action": "stop",
+            "detail": "No readable component has that ID or revision.",
+        },
     ]
     public = client.get(made.headers["location"]).json()
     assert page["links"]["image"] == public["links"]["image"]
@@ -3065,6 +3089,7 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
     monkeypatch.setattr(components, "PAGE_DRAWING_BYTES", room)
     bounded = drawing.get(path + "?expand=items", headers=_FIRST_PARTY).json()
     assert [type(item) for item in bounded["items"][:3]] == [dict, str, dict]
+    assert bounded["problems"][0].pop("detail")
     assert bounded["problems"][0] == {
         "pointer": "/items/1",
         "code": "select_limit_exceeded",

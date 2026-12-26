@@ -14,7 +14,7 @@ import re
 import traceback
 import unicodedata
 from collections import Counter, defaultdict, deque
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cache
@@ -136,15 +136,18 @@ def _check_text(body: Mapping[str, Any]) -> None:
 
 def _items_refused(problems: Mapping[int, ProblemError]) -> ProblemError:
     """The refusal of a page for the `problems` of its items, by their places in page order: the
-    first, which names its item, with every one in `params.items`."""
+    first that the same request sent again would meet again, or the first where a repeat may clear
+    them all. It names its item, and `params.items` has every one."""
     listed = [
         item_problem(problem, f"/items/{place}{problem.pointer or ''}")
         for place, problem in problems.items()
     ]
-    first = next(iter(problems.values()))
-    first.pointer = listed[0]["pointer"]
-    first.params = {**(first.params or {}), "items": listed}
-    return first
+    lasting = (at for at, item in enumerate(listed) if item["action"] != "retry")
+    lead = next(lasting, 0)
+    refusal = [*problems.values()][lead]
+    refusal.pointer = listed[lead]["pointer"]
+    refusal.params = {**(refusal.params or {}), "items": listed}
+    return refusal
 
 
 @cache
@@ -690,7 +693,11 @@ def _members(
     payload: dict[str, Any],
     key: str,
 ) -> list[_Member]:
-    """The items of the page `payload` asks for, in order."""
+    """The items of the page `payload` asks for, in order, the new ones drawn.
+
+    Raises:
+        ProblemError: the refusal of every item at fault (`_items_refused`).
+    """
     listed = payload.get("items", [])
     if not listed:
         return []
@@ -708,33 +715,28 @@ def _members(
             list(found.values()), presentation=presentation, datasets=runtime.store
         )
     }
-    checked: list[_Member | _Draft] = []
+    published = payload.get("published", True)
+    members: list[_Member] = []
     problems: dict[int, ProblemError] = {}
+    # An item at fault does not stop the others from being drawn, so one refusal names them all.
+    # The contract bounds a page to 24 items, and the request deadline bounds their drawing.
     for place, item in enumerate(listed):
         try:
-            checked.append(
-                _checked_item(
-                    runtime, caller, shown, item, published=payload.get("published", True)
-                )
-            )
-        except ProblemError as exc:
-            problems[place] = exc
-    if problems:
-        raise _items_refused(problems)
-    members: list[_Member] = []
-    for place, item in enumerate(checked):
-        if isinstance(item, _Draft):
-            try:
-                item = _made(
+            checked = _checked_item(runtime, caller, shown, item, published=published)
+            if isinstance(checked, _Draft):
+                checked = _made(
                     runtime=runtime,
                     caller=caller,
-                    body=item.body,
+                    body=checked.body,
                     key=_request_key([key, place]),
-                    saved=item.saved,
+                    saved=checked.saved,
                 )
-            except ProblemError as exc:
-                raise _items_refused({place: exc}) from exc
-        members.append(item)
+        except ProblemError as exc:
+            problems[place] = exc
+        else:
+            members.append(checked)
+    if problems:
+        raise _items_refused(problems)
     return members
 
 
@@ -746,8 +748,8 @@ def _checked_item(
     *,
     published: bool,
 ) -> _Member | _Draft:
-    """What a new page has for `item`, or the refusal of all that is known before anything is
-    drawn. `shown` are the components the caller may put on it, and `published` is the page's."""
+    """What a new page has for `item`, or the refusal of all that is known before it is drawn.
+    `shown` are the components the caller may put on it, and `published` is the page's."""
     if isinstance(item, Mapping) and "from" not in item:
         body = {"published": True, **{key: item[key] for key in item if key != "saved"}}
         if published and not body["published"]:
@@ -1375,18 +1377,18 @@ def _revise(
     presentation: DatasetStore,
     caller: V2Caller,
     component_id: str,
-    patch: dict[str, Any],
+    payload: dict[str, Any],
     window: Window,
     stored: StoredAnswer,
 ) -> None:
-    _listed(caller, patch)
-    curates = patch.keys() == {"listed"}
+    _listed(caller, payload)
+    curates = payload.keys() == {"listed"}
     component = _writable(presentation, caller, component_id, curates=curates)
     match = _if_match(request)
-    key = _request_key([component_id, match, patch])
+    key = _request_key([component_id, match, payload])
 
     def edits() -> list[Edit]:
-        body = _merged(component, patch)
+        body = _merged(component, payload)
         items = saved = ()
         if component.kind == "page":
             with presentation.transaction(deadline=bounded_deadline(None)) as tx:
@@ -1396,7 +1398,7 @@ def _revise(
                     caller,
                     component,
                     saved,
-                    patch.get("items", [item.id for item in saved]),
+                    payload.get("items", [item.id for item in saved]),
                     published=body.get("published", True),
                 )
         edit = _edited(
@@ -1415,7 +1417,7 @@ def _revise(
                 for name in ("legacy_component_id", "legacy_share_id")
             ),
         )
-        if component.public and patch == {"published": False}:
+        if component.public and payload == {"published": False}:
             # A takedown is not counted, as a DELETE is not. Any other member stores an edit, and
             # a repeat on a private component takes nothing down, so both count.
             edit = edit.model_copy(update={"counts": ()})
@@ -1531,72 +1533,63 @@ def component_writes_router(
     checked = json_body(check_origin=False)
     checked_patch = json_body(check_origin=False, media_type="application/merge-patch+json")
 
-    @router.post("/v2/components")
-    async def create_component(request: Request) -> Response:
-        with _refusal_logged("POST"):
+    async def answer(
+        request: Request,
+        *,
+        route: str,
+        write: Callable[..., None],
+        body: Callable[[Request], Awaitable[object]] | None = None,
+        schema: str = "",
+        **kwargs: Any,
+    ) -> Response:
+        """Admit `request` and answer it with `write`, a refusal of any part logged under
+        `route`. A write with a `body` takes it as `payload`, checked against `schema`."""
+        with _refusal_logged(route, component_id=kwargs.get("component_id")):
             _check_origin(request, origins)
             runtime = datasets()
             admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
-            payload = _validate(await checked(request), "ComponentCreateRequest")
+            if body is not None:
+                kwargs["payload"] = _validate(await body(request), schema)
             return await _answer_write(
-                _create,
+                write,
                 request=request,
                 runtime=runtime,
                 presentation=presentation(),
                 caller=admitted.caller,
-                payload=payload,
                 window=admitted.window,
+                **kwargs,
             )
+
+    @router.post("/v2/components")
+    async def create_component(request: Request) -> Response:
+        return await answer(
+            request, route="POST", write=_create, body=checked, schema="ComponentCreateRequest"
+        )
 
     @router.patch("/v2/components/{component_id}")
     async def revise_component(request: Request, component_id: str) -> Response:
-        with _refusal_logged("PATCH", component_id=component_id):
-            _check_origin(request, origins)
-            runtime = datasets()
-            admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
-            patch = _validate(await checked_patch(request), "ComponentPatch")
-            return await _answer_write(
-                _revise,
-                request=request,
-                runtime=runtime,
-                presentation=presentation(),
-                caller=admitted.caller,
-                component_id=component_id,
-                patch=patch,
-                window=admitted.window,
-            )
+        return await answer(
+            request,
+            route="PATCH",
+            write=_revise,
+            body=checked_patch,
+            schema="ComponentPatch",
+            component_id=component_id,
+        )
 
     @router.post("/v2/components/{component_id}/fix")
     async def fix_component(request: Request, component_id: str) -> Response:
-        with _refusal_logged("FIX", component_id=component_id):
-            _check_origin(request, origins)
-            runtime = datasets()
-            admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
-            payload = _validate(await checked(request), "ComponentFixRequest")
-            return await _answer_write(
-                _fix,
-                request=request,
-                runtime=runtime,
-                presentation=presentation(),
-                caller=admitted.caller,
-                component_id=component_id,
-                payload=payload,
-                window=admitted.window,
-            )
+        return await answer(
+            request,
+            route="FIX",
+            write=_fix,
+            body=checked,
+            schema="ComponentFixRequest",
+            component_id=component_id,
+        )
 
     @router.delete("/v2/components/{component_id}")
     async def withdraw_component(request: Request, component_id: str) -> Response:
-        _check_origin(request, origins)
-        runtime = datasets()
-        admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
-        return await _answer_write(
-            _withdraw,
-            request=request,
-            runtime=runtime,
-            presentation=presentation(),
-            caller=admitted.caller,
-            component_id=component_id,
-            window=admitted.window,
-        )
+        return await answer(request, route="DELETE", write=_withdraw, component_id=component_id)
 
     return router

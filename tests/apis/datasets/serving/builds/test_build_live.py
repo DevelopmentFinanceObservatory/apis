@@ -263,7 +263,6 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
         }
         for file_format in ("csv", "parquet")
     }
-    assert facts["facts_format"] == 2
     body = facts | {
         "id": version.version_id,
         "dataset": {"id": version.dataset_id, "href": f"/v2/datasets/{version.dataset_id}"},

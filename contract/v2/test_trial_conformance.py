@@ -1273,9 +1273,13 @@ def test_a_page_creates_its_inline_items_with_itself():
     page = {"kind": "page", "items": [chart, {"kind": "note", "text": "Hi"}]}
     headers = OWNER | {"Idempotency-Key": token_urlsafe(24)}
 
-    unknown = {"kind": "line", "source": {"dataset": "ds_" + "0" * 26}}
-    refused = client.post("components", json=page | {"items": [chart, unknown]}, headers=headers)
-    assert refused.status_code >= 400, refused.text
+    unknown = {"kind": "line", "source": {"dataset": "spec_" + "0" * 32}}
+    items = {"items": [unknown, chart, unknown]}
+    refused = client.post("components", json=page | items, headers=headers)
+    assert refused.status_code >= 400 and not schema_errors(refused.json(), "Problem"), refused.text
+    faults = refused.json()["params"]["items"]
+    assert [each["pointer"] for each in faults] == ["/items/0", "/items/2"]
+    assert {each["detail"] for each in faults} == {refused.json()["detail"]}
     assert not mock_server.WORLDS[name].components
     made, again = (client.post("components", json=page, headers=headers) for _ in range(2))
     assert (made.status_code, again.status_code) == (201, 200), again.text

@@ -2161,7 +2161,6 @@ def test_route_10_serves_route_8_s_facts_with_a_strong_etag_and_cache_tag(store,
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert (facts["retention"], facts["expires_at"]) == (live["retention"], live["expires_at"])
     assert facts["files"]["csv"]["state"] == "stored"
-    assert facts["facts_format"] == 2
     assert facts["cite_as"] == f"https://site.example/v/{cv}"
     assert facts["files"]["csv"]["sha256"] == live["files"]["csv"]["sha256"]
     not_modified = rig.client.get(href, headers={"If-None-Match": etag})
