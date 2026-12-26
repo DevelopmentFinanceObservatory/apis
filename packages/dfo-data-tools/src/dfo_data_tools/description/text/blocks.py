@@ -42,6 +42,7 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 from dfo_data_tools.description.text.caveats_text import caveat_text
+from dfo_data_tools.description.text.steps_text import input_families
 from dfo_data_tools.description.words.vocabulary import MeasureWords, Vocabulary, named_source
 from dfo_data_tools.description.words.world_bank import world_bank_definition
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -86,21 +87,31 @@ class Words:
 
     A label is today's, from `vocabulary`; else the one stored with the fact or as evidence,
     marked `at_mint`; else the dcid itself, with a gap naming the label. `family` words the
-    two parties of a flow.
+    two parties of a flow, and `families` those of each version a computed one retrieves, by
+    id.
     """
 
     vocabulary: Vocabulary
     evidence: Mapping[str, str]
     family: FlowFamily | None = None
     gaps: list[str] = field(default_factory=list)
+    families: Mapping[str, FlowFamily] = field(default_factory=dict)
 
     @classmethod
-    def for_record(cls, record: DescriptionRecord, vocabulary: Vocabulary) -> Words:
-        """The words of `record`'s description: its evidence labels and flow family."""
+    def for_record(
+        cls,
+        record: DescriptionRecord,
+        vocabulary: Vocabulary,
+        *,
+        inputs: Sequence[DescriptionRecord] = (),
+    ) -> Words:
+        """The words of `record`'s description: its evidence labels and flow family, and the
+        families of `inputs`, the versions it was computed from."""
         return cls(
             vocabulary=vocabulary,
             evidence={label.ref: label.label for label in record.evidence.labels or []},
             family=record.variables.family if record.variables is not None else None,
+            families=input_families(inputs),
         )
 
     def gap(self, path: str) -> None:

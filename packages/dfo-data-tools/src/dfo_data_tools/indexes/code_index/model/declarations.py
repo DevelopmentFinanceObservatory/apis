@@ -97,11 +97,12 @@ class CodeSystemConfig:
     the system must include one. `declared_parents` lists the parent codes DFO declares where the
     graph has none (`DeclaredParent`). Each exports uncoded.
 
-    `table_local` and `nested_within` reach the declaration when the index loads
+    `table_local`, `nested_within` and `not_stated` reach the declaration when the index loads
     (`dfo_data_tools.indexes.code_index.exchange.loader.parse_index`, `CodeSystemDeclaration.table_local`,
-    `CodeSystemDeclaration.nested_within`), so a deploy changes them without a new release. The
+    `CodeSystemDeclaration.nested_within`, `CodeSystemDeclaration.not_stated`), so a deploy
+    changes them without a new release. The
     export and the loader refuse a `nested_within` pair naming a code the system does not
-    list.
+    list. A `not_stated` code the index has no row of stays declared, since no row then has it.
     """
 
     code_system: str
@@ -121,6 +122,7 @@ class CodeSystemConfig:
     declared_parents: tuple[DeclaredParent, ...] = ()
     table_local: bool = False
     nested_within: tuple[tuple[str, str], ...] = ()
+    not_stated: frozenset[str] = frozenset()
 
 
 CRS = "provenance/OECDCreditorReportingSystem"
@@ -196,6 +198,10 @@ _CRS_NOT_REPORTED_FLOW = "CRSTypeOfFlowNotReported"
 _CRS_NOT_REPORTED_FINANCE = "CRSTypeOfFinanceNotReported"
 _CRS_NOT_REPORTED_MODALITY = "CRSCooperationModalityNotReported"
 
+# The CRS's own codes for aid whose sector the provider does not name: "Unallocated / Unspecified"
+# and, below it, "Sectors not specified".
+_CRS_UNSPECIFIED_PURPOSES = ("CRSPurposeCode998", "CRSPurposeCode99810")
+
 # Exported declarations set CRS behaviour.
 # `crsTypeOfFlow` is flat, with nine root codes.
 CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
@@ -214,6 +220,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         # qualifier.
         no_vocabulary_terms=("climate",),
         uncoded=frozenset({_CRS_NOT_REPORTED_PURPOSE}),
+        not_stated=frozenset({_CRS_NOT_REPORTED_PURPOSE, *_CRS_UNSPECIFIED_PURPOSES}),
     ),
     CodeSystemConfig(
         code_system="crsTypeOfFinance",
@@ -225,6 +232,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         declared_by_every_statvar_of=(CRS, IATI),
         plain_name="instrument",
         uncoded=frozenset({_CRS_NOT_REPORTED_FINANCE}),
+        not_stated=frozenset({_CRS_NOT_REPORTED_FINANCE}),
     ),
     CodeSystemConfig(
         code_system="crsCooperationModality",
@@ -236,6 +244,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         declared_by_every_statvar_of=(IATI,),
         plain_name="modality",
         uncoded=frozenset({_CRS_NOT_REPORTED_MODALITY}),
+        not_stated=frozenset({_CRS_NOT_REPORTED_MODALITY}),
     ),
     CodeSystemConfig(
         code_system="crsTypeOfFlow",
@@ -260,6 +269,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         # question naming them on a CRS shape refuses the qualifier.
         no_vocabulary_terms=("non-concessional",),
         uncoded=frozenset({_CRS_NOT_REPORTED_FLOW}),
+        not_stated=frozenset({_CRS_NOT_REPORTED_FLOW}),
     ),
     # Imputed multilateral and DAC2a statistical variables include `dac2aAidType`, and CRS statistical variables do not. DAC2a
     # aid types nest totals over their parts ("ODA grants" under "ODA"), and a net total includes

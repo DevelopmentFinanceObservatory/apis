@@ -141,6 +141,7 @@ from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeri
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.caller import Caller
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
@@ -2734,7 +2735,13 @@ _AID_VERSION = ("spec_" + "1" * 32, "cv_" + "1" * 32)
 _INCOME_VERSION = ("spec_" + "2" * 32, "cv_" + "2" * 32)
 
 
-def _input_record(version: tuple[str, str], *, variable: str, recipient: str) -> DescriptionRecord:
+def _input_record(
+    version: tuple[str, str],
+    *,
+    variable: str | None,
+    recipient: str,
+    family: FlowFamily | None = None,
+) -> DescriptionRecord:
     """A dataset version's record whose title names `variable` and the fixed `recipient`."""
     return DescriptionRecord(
         id=version[0],
@@ -2750,6 +2757,7 @@ def _input_record(version: tuple[str, str], *, variable: str, recipient: str) ->
             admitted_at_mint=1,
             admitted_from="resolved_variables",
             with_data=1,
+            family=family,
         ),
         computed=None,
         series=SeriesFacts(
@@ -3205,6 +3213,169 @@ def test_load_names_each_variable_of_a_join_of_two_quotients_from_the_step_that_
         "country/ETH": "Ethiopia",
     }
     assert graph.node_arcs_many_calls[0] == ("country/ETH",)
+
+
+@pytest.mark.parametrize("joined", [False, True])
+def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(joined: bool):
+    """A sum keeps its input's variable, so the frame's label for it says who is left out, on the
+    side of a join that leaves them out alone. The bare dcid keeps the variable's own label, by
+    which the card names the version the sum read."""
+    version = {"id": _AID_VERSION[0], "content_version": _AID_VERSION[1]}
+    income = {"id": _INCOME_VERSION[0], "content_version": _INCOME_VERSION[1]}
+    steps: list[dict[str, object]] = [
+        {"id": "s1", "op": "retrieve", "input": version},
+        {
+            "id": "s2",
+            "op": "aggregate",
+            "input": "s1",
+            "params": {"leave_out": [{"column": "financingProvider", "values": ["country/GBR"]}]},
+        },
+    ]
+    if joined:
+        steps += [
+            {"id": "s3", "op": "retrieve", "input": income},
+            {"id": "s4", "op": "join", "inputs": {"left": "s2", "right": "s3"}},
+        ]
+    variables = ("Amount_Oda", "GNI") if joined else ("Amount_Oda",)
+    store, frame_ref, _, reader = computed_frame_store(
+        rows=[
+            [f"dcid:{variable}", "country/ETH", "2015", 1.0, None, "src_oecd_dac"]
+            for variable in variables
+        ],
+        steps=steps,
+        graph_labels={
+            "Amount_Oda": "Gross ODA",
+            "GNI": "Gross national income",
+            "country/GBR": "United Kingdom",
+        },
+    )
+    held = [
+        _input_record(_AID_VERSION, variable="Amount_Oda", recipient="country/ETH", family="aid"),
+        _input_record(_INCOME_VERSION, variable="GNI", recipient="country/ETH"),
+    ][: len(variables)]
+    _read_from(reader, *held)
+
+    labels = store.load(frame_ref=frame_ref).labels
+
+    assert labels["dcid:Amount_Oda"] == "Gross ODA from providers other than United Kingdom"
+    assert labels["Amount_Oda"] == "Gross ODA"
+    assert labels.get("dcid:GNI") == ("Gross national income" if joined else None)
+
+
+def _read_from(reader: RecordReader, *held: DescriptionRecord) -> None:
+    """Give `reader`'s computed record `held` as the versions it was computed from."""
+    record = reader.record
+    assert record is not None and record.computed is not None
+    versions = [InputVersion(id=one.id, content_version=one.content_version) for one in held]
+    reader.record = record.model_copy(
+        update={"computed": record.computed.model_copy(update={"inputs": versions})}
+    )
+    reader.inputs = {(one.id, one.content_version): one for one in held}
+
+
+def _sum_without(step_id: str, source: str, *members: str) -> dict[str, object]:
+    return {
+        "id": step_id,
+        "op": "aggregate",
+        "input": source,
+        "params": {"leave_out": [{"column": "financingProvider", "values": list(members)}]},
+    }
+
+
+def test_load_says_who_a_read_summed_over_several_variables_leaves_out_beside_another():
+    """A read summed over several variables resolves to none, and its cells name its definition.
+    Joined with income, its label still says who is left out, and keeps room for the place a
+    chart adds to it."""
+    version = (_FAMILY_ON_A_SIDE, "cv_" + "1" * 32)
+    income = {"id": _INCOME_VERSION[0], "content_version": _INCOME_VERSION[1]}
+    members = [f"country/A{number}" for number in range(9)]
+    store, frame_ref, _, reader = computed_frame_store(
+        rows=[
+            [f"dcid:{variable}", "country/ETH", "2015", 1.0, None, "src_oecd_dac"]
+            for variable in (_FAMILY_ON_A_SIDE, "GNI")
+        ],
+        steps=[
+            {
+                "id": "s1",
+                "op": "retrieve",
+                "input": {"id": version[0], "content_version": version[1]},
+            },
+            _sum_without("s2", "s1", *members),
+            {"id": "s3", "op": "retrieve", "input": income},
+            {"id": "s4", "op": "join", "inputs": {"left": "s2", "right": "s3"}},
+        ],
+        graph_labels={"GNI": "Gross national income", **dict.fromkeys(members, "L" * 45)},
+    )
+    _read_from(
+        reader,
+        _input_record(version, variable=None, recipient="country/ETH", family="aid"),
+        _input_record(_INCOME_VERSION, variable="GNI", recipient="country/ETH"),
+    )
+
+    labels = store.load(frame_ref=frame_ref).labels
+
+    named = " from providers other than "
+    assert labels[f"dcid:{_FAMILY_ON_A_SIDE}"].startswith(f"Education{named}{'L' * 45}")
+    assert labels[f"dcid:{_FAMILY_ON_A_SIDE}"].endswith(" others")
+    assert len(labels[f"dcid:{_FAMILY_ON_A_SIDE}"]) <= LABEL_MAX - 40
+    assert labels["dcid:GNI"] == "Gross national income"
+
+
+_LONG_TITLE = (
+    "Gross ODA disbursements for health in constant 2023 US dollars from all donors to "
+    "Sub-Saharan Africa"
+)
+_US_OUT = "from providers other than United States"
+
+
+@pytest.mark.parametrize(
+    ("last", "expected"),
+    [
+        pytest.param(
+            {"op": "compare", "inputs": {"left": "s1", "right": "s2"}},
+            f"{_LONG_TITLE[:76]} {_US_OUT} minus g{_LONG_TITLE[1:77]}",
+            id="the-whole-from-the-sum-without",
+        ),
+        pytest.param(
+            {"op": "compare", "inputs": {"left": "s2", "right": "s1"}},
+            f"{_LONG_TITLE[:76]} minus g{_LONG_TITLE[1:77]} {_US_OUT}",
+            id="the-sum-without-from-the-whole",
+        ),
+        pytest.param(
+            {"op": "share", "inputs": {"numerator": "s2", "denominator": "s1"}},
+            f"{_LONG_TITLE[:71]} {_US_OUT} as a share of g{_LONG_TITLE[1:73]}",
+            id="a-share",
+        ),
+        pytest.param(
+            {"op": "growth", "input": "s2"},
+            f"Change in g{_LONG_TITLE[1:]} {_US_OUT}",
+            id="a-change",
+        ),
+    ],
+)
+def test_load_names_who_is_left_out_in_every_name_built_from_a_sum(
+    last: dict[str, object], expected: str
+):
+    """Only the title of the version read is shortened, on either side, so the name always says
+    which side leaves whom out."""
+    store, frame_ref, _, reader = computed_frame_store(
+        rows=[["dcid:ops_a", "country/ETH", "2015", 1.0, None, None]],
+        steps=[
+            {"id": "s1", "op": "retrieve", "input": _version_input(_LONG_TITLE, "1")},
+            _sum_without("s2", "s1", "country/USA"),
+            {"id": "s3", "stat_var": "ops_a", **last},
+        ],
+        graph_labels={"country/USA": "United States"},
+    )
+    _read_from(
+        reader,
+        _input_record(_AID_VERSION, variable="Unnamed", recipient="country/ETH", family="aid"),
+    )
+
+    label = store.load(frame_ref=frame_ref).labels["dcid:ops_a"]
+
+    assert label == expected
+    assert len(label) <= LABEL_MAX
 
 
 def test_load_names_a_comparison_of_one_variable_by_the_entities_its_sides_hold():

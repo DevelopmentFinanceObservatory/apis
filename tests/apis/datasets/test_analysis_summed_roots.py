@@ -263,6 +263,20 @@ def _post(client, tree: dict) -> Any:
     return client.post("/api/datasets/analysis", json={"tree": tree})
 
 
+def test_a_member_left_out_with_no_row_is_refused_over_http_with_its_name() -> None:
+    client, _, root = _rig()
+    tree = _aggregate(root, group_by=["time_period"])
+    tree["arguments"]["leave_out"] = [{"column": "recipient", "values": ["dcid:country/ZZZ"]}]
+
+    response = _post(client, tree)
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["code"] == "left_out_member_absent"
+    assert body["fix"]["parameter"] == "leave_out"
+    assert body["fix"]["member"] == "country/ZZZ"
+
+
 @pytest.mark.parametrize("kind", ["dataset", "spec"])
 def test_an_aggregate_over_a_root_of_several_stat_vars_sums_them_when_it_is_read(
     kind: str,

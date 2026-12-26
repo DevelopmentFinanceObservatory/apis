@@ -592,16 +592,14 @@ def _totals_left_out(table: pa.Table, *, role: str, is_total: pa.Array, keyed: b
     if not len(whole):
         return is_total
     members = table.filter(array_kernel("invert", is_total))
-    member_classes = _party_classes(members, role)
-    total_classes = _party_classes(totals, role)
+    member_classes = party_classes(members, role)
+    total_classes = party_classes(totals, role)
     member_names = distinct(members, role)
     kept = []
     for total in whole.to_pylist():
         total_class = total_classes.get(total)
         overlapping = [
-            member
-            for member in member_names
-            if total_class is None or member_classes.get(member) in (None, total_class)
+            member for member in member_names if may_hold(total_class, member_classes.get(member))
         ]
         if not overlapping:
             kept.append(total)
@@ -625,7 +623,14 @@ def _totals_left_out(table: pa.Table, *, role: str, is_total: pa.Array, keyed: b
     )
 
 
-def _party_classes(table: pa.Table, role: str) -> dict[str, str | None]:
+def may_hold(total_class: str | None, member_class: str | None) -> bool:
+    """Whether a party total of `total_class` may have the figures of a party of
+    `member_class`, each None when it names no one class. A total of one class has no party of
+    another."""
+    return total_class is None or member_class in (None, total_class)
+
+
+def party_classes(table: pa.Table, role: str) -> dict[str, str | None]:
     """The class of each `role` party in `table`: the `{role}_party_class` cell every one of
     its rows agrees on (`_agreed_cells`), or None when its rows disagree or agree on a cell
     outside `dfo_analysis_engine.vocabulary.place_type.PartyClass`, such as `untyped`. Empty when `table` includes no

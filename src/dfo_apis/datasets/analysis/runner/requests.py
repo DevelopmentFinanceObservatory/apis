@@ -39,7 +39,17 @@ none where a rolling overlay states its population, which counts every row. A
 `category_match` value on that column may be a code's dcid, its publisher code or a label naming
 one code of the axis. The planner resolves it before the request is keyed
 (`resolved_breakdown_values`), and a label naming several codes refuses
-`breakdown_label_ambiguous`. A `stat_var_unresolved` names the summed read, or the sum the
+`breakdown_label_ambiguous`. An `aggregate`'s `leave_out`,
+`[{"column": "origin", "values": ["country/GBR"]}]`, sums without the members it names, and lists
+every other member where `group_by` names the column too. A column
+is named as in `group_by`, and a code as a filter names it (`resolved_left_out`). A party goes
+with the bodies below it, a code with the codes below it, and a group with its current members
+(`covering.left_out_covers`), and the sum's step counts what went in `kept`. The runner
+fills what each name covers into the op-spec (`covering.with_left_out`), so a request may not
+state it, and a changed membership gives the same request another id. A stored recipe sums the
+rows it first summed while its roots are read at the versions it names, and a root `latest` moves
+has its names covered as they are now, under another id where that differs. A sum that may still include a member refuses, except a stored recipe's
+over the versions it names, which was checked when it was stored. A `stat_var_unresolved` names the summed read, or the sum the
 datasets door refused (`_with_summed_read`).
 
 Arguments are the engine's op-spec parameters (`dfo_analysis_engine.spec.op_spec`) in the caller's
@@ -220,6 +230,7 @@ from dfo_analysis_engine.run.evaluate import (
     EvaluatedStep,
     Evaluation,
 )
+from dfo_analysis_engine.run.one_year import OneYearMembers
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
@@ -281,7 +292,7 @@ from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, AnyDatase
 from dfo_data_tools.indexes.code_index.views.members import reports_overlapping_accounts
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, RoleAxis, role_key_axis
 from dfo_data_tools.platform.wire.problem import Refusal
 
 logger = logging.getLogger(__name__)
@@ -1136,6 +1147,23 @@ class ResolvedRoot:
     # the statistical variables its trace resolved (`recorded_groups`), `None` where it records none. A
     # run's price reads it (`pricing.engine_bytes_per_row`).
     groups: int | None = field(default=None, compare=False)
+    # Reads the newest year the root's datasets report for its variables
+    # (`LiveRootSource._newest_year`), `None` where its source cannot. Called only for a tree
+    # that compares two years of a sum (`Policy.newest_year`).
+    newest_year: Callable[[], int | None] | None = field(default=None, compare=False, repr=False)
+    # Reads the flow family of the root's variables, as its version's description has it
+    # (`description_facts.minted_flow_family`), `None` where its source cannot. Called only for
+    # a tree with a sum that leaves members out (`left_out_warnings`).
+    flow_family: Callable[[], FlowFamily | None] | None = field(
+        default=None, compare=False, repr=False
+    )
+    # Whether the root's figures are known to be aid that leaves each provider's core
+    # contributions out of its own figure (`LiveRootSource._bilateral_flows_alone`), `None`
+    # where its source cannot say. Called only for a sum that leaves members out
+    # (`covering.core_contributors`).
+    bilateral_flows_alone: Callable[[], bool] | None = field(
+        default=None, compare=False, repr=False
+    )
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -1272,7 +1300,8 @@ class EvaluationFacts:
     execution identity, the latest
     period the rolling op-specs count from, `None` for a tree of fixed periods, and its steps
     (`Evaluation.steps`), which have no frame and state the reporters each step adds
-    (`analysis_warnings`)."""
+    (`analysis_warnings`), and the members a change over a sum has for one of its years alone
+    (`Evaluation.one_year_members`)."""
 
     ref: FrameRef
     tree: dict[str, Any] = field(repr=False)
@@ -1281,6 +1310,7 @@ class EvaluationFacts:
     execution_identity: ExecutionIdentity
     resolved_periods: ResolvedPeriods | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
+    one_year_members: tuple[OneYearMembers, ...] | None = None
 
     @classmethod
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
@@ -1292,6 +1322,7 @@ class EvaluationFacts:
             execution_identity=evaluation.execution_identity,
             resolved_periods=evaluation.resolved_periods,
             steps=tuple(evaluation.steps),
+            one_year_members=evaluation.one_year_members,
         )
 
 
@@ -1311,6 +1342,8 @@ class AnalysisResult:
     # The record of the frame's move facts its summary states (`_recorded_facts`), `None` for
     # none this build reads.
     record: RecordRead | None = None
+    # What its sums that leave members out tell the reader (`left_out_warnings`).
+    left_out_warnings: tuple[WarningModel, ...] = ()
 
     def ref(self) -> dict[str, Any]:
         """The format 2 ref naming the stored frame, with the hashes from its stored recipe."""
@@ -1381,8 +1414,20 @@ class AnalysisResult:
             ),
             "warnings": [
                 warning.model_dump(mode="json")
-                for warning in analysis_warnings(self.evaluation, self.roots)
+                for warning in (
+                    *analysis_warnings(self.evaluation, self.roots),
+                    *self.left_out_warnings,
+                )
             ],
+            **(
+                {}
+                if evaluation.one_year_members is None
+                else {
+                    "one_year_members": [
+                        entry.model_dump(mode="json") for entry in evaluation.one_year_members
+                    ]
+                }
+            ),
         }
 
 

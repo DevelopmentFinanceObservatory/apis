@@ -59,8 +59,10 @@ from dfo_analysis_engine.verbs.compare import CompareResult
 from dfo_analysis_engine.verbs.filter import FilterResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.verbs.join import JoinResult
+from dfo_analysis_engine.verbs.leave_out import LeavingOut
 from dfo_analysis_engine.verbs.rank import RankResult
 from dfo_analysis_engine.verbs.sum_of import SumOfResult
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, growth_unit
 
 __all__ = ["COVERAGE_MEMBERS", "VERB_POLICIES", "call_step", "shed_coverage"]
@@ -199,19 +201,67 @@ def _one_sided(left: Sequence[str], right: Sequence[str]) -> list[LeftOut]:
 def _aggregate(
     op_spec: AggregateOpSpec, result: AggregateResult, *, trace: _CallTrace, ratio: bool
 ) -> Step:
+    params = caller_params(trace.execution_record.content)
+    if result.leaving_out is not None:
+        # The names as the caller chose them, without the coverage the runner filled.
+        params["leave_out"] = [
+            {"column": one.column, "values": list(one.values)} for one in op_spec.leave_out
+        ]
+        if absent := [one.member for one in result.leaving_out.members if not one.refs]:
+            params[WITHOUT_FIGURES_PARAM] = list(dict.fromkeys(absent))
     return build_step(
         op="aggregate",
         trace=trace,
         inputs={"input": op_spec.frame_ref},
+        params=params,
         kept={
-            "groups": result.present_cell_count,
+            "groups": len(result.group_summaries),
             "entities": result.entity_count,
             "periods": len(result.collapsed_periods),
+            **_leaving_out_counts(result.leaving_out),
         },
         left_out=left_out_from_exclusions(result.exclusions, row_reasons=("unit_unbound",)),
         unit=step_unit(result.resolved_unit, ratio=ratio),
         period_entities=result.period_entities,
     )
+
+
+WITHOUT_FIGURES_PARAM = "left_out_without_figures"
+"""The parameter of an `aggregate` step that names those of its `leave_out` with no row among the
+rows it reads, by the names the call gives them. A sum with none has no such parameter."""
+
+
+def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
+    """What `leave_out` did to a sum, as counts in its step's `kept`, none of them zero and none
+    for a sum without it. The kit's step has no member for the refs and periods themselves, which
+    `evaluate.EvaluatedStep.leaving_out` has.
+
+    `left_out_refs` counts the distinct cells whose rows went, `left_out_groups` the names read
+    by their members, `periods_short_of_left_out` the sum's periods in which a member of a
+    column it adds across has no figure, less a member with none in any
+    (`WITHOUT_FIGURES_PARAM`), `left_out_residuals` the unallocated residuals the
+    sum still adds in the party columns named, `left_out_unstated` the cells for no stated
+    code it still adds in the others, and `groups_left_empty` the result's groups with no row
+    left (`LeavingOut.groups_left_empty`)."""
+    if leaving_out is None:
+        return {}
+    members = leaving_out.members
+    in_every = set(leaving_out.periods).intersection(
+        *(one.periods for one in members if one.refs and not one.listed)
+    )
+    counts = {
+        "left_out_refs": len({(one.column, ref) for one in members for ref in one.refs}),
+        "left_out_groups": sum(one.group for one in members),
+        "periods_short_of_left_out": len(leaving_out.periods) - len(in_every),
+        "left_out_residuals": sum(
+            count for column, count in leaving_out.residuals_kept if column in PARTY_ROLES
+        ),
+        "left_out_unstated": sum(
+            count for column, count in leaving_out.residuals_kept if column not in PARTY_ROLES
+        ),
+        "groups_left_empty": len(leaving_out.groups_left_empty),
+    }
+    return {name: count for name, count in counts.items() if count}
 
 
 def _growth(op_spec: GrowthOpSpec, result: GrowthResult, *, trace: _CallTrace, ratio: bool) -> Step:

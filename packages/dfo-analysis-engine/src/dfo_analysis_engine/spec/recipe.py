@@ -31,7 +31,9 @@ rewrites it: on an op-spec whose `rolling` parameter is an object, each member
 that is a rolling reference (an object, which parses as `op_spec.RollingRef`
 or raises `RollingRefInvalid`) names the sibling
 parameter it governs, and a predicate whose `rolling` is set has its `value`
-governed. The overlay itself stays. Two frames computed by one recipe from
+governed. The overlay itself stays. A `leave_out` entry keeps the members it names
+and drops `covered`, what each name covers, since a replay over newer data takes that
+from the membership of its own day. Two frames computed by one recipe from
 different versions of the same datasets therefore share a normal form. A derived
 node that names `anchor_roots`, the roots its tree's latest period is taken over
 (`dfo_analysis_engine.run.evaluate`), keeps them as their roots' normal forms, in order,
@@ -120,6 +122,8 @@ _PRIMARY_SLOT = "frame_ref"
 _SLOT_SUFFIX = "_frame_ref"
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
+_LEAVE_OUT = "leave_out"
+_COVERED = "covered"
 
 
 def _digest(preimage: Mapping[str, Any], *, prefix: str) -> str:
@@ -193,13 +197,17 @@ def _normal_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str
 
 
 def _normal_parameters(parameters: Mapping[str, Any], *, slots: Iterable[str]) -> dict[str, Any]:
-    """`parameters` without its filled frame slots and without every literal a
-    rolling overlay governs."""
+    """`parameters` without its filled frame slots, without every literal a
+    rolling overlay governs, and without what each `leave_out` name covers."""
     governed = {name for name, _ in _overlay_refs(parameters)}
     dropped = governed | set(slots)
     normal = {name: value for name, value in parameters.items() if name not in dropped}
     if isinstance(normal.get("predicates"), list):
         normal["predicates"] = _normal_predicates(normal["predicates"])
+    if isinstance(entries := normal.get(_LEAVE_OUT), list):
+        normal[_LEAVE_OUT] = [
+            {name: value for name, value in entry.items() if name != _COVERED} for entry in entries
+        ]
     return normal
 
 

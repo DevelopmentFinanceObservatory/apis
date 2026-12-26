@@ -35,7 +35,9 @@ from dfo_data_tools.description.text.citation import (
 from dfo_data_tools.description.text.steps_text import (
     composed_names,
     describe_steps,
+    left_out_texts,
     name_computed,
+    step_output_names,
     templated_operations,
 )
 from dfo_data_tools.description.words.vocabulary import (
@@ -45,6 +47,7 @@ from dfo_data_tools.description.words.vocabulary import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureIndex
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 
 _STEPS = TypeAdapter(list[Step])
 
@@ -113,6 +116,16 @@ def _ratio(op: str, inputs: dict[str, Any] | None = None) -> Step:
         id="s3",
         op=op,
         inputs={"numerator": "s1", "denominator": "s2"} if inputs is None else inputs,
+    )
+
+
+def _sum_without(step_id: str, column: str, *members: str) -> Step:
+    """A sum of `s1` that leaves `members` of `column` out."""
+    return Step(
+        id=step_id,
+        op="aggregate",
+        input="s1",
+        params={"leave_out": [{"column": column, "values": [f"dcid:{one}" for one in members]}]},
     )
 
 
@@ -803,6 +816,24 @@ def test_no_steps_is_null_with_a_gap() -> None:
             id="share-of-another-variables-aggregate",
         ),
         pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _sum_without("s2", "financingProvider", "country/USA"),
+                _ratio("share", {"numerator": "s2", "denominator": "s1"}),
+            ],
+            "gross ODA disbursements from providers other than country/USA as a share of gross "
+            "ODA disbursements",
+            id="share-of-a-sum-without-a-member-in-the-whole",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA.model_copy(update={"label": "x" * 512})),
+                _sum_without("s2", "financingProvider", "A", "B", "C", "D", "E"),
+            ],
+            f"{'x' * 464}… from providers other than A, B, C and 2 others",
+            id="many-left-out-of-a-long-name",
+        ),
+        pytest.param(
             [_retrieve("s1", _ODA), _retrieve("s2", _GNI), _ratio("share")],
             "gross ODA disbursements as a share of gross national income",
             id="share-of-one-variable-in-another",
@@ -822,7 +853,140 @@ def test_no_steps_is_null_with_a_gap() -> None:
     ],
 )
 def test_name_computed_derives_the_name_from_the_steps(steps: list[Step], name: str | None) -> None:
-    assert name_computed(steps, _vocabulary()) == name
+    assert name_computed(steps, _vocabulary(), families={_ODA.id: "aid"}) == name
+
+
+@pytest.mark.parametrize(
+    ("family", "column", "named", "noted", "unnoted"),
+    [
+        pytest.param(
+            "aid",
+            "financingProvider",
+            " from providers other than China",
+            ["1 unspecified provider", "other reporting organisations"],
+            ["no stated", "Core contributions"],
+            id="aid",
+        ),
+        pytest.param(
+            "debt_stock",
+            "financingProvider",
+            " owed to creditors other than China",
+            ["1 unspecified creditor"],
+            ["Core contributions", "provider"],
+            id="debt",
+        ),
+        pytest.param(
+            None,
+            "financingProvider",
+            " excluding China",
+            ["1 unallocated amount"],
+            ["Core contributions", "provider"],
+            id="no-known-family",
+        ),
+        pytest.param(
+            "aid",
+            "stat_var_crsPurpose",
+            " excluding China",
+            ["with no stated code"],
+            ["Core contributions", "reporting organisations"],
+            id="a-code",
+        ),
+    ],
+)
+def test_a_sum_without_members_is_worded_by_its_variables_family(
+    family: FlowFamily | None, column: str, named: str, noted: list[str], unnoted: list[str]
+) -> None:
+    """The noun of the members left out holds for the flow family of the variable summed alone,
+    traced through the steps before the sum. A step naming no core contributor states no note
+    on core contributions."""
+    residuals = "left_out_residuals" if column == "financingProvider" else "left_out_unstated"
+    steps = [
+        _retrieve("s0", _ODA),
+        Step(id="s1", op="filter", input="s0"),
+        _sum_without("s2", column, "country/CHN").model_copy(
+            update={"kept": {residuals: 1}, "reporters_summed": True}
+        ),
+    ]
+    vocabulary = _vocabulary({"country/CHN": "China"})
+    families = {} if family is None else {_ODA.id: family}
+
+    served = describe_steps(steps, vocabulary, families=families).served
+
+    assert served is not None
+    text = str(served[-1]["text"])
+    assert [words for words in noted if words not in text] == []
+    assert [words for words in unnoted if words in text] == []
+    assert name_computed(steps, vocabulary, families=families) == f"gross ODA disbursements{named}"
+
+
+def test_each_sum_with_notes_is_worded_alone_with_what_changes_its_figure_first() -> None:
+    names = {letter: f"Member {letter}" for letter in "ABCDE"}
+    noted = _sum_without("s2", "financingProvider", *names).model_copy(
+        update={
+            "kept": {"left_out_refs": 9, "periods_short_of_left_out": 2, "left_out_residuals": 1}
+        }
+    )
+    params: Any = noted.params
+    noted = noted.model_copy(update={"params": {**params, "core_contributors": ["A"]}})
+    without_notes = _sum_without("s3", "stat_var_crsPurpose", "A")
+    grouped = _sum_without("s4", "financingRecipient", "B").model_copy(
+        update={"kept": {"left_out_groups": 1}}
+    )
+    steps = [_retrieve("s1", _ODA), noted, without_notes, grouped]
+
+    first, second = left_out_texts(
+        steps, _vocabulary(names), grain="year", families={_ODA.id: "aid"}
+    )
+
+    assert first.startswith("Left out of this sum: Member A, Member B, Member C and 2 others. ")
+    places = [
+        first.index(words)
+        for words in (
+            "Core contributions",
+            "left out: Member A.",
+            "1 unspecified provider",
+            "In 2 years",
+            "9 names",
+        )
+    ]
+    assert places == sorted(places)
+    assert second.startswith("Left out of this sum: Member B. The group left out goes by")
+
+
+def test_a_list_without_members_says_nothing_of_the_accounts_a_total_adds() -> None:
+    summed = _sum_without("s2", "financingProvider", "A").model_copy(
+        update={"reporters_summed": True}
+    )
+    params: Any = summed.params
+    listed = summed.model_copy(update={"params": {**params, "group_by": ["financingProvider"]}})
+
+    texts = [
+        left_out_texts(
+            [_retrieve("s1", _ODA), one], _vocabulary({"A": "A"}), grain=None, families={}
+        )
+        for one in (summed, listed)
+    ]
+
+    assert [len(one) for one in texts] == [1, 0]
+
+
+def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:
+    names = {letter: letter * 40 for letter in "ABC"}
+    steps = [
+        _retrieve("s1", _ODA),
+        _sum_without("s2", "financingProvider", *names),
+        _sum_without("s3", "financingProvider", *names),
+        Step(id="s4", op="compare", inputs={"left": "s2", "right": "s3"}),
+        _sum_without("s5", "financingProvider", *names),
+        Step(id="s6", op="sum", inputs={"left": "s4", "right": "s5"}),
+    ]
+
+    name = step_output_names(steps, _vocabulary(names))["s6"]
+
+    assert name.within(200).count("A" * 40) == 2
+    assert name.within(200).count(" and 2 others") == 2
+    assert name.within(90).count("leaving out 3") == 2
+    assert len(name.within(90)) <= 90
 
 
 def test_a_choice_of_source_words_a_source_no_label_names_as_unnamed() -> None:

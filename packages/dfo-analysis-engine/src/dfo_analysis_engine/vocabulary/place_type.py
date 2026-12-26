@@ -174,6 +174,12 @@ def enrichment_role(column: str, *, roles: Collection[str]) -> str | None:
     return None
 
 
+def names_a_country(cell: str) -> bool:
+    """Whether the place one `{role}_type` cell describes is a country, those of a Eurostat NUTS
+    type among them. Two countries share nothing."""
+    return _COUNTRY in cell.split(_SEPARATOR)
+
+
 def levels_of(cell: str) -> frozenset[str]:
     """The levels the place one `{role}_type` cell describes sits at: its types, less `Country`
     when a Eurostat NUTS type is among them. None for `UNTYPED`."""

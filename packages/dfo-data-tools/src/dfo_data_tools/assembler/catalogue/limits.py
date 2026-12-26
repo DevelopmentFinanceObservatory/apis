@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
+from dfo_data_tools.description.text.names import shared_room
 from dfo_data_tools.platform.wire.codes import RegisteredLimitName
 
 if TYPE_CHECKING:
@@ -98,23 +99,7 @@ def joined_label(*parts: str, joiner: str) -> str:
 
     A join over `LABEL_MAX` shortens its longest parts to one shared length. A shorter part
     keeps its text, and the later of the shortened parts take any code points left over."""
-    room = LABEL_MAX - len(joiner) * (len(parts) - 1)
-    shortened = len(parts)
-    for length in sorted(map(len, parts)):
-        if length * shortened > room:
-            break
-        room -= length
-        shortened -= 1
-    else:
-        return joiner.join(parts)
-    share, spare = divmod(room, shortened)
-    kept: list[str] = []
-    for part in parts:
-        if len(part) > share:
-            shortened -= 1
-            part = part[: share + (shortened < spare)]
-        kept.append(part)
-    return joiner.join(kept)
+    return joiner.join(shared_room(parts, LABEL_MAX - len(joiner) * (len(parts) - 1)))
 
 
 MAX_INTENT_BYTES = 65_536

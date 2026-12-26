@@ -37,12 +37,13 @@ Every refusal is raised as `refusal.AnalysisRefused`.
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
@@ -69,10 +70,20 @@ from dfo_analysis_engine.run.checked_calls import (
     call_verb,
 )
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
+from dfo_analysis_engine.run.one_year import (
+    Change,
+    OneYearMembers,
+    RootRead,
+    SummedRows,
+    carries_sums,
+    change_of,
+    one_year_members,
+)
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
+    AggregateOpSpec,
     OpSpecRequestVariant,
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
@@ -84,13 +95,18 @@ from dfo_analysis_engine.spec.op_spec import (
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
+from dfo_analysis_engine.verbs.aggregate import AggregateResult
+from dfo_analysis_engine.verbs.growth import GrowthResult
+from dfo_analysis_engine.verbs.leave_out import NO_HOLDERS, Covers, LeavingOut
 
 __all__ = [
+    "REPLAYED",
     "EvaluatedStep",
     "Evaluation",
     "Policy",
     "RootFrame",
     "carried_through",
+    "data_roots",
     "evaluate",
     "latest_period_of",
     "node_op_spec",
@@ -107,14 +123,35 @@ _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 class RootFrame:
     """A root frame: the `{spec_id, content_version}` pair a tree's op-specs
     name it by, its rows, for a composite frame, its components as its
-    manifest lists them, and the facts about its measure and periods its
-    manifest states (`calls.CarriedFacts`). The pair's `content_version` is the
+    manifest lists them, the facts about its measure and periods its
+    manifest states (`calls.CarriedFacts`), and the dataset version it was
+    read from (`read`), `None` where that is the pair itself. The pair's `content_version` is the
     `cv_` a verb reading the frame mints over."""
 
     ref: FrameRef
     frame: Frame
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = field(default_factory=CarriedFacts)
+    read: RootRead | None = None
+
+
+type CoreContributors = Callable[[LeavingOut], Sequence[str]]
+"""Of the members a sum left out, by the names the call gives them, those whose core
+contributions stay in the figures of the multilateral organisations the sum still adds. The
+caller reads it from its code index, which the engine cannot."""
+
+CORE_CONTRIBUTORS_PARAM = "core_contributors"
+"""The parameter of an `aggregate` step that names them, beside `leave_out`. A step's `kept`
+holds counts alone, and a reader needs to know whose money stays."""
+
+
+def _with_core_contributors(step: Step | None, members: Sequence[str]) -> Step | None:
+    """`step` naming `members` under `CORE_CONTRIBUTORS_PARAM`, as it is with none."""
+    if step is None or not members:
+        return step
+    params = step.params if isinstance(step.params, dict) else {}
+    stated = {**params, CORE_CONTRIBUTORS_PARAM: list(members)}
+    return step.model_copy(update={"params": dict(sorted(stated.items()))})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -128,17 +165,33 @@ class Policy:
     the member provenances, as `reporting_organisation` cells have them, whose
     accounts overlap, so that a value adding rows of two or more of them counts
     them (`EvaluatedStep.reporters_summed`). `total_members`, given the indices of the roots
-    whose rows a call reads (`_data_roots`), gives the members of each party total those
+    whose rows a call reads (`data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none."""
+    (`steps.unranked_counts`). `None` counts none. `covers`, given the same indices, states
+    which cells of those roots' data may hold each member an `aggregate` leaves out
+    (`dfo_analysis_engine.verbs.leave_out`). `None` refuses every `leave_out` but one on a node
+    marked `REPLAYED`. `newest_year`, given the same indices, gives the newest year the sources
+    of those roots report for the variables read, whatever years the roots hold, and `None`
+    where it is unknown, as it is under a policy without it (`one_year.change_of`).
+    `core_contributors`, given the same indices, gives of the members an `aggregate` left out
+    those whose core contributions stay in the figures of the multilaterals it still adds,
+    which its step states (`_with_core_contributors`). `None` states none."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
+    covers: Callable[[frozenset[int]], Covers] | None = None
+    newest_year: Callable[[frozenset[int]], int | None] | None = None
+    core_contributors: Callable[[frozenset[int]], CoreContributors] | None = None
 
+
+REPLAYED = "replayed"
+"""The member of a recipe tree's node, true for a stored op-spec run over the versions it was
+stored for, whose left-out members are not checked for holders again (`NO_HOLDERS`). The
+computed tree states none."""
 
 _EXACT = Policy()
 
@@ -156,7 +209,8 @@ class EvaluatedStep:
     (`calls.VerbCall.summed_reporters`). A value adding two or more rows counts the reporters
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
-    result's rows set side by side (`calls.VerbCall.framed_reporters`)."""
+    result's rows set side by side (`calls.VerbCall.framed_reporters`). `leaving_out` is what
+    an `aggregate` left out of its sum (`AggregateResult.leaving_out`), None for any other call."""
 
     node: int
     verb: str
@@ -166,6 +220,7 @@ class EvaluatedStep:
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     framed_reporters: frozenset[str] = frozenset()
+    leaving_out: LeavingOut | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -184,7 +239,10 @@ class Evaluation:
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
     `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
-    order, `frame_ref` first, and each root node as `{"root": i}`."""
+    order, `frame_ref` first, and each root node as `{"root": i}`. `one_year_members` are the
+    members with a figure in one year alone of a change the tree computes over a sum
+    (`dfo_analysis_engine.run.one_year`), empty when there are none, and None when the tree
+    computes no such change or its rows do not tell the members."""
 
     ref: FrameRef
     frame: Frame
@@ -196,6 +254,7 @@ class Evaluation:
     tree: dict[str, Any] = field(repr=False)
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
+    one_year_members: tuple[OneYearMembers, ...] | None = None
 
 
 def evaluate(
@@ -220,7 +279,7 @@ def evaluate(
     roots = _admitted_roots(_root_indices(recipe), input_frames)
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree, carried = walk.derived(recipe)
+    call, tree, carried, _ = walk.derived(recipe)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -232,6 +291,7 @@ def evaluate(
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
+        one_year_members=one_year_members(walk.changes.values(), call.frame),
     )
 
 
@@ -250,10 +310,11 @@ def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) 
 @dataclass(frozen=True, kw_only=True)
 class _Root:
     ref: FrameRef
+    read: RootRead
     input: Input
 
 
-def _data_roots(node: Mapping[str, Any]) -> frozenset[int]:
+def data_roots(node: Mapping[str, Any]) -> frozenset[int]:
     """The indices of the roots whose rows `node`'s call reads: the roots under its inputs,
     through every derived node between, and none of the anchor roots, which only place a
     period."""
@@ -304,6 +365,7 @@ def _admitted_roots(
         root = input_frames[index]
         admitted[index] = _Root(
             ref=root.ref,
+            read=root.read or RootRead(**pair(root.ref)),
             input=admit(
                 root.frame,
                 content_version=root.ref.content_version,
@@ -538,17 +600,26 @@ class _Walk:
     policy: Policy
     steps: list[EvaluatedStep] = field(default_factory=list)
     reached: int = 0
+    # Each change over a sum by the totals, years and entities it reads, so the relative
+    # and the absolute change of the same totals are read once.
+    changes: dict[tuple[object, ...], Change] = field(default_factory=dict)
 
-    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
-        """`node` computed, its computed tree, and how its facts were copied from its roots'
-        (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
-        which is `recipe.derived_nodes` order."""
+    def derived(
+        self, node: Mapping[str, Any], *, sums_wanted: bool = False
+    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any], tuple[SummedRows, ...]]:
+        """`node` computed, its computed tree, how its facts were copied from its roots'
+        (`Evaluation.carry`), and, where the step above asks for them (`sums_wanted`), the rows
+        of the sums its result is made of, its own first (`one_year.carries_sums`). Nodes are
+        numbered as they are reached, before their inputs, which is `recipe.derived_nodes`
+        order."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
         pairs: dict[str, dict[str, str]] = {}
         trees: dict[str, dict[str, Any]] = {}
         carries: dict[str, dict[str, Any]] = {}
+        sums: tuple[SummedRows, ...] = ()
+        reads_sums = carries_sums(node["op_spec"].get("verb"), wanted=sums_wanted)
         for slot, child in node["inputs"].items():
             if "root" in child:
                 root = self.roots[child["root"]]
@@ -557,7 +628,7 @@ class _Walk:
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
                 carries[slot] = {"root": child["root"]}
             else:
-                call, trees[slot], carries[slot] = self.derived(child)
+                call, trees[slot], carries[slot], sums = self.derived(child, sums_wanted=reads_sums)
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
@@ -581,28 +652,46 @@ class _Walk:
                 overlapping_reporters=self.policy.overlapping_reporters,
                 total_members=None
                 if self.policy.total_members is None
-                else self.policy.total_members(_data_roots(node)),
+                else self.policy.total_members(data_roots(node)),
+                covers=NO_HOLDERS
+                if node.get(REPLAYED) is True
+                else None
+                if self.policy.covers is None
+                else self.policy.covers(data_roots(node)),
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
             raise
+        if not reads_sums:
+            sums = ()
+        elif isinstance(call.result, AggregateResult) and isinstance(built, AggregateOpSpec):
+            sums = _with_own_rows(built, call.result, sums)
+        elif isinstance(call.result, GrowthResult) and sums:
+            self._record_change(node, call.result, read=inputs["frame_ref"], pairs=pairs, sums=sums)
+            sums = ()
         tree = {"frame": pair(call.ref), "op_spec": call.canonical_op_spec, "inputs": trees}
         if anchors := node.get(_ANCHOR_ROOTS):
             tree[_ANCHOR_ROOTS] = [
                 {"frame": pair(self.roots[anchor["root"]].ref), "root": anchor["root"]}
                 for anchor in anchors
             ]
+        leaving_out = call.result.leaving_out if isinstance(call.result, AggregateResult) else None
         self.steps.append(
             EvaluatedStep(
                 node=index,
                 verb=str(op_spec["verb"]),
                 sides=call.sides,
                 dropped=call.dropped,
-                step=call.step,
+                step=call.step
+                if leaving_out is None or self.policy.core_contributors is None
+                else _with_core_contributors(
+                    call.step, self.policy.core_contributors(data_roots(node))(leaving_out)
+                ),
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
+                leaving_out=leaving_out,
             )
         )
         rule = call.carry_rule
@@ -611,4 +700,43 @@ class _Walk:
             # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
             "inputs": [carries.pop("frame_ref"), *carries.values()],
         }
-        return call, tree, carried
+        return call, tree, carried, sums
+
+    def _record_change(
+        self,
+        node: Mapping[str, Any],
+        growth: GrowthResult,
+        *,
+        read: Input,
+        pairs: Mapping[str, Mapping[str, str]],
+        sums: tuple[SummedRows, ...],
+    ) -> None:
+        """Keep the one-year members behind `growth`, the result of `node` over the totals `read`
+        of `sums`, unless a change over the same totals already covers its entities."""
+        ref = FrameRef(**pairs["frame_ref"])
+        keys = frozenset(one.entity_key for one in growth.entity_growths)
+        place = (ref.content_version, growth.window_start, growth.window_end, keys)
+        if place in self.changes:
+            return
+        read_roots = data_roots(node)
+        newest = self.policy.newest_year
+        self.changes[place] = change_of(
+            growth,
+            totals=read.frame,
+            ref=ref,
+            sums=sums,
+            roots=tuple(dict.fromkeys(self.roots[index].read for index in sorted(read_roots))),
+            newest_year=None if newest is None else newest(read_roots),
+        )
+
+
+def _with_own_rows(
+    op_spec: AggregateOpSpec, result: AggregateResult, below: tuple[SummedRows, ...]
+) -> tuple[SummedRows, ...]:
+    """The sums behind the result of the `aggregate` `op_spec`, its own rows before those of the
+    sums it read, `below`. None for any other aggregation, whose values are no sum of its
+    members' figures, and for a sum across periods."""
+    if op_spec.aggregation != "sum" or TIME_PERIOD_COLUMN not in op_spec.group_by:
+        return ()
+    assert result.reduced_rows is not None
+    return (SummedRows(rows=result.reduced_rows, group_by=tuple(op_spec.group_by)), *below)
