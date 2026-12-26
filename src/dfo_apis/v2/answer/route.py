@@ -121,7 +121,7 @@ from dfo_apis.v2.answer.request_map import (
     question_text,
     to_resolve_request,
 )
-from dfo_apis.v2.answer.restore import SavedSearch
+from dfo_apis.v2.answer.restore import SavedSearch, warn_stale_edits
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
@@ -241,6 +241,7 @@ async def answer_events(
                 )
         record.mark("project_checked")
         early = None
+        stale: list[int] = []
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
         context = projection_context(release=release, as_of=as_of, question=question)
@@ -272,7 +273,7 @@ async def answer_events(
             early = read.interpretation.result() if read.interpretation.done() else None
             if early is not None:
                 yield await emit("interpretation", early)
-            projected = await run
+            projected, stale = await run
         finally:
             if not run.done():
                 run.cancel()
@@ -284,6 +285,8 @@ async def answer_events(
     # (`quarantined_named`).
     with request_deadline(budget.hard):
         await _by_deadline(withhold_quarantined(answer, store=definitions), budget.hard)
+    if stale:
+        warn_stale_edits(answer, stale)
     record.mark("withhold_quarantined")
     if early is None:
         interpretation: dict[str, Any] = {
@@ -440,8 +443,8 @@ async def _engine_answer(
     named: Named,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None],
     saved: SavedSearch | None = None,
-) -> Projected:
-    """Run the engine buffered with observations, read the ambiguous names, and project,
+) -> tuple[Projected, list[int]]:
+    """Return the edited answer and the indices of skipped edits after projection,
     putting every id the projection mints into `named`. The run fills `record`, the request's
     `resolve` line (`_Run`), and marks the projection on it. The run and the readings share
     `budget`. The readings stop at its soft deadline and both end at its hard one.
@@ -485,13 +488,17 @@ async def _engine_answer(
             )
             if spend.refusal is not None:
                 raise spend.refusal
+            stale: list[int] = []
             if saved is not None:
                 # The fresh reading supplies only the edit bases. Project and store the
                 # edited answer once, under the same release, spend and hard deadline.
-                edited = saved.apply(response)
-                response = await resolve_async(edited, identity_version=2, budget=budget, **bound)
-                if spend.refusal is not None:
-                    raise spend.refusal
+                edited, stale = saved.apply(response)
+                if edited is not None:
+                    response = await resolve_async(
+                        edited, identity_version=2, budget=budget, **bound
+                    )
+                    if spend.refusal is not None:
+                        raise spend.refusal
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
@@ -508,7 +515,7 @@ async def _engine_answer(
             budget.hard,
         )
     record.mark("project_checked")
-    return projected
+    return projected, stale
 
 
 _PHASES = {None: "engine", "engine": "projection"}

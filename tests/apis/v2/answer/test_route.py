@@ -2011,7 +2011,11 @@ def test_restore_link_checks_the_edit_before_running_and_keeps_one_budget():
             assert (invalid.status, invalid.json()["code"]) == (400, "request_invalid")
         assert not calls
         stale = restore({**body, "edits": [{**edit, "variableText": "old phrase"}]})
-        assert (stale.status, stale.json()["code"]) == (400, "request_invalid")
+        assert stale.status == 200
+        warning = stale.json()["parts"][0]["warnings"][-1]
+        assert warning["code"] == "saved_edit_stale"
+        assert warning["params"] == {"part_index": 0}
+        assert warning["severity"] == "warn"
         assert len(calls) == 1
         calls.clear()
         opened = restore(body)
@@ -2052,3 +2056,68 @@ def test_restore_recorded_question_runs_the_edited_part_on_both_transports():
     assert buffered.json()["parts"][0]["question"] == "the saved phrase"
     assert dict(streamed.events())["interpretation"]["parts"][0]["question"] == "the saved phrase"
     assert ledger.reserved_parts == [1, 1, 1, 1]
+
+
+def test_restore_keeps_matching_edits_and_warns_once_per_unmatched_edit():
+    from search.engine.sources.wire import with_entry
+
+    original = _PANEL["weo-008"]
+    recorded = original.model_copy(
+        update={"parts": [with_entry(part, None) for part in original.parts]}
+    )
+    assert all(part.entry is not None for part in recorded.parts)
+    app = _app(_services(Definitions(), Ledger()))
+    calls = []
+
+    async def engine(request, **_):
+        calls.append(request.input)
+        return recorded
+
+    def edit(index, phrase):
+        return {
+            "part": index,
+            "variableText": phrase,
+            "entry": {"entry_kind": "parsed", "part": {"variable_text": "new phrase"}},
+        }
+
+    posted = {
+        "query": "q",
+        "edits": [edit(0, "old"), edit(1, recorded.parts[1].variable_text), edit(2, "gone")],
+    }
+    with patch.object(route, "resolve_async", engine):
+        buffered, streamed = _both(
+            app, posted, path="/internal/search/restore", headers={PRINCIPAL_HEADER: REFRESH}
+        )
+    assert buffered.status == 200, buffered.body
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    answer = buffered.json()
+    assert len(calls) == 4
+    for replay in calls[1::2]:
+        assert replay.entries[0] == recorded.parts[0].entry
+        assert replay.entries[1].part.variable_text == "new phrase"
+
+    def stale(holder):
+        return [
+            warning["params"]["part_index"]
+            for warning in holder.get("warnings", [])
+            if warning["code"] == "saved_edit_stale"
+        ]
+
+    assert stale(answer) == [2]
+    assert [stale(part) for part in answer["parts"]] == [[0], []]
+
+    ids = set(SPEC_ID.findall(json.dumps(answer["parts"][1])))
+    assert ids
+    held = _app(_services(Definitions(quarantined=sorted(ids)), Ledger()))
+    posted["edits"] = [edit(1, "old")]
+    with patch.object(route, "resolve_async", engine):
+        buffered, streamed = _both(
+            held, posted, path="/internal/search/restore", headers={PRINCIPAL_HEADER: REFRESH}
+        )
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    hidden = buffered.json()["parts"][1]
+    assert hidden["refusal"]["code"] == "identity_quarantined"
+    assert not any(key in buffered.body.decode() for key in ids)
+    assert stale(hidden) == [1]
