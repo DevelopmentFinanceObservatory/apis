@@ -133,10 +133,9 @@ class Rank(Step):
 
 
 class LeftOut(Closed):
-    """Members of `column` that a sum leaves out. A party goes with the bodies below it, a code with
-    the codes below it, and a group with its members. The definition has the names alone: what each
-    covered is a fact of each version (`stored_facts.LeftOutFacts`)."""
+    """The members of a column that a sum leaves out, by name."""
 
+    # What each covered is a fact of each version (`stored_facts.LeftOutFacts`).
     column: ColumnName
     values: Annotated[list[CategoryCode], Field(min_length=1, max_length=MAX_LEFT_OUT_VALUES)]
 

@@ -75,7 +75,10 @@ class Policy[Known]:
     (`steps.unranked_counts`). `None` counts none. `covers`, given the same indices, states
     which cells of those roots' data may hold each member an `aggregate` leaves out
     (`dfo_analysis_engine.verbs.leave_out`). `None` refuses every `leave_out` but one on a node
-    marked `evaluate.REPLAYED`. `memberships` says which places and parties
+    marked `evaluate.REPLAYED`. `newest_year`, given the same indices, gives the newest year the
+    sources of those roots report for the variables read, whatever years the roots hold, and `None`
+    where it is unknown, as it is under a policy without it (`one_year.change_of`).
+    `memberships` says which places and parties
     overlap, by which the values of the last step state what they count twice
     (`evaluate.Evaluation.counted_twice`). `None` checks nothing. `is_ratio` says of a unit whether
     its values are ratios, and has a step that adds several years of them into one value refused,
@@ -97,6 +100,7 @@ class Policy[Known]:
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     covers: Callable[[frozenset[int]], Covers] | None = None
+    newest_year: Callable[[frozenset[int]], int | None] | None = None
     memberships: Memberships | None = None
     is_ratio: Callable[[UnitCell], bool] | None = None
     asked: Asked | None = None

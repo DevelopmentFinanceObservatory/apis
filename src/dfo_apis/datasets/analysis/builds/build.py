@@ -462,7 +462,7 @@ class DerivedBuild:
             named,
             files=files,
             stated=stated,
-            one_year=one_year_facts(evaluation, self.definition),
+            one_year=one_year_facts(evaluation, self.definition, versions=self.versions),
             left_out=[
                 words.node(party)
                 for party in sorted({party for each in checked.cuts for party in each.cut.parties})

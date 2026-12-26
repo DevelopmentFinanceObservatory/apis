@@ -499,21 +499,33 @@ def input_continuations(
     there, so a tree of derived inputs costs one read per level and holds only lineages. A
     version with no row adds none."""
     found: dict[ContinuedSeries, None] = {}
+    for trace in base_traces(version_ids, read=read).values():
+        if trace is not None:
+            found.update(dict.fromkeys(continued_series_of_trace(trace)))
+    return tuple(found)
+
+
+def base_traces(
+    version_ids: Iterable[str], *, read: Callable[[Sequence[str]], Mapping[str, Lineage]]
+) -> dict[str, Mapping[str, Any] | None]:
+    """The trace of each base version under `version_ids`, those among them included, by id in input
+    order: `None` for one that records none, and for a version with no row. `read` is called as
+    `input_continuations` says."""
+    found: dict[str, Mapping[str, Any] | None] = {}
     level, seen = list(dict.fromkeys(version_ids)), set[str]()
     while level:
         seen.update(level)
         rows = read(level)
         below: list[str] = []
         for version_id in level:
-            if (lineage := rows.get(version_id)) is None:
-                continue
-            if lineage.has_manifest:
-                if isinstance(lineage.trace, Mapping):
-                    found.update(dict.fromkeys(continued_series_of_trace(lineage.trace)))
+            lineage = rows.get(version_id)
+            if lineage is None or lineage.has_manifest or not lineage.inputs:
+                trace = None if lineage is None else lineage.trace
+                found[version_id] = trace if isinstance(trace, Mapping) else None
             else:
                 below.extend(lineage.inputs[name] for name in sorted(lineage.inputs))
         level = [version_id for version_id in dict.fromkeys(below) if version_id not in seen]
-    return tuple(found)
+    return found
 
 
 __all__ = [
@@ -521,6 +533,7 @@ __all__ = [
     "InputUnreadable",
     "Spliced",
     "StoredInputs",
+    "base_traces",
     "dataset_lines",
     "input_continuations",
     "input_lines",

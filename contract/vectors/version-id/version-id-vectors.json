@@ -140,6 +140,39 @@
       "party_totals": "left_out",
       "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"party_totals\":\"left_out\",\"resolved_periods\":null,\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
       "id": "cv_9a8418796dabf157835721ae620f8866"
+    },
+    {
+      "name": "derived-members-left-out",
+      "description": "A version with a sum that leaves members out hashes what each of them covered as left_out_members.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "inputs": {
+        "aid": "cv_11111111111111111111111111111111",
+        "total": "cv_22222222222222222222222222222222"
+      },
+      "resolved_periods": null,
+      "left_out_members": [
+        {
+          "versions": [
+            "cv_11111111111111111111111111111111"
+          ],
+          "column": "financingProvider",
+          "member": "country/GBR",
+          "refs": [
+            "UKOfficeA",
+            "UKOfficeB"
+          ]
+        },
+        {
+          "versions": [
+            "cv_11111111111111111111111111111111"
+          ],
+          "column": "financingProvider",
+          "member": "country/USA"
+        }
+      ],
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"left_out_members\":[{\"column\":\"financingProvider\",\"member\":\"country/GBR\",\"refs\":[\"UKOfficeA\",\"UKOfficeB\"],\"versions\":[\"cv_11111111111111111111111111111111\"]},{\"column\":\"financingProvider\",\"member\":\"country/USA\",\"versions\":[\"cv_11111111111111111111111111111111\"]}],\"resolved_periods\":null,\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_e39921983dfe481b4cc239b25162b9c8"
     }
   ]
 }

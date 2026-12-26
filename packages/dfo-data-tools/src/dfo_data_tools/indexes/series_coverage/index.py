@@ -27,6 +27,7 @@ import pyarrow.compute as pc
 
 from dfo_data_tools.datacommons.sdmx.query import DEFAULT_PLANNING_LANES, plan_request_chunks
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import (
     COVERAGE_ROLE_AXES,
     BoundRoles,
@@ -1279,6 +1280,40 @@ class CoverageIndex:
             masks = self._cut.facet_cut(pairs.facet_codes[selected], masks, include)
         held = np.bitwise_or.reduce(masks, axis=0)
         return years_of(held.tolist(), self._horizon)
+
+    def reported_through(
+        self, *, variables: Collection[str], provenances: Collection[str]
+    ) -> int | None:
+        """The newest year `provenances`, each a provenance or a declared dataset's id, report
+        any of `variables` for, at any party.
+
+        A year reported in part counts. A projection does not, and neither does a year after
+        `build_year`. None where one of `variables` has no row under `provenances`, since the
+        years of its figures are then unknown here. Reads the cached masks (`pair_years`), so
+        the cost follows facets."""
+        codes = {self._rows.variable_codes.get(variable, -1) for variable in variables}
+        if not codes or -1 in codes:
+            return None
+        pairs = self._rows.pair_years
+        selected = code_runs(pairs.variable_codes, codes)
+        index = get_index()
+        facets = [
+            code
+            for code in np.unique(pairs.facet_codes[selected]).tolist()
+            if (metadata := self._facet_metadata.get(self._rows.facet_ids[code].as_py()))
+            is not None
+            and (provenance := metadata.provenance_id) is not None
+            and (provenance in provenances or index.dataset_of(provenance) in provenances)
+        ]
+        selected = selected[np.isin(pairs.facet_codes[selected], facets)]
+        if np.unique(pairs.variable_codes[selected]).size < len(codes):
+            return None
+        masks = self._cut.facet_cut(
+            pairs.facet_codes[selected], pairs.masks[selected], frozenset({"partial"})
+        )
+        years = years_of(np.bitwise_or.reduce(masks, axis=0).tolist(), self._horizon)
+        last = self._build_year
+        return max((year for year in years if last is None or year <= last), default=None)
 
     def provenance_years(self, provenance: str) -> frozenset[int]:
         """The years any observation group of member provenance `provenance` has an observation in,

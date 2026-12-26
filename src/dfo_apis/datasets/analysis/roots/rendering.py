@@ -23,11 +23,13 @@ from dfo_apis.datasets.models.manifest import (
     WarningModel,
 )
 from dfo_apis.datasets.serving.reads.move_facts_refill import refill_due
+from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
 from dfo_apis.datasets.wire.warnings import REPORTERS_SUMMED
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
@@ -240,3 +242,13 @@ def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
     each once, in first-seen order."""
     facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
     return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))
+
+
+def reported_through(coverage: CoverageIndex, trace: Mapping[str, Any]) -> int | None:
+    """The newest year the datasets of a version with `trace` report for the variables it holds,
+    whatever years its window asked for (`CoverageIndex.reported_through`). `None` where the trace
+    names no dataset or variable, or `coverage` lacks one of its variables."""
+    return coverage.reported_through(
+        variables=[ref for ref, count in resolved_variables(trace) if count != 0],
+        provenances=trace_datasets(trace),
+    )

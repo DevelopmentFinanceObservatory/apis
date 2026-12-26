@@ -164,6 +164,7 @@ from dfo_apis.v2.known import (
     registered_dataset,
     resolve_version,
 )
+from dfo_apis.v2.latest_ends import read_traces, with_latest_ends
 from dfo_apis.v2.limits.ledger import BUILD_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
@@ -300,8 +301,10 @@ def _version_response(
                 },
             )
         body = _facts_body(tx, version, site=site)
+        traces = read_traces(tx, version)
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
+    body = with_latest_ends(body, traces, runtime=runtime)
     headers["Cache-Tag"] = version.version_id
     headers["Content-Location" if status_code == 200 else "Location"] = location
     return json_response(body, status_code=status_code, headers=headers)
@@ -310,7 +313,8 @@ def _version_response(
 def _facts_body(
     tx: Transaction, version: Version, *, site: str, series_from: int = 0
 ) -> dict[str, Any]:
-    """Routes 8 and 10's body for `version` (`versions.version_facts`), read in `tx`."""
+    """Routes 8 and 10's body for `version` (`versions.version_facts`), read in `tx`, which
+    `latest_ends.with_latest_ends` completes once `tx` is closed."""
     return version_facts(
         version,
         sources=v2_versions.version_sources(tx, version.version_id),
@@ -602,6 +606,8 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             offset = 0 if page_token is None else series_offset(page_token, found)
             body = _facts_body(tx, found, site=site, series_from=offset)
+            traces = read_traces(tx, found)
+        body = with_latest_ends(body, traces, runtime=runtime)
         return cached_response(request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,))
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
@@ -700,6 +706,8 @@ def version_drawing(
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         body = _facts_body(tx, found, site=site)
+        traces = read_traces(tx, found)
+    body = with_latest_ends(body, traces, runtime=runtime)
     body.pop("next_page_token", None)
     body["presentation"] = _frame_view(runtime, found, dimension=dimension, query=query)
     return cached_response(request, _dumps(body), CacheClass.NO_STORE, tags=(found.version_id,))

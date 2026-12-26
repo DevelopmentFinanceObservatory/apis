@@ -981,6 +981,41 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
     }
 
 
+def test_the_newest_reported_year_counts_a_partial_year_and_no_projection_or_other_source() -> None:
+    """The CRS holds a variable to 2025, marked partial, and another source holds it to 2028. An
+    IDS-like variable holds reported values to 2024 and projections to 2030. No row of a
+    variable under the provenances asked for leaves the year unknown, and a year after the one
+    the coverage was read in is not reported yet."""
+    idx = election_index(
+        [
+            *donor_rows(WINDOW_SV, {2025: 6, 2024: 10}),
+            *donor_rows(WINDOW_SV, {2028: 1, 2027: 1}, facet_id="other"),
+            *donor_rows(_SECOND_SV, {2024: 4}, facet_id=_IDS_REPORTED),
+            *donor_rows(_SECOND_SV, {2030: 4}, facet_id=_IDS_ESTIMATED),
+        ],
+        {
+            WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD"),
+            "other": FacetMetadata(provenance_id="provenance/Other", unit="USD"),
+            _IDS_REPORTED: FacetMetadata(provenance_id=_IDS_PROVENANCE, unit="USD"),
+            _IDS_ESTIMATED: FacetMetadata(
+                provenance_id=_IDS_PROVENANCE, measurement_method="Estimated", unit="USD"
+            ),
+        },
+        build_year=2027,
+    )
+
+    def newest(variables: list[str], *provenances: str) -> int | None:
+        return idx.reported_through(variables=variables, provenances=provenances)
+
+    assert newest([WINDOW_SV], CRS_PROVENANCE) == 2025
+    assert newest([WINDOW_SV], CRS_PROVENANCE, "provenance/Other") == 2027
+    assert newest([_SECOND_SV], _IDS_PROVENANCE) == 2024
+    assert newest([WINDOW_SV, _SECOND_SV], CRS_PROVENANCE, _IDS_PROVENANCE) == 2025
+    assert newest([WINDOW_SV, _SECOND_SV], CRS_PROVENANCE) is None
+    assert newest([WINDOW_SV, "absent"], CRS_PROVENANCE) is None
+    assert newest([], CRS_PROVENANCE) is None
+
+
 def test_a_declared_dataset_holds_back_each_member_from_its_earliest_member_mark() -> None:
     """`dataset/Ledger` holds one variable under North, which marks 2025 partial, and another
     under South, which marks none. A mint's rows carry the dataset's id and are cut at its

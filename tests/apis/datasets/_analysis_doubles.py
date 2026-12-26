@@ -155,8 +155,8 @@ class FakeRootSource:
     Breakdown filter values resolve through `dfo_data_tools.indexes.code_index` when it is given. Under `latest:
     "stored"` a root reads its dataset's newest version and names it as its head, with the
     dataset's `freshness`, `current` by default. A root names the datasets its rows come from
-    as `datasets` lists them for its spec, and none known without `datasets`. Every resolve is
-    recorded."""
+    as `datasets` lists them for its spec, and none known without `datasets`. The newest year a
+    root's datasets report is its spec's in `newest_years`. Every resolve is recorded."""
 
     def __init__(
         self,
@@ -169,8 +169,10 @@ class FakeRootSource:
         code_index: CodeIndex | None = None,
         freshness: Mapping[str, Literal["current", "pending", "stale"]] | None = None,
         datasets: Mapping[str, tuple[str, ...]] | None = None,
+        newest_years: Mapping[str, int] | None = None,
     ) -> None:
         self.code_index = code_index
+        self.newest_years = dict(newest_years or {})
         self.datasets = None if datasets is None else dict(datasets)
         self.freshness = dict(freshness or {})
         self.frames = dict(frames)
@@ -223,6 +225,7 @@ class FakeRootSource:
             rows=frame.num_rows if self.recorded_rows else None,
             head=head,
             datasets=None if self.datasets is None else self.datasets.get(root.spec_id, ()),
+            newest_year=lambda: self.newest_years.get(root.spec_id),
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:

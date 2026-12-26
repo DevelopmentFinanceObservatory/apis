@@ -53,6 +53,7 @@ from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.apis.datasets import test_analysis_cut_sums as cut_sums
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._frame_doubles import (
@@ -68,6 +69,8 @@ from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse imp
     _RenderableArtifactStore,
 )
 from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
+    _MEMBER_A,
+    _MEMBER_B,
     _coverage_service,
     _graph,
     _mint,
@@ -75,6 +78,7 @@ from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _spec_id_and_sidecar,
 )
 from tests.apis.datasets.test_analysis_summed_roots import _old_trace as old_traces
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _PROBE_SECRET = "probe-secret"
 _PIN = RootPin(spec_id="s", content_version="cv", artifact_digest="sha256:" + "a" * 64)
@@ -1650,6 +1654,50 @@ def test_a_located_pinned_file_carries_its_pin_and_is_read_only_under_it(
     with pytest.raises(AssertionError):
         source.read(replace(pinned, source=replace(pinned.source, artifact=other)))
     assert fetched == [pin]
+
+
+@pytest.mark.parametrize("rendering", [_PLAIN, _SUMMED], ids=["as-stored", "summed"])
+def test_a_root_reads_the_newest_year_its_dataset_reports_past_the_years_it_holds(
+    monkeypatch: pytest.MonkeyPatch, rendering: dict[str, Any]
+) -> None:
+    """The version holds 2020 alone, and the release's coverage has its variables to 2023. A
+    release whose coverage lacks one of them leaves the year unknown."""
+    captured: list[Any] = []
+    deps_of = analysis_routes.definition_deps
+
+    def capturing(*args: Any, **kwargs: Any) -> Any:
+        captured.append(deps_of(*args, **kwargs))
+        return captured[-1]
+
+    monkeypatch.setattr(analysis_routes, "definition_deps", capturing)
+    rig = _Rig()
+    assert rig.run(_PLAIN).status_code == 200
+
+    def newest(*stat_vars: str) -> int | None:
+        coverage = FakeCoverageService(
+            build_coverage_index(
+                [(one, "facet1", ABSENT_ENTITY, "country/KEN", [2020, 2023]) for one in stat_vars],
+                role_names={one: RoleNames(donor=None, recipient="recipient") for one in stat_vars},
+                facet_metadata={"facet1": FacetMetadata(provenance_id="OECD_DAC2A")},
+            )
+        )
+        source = LiveRootSource(
+            deps=replace(captured[-1], coverage=coverage),
+            recipes=LiveRecipeStore(store=rig.store),
+        )
+        root = DatasetRoot.model_validate(
+            {
+                "spec_id": rig.spec_id,
+                "content_version": rig.content_version,
+                "rendering": rendering,
+            }
+        )
+        read = source.resolve(root, latest=False, trace_id=None).newest_year
+        assert read is not None
+        return read()
+
+    assert newest(_MEMBER_A, _MEMBER_B) == 2023
+    assert newest(_MEMBER_A) is None
 
 
 def _cut_rig() -> Any:

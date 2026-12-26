@@ -24,6 +24,9 @@ read:
   `next_page_token`, bound to that version, for route 10 to serve the next entries
   (`series_offset`).
 
+On a version with `one_year_members` the routes then state `end_is_latest` on each entry, by the
+release that serves the request (`latest_ends`).
+
 A version kept from a pinned frame records no release (`release` is `None`), and its bodies
 leave `release` and `trace` out. Route 9 lists `version_ref` items: id, `built_at`,
 `data_built_at`, `release`, `retention`, `expires_at` and the version's `href`.

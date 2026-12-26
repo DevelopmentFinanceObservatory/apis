@@ -58,11 +58,14 @@ __all__ = [
     "MemberFigure",
     "OneYearGroup",
     "OneYearMembers",
+    "RootRead",
     "SummedRows",
     "YearFigures",
     "carries_sums",
     "change_of",
+    "newest_known",
     "one_year_members",
+    "reaches",
 ]
 
 MAX_GROUPS = 100
@@ -112,6 +115,20 @@ class OneYearGroup(BaseModel):
     end_only: YearFigures
 
 
+class RootRead(BaseModel):
+    """The dataset version a root reads."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    spec_id: str
+    content_version: str
+    base_content_version: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="the version `content_version` was summed from, where it was",
+    )
+
+
 class OneYearMembers(BaseModel):
     """For one change and one role its sums pooled, the members with a figure in one of the two
     years alone. Two roles of one change count the same rows, so their amounts do not add."""
@@ -119,13 +136,25 @@ class OneYearMembers(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     frame: FrameRef = Field(description="the frame of totals the change reads")
+    roots: list[RootRead] = Field(
+        description="the dataset versions the change's rows come from. In each group listed, "
+        "every member of `role` whose rows of these the totals add, with a figure in one of the "
+        "two years alone, is named or counted"
+    )
     window_start: str
     window_end: str
     end_is_latest: bool = Field(
-        description="whether no root the change reads has a period after `window_end`, so a "
-        "missing figure may be one not yet published"
+        description="whether `window_end` is the newest year the sources of `roots` report for "
+        "the variables read, whatever years were asked for, so a missing figure may be one not "
+        "yet published. A year reported in part counts and a projected one does not. False when "
+        "a later year is reported, and when the newest year is not known"
     )
     role: str = Field(description="the role column whose members these are")
+    groups_compared: int = Field(
+        ge=0,
+        description="how many groups the change compares that the answer's frame holds, with "
+        "such a member or without; those with one are `groups` and `groups_omitted`",
+    )
     unit: str | dict[str, JsonValue] | None = Field(description="the unit of every amount")
     groups: list[OneYearGroup] = Field(
         description=f"at most {MAX_GROUPS} of the groups with such a member that the answer's "
@@ -181,6 +210,9 @@ class Change:
     columns: tuple[str, ...]
     unit: UnitCell | None
     end_is_latest: bool
+    roots: tuple[RootRead, ...]
+    # The key of every group compared, those with a one-year member among them.
+    compared: tuple[_Key, ...] = field(repr=False)
     roles: Mapping[str, Mapping[_Key, _Group]] = field(repr=False)
 
 
@@ -190,11 +222,13 @@ def change_of(
     totals: Frame,
     ref: FrameRef,
     sums: Sequence[SummedRows],
-    end_is_latest: bool,
+    roots: tuple[RootRead, ...],
+    newest_year: int | None,
     memberships: Memberships | None = None,
 ) -> Change:
     """The one-year members behind `growth`, which read the frame `totals` named `ref`, whose
-    rows are the totals of the first of `sums`, each sum reading the totals of the next."""
+    rows are the totals of the first of `sums`, each sum reading the totals of the next.
+    `newest_year` is the newest year the sources of `roots` report, None when it is unknown."""
     start, end = growth.window_start, growth.window_end
     keyed = [
         (tuple(value for _, value in one.entity_key), one.value_start, one.value_end)
@@ -249,8 +283,27 @@ def change_of(
         window_end=end,
         columns=columns,
         unit=growth.resolved_unit,
-        end_is_latest=end_is_latest,
+        end_is_latest=reaches(end, newest_year),
+        roots=roots,
+        compared=tuple(key for key, _, _ in keyed),
         roles=roles,
+    )
+
+
+def newest_known(years: Collection[int | None]) -> int | None:
+    """The newest of `years`, those of several sources, `None` where one of them is not known."""
+    known = [year for year in years if year is not None]
+    return max(known) if known and len(known) == len(years) else None
+
+
+def reaches(period: str, newest_year: int | None) -> bool:
+    """Whether `period` is a year and `newest_year` is known and not after it. A shorter period
+    of the newest year may have later ones, which a year does not tell."""
+    return (
+        newest_year is not None
+        and len(period) == 4
+        and period.isdecimal()
+        and int(period) >= newest_year
     )
 
 
@@ -364,10 +417,12 @@ def _entry(
     held.sort(key=lambda one: (-one[1].share(), one[0]))
     return OneYearMembers(
         frame=change.frame,
+        roots=list(change.roots),
         window_start=change.window_start,
         window_end=change.window_end,
         end_is_latest=change.end_is_latest,
         role=role,
+        groups_compared=sum(1 for key in change.compared if answered is None or key in answered),
         unit=cast("str | dict[str, JsonValue] | None", facts_json(change.unit)),
         groups=[
             OneYearGroup(

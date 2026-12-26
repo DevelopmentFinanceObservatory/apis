@@ -8,11 +8,16 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.run.evaluate import Policy, RootFrame, evaluate
-from dfo_analysis_engine.run.one_year import MAX_GROUPS, OneYearMembers
+from dfo_analysis_engine.run.one_year import MAX_GROUPS, OneYearMembers, RootRead
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.verbs.leave_out import Covered, with_coverage
 
 _ROOT = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
+_READ = RootRead(
+    spec_id=_ROOT.spec_id,
+    content_version="cv_" + "2" * 32,
+    base_content_version="cv_" + "3" * 32,
+)
 _DONOR, _RECIPIENT = "financingProvider", "financingRecipient"
 
 type _Row = tuple[str, str, str, float]
@@ -78,11 +83,16 @@ def _change(data: dict[str, Any], *entity_by: str, change: str = "absolute") -> 
     )
 
 
-def _entries(tree: dict[str, Any], frame: Frame) -> tuple[OneYearMembers, ...] | None:
+def _entries(
+    tree: dict[str, Any], frame: Frame, *, newest_year: int | None = None
+) -> tuple[OneYearMembers, ...] | None:
     return evaluate(
         tree,
-        {0: RootFrame(ref=_ROOT, frame=frame)},
-        policy=Policy(covers=lambda _roots: lambda _column, _member: Covered()),
+        {0: RootFrame(ref=_ROOT, frame=frame, read=_READ)},
+        policy=Policy(
+            covers=lambda _roots: lambda _column, _member: Covered(),
+            newest_year=lambda roots: newest_year if roots == {0} else None,
+        ),
     ).one_year_members
 
 
@@ -271,7 +281,7 @@ def test_nothing_is_stated_where_the_rows_do_not_show_the_members(
     assert _entries(tree, frame) is None
 
 
-def test_two_changes_of_one_total_are_one_entry_with_its_totals_and_latest_year() -> None:
+def test_two_changes_of_one_total_are_one_entry_with_its_totals_and_roots() -> None:
     joined = {
         "op_spec": {"verb": "join", "parameters": {"join_keys": [_RECIPIENT]}},
         "inputs": {
@@ -286,10 +296,42 @@ def test_two_changes_of_one_total_are_one_entry_with_its_totals_and_latest_year(
     (entry,) = entries
     totals = {group.key[_RECIPIENT]: (group.value_start, group.value_end) for group in entry.groups}
     assert totals == {"dcid:KEN": (130.0, 65.0), "dcid:NGA": (30.0, 25.0)}
-    assert entry.end_is_latest
     assert entry.unit == "dcid:USDollar"
-    later = _entries(joined, _flows(*_ROWS, ("dcid:USA", "dcid:KEN", "2026", 1.0)))
-    assert later is not None and not later[0].end_is_latest
+    assert entry.roots == [_READ]
+
+
+@pytest.mark.parametrize(
+    ("later", "newest_year", "end_is_latest"),
+    [
+        pytest.param((), 2025, True, id="the-newest-year"),
+        pytest.param((), 2026, False, id="a-window-whose-dataset-has-a-later-year"),
+        pytest.param(("2026",), 2025, True, id="a-later-year-the-source-does-not-report"),
+        pytest.param((), None, False, id="unknown"),
+    ],
+)
+def test_the_end_is_latest_by_the_years_the_source_reports_not_those_read(
+    later: tuple[str, ...], newest_year: int | None, end_is_latest: bool
+) -> None:
+    rows = [*_ROWS, *(("dcid:USA", "dcid:KEN", year, 1.0) for year in later)]
+
+    entries = _entries(_change(_sum(_ROOT_NODE)), _flows(*rows), newest_year=newest_year)
+
+    assert entries is not None
+    assert [entry.end_is_latest for entry in entries] == [end_is_latest]
+
+
+def test_a_change_counts_the_groups_it_compares_beside_those_with_a_one_year_member() -> None:
+    steady = [
+        ("dcid:USA", recipient, year, 9.0)
+        for recipient in ("dcid:MLI", "dcid:TCD")
+        for year in ("2024", "2025")
+    ]
+
+    entries = _entries(_change(_BY_RECIPIENT, _RECIPIENT), _flows(*_ROWS, *steady))
+
+    assert entries is not None
+    (entry,) = entries
+    assert (entry.groups_compared, len(entry.groups), entry.groups_omitted) == (4, 2, 0)
 
 
 def test_a_cut_list_keeps_the_groups_whose_change_the_missing_years_weigh_on_most() -> None:

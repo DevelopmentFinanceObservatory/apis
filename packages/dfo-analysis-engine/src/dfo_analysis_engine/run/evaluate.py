@@ -124,6 +124,7 @@ from dfo_analysis_engine.run.missing_years import (
 from dfo_analysis_engine.run.one_year import (
     Change,
     OneYearMembers,
+    RootRead,
     SummedRows,
     carries_sums,
     change_of,
@@ -186,14 +187,16 @@ _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 class RootFrame:
     """A root frame: the `{spec_id, content_version}` pair a tree's op-specs
     name it by, its rows, for a composite frame, its components as its
-    manifest lists them, and the facts about its measure and periods its
-    manifest states (`calls.CarriedFacts`). The pair's `content_version` is the
+    manifest lists them, the facts about its measure and periods its
+    manifest states (`calls.CarriedFacts`), and the dataset version it was
+    read from (`read`), `None` where that is the pair itself. The pair's `content_version` is the
     `cv_` a verb reading the frame mints over."""
 
     ref: FrameRef
     frame: Frame
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = field(default_factory=CarriedFacts)
+    read: RootRead | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -737,6 +740,7 @@ def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) 
 @dataclass(frozen=True, kw_only=True)
 class _Root:
     ref: FrameRef
+    read: RootRead
     input: Input
 
 
@@ -794,6 +798,7 @@ def _admitted_roots(
         root = input_frames[index]
         admitted[index] = _Root(
             ref=root.ref,
+            read=root.read or RootRead(**pair(root.ref)),
             input=admit(
                 root.frame,
                 content_version=root.ref.content_version,
@@ -1365,16 +1370,15 @@ class _Walk[Known]:
         place = (ref.content_version, growth.window_start, growth.window_end, keys)
         if place in self.changes:
             return
+        read_roots = data_roots(node)
+        newest = self.policy.newest_year
         self.changes[place] = change_of(
             growth,
             totals=read.frame,
             ref=ref,
             sums=sums,
-            end_is_latest=all(
-                period <= growth.window_end
-                for index in data_roots(node)
-                for period in distinct(self.roots[index].input.frame.table, TIME_PERIOD_COLUMN)
-            ),
+            roots=tuple(dict.fromkeys(self.roots[index].read for index in sorted(read_roots))),
+            newest_year=None if newest is None else newest(read_roots),
             memberships=None if self.policy.rules is None else self.policy.memberships,
         )
 

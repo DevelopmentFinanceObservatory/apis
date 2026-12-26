@@ -2008,6 +2008,9 @@
         "growth_gap_year",
         "join_no_common_key_columns",
         "join_output_collision",
+        "left_out_group_without_members",
+        "left_out_member_absent",
+        "left_out_member_held",
         "mixed_time_grain",
         "non_finite_result",
         "operation_uncovered",
@@ -4330,6 +4333,75 @@
       "code": "join_output_collision",
       "classification": "refusal",
       "definition": "The two sides of a join step have the same StatVar, unit and facets, so the rows a matched key emits cannot be told apart.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "datasets.analysis",
+          "operations": [
+            "POST /api/datasets/analysis"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "left_out_group_without_members",
+      "classification": "refusal",
+      "definition": "A sum is asked to leave out a group whose members are not known.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "datasets.analysis",
+          "operations": [
+            "POST /api/datasets/analysis"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "left_out_member_absent",
+      "classification": "refusal",
+      "definition": "A sum is asked to leave out a member that has no row of its own among those it adds.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "datasets.analysis",
+          "operations": [
+            "POST /api/datasets/analysis"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "left_out_member_held",
+      "classification": "refusal",
+      "definition": "A sum is asked to leave out a member whose amounts another row it adds may include.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v1",

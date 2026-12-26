@@ -277,6 +277,18 @@
       "action": "fix_request"
     },
     {
+      "code": "left_out_group_without_members",
+      "action": "fix_request"
+    },
+    {
+      "code": "left_out_member_absent",
+      "action": "fix_request"
+    },
+    {
+      "code": "left_out_member_held",
+      "action": "fix_request"
+    },
+    {
       "code": "licence_not_redistributable",
       "action": "stop"
     },

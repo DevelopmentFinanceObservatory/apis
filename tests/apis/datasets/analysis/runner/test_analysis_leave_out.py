@@ -138,6 +138,7 @@ def _reading(stores: Stores, frame: Frame, dataset_read: str, index: CodeIndex) 
         newest={AID: AID_V2},
         code_index=index,
         datasets={AID: (dataset_read,)},
+        newest_years={AID: 2025},
     )
 
 
@@ -459,7 +460,9 @@ def test_the_answer_states_the_donors_with_a_figure_in_one_of_the_years_compared
                 "window_start": "2024",
                 "window_end": "2025",
                 "end_is_latest": True,
+                "roots": [dataset(AID, AID_V1)],
                 "role": _DONOR,
+                "groups_compared": 1,
                 "unit": "USDollar",
                 "groups": [
                     {

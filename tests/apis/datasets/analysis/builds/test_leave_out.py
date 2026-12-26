@@ -12,12 +12,13 @@ import pytest
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds.calculation_facts import one_year_facts
+from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.ops_decompile import MappedRoot
 from dfo_apis.datasets.analysis.builds.ops_proof import Inputs, rows_digests
 from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import DerivedRoot
 from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
@@ -26,6 +27,7 @@ from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.content_version import stream_frame_sha256
+from tests.apis.datasets.analysis.builds._inputs import inputs_of
 from tests.apis.datasets.analysis.builds.test_build import (
     _A,
     _PROVIDER,
@@ -54,6 +56,7 @@ _UK_BODIES: list[_Row] = [
     ("UKOfficeB", "2023", 4.0),
     ("country/FRA", "2023", 8.0),
 ]
+_B = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
 _LINES = {"a": Lines(keys=frozenset({"provider"}), base=True)}
 
 
@@ -113,8 +116,33 @@ def _stored(evaluation: Any, source: StoredVersions) -> Recorded:
     return Recorded.of(cast(Any, row))
 
 
+def _computed_again(
+    evaluation: Any, source: StoredVersions, definition: dict[str, Any]
+) -> dict[str, float]:
+    """The values of the version of `definition` as a build that reads it as an input computes it
+    again, once `_ONE_BODY` is the index."""
+    calculated = InputVersion(
+        dataset_id="spec_" + "f" * 32, version_id=_version_id(evaluation, source)
+    )
+    reading: Any = replace(flow_source(_PROVIDER, _UK_BODIES), groupby_index=_ONE_BODY)
+    row = SimpleNamespace(
+        dataset_id=calculated.dataset_id,
+        version_id=calculated.version_id,
+        inputs={"a": _A.version_id},
+        facts=facts_of(build=BuildFacts(left_out=source.left_out)),
+        resolved_periods=None,
+        manifest=None,
+    )
+    base = reading.version
+    reading.version = lambda each: row if each == calculated.version_id else base(each)
+    reading.calculation = lambda _: (definition, _LINES)
+    reading.stored_inputs = inputs_of(reading)
+    read_inputs_again(reading, {"inputs": {}, "steps": [_sum()]}, {"c": calculated})
+    return _values(reading.shared.computed_again[calculated.version_id])
+
+
 def test_a_rebuild_reads_the_stored_coverage_and_a_new_version_reads_the_index():
-    built, read, _ = _run(_UK_BODIES, _without("country/GBR"))
+    built, read, definition = _run(_UK_BODIES, _without("country/GBR"))
     recorded = _stored(built, read)
 
     again, reread, _ = _run(_UK_BODIES, _without("country/GBR"), index=_ONE_BODY, recorded=recorded)
@@ -125,6 +153,8 @@ def test_a_rebuild_reads_the_stored_coverage_and_a_new_version_reads_the_index()
     assert _version_id(again, reread) == recorded.version_id
     assert _values(later) == {"2023": 12.0}
     assert _version_id(later, newly) != recorded.version_id
+    # A calculation over the version computes it again by the coverage it stored.
+    assert _computed_again(built, read, definition) == {"2023": 8.0}
 
 
 def test_a_changed_coverage_gives_another_version_of_the_same_rows():
@@ -221,9 +251,11 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
     change = {"as": "g", "op": "growth", "input": "t", "period": {"from": 2023, "to": 2024}}
     evaluation, _, definition = _run(flows, _without("country/GBR"), change)
 
-    [entry] = one_year_facts(evaluation, definition) or []
+    [entry] = one_year_facts(evaluation, definition, versions={"a": _A, "b": _B}) or []
 
-    assert "frame" not in entry
+    # A route states `end_is_latest` by the release it serves (`dfo_apis.v2.latest_ends`).
+    assert not {"frame", "roots", "end_is_latest"} & entry.keys()
+    assert (entry["inputs"], entry["groups_compared"]) == (["a"], 1)
     assert (entry["step"], entry["role"]) == ("t", "financingProvider")
     [group] = cast(Any, entry["groups"])
     assert (group["value_start"], group["value_end"]) == (10.0, 7.0)
@@ -231,7 +263,7 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
     assert [each["member"] for each in group["end_only"]["largest"]] == ["country/JPN"]
 
     plain, _, definition = _run(flows, _without("country/GBR"))
-    assert one_year_facts(plain, definition) is None
+    assert one_year_facts(plain, definition, versions={"a": _A}) is None
 
 
 def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today():

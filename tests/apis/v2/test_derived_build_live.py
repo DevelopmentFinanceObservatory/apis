@@ -2188,6 +2188,23 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
     assert _values_of(rig, second) == [2.0, 5.0]
 
 
+def _reported_to(year: int, *recipients: str) -> FakeCoverageService:
+    """The coverage of a release in which the rows of `_recipients` go on to `year`."""
+    return FakeCoverageService(
+        build_coverage_index(
+            [(_STAT_VAR, "facet1", "country/DEU", each, [2016, year]) for each in recipients],
+            role_names={
+                _STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
+            },
+            facet_metadata={
+                "facet1": FacetMetadata(
+                    provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+                )
+            },
+        )
+    )
+
+
 def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(rig, monkeypatch):
     """A later index has Uganda under Kenya. A rebuild sums as its version did, and the next
     version leaves both out."""
@@ -2215,8 +2232,17 @@ def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(
     [entry] = read["one_year_members"]
     [group] = entry["groups"]
     assert (entry["step"], entry["role"]) == ("total", "financingRecipient")
+    assert (entry["inputs"], entry["end_is_latest"]) == (["aid"], True)
     assert (group["start_only"]["count"], group["start_only"]["amount"]) == (1, 3.0)
     assert (group["end_only"]["count"], group["end_only"]["amount"]) == (2, 9.0)
+
+    held = rig.deps
+    rig.deps = dataclasses.replace(held, coverage=_reported_to(2018, ghana, nigeria))
+    [later_release] = rig.client.get(f"/v2/datasets/{derived}/versions/{first}").json()[
+        "one_year_members"
+    ]
+    assert later_release == {**entry, "end_is_latest": False}
+    rig.deps = held
 
     monkeypatch.setattr(
         stored_versions,
