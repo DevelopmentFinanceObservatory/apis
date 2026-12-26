@@ -17495,12 +17495,21 @@
        "type": "object",
        "required": [
         "slot",
-        "card"
+        "card",
+        "served_since"
        ],
        "properties": {
         "slot": {
          "type": "integer",
          "minimum": 1
+        },
+        "served_since": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "format": "date-time",
+         "description": "When this snapshot slot last began showing this frame, or null without a recorded start."
         },
         "card": {
          "type": [

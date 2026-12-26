@@ -1209,6 +1209,28 @@ class LiveShareStore:
 
         return self._in_transaction("sampling shares", read)
 
+    def snapshot_times(self, share: ShareRecord) -> dict[int, datetime]:
+        """When each snapshot slot last began showing its frame, if recorded."""
+        if share.mode != "snapshot" or not share.slots:
+            return {}
+
+        def read(tx: Transaction) -> dict[int, datetime]:
+            rows = tx.fetch_all(
+                "SELECT s.slot, served.first_served_at FROM presentation.share_slot s "
+                "CROSS JOIN LATERAL ("
+                "SELECT first_served_at FROM presentation.served_frame f "
+                "WHERE f.share_id = s.share_id AND f.slot = s.slot "
+                "AND f.frame_spec_id = s.frame_spec_id "
+                "AND f.frame_content_version = s.frame_content_version "
+                "ORDER BY f.first_served_at DESC, f.id DESC LIMIT 1"
+                ") served WHERE s.share_id = %s AND s.revision = %s "
+                "AND s.frame_spec_id IS NOT NULL",
+                (share.id, share.revision),
+            )
+            return {cast(int, row["slot"]): cast(datetime, row["first_served_at"]) for row in rows}
+
+        return self._in_transaction("reading snapshot slot times", read)
+
     def served_frames(
         self, *, share_id: str, limit: int, before: ServedPosition | None = None
     ) -> ServedPage:

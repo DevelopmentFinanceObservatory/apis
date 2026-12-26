@@ -4876,3 +4876,36 @@ def test_stored_search_share_is_private_and_rechecks_its_original_references(
     gone = client.get(path, headers=_FIRST_PARTY)
     assert (gone.status_code, gone.json()["code"]) == (410, "version_withdrawn")
     assert "payload" not in gone.json()
+
+
+def test_stored_snapshot_slot_reports_when_its_exact_frame_was_served(
+    store, presentation, tmp_path
+):
+    from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard
+    from dfo_data_tools.assembler.core.ports import FrameRef
+    from tests.apis.presentation.store import test_v2_component_map as legacy
+
+    _, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    legacy._card_revision(presentation, 1, version)
+    shares = LiveShareStore(store=presentation)
+    card = ShareCard(legacy._CARD, 1, FrameRef(rig.dataset, version))
+    share = shares.create_share(
+        kind="card",
+        mode="snapshot",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={},
+    )
+    client = _drawing_client(presentation, rig)
+
+    def opened(share_id):
+        response = client.get(f"/internal/presentation/shares/{share_id}", headers=_FIRST_PARTY)
+        assert response.status_code == 200, response.text
+        return response.json()["slots"][0]["served_since"]
+
+    served = shares.served_frames(share_id=share.id, limit=1).entries[0]
+    assert opened(share.id) == served.first_served_at.isoformat()
+    legacy._share(presentation, "Imported", version=version, dataset=rig.dataset)
+    assert opened("Imported") is None

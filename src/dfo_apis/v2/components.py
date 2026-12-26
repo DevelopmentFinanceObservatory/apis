@@ -574,7 +574,8 @@ def _stored_share(
         }
         if references and withdrawn(references):
             raise ProblemError("version_withdrawn")
-    result = cached_response(request, encoded(share_document(shown)), CacheClass.NO_STORE)
+    document = share_document(shown, served=shares.snapshot_times(shown))
+    result = cached_response(request, encoded(document), CacheClass.NO_STORE)
     result.headers.update(window.headers())
     return result
 
