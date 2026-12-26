@@ -16,8 +16,9 @@ Each tick:
    holder is retrying them.
 5. Reads every input in one snapshot whose first statements re-read the import key, and
    discards the build when the key moved since step 1.
-   The series rows come from the table a build of the same import stored, when there is one
-   (`dfo_data_tools.release.parts.series_cache`). A build that read them from Spanner stores
+   The series rows come from the table an earlier build of the same import and serving revision
+   stored, when there is one (`dfo_data_tools.release.parts.series_cache`), and so from that
+   build's snapshot. A build that read them from Spanner stores
    them once the key is confirmed.
 6. Builds the platform and DFO parts and gates them, then re-reads the serving revision and
    discards the build, recording nothing, when it moved. A dependency unavailable during the
@@ -159,7 +160,6 @@ from dfo_data_tools.release.parts.reads import (
     Snapshot,
     read_ingested_imports,
     read_inputs,
-    series_sql,
     snapshot_at,
 )
 from dfo_data_tools.release.parts.series_cache import SeriesCache
@@ -779,10 +779,9 @@ def _build_phases(
     if raw.import_key != key:
         emit("graph_release_discarded", reason="import_moved", **inputs.to_json())
         return _Exit("import_moved")
-    if not raw.series_reused:
-        series_cache.store(
-            raw.series_summary, sql=series_sql(value_fingerprints=inputs.source_revisions)
-        )
+    if raw.series_sql is not None:
+        with phases("store_series"):
+            series_cache.store(raw.series_summary, sql=raw.series_sql)
 
     with tempfile.TemporaryDirectory(prefix="graph-release-") as scratch:
         staging = Path(scratch) / "staging"

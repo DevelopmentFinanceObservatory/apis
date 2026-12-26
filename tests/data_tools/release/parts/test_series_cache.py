@@ -10,6 +10,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from dfo_data_tools.release.parts import reads, series_cache
 from dfo_data_tools.release.parts.reads import (
     RAW_FINGERPRINTED_SERIES,
     RAW_SERIES,
@@ -104,13 +105,11 @@ def test_a_damaged_object_is_a_logged_miss(cache, series, capsys, damage: Callab
     assert (event["outcome"], event["reason"]) == ("miss", "unreadable")
 
 
-def test_a_table_under_another_keys_name_is_a_miss(cache, series):
+def test_a_changed_reader_module_is_another_key(cache, series, tmp_path, monkeypatch):
     cache.store(series, sql=SERIES_SQL)
-    other = dataclasses.replace(cache, import_execution_id="wf-2")
-    ours, theirs = (
-        Path(each.uri(sql=SERIES_SQL, schema=RAW_SERIES).removeprefix("file://"))
-        for each in (cache, other)
-    )
-    ours.rename(theirs)
+    edited = tmp_path / "edited"
+    edited.mkdir()
+    (edited / "reads.py").write_bytes(Path(reads.__file__).read_bytes() + b"\n# edited\n")
+    monkeypatch.setattr(series_cache.resources, "files", lambda package: edited)
 
-    assert other.load(sql=SERIES_SQL, schema=RAW_SERIES) is None
+    assert cache.load(sql=SERIES_SQL, schema=RAW_SERIES) is None

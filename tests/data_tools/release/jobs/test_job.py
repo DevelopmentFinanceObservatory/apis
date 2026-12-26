@@ -988,7 +988,9 @@ def test_a_key_that_moved_before_the_build_snapshot_discards_the_build(builder, 
         key = read_import_key(snapshot)
         assert key is not None
         return dataclasses.replace(
-            raw_inputs(), import_key=dataclasses.replace(key, lock_owner="wf-2")
+            raw_inputs(),
+            import_key=dataclasses.replace(key, lock_owner="wf-2"),
+            series_sql=reads.SERIES_SQL,
         )
 
     monkeypatch.setattr(job, "read_inputs", moved)
@@ -1125,6 +1127,8 @@ def test_a_new_builder_reads_the_series_again_only_without_a_sound_stored_table(
     assert spanner.series_reads == series_reads
     cache_events = _named(events, "graph_release_series_cache")
     assert [(e["outcome"], e.get("reason")) for e in cache_events] == logged
+    (unchanged,) = _named(events, "graph_release_unchanged")
+    assert ("store_series" in unchanged["phases"]) == (series_reads == 2)
     assert _stored_series(builder) == [stored]
 
 

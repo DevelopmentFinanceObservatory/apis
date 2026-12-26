@@ -1,13 +1,11 @@
 """The builder's Spanner statements and `read_inputs`, which runs them in one snapshot.
 
-Every statement runs in the snapshot the caller opens, so the release reads one database state.
-The first re-reads the import key. The rest read what the platform parts copy. Rows stream into
-Arrow record batches of `CHUNK_ROWS`, so no read has a whole table as Python rows. Each
-statement includes a request tag, `app=graph-release,action=<read>`, so Spanner's query
-statistics name it.
-
-A stored table of the same import can answer the series statement in place of Spanner
-(`dfo_data_tools.release.parts.series_cache`).
+Every statement runs in the snapshot the caller opens, except that a stored table can answer the
+series statement (`dfo_data_tools.release.parts.series_cache`). Its rows come from an earlier
+snapshot of the same import and DC serving revision. The first re-reads the import key. The rest
+read what the platform parts copy. Rows stream into Arrow record batches of `CHUNK_ROWS`, so no
+read has a whole table as Python rows. Each statement includes a request tag,
+`app=graph-release,action=<read>`, so Spanner's query statistics name it.
 
 The statements copy Spanner and apply no rule. `dfo_data_tools.release.parts.platform` decides what the parts
 keep. `google-cloud-spanner` (the `graph-release` extra) is imported only to type array
@@ -218,7 +216,7 @@ _PARENTS = pa.schema([("child", pa.string()), ("parent", pa.string())])
 
 @dataclass(frozen=True)
 class RawInputs:
-    """What one snapshot read, one table per read in the `RAW_*` schemas.
+    """What `read_inputs` read, one table per read in the `RAW_*` schemas.
 
     `import_key` is the key the snapshot re-read first, `None` when `IngestionHistory` is
     empty. `edges_raw` is every edge read, deduplicated: the live variables', the code enum
@@ -228,7 +226,8 @@ class RawInputs:
     live variable and of every id in `declared`, the ids the declarations declare a dataset
     under (`DatasetDeclaration.id`), so a declared `Dataset` that no provenance is part of
     still reads its type (`dfo_data_tools.indexes.code_index.exchange.export.resolve_dataset_members`).
-    `series_reused` is whether `series_summary` came from the stored table.
+    `series_sql` is the statement Spanner ran for `series_summary`, `None` when the rows came
+    from a stored table, and so from an earlier snapshot than the rest.
     """
 
     import_key: ImportKey | None
@@ -239,7 +238,7 @@ class RawInputs:
     nodes_raw: pa.Table
     imports: pa.Table
     declared: tuple[str, ...] = ()
-    series_reused: bool = False
+    series_sql: str | None = None
 
 
 class Snapshot(Protocol):
@@ -357,7 +356,7 @@ def read_inputs(
         nodes_raw=nodes,
         imports=imports,
         declared=tuple(declared_ids),
-        series_reused=stored is not None,
+        series_sql=sql if stored is None else None,
     )
 
 
