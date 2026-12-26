@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_apis.datasets.analysis.builds import absent_years, build
 from dfo_apis.datasets.analysis.builds.absent_years import runs, with_codes, years_in
@@ -17,7 +18,6 @@ from dfo_apis.datasets.analysis.builds.findings import (
     NewerPeriod,
     years_lacking,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request

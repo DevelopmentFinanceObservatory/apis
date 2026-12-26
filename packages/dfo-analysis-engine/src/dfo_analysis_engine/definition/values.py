@@ -1,12 +1,8 @@
 """What the values of a frame are, what a step may do with them, and what a step makes of them.
 
 `Values` names the kinds, `_MAY` has what each may be used for, and `result` gives the kind that a
-step's result has. Everything that asks what values are reads these three:
-
-- Route 5 refuses a step that uses values as they may not be (`dfo_apis.v2.derive`), from the
-  kinds that `lines.step_lines` carries through a definition (`makes`, `uses`).
-- A build records what each variable it writes is (`frame_facts`), from the calls the engine ran
-  (`call_makes`).
+step's result has. A check of a definition reads them for the kinds that `lines.step_lines` carries
+through its steps (`makes`, `uses`), and a build for the calls the engine ran (`call_makes`).
 
 `None` in place of a kind is of values whose definition does not say what they are. No rule here
 bars their use, and the build checks the units of their rows. The engine keeps a record of its own
@@ -19,8 +15,8 @@ from collections.abc import Mapping
 from enum import Enum, StrEnum, auto
 from typing import Any
 
+from dfo_analysis_engine.definition.periods import years_operation
 from dfo_analysis_engine.spec.op_spec import Verb
-from dfo_apis.stores.database.stored_facts import Kind
 
 
 class Values(StrEnum):
@@ -169,10 +165,9 @@ def call_makes(op_spec: Any) -> Makes:
     return Makes.SAME
 
 
-def uses(step: Mapping[str, Any], *, years_operation: str | None) -> frozenset[Use]:
-    """What the canonical `step` does with the values it reads. `years_operation` is the operation
-    by which it makes one value of several years (`lines.years_operation`)."""
-    adds_years = {Use.ADD_YEARS} if years_operation == "sum" else set[Use]()
+def uses(step: Mapping[str, Any]) -> frozenset[Use]:
+    """What the canonical `step` does with the values it reads."""
+    adds_years = {Use.ADD_YEARS} if years_operation(step) == "sum" else set[Use]()
     match step["op"], step.get("operation"):
         case "share", _:
             return frozenset({Use.DIVIDE})
@@ -186,50 +181,14 @@ def uses(step: Mapping[str, Any], *, years_operation: str | None) -> frozenset[U
     return frozenset()
 
 
-# What a build stores of each kind: the `Kind` of a variable (`stored_facts.VariableFacts`), and
-# the word by which `price_basis.NativePrices.not_amounts` lists a step that gives it.
-_KINDS: Mapping[Values, Kind | None] = {
-    Values.AMOUNTS: "amount",
-    Values.SHARES: "ratio",
-    Values.RATES: "ratio",
-    Values.RELATIVE_CHANGES: "ratio",
-    Values.POSITIONS: "position",
-    Values.POSITION_CHANGES: None,
-}
-_NOT_AMOUNTS: Mapping[Makes, str] = {
-    Makes.SHARE: "share",
-    Makes.QUOTIENT: "quotient",
-    Makes.RELATIVE_CHANGE: "change",
-    Makes.POSITION: "position",
-}
-_READ: Mapping[Kind, Values] = {"amount": Values.AMOUNTS, "position": Values.POSITIONS}
-
-
-def stored_result(makes: Makes, kind: Kind | None) -> Kind | None:
-    """`result` as a build stores it, for a variable stored as `kind`. A stored ratio does not say
-    which of three it is, and is still a ratio after any step that keeps what values are."""
-    values = result(makes, None if kind is None else _READ.get(kind))
-    if values is None:
-        return "ratio" if kind == "ratio" else None
-    return _KINDS[values]
-
-
-def not_amounts(makes: Makes) -> str | None:
-    """The word for a step whose values are other than amounts of what its inputs are amounts of
-    (`price_basis.NativePrices.not_amounts`), `None` for any other."""
-    return _NOT_AMOUNTS.get(makes)
-
-
 __all__ = [
     "Makes",
     "Use",
     "Values",
     "call_makes",
     "makes",
-    "not_amounts",
     "of_joined",
     "of_two_sides",
     "result",
-    "stored_result",
     "uses",
 ]

@@ -43,17 +43,16 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity.core import IdentityError
 from pydantic import MISSING
 
-from dfo_apis.datasets.analysis.builds.lines import (
+from dfo_analysis_engine.definition.lines import (
     PARTY_WORDS,
-    PERIOD,
+    STAT_VAR_PREFIX,
     by_items,
     by_words,
     is_level,
     pairs_of,
-    years_operation,
 )
+from dfo_analysis_engine.definition.periods import PERIOD, bound_offset, years_operation
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
-from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
@@ -66,7 +65,6 @@ from dfo_apis.stores.database.v2_versions import (
     get_namings,
 )
 from dfo_apis.stores.specs.definition import public_definition
-from dfo_apis.stores.specs.derived import bound_offset
 from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import bound_codes, registry_projection

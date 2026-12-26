@@ -14,8 +14,9 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.kernel.memberships import AtOneDate
-from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds import base_definitions
 from dfo_apis.datasets.analysis.builds.measure_changes import SplicedRead, combined, spliced_read
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.analysis.builds.variable_names import naming_of, resolved_variables
@@ -32,7 +33,7 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.analysis.builds.lines import Lines
+    from dfo_analysis_engine.definition.lines import Lines
     from dfo_apis.stores.database.store import DatasetStore, Transaction
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
@@ -153,7 +154,7 @@ class StoredInputs:
 
     @functools.cached_property
     def _lines_of_base(self) -> Callable[[Mapping[str, Any]], Lines]:
-        return _base_lines(line_rules.variables_between_parties(self.code_index))
+        return _base_lines(base_definitions.variables_between_parties(self.code_index))
 
     def held_at_one_date(self, versions: Mapping[str, InputVersion]) -> frozenset[str]:
         """The inputs among `versions` with a variable whose amounts are held at one date, such as a
@@ -237,11 +238,11 @@ class StoredInputs:
 
 def _base_lines(between_parties: Callable[[str], bool]) -> Callable[[Mapping[str, Any]], Lines]:
     """The lines of a base definition. `between_parties` says what a statistical variable is
-    observed at (`lines.variables_between_parties`)."""
+    observed at (`base_definitions.variables_between_parties`)."""
     aliases = enabled_rules().aliases
 
     def lines_of(definition: Mapping[str, Any]) -> Lines:
-        return line_rules.base_lines(
+        return base_definitions.base_lines(
             definition,
             between_parties=between_parties,
             name=lambda word: column_name(word, aliases),
@@ -286,7 +287,7 @@ def input_lines(
     Raises:
         InputUnreadable: a definition under it is not stored.
     """
-    between_parties = line_rules.variables_between_parties(code_index)
+    between_parties = base_definitions.variables_between_parties(code_index)
     under = _lines_under(tx, definition, of_base=_base_lines(between_parties))
     return {name: each.lines for name, each in under.items()}
 

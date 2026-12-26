@@ -196,6 +196,7 @@ type = layers
 containers = dfo_analysis_engine
 exhaustive = True
 layers =
+    definition
     run
     identity
     spec

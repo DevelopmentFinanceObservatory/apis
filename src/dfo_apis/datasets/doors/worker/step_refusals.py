@@ -14,6 +14,8 @@ from typing import Any
 
 from dfo_frame_grammar.grammar import unit_cell_from_json
 
+from dfo_analysis_engine.definition.lines import Lines, party_word
+from dfo_analysis_engine.definition.periods import relative_periods, stated_period, years_operation
 from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode, deflated_apart
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
@@ -23,18 +25,9 @@ from dfo_apis.datasets.analysis.builds.divided_totals import (
     inputs_read,
     ratio_sides,
 )
-from dfo_apis.datasets.analysis.builds.lines import (
-    Lines,
-    relative_periods,
-    stated_period,
-    years_operation,
-)
 from dfo_apis.datasets.analysis.builds.reader_words import period_word
 from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_running
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-
-_AXIS_WORDS = {"origin": "provider", "destination": "recipient"}
 
 # The verbs that name the column they group by in `by`.
 _AGGREGATE = "aggregate"
@@ -859,17 +852,10 @@ def _step_words(verb: str | None, definition: Mapping[str, Any]) -> str:
     return f"the step {names[0]}" if len(names) == 1 else "a step"
 
 
-def column_word(role: str | None) -> str:
-    """The word a definition names the column of `role` by."""
-    if role is None:
-        return "place"
-    return _AXIS_WORDS.get(role_key_axis(role) or "", "place")
-
-
 def _levels_mixed(refusal: Refusal, *, verb: str | None, lines: Mapping[str, Lines]) -> str:
     fix = refusal.fix
     role = enrichment_role(str(fix["column"]), roles=TYPED_ROLES)
-    word = column_word(role)
+    word = "place" if role is None else party_word(role)
     is_party = role in PARTY_ROLES
     # A step cannot filter on a flow role its input's definition does not name.
     unnamed = [name for name, line in lines.items() if is_party and word not in line.names]
@@ -925,7 +911,6 @@ def _sentence(text: str) -> str:
 
 __all__ = [
     "Labels",
-    "column_word",
     "levels_mixed_detail",
     "ratio_detail",
     "ratio_of_totals",

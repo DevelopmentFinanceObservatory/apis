@@ -21,12 +21,13 @@ from typing import Any, ClassVar, Literal, cast
 
 from dfo_frame_grammar.grammar import unit_cell_to_json
 
+from dfo_analysis_engine.definition import lines as line_rules
+from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.definition.periods import PERIOD, years_operation
 from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
-from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes
-from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MEASURES_MIXED,
     MeasuresMixed,
@@ -531,7 +532,7 @@ def _member_keys(keys: Sequence[KeyPairs]) -> tuple[tuple[str, ...], ...]:
 def years_lacking(
     evaluation: Evaluation, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
 ) -> list[YearsLacking]:
-    """The steps of `evaluation` that make one value of several years (`lines.years_operation`)
+    """The steps of `evaluation` that make one value of several years (`periods.years_operation`)
     and lack a figure in some of them (`EvaluatedStep.years_held`), each once. `lines` are those of
     each input. A step over values of several years each, such as a mean of every country's peak,
     asks for no years (`Lines.spans`). A mean that counts years without a row as zero
@@ -603,7 +604,7 @@ def _counted_columns(step: Mapping[str, Any], source: Lines) -> tuple[str, ...]:
     column, the engine's `stat_var_<axis>`, is none of them."""
     if step["op"] == "rank":
         return tuple(sorted(source.names - source.slots))
-    left_out = {line_rules.PERIOD} | source.slots | (source.codes if source.base else frozenset())
+    left_out = {PERIOD} | source.slots | (source.codes if source.base else frozenset())
     items = line_rules.by_items(step)
     return tuple(sorted(item for item in items if isinstance(item, str) and item not in left_out))
 

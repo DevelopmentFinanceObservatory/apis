@@ -11,11 +11,11 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import OrderedThresholdPredicate
 from dfo_apis.datasets.analysis.builds import description
 from dfo_apis.datasets.analysis.builds.description import calculation_description
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.builds.version_descriptions import with_sums
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis

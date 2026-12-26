@@ -19,6 +19,7 @@ import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import UnitCell
 
+from dfo_analysis_engine.definition.lines import Lines, output_lines
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_analysis_engine.run.evaluate import Evaluation
@@ -26,6 +27,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
 from dfo_apis.datasets.analysis.builds.build import (
     StoredVersions,
     grouped_frame,
@@ -33,7 +35,6 @@ from dfo_apis.datasets.analysis.builds.build import (
     summed_amounts,
 )
 from dfo_apis.datasets.analysis.builds.findings import keys_left_out
-from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines, output_lines
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,

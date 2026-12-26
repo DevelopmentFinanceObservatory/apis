@@ -16,6 +16,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Checked
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
@@ -36,7 +37,6 @@ from dfo_apis.datasets.analysis.builds.findings import (
     parties_left_out,
     years_lacking,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.share_amounts import share_amounts
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations

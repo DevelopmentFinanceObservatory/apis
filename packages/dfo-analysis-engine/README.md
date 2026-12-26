@@ -6,6 +6,9 @@
 
 | Module                                        | Responsibility                                                                                                |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `definition.lines`, `definition.periods`      | What identifies a line of each step of a derived definition, and which periods a step reads.                  |
+| `definition.values`                           | What the values of a frame are, and what a step may do with them and makes of them.                           |
+| `definition.as_input`                         | The form in which a dataset states its lines, written and read.                                               |
 | `evaluate`                                    | `evaluate`: a recipe tree over its root frames, with one latest period per tree.                             |
 | `calls`                                       | One verb call: the checks around the engine, the engine call, the result's ids and summary.                  |
 | `anchor`                                      | The latest period of the root frames a rolling recipe reads.                                                  |

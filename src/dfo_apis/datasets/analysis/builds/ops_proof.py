@@ -73,6 +73,7 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, UnitCell
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
@@ -86,7 +87,6 @@ from dfo_apis.datasets.analysis.builds.build import (
     grouped_frame,
     without_columns,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.ops_decompile import (
     Held,
     HeldReason,

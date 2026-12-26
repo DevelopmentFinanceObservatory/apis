@@ -17,10 +17,11 @@ from typing import Any, cast
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import Lines, tree_lines
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines, tree_lines
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis

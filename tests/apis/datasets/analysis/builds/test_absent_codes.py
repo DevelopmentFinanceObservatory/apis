@@ -14,6 +14,7 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import Lines, output_lines
 from dfo_analysis_engine.kernel.memberships import PlaceOverlap
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds import build
@@ -22,7 +23,6 @@ from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import (
     CodesLacking,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import certain_faults
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs

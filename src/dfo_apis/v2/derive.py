@@ -124,13 +124,15 @@ from typing import Any
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
+from dfo_analysis_engine.definition import lines as line_rules
+from dfo_analysis_engine.definition.lines import VALUE, Lines
+from dfo_analysis_engine.definition.periods import PERIOD, bound_offset
+from dfo_analysis_engine.definition.values import Use
 from dfo_analysis_engine.refusal import RefusalCode
 from dfo_apis.contract import input_bounds
-from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
+from dfo_apis.datasets.analysis.builds import base_definitions
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, StepRefused, check_steps
-from dfo_apis.datasets.analysis.builds.values import Use
 from dfo_apis.datasets.doors.worker.step_refusals import ratio_detail, ratio_years_detail
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -138,7 +140,6 @@ from dfo_apis.stores.specs.derived import (
     DERIVED,
     PAIRED,
     StepInvalid,
-    bound_offset,
     canonical_pairing,
     column_name,
 )
@@ -254,7 +255,7 @@ class _Tree:
                         ),
                     )
                 aliases = enabled_rules().aliases
-                self.lines[target] = line_rules.base_lines(
+                self.lines[target] = base_definitions.base_lines(
                     definition,
                     between_parties=self.between_parties,
                     name=lambda word: column_name(word, aliases),

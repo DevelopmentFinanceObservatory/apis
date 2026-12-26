@@ -18,6 +18,7 @@ from typing import Any, cast
 
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_apis.datasets.analysis.recipes.root_options import BASE_OPTIONS, mint_options
 from dfo_apis.datasets.analysis.roots.frame_refs import reads_file, record_options
 from dfo_apis.datasets.analysis.roots.heads import RequestHeads
@@ -27,7 +28,6 @@ from dfo_apis.datasets.analysis.roots.recorded import RecordedRenderings, data_a
 from dfo_apis.datasets.analysis.roots.rendering import rendered_count
 from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
 from dfo_apis.datasets.analysis.runner.requests import (
-    STAT_VAR_PREFIX,
     STAT_VAR_WORD,
     STORED,
     DatasetRoot,

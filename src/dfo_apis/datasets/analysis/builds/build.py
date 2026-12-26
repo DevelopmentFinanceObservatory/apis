@@ -126,6 +126,9 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
+from dfo_analysis_engine.definition import lines as line_rules
+from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.definition.periods import years_operation
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
@@ -150,7 +153,6 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import frame_facts, reader_words
-from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.absent_codes import (
     AbsentCodes,
     ComputedTree,
@@ -198,7 +200,6 @@ from dfo_apis.datasets.analysis.builds.findings import (
     years_lacking,
 )
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
-from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MeasuresMixed,
     combined,

@@ -16,12 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_spec_kit.identity.core import IdentityError
 
-from dfo_apis.datasets.analysis.builds.lines import (
-    PARTY_WORDS,
-    base_lines,
-    party_word,
-    variables_between_parties,
-)
+from dfo_analysis_engine.definition.lines import PARTY_WORDS, party_word
+from dfo_apis.datasets.analysis.builds.base_definitions import base_lines, variables_between_parties
 from dfo_apis.datasets.analysis.builds.variable_names import calculation_words, naming_of
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS, cautions_of
 from dfo_apis.stores.specs.errors import SpecRegistryError

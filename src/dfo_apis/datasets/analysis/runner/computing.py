@@ -10,6 +10,7 @@ from dfo_client_contract.analysis_summary import BOUNDED_MEMBER
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import Memberships
@@ -65,7 +66,6 @@ from dfo_apis.datasets.analysis.runner.planning import (
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     ANCHOR_ROOTS,
-    STAT_VAR_PREFIX,
     STAT_VAR_WORD,
     AnalysisBounds,
     AnalysisPending,

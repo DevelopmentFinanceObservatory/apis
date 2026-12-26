@@ -15,13 +15,9 @@ from functools import reduce
 from operator import or_
 from typing import Any
 
+from dfo_analysis_engine.definition.values import Makes, call_makes
 from dfo_analysis_engine.spec.op_spec import Verb
-from dfo_apis.datasets.analysis.builds.values import (
-    Makes,
-    call_makes,
-    not_amounts,
-    stored_result,
-)
+from dfo_apis.datasets.analysis.builds.stored_kinds import not_amounts, stored_result
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, read_amounts
 from dfo_apis.stores.database.stored_facts import Kind, VariableFacts, build_facts

@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 from dfo_frame_grammar.grammar import UnitRequest
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount, Cut
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run import shared_amounts
@@ -24,7 +25,6 @@ from dfo_apis.datasets.analysis.builds.build import (
 from dfo_apis.datasets.analysis.builds.findings import (
     PlacesOverlap,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request

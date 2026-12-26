@@ -42,12 +42,12 @@ from typing import Any, NamedTuple, Self
 
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.vocabulary.place_type import party_roles_on
 from dfo_apis.datasets.analysis.builds.absent_codes import ComputedTree
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
-from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.stores.database.stored_facts import YearRuns, YearsReported
 from dfo_apis.stores.database.v2_versions import Version
