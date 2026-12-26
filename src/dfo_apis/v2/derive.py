@@ -65,6 +65,9 @@ in this order:
      `lines.Lines.codes`), a `join` or `compare` by a
      column a side lacks, a `compare` that states no `by` whose sides have different key
      columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
+   - an `aggregate` whose `leave_out` names a column that it does not add across: cause
+     `role_ambiguous`. One that names a code the code index does not list: cause
+     `left_out_member_absent`, which a build answers for a name with no row.
    - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
      one that states no `match` where its lines leave two readings (`lines.share_match`): cause
      `share_of_key_unknown`.
@@ -125,9 +128,10 @@ from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
 from dfo_analysis_engine.definition import lines as line_rules
-from dfo_analysis_engine.definition.lines import VALUE, Lines
+from dfo_analysis_engine.definition.lines import PARTY_WORDS, VALUE, Lines
 from dfo_analysis_engine.definition.periods import PERIOD, bound_offset
 from dfo_analysis_engine.definition.values import Use
+from dfo_analysis_engine.kernel.common import summed_columns
 from dfo_analysis_engine.refusal import RefusalCode
 from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import base_definitions
@@ -868,9 +872,7 @@ def _check_aggregate(
 ) -> None:
     """Refuse an `aggregate` by a column its input lacks, one that leaves members of such a column
     out, and a roll-up by level the module docstring's step 5 rules out."""
-    for word in line_rules.left_out_words(step):
-        if not source.groups_by(word):
-            _check_column(word, source, name=step["input"], pointer=f"{at}/leave_out")
+    _check_left_out(step, source, at=at, code_index=code_index)
     for item in step["by"]:
         word = item["role"] if line_rules.is_level(item) else item
         item_at = _by_pointer(posted, word, at=at, aliases=aliases)
@@ -906,6 +908,51 @@ def _check_aggregate(
                 pointer=f"{at}/operation",
             )
         _check_level(word, item["level"], source, index=index, pointer=item_at)
+
+
+def _check_left_out(
+    step: Mapping[str, Any], source: Lines, *, at: str, code_index: Callable[[], CodeIndex]
+) -> None:
+    """Refuse a `leave_out` of a column that the sum does not add across by its members, as the
+    engine does (`summed_columns`), and one of a code that the code index does not list."""
+    pointer = f"{at}/leave_out"
+    slots = source.slots | source.codes
+    named = source.names | source.codes if source.base else source.names
+    added = summed_columns(
+        {line_rules.engine_column(word, slots=slots) for word in named},
+        {line_rules.engine_column(word, slots=slots) for word in line_rules.by_words(step)},
+    )
+    for entry in step.get("leave_out", ()):
+        word, values = entry["column"], entry["values"]
+        if line_rules.engine_column(word, slots=slots) not in added:
+            _check_column(word, source, name=step["input"], pointer=pointer)
+            raise ProblemError(
+                "derive_step_invalid",
+                cause="role_ambiguous",
+                detail=f"{step['as']} does not add up the members of {word}, so none is left out.",
+                pointer=pointer,
+            )
+        if word in PARTY_WORDS or word not in (index := code_index()).declarations:
+            continue
+        listed = index.declarations[word].not_stated
+        unknown = [
+            value
+            for value in values
+            if value not in listed
+            and ((row := index.code_by_dcid(value)) is None or row.code_system != word)
+        ]
+        if not unknown:
+            continue
+        example = next((row.dcid for row in index.codes_by_system.get(word, ())), None)
+        raise ProblemError(
+            "derive_step_invalid",
+            cause=RefusalCode.LEFT_OUT_MEMBER_ABSENT.value,
+            detail=(
+                f"{word} has no code with the id {', '.join(unknown[:_NAMED_CODES])}. A leave_out "
+                "names a code by its id" + ("." if example is None else f", such as {example}.")
+            ),
+            pointer=pointer,
+        )
 
 
 def _check_level(column: str, level: int, source: Lines, *, index: CodeIndex, pointer: str) -> None:

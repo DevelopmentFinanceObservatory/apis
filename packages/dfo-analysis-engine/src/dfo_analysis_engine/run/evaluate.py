@@ -516,7 +516,8 @@ class Evaluation[Known]:
     (`_keeps_values`) and `states_result` asks. `one_year_members` are the
     members with a figure in one year alone of a change the tree computes over a sum
     (`dfo_analysis_engine.run.one_year`), empty when there are none, and None when the tree
-    computes no such change or its rows do not tell the members."""
+    computes no such change or its rows do not tell the members. `sums` are the rows of the sums that
+    the values of `frame` are, the last sum's first, where the policy's `states_sums` asks."""
 
     ref: FrameRef
     frame: Frame
@@ -535,6 +536,7 @@ class Evaluation[Known]:
     amounts: Amounts | None = field(default=None, repr=False)
     divided: DividedAmounts | None = field(default=None, repr=False)
     one_year_members: tuple[OneYearMembers, ...] | None = None
+    sums: tuple[SummedRows, ...] = field(default=(), repr=False)
 
 
 def evaluate[Known](
@@ -583,7 +585,7 @@ def evaluate[Known](
         policy=policy,
         states_result=memberships is not None and memberships.states_result,
     )
-    call, tree, carried, known, _ = walk.derived(recipe)
+    call, tree, carried, known, sums = walk.derived(recipe, sums_wanted=policy.states_sums)
     checking = (
         replace(memberships, failed=functools.cache(memberships.failed))
         if memberships is not None
@@ -614,6 +616,7 @@ def evaluate[Known](
         else None,
         divided=None if divided is None else divided.beside(call.frame),
         one_year_members=one_year_members(walk.changes.values(), call.frame),
+        sums=sums,
     )
 
 
@@ -1217,6 +1220,8 @@ class _Walk[Known]:
                 pairs[slot] = pair(root.ref)
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
                 carries[slot] = {"root": child["root"]}
+                if reads_sums and self.policy.root_sums is not None:
+                    sums = self.policy.root_sums(root.ref.content_version)
             else:
                 try:
                     call, trees[slot], carries[slot], known, sums = self.derived(

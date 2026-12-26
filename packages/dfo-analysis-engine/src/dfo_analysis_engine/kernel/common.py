@@ -209,6 +209,8 @@ _FIXED_COLUMNS = frozenset(
 ) | frozenset(FACET_IDENTITY_COLUMNS)
 
 
+_ISO_SUFFIXES = ("_iso2", "_iso3")
+
 # How many of a place-type column's distinct cells a `PlaceLevelsMixedError` names.
 _PLACE_TYPE_CAP = 10
 
@@ -282,10 +284,14 @@ def pooled_roles(frame: Frame, keys: Iterable[str]) -> tuple[str, ...]:
     party role (`dfo_analysis_engine.vocabulary.place_type.PARTY_ROLES`) outside `keys` is always
     pooled, whatever its type or kind column: the parties of one kind or
     type can total one another, and `without_party_totals` reads the role."""
-    kept = set(keys)
+    return _pooled(frame.columns, keys)
+
+
+def _pooled(columns: Iterable[str], keys: Iterable[str]) -> tuple[str, ...]:
+    kept = {*keys, *_FIXED_COLUMNS}
     return tuple(
         column
-        for column in role_columns(frame)
+        for column in columns
         if column not in kept and (column in PARTY_ROLES or type_column(column) not in kept)
     )
 
@@ -832,6 +838,29 @@ def entity_roles(frame: Frame) -> tuple[str, ...]:
         column
         for column in role_columns(frame)
         if enrichment_role(column, roles=TYPED_ROLES) is None
+    )
+
+
+def iso_role(column: str, columns: Collection[str]) -> str | None:
+    """The role among `columns` whose ISO code column `column` is, else `None`."""
+    return next(
+        (
+            role
+            for suffix in _ISO_SUFFIXES
+            if column.endswith(suffix) and (role := column.removesuffix(suffix)) in columns
+        ),
+        None,
+    )
+
+
+def summed_columns(columns: Collection[str], keys: Collection[str]) -> tuple[str, ...]:
+    """Those of a frame's `columns` that a sum grouped by `keys` adds across by the members they
+    name, which a `leave_out` may name: every column of an entity outside `keys` that `pooled_roles`
+    has, less an ISO code column, which names the members of another."""
+    return tuple(
+        column
+        for column in _pooled(columns, keys)
+        if enrichment_role(column, roles=TYPED_ROLES) is None and iso_role(column, columns) is None
     )
 
 

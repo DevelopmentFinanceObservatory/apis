@@ -99,11 +99,13 @@ from dfo_analysis_engine.kernel.common import (
     facet_columns,
     frame_keeping_role_types,
     grid_columns,
+    iso_role,
     narrow_and_resolve,
     pooled_parties,
     pooled_roles,
     require_one_place_level,
     role_columns,
+    summed_columns,
     table_before_unitless_exclusion,
     without_party_totals,
 )
@@ -212,22 +214,8 @@ class UntypedCodeGroupError(Exception):
         )
 
 
-_ISO_SUFFIXES = ("_iso2", "_iso3")
-
 type KeyedColumn = tuple[str, str]
 """A column a verb keys an input on, and the parameter naming it."""
-
-
-def _iso_role(frame: Frame, column: str) -> str | None:
-    """The role `frame` has whose ISO code column `column` is, else `None`."""
-    return next(
-        (
-            column.removesuffix(suffix)
-            for suffix in _ISO_SUFFIXES
-            if column.endswith(suffix) and column.removesuffix(suffix) in frame.columns
-        ),
-        None,
-    )
 
 
 def _untyped(table: pa.Table, column: str) -> pa.Table:
@@ -249,7 +237,7 @@ def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str], *, table: 
     (`engine.growth.run_growth`), and the keys of every two-input verb on each input, the
     numerator's alone for a pooled denominator."""
     for column, parameter in keys.items():
-        role = _iso_role(frame, column)
+        role = iso_role(column, frame.columns)
         if role is None or role in keys or column not in table.column_names:
             continue
         places = distinct(_untyped(table, column), role)
@@ -324,8 +312,8 @@ def refuse_untyped_code_matches(
     for position, ((left_column, left_parameter), (right_column, right_parameter)) in enumerate(
         pairs
     ):
-        left_role = _iso_role(left, left_column)
-        right_role = _iso_role(right, right_column)
+        left_role = iso_role(left_column, left.columns)
+        right_role = iso_role(right_column, right.columns)
         if (left_role is None and right_role is None) or (left_role, right_role) in paired:
             continue
         left_tuples = _untyped_key_tuples(
@@ -582,11 +570,7 @@ def checked_aggregate_input(
     named = named_members(
         frame,
         leave_out,
-        columns=[
-            column
-            for column in entity_roles(frame)
-            if column in pooled and _iso_role(frame, column) is None
-        ],
+        columns=summed_columns(frame.columns, group_by),
         covers=covers,
         memberships=memberships,
     )

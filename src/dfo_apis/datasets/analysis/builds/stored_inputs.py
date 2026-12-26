@@ -204,6 +204,13 @@ class StoredInputs:
             for step in self.definition(version.dataset_id)["steps"]
         )
 
+    def steps_of(self, dataset_id: str) -> Sequence[Mapping[str, Any]] | None:
+        """The steps of the derived `dataset_id`, `None` where its definition is gone."""
+        try:
+            return self.definition(dataset_id).get("steps")
+        except InputUnreadable:
+            return None
+
     def subtracts(self, version_id: str) -> bool:
         """Whether `version_id` is computed through a difference or a growth, its inputs included,
         or a definition cannot be read to tell."""

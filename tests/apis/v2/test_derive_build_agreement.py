@@ -609,7 +609,7 @@ def test_a_leave_out_has_one_form_with_each_column_and_member_once():
             stated(
                 ("sector", ["sector/110"]),
                 ("recipient", ["country/UGA", "country/KEN"]),
-                ("recipient", ["country/KEN"]),
+                ("recipient", ["dcid:country/KEN"]),
             )
         ]
     )
@@ -620,6 +620,22 @@ def test_a_leave_out_has_one_form_with_each_column_and_member_once():
         {"column": "sector", "values": ["sector/110"]},
     ]
     assert _route_5([stated()])[1] == _route_5([{**_total(by=["period"]), "input": "s"}])[1]
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["its-id", "its-number"])
+def test_a_code_to_leave_out_is_named_by_its_id(listed):
+    lines = Lines(keys=frozenset({"recipient"}), base=True, codes=frozenset({"crsPurpose"}))
+    code = load_index(INDEX_FIXTURE).codes_by_system["crsPurpose"][0].dcid
+    left_out = [{"column": "crsPurpose", "values": [code if listed else "110"]}]
+
+    problem, _ = _route_5([_total(leave_out=left_out)], {"a": lines})
+
+    if listed:
+        assert problem is None
+        return
+    assert problem is not None
+    assert (problem.code, problem.cause) == ("derive_step_invalid", "left_out_member_absent")
+    assert problem.pointer == "/derive/steps/0/leave_out"
 
 
 def test_an_aggregate_over_a_span_names_the_filter_that_gives_it():

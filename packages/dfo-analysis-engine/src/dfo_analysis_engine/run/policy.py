@@ -17,6 +17,7 @@ from dfo_analysis_engine.refusal import Refusal
 from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.calls import DEFAULT_COVERAGE_FLOOR, DEFAULT_MAX_FRAME_ROWS
 from dfo_analysis_engine.run.missing_years import ZeroYears
+from dfo_analysis_engine.run.one_year import SummedRows
 from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_analysis_engine.verbs.leave_out import Covers
 
@@ -78,6 +79,10 @@ class Policy[Known]:
     marked `evaluate.REPLAYED`. `newest_year`, given the same indices, gives the newest year the
     sources of those roots report for the variables read, whatever years the roots hold, and `None`
     where it is unknown, as it is under a policy without it (`one_year.change_of`).
+    `root_sums`, given the content version of a root, gives the rows of the sums its values are, its
+    own sum's first, empty where it is no sum or they are not known. A change over that root then
+    states its one-year members too. `None` reads no root as a sum. With `states_sums` the evaluation
+    gives those of its own result (`evaluate.Evaluation.sums`).
     `memberships` says which places and parties
     overlap, by which the values of the last step state what they count twice
     (`evaluate.Evaluation.counted_twice`). `None` checks nothing. `is_ratio` says of a unit whether
@@ -101,6 +106,8 @@ class Policy[Known]:
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     covers: Callable[[frozenset[int]], Covers] | None = None
     newest_year: Callable[[frozenset[int]], int | None] | None = None
+    root_sums: Callable[[str], tuple[SummedRows, ...]] | None = None
+    states_sums: bool = False
     memberships: Memberships | None = None
     is_ratio: Callable[[UnitCell], bool] | None = None
     asked: Asked | None = None

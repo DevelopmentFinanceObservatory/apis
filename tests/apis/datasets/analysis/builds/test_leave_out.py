@@ -3,6 +3,7 @@ version, a rebuild sums the same rows by it, and a new version reads it again.""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
@@ -10,7 +11,9 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.kernel.memberships import Checked
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_apis.datasets.analysis.builds.build import DerivedBuild
 from dfo_apis.datasets.analysis.builds.calculation_facts import one_year_facts
 from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.ops_decompile import MappedRoot
@@ -25,6 +28,7 @@ from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
 from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
 from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.content_version import stream_frame_sha256
 from tests.apis.datasets.analysis.builds._inputs import inputs_of
@@ -293,3 +297,20 @@ def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today():
 
     assert [_values(each) for each in compared] == [{"2023": 8.0}] * 2
     assert legacy == candidate
+
+
+@pytest.mark.parametrize(("column", "ends"), [("place", True), ("provider", False)])
+def test_a_sum_without_places_ends_for_a_retry_where_the_regions_were_not_read(column, ends):
+    """Another pair is a certain double count, which without a `leave_out` needs no other read."""
+    step = {**_sum(), "leave_out": [{"column": column, "values": ["country/KEN"]}]}
+    unread = GraphReadError("the graph did not answer")
+    build: Any = SimpleNamespace(
+        definition={"steps": [step]},
+        source=SimpleNamespace(overlap_reads=SimpleNamespace(unread=unread)),
+    )
+    certain: Any = SimpleNamespace(
+        counted_twice=Checked(found=SimpleNamespace(doubt=False, certain=True))
+    )
+
+    with pytest.raises(GraphReadError) if ends else nullcontext():
+        DerivedBuild._raise_unread(build, certain)

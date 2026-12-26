@@ -8,9 +8,9 @@ gone from the rows it reads. This module reads them from the rows each sum added
 The sums read are those the change is made of: the `aggregate` with aggregation `sum` below the
 `growth`, and below that sum the next one, through any `filter` between them (`carries_sums`). A
 row counts only when it is part of a total the change compares, so a member left out of the sum,
-or a row a filter or a later sum dropped, counts nowhere (`_rows_behind`). A change over any
-other step's result, or over a root read already summed, has no such rows, and nothing is
-stated for it.
+or a row a filter or a later sum dropped, counts nowhere (`_rows_behind`). A root that is itself
+a sum has the rows its caller gives for it (`policy.Policy.root_sums`). A change over any other
+step's result, or over a root read already summed, has no such rows, and nothing is stated for it.
 
 A role's members are its places or flow parties (`_members_only`). A party total and an
 unallocated residual are none, and a place column with no type column may hold regions beside

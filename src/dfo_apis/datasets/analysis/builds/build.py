@@ -49,7 +49,7 @@ from dfo_descriptions.structure import StepsError
 from dfo_frame_grammar import stream_frame_sha256
 from pydantic import ValidationError
 
-from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.definition.lines import Lines, left_out_words
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
@@ -173,6 +173,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
+from dfo_apis.datasets.serving.reads.changed_sums import changes_a_sum
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import names_under
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
@@ -310,6 +311,11 @@ def build_derived(
             then=lambda computed: build.version(computed, before),
         )
     return build.published(built)
+
+
+def _leaves_out_places(definition: Mapping[str, Any]) -> bool:
+    """Whether a sum of `definition` leaves out places, which other places can include."""
+    return any("place" in left_out_words(step) for step in definition["steps"])
 
 
 @dataclass(frozen=True)
@@ -462,7 +468,7 @@ class DerivedBuild:
             named,
             files=files,
             stated=stated,
-            one_year=one_year_facts(evaluation, self.definition, versions=self.versions),
+            one_year=self._one_year(evaluation),
             left_out=[
                 words.node(party)
                 for party in sorted({party for each in checked.cuts for party in each.cut.parties})
@@ -546,12 +552,32 @@ class DerivedBuild:
         sides = Sides(self.definition["steps"], measure_names(self.measured, fields=fields))
         raise refused(faults, evaluation=evaluation, words=self._series_words(sides, fields))
 
+    def _one_year(self, evaluation: Evaluation[FrameFacts]) -> list[dict[str, object]] | None:
+        """The `one_year_members` of the version, `None` where the rows of a sum that a change reads
+        are not known (`inputs_again`)."""
+        if any(sums is None for sums in self.source.shared.sums.values()):
+            return None
+        return one_year_facts(evaluation, self.definition, versions=self.versions)
+
+    def _changes_a_sum(self) -> bool:
+        """Whether the calculation has a change over a sum, or over an input that may be one."""
+        found = changes_a_sum(
+            self.definition["steps"],
+            {name: each.version_id for name, each in self.versions.items()},
+            version=self.stored_inputs.version,
+            steps_of=self.stored_inputs.steps_of,
+        )
+        return found is not False
+
     def _raise_unread(self, evaluation: Evaluation[FrameFacts]) -> None:
         """End the build for a retry where a graph read of the check of what the values count twice
-        failed, unless what it found is certain without it."""
+        failed, unless what it found is certain without it. A sum that leaves out places reads what
+        the regions beside them hold, and nothing else tells that a region has one of them."""
         found = evaluation.counted_twice.found
         unread = self.source.overlap_reads.unread
-        if unread is not None and (found is None or found.doubt):
+        if unread is not None and (
+            found is None or found.doubt or _leaves_out_places(self.definition)
+        ):
             raise unread
 
     def _series_refs(self, evaluation: Evaluation[FrameFacts]) -> list[str]:
@@ -796,6 +822,7 @@ class DerivedBuild:
             warnings=[each.warning for each in stated],
             party_totals_left_out=left_out,
             one_year_members=one_year,
+            changes_a_sum=self._changes_a_sum(),
             share=named.share,
             sentence=sentence,
             bases=bases,

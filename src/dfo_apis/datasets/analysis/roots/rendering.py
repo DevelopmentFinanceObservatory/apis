@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any
 
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -26,7 +26,7 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import refill_due
 from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
 from dfo_apis.datasets.wire.warnings import REPORTERS_SUMMED
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
-from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
+from dfo_apis.stores.dataset_records.trace_sources import trace_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -234,14 +234,6 @@ def recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> int
             profile, traced=lambda: len(resolved) if isinstance(resolved, list) else None
         ),
     )
-
-
-def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
-    """The datasets a version with `trace` reads rows from: the provenance refs its rows include
-    (`trace_sources.provenance_refs_of`) and those of its components (`trace_sources.source_refs_of`),
-    each once, in first-seen order."""
-    facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
-    return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))
 
 
 def reported_through(coverage: CoverageIndex, trace: Mapping[str, Any]) -> int | None:

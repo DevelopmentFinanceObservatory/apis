@@ -10,12 +10,17 @@ the evaluation says that it could not be checked.
 A tree that adds nothing is not checked, so a filter over an input that itself counts an amount
 twice gives a version with no warning, though the input's version has one. Such a tree has only the
 inputs computed again that rest on two measures of one dataset, or may, where a definition is gone.
+
+A change over an input that is a sum states the members the sum adds in one of its two years alone
+(`one_year_members`), which the stored rows do not tell. The rows that such an input adds are kept
+from its computation (`Shared.sums`). Where nothing else asks for it, that is a run apart, which
+leaves the figures and the cautions of the calculation as they are.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from contextlib import nullcontext
 from dataclasses import replace
 from typing import Any
@@ -29,7 +34,7 @@ from dfo_apis.datasets.analysis.builds.findings import (
     left_out_totals,
 )
 from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded
-from dfo_apis.datasets.analysis.builds.run import ComputedAgain
+from dfo_apis.datasets.analysis.builds.run import ComputedAgain, Shared
 from dfo_apis.datasets.analysis.builds.step_kinds import (
     checks_amounts,
     keeps_rows,
@@ -50,6 +55,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisTooLarge,
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
+from dfo_apis.datasets.serving.reads.changed_sums import added_inputs, changed_inputs, is_a_sum
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
     build_facts,
@@ -86,10 +92,56 @@ def read_inputs_again(
     recorded, for what its rows add up. That is every one where a step of `definition` checks it,
     and otherwise only those that rest on two measures of one dataset, or may, where a definition is
     gone. Each run holds `permit` of its own price. A version whose run cannot be made is left out,
-    so what its rows add up is not known, and the result says that it could not be checked."""
+    so what its rows add up is not known, and the result says that it could not be checked. The rows
+    of the sums that a `growth` of `definition` reads are kept too (`Shared.sums`)."""
+    summed = _summed(source, changed_inputs(definition["steps"]), versions)
+    _read_amounts(source, definition, versions, summed=summed, permit=permit, ledger=ledger)
+    _read_sums(source, summed, permit=permit, ledger=ledger)
+
+
+def _summed(
+    source: StoredVersions, names: Collection[str], versions: Mapping[str, InputVersion]
+) -> frozenset[str]:
+    """The versions of the inputs `names` that are derived ones and sums, or may be."""
+    inputs = source.stored_inputs
+    return frozenset(
+        version_id
+        for name in names
+        if inputs.version(version_id := versions[name].version_id).inputs
+        and is_a_sum(version_id, version=inputs.version, steps_of=inputs.steps_of) is not False
+    )
+
+
+def _read_sums(
+    source: StoredVersions,
+    summed: Collection[str],
+    *,
+    permit: Permit,
+    ledger: ByteLedger | None,
+) -> None:
+    """Keep the rows of the sums that each of the versions `summed` is. One that no run has computed
+    again is computed over records of its own, by which no step of the calculation is judged."""
+    for version_id in sorted(set(summed) - source.shared.sums.keys()):
+        apart = replace(source, shared=Shared())
+        version = source.version(version_id)
+        named = {"": InputVersion(dataset_id=version.dataset_id, version_id=version_id)}
+        _read_again(apart, named, summed={version_id}, permit=permit, ledger=ledger)
+        source.shared.sums[version_id] = apart.shared.sums.get(version_id)
+
+
+def _read_amounts(
+    source: StoredVersions,
+    definition: Mapping[str, Any],
+    versions: Mapping[str, InputVersion],
+    *,
+    summed: Collection[str],
+    permit: Permit,
+    ledger: ByteLedger | None,
+) -> None:
+    """`read_inputs_again` for what the rows add up. The runs keep the rows of the sums `summed`."""
     if compares_amounts(definition, versions, inputs=source.stored_inputs):
         source.compares = source.compares or reads_two_roots(definition)
-        _read_again(source, versions, permit=permit, ledger=ledger)
+        _read_again(source, versions, summed=summed, permit=permit, ledger=ledger)
         return
     # No step adds, and what one takes away holds no difference, so nothing is checked. A value
     # can still rest on two measures of a dataset that its input was made from, or may be made
@@ -106,7 +158,7 @@ def read_inputs_again(
         )
     }
     if spliced:
-        _read_again(source, spliced, permit=permit, ledger=ledger)
+        _read_again(source, spliced, summed=summed, permit=permit, ledger=ledger)
     for version in versions.values():
         if version.version_id not in source.shared.computed_again:
             source.shared.computed_again[version.version_id] = None
@@ -117,6 +169,7 @@ def _read_again(
     source: StoredVersions,
     versions: Mapping[str, InputVersion],
     *,
+    summed: Collection[str],
     permit: Permit,
     ledger: ByteLedger | None,
 ) -> None:
@@ -124,9 +177,16 @@ def _read_again(
         if version_id in source.shared.computed_again or not source.version(version_id).inputs:
             continue
         try:
-            source.shared.computed_again[version_id] = _computed_again(
-                source, source.version(version_id), permit=permit, ledger=ledger
+            again = _computed_again(
+                source,
+                source.version(version_id),
+                states_sums=version_id in summed,
+                permit=permit,
+                ledger=ledger,
             )
+            source.shared.computed_again[version_id] = again
+            if version_id in summed:
+                source.shared.sums[version_id] = None if again is None else again.sums or None
         except (
             AnalysisRefused,
             AnalysisTooLarge,
@@ -135,16 +195,27 @@ def _read_again(
             InputUnreadable,
             RollupNotSummableError,
         ) as exc:
+            if version_id in summed:
+                source.shared.sums[version_id] = None
             logger.warning(
                 "What the rows of %s add up is not known: %s", version_id, type(exc).__name__
             )
 
 
 def _computed_again(
-    built: StoredVersions, version: Version, *, permit: Permit, ledger: ByteLedger | None
+    built: StoredVersions,
+    version: Version,
+    *,
+    states_sums: bool,
+    permit: Permit,
+    ledger: ByteLedger | None,
 ) -> ComputedAgain | None:
-    """`version`, an input of what `built` reads, computed over a separate source. `None` where
-    each of its rows is the one amount it counts."""
+    """`version`, an input of what `built` reads, computed over a separate source, with the rows of
+    the sums it is where it `states_sums`. `None` where each of its rows is the one amount it counts.
+
+    Raises:
+        InputUnreadable: It, or a sum that it adds, cannot be computed again.
+    """
     if build_facts(version.facts).rules != BUILD_RULES:
         raise InputUnreadable(f"version {version.version_id} was made under other build rules")
     versions = built.stored_inputs.below(version)
@@ -156,8 +227,11 @@ def _computed_again(
         compares=True,
         recorded_years=recorded.years_reported,
         recorded_left_out=recorded.left_out,
+        states_sums=states_sums,
     )
-    _read_again(source, versions, permit=permit, ledger=ledger)
+    summed = _summed(source, added_inputs(steps), versions) if states_sums else frozenset[str]()
+    _read_again(source, versions, summed=summed, permit=permit, ledger=ledger)
+    _read_sums(source, summed, permit=permit, ledger=ledger)
     if (
         len(versions) == 1
         and all(map(keeps_rows, steps))
@@ -192,6 +266,9 @@ def _computed_again(
             tree=ComputedTree(computed.evaluation.tree, computed.roots),
             totals=left_out_totals(computed.evaluation.steps),
             cuts=source.run.cuts,
+            sums=()
+            if any(source.shared.sums[each] is None for each in summed)
+            else computed.evaluation.sums,
         ),
     )
 

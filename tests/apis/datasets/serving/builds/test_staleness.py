@@ -1,8 +1,10 @@
 """`staleness`: whether a dataset's head is stale, and why, and whether a build of it is due. What
 each caller does about it is in `test_judgement`."""
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -12,6 +14,7 @@ from dfo_apis.datasets.serving.builds import staleness
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
+    VersionReads,
     dataset_stale_reason,
     judge,
     stale_reason,
@@ -20,8 +23,9 @@ from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, CheckFacts
+from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, CheckFacts, LeftOutFacts
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
+from tests.apis.datasets.analysis.builds.test_leave_out import _ONE_BODY, _TWO_BODIES
 from tests.apis.v2.support import facts_of
 
 _READ = datetime(2026, 12, 1, tzinfo=UTC)
@@ -243,7 +247,7 @@ def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypat
             "cv_input": _version("cv_input", trace=trace),
         }
     monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
-    monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {"a": "spec_in"})
+    monkeypatch.setattr(VersionReads, "followed", lambda _reads, _dataset_id: {"a": "spec_in"})
     tx = cast(Transaction, None)
     head = Head(dataset=dataset, sources=(_DFO,))
     now = _READ + _SECOND
@@ -312,7 +316,7 @@ def test_a_calculation_is_due_a_build_by_how_its_amounts_were_checked(
     version = replace(_version(latest, inputs={"a": "cv_input"}), facts=facts)
     versions = {latest: version, "cv_input": _version("cv_input")}
     monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
-    monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {})
+    monkeypatch.setattr(VersionReads, "followed", lambda _reads, _dataset_id: {})
     monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
     tx, head, now = cast(Any, None), Head(dataset=dataset, sources=()), _READ + after
 
@@ -352,9 +356,9 @@ def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_curre
         v2_versions, "get_head", lambda _tx, _id: Head(dataset=input_dataset, sources=(_DFO,))
     )
     monkeypatch.setattr(
-        staleness,
-        "_followed_inputs",
-        lambda _tx, dataset_id: {} if dataset_id == "spec_in" else {"a": "spec_in"},
+        VersionReads,
+        "followed",
+        lambda _reads, dataset_id: {} if dataset_id == "spec_in" else {"a": "spec_in"},
     )
     monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
     head = Head(dataset=dataset, sources=())
@@ -385,5 +389,81 @@ def test_a_version_of_earlier_build_rules_is_stale(monkeypatch, rules, stale_at,
     head = Head(dataset=dataset, sources=sources)
 
     found = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + _SECOND)
+
+    assert found is reason
+
+
+def _defined(steps: list[dict[str, Any]]) -> tuple[None, dict[str, Any]]:
+    """What the registry answers for the one derived dataset of `_calculated`, of `steps`."""
+    stored = SimpleNamespace(identity_bytes=json.dumps({"inputs": {}, "steps": steps}).encode())
+    return None, {"spec_" + "a" * 32: stored}
+
+
+def _calculated(monkeypatch, facts: dict[str, Any], steps: list[dict[str, Any]]) -> Head:
+    """The head of a calculation of `steps` over one base version."""
+    dataset = _dataset()
+    latest = dataset.latest_version
+    assert latest is not None
+    base = {
+        "facets": [{"axis": "provenance", "ref": "dataset/InternationalAidTransparencyInitiative"}]
+    }
+    versions = {
+        latest: replace(_version(latest, inputs={"a": "cv_base"}), facts=facts),
+        "cv_base": _version("cv_base", trace=base),
+    }
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
+    monkeypatch.setattr(
+        v2_versions, "get_versions", lambda _tx, ids: {each: versions[each] for each in ids}
+    )
+    monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: _defined(steps))
+    return Head(dataset=dataset, sources=())
+
+
+@pytest.mark.parametrize(
+    ("stated", "input_name", "reason"),
+    [
+        ({}, "total", StaleReason.RULES),
+        ({"one_year_members": []}, "total", None),
+        ({"one_year_members": None}, "total", None),
+        ({}, "a", None),
+    ],
+    ids=["says-nothing", "none", "not-known", "a-change-over-no-sum"],
+)
+def test_a_change_over_a_sum_that_says_nothing_of_its_members_is_due_a_build(
+    monkeypatch, stated, input_name, reason
+):
+    total = {"as": "total", "op": "aggregate", "input": "a", "operation": "sum", "by": ["period"]}
+    change = {"as": "change", "op": "growth", "input": input_name}
+    facts = facts_of(build=BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES)), **stated)
+    head = _calculated(monkeypatch, facts, [total, change])
+
+    found = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + _SECOND)
+
+    assert found is reason
+
+
+@pytest.mark.parametrize(
+    ("index", "activation", "reason"),
+    [
+        (_TWO_BODIES, _ACTIVATION + 1, None),
+        (_ONE_BODY, _ACTIVATION + 1, StaleReason.RULES),
+        (_ONE_BODY, _ACTIVATION - 1, None),
+    ],
+    ids=["covers-the-same", "covers-another-body", "an-earlier-release"],
+)
+def test_a_sum_whose_left_out_name_covers_something_else_is_due_a_build(
+    monkeypatch, index, activation, reason
+):
+    left_out = LeftOutFacts(
+        versions=("cv_base",),
+        column="financingProvider",
+        member="country/GBR",
+        refs=("UKOfficeA", "UKOfficeB"),
+    )
+    build = BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES), left_out=(left_out,))
+    head = _calculated(monkeypatch, facts_of(build=build), [])
+    serving = ServingRelease(activation, _SAME.__getitem__, codes=lambda: index)
+
+    found = dataset_stale_reason(cast(Any, None), head, serving=serving, now=_READ + _SECOND)
 
     assert found is reason

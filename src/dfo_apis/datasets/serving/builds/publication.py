@@ -901,11 +901,19 @@ def _leaves_settled(built: BuiltVersion, row: v2_versions.Version) -> bool:
 def _settled_with(stored: Mapping[str, object], built: Mapping[str, object]) -> Statement:
     """What the `stored` facts state, with the `rules` of the `built` ones and their cautions of
     figures listed as wrong. Those come from the declared list, which a build that left the rest
-    open read too."""
+    open read too. The members of one year are those of the `built` facts where they know them, or
+    where the stored ones say nothing of them."""
     settled, now = Statement.of(stored), Statement.of(built)
     listed = [each for each in now.cautions if each.finding.kind == FIGURES_DIFFER]
     others = [each for each in settled.cautions if each.finding.kind != FIGURES_DIFFER]
-    return replace(settled, cautions=[*others, *listed], rules=now.rules)
+    known = any(value is not None for value in now.one_year_members.values())
+    members = now if known or not settled.one_year_members else settled
+    return replace(
+        settled,
+        cautions=[*others, *listed],
+        rules=now.rules,
+        one_year_members=members.one_year_members,
+    )
 
 
 def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:

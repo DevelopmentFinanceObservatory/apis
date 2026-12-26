@@ -748,6 +748,8 @@ def _evaluated_tree[Known](
                 rules=rules,
                 covers=source_covers(codes, rules, ordered),
                 newest_year=_newest_year(ordered),
+                root_sums=None if rules is None else rules.root_sums,
+                states_sums=rules is not None and rules.states_sums,
             ),
         )
     except AnalysisRefused as refused:

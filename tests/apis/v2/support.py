@@ -96,7 +96,7 @@ def _stored_validator() -> jsonschema.Draft202012Validator:
         "properties": {
             "facts_format": {"const": FACTS_FORMAT},
             **{name: {"$ref": base + name} for name in written},
-            "one_year_members": {"type": "array", "items": entry},
+            "one_year_members": {"type": ["array", "null"], "items": entry},
             "files": {
                 "type": "object",
                 "additionalProperties": False,

@@ -35,6 +35,7 @@ from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto
 from dfo_analysis_engine.run.missing_years import ZeroYears
+from dfo_analysis_engine.run.one_year import SummedRows
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.verbs.leave_out import Covered, Covers
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -102,7 +103,6 @@ from dfo_apis.datasets.analysis.counted_twice import (
     run_memberships,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
-from dfo_apis.datasets.analysis.roots.rendering import trace_datasets
 from dfo_apis.datasets.analysis.runner.covering import left_out_covers
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_WORD,
@@ -134,7 +134,7 @@ from dfo_apis.stores.database.stored_facts import (
 from dfo_apis.stores.database.v2_versions import (
     Version,
 )
-from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, trace_datasets
 from dfo_apis.stores.specs.runtime import registry_projection
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.additivity import is_ratio
@@ -195,6 +195,8 @@ class StoredVersions:
     adds: bool = False
     # How the reader of a run asks for its latest period.
     latest_asked: LatestAsked | None = None
+    # Whether the run gives the rows of the sums its result is (`inputs_again`).
+    states_sums: bool = False
     shared: Shared = field(default_factory=Shared)
     run: Run = field(default_factory=Run, init=False)
 
@@ -221,17 +223,21 @@ class StoredVersions:
     @property
     def held_bytes(self) -> int:
         """The bytes of what `inputs_again` keeps, which a run's price counts."""
-        return sum(
-            again.frame.table.nbytes + (0 if again.amounts is None else again.amounts.nbytes)
-            for again in self.shared.computed_again.values()
-            if again is not None
-        ) + sum(
-            frame.table.nbytes
-            for frame in {
-                id(read.frame): read.frame
-                for of in (*self.shared.code_rows.values(), *self.run.total_rows.values())
-                for read in of.values()
-            }.values()
+        return (
+            sum(
+                again.frame.table.nbytes + (0 if again.amounts is None else again.amounts.nbytes)
+                for again in self.shared.computed_again.values()
+                if again is not None
+            )
+            + sum(summed.rows.nbytes for sums in self.shared.sums.values() for summed in sums or ())
+            + sum(
+                frame.table.nbytes
+                for frame in {
+                    id(read.frame): read.frame
+                    for of in (*self.shared.code_rows.values(), *self.run.total_rows.values())
+                    for read in of.values()
+                }.values()
+            )
         )
 
     @property
@@ -626,6 +632,11 @@ class StoredVersions:
                 return None
             found |= dict.fromkeys(datasets)
         return tuple(found)
+
+    def root_sums(self, content_version: str) -> tuple[SummedRows, ...]:
+        """The rows of the sums that the version `content_version` is, where `inputs_again` computed
+        them. A root summed as it is read has a pair of its own, and none."""
+        return self.shared.sums.get(content_version) or ()
 
     def recorded_covers(self, read: Sequence[ResolvedRoot]) -> Covers | None:
         """What each such member covered for a sum over the roots `read` in the version that a

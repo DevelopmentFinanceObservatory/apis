@@ -232,7 +232,7 @@ from dfo_analysis_engine.run.evaluate import (
     EvaluatedStep,
     Evaluation,
 )
-from dfo_analysis_engine.run.one_year import OneYearMembers
+from dfo_analysis_engine.run.one_year import OneYearMembers, SummedRows
 from dfo_analysis_engine.run.policy import Rules
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -265,6 +265,7 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
 from dfo_apis.datasets.analysis.recipes.store import (
     RecipeStore,
 )
+from dfo_apis.datasets.frames.left_out import policy_members
 from dfo_apis.datasets.models.manifest import (
     RecordRead,
     WarningModel,
@@ -1127,7 +1128,7 @@ class ResolvedRoot:
     summed_count: int = 0
     reporters_summed: bool = False
     base_content_version: str | None = None
-    # The datasets the root's version reads rows from (`analysis_roots.trace_datasets`), or
+    # The datasets the root's version reads rows from (`trace_sources.trace_datasets`), or
     # `None` where its source does not know them. Keys the overlap policy (`request_policy`).
     datasets: tuple[str, ...] | None = None
     # Each flow axis the root's identity breaks out (`role_scope_of`), or `None` where its
@@ -1237,6 +1238,15 @@ class SourceRules[Known](Rules[Known], Protocol):
     ) -> None:
         """Keep the `leave_out` `entries` of a sum over the roots `read`, with what each covers, for
         the facts of the version."""
+        ...
+
+    @property
+    def states_sums(self) -> bool:
+        """Whether the run gives the rows of the sums its result is (`policy.Policy.states_sums`)."""
+        ...
+
+    def root_sums(self, content_version: str) -> tuple[SummedRows, ...]:
+        """The rows of the sums that the root of `content_version` is (`policy.Policy.root_sums`)."""
         ...
 
 
@@ -1543,20 +1553,6 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
         if dataset in read and reports_overlapping_accounts(codes, dataset)
         for provenance in codes.provenances_of(dataset)
     )
-
-
-def policy_members(group: str) -> frozenset[str]:
-    """The members the membership policy lists for `group`, empty when it lists none, as
-    `dfo_apis.search.scope.axes.region.policy_members` reads them. The policy is imported here, as
-    `dfo_apis.search.models.terms.role_kinds` imports it, since building it loads resolvekit, which importing
-    `dfo_apis.datasets` must not."""
-    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-
-    policy = shared_membership_policy()
-    if group not in policy:
-        return frozenset()
-    held = policy.members(group).members
-    return frozenset(held) if isinstance(held, tuple) else frozenset()
 
 
 def party_total_members(

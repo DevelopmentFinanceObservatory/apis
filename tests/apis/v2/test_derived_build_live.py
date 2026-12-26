@@ -2236,6 +2236,28 @@ def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(
     assert (group["start_only"]["count"], group["start_only"]["amount"]) == (1, 3.0)
     assert (group["end_only"]["count"], group["end_only"]["amount"]) == (2, 9.0)
 
+    # The same change over the sum as a stored calculation states the same members.
+    total = _derived(rig, {"inputs": {"aid": base}, "steps": [without]})
+    over = {"inputs": {"total": total}, "steps": [change]}
+    apart = _derived(rig, over)
+    of_stored = _build(rig, apart).json()
+    assert of_stored["one_year_members"] == [{**entry, "step": "total", "inputs": ["total"]}]
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'one_year_members' WHERE id = %s", first)
+    assert _stale(rig, derived)
+    assert _build(rig, derived).json()["id"] == first
+    assert _facts_of(first)["one_year_members"] == [
+        {name: value for name, value in entry.items() if name != "end_is_latest"}
+    ]
+    assert not _stale(rig, derived)
+    # A stored sum that cannot be computed again leaves the members not known.
+    [summed] = of_stored["inputs"].values()
+    _sql(_EARLIER_RULES, summed)
+    fixed = _derived(rig, {**over, "inputs": {"total": {"dataset": total, "version": summed}}})
+    unknown = _build(rig, fixed)
+    assert unknown.status_code == 201, unknown.text
+    assert unknown.json()["one_year_members"] is None
+    assert not stored_facts_errors(_facts_of(unknown.json()["id"]))
+
     held = rig.deps
     rig.deps = dataclasses.replace(held, coverage=_reported_to(2018, ghana, nigeria))
     [later_release] = rig.client.get(f"/v2/datasets/{derived}/versions/{first}").json()[

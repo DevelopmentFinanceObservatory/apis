@@ -416,14 +416,15 @@ def _canonical_leave_out(
     step: dict, *, groups: Collection[str], index: int, aliases: Mapping[str, str]
 ) -> None:
     """The one form of what `step`, which groups by `groups`, leaves out: an entry for each column,
-    in column order, with each member once. Left out where it names nothing."""
+    in column order, with each member once by its bare id. Left out where it names nothing."""
 
     def refuse(message: str) -> StepInvalid:
         return StepInvalid(message, step=index, member="leave_out")
 
     by_column: dict[str, set[str]] = {}
     for entry in step.pop("leave_out", ()):
-        members = {aliases.get(value, value) for value in entry["values"]}
+        named = (value.removeprefix("dcid:") for value in entry["values"])
+        members = {aliases.get(value, value) for value in named}
         by_column.setdefault(column_name(entry["column"], aliases), set()).update(members)
     if not by_column:
         return

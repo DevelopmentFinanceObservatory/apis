@@ -22,6 +22,7 @@ from dfo_analysis_engine.kernel.common import (
     narrow_and_resolve,
     record_exclusion,
     smallest_distinct,
+    summed_columns,
 )
 
 
@@ -284,3 +285,25 @@ def test_two_partly_bound_facet_axes_warn_in_axis_order(
     assert len(warnings) == len(FACET_IDENTITY_COLUMNS) == 2
     for axis, warning in zip(FACET_IDENTITY_COLUMNS, warnings, strict=True):
         assert warning.startswith(f"facet {axis!r} was left unbound on some rows")
+
+
+def test_a_sum_adds_across_the_columns_that_name_its_members():
+    columns = (
+        "time_period",
+        "value",
+        "financingProvider",
+        "financingProvider_party_kind",
+        "observationAbout",
+        "observationAbout_type",
+        "observationAbout_iso3",
+        "stat_var_sector",
+    )
+
+    assert summed_columns(columns, ("time_period",)) == (
+        "financingProvider",
+        "observationAbout",
+        "stat_var_sector",
+    )
+    assert summed_columns(columns, ("stat_var_sector", "observationAbout_type")) == (
+        "financingProvider",
+    )
