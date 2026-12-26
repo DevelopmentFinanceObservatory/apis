@@ -440,12 +440,13 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
         serving = serving_release(runtime)
+        observed_between_parties = between_parties(runtime)
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             body = dataset_body(
                 tx,
                 served_definition(tx, dataset_id),
                 serving=serving,
-                observed_between_parties=between_parties(runtime),
+                observed_between_parties=observed_between_parties,
             )
         latest = body["latest_version"]
         tags = (latest["id"],) if latest is not None else ()
@@ -835,14 +836,10 @@ def _as_input(
 
 def between_parties(runtime: DatasetsRuntime) -> Callable[[str], bool]:
     """Whether the code index of the bound release observes a statistical variable between parties
-    (`lines.variables_between_parties`). The index is read when a definition names a variable."""
-
-    def answer(variable: str) -> bool:
-        with runtime.request_scope():
-            code_index = runtime.definition_deps().code_index
-            return variables_between_parties(code_index)(variable)
-
-    return answer
+    (`lines.variables_between_parties`). Routes take it before their store transaction opens, as
+    they take `builds.serving_release`."""
+    with runtime.request_scope():
+        return variables_between_parties(runtime.definition_deps().code_index)
 
 
 def dataset_body(

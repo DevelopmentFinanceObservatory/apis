@@ -266,12 +266,13 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
         except InputMissing as missing:
             raise _input_missing(missing, canonical=canonical, at=inputs_at) from None
     serving = serving_release(runtime)
+    observed_between_parties = between_parties(runtime)
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         content = dataset_body(
             tx,
             served_definition(tx, dataset_id),
             serving=serving,
-            observed_between_parties=between_parties(runtime),
+            observed_between_parties=observed_between_parties,
         )
     if whole is not None:
         content["whole"] = whole

@@ -9677,10 +9677,19 @@
       ]
      },
      "sentence": {
-      "type": "string"
+      "type": "string",
+      "description": "The title of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own sentence."
      },
      "definition": {
       "$ref": "#/components/schemas/StoredDefinitionV2"
+     },
+     "as_input": {
+      "$ref": "#/components/schemas/DatasetAsInput"
+     },
+     "variables": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many variables the rows of latest_version have. With more than one, a line of the dataset has a row for each variable at a period, and a total over it adds them. Absent with no latest version, and where that version was stored without the count."
      },
      "latest_version": {
       "oneOf": [
@@ -9720,6 +9729,70 @@
      "whole": {
       "$ref": "#/components/schemas/DatasetWhole",
       "description": "The whole the dataset sums. Every answer to a whole create ({base, whole}) has it, whether the dataset is new or stored already, and no other answer does."
+     }
+    },
+    "additionalProperties": false
+   },
+   "DatasetAsInput": {
+    "type": "object",
+    "required": [
+     "columns",
+     "kind",
+     "spans",
+     "positions",
+     "depth"
+    ],
+    "description": "What a calculation reads when the dataset is one of its inputs, by the rules that check the steps of a derive. It follows from the definition alone, so a dataset with no version has it too. A line is the rows that share a value in every key column. Absent for a dataset that no calculation can read, because no version of its definition can build or a definition under it is no longer stored.",
+    "properties": {
+     "columns": {
+      "type": "array",
+      "description": "The columns of the dataset by the word a step names each with, in the order of their names. A step that names any other column is refused.",
+      "items": {
+       "type": "object",
+       "required": [
+        "name",
+        "state"
+       ],
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "The word that by and a filter of a step name the column with, such as recipient or crsPurpose."
+        },
+        "state": {
+         "type": "string",
+         "enum": [
+          "key",
+          "single",
+          "summed",
+          "unstated"
+         ],
+         "description": "What the column is to a step. key: the rows differ by it, one line for each member. A key that a filter cut to one member stays a key. single: the definition binds it to one member, which every row has. summed: the values add up its codes, and only an aggregate that reads the dataset directly can name it, which then has one line for each code. unstated: a provider or a recipient of the flow that the definition does not mention, which no step can name until an edit of the definition opens it. A value that the client does not know reads as a column that no step can name."
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "points",
+       "span",
+       "ratio"
+      ],
+      "description": "The rows of a line. points: one for each period. span: one for all its periods, as after a growth. ratio: those of a share, whose values are ratios. A value that the client does not know reads as points."
+     },
+     "spans": {
+      "type": "boolean",
+      "description": "Whether a value of the dataset stands for several periods, or was computed from one that does. The period of a row then says where its value comes from, such as the year of a line's highest value, and not which periods the line has."
+     },
+     "positions": {
+      "type": "boolean",
+      "description": "Whether the values are positions in a ranking, which no step can add up as amounts."
+     },
+     "depth": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many calculations deep the dataset is, 0 for a base dataset and one more than its deepest input for a derived one. A calculation over it is one deeper, and x-input-bounds.derive_depth of this document is the deepest that a derive can be."
      }
     },
     "additionalProperties": false
@@ -12321,7 +12394,8 @@
       "$ref": "#/components/schemas/ReleaseId"
      },
      "sentence": {
-      "type": "string"
+      "type": "string",
+      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The sentence of a derived version is written at each read, so it can change while the rows do not. Absent where it cannot be written."
      },
      "rows_sha256": {
       "type": "string",
@@ -12355,6 +12429,7 @@
      },
      "citation": {
       "type": "array",
+      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, gathered at each read. Absent where a version under it is no longer stored or states none.",
       "items": {
        "$ref": "#/components/schemas/Citation"
       }
@@ -12364,7 +12439,7 @@
      },
      "dimensions": {
       "type": "array",
-      "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components.",
+      "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components. Of a derived version, the columns of its rows other than the period and the variable, without a count, and absent where the version has no rows.",
       "items": {
        "type": "object",
        "required": [
@@ -12377,7 +12452,7 @@
         "count": {
          "type": "integer",
          "minimum": 0,
-         "description": "The number of members the version holds on the dimension."
+         "description": "The number of members the version holds on the dimension. Absent on a derived version, which does not record it."
         },
         "axis": {
          "type": "string",
@@ -17274,7 +17349,8 @@
       "$ref": "#/components/schemas/ReleaseId"
      },
      "sentence": {
-      "type": "string"
+      "type": "string",
+      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The sentence of a derived version is written at each read, so it can change while the rows do not. Absent where it cannot be written."
      },
      "rows_sha256": {
       "type": "string",
@@ -17308,6 +17384,7 @@
      },
      "citation": {
       "type": "array",
+      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, gathered at each read. Absent where a version under it is no longer stored or states none.",
       "items": {
        "$ref": "#/components/schemas/Citation"
       }
@@ -17317,7 +17394,7 @@
      },
      "dimensions": {
       "type": "array",
-      "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components.",
+      "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components. Of a derived version, the columns of its rows other than the period and the variable, without a count, and absent where the version has no rows.",
       "items": {
        "type": "object",
        "required": [
@@ -17330,7 +17407,7 @@
         "count": {
          "type": "integer",
          "minimum": 0,
-         "description": "The number of members the version holds on the dimension."
+         "description": "The number of members the version holds on the dimension. Absent on a derived version, which does not record it."
         },
         "axis": {
          "type": "string",
