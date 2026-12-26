@@ -30,7 +30,7 @@ structured fields (`dfo_data_tools.platform.telemetry.cloud_logging.JSON_FIELDS_
   file. A file whose rendering reshapes rows (`RESHAPING_KEYS`) or leaves total rows out (a
   bare long CSV) stores no separate row count, so its `rows_served` is `None`. A call that
   records none, including a file whose row count raised, still logs its line with null;
-- `revalidated`, true on a definition read answered 304 to a matching `If-None-Match`, which
+- `revalidated`, true on a read answered 304 to a matching `If-None-Match`, which
   does not send any body and so can be left out of a count of deliveries, and false otherwise.
 """
 
@@ -110,7 +110,8 @@ def _never_raises[**P](record: Callable[P, None]) -> Callable[P, None]:
     return guarded
 
 
-def _stat_vars(trace: Mapping[str, Any]) -> tuple[str, ...] | None:
+def delivery_measures(trace: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """The bare statistical variable references recorded in the trace."""
     entries = trace.get("resolved_stat_vars")
     if not isinstance(entries, list):
         return None
@@ -136,7 +137,7 @@ def _record(
         return
     raw_spec_id = definition.get("spec_id")
     rows = coverage.get("rows")
-    stat_vars = _stat_vars(trace)
+    stat_vars = delivery_measures(trace)
     # Every field is computed before the first assignment, so a fault does not leave any partial line.
     delivery.spec_id = raw_spec_id if isinstance(raw_spec_id, str) else delivery.spec_id
     delivery.content_version = content_version
@@ -356,6 +357,7 @@ __all__ = [
     "RESHAPING_KEYS",
     "Delivery",
     "delivering",
+    "delivery_measures",
     "log_delivery",
     "record_analysis",
     "record_derived_file",
