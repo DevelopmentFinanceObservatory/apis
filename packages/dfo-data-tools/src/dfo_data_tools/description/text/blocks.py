@@ -43,7 +43,7 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 from dfo_data_tools.description.text.caveats_text import caveat_text
-from dfo_data_tools.description.text.steps_text import PartyNouns
+from dfo_data_tools.description.text.steps_text import PartyCounts, PartyNouns
 from dfo_data_tools.description.words.vocabulary import MeasureWords, Vocabulary, named_source
 from dfo_data_tools.description.words.world_bank import world_bank_definition
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -52,7 +52,12 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.runtime.config import emits_v2_paths
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily, RoleNoun, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import (
+    COUNTRY_NOUN,
+    FlowFamily,
+    RoleNoun,
+    axis_for_role,
+)
 from dfo_data_tools.platform.wire.links import source_documentation_path
 
 type Wire = dict[str, Any]
@@ -92,7 +97,8 @@ class Words:
     A label is today's, from `vocabulary`; else the one stored with the fact or as evidence,
     marked `at_mint`; else the dcid itself, with a gap naming the label. `family` words the
     two parties of a flow. With `v2` the description links the routes of `/v2`, which serve the
-    versions stored there, and `parties` (`party_nouns`) gives its steps the sentences of `/v2`.
+    versions stored there, `parties` (`party_nouns`) gives its steps the sentences of `/v2`, and
+    `counts` (`party_counts`) tells the sides of a share apart in them.
     """
 
     vocabulary: Vocabulary
@@ -101,6 +107,7 @@ class Words:
     gaps: list[str] = field(default_factory=list)
     v2: bool = False
     parties: PartyNouns | None = None
+    counts: PartyCounts = field(default_factory=dict)
 
     @classmethod
     def for_record(
@@ -1053,13 +1060,14 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
 PLACE_PROPERTY: Final = "observationAbout"
 """The property naming the place a variable without flow roles is about."""
 
-_COUNTRY = RoleNoun(singular="country", plural="countries", preposition="in")
 _PLACE = RoleNoun(singular="place", plural="places", preposition="in")
 
 
 def _place_noun(places: Collection[str]) -> RoleNoun | None:
     """What `places` are where every one is a country, `None` where one is not or none is listed."""
-    return _COUNTRY if places and all(each.startswith(COUNTRY_PREFIX) for each in places) else None
+    return (
+        COUNTRY_NOUN if places and all(each.startswith(COUNTRY_PREFIX) for each in places) else None
+    )
 
 
 def _all_values(dimension: DimensionFacts) -> list[str]:
@@ -1092,6 +1100,25 @@ def party_nouns(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) ->
             for role in roles
         }
     return nouns
+
+
+def party_counts(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) -> PartyCounts:
+    """How many parties of a flow fill each role in the version of each of `records`, by its content
+    version, with the noun `party_nouns` has for them. A record that counts none is left out."""
+    return {
+        str(record.content_version): {
+            count.role: (
+                count.entities,
+                vocabulary.roles(
+                    None if record.variables is None else record.variables.family
+                ).noun(axis),
+            )
+            for count in counts
+            if (axis := axis_for_role(count.role)) is not None
+        }
+        for record in records
+        if (counts := record.series.entities_by_role) is not None
+    }
 
 
 def documentation_link(ref: str, *, v2: bool = False) -> str:

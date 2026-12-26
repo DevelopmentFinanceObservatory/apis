@@ -38,16 +38,19 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity.core import IdentityError
 from pydantic import MISSING
 
 from dfo_apis.datasets.analysis.builds.lines import (
     PARTY_WORDS,
+    PERIOD,
     by_items,
     by_words,
     is_level,
     pairs_of,
+    years_operation,
 )
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
@@ -56,7 +59,12 @@ from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, Publis
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.stores.database.stored_facts import build_facts
-from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
+from dfo_apis.stores.database.v2_versions import (
+    Naming,
+    Version,
+    covered_years,
+    get_namings,
+)
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.derived import bound_offset
 from dfo_apis.stores.specs.errors import SpecRegistryError
@@ -66,6 +74,7 @@ from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, fitted
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.records.steps import Step, VersionRef
 from dfo_data_tools.description.text.steps_text import (
+    PartyCounts,
     PartyNouns,
     closed_name,
     cut_name,
@@ -131,7 +140,8 @@ class _Output:
     the words of the steps over it that say what the values are of it (`lead_of`), the base datasets
     under it, and the one member that each column has in all of them, where a filter leaves one.
     `split` are the code columns, each with the level its codes are rolled up to, or `None` where
-    each code is apart."""
+    each code is apart. `years` are the first and last year that its rows can have, `None` where
+    they are not known or a step made one value of several."""
 
     step: str
     variables: tuple[_Written, ...] = ()
@@ -139,6 +149,7 @@ class _Output:
     bases: frozenset[str] = frozenset()
     members: Mapping[str, str] = field(default_factory=dict)
     split: Mapping[str, int | None] = field(default_factory=dict)
+    years: tuple[int, int] | None = None
 
 
 @dataclass
@@ -146,7 +157,8 @@ class _Calculation:
     """The steps of a version and of every calculation under it, in one list. `versions` and
     `definitions` are the rows of them all (`_read_lineage`). Without `led` no name says that its
     values are ranks, none that they are changes unless a later step of two sides reads them, and
-    none its prices."""
+    none its prices. `summed` has the years that each `aggregate` that makes one value of several
+    years reads, by the id of its step, where they are known."""
 
     versions: Mapping[str, Naming]
     definitions: Mapping[str, Mapping[str, Any]]
@@ -154,6 +166,7 @@ class _Calculation:
     steps: list[Step] = field(default_factory=list)
     written: list[_Written] = field(default_factory=list)
     outputs: dict[str, _Output] = field(default_factory=dict)
+    summed: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     def output(self, version_id: str) -> _Output:
         if version_id not in self.outputs:
@@ -169,6 +182,7 @@ class _Calculation:
                 own=own,
                 bases=frozenset({version.dataset_id}),
                 split=_sets_of_codes(self.definitions[version.dataset_id]),
+                years=version.years,
             )
         ids = {step: ref for ref, step in version.written_by.items()}
         outputs = {name: self.output(read) for name, read in version.inputs.items()}
@@ -187,8 +201,14 @@ class _Calculation:
             if not self.led and step.get("output") == "position":
                 params["params"].pop("per_period")
             made = self._add(op=step["op"], input=read.step, **params)
+            if step["op"] == "aggregate" and years_operation(step) and read.years is not None:
+                self.summed[made] = read.years
             output = replace(
-                read, step=made, members=_members(step, read), split=_split(step, read)
+                read,
+                step=made,
+                members=_members(step, read),
+                split=_split(step, read),
+                years=_years(step, read.years),
             )
             if (lead := lead_of(self.steps[-1])) is None or not self.led:
                 return output
@@ -209,6 +229,7 @@ class _Calculation:
             for column, level in read.split.items()
             if step["op"] == "share" or other.split.get(column, -1) == level
         }
+        years = _both(read.years, other.years)
         if step["op"] == "join":
             made = self._add(op="join", inputs={"left": read.step, "right": other.step}, **params)
             return _Output(
@@ -217,6 +238,7 @@ class _Calculation:
                 tuple(dict.fromkeys((*read.own, *other.own))),
                 bases,
                 split=split,
+                years=years,
             )
         if step["op"] == "share":
             made = self._add(
@@ -242,7 +264,7 @@ class _Calculation:
             )
         variable = _Written(made, ref)
         self.written.append(variable)
-        return _Output(made, (variable,), bases=bases, split=split)
+        return _Output(made, (variable,), bases=bases, split=split, years=years)
 
     def _add(self, **members: Any) -> str:
         made = Step(id=f"s{len(self.steps)}", **members)
@@ -283,6 +305,47 @@ def _members(step: Mapping[str, Any], read: _Output) -> Mapping[str, str]:
         if where["column"] in PARTY_WORDS and len(where.get("in", ())) == 1:
             return {**read.members, where["column"]: where["in"][0]}
     return read.members
+
+
+def _both(one: tuple[int, int] | None, other: tuple[int, int] | None) -> tuple[int, int] | None:
+    """The years in both of two spans, `None` where one is not known or they share none."""
+    if one is None or other is None:
+        return None
+    first, last = max(one[0], other[0]), min(one[1], other[1])
+    return (first, last) if first <= last else None
+
+
+def _years(step: Mapping[str, Any], read: tuple[int, int] | None) -> tuple[int, int] | None:
+    """The years that the rows of `step`, which reads rows of the years `read`, can have
+    (`_Output.years`)."""
+    if step["op"] == "growth" or years_operation(step) is not None or read is None:
+        return None
+    if step["op"] == "rank":
+        period = step.get("period", "latest")
+        start, end = (
+            (period.get("from"), period.get("to"))
+            if isinstance(period, Mapping)
+            else (period, period)
+        )
+        if period == "all":
+            return read
+        known = isinstance(start, int) and isinstance(end, int)
+        return _both(read, (start, end)) if known else None
+    if step["op"] != "filter" or step["where"]["column"] != PERIOD:
+        return read
+    first, last = read
+    match step["where"]:
+        case {"comparison": "=", "value": int(year)}:
+            return _both(read, (year, year))
+        case {"comparison": ">=", "value": int(year)}:
+            return _both(read, (year, last))
+        case {"comparison": ">", "value": int(year)}:
+            return _both(read, (year + 1, last))
+        case {"comparison": "<=", "value": int(year)}:
+            return _both(read, (first, year))
+        case {"comparison": "<", "value": int(year)}:
+            return _both(read, (first, year - 1))
+    return None
 
 
 def _sets_of_codes(definition: Mapping[str, Any]) -> dict[str, int | None]:
@@ -562,14 +625,27 @@ class CalculationWords:
     steps: Sequence[Step] | None
     name: str | None
 
-    def sentence(self, parties: PartyNouns) -> str | None:
+    def sentence(
+        self,
+        parties: PartyNouns,
+        *,
+        counts: PartyCounts = MappingProxyType({}),
+        zero_year: bool = False,
+    ) -> str | None:
         """What the last step does and to what, in the words that the description of a card gives
         that step, or `name` where the steps are not known. `parties` are the nouns of the parties
-        of each base version, by its id."""
+        of each base version, by its id, and `counts` how many it has. `zero_year` says that the
+        last step counts a year without a figure as zero."""
         if self.steps is None:
             return None if self.name is None else as_label(self.name)
         vocabulary = release_vocabulary({**self.titles, **self.labels})
-        served = describe_steps(self.steps, vocabulary, parties=parties).served
+        served = describe_steps(
+            self.steps,
+            vocabulary,
+            parties=parties,
+            counts=counts,
+            zero_years={self.steps[-1].id} if zero_year else (),
+        ).served
         return str(served[-1]["text"]) if served else None
 
 
@@ -596,15 +672,18 @@ def calculation_words(
     return CalculationWords(
         titles={ref: name for ref, name in named.items() if ref in bases},
         labels={ref: name for ref, name in named.items() if ref not in bases},
-        steps=_steps_under(last, calculation.steps),
+        steps=_steps_under(last, calculation.steps, summed=calculation.summed),
         name=step_names(calculation.steps, release_vocabulary(named)).get(last),
     )
 
 
-def _steps_under(last: str, steps: Sequence[Step]) -> list[Step] | None:
+def _steps_under(
+    last: str, steps: Sequence[Step], *, summed: Mapping[str, tuple[int, int]]
+) -> list[Step] | None:
     """The step `last` of `steps` and those it reads, directly or through others, in their order,
-    each with the parameters its sentence reads. `None` where the sentence of a `growth` would
-    lack its periods."""
+    each with the parameters its sentence reads, by the names the engine records them under.
+    `summed` are the years of each aggregate (`_Calculation`). `None` where the sentence of a
+    `growth` would lack its periods."""
     by_id = {step.id: step for step in steps}
     under: set[str] = set()
     unread = [last]
@@ -631,9 +710,16 @@ def _steps_under(last: str, steps: Sequence[Step]) -> list[Step] | None:
             params["order"] = "ascending" if stated.get("order") == "asc" else "descending"
             if isinstance(stated.get("limit"), int):
                 params["limit"] = stated["limit"]
+            if "partition_by" in stated:
+                params["partition_by"] = stated["partition_by"]
+        elif step.op == "aggregate":
+            apart = [] if years_operation({"op": step.op, **stated}) else [TIME_PERIOD_COLUMN]
+            params |= {"aggregation": stated["operation"], "group_by": [*by_words(stated), *apart]}
+            if step.id in summed:
+                start, end = summed[step.id]
+                params |= {"start": str(start), "end": str(end)}
         elif "by" in stated:
-            paired = step.inputs is not MISSING
-            params["by"] = [*(pairs_of(stated["by"]) if paired else by_words(stated))]
+            params["by"] = [*pairs_of(stated["by"])]
         updated: dict[str, Any] = {"params": params or MISSING}
         if step.op == "compare" and step.inputs is not MISSING:
             # Each side of a comparison is stated, also where no filter narrows it to a party.
@@ -878,6 +964,7 @@ def naming_of(version: Version) -> Naming:
         resolved=resolved_variables(version),
         citation=cast("Sequence[Mapping[str, object]] | None", version.facts.get("citation")),
         dimensions=cast("Sequence[Mapping[str, object]] | None", version.facts.get("dimensions")),
+        years=covered_years(version.facts.get("coverage")),
     )
 
 

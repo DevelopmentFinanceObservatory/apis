@@ -1591,7 +1591,43 @@ def _keeping(*predicates: dict[str, Any]) -> Step:
             "above 10.",
             "above 10.",
         ),
+        *(
+            (
+                _keeping({"column": "value", "op": "gt", "operand": operand}),
+                _FLOW,
+                f"above {said}.",
+                f"above {operand}.",
+            )
+            for operand, said in (
+                (1_000_000_000_000, "1 trillion"),
+                (12_345_678, "12,345,678"),
+                (0.12345, "0.12345"),
+            )
+        ),
         (_keeping(*[_FROM_GBR] * 4), _FLOW, "meet 4 conditions.", "meet 4 conditions."),
+        *(
+            (
+                _counting("aggregate", params={"aggregation": operation, **params}),
+                _FLOW,
+                f"Took the {said} of gross ODA disbursements{over}, skipping absent values.",
+                "Aggregated gross ODA disbursements, skipping absent values.",
+            )
+            for operation, params, said, over in (
+                ("mean", {"start": "2015", "end": "2022"}, "average", " from 2015 to 2022"),
+                ("max", {"start": "2022", "end": "2022"}, "highest value", " in 2022"),
+                ("min", {}, "lowest value", " over all its years"),
+                ("sum", {"group_by": ["time_period"]}, "total", " for each year"),
+            )
+        ),
+        (
+            _counting(
+                "rank",
+                params={"rank_by": ["financingProvider"], "partition_by": ["financingRecipient"]},
+            ),
+            _PAIR,
+            "Ranked providers by gross ODA disbursements.",
+            "Ranked entities by gross ODA disbursements.",
+        ),
         (
             _counting("select", params={"window": {"start": "2018/2022", "end": "2018/2022"}}),
             _FLOW,
