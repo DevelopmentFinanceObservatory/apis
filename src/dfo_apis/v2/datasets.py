@@ -144,6 +144,7 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
+from dfo_apis.v2.frame_timing import frame_timing
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,
@@ -701,21 +702,23 @@ def drawing_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -
 
     @router.get(REFERENCE_PATH)
     @page_handler
-    def get_saved_reference(dataset_id: str, version_id: str, request: Request) -> Response:
+    def get_saved_reference(
+        dataset_id: str, version_id: str, request: Request, expand: Literal["timing"] | None = None
+    ) -> Response:
         with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
             found = saved_frames.resolve_saved_frame(
                 tx, dataset_id=dataset_id, version_id=version_id
             )
-        if found is None:
-            raise ProblemError(
-                "version_unknown",
-                detail="No saved frame is available.",
-                headers={"Cache-Control": "no-store"},
-            )
-        dataset, version = found
-        return cached_response(
-            request, _dumps({"dataset": dataset, "version": version}), CacheClass.NO_STORE
-        )
+            if found is None:
+                raise ProblemError(
+                    "version_unknown",
+                    detail="No saved frame is available.",
+                    headers={"Cache-Control": "no-store"},
+                )
+            body: dict[str, object] = {"dataset": found.dataset, "version": found.version}
+            if expand == "timing":
+                body["timing"] = frame_timing(tx, found)
+        return cached_response(request, _dumps(body), CacheClass.NO_STORE)
 
     @router.get(DRAWING_PATH)
     @page_handler

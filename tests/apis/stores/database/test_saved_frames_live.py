@@ -34,7 +34,8 @@ def _put(tx, n, *, dataset=_DATASET, digest=_DIGEST, **kwargs):
 
 
 def _resolve(tx, dataset, version):
-    return resolve_saved_frame(tx, dataset_id=dataset, version_id=version)
+    saved = resolve_saved_frame(tx, dataset_id=dataset, version_id=version)
+    return (saved.dataset, saved.version) if saved else None
 
 
 def test_exact_and_pinned_pairs_never_follow_latest(store):  # noqa: F811

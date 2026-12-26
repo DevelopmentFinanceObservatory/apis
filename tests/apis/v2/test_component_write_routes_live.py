@@ -4818,20 +4818,35 @@ def test_answer_page_rechecks_a_takedown_even_with_an_old_validator(
     store, presentation, tmp_path, monkeypatch, snapshot
 ):
     client, rig = _writer_client(store, presentation, tmp_path)
-    owner = install_signer(tmp_path, monkeypatch)()
+    owner = install_signer(tmp_path, monkeypatch)(
+        tier="first-party", sub="curator", scope="components listed"
+    )
+    owner["Idempotency-Key"] = "answer-takedown-replay"
     version = version_fixtures._built(rig)["id"]
     body = _answer_page(rig.dataset, version if snapshot else None)
+    unlistable = client.post(_PATH, json={**body, "listed": True}, headers=owner)
+    assert (unlistable.status_code, unlistable.json()["code"]) == (400, "request_invalid")
     made = client.post(_PATH, json=body, headers=owner)
     assert made.status_code == 201, made.text
     path = made.headers["location"]
     read = client.get(path)
     assert read.status_code == 200 and read.headers["cache-control"] == "no-store, no-transform"
+    listing = client.get(_PATH, params={"owner": "me"}, headers=owner)
+    assert made.json()["id"] in {row["id"] for row in listing.json()["items"]}
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
     for headers in ({}, {"If-None-Match": read.headers["etag"]}):
         gone = client.get(path, headers=headers)
         assert (gone.status_code, gone.json()["code"]) == (410, "version_withdrawn")
         assert "answer" not in gone.json()
+    replay = client.post(_PATH, json=body, headers=owner)
+    assert (replay.status_code, replay.json().get("code")) == (410, "version_withdrawn")
+    assert "answer" not in replay.json()
+    assert listing.headers["cache-control"].startswith("no-store")
+    after = client.get(_PATH, params={"owner": "me"}, headers=owner)
+    assert after.status_code == 200 and made.json()["id"] not in {
+        row["id"] for row in after.json()["items"]
+    }
 
 
 def test_stored_search_share_is_private_and_rechecks_its_original_references(

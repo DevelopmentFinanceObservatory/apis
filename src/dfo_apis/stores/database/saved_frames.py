@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import cast
 
 from dfo_apis.stores.database import dataset_blocks, ops_proofs, pinned_map, v2_versions
@@ -14,9 +16,38 @@ _OPS = re.compile(r"ops_[0-9a-f]{32}\Z")
 _OCV = re.compile(r"ocv_[0-9a-f]{32}\Z")
 
 
-def resolve_saved_frame(
-    tx: Transaction, *, dataset_id: str, version_id: str
-) -> tuple[str, str] | None:
+@dataclass(frozen=True)
+class SavedFrame:
+    dataset: str
+    version: str
+    chain: frozenset[str]
+
+
+@dataclass(frozen=True)
+class FrameInput:
+    dataset: str
+    inputs: Mapping[str, str]
+    period: str | None
+
+
+def recorded_inputs(tx: Transaction, saved: SavedFrame) -> dict[str, FrameInput]:
+    """Read the recorded lineage without loading manifests or opening any data file."""
+    rows = tx.fetch_all(
+        "SELECT id, dataset_id, inputs, resolved_periods ->> 'period' AS period "
+        "FROM datasets.v2_version WHERE id = ANY(%s)",
+        (sorted(saved.chain),),
+    )
+    return {
+        cast(str, row["id"]): FrameInput(
+            cast(str, row["dataset_id"]),
+            cast(Mapping[str, str], row["inputs"]),
+            cast(str | None, row["period"]),
+        )
+        for row in rows
+    }
+
+
+def resolve_saved_frame(tx: Transaction, *, dataset_id: str, version_id: str) -> SavedFrame | None:
     """Find one proven exact version, refusing missing, ambiguous or unsafe references.
 
     This is a read of stored evidence only. A proof of an ops definition by itself says
@@ -119,4 +150,4 @@ def resolve_saved_frame(
         is not None
     ):
         return None
-    return target
+    return SavedFrame(target[0], target[1], kept.chains[target[1]])
