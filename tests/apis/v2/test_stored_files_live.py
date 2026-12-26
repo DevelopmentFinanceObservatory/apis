@@ -762,7 +762,8 @@ def test_local_media_links_need_the_configured_emulator(store, monkeypatch):  # 
     assert client.get(_path(), headers=headers).status_code == 503
 
 
-def test_a_replaced_saved_file_names_the_readable_successor(store):  # noqa: F811
+@pytest.mark.parametrize("cause", ["direct", "mapped", "independent", "prior"])
+def test_a_replaced_saved_file_names_the_readable_successor(store, cause):  # noqa: F811
     signer = _Signer()
     with store.transaction() as tx:
         _seed(tx)
@@ -776,7 +777,26 @@ def test_a_replaced_saved_file_names_the_readable_successor(store):  # noqa: F81
             "VALUES (%s, 'test', 'replaced', %s)",
             (_cv(3), _cv(4)),
         )
+        if cause != "direct":
+            # A replacement closes its pinned legacy pair in the same transaction.
+            assert pinned_map.revoke_pairs(tx, [(_DATASET, _VERSION, "replaced")])
+            tx.execute(
+                "INSERT INTO datasets.takedown_cause (closed, root, why, set_by, set_at) "
+                "VALUES (%s, %s, 'rows', 'test', now() - %s * interval '1 day')",
+                (f"{_DATASET}@{_VERSION}", _cv(3), int(cause == "prior")),
+            )
+            if cause == "independent":
+                tx.execute(
+                    "INSERT INTO datasets.takedown_cause (closed, root, why, set_by) "
+                    "VALUES (%s, %s, 'made_from', 'test')",
+                    (f"{_DATASET}@{_VERSION}", _cv(8)),
+                )
     response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    if cause in {"independent", "prior"}:
+        assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+        assert "next" not in response.json()
+        assert signer.calls == []
+        return
     assert (response.status_code, response.json()["code"]) == (410, "version_replaced")
     assert response.json()["next"] == [
         {"method": "GET", "href": f"/v2/datasets/{_DATASET}/versions/{_cv(4)}"}
