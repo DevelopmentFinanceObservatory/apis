@@ -6,7 +6,7 @@ first: each root names a dataset version (`replay_verdict.Replayable`), and its 
 the version 2 dataset `datasets.id_map` gives it with kind `spec_v1`, or to itself when the
 registry records it at identity version 2. Each mapped dataset must have a head that is not
 stale and was built under the release the proof runs on, read for the lines its definition
-gives (`build.input_lines`) and the columns of its frame as the derived build reads it, summed
+gives (`stored_inputs.input_lines`) and the columns of its frame as the derived build reads it, summed
 over its slots as `tree.derived_request` states: its role columns (`planning.role_columns`),
 which name each column a step states, and every column, which a rolling population binds.
 
@@ -82,10 +82,8 @@ from dfo_analysis_engine.spec.recipe import (
 )
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, type_column
 from dfo_apis.datasets.analysis.builds.build import (
-    InputUnreadable,
     StoredVersions,
     grouped_frame,
-    input_lines,
     without_columns,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
@@ -97,6 +95,7 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     decompile,
     structural_proof,
 )
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, input_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import PINNED_FILE
 from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, output_digest

@@ -35,7 +35,7 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -396,8 +396,8 @@ def variable_labels(
         return written_labels(
             refs,
             codes=codes,
-            version=None if version is None else _naming(version),
-            datasets=datasets,
+            version=None if version is None else naming_of(version),
+            lineage=None if datasets is None else stored_lineage(datasets, deadline=deadline),
             enrichment=_ReaderLabels(enrichment),
             deadline=deadline,
             units=units,
@@ -438,7 +438,7 @@ def written_labels(
     *,
     codes: Mapping[str, str | None] = MappingProxyType({}),
     version: Naming | None,
-    datasets: DatasetStore | None,
+    lineage: ReadLineage | None,
     enrichment: LabelLookup,
     deadline: float | None,
     units: Iterable[str] = (),
@@ -468,14 +468,13 @@ def written_labels(
     if not wanted and not ((plain or codes) and computed):
         return {}
     labels = dict.fromkeys(wanted, CALCULATED)
-    if version is None or datasets is None:
+    if version is None or lineage is None:
         return labels
     if led:
         enrichment = PublisherNames(enrichment)
-    with datasets.transaction(deadline=deadline) as tx:
-        versions, definitions = _read_lineage(
-            tx, version, also=[ref.partition(".")[0] for ref in wanted if ref.startswith(_SUM)]
-        )
+    versions, definitions = lineage(
+        version, also=[ref.partition(".")[0] for ref in wanted if ref.startswith(_SUM)]
+    )
     names: Mapping[str, str] = {}
     titles: Mapping[str, str] = {}
     output = _Output("")
@@ -541,7 +540,7 @@ class CalculationWords:
 def calculation_words(
     version: Naming,
     *,
-    datasets: DatasetStore,
+    lineage: ReadLineage,
     enrichment: LabelLookup,
     deadline: float | None,
 ) -> CalculationWords | None:
@@ -551,8 +550,7 @@ def calculation_words(
     Raises:
         As `written_labels`.
     """
-    with datasets.transaction(deadline=deadline) as tx:
-        versions, definitions = _read_lineage(tx, version, also=())
+    versions, definitions = lineage(version, also=())
     if version.version_id not in versions:
         return None
     calculation = _Calculation(versions, definitions)
@@ -702,7 +700,6 @@ def _base_titles(
     """What each base dataset under the calculation is called, by its id, with the graph's name of
     each member that a filter keeps and the code index does not name."""
     titles: dict[str, str] = {}
-    alone: dict[str, str] = {}
     index = current_release().views.code_index
     for version in calculation.versions.values():
         if version.inputs:
@@ -715,16 +712,7 @@ def _base_titles(
             for ref in version.resolved:
                 title = with_publisher_name(title, ref.removeprefix("dcid:"))
         titles[version.dataset_id] = title or DATA
-        if not title and len(version.resolved) == 1:
-            alone[version.dataset_id] = version.resolved[0].removeprefix("dcid:")
-    members = {
-        ref
-        for definition in calculation.definitions.values()
-        for step in definition.get("steps", ())
-        if step["op"] == "filter" and len(step["where"].get("in", ())) <= _NAMED_MEMBERS
-        for ref in step["where"].get("in", ())
-        if index.code_by_dcid(ref) is None
-    }
+    alone, members = _named_by_the_graph(calculation.versions, calculation.definitions)
     refs = sorted(members | set(alone.values()))
     fields = enrichment.lookup(refs, deadline=deadline) if refs else {}
     named = {ref: label for ref in refs if (label := fields.get(ref, {}).get("label"))}
@@ -732,6 +720,63 @@ def _base_titles(
     if calculation.led:
         titles = _priced_apart(titles, calculation)
     return {**{ref: label for ref, label in named.items() if ref in members}, **titles}
+
+
+def _named_by_the_graph(
+    versions: Mapping[str, Naming], definitions: Mapping[str, Mapping[str, Any]]
+) -> tuple[dict[str, str], set[str]]:
+    """The one variable of each base dataset that has no title but its name, by dataset id, and
+    each member that a filter keeps and the code index does not name."""
+    index = current_release().views.code_index
+    alone = {
+        version.dataset_id: version.resolved[0].removeprefix("dcid:")
+        for version in versions.values()
+        if not version.inputs
+        and len(version.resolved) == 1
+        and not (version.sentence or family_name(definitions[version.dataset_id], index=index))
+    }
+    members = {
+        ref
+        for definition in definitions.values()
+        for step in definition.get("steps", ())
+        if step["op"] == "filter" and len(step["where"].get("in", ())) <= _NAMED_MEMBERS
+        for ref in step["where"].get("in", ())
+        if index.code_by_dcid(ref) is None
+    }
+    return alone, members
+
+
+@dataclass(frozen=True)
+class LabelsRead:
+    """The graph's labels in `fields`, which `labels_under` read of `enrichment`, or why it could
+    not, which each lookup then raises. A ref it did not read is looked up when it is asked for."""
+
+    enrichment: LabelLookup
+    fields: Mapping[str, Mapping[str, str]]
+    failure: Exception | None = None
+
+    def lookup(
+        self, refs: Sequence[str], *, deadline: float | None = None
+    ) -> Mapping[str, Mapping[str, str]]:
+        if self.failure is not None:
+            raise self.failure
+        unread = [ref for ref in refs if ref not in self.fields]
+        others = self.enrichment.lookup(unread, deadline=deadline) if unread else {}
+        return {**{ref: self.fields[ref] for ref in refs if ref in self.fields}, **others}
+
+
+def labels_under(
+    version: Naming, *, lineage: ReadLineage, enrichment: LabelLookup, deadline: float | None
+) -> LabelsRead:
+    """Every label of the graph that `written_labels` and `calculation_words` look up for
+    `version`. They rest on its definition and its inputs, so a build reads them before it computes
+    its rows. A failed read is raised where a name needs it."""
+    try:
+        alone, members = _named_by_the_graph(*lineage(version, also=()))
+        refs = sorted(members | set(alone.values()))
+        return LabelsRead(enrichment, enrichment.lookup(refs, deadline=deadline) if refs else {})
+    except Exception as exc:
+        return LabelsRead(enrichment, {}, failure=exc)
 
 
 def _priced_apart(titles: Mapping[str, str], calculation: _Calculation) -> dict[str, str]:
@@ -788,7 +833,8 @@ def _vocabulary(labels: Mapping[str, str]) -> Vocabulary:
     )
 
 
-def _naming(version: Version) -> Naming:
+def naming_of(version: Version) -> Naming:
+    """What the names of the variables of the stored `version` rest on."""
     sentence = version.facts.get("sentence")
     return Naming(
         version_id=version.version_id,
@@ -798,6 +844,27 @@ def _naming(version: Version) -> Naming:
         written_by=cast("Mapping[str, str]", version.facts.get(WRITTEN_BY) or {}),
         resolved=resolved_variables(version),
     )
+
+
+class ReadLineage(Protocol):
+    """Gives `version` and every version under it by id, and their definitions and those of the
+    datasets `also` by dataset id, as `_read_lineage` does."""
+
+    def __call__(
+        self, version: Naming, *, also: Collection[str]
+    ) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]: ...
+
+
+def stored_lineage(datasets: DatasetStore, *, deadline: float | None) -> ReadLineage:
+    """The lineages that `datasets` stores, each read in a transaction of its own."""
+
+    def read(
+        version: Naming, *, also: Collection[str]
+    ) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]:
+        with datasets.transaction(deadline=deadline) as tx:
+            return _read_lineage(tx, version, also=also)
+
+    return read
 
 
 def _read_lineage(
@@ -829,6 +896,8 @@ def _read_lineage(
 __all__ = [
     "CALCULATED",
     "CalculationWords",
+    "LabelsRead",
+    "ReadLineage",
     "as_label",
     "calculation_words",
     "facts_ids",
@@ -837,9 +906,12 @@ __all__ = [
     "frame_variables",
     "is_calculated",
     "joined_within_label_max",
+    "labels_under",
     "named_facts",
+    "naming_of",
     "resolved_variables",
     "step_names",
+    "stored_lineage",
     "variable_labels",
     "written_labels",
 ]

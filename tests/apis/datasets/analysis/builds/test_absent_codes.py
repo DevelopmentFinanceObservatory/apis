@@ -21,6 +21,7 @@ from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes, passes
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.shared_series import certain_faults
+from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
@@ -36,6 +37,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds._inputs import no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -170,23 +172,24 @@ def _stored(
     monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
     parties = {"provider": ["country/USA"], "recipient": ["country/KEN"]}
     source = StoredVersions(
-        store=cast(Any, None),
+        stored_inputs=no_store(
+            definitions={
+                _A.dataset_id: {
+                    "identity_version": 2,
+                    "roles": parties,
+                    "shape": {"variable": resolved[0]},
+                    "facets": {"provenance": _LEDGER},
+                    "window": {"kind": "all"},
+                }
+            }
+        ),
         reads={},
         enrichment=cast(Any, None),
         groupby_index=index,
         coverage=lambda: _HELD_COVERAGE,
         checks_codes=True,
-        definitions={
-            _A.dataset_id: {
-                "identity_version": 2,
-                "roles": parties,
-                "shape": {"variable": resolved[0]},
-                "facets": {"provenance": _LEDGER},
-                "window": {"kind": "all"},
-            }
-        },
     )
-    source.versions[_A.version_id] = cast(
+    source.stored_inputs.versions[_A.version_id] = cast(
         Any,
         SimpleNamespace(
             dataset_id=_A.dataset_id,
@@ -483,7 +486,7 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
     filtered = _definition(kept)
     stored = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
     base = _source(monkeypatch, **base)
-    whole = base.stored_frame(base.versions[_A.version_id])
+    whole = base.stored_frame(base.stored_inputs.versions[_A.version_id])
     [predicate] = kept_by_filters(filtered)[_A.dataset_id][0]
     words = {"origin": "financingProvider", "destination": "financingRecipient"}
     word = words.get(predicate["column"], predicate["column"])
@@ -492,20 +495,18 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
     monkeypatch.setattr(
         build, "read_version_frame", lambda version, *, reads: left if version.inputs else whole
     )
-    base.definitions[stored.dataset_id] = filtered
-    base.versions[stored.version_id] = cast(
+    base.stored_inputs.definitions[stored.dataset_id] = filtered
+    base.stored_inputs.versions[stored.version_id] = cast(
         Any,
         SimpleNamespace(
             dataset_id=stored.dataset_id,
             version_id=stored.version_id,
             inputs={"a": _A.version_id},
-            facts={"coverage": {"rows": base.rows(base.versions[_A.version_id])}},
+            facts={"coverage": {"rows": base.rows(base.stored_inputs.versions[_A.version_id])}},
             manifest=None,
         ),
     )
-    monkeypatch.setattr(
-        StoredVersions, "recorded_definition", lambda *_: (filtered, _UNNAMED), raising=True
-    )
+    monkeypatch.setattr(StoredInputs, "calculation", lambda *_: (filtered, _UNNAMED), raising=True)
     above = {side: "kept" for side in ("input", "of") if side in step}
 
     def answer(definition, version, lines):
@@ -1062,10 +1063,12 @@ def test_an_amount_added_twice_is_found_beside_a_dropped_line(monkeypatch, last_
     source = _source(
         monkeypatch, **{"last_year": last_year, "uganda": uganda, "net": net, **stored}
     )
-    source.definitions[other.dataset_id] = source.definitions[_A.dataset_id]
-    same = SimpleNamespace(**vars(source.versions[_A.version_id]))
+    source.stored_inputs.definitions[other.dataset_id] = source.stored_inputs.definitions[
+        _A.dataset_id
+    ]
+    same = SimpleNamespace(**vars(source.stored_inputs.versions[_A.version_id]))
     same.dataset_id, same.version_id = other.dataset_id, other.version_id
-    source.versions[other.version_id] = cast(Any, same)
+    source.stored_inputs.versions[other.version_id] = cast(Any, same)
     source = source.reading(definition)
     part = PlaceOverlap(places=("country/KEN", _UGANDA), shared="country/KEN")
     memberships = replace(source.memberships, places=lambda refs: [part])

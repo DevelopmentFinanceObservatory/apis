@@ -3898,6 +3898,81 @@ def test_a_stored_derive_reads_each_dataset_once_whatever_its_aliases(
     assert costs[eight].requests == 512 * costs[single].requests
 
 
+def test_a_first_build_reads_its_lineage_once_and_its_inputs_before_it_holds_memory(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """At every depth a build opens as many transactions, asks once whether its dataset has a
+    version, and reads the descriptions of its inputs and the names its filters keep before the
+    permit of its run."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    kept = {"column": "recipient", "in": ["country/KEN"]}
+    opened: list[str] = []
+    held: list[bool] = []
+
+    def recorded(owner: object, name: str, told: Callable[..., str | None]) -> None:
+        inner = getattr(owner, name)
+
+        def call(*args, **kwargs):
+            if held and (said := told(*args)):
+                opened.append(f"{said}, permit {held[-1]}")
+            return inner(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, call)
+
+    recorded(LiveDatasetStore, "transaction", lambda *_: "transaction")
+    recorded(v2_versions, "has_version", lambda *_: "has_version")
+    recorded(v2_versions, "get_descriptions", lambda *_: "descriptions")
+    recorded(
+        EnrichmentLookup,
+        "lookup",
+        lambda _, refs, *__: (
+            "names" if set(refs) <= {"MalariaGrantDisbursements", "country/KEN"} else "cells"
+        ),
+    )
+    permit_of, build = derived_build.derived_permit, v2_jobs.build_derived
+
+    def derived_permit(deps):
+        @contextlib.contextmanager
+        def permit(price):
+            with permit_of(deps)(price):
+                held.append(True)
+                try:
+                    yield
+                finally:
+                    held.pop()
+
+        return permit
+
+    def built(**kwargs):
+        opened.clear()
+        held.append(False)
+        try:
+            return build(**kwargs)
+        finally:
+            held.clear()
+            reads.append(sorted(opened))
+
+    monkeypatch.setattr(derived_build, "derived_permit", derived_permit)
+    monkeypatch.setattr(v2_jobs, "build_derived", built)
+    reads: list[list[str]] = []
+    dataset = base
+    for depth in range(3):
+        step = {"as": f"kept{depth}", "op": "filter", "input": "aid", "where": kept}
+        dataset = _derived(rig, {"inputs": {"aid": dataset}, "steps": [step]})
+        assert _build(rig, dataset).status_code == 201
+
+    assert len(reads) == 3
+    assert reads[0] == reads[1] == reads[2]
+    # The names of the rows' own cells rest on the run, so the graph is read for them inside it.
+    assert [each for each in reads[0] if not each.startswith("transaction")] == [
+        "cells, permit True",
+        "descriptions, permit False",
+        "has_version, permit True",
+        "names, permit False",
+    ]
+
+
 @pytest.mark.parametrize(
     "steps",
     [

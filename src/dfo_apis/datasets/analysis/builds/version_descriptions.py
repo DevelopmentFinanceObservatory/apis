@@ -16,7 +16,8 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from dfo_apis.datasets.analysis.builds.description import calculation_description
-from dfo_apis.datasets.analysis.builds.variable_names import calculation_words
+from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
+from dfo_apis.datasets.analysis.builds.variable_names import calculation_words, stored_lineage
 from dfo_apis.datasets.versions.manifests.description_facts import bounded_text, series_figures
 from dfo_apis.datasets.versions.manifests.description_record import backfill_record
 from dfo_apis.datasets.versions.manifests.description_steps import named_refs, with_labels
@@ -130,12 +131,10 @@ class DescriptionReads:
         whose title it would state."""
         words = calculation_words(
             v2_versions.Naming(version.version_id, version.dataset_id, version.inputs),
-            datasets=self.datasets,
+            lineage=stored_lineage(self.datasets, deadline=self.deadline),
             enrichment=self.enrichment,
             deadline=self.deadline,
         )
-        from dfo_apis.datasets.analysis.builds.build import input_continuations
-
         with self.datasets.transaction(deadline=self.deadline) as tx:
             bases = _bases_under(tx, version.inputs.values())
             if len(_served(tx, bases)) < len(bases):

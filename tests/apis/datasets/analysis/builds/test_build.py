@@ -1,6 +1,6 @@
 """The derived build's facts (`build.derived_facts`) over frames the engine computed, and the
 continuations a derived build reads from the versions under its inputs
-(`build.input_continuations`)."""
+(`stored_inputs.input_continuations`)."""
 
 from __future__ import annotations
 
@@ -22,11 +22,11 @@ from dfo_apis.datasets.analysis.builds.build import (
     StoredVersions,
     derived_facts,
     half_start,
-    input_continuations,
     resolution,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -39,6 +39,7 @@ from dfo_apis.v2.contract import warning_params
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds._inputs import inputs_of, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -425,13 +426,14 @@ def flow_source(
     roles: tuple[str, ...], flows: list[_Row], *, dataset_id: str = _A.dataset_id
 ) -> _Flows:
     source = _Flows(
-        store=cast(Any, None),
+        stored_inputs=no_store(),
         reads={},
         enrichment=cast(Any, None),
         groupby_index=current_release().views.code_index,
     )
     # `reading` copies the source by its dataclass fields, which these are not.
     _Flows.roles, _Flows.flows, _Flows.dataset_id = roles, flows, dataset_id
+    source.stored_inputs = inputs_of(source)
     return source
 
 
@@ -1693,14 +1695,13 @@ def _donors_source(
     )
     monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
     source = StoredVersions(
-        store=cast(Any, None),
+        stored_inputs=no_store(definitions={_A.dataset_id: stated}),
         reads={},
         enrichment=cast(Any, None),
         groupby_index=current_release().views.code_index,
-        definitions={_A.dataset_id: stated},
         **fields,
     )
-    source.versions[_A.version_id] = cast(
+    source.stored_inputs.versions[_A.version_id] = cast(
         Any,
         SimpleNamespace(
             dataset_id=_A.dataset_id,

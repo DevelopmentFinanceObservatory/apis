@@ -22,6 +22,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -59,7 +60,7 @@ _REPORTED = {(_FRA, _NET): range(2010, 2023)}
 
 
 @dataclass(kw_only=True)
-class _Aid(StoredVersions):
+class _Aid(OwnInputs, StoredVersions):
     rows_held: Sequence[_Row] = ()
     definition: Mapping[str, Any] | None = None
     variable: str = _NET
@@ -138,7 +139,7 @@ def _source(
     }
     return replace(
         _Aid(
-            store=cast(Any, None),
+            stored_inputs=no_store(),
             reads={},
             enrichment=cast(Any, None),
             groupby_index=current_release().views.code_index,

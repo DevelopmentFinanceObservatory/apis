@@ -31,6 +31,7 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     stored_bodies,
     write_redirects,
 )
+from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
 from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference
@@ -169,7 +170,7 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
         yield OpsProver(
             store=store,
             source=StoredVersions(
-                store=store,
+                stored_inputs=StoredInputs(store=store, code_index=get_index()),
                 reads={tier: artifacts.named_objects(tier) for tier in Tier},
                 enrichment=EnrichmentLookup(graph),
                 groupby_index=get_index(),

@@ -148,15 +148,14 @@ from dfo_apis.datasets.admission.admission import (
 )
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.analysis.builds.build import (
-    InputUnreadable,
     Recorded,
     build_derived,
     dataset_measure,
     derived_definition,
-    input_lines,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, ends_before_it_starts
 from dfo_apis.datasets.analysis.builds.variable_names import resolved_variables
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
@@ -242,7 +241,6 @@ from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.series_relations import at_one_date as held_at
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
@@ -972,12 +970,17 @@ def _derived_outcome(
             job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
             return None
 
+    stored_inputs = StoredInputs(
+        store=services.store, code_index=deps.code_index, definitions={job.dataset: definition}
+    )
+
     def build(stored_fault: AnalysisRefused | None = None) -> Publication:
         return build_derived(
             job=job,
             definition=definition,
             versions=versions,
             recorded=Recorded.of(recorded),
+            stored_inputs=stored_inputs,
             deps=deps,
             services=services,
             progress=progress,
@@ -1010,9 +1013,8 @@ def _derived_outcome(
             # The definition's steps passed `check_steps` when it was stored, so the call the
             # build made of them is at fault.
             raise
-        with services.store.transaction() as tx:
-            lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
-            held = _held_at_one_date(tx, versions, code_index=deps.code_index)
+        lines = stored_inputs.lines(versions)
+        held = _held_at_one_date(versions, stored_inputs=stored_inputs)
         if refused.code is RefusalCode.PLACE_LEVELS_MIXED and refused.verb == "rank":
             raise DefinitionNotBuildable(
                 levels_mixed_detail(
@@ -1045,18 +1047,16 @@ def _derived_outcome(
 
 
 def _held_at_one_date(
-    tx: Transaction, versions: Mapping[str, InputVersion], *, code_index: CodeIndex | None
+    versions: Mapping[str, InputVersion], *, stored_inputs: StoredInputs
 ) -> frozenset[str]:
     """The inputs among `versions` with a variable whose amounts are held at one date, such as a
     debt or a population, those that a stored calculation reads with them."""
-    if code_index is None:
+    if stored_inputs.code_index is None:
         return frozenset()
-    kind = partial(held_at, index=code_index)
+    kind = partial(held_at, index=stored_inputs.code_index)
 
     def held(version_id: str) -> bool:
-        version = v2_versions.get_version(tx, version_id)
-        if version is None:
-            return False
+        version = stored_inputs.version(version_id)
         return any(map(held, version.inputs.values())) or any(
             kind(variable) in (AtOneDate.MONEY, AtOneDate.PEOPLE)
             for variable in resolved_variables(version)

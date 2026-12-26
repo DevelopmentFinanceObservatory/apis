@@ -24,13 +24,14 @@ from dfo_analysis_engine.spec.recipe import (
     rolling_places,
 )
 from dfo_apis.datasets.analysis.builds import ops_proof as ops_proof_module
-from dfo_apis.datasets.analysis.builds.build import StoredVersions, input_lines
+from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     PROOF_CHECKS,
     OpsProver,
     Redirect,
     write_redirects,
 )
+from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs, input_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
@@ -714,7 +715,7 @@ def _source(
     rig: Any, store: LiveDatasetStore, *, reader: type[StoredVersions] = StoredVersions
 ) -> StoredVersions:
     return reader(
-        store=store,
+        stored_inputs=StoredInputs(store=store, code_index=rig.deps.code_index),
         reads=rig.runtime.build_services.reads,
         enrichment=rig.deps.enrichment,
         groupby_index=rig.deps.code_index,

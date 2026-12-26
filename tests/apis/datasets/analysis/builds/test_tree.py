@@ -27,13 +27,13 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
-    InputUnreadable,
     StoredVersions,
     grouped_frame,
     parties_left_out,
     summed_amounts,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines, output_lines
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     compared_inputs,
@@ -64,6 +64,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.output import formats, groupby_codes
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, inputs_of, no_store
 from tests.apis.datasets.frames.test_groupby import _profile
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -711,7 +712,7 @@ class _Stored(StoredVersions):
         inputs: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(
-            store=None,  # ty: ignore[invalid-argument-type]
+            stored_inputs=inputs_of(self),
             reads={},
             enrichment=None,  # ty: ignore[invalid-argument-type]
             groupby_index=index,
@@ -744,11 +745,11 @@ class _Stored(StoredVersions):
         return self.frames[version.version_id]
 
     def _definition(self, dataset_id: str):
-        if dataset_id not in self.definitions:
+        if dataset_id not in self.stored_inputs.definitions:
             raise InputUnreadable(f"dataset {dataset_id} has no stored definition")
-        return self.definitions[dataset_id]
+        return self.stored_inputs.definitions[dataset_id]
 
-    def recorded_definition(self, version, versions):
+    def calculation(self, version):
         raise InputUnreadable("no store")
 
 
@@ -1904,7 +1905,7 @@ def test_a_price_counts_what_the_values_add_up_only_where_a_step_compares_them()
 
 
 @dataclass(kw_only=True)
-class _Again(StoredVersions):
+class _Again(OwnInputs, StoredVersions):
     """`StoredVersions` over `frames` by version id, that of `_B` computed from `_C` by `steps`."""
 
     frames: Mapping[str, Frame]
@@ -1913,7 +1914,7 @@ class _Again(StoredVersions):
 
     def version(self, version_id: str):
         base = version_id != _B.version_id
-        row = self.versions[version_id] = SimpleNamespace(
+        row = self.stored_inputs.versions[version_id] = SimpleNamespace(
             dataset_id=version_id.replace("cv_", "spec_"),
             version_id=version_id,
             facts={"coverage": {"rows": self.frames[version_id].num_rows}},
@@ -1926,7 +1927,7 @@ class _Again(StoredVersions):
     def stored_frame(self, version) -> Frame:
         return self.frames[version.version_id]
 
-    def recorded_definition(self, version, versions):
+    def calculation(self, version):
         inputs = {"c": _C.dataset_id}
         return {"identity_version": 2, "inputs": inputs, "steps": self.steps}, {"c": self.lines}
 
@@ -1956,14 +1957,14 @@ def test_a_summed_input_less_a_stored_difference_names_what_both_add():
     index = fixture._index(extra=(), bare=False, absent_zero=False)
     index.parties = get_index().parties
     source = _Again(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=index,
         frames={_A.version_id: _sectors("201", "202"), _C.version_id: everyone},
         steps=steps,
     )
-    recorded, lines = source.recorded_definition(None, {})
+    recorded, lines = source.calculation(None)
     stored = compute_analysis(
         derived_request(recorded, versions={"c": _C}, lines=lines),
         source=source.reading(recorded),
@@ -2050,7 +2051,7 @@ def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_
     year = int(str(france[0]["time_period"]))
     steps = [{**step, "period": year} if step["op"] == "rank" else step for step in steps]
     source = _Again(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=index,
@@ -2061,7 +2062,7 @@ def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_
         steps=steps,
         lines=Lines(keys=frozenset({"recipient"}), columns=frozenset({"provider"}), base=True),
     )
-    recorded, lines = source.recorded_definition(None, {})
+    recorded, lines = source.calculation(None)
     stored = compute_analysis(
         derived_request(recorded, versions={"c": _C}, lines=lines),
         source=source.reading(recorded),
@@ -2236,13 +2237,12 @@ def test_a_total_over_unnamed_codes_counts_no_group_total_of_the_donors(monkeypa
         "steps": [{**_by("period"), "operation": "sum", "allow_sparse": True}],
     }
     source = StoredVersions(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(definitions={_A.dataset_id: stated}),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=index,
-        definitions={_A.dataset_id: stated},
     ).reading(definition)
-    source.versions[_A.version_id] = SimpleNamespace(  # ty: ignore[invalid-assignment]
+    source.stored_inputs.versions[_A.version_id] = SimpleNamespace(  # ty: ignore[invalid-assignment]
         dataset_id=_A.dataset_id,
         version_id=_A.version_id,
         inputs={},

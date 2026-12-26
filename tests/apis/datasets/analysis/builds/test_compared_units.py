@@ -59,6 +59,7 @@ from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds._inputs import no_store
 
 _CURRENT = UnitRequest(currency="USD", prices="current")
 _EUROS = UnitRequest(currency="EUR", prices="current")
@@ -184,19 +185,20 @@ def _evaluated(
         build, "read_version_frame", lambda version, *, reads: frames[version.version_id]
     )
     source = StoredVersions(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(
+            definitions={
+                version.dataset_id: {"identity_version": 2, "roles": {"place": _held(place)}}
+                for version, place in zip(_AT.values(), places, strict=True)
+            }
+        ),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=None,
-        definitions={
-            version.dataset_id: {"identity_version": 2, "roles": {"place": _held(place)}}
-            for version, place in zip(_AT.values(), places, strict=True)
-        },
     ).reading(definition)
     for version, qualifier, measure, unit, place, population in zip(
         _AT.values(), qualifiers, measures, units, places, populations, strict=True
     ):
-        source.versions[version.version_id] = _version(
+        source.stored_inputs.versions[version.version_id] = _version(
             version.version_id,
             dataset_id=version.dataset_id,
             qualifier=qualifier,
@@ -1294,14 +1296,17 @@ def test_a_share_of_an_amount_served_in_per_cent_is_a_share(monkeypatch):
 def test_the_per_cent_of_a_stored_share_is_no_native_unit(operation, money):
     step = {"as": "r", "op": "share", "operation": operation, "input": "a", "of": "a"}
     source = StoredVersions(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(definitions={"ds_top": {"identity_version": 2, "steps": [step]}}),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=None,
-        definitions={"ds_top": {"identity_version": 2, "steps": [step]}},
     )
-    source.versions["cv_top"] = _version("cv_top", dataset_id="ds_top", inputs={"a": "cv_base"})
-    source.versions["cv_base"] = _version("cv_base", measure=_AID_PER_HEAD, unit="Percent")
+    source.stored_inputs.versions["cv_top"] = _version(
+        "cv_top", dataset_id="ds_top", inputs={"a": "cv_base"}
+    )
+    source.stored_inputs.versions["cv_base"] = _version(
+        "cv_base", measure=_AID_PER_HEAD, unit="Percent"
+    )
     tree = {"frame": {"content_version": "cv_top"}, "root": 0}
 
     assert source.compared_unit("Percent", tree).money is money
@@ -1541,15 +1546,15 @@ def test_rows_from_several_inputs(native, left, right, same):
 def test_a_calculation_is_at_the_prices_of_the_data_under_it(bases, same):
     """Beside an amount converted to current US dollars."""
     source = StoredVersions(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=None,
     )
-    source.versions["cv_top"] = _version("cv_top", inputs={"a": "cv_mid"})
-    source.versions["cv_mid"] = _version("cv_mid", inputs={"a": "cv_base"})
+    source.stored_inputs.versions["cv_top"] = _version("cv_top", inputs={"a": "cv_mid"})
+    source.stored_inputs.versions["cv_mid"] = _version("cv_mid", inputs={"a": "cv_base"})
     for name, qualifier in bases.items():
-        source.versions[name] = _version(name, qualifier=qualifier)
+        source.stored_inputs.versions[name] = _version(name, qualifier=qualifier)
     tree = {"frame": {"content_version": "cv_top"}, "root": 0}
 
     converted = compared_unit(_CURRENT, native=_native("current"))
@@ -1623,12 +1628,12 @@ def test_the_prices_of_a_dataset_are_read_from_its_variables_its_shape_and_the_d
 )
 def test_a_quotient_records_the_prices_of_the_native_units_it_divides(unit, qualifier, prices):
     source = StoredVersions(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=None,
     )
-    source.versions["cv_base"] = _version("cv_base", qualifier=qualifier)
+    source.stored_inputs.versions["cv_base"] = _version("cv_base", qualifier=qualifier)
     frame = frame_of_rows(
         ("stat_var", "recipient", "time_period", "value", "unit"),
         [("dcid:a", "country/KEN", "2020", 1.0, unit)],
@@ -1711,12 +1716,12 @@ def test_a_calculation_in_a_currency_states_the_prices_of_its_inputs(
     }
     top = _version("cv_top", inputs={name: each.version_id for name, each in _AT.items()})
     source = StoredVersions(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=None,
     )
-    source.versions |= held
+    source.stored_inputs.versions |= held
     monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
     datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
 
@@ -1838,17 +1843,19 @@ def test_a_value_with_no_unit_is_an_amount_only_where_every_step_keeps_amounts(
 ):
     held = {"cv_real": _version("cv_real", unit=None, measure=_REAL_GDP)}
     source = StoredVersions(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(definitions={"spec_mid": {"steps": [step]}}),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=None,
-        definitions={"spec_mid": {"steps": [step]}},
     )
-    source.versions["cv_mid"] = _version("cv_mid", dataset_id="spec_mid", inputs={"a": "cv_real"})
-    source.versions |= held
+    source.stored_inputs.versions["cv_mid"] = _version(
+        "cv_mid", dataset_id="spec_mid", inputs={"a": "cv_real"}
+    )
+    source.stored_inputs.versions |= held
     over = {"steps": [{**_AMOUNTS, "op": "filter"}]}
     at = {"a": InputVersion("spec_mid", "cv_mid")}
-    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: source.versions)
+    held = source.stored_inputs.versions
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
     datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
 
     found = not source.has_step(over, at, such=build._gives_no_amounts)
@@ -2065,14 +2072,14 @@ def test_a_variable_a_calculation_wrote_is_in_the_unit_of_what_it_is_computed_fr
         return {"op_spec": {"verb": verb}, "frame": {"spec_id": written}, "inputs": inputs}
 
     source = StoredVersions(
-        store=None,  # ty: ignore[invalid-argument-type]
+        stored_inputs=no_store(),
         reads={},
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=None,
     )
-    source.versions |= _MIXED
+    source.stored_inputs.versions |= _MIXED
     real = source.amounts_written(step("compare", "ops_real", root("cv_real"), root("cv_real")))
-    source.versions["cv_inner"] = _computed("spec_inner", {"a": "cv_ppp"}, real)
+    source.stored_inputs.versions["cv_inner"] = _computed("spec_inner", {"a": "cv_ppp"}, real)
     ppp = step("quotient_of", "ops_ppp", root("cv_ppp"), root("cv_people"))
     usd = step("quotient_of", "ops_usd", root("cv_usd"), root("cv_people"))
     both = step("compare", "ops_both", root("cv_ppp"), root("cv_usd"))
