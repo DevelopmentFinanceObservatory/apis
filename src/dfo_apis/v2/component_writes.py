@@ -33,6 +33,8 @@ from dfo_apis.presentation.components.write import (
     KeyReused,
     PageItem,
     WriteResult,
+    has_account,
+    keeps_drawing,
     replay_component_write,
     write_component,
     write_components,
@@ -458,7 +460,6 @@ def _candidate(
             _check_selection(runtime, version, kind=kind, state=body)
     else:
         dataset, fixed, drawn = _source(runtime, body)
-    kept = owner is not None and owner.kind != "guest"
     cite_requested = kind == "citation" and current is None
     return Edit(
         actor_key=_actor(caller),
@@ -468,6 +469,7 @@ def _candidate(
         expected_owner=owner if current else None,
         owner=owner,
         address_key=caller.key if owner is None and current is None else None,
+        pin_key=None if has_account(owner) else caller.address_key or caller.key,
         editing_state=body,
         listed=listed,
         source_dataset=dataset,
@@ -476,7 +478,7 @@ def _candidate(
         fallback=fallback,
         preserve_legacy_hold=preserve_legacy_hold,
         retention_checked=checked,
-        versions=(drawn,) if kept and drawn is not None else (),
+        versions=(drawn,) if drawn is not None and keeps_drawing(owner, body) else (),
         saved_versions=saved,
         cite=fixed if cite_requested else None,
         counts=component_count_keys(caller, cite=cite_requested),
@@ -788,6 +790,7 @@ def _create_or_replay(
             presentation=presentation,
             datasets=runtime.store,
             copies=_copies(runtime),
+            allowances=runtime.pin_allowances(),
             deadline=bounded_deadline(None),
             actor_key=_actor(caller),
             dedup_key=key,
@@ -812,6 +815,7 @@ def _create_or_replay(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
+                allowances=runtime.pin_allowances(),
                 deadline=bounded_deadline(None),
                 edit=args,
             )
@@ -1286,6 +1290,7 @@ def _revise(
                     presentation=presentation,
                     datasets=runtime.store,
                     copies=_copies(runtime),
+                    allowances=runtime.pin_allowances(),
                     deadline=bounded_deadline(None),
                     actor_key=_actor(caller),
                     dedup_key=key,
@@ -1307,6 +1312,7 @@ def _revise(
                         presentation=presentation,
                         datasets=runtime.store,
                         copies=_copies(runtime),
+                        allowances=runtime.pin_allowances(),
                         deadline=bounded_deadline(None),
                         edits=edits,
                         replay_key=key if batch else None,

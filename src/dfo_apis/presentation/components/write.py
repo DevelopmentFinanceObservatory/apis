@@ -10,16 +10,19 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from threading import Event, Thread
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
+from dfo_apis.datasets.admission.retention_admission import spend_keep_units
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.presentation.components.withdraw import release_withdrawal, withdraw_component
 from dfo_apis.presentation.store import v2_components
@@ -31,6 +34,7 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
+from dfo_data_tools.platform.wire.caller import Caller
 
 logger = logging.getLogger(__name__)
 _LEASE = timedelta(seconds=60)
@@ -117,6 +121,9 @@ class Edit(BaseModel):
     expected_owner: Owner | None = None
     owner: Owner | None = None
     address_key: str | None = None
+    # The caller whose daily pin allowance a new pinned copy spends, on a component without an
+    # account.
+    pin_key: str | None = None
     editing_state: dict[str, object] = Field(default_factory=dict)
     listed: bool = False
     source_dataset: str | None = None
@@ -240,6 +247,7 @@ def write_component(
     datasets: DatasetStore,
     copies: NamedCopies,
     edit: Edit,
+    allowances: SharedAllowanceLedger | None = None,
     deadline: float | None = None,
     on_commit: OnCommit | None = None,
 ) -> WriteResult:
@@ -249,6 +257,7 @@ def write_component(
         datasets=datasets,
         copies=copies,
         edits=[edit],
+        allowances=allowances,
         deadline=deadline,
         on_commit=on_commit,
     )
@@ -262,6 +271,7 @@ def write_components(
     copies: NamedCopies,
     edits: Sequence[Edit],
     replay_key: str | None = None,
+    allowances: SharedAllowanceLedger | None = None,
     deadline: float | None = None,
     on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...]:
@@ -276,7 +286,8 @@ def write_components(
     is called once the batch is committed, by this call or an earlier one, so a caller knows the
     edits are stored even when the settlement then fails. The results of a batch another call
     committed are `replayed`. An exception it raises leaves the settlement to
-    `recover_component_writes`.
+    `recover_component_writes`. `allowances` has the pin budgets that an edit with a `pin_key`
+    spends. Without it nothing is spent.
     """
     if not edits:
         return ()
@@ -296,6 +307,7 @@ def write_components(
         copies,
         intents,
         replayed=replayed,
+        allowances=allowances,
         deadline=deadline,
         on_commit=on_commit,
     )
@@ -307,6 +319,7 @@ def _run_intents(
     copies: NamedCopies,
     intents: list[_Intent],
     *,
+    allowances: SharedAllowanceLedger | None,
     replayed: bool,
     deadline: float | None,
     on_commit: OnCommit | None,
@@ -316,7 +329,11 @@ def _run_intents(
             with _heartbeat(presentation, intents[0].batch_id):
                 for intent in sorted(intents, key=lambda row: row.component_id):
                     component_retention.reserve(
-                        datasets, copies, write=_retention_write(intent), deadline=deadline
+                        datasets,
+                        copies,
+                        write=_retention_write(intent),
+                        spend=_pin_spend(intent.edit, allowances),
+                        deadline=deadline,
                     )
             intents, committed_here = _commit_batch(presentation, intents[0].batch_id, deadline)
             replayed = replayed or not committed_here
@@ -401,6 +418,7 @@ def replay_component_write(
     component_id: str | None = None,
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     batch: bool = False,
+    allowances: SharedAllowanceLedger | None = None,
     deadline: float | None = None,
     on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...] | None:
@@ -440,6 +458,7 @@ def replay_component_write(
         copies,
         prior,
         replayed=replayed,
+        allowances=allowances,
         deadline=deadline,
         on_commit=on_commit,
     )
@@ -615,13 +634,37 @@ def _withdraws(edit: Edit) -> bool:
     return edit.operation == "withdraw" or (edit.legacy is not None and edit.legacy.withdraws)
 
 
+def has_account(owner: Owner | None) -> bool:
+    return owner is not None and owner.kind != "guest"
+
+
+def keeps_drawing(owner: Owner | None, state: Mapping[str, object]) -> bool:
+    """Whether a component of `owner` with the editing `state` keeps the version it draws. A
+    published one does, whoever made it, and an unpublished one does for an account."""
+    return has_account(owner) or state.get("published", True) is not False
+
+
+def _pin_spend(
+    edit: Edit, allowances: SharedAllowanceLedger | None
+) -> component_retention.Spend | None:
+    if edit.pin_key is None:
+        return None
+    return partial(
+        spend_keep_units,
+        allowances,
+        caller=Caller("address", edit.pin_key),
+        clock=partial(datetime.now, UTC),
+    )
+
+
 def _retention_write(intent: _Intent) -> component_retention.Write:
     edit = intent.edit
     withdraw = _withdraws(edit)
     unavailable = edit.legacy is not None and edit.legacy.unavailable
     keep = not unavailable and (
-        (edit.owner is not None and edit.owner.kind != "guest")
-        or (edit.legacy is not None and edit.legacy.retain_existing)
+        has_account(edit.owner) or edit.legacy.retain_existing
+        if edit.legacy is not None
+        else keeps_drawing(edit.owner, edit.editing_state)
     )
     drawn = edit.drawn_on or edit.source_version
     versions = tuple(sorted({*edit.versions, *([drawn] if drawn else [])}))
@@ -633,7 +676,8 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         saved=()
         if withdraw
         else versions
-        if edit.legacy is not None
+        # An expired input refuses no write without an account, which keeps the inputs that remain.
+        if edit.legacy is not None or not has_account(edit.owner)
         else tuple(sorted(set(edit.saved_versions).intersection(versions))),
         keep=keep,
         keep_existing=edit.operation == "switch" or edit.preserve_legacy_hold,
@@ -1113,6 +1157,9 @@ def _close_intent(
         outcome="committed" if committed else "lost",
         page_roots=_page_roots(presentation, intent, deadline=deadline) if committed else None,
         checked=intent.edit.retention_checked,
+        release=intent.edit.legacy is None
+        and not intent.edit.preserve_legacy_hold
+        and not keeps_drawing(intent.edit.owner, intent.edit.editing_state),
         deadline=deadline,
     )
     if result.withdrawal is not None:

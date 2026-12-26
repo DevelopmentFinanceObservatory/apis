@@ -732,7 +732,8 @@ def series_chunk(world: World, vid: str, entry: dict, token: str) -> dict:
 def retention_of(world: World, vid: str, entry: dict) -> dict:
     """retention, and expires_at exactly when it is temporary (Retention, RetentionRule). A
     citation makes a version permanent, and it stays when the citation is withdrawn. A
-    signed-in caller's live component keeps the version it draws."""
+    component keeps the version it draws. The mock's day has no kept versions left for a caller
+    without a token, whose component keeps nothing."""
     if entry.get("permanent", False) or vid in world.cited:
         return {"retention": "permanent"}
     held = any(
@@ -2167,7 +2168,7 @@ def post_components(ctx: Ctx) -> Response:
                 "code": "not_kept",
                 "severity": "info",
                 "detail": (
-                    f"Made without a token, this component keeps nothing. Version {drawn['drawn_on']['version']} expires on "
+                    f"Today's limit on versions kept without a token is spent, so this component keeps nothing. Version {drawn['drawn_on']['version']} expires on "
                     f"{expires[:10]}. A signed-in caller's component keeps it."
                 ),
                 "params": {"version": drawn["drawn_on"]["version"], "expires_at": expires},

@@ -66,8 +66,8 @@ def test_guest_snapshot_keeps_its_own_saved_frame_on_account_move(
         assert client.get(card.headers["location"]).json()["drawn_on"]["version"] == chart_version
 
     before_move = _counts(store)
-    assert not _holders(store, original)
-    assert not _holders(store, next_version)
+    assert ("component", page_id) not in _holders(store, original)
+    assert ("component", card_id) in _holders(store, chart_version)
     assert move_guest(
         presentation=presentation, datasets=store, copies=artifacts, guest=GUEST, user="account"
     ) == AccountMove(moved=2, cancelled=0)

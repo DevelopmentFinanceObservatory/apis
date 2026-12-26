@@ -7012,7 +7012,7 @@ components:
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Warning" }
-          description: "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+          description: "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and does not keep its version, whose params give the version and its expires_at where it has one. A published component keeps the version it draws, whoever made it. One made by a guest or without a token does not while it is unpublished, or when the day's limit on new kept versions was spent as it was made. A live one tries again at each change of version. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
         payload:
           type: object
           required: [rows]
