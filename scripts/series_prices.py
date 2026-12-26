@@ -575,12 +575,14 @@ def _national_currencies() -> dict[str, str]:
             return graph.get("/v2/node", params=params).raise_for_status().json()
 
         token = None
-        while token is not None or not units:
+        while True:
             page = read(["CurrencyUnit"], "<-typeOf", token)
             units += [
                 node["dcid"] for node in page["data"]["CurrencyUnit"]["arcs"]["typeOf"]["nodes"]
             ]
-            token = page.get("nextToken") or None
+            token = page.get("nextToken")
+            if not token:
+                break
         for at in range(0, len(units), 100):
             data = read(units[at : at + 100], "->[nationalCurrencyOf, typeOf]")["data"]
             for unit, held in data.items():

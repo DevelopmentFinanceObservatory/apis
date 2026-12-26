@@ -28,7 +28,6 @@ from dfo_apis.datasets.serving.builds.build import under_recorded_periods
 from dfo_apis.datasets.serving.builds.engine_query import sharing_years
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.wire.models.manifest import MissingYearCoverage
-from dfo_apis.datasets.wire.named_members import newer_year_warning
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (
     DATE_COVERAGE_PARTIAL,
@@ -51,6 +50,7 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
     MaterialisationResult,
 )
+from dfo_data_tools.materialise.vocabulary.named_members import newer_year_warning
 from dfo_data_tools.materialise.vocabulary.window import (
     RequestedWindow,
 )

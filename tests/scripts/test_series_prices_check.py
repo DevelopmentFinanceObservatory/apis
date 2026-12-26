@@ -165,6 +165,7 @@ def test_the_file_states_why_a_place_is_listed_and_which_series_it_is_about(valu
 def test_a_graph_that_answers_nothing_fails_the_check(monkeypatch):
     monkeypatch.setattr(series_prices, "_values", lambda _series: {})
     monkeypatch.setattr(series_prices, "_graph_names", lambda _series: {})
+    monkeypatch.setattr(series_prices, "_national_currencies", dict)
     monkeypatch.setattr(series_prices, "_published", lambda _listed: {})
 
     with pytest.raises(SystemExit, match=r"(?s)NA_COD.*NY_GDP_MKTP_KD: listed as misnamed"):
@@ -186,10 +187,11 @@ def test_the_check_fails_where_the_world_bank_gives_no_figures(monkeypatch, answ
     monkeypatch.setattr(series_prices.httpx, "Client", lambda **_options: served)
     monkeypatch.setattr(series_prices, "_values", lambda _series: {})
     monkeypatch.setattr(series_prices, "_graph_names", lambda _series: {})
-    for name in ("unproven", "misstated", "renamed"):
+    monkeypatch.setattr(series_prices, "_national_currencies", dict)
+    for name in ("unproven", "misstated", "shared_otherwise", "renamed"):
         monkeypatch.setattr(series_prices, name, lambda *_each, **_named: [])
 
-    with pytest.raises(SystemExit, match="not checked"):
+    with pytest.raises(SystemExit, match=r"\A[^\n]*not checked[^\n]*\Z"):
         series_prices.check()
 
 
@@ -229,10 +231,13 @@ def test_the_check_compares_the_refused_and_the_cautioned_years_of_one_place(mon
         lambda _listed: {("one_CD", _KEN): {"2017": 100.0, "2018": 200.0}},
     )
     monkeypatch.setattr(series_prices, "_graph_names", lambda _series: {})
-    for name in ("unproven", "misstated", "renamed"):
+    monkeypatch.setattr(series_prices, "_national_currencies", dict)
+    for name in ("unproven", "misstated", "shared_otherwise", "renamed"):
         monkeypatch.setattr(series_prices, name, lambda *_each, **_named: [])
 
-    with pytest.raises(SystemExit, match=f"one_CD at {_KEN}: listed as wrong and right in 2017$"):
+    with pytest.raises(
+        SystemExit, match=rf"\Aone_CD at {_KEN}: listed as wrong and right in 2017\Z"
+    ):
         series_prices.check()
 
 

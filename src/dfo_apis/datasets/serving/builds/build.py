@@ -130,7 +130,6 @@ from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.wire.models.manifest import PartyTotalsLeftOutModel
-from dfo_apis.datasets.wire.named_members import newer_year_warning
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
@@ -159,6 +158,7 @@ from dfo_data_tools.materialise.output.profile import measure_output_profile_fro
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
+from dfo_data_tools.materialise.vocabulary.named_members import newer_year_warning
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 from dfo_data_tools.materialise.vocabulary.window import RecordedRead
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline

@@ -364,12 +364,6 @@ from dfo_apis.datasets.versions.manifests.contributors import recorded_contribut
 from dfo_apis.datasets.versions.manifests.description_facts import CONVERSION_GAP_CODES
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.datasets.wire.named_members import (
-    MAX_NAMED_MEMBERS,
-    key_params,
-    labelled,
-    newer_period_warning,
-)
 from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP, STORED_FAULTS
 from dfo_apis.datasets.wire.warnings import (
     CURRENCY_NOT_YET_SHARED,
@@ -434,6 +428,12 @@ from dfo_data_tools.materialise.reads.enrichment import (
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_trace,
+)
+from dfo_data_tools.materialise.vocabulary.named_members import (
+    MAX_NAMED_MEMBERS,
+    key_params,
+    labelled,
+    newer_period_warning,
 )
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 

@@ -29,7 +29,6 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.datasets.wire.named_members import newer_year_warning
 from dfo_apis.search.binding.whole_reading import (
     WholeReading,
     YearsAsked,
@@ -84,6 +83,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.materialise.vocabulary.named_members import newer_year_warning
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,

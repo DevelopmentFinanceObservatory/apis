@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
-from dfo_apis.datasets.wire.named_members import NAMED, listed, members_text
+from dfo_data_tools.materialise.vocabulary.named_members import NAMED, listed, members_text
 
 _NAMED_SPANS = 3
 """The most spans of years a sentence names."""
