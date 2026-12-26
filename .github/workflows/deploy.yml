@@ -141,9 +141,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     # GitHub's own limit, stated so the steps below are read against it. The
-    # origin catalogue ensure step can run three job executions in a row
-    # (verify, build, verify), each bounded by its job's 7200-second task
-    # timeout, so it can take up to 21600 seconds, which is this limit. The job
+    # origin catalogue ensure step can run two job executions in a row (build,
+    # verify), each bounded by its job's 7200-second task timeout, so it can
+    # take up to 14400 of this limit's 21600 seconds. The job
     # runs with no task retries (dfo-infra sets max retries 0 on both origin
     # catalogue jobs), so one execution is one attempt.
     timeout-minutes: 360
@@ -532,76 +532,6 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --wait
 
-      # A `datasets.held_id` record is safe to serve whatever its import
-      # digest: route 5 answers its reason. A record made under another
-      # cutover taxonomy or other aliases than the new image's means the
-      # registry rehearsal must run again under the new taxonomy and be loaded
-      # (`admin load-id-map`, which refuses a rehearsal made under another
-      # one). The check runs as an execution of the datasets migration job,
-      # which runs the new image here (dfo_apis.stores.specs.held_digests).
-      # Its exit status 3 means stale records, which the step reports as a
-      # warning and goes on; 4 means the store could not be read, and 5 that
-      # the image's alias table is keyed by a name a stored definition
-      # contains (dfo_apis.stores.specs.alias_keys); both fail the deploy. A stale result shows in the console as a failed execution
-      # of the migration job, whose max_retries is 0, so it is not retried. A
-      # rollback skips it: the target image may not carry the check.
-      - name: Check stored names and held ids against the new image's identity rules
-        if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
-        run: |
-          set -euo pipefail
-          # The script's exit statuses (STALE_EXIT and ALIAS_KEY_HELD_EXIT).
-          stale_exit=3
-          alias_key_held_exit=5
-          execution="$(gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --async \
-            --args=-m,dfo_apis.stores.specs.held_digests \
-            --format='value(metadata.name)')" || execution=""
-          if [ -z "${execution}" ]; then
-            echo "::error::The held id check execution did not start."
-            exit 1
-          fi
-          deadline=$((SECONDS + 1800))
-          until [ -n "$(gcloud run jobs executions describe "${execution}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --format='value(status.completionTime)')" ]; do
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::Held id check execution ${execution} did not finish in 30 minutes."
-              exit 1
-            fi
-            sleep 10
-          done
-          succeeded="$(gcloud run jobs executions describe "${execution}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --format='value(status.succeededCount)')"
-          if [ "${succeeded}" = "1" ]; then
-            exit 0
-          fi
-          code="$(gcloud run jobs executions tasks list \
-            --execution="${execution}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --format='value(status.lastAttemptResult.exitCode)')"
-          if [ -z "${code}" ]; then
-            echo "::error::Held id check execution ${execution} failed and its task has no exit code."
-            exit 1
-          fi
-          if [ "${code}" = "${alias_key_held_exit}" ]; then
-            echo "::error::This image's alias table is keyed by a name a stored definition contains, and a first name never changes. Remove each row the datasets_alias_key_held lines of execution ${execution} name (deploy/README.md)."
-            exit 1
-          fi
-          if [ "${code}" = "${stale_exit}" ]; then
-            message="datasets.held_id has records made under another taxonomy than this image's. They still serve. Run the registry rehearsal again under this image and load it (admin load-id-map); the datasets_held_digests_checked line of execution ${execution} gives their count as stale_ids (deploy/README.md)."
-            echo "::warning::${message}"
-            echo "Held ids: ${message}" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "::error::Held id check execution ${execution} failed with exit code ${code}: its datasets_held_digests_checked line names the error (deploy/README.md)."
-          exit 1
-
       - name: Point the presentation migration job at the new image
         if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
         run: |
@@ -669,6 +599,80 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
+      # Two read-only checks of the new image, each an execution of a job that
+      # already runs it. They start together, and the step waits for both
+      # before it acts on either result.
+      #
+      # The held id check reads the datasets store as an execution of the datasets
+      # migration job (dfo_apis.stores.specs.held_digests), and a rollback skips
+      # it, since the target image may not carry it. A `datasets.held_id` record
+      # is safe to serve whatever its import digest: route 5 answers its reason.
+      # A record made under another cutover taxonomy or other aliases than the
+      # new image's means the registry rehearsal must run again under the new
+      # taxonomy and be loaded (`admin load-id-map`, which refuses a rehearsal
+      # made under another one). Exit status 3 means stale records, which the
+      # step reports as a warning and goes on; 4 means the store could not be
+      # read, and 5 that the image's alias table is keyed by a name a stored
+      # definition contains (dfo_apis.stores.specs.alias_keys). Those two, any
+      # other status and a check that could not be read fail the deploy. A
+      # stale result shows in the console as a failed execution of the
+      # migration job, whose max_retries is 0, so it is not retried.
+      #
+      # The other asks whether an origin catalogue the new image can load is
+      # published. The step outputs its exit code, or `unread` when the check did
+      # not start, finish or report a code. Only 0 means published: anything
+      # else runs the next step, which builds and checks again.
+      - name: Check the held ids and the origin catalogue
+        id: origin_check
+        if: steps.decide.outputs.deploy == 'true'
+        env:
+          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
+          JOB_ORIGIN: ${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          run_job="$DEPLOY_SCRIPTS/cloud_run_job.sh"
+          # The held id check's exit statuses (STALE_EXIT and ALIAS_KEY_HELD_EXIT).
+          stale_exit=3
+          alias_key_held_exit=5
+
+          held=""
+          if [ "$ROLLBACK" != true ]; then
+            held="$("$run_job" start "$JOB_DATASETS" -m,dfo_apis.stores.specs.held_digests)" || held=""
+          fi
+          origin="$("$run_job" start "$JOB_ORIGIN" -m,dfo_data_tools.indexes.origin_catalogue.build.verify)" || origin=""
+
+          held_code=0
+          if [ "$ROLLBACK" != true ]; then
+            held_code="$("$run_job" wait "$held")" || held_code=unread
+          fi
+          origin_code="$("$run_job" wait "$origin")" || origin_code=unread
+          echo "held ids: $held_code, origin catalogue: $origin_code"
+          echo "origin=$origin_code" >> "$GITHUB_OUTPUT"
+
+          case "$held_code" in
+            0) ;;
+            "$stale_exit")
+              message="datasets.held_id has records made under another taxonomy than this image's. They still serve. Run the registry rehearsal again under this image and load it (admin load-id-map); the datasets_held_digests_checked line of execution ${held} gives their count as stale_ids (deploy/README.md)."
+              echo "::warning::${message}"
+              echo "Held ids: ${message}" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            "$alias_key_held_exit")
+              echo "::error::This image's alias table is keyed by a name a stored definition contains, and a first name never changes. Remove each row the datasets_alias_key_held lines of execution ${held} name (deploy/README.md)."
+              exit 1
+              ;;
+            unread)
+              echo "::error::The held id check did not start, did not finish or reported no exit code (execution: ${held:-none})."
+              exit 1
+              ;;
+            *)
+              echo "::error::Held id check execution ${held} failed with exit code ${held_code}: its datasets_held_digests_checked line names the error (deploy/README.md)."
+              exit 1
+              ;;
+          esac
+
       # `python -m dfo_data_tools.indexes.origin_catalogue.build.verify` loads the catalogue from
       # ORIGIN_CATALOGUE_URI with the loader the services call at startup and
       # exits non-zero unless a compatible build loads from this image's
@@ -676,10 +680,10 @@ jobs:
       # args overridden, so it reads the Terraform-provisioned
       # ORIGIN_CATALOGUE_URI the scheduled job shares.
       #
-      # Verify runs first. It passes whenever the new image's format root
-      # holds a compatible build, however old, and the deploy goes on. The
+      # The step above runs it first. It passes whenever the new image's format
+      # root holds a compatible build, however old, and this step is skipped. The
       # first deploy and a format bump have no build in the new format root,
-      # so verify fails, the build job (`python -m dfo_data_tools.indexes.origin_catalogue.build.job`)
+      # so that check fails, the build job (`python -m dfo_data_tools.indexes.origin_catalogue.build.job`)
       # runs on the candidate job, and a second verify confirms the build
       # published one, all before traffic moves. With no earlier build to
       # carry forward, that build is a full one, bounded by the job's
@@ -690,35 +694,32 @@ jobs:
       # the UN rows forward from, so a UN outage also fails the build (see
       # deploy/origin-catalogue.md). A build failure, or a second verify
       # failure, fails the step and stops the deploy with both services and
-      # the scheduled job on their current image. The step runs three job
-      # executions at most, one after another, and waits on nothing else, so
+      # the scheduled job on their current image. The step runs two job
+      # executions, one after another, and waits on nothing else, so
       # each execution's task timeout bounds it and it sets no timeout of its
       # own. The jobs run with no task retries (dfo-infra sets max retries 0 on
       # both origin catalogue jobs), so a timeout or a failure ends the
       # execution at once.
       - name: Ensure a compatible origin catalogue is published
-        if: steps.decide.outputs.deploy == 'true'
+        if: steps.decide.outputs.deploy == 'true' && steps.origin_check.outputs.origin != '0'
         run: |
           set -euo pipefail
-          verify() {
-            gcloud run jobs execute "${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --wait \
-              --args=-m,dfo_data_tools.indexes.origin_catalogue.build.verify
-          }
-          if ! verify; then
-            gcloud run jobs execute "${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --wait \
-              --args=-m,dfo_data_tools.indexes.origin_catalogue.build.job
-            verify
-          fi
+          gcloud run jobs execute "${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --args=-m,dfo_data_tools.indexes.origin_catalogue.build.job
+          gcloud run jobs execute "${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --args=-m,dfo_data_tools.indexes.origin_catalogue.build.verify
 
       # The graph release job moves onto the new image on every deploy so its
       # scheduled ticks (Cloud Scheduler, every 2 minutes) build with the new
-      # code. It takes the image by its linux/amd64 manifest digest, and the
+      # code. It moves only once the origin catalogue its builds read is published
+      # in the new image's format, so no tick on the new image fails for want of
+      # one. It takes the image by its linux/amd64 manifest digest, and the
       # step after the traffic move points it at the string the staged
       # revision records. A deploy that stops before traffic moves returns it to the
       # serving image (see "Return every job and the worker
@@ -736,63 +737,16 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # `python -m dfo_data_tools.release.jobs.verify` opens the release GRAPH_RELEASE_URI's
-      # pointer names for the new image's format through
-      # `dfo_data_tools.release.serving.service.ReleaseService`, building the serving views and
-      # the origin view, and exits non-zero unless they build and the release
-      # was built from the new image's builder code hash and declarations hash
-      # (outcome `stale_inputs`, unless the pointer is held). It runs as an
-      # execution of the graph release job with its args overridden, so it reads
-      # the job's GRAPH_RELEASE_URI and GRAPH_RELEASE_WITHHOLD_DATASETS.
-      #
-      # Every serving process fails startup without a release it can open, so
-      # the step runs on every deploy. Verify runs first. A format bump
-      # has no pointer in the new format, and a release the new view code
-      # refuses or built from other declarations or builder code fails too, so
-      # the build job runs once on the new image and a
-      # second verify checks what it published. The build runs with
-      # `--wait-for-lease`. While a scheduled tick holds the lease, it runs the
-      # tick again every 30 seconds for up to 1830 seconds (one lease and one
-      # poll). It then builds once the holder is done, or exits `inputs_built`
-      # when the holder published these inputs. `--task-timeout=3630s` is that wait
-      # plus the 1800-second build the lease allows. A tick exits 0 on a gate
-      # finding, an unavailable dependency or a wait that ran out, so the
-      # second verify decides. A build failure, or a second verify failure,
-      # fails the step and stops the deploy with both services on their
-      # current image.
-      - name: Ensure a compatible graph release is published
-        if: steps.decide.outputs.deploy == 'true'
-        run: |
-          set -euo pipefail
-          verify() {
-            gcloud run jobs execute "${{ vars.JOB_GRAPH_RELEASE }}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --wait \
-              --args=-m,dfo_data_tools.release.jobs.verify
-          }
-          if ! verify; then
-            gcloud run jobs execute "${{ vars.JOB_GRAPH_RELEASE }}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --wait \
-              --task-timeout=3630s \
-              --args=-m,dfo_data_tools.release.jobs.job,--wait-for-lease
-            if ! verify; then
-              echo "::error::The second graph release verify failed; read its graph_release_verify line in the execution log of ${{ vars.JOB_GRAPH_RELEASE }}. When that line logged stale_inputs, or refused with an override field (an input-check refusal), no release from this image's builder code and declarations was published: to deploy anyway on the current release, run the override, python -m dfo_data_tools.release.jobs.hold set <release_id>, as an execution of the job, then run the deploy again. Any other outcome (refused with no override, no_pointer) names what failed, and a hold does not clear it (deploy/graph-release.md)."
-              exit 1
-            fi
-          fi
-
       # The search catalogue job (`python -m search.catalogue.job`) builds the
       # example sentences GET /api/search/catalogue serves. It moves onto the
-      # new image here, after the origin catalogue and graph release steps,
-      # because it reads the catalogue and the release in the new image's
-      # formats, which those steps have just ensured are published. It takes
-      # the image by its linux/amd64 manifest digest, the step after the
-      # traffic move points it at the string the staged revision records, and
-      # a deploy that stops before traffic moves returns it to the serving
-      # image.
+      # new image here, so the check below and the runs a graph release publish
+      # starts use the new code. It takes the image by its linux/amd64 manifest
+      # digest, the step after the traffic move points it at the string the
+      # staged revision records, and a deploy that stops before traffic moves
+      # returns it to the serving image. After a graph release format bump, a run
+      # of this job that starts before the release is built below finds none in
+      # the new format, logs `search_catalogue_job_failed` and exits 1, which
+      # leaves traffic and the serving image's catalogue as they are.
       - name: Point the search catalogue job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
@@ -803,87 +757,126 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
+      # Two more read-only checks, started together: whether the graph release
+      # and the search catalogue the new image reads are published. The step
+      # outputs each exit code, or `unread`, as the first checks do. Only 0 means
+      # published: anything else makes the steps below build and check again.
+      - name: Check the graph release and the search catalogue
+        id: release_checks
+        if: steps.decide.outputs.deploy == 'true'
+        env:
+          JOB_GRAPH: ${{ vars.JOB_GRAPH_RELEASE }}
+          JOB_SEARCH: ${{ vars.JOB_SEARCH_CATALOGUE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          run_job="$DEPLOY_SCRIPTS/cloud_run_job.sh"
+          graph="$("$run_job" start "$JOB_GRAPH" -m,dfo_data_tools.release.jobs.verify)" || graph=""
+          search="$("$run_job" start "$JOB_SEARCH" -m,search.catalogue.verify)" || search=""
+          graph_code="$("$run_job" wait "$graph")" || graph_code=unread
+          search_code="$("$run_job" wait "$search")" || search_code=unread
+          echo "graph release: $graph_code, search catalogue: $search_code"
+          {
+            echo "graph=$graph_code"
+            echo "search=$search_code"
+          } >> "$GITHUB_OUTPUT"
+
+      # `python -m dfo_data_tools.release.jobs.verify` opens the release GRAPH_RELEASE_URI's
+      # pointer names for the new image's format through
+      # `dfo_data_tools.release.serving.service.ReleaseService`, building the serving views and
+      # the origin view, and exits non-zero unless they build and the release
+      # was built from the new image's builder code hash and declarations hash
+      # (outcome `stale_inputs`, unless the pointer is held). It runs as an
+      # execution of the graph release job with its args overridden, so it reads
+      # the job's GRAPH_RELEASE_URI and GRAPH_RELEASE_WITHHOLD_DATASETS.
+      #
+      # Every serving process fails startup without a release it can open, so
+      # the step above runs it on every deploy, and this step is skipped when it
+      # passes. A format bump has no pointer in the new format, and a release
+      # the new view code refuses or built from other declarations or builder
+      # code fails too, so the build job runs once on the new image and a second
+      # verify checks what it published. The build runs with `--wait-for-lease`.
+      # While a scheduled tick holds the lease, it runs the tick again every 30
+      # seconds for up to 1830 seconds (one lease and one poll). It then builds
+      # once the holder is done, or exits `inputs_built` when the holder
+      # published these inputs. `--task-timeout=3630s` is that wait plus the
+      # 1800-second build the lease allows. A tick exits 0 on a gate finding, an
+      # unavailable dependency or a wait that ran out, so the second verify
+      # decides. A build failure, or a second verify failure, fails the step and
+      # stops the deploy with both services on their current image.
+      - name: Ensure a compatible graph release is published
+        if: steps.decide.outputs.deploy == 'true' && steps.release_checks.outputs.graph != '0'
+        run: |
+          set -euo pipefail
+          gcloud run jobs execute "${{ vars.JOB_GRAPH_RELEASE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --task-timeout=3630s \
+            --args=-m,dfo_data_tools.release.jobs.job,--wait-for-lease
+          if ! gcloud run jobs execute "${{ vars.JOB_GRAPH_RELEASE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --args=-m,dfo_data_tools.release.jobs.verify; then
+            echo "::error::The second graph release verify failed; read its graph_release_verify line in the execution log of ${{ vars.JOB_GRAPH_RELEASE }}. When that line logged stale_inputs, or refused with an override field (an input-check refusal), no release from this image's builder code and declarations was published: to deploy anyway on the current release, run the override, python -m dfo_data_tools.release.jobs.hold set <release_id>, as an execution of the job, then run the deploy again. Any other outcome (refused with no override, no_pointer) names what failed, and a hold does not clear it (deploy/graph-release.md)."
+            exit 1
+          fi
+
       # The build key includes the image's commit, and the format root is keyed
       # by the catalogue format and the graph release format, so a bump of either
       # starts an empty root that the serving image never reads. The deploy runs
-      # the job once on the new image and waits, before traffic moves. The run builds in about 90
-      # seconds, or exits at once when the new image's root already carries its
-      # key. A run started by a graph release publish may hold the lease; this
-      # run waits for it and then builds what the pointers name. A refused or
-      # failed build exits non-zero, and some runs exit 0 without publishing (a
-      # key refused within six hours, a wait that ran out, a lapsed lease), so
-      # the run's exit status decides nothing. A failed run logs a warning, and
-      # `python -m search.catalogue.verify`, an execution of the same job with
-      # its args overridden, decides. It exits non-zero unless a loadable build
-      # of the graph release the new image serves is published at the new
-      # image's format root, which stops the deploy with both services on their
-      # current image. A run that fails at unchanged formats therefore passes on
-      # an earlier build of the same release (deploy/search-catalogue.md).
-      # A verify that exits 4 (`release_mismatch`: a graph release published
-      # after the run started) runs the job and verify again, up to two more
-      # rounds; any other exit, or a mismatch after the last round, fails the step.
-      - name: Build the search catalogue on the new image
+      # the job once on the new image before traffic moves. The run builds in
+      # about 90 seconds, or exits at once when the new image's root already
+      # carries its key. A run started by a graph release publish may hold the
+      # lease; this run waits for it and then builds what the pointers name.
+      #
+      # The candidate revision loads the search catalogue as it starts and looks
+      # again only after SEARCH_CATALOGUE_RECHECK_SECONDS (300), so one staged
+      # over an empty root would answer 503 on /api/search/catalogue after
+      # taking traffic, and the warm probe does not read that route. The build
+      # therefore runs beside the stage and warm steps only when all three
+      # artefact checks exited 0: a loadable build of the served release is
+      # published, and nothing it reads was rebuilt. In every other case this
+      # step waits for the build and stops the deploy unless verify finds a
+      # loadable build, with exit 0, or 4 for a build of another release, which
+      # the step after the warm probe settles. A candidate that loaded the
+      # published build before this one finished can serve the previous commit's
+      # example sentences until its next look, 300 seconds after it loaded them
+      # or at the first request after that. A build still running when a later
+      # step fails writes only under its lease, and the next run's build waits
+      # for that lease.
+      - name: Start the search catalogue build on the new image
+        id: search_build
         if: steps.decide.outputs.deploy == 'true'
+        env:
+          CHECKS: ${{ steps.origin_check.outputs.origin }} ${{ steps.release_checks.outputs.graph }} ${{ steps.release_checks.outputs.search }}
+          JOB: ${{ vars.JOB_SEARCH_CATALOGUE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
           set -euo pipefail
-          # `--wait` makes gcloud exit 1 for any failure, so the verify execution
-          # starts with `--async`, the step waits on it by name, and a failure's exit
-          # code comes from that execution's own task. The scheduled run of the job
-          # can start meanwhile, so the newest execution is not the one to read.
-          for round in 0 1 2; do
-            if [ "$round" -gt 0 ]; then
-              echo "::warning::Verify found the published search catalogue built against another release than the pointer names; running the search catalogue job again, retry ${round} of 2."
-            fi
-            if ! gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --wait; then
-              echo "::warning::The search catalogue build failed; verify decides whether a published build serves."
-            fi
-            execution="$(gcloud run jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --async \
-              --args=-m,search.catalogue.verify \
-              --format='value(metadata.name)')"
-            if [ -z "${execution}" ]; then
-              echo "::error::The verify execution did not start."
+          run_job="$DEPLOY_SCRIPTS/cloud_run_job.sh"
+          build="$("$run_job" start "$JOB")" || build=""
+          echo "execution=$build" >> "$GITHUB_OUTPUT"
+          if [ "$CHECKS" = "0 0 0" ]; then
+            echo "A loadable search catalogue is published, so the deploy goes on while execution ${build:-none} builds."
+            exit 0
+          fi
+          code="$("$run_job" wait "$build")" || code=unread
+          if [ "$code" != 0 ]; then
+            echo "::warning::The search catalogue build failed (${code}); verify decides whether a published build serves."
+          fi
+          verify="$("$run_job" start "$JOB" -m,search.catalogue.verify)" || verify=""
+          code="$("$run_job" wait "$verify")" || code=unread
+          case "$code" in
+            0 | 4) ;;
+            *)
+              echo "::error::No loadable search catalogue is published for the new image: verify execution ${verify:-none} ended with ${code}."
               exit 1
-            fi
-            deadline=$((SECONDS + 1800))
-            until [ -n "$(gcloud run jobs executions describe "${execution}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --format='value(status.completionTime)')" ]; do
-              if [ "$SECONDS" -ge "$deadline" ]; then
-                echo "::error::Verify execution ${execution} did not finish in 30 minutes."
-                exit 1
-              fi
-              sleep 10
-            done
-            succeeded="$(gcloud run jobs executions describe "${execution}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --format='value(status.succeededCount)')"
-            if [ "${succeeded}" = "1" ]; then
-              exit 0
-            fi
-            code="$(gcloud run jobs executions tasks list \
-              --execution="${execution}" \
-              --region="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --format='value(status.lastAttemptResult.exitCode)')"
-            if [ -z "${code}" ]; then
-              echo "::error::Verify execution ${execution} failed and its task has no exit code."
-              exit 1
-            fi
-            if [ "${code}" != "4" ]; then
-              echo "::error::Verify execution ${execution} failed with exit code ${code}."
-              exit 1
-            fi
-          done
-          echo "::error::Search catalogue verify still reports release_mismatch after 2 retries."
-          exit 1
+              ;;
+          esac
 
       # The serving image kept writing while the target built, so on a
       # rollback the serving image's check runs again, against the store as it
@@ -1026,7 +1019,54 @@ jobs:
           echo "::error::The candidate revision answered a probe with an error, or could not be probed where the probe is required. Traffic stays on the previous revision. See the 'Warm the candidate revision' step."
           exit 1
 
-      # The last rollback check, after the warm probe and before the worker,
+      # A refused or failed build exits non-zero, and some runs exit 0 without
+      # publishing (a key refused within six hours, a wait that ran out, a lapsed
+      # lease), so the run's exit status decides nothing. A failed run logs a
+      # warning, and `python -m search.catalogue.verify`, an execution of the same
+      # job with its args overridden, decides. It exits non-zero unless a loadable
+      # build of the graph release the new image serves is published at the new
+      # image's format root, which stops the deploy before the worker and traffic
+      # move. A run that fails at unchanged formats therefore passes on
+      # an earlier build of the same release (deploy/search-catalogue.md).
+      # A verify that exits 4 (`release_mismatch`: a graph release published
+      # after the run started) runs the job and verify again, up to two more
+      # rounds; any other exit, or a mismatch after the last round, fails the step.
+      - name: Wait for the search catalogue build and verify it
+        if: steps.decide.outputs.deploy == 'true'
+        env:
+          BUILD: ${{ steps.search_build.outputs.execution }}
+          JOB: ${{ vars.JOB_SEARCH_CATALOGUE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          run_job="$DEPLOY_SCRIPTS/cloud_run_job.sh"
+          build="$BUILD"
+          for round in 0 1 2; do
+            if [ "$round" -gt 0 ]; then
+              echo "::warning::Verify found the published search catalogue built against another release than the pointer names; running the search catalogue job again, retry ${round} of 2."
+              build="$("$run_job" start "$JOB")" || build=""
+            fi
+            code="$("$run_job" wait "$build")" || code=unread
+            if [ "$code" != 0 ]; then
+              echo "::warning::The search catalogue build failed (${code}); verify decides whether a published build serves."
+            fi
+            verify="$("$run_job" start "$JOB" -m,search.catalogue.verify)" || verify=""
+            code="$("$run_job" wait "$verify")" || code=unread
+            case "$code" in
+              0) exit 0 ;;
+              4) ;;
+              *)
+                echo "::error::Search catalogue verify execution ${verify:-none} ended with ${code}."
+                exit 1
+                ;;
+            esac
+          done
+          echo "::error::Search catalogue verify still reports release_mismatch after 2 retries."
+          exit 1
+
+      # The last rollback check, after the warm probe and the search catalogue
+      # verify, and before the worker,
       # the maintenance job and traffic move, so on a rollback nothing that
       # writes to a store or serves a caller runs the target before a check
       # approves it, and only the seconds of the worker, maintenance and
@@ -1403,7 +1443,10 @@ jobs:
       # leaves everything on it. Traffic split across revisions running
       # different images leaves the jobs and the worker as they are with a
       # warning. A runner lost before this step leaves them on the new image,
-      # and the next run's decide and reconcile steps move the scheduled ones.
+      # and the next run's decide and reconcile steps move the scheduled ones. A
+      # job the run had not moved yet already runs the serving image, so nothing
+      # changes for it. An execution started on the new image, such as a graph
+      # release tick or the search catalogue build, runs to its end.
       - name: Return every job and the worker to the serving image
         if: (failure() || cancelled()) && steps.decide.outputs.deploy == 'true' && steps.move.outcome != 'success'
         env:
