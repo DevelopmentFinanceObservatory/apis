@@ -153,6 +153,8 @@ from dfo_analysis_engine.verbs.aggregate import (
     UntypedCodeGroupError,
     refuse_untyped_code_groups,
 )
+from dfo_analysis_engine.verbs.leave_out import LeavingOut, LeftOutMember
+from dfo_analysis_engine.verbs.side_read import SideRead
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval, time_grain
 
 if TYPE_CHECKING:
@@ -266,9 +268,9 @@ class CarriedFacts:
 
 _UNKNOWN = CarriedFacts()
 
-type LeftOutNames = Mapping[str, frozenset[tuple[str, str]]]
-"""The `(column, name)` pairs left out of each variable's rows, by its `stat_var` cell. A
-variable no sum left members out of has no entry."""
+type LeftOutNames = Mapping[str, frozenset[LeftOutMember]]
+"""The members left out of each variable's rows, by its `stat_var` cell. A variable no sum left
+members out of has no entry."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -802,7 +804,8 @@ def merged_time(own: Interval | None, inputs: Sequence[Input]) -> Time:
 
 @dataclass(frozen=True, kw_only=True)
 class Outcome:
-    """What one verb's engine gave, and what the call adds to it."""
+    """What one verb's engine gave, and what the call adds to it. `check_coverage` refuses a result
+    below the coverage floor, None for a verb with no grid."""
 
     result: Any
     input_content_versions: list[str]
@@ -814,6 +817,7 @@ class Outcome:
     sides: Mapping[str, str] | None = None
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets)
+    check_coverage: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -857,7 +861,10 @@ class VerbCall:
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
     matched row of the other side behind each, and, for a result with no reporter column, every
-    input row's. `left_out` is the result's as `Input.left_out` is an input's."""
+    input row's. `left_out` is the result's as `Input.left_out` is an input's,
+    and `reads` what the call read of each input, each under a slot the call has a frame in.
+    `left_out_before` gives, by the slot of each side with a column the result drops, what the
+    call reads beside the members a step before it left out of it (`leave_out.judge_dropped`)."""
 
     ref: FrameRef
     frame: Frame
@@ -881,6 +888,8 @@ class VerbCall:
     reporter_cells: pa.Array | None = field(default=None, repr=False)
     framed_reporters: frozenset[str] = frozenset()
     left_out: LeftOutNames = field(default_factory=dict)
+    reads: tuple[SideRead, ...] = field(default=(), repr=False)
+    left_out_before: tuple[tuple[str, LeavingOut], ...] = ()
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when

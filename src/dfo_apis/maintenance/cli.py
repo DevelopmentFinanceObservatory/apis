@@ -597,8 +597,28 @@ computed from, and reports it as `roots_unreadable` once its version does not ha
 Once a pin includes `deflation_basis`, an image from before the basis refuses the recipe, since
 its frame grammar knows no such member. It reads the runtime database settings of both stores.
 
+`rekey-left-out-recipes [--dry-run]` runs by hand in each environment once every apis and worker
+instance is on an image whose replay keys hash what each `leave_out` name covered
+(`dfo_analysis_engine.spec.recipe.left_out_coverage`), with `--dry-run` first. A row stored under
+the key without that coverage refuses a repeat write of its pair (`RecipeDiverges`). The task
+reads every `datasets.frame_recipe` row at `schema_version` 2 and, for each whose tree leaves
+members out, rewrites `replay_key`, in the column and the body, only where the body gives the
+stored `normal_form_hash` and, without the coverage, the stored `replay_key`. A row under its
+present key counts as `current`. A row whose new key a live row of the same recipe holds is
+rewritten and retired (`superseded`). It leaves any other row, as `unreproducible` or
+`replay_key_held`, with one `datasets_recipe_rekey_skipped` line. Every rewrite writes its row's
+pre-image as `normalise-recipes` does, so `restore-recipes` undoes the run. It writes one
+`datasets_recipes_rekeyed` line with `recipes`, the version 2 rows read, `leaving_out`, those
+that leave members out, the count of each outcome, and `run_id`, null on a dry run, and exits 1
+when it leaves any row. A version 2 row it cannot read, or one that changes under the run, stops
+it with one `datasets_recipes_rekey_refused` line, nothing written and exit 1. `--dry-run` runs
+the same statements over a temporary copy, as `normalise-recipes --dry-run` does. A second run
+rewrites only rows an older image stored since. A rollback to such an image needs each run
+restored first, and the next roll forward needs the task again (`deploy/README.md`). It reads the
+runtime database settings.
+
 `restore-recipes --run RUN_ID [--pair SPEC_ID@CONTENT_VERSION] [--force]` runs by hand to undo
-a `normalise-recipes` run, every row it rewrote or marked for an `--accept`, or the one row
+a `normalise-recipes` or `rekey-left-out-recipes` run, every row it rewrote or marked for an `--accept`, or the one row
 `--pair` names, in one Datasets transaction. It locks each row and puts back the `recipe`,
 `normal_form_hash`, `replay_key` and `superseded_at` the run found, copied in the database from
 the pre-image, so the row and its hashes are byte for byte the ones the run read. It restores a
@@ -756,6 +776,7 @@ from dfo_apis.maintenance.recipes.restore import (
     basis_flag,
     normalise_recipes,
     pair_flag,
+    rekey_left_out_recipes,
     restore_recipes,
     runner_since,
     shared_flag,
@@ -929,18 +950,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     normalise.set_defaults(run=normalise_recipes)
+    rekey = tasks.add_parser(
+        "rekey-left-out-recipes",
+        help=(
+            "give each version 2 recipe that leaves members out the replay key naming what they "
+            "covered"
+        ),
+    )
+    rekey.add_argument("--dry-run", action="store_true")
+    rekey.set_defaults(run=rekey_left_out_recipes)
     restore = tasks.add_parser(
         "restore-recipes",
         help=(
-            "put back the recipe rows one normalise-recipes run rewrote, or one of them, from "
-            "the pre-images it wrote"
+            "put back the recipe rows one normalise-recipes or rekey-left-out-recipes run "
+            "rewrote, or one of them, from the pre-images it wrote"
         ),
     )
     restore.add_argument(
         "--run",
         dest="run_id",
         required=True,
-        help="the run_id of the datasets_recipes_normalised line of the run to restore",
+        help=(
+            "the run_id of the datasets_recipes_normalised or datasets_recipes_rekeyed line of "
+            "the run to restore"
+        ),
     )
     restore.add_argument(
         "--pair",

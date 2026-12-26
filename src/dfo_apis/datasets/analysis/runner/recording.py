@@ -608,10 +608,10 @@ def _replayed(
     pairs, which differ for one computation when a stored run named a root's pair under an
     earlier derivation of `analysis_roots.frame_ref_for`, as dfo-ai's data-mcp does.
 
-    A pair that serves no frame file, has no frame hash to name its frame by, or has a frame
-    whose output digest differs from the run's, as a frame computed from root frames of another
-    render format does (`versions.RENDER_FORMAT`) under a replay key that names the same root
-    versions, gives up the key (`RecipeStore.supersede_replay`) and answers `None`, so the run
+    A pair gives up the key when it serves no frame file, has no frame hash to name its frame
+    by, or has a frame whose output digest differs from the run's, as a frame computed from root
+    frames of another render format does (`versions.RENDER_FORMAT`) under a replay key that
+    names the same root versions. Giving it up (`RecipeStore.supersede_replay`) answers `None`, so the run
     publishes at its pair, whose recipe then takes the key. The output digest compares the
     frames, since their bytes differ where a minting step's rows name its pair. Both facts
     come from one read of the pair's stored frame (`_stored_frame_facts`), under a reservation

@@ -66,6 +66,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     refuse_untyped_code_groups,
     refuse_untyped_code_matches,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead, described
 from dfo_analysis_engine.vocabulary.sums import summed_total
 
 type Side = Literal["numerator", "denominator"]
@@ -223,6 +224,20 @@ class SideSums:
         verb leaves out, such as a period the other side lacks, adds nothing."""
         chosen = array_kernel("is_in", self.row_cells, value_set=cells)
         return pooled_parties(self.table.filter(chosen), self.pooled_roles)
+
+    def read(
+        self, cells: pa.Array, *, frame: Frame, slot: str, names: Mapping[str, str]
+    ) -> SideRead:
+        """What the result read of this side of `frame`: the rows its sums of `cells`, the cell
+        positions a result divides, added, which leaves out a cell the verb leaves out."""
+        chosen = array_kernel("is_in", self.row_cells, value_set=cells)
+        rows = described(frame, self.table)
+        every = scalar_kernel("all", chosen, min_count=0).as_py()
+        return SideRead(
+            slot=slot,
+            rows=rows if every else rows.filter(chosen),
+            names=names,
+        )
 
     def members(self, cells: pa.Array, *, overlapping: frozenset[str]) -> GroupCells | None:
         """The reporter cell of each of `cells`, the cell positions a result divides, read

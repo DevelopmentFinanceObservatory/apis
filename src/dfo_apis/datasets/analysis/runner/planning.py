@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
@@ -22,7 +23,13 @@ from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.run.call_steps import shed_coverage
 from dfo_analysis_engine.run.calls import lift_relative_years, rolling_ref, states_relative_year
 from dfo_analysis_engine.run.evaluate import REPLAYED, Evaluation
-from dfo_analysis_engine.spec.op_spec import WINDOW_BOUNDS, Populations, RollingRef, Verb
+from dfo_analysis_engine.spec.op_spec import (
+    MAX_LEFT_OUT_VALUES,
+    WINDOW_BOUNDS,
+    Populations,
+    RollingRef,
+    Verb,
+)
 from dfo_analysis_engine.spec.recipe import derived_nodes, rolling_literals, rolling_places
 from dfo_analysis_engine.spec.rolling import (
     PairingKeysUnstatedError,
@@ -745,6 +752,29 @@ def resolved_breakdown_values(step: StepNode, codes: CodeIndex | None) -> StepNo
     return step.model_copy(update={"arguments": {**step.arguments, "predicates": resolved}})
 
 
+def _refuse_long_left_out(entries: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse `leave_out` `entries` naming more than `MAX_LEFT_OUT_VALUES` members of one column,
+    over all the entries of it, which the op-spec holds as one. The planner checks it on the
+    names as sent, so a list too long to run reads no root.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, naming the column and the limit.
+    """
+    counts: Counter[str] = Counter()
+    for entry in entries:
+        column, values = entry.get("column"), entry.get("values")
+        if isinstance(column, str) and isinstance(values, list):
+            counts[column.removeprefix(STAT_VAR_PREFIX)] += len(values)
+    for column, count in counts.items():
+        if count > MAX_LEFT_OUT_VALUES:
+            raise AnalysisRefused(
+                EngineRefusal.op_spec_invalid(
+                    detail=f"leave_out: names {count} members of {column!r}, and a sum leaves "
+                    f"out at most {MAX_LEFT_OUT_VALUES} of one column"
+                )
+            )
+
+
 def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
     """`step` with each `leave_out` value spelled as a frame's cell: on a breakdown column the
     dcid of the one code it names, by dcid, publisher code or label (`_codes_named`), and on any
@@ -755,7 +785,8 @@ def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
 
     Raises:
         AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes, and
-            `op_spec_invalid` for an entry stating `covered`, which the runner fills.
+            `op_spec_invalid` for an entry stating `covered`, which the runner fills, and for
+            a column with more names than a sum takes (`_refuse_long_left_out`).
     """
     if not (stated := leave_out_entries(step.arguments)):
         return step
@@ -765,6 +796,7 @@ def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
                 detail="leave_out: names members by column and values; DFO fills covered"
             )
         )
+    _refuse_long_left_out(stated)
 
     def spelled(value: JsonValue, *, column: object, axis: str | None) -> JsonValue:
         if not isinstance(value, str):

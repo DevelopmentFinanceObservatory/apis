@@ -88,6 +88,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     refuse_untyped_code_groups,
     refuse_untyped_code_matches,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead, described, same_names
 
 # Never a valid join key: `value`/`status` are reduction/reserved columns (the
 # same reasoning `dfo_analysis_engine.verbs.aggregate._DISALLOWED_GROUP_BY_COLUMNS`
@@ -298,6 +299,7 @@ class JoinResult:
     right_unmatched_entity_count: int
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
 
 def _resolve_join_keys(
@@ -586,7 +588,28 @@ def run_join(
         right_unmatched_entity_count=right_unmatched_entities,
         exclusions=exclusions,
         reporter_cells=reporter_cells,
+        reads=(
+            SideRead(
+                slot="frame_ref",
+                rows=_matched(left_frame, left_table, left_rows),
+                names=same_names(key_columns),
+            ),
+            SideRead(
+                slot="right_frame_ref",
+                rows=_matched(right_frame, right_table, right_rows),
+                names={
+                    **dict(zip(right_key_columns, key_columns, strict=True)),
+                    STAT_VAR_COLUMN: STAT_VAR_COLUMN,
+                },
+            ),
+        ),
     )
+
+
+def _matched(frame: Frame, table: pa.Table, rows: pa.Array) -> pa.Table:
+    """The rows of `table`, a side's rows of `frame`, at the positions `rows`, each named once."""
+    held = described(frame, table)
+    return held if len(rows) == table.num_rows else held.take(rows)
 
 
 def _side_members(

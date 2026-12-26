@@ -91,6 +91,7 @@ from dfo_analysis_engine.kernel.common import (
     record_exclusion,
     validate_entity_columns,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead
 
 
 class CompareAmbiguousSliceError(Exception):
@@ -254,6 +255,7 @@ class CompareResult:
     period_comparisons: tuple[PeriodComparison, ...]
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
 
 def _differing_facet_warning(axis: str, left_ref: str, right_ref: str) -> str:
@@ -647,4 +649,8 @@ def run_compare(
         period_comparisons=period_comparisons,
         exclusions=alignment.exclusions,
         reporter_cells=reporter_cells,
+        reads=(
+            SideRead(slot="frame_ref", rows=left_matched, names={}),
+            SideRead(slot="right_frame_ref", rows=right_matched, names={}),
+        ),
     )

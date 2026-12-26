@@ -123,6 +123,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     reduce,
     refuse_sum_over_composed_unit,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_KINDS,
     PARTY_ROLES,
@@ -326,7 +327,8 @@ class RankResult:
     apart, and within each one no party total is ranked beside another party of its
     column and places sit at one level. One entity overlaps nothing, so a column with one
     value is summable even when that value is a party total. It is a fact only when the
-    caller states whether the measure is additive (`FACT_WHEN_KNOWN`).
+    caller states whether the measure is additive (`FACT_WHEN_KNOWN`). `reads` has the rows of
+    every entity ranked, one beyond `limit` included, since the positions rest on them all.
     """
 
     frame: Frame
@@ -354,6 +356,7 @@ class RankResult:
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     entities_summable: bool | None = field(default=None, metadata={FACT_WHEN_KNOWN: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def kept_ranks(self) -> Ranking:
@@ -1345,6 +1348,13 @@ def reduce_rank(
         reporters_summed=reporters_of(kept_cells),
         summed_reporters=summed_sets_of(kept_cells),
         reporter_cells=reporter_cells,
+        reads=(
+            SideRead(
+                slot="frame_ref",
+                rows=table,
+                names=same_names(entity_columns),
+            ),
+        ),
         entities_summable=entities_summable(
             table,
             partition_by=partition_by,

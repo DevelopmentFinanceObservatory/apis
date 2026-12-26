@@ -1656,12 +1656,35 @@ def test_a_located_pinned_file_carries_its_pin_and_is_read_only_under_it(
     assert fetched == [pin]
 
 
-@pytest.mark.parametrize("rendering", [_PLAIN, _SUMMED], ids=["as-stored", "summed"])
+@pytest.mark.parametrize(
+    ("rendering", "both", "first_alone"),
+    [
+        pytest.param(_PLAIN, 2025, None, id="as-stored"),
+        pytest.param(_SUMMED, 2025, None, id="summed"),
+        pytest.param(
+            {
+                "columns": [],
+                "groupby": {
+                    "op": "sum",
+                    "by": ["testAxis", "time_period"],
+                    "codes": {"testAxis": ["TestAxisA"]},
+                },
+            },
+            2023,
+            2023,
+            id="summed-over-one-code",
+        ),
+    ],
+)
 def test_a_root_reads_the_newest_year_its_dataset_reports_past_the_years_it_holds(
-    monkeypatch: pytest.MonkeyPatch, rendering: dict[str, Any]
+    monkeypatch: pytest.MonkeyPatch,
+    rendering: dict[str, Any],
+    both: int,
+    first_alone: int | None,
 ) -> None:
-    """The version holds 2020 alone, and the release's coverage has its variables to 2023. A
-    release whose coverage lacks one of them leaves the year unknown."""
+    """The version holds 2020 alone, and the release's coverage has its first variable to 2023
+    and its second to 2025. A release whose coverage lacks a variable the root reads leaves the
+    year unknown."""
     captured: list[Any] = []
     deps_of = analysis_routes.definition_deps
 
@@ -1671,12 +1694,15 @@ def test_a_root_reads_the_newest_year_its_dataset_reports_past_the_years_it_hold
 
     monkeypatch.setattr(analysis_routes, "definition_deps", capturing)
     rig = _Rig()
-    assert rig.run(_PLAIN).status_code == 200
+    assert rig.run(rendering).status_code == 200
 
-    def newest(*stat_vars: str) -> int | None:
+    def newest(stat_vars: dict[str, int]) -> int | None:
         coverage = FakeCoverageService(
             build_coverage_index(
-                [(one, "facet1", ABSENT_ENTITY, "country/KEN", [2020, 2023]) for one in stat_vars],
+                [
+                    (one, "facet1", ABSENT_ENTITY, "country/KEN", [2020, year])
+                    for one, year in stat_vars.items()
+                ],
                 role_names={one: RoleNames(donor=None, recipient="recipient") for one in stat_vars},
                 facet_metadata={"facet1": FacetMetadata(provenance_id="OECD_DAC2A")},
             )
@@ -1696,8 +1722,8 @@ def test_a_root_reads_the_newest_year_its_dataset_reports_past_the_years_it_hold
         assert read is not None
         return read()
 
-    assert newest(_MEMBER_A, _MEMBER_B) == 2023
-    assert newest(_MEMBER_A) is None
+    assert newest({_MEMBER_A: 2023, _MEMBER_B: 2025}) == both
+    assert newest({_MEMBER_A: 2023}) == first_alone
 
 
 def _cut_rig() -> Any:
