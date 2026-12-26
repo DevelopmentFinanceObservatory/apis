@@ -29,7 +29,7 @@ and that route's refusal otherwise: the map row is written with the unkept versi
 version that is stored unkept and past its expiry, or withdrawn, and a rerun of the keep
 brings the `308` back. Two v1 datasets with the same rows share
 an old `cv_`, and each path follows its pair. A version of a moved dataset with no mapping
-answers `404 not_found` with `next` naming the dataset it moved to. An `ocv_` under a
+answers `404 version_unknown` with `next` naming the dataset it moved to. An `ocv_` under a
 mapped `ops_` answers `308` to that dataset alone, since no version succeeds it
 (`moved_derived_version`). `install_moved_handler` answers `DatasetMoved` and `Relocated` on
 an app.
@@ -52,11 +52,12 @@ from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.identity import read_row, recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
+from dfo_apis.stores.specs.registry import InputMissing
 from dfo_apis.stores.specs.runtime import registry_projection
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.problems import ProblemError
-from dfo_apis.v2.versions import available_version, version_problem
+from dfo_apis.v2.versions import available_version, version_problem, version_unknown
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +111,12 @@ def dataset_unknown(dataset_id: str) -> ProblemError:
         detail=f"No dataset {dataset_id} is stored. Post its definition to store it.",
         next_requests=[DEFINITION_POST],
     )
+
+
+def missing_input_code(missing: InputMissing) -> str:
+    """The code of a derived definition's input the store does not have: a fixed input names a
+    dataset and a version, and either can be the missing one."""
+    return "version_unknown" if missing.member == "version" else "dataset_unknown"
 
 
 def check_moved(tx: Transaction, dataset_id: str) -> None:
@@ -248,11 +255,11 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
         Relocated: the version has no row under `dataset_id` and the pinned map maps it
             under `dataset_id` (`pinned_map.pinned_version_under`) to a version its own route
             serves. The path names that version under its dataset.
-        ProblemError: `410` for a withdrawn, replaced or expired version, `404 not_found` with
-            `next` naming the moved-to dataset when the id map has `dataset_id` and not the
-            version, and `404 not_found` for any other id with no row of this dataset. A
+        ProblemError: `410` for a withdrawn, replaced or expired version, and `404
+            version_unknown` for an id with no row of this dataset, with `next` naming the
+            moved-to dataset when the id map has `dataset_id` and not the version. A
             mapped version its own route does not serve answers that route's refusal: `410`
-            for one withdrawn or expired, and `404 not_found` for one with no row yet.
+            for one withdrawn or expired, and `404 version_unknown` for one with no row yet.
     """
     version = v2_versions.get_version(tx, version_id)
     if version is None or version.dataset_id != dataset_id:
@@ -274,11 +281,7 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
         if moved is not None and (
             version_problem(tx, dataset_id=dataset_id, version_id=version_id, version=None) is None
         ):
-            raise ProblemError(
-                "not_found",
-                detail=f"No version {version_id} of {dataset_id}, which moved to {moved.new_id}.",
-                next_requests=[{"method": "GET", "href": f"/v2/datasets/{moved.new_id}"}],
-            )
+            raise version_unknown(version_id, dataset_id, moved_to=moved.new_id)
     return available_version(tx, dataset_id=dataset_id, version_id=version_id)
 
 
@@ -364,6 +367,7 @@ __all__ = [
     "dataset_unknown",
     "install_moved_handler",
     "known_definition",
+    "missing_input_code",
     "moved_derived_version",
     "registered_dataset",
     "resolve_version",

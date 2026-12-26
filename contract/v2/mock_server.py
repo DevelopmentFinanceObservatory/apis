@@ -942,6 +942,10 @@ def dataset_unknown(ctx: Ctx, sid: str) -> Response:
     )
 
 
+def version_unknown(ctx: Ctx, sid: str, cv: str) -> Response:
+    return ctx.problem("version_unknown", f"No version {cv} of {sid}.")
+
+
 def dataset_body(ctx: Ctx, sid: str) -> dict:
     ds = ctx.world.dataset(sid)
     body: dict = {
@@ -1041,7 +1045,7 @@ def get_options(ctx: Ctx, id: str) -> Response:
     kind = OPTION_KINDS.get(role, "slot")
     # No mock read is cut, so every page is complete.
     page: dict = {
-        "items": [{"kind": kind, **item} for item in items[start : start + size]],
+        "items": [{"kind": kind, "edits": [], **item} for item in items[start : start + size]],
         "partial": False,
     }
     if start + size < len(items):
@@ -1385,7 +1389,7 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
         if entry is None:
             return None, ctx.miss(f"input {name} has no version to build on")
         if entry["dataset"] != dsid:
-            return None, dataset_unknown(ctx, dsid)
+            return None, version_unknown(ctx, dsid, vid)
         if entry["state"] != "available":
             return None, version_gone(ctx, dsid, vid, entry)
         frames[name] = {
@@ -1791,7 +1795,7 @@ def list_versions(ctx: Ctx, id: str) -> Response:
     if since:
         base = ctx.world.version(since)
         if base is None:
-            return ctx.problem("not_found", f"{since} is not a version of {id}.")
+            return version_unknown(ctx, id, since)
         entries = [(v, e) for v, e in entries if e["built_at"] > base["built_at"]]
     entries.sort(key=lambda t: t[1]["built_at"], reverse=True)
     return ctx.json({"items": [version_ref(ctx.world, v, e) for v, e in entries]}, cache="short")
@@ -1804,7 +1808,7 @@ def version_or_problem(ctx: Ctx, id: str, cv: str) -> tuple[dict | None, Respons
         )
     entry = ctx.world.version(cv)
     if entry is None or entry["dataset"] != id:
-        return None, ctx.problem("not_found", f"{cv} is not a version of {id}.")
+        return None, version_unknown(ctx, id, cv)
     if entry["state"] != "available":
         return None, version_gone(ctx, id, cv, entry)
     return entry, None
@@ -2689,9 +2693,11 @@ def list_components(ctx: Ctx) -> Response:
 
 def cited_version(ctx: Ctx, cv: str) -> tuple[dict | None, Response | None]:
     """The version a citation link names, wherever its dataset is."""
-    entry = ctx.world.version(cv) if ID_GRAMMAR["cv"].match(cv) else None
+    if not ID_GRAMMAR["cv"].match(cv):
+        return None, ctx.problem("not_found", "The version id does not follow its grammar.")
+    entry = ctx.world.version(cv)
     if entry is None:
-        return None, ctx.problem("not_found", f"No version has the id {cv}.")
+        return None, ctx.problem("version_unknown", f"No version {cv}.")
     if entry["state"] != "available":
         return None, version_gone(ctx, entry["dataset"], cv, entry)
     return entry, None

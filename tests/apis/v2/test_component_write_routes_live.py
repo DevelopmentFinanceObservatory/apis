@@ -804,7 +804,7 @@ def test_an_owner_revises_an_unavailable_drawing_with_its_withdrawal_validator(
     resourced = _patch(
         client, path, {"source": {**source, "version": "cv_" + "9" * 32}}, owner, etag=etag
     )
-    assert resourced.status_code == 404, resourced.text
+    assert (resourced.status_code, resourced.json()["code"]) == (404, "version_unknown")
     revised = _patch(client, path, {"select": {"limit": 5}}, owner, etag=etag)
     assert revised.status_code == 200, revised.text
     assert (revised.json()["revision"], revised.json()["select"]) == (3, {"limit": 5})

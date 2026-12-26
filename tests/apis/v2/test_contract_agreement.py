@@ -142,7 +142,7 @@ def test_an_option_of_a_half_open_window_states_no_coverage(window, coverage) ->
     )
     assert option.coverage is not None and option.coverage.has_data
 
-    item = options._item(option, with_counts=False)
+    item = options._item(option, [], with_counts=False)
 
     assert item.get("coverage", "absent") == (coverage or "absent")
     assert schema_errors("OptionEntity", {"kind": "entity", **item}) == []

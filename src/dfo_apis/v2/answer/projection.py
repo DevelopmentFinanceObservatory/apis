@@ -1842,7 +1842,7 @@ def _unit_alternatives(
     the code and cause route 5, or a build of the edit, refuses it with (`_conversion_choice`,
     `_switch`). A row covers the years its conversion states (`years`) where they are fewer
     than the part serves, and names the dataset's years its rates lack (`years_without_rate`).
-    Every row whose label is built from a unit (`_unit_label`) states that unit and its noun
+    Every row whose label is built from a unit (`unit_label`) states that unit and its noun
     as `params.unit` (`_with_unit`), the served one included. A row of another definition,
     labelled by it, and a served unit whose price basis is unknown, labelled by its name,
     state none. A part with no other unit does not list its served one.
@@ -1881,7 +1881,7 @@ def _unit_alternatives(
         rows.append(
             _compact(
                 {"relation": "scope", "axis": "unit"}
-                | {"label": _unit_label(target, noun), "active": False}
+                | {"label": unit_label(target, noun), "active": False}
                 | _with_unit(choice, target, noun)
                 | {"years": _fewer_years(years, window)}
                 | {"years_without_rate": [list(run) for run in edits.year_runs(unrated)] or None}
@@ -1909,7 +1909,7 @@ def _unit_alternatives(
         return []
     noun = (currencies.get(served_code) or {}).get("noun") if served_code else None
     known = noun and served_prices and (served_prices == "current" or "base_year" in served)
-    label = _unit_label(served, noun) if known else unit.get("label")
+    label = unit_label(served, noun) if known else unit.get("label")
     if label:
         active = {"relation": "scope", "axis": "unit", "label": label}
         state = {"active": True, "settled_by": _unit_settled_by(unit), "available": True}
@@ -1956,12 +1956,12 @@ def unit_in_force(
 def _with_unit(option: dict[str, Any], unit: Mapping[str, Any], noun: str) -> dict[str, Any]:
     """`option` with `params.unit`: the definition's `unit` member `unit` (`currency`,
     `prices` and, at constant prices, `base_year`) and the `noun` its label is built from
-    (`_unit_label`), beside any refusal's `cause`."""
+    (`unit_label`), beside any refusal's `cause`."""
     stated = {key: unit[key] for key in ("currency", "prices", "base_year") if key in unit}
     return option | {"params": (option.get("params") or {}) | {"unit": stated | {"noun": noun}}}
 
 
-def _unit_label(unit: Mapping[str, Any], noun: str) -> str:
+def unit_label(unit: Mapping[str, Any], noun: str) -> str:
     """A unit as a reader names it: "Current US dollars", "Constant 2022 US dollars"."""
     if unit["prices"] == "constant":
         return f"Constant {unit['base_year']} {noun}"

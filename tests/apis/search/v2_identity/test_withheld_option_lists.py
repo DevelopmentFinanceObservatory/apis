@@ -38,6 +38,7 @@ from tests.apis.search.test_withheld_option_lists import (
     listed_page,
     pytestmark,
 )
+from tests.apis.v2.options_support import edit_of
 
 __all__ = [
     "converting",
@@ -60,10 +61,11 @@ def _each_edit_withdrawn(
     before = page()
     seen = 0
     for ref, item in before.rest.items():
-        if "edit" not in item or not before.figures[ref]:
+        edit = edit_of(item) if "edits" in item else None
+        if edit is None or not before.figures[ref]:
             continue
         dataset, canonical = edited_definition(
-            base, item["edit"], base_id=base_id, rules=runtime.runtime_rules()
+            base, edit, base_id=base_id, rules=runtime.runtime_rules()
         )
         if dataset == base_id:
             continue

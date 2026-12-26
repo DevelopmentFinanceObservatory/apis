@@ -668,6 +668,10 @@
    "status": 404,
    "action": "fix"
   },
+  "version_unknown": {
+   "status": 404,
+   "action": "fix"
+  },
   "method_not_allowed": {
    "status": 405,
    "action": "stop"
@@ -1420,6 +1424,7 @@
      "rate_limited",
      "allowance_exhausted",
      "dataset_unknown",
+     "version_unknown",
      "dataset_not_carried_over",
      "version_withdrawn",
      "version_replaced",
@@ -1897,6 +1902,7 @@
      "capacity_exhausted",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "dataset_not_carried_over",
      "requested_option_unavailable",
      "unauthenticated",
@@ -2168,6 +2174,7 @@
      "request_invalid",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "dataset_not_carried_over",
      "internal_error",
      "service_unavailable"
@@ -2278,6 +2285,7 @@
      "capacity_exhausted",
      "request_invalid",
      "not_found",
+     "version_unknown",
      "version_expired",
      "version_replaced",
      "version_withdrawn",
@@ -2418,6 +2426,7 @@
      "invalid_api_key",
      "allowance_exhausted",
      "not_found",
+     "version_unknown",
      "version_expired",
      "version_replaced",
      "version_withdrawn",
@@ -3170,6 +3179,7 @@
      "select_limit_exceeded",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "dataset_not_carried_over",
      "version_expired",
      "version_replaced",
@@ -3518,6 +3528,7 @@
      "rate_limited",
      "allowance_exhausted",
      "not_found",
+     "version_unknown",
      "component_withdrawn",
      "version_withdrawn",
      "version_replaced",
@@ -3678,6 +3689,7 @@
      "forbidden",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "component_withdrawn",
      "subject_inactive",
      "edit_conflict",
@@ -3698,7 +3710,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The component as this patch stored it, in the form of ComponentStored, with the ETag the next write sends as If-Match. A published result, or a new source or selection, that cannot be drawn answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown, 422 binding_invalid or select_limit_exceeded, or 503, writes no revision, and carries no validator.",
+      "description": "The component as this patch stored it, in the form of ComponentStored, with the ETag the next write sends as If-Match. A published result, or a new source or selection, that cannot be drawn answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown or version_unknown, 422 binding_invalid or select_limit_exceeded, or 503, writes no revision, and carries no validator.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/ComponentCacheNoStore"
@@ -3948,6 +3960,7 @@
      "forbidden",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "component_withdrawn",
      "subject_inactive",
      "edit_conflict",
@@ -4239,7 +4252,7 @@
      "versions"
     ],
     "summary": "The citation link of a version",
-    "description": "The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.",
+    "description": "The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.",
     "x-cache-class": "short",
     "x-caller": "any",
     "x-reads-headers": [
@@ -4252,6 +4265,7 @@
     ],
     "x-problem-codes": [
      "not_found",
+     "version_unknown",
      "version_withdrawn",
      "version_replaced",
      "internal_error",
@@ -4336,7 +4350,7 @@
      "versions"
     ],
     "summary": "The data link of a cited version",
-    "description": "Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. Another format answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.",
+    "description": "Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. Another format answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.",
     "x-cache-class": "short",
     "x-caller": "any",
     "parameters": [
@@ -4363,6 +4377,7 @@
     "x-problem-codes": [
      "request_invalid",
      "not_found",
+     "version_unknown",
      "version_withdrawn",
      "version_replaced",
      "internal_error",
@@ -4529,6 +4544,7 @@
      "invalid_api_key",
      "forbidden",
      "not_found",
+     "version_unknown",
      "component_withdrawn",
      "version_expired",
      "version_replaced",
@@ -4664,6 +4680,7 @@
      "invalid_api_key",
      "forbidden",
      "not_found",
+     "version_unknown",
      "component_withdrawn",
      "version_expired",
      "version_replaced",
@@ -4787,6 +4804,7 @@
      "unauthenticated",
      "forbidden",
      "not_found",
+     "version_unknown",
      "version_expired",
      "version_replaced",
      "version_withdrawn",
@@ -12049,7 +12067,7 @@
      "inputs",
      "steps"
     ],
-    "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer.",
+    "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer, and a fixed version with no row 404 version_unknown at its version.",
     "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.",
     "properties": {
      "inputs": {
@@ -12197,7 +12215,8 @@
     "required": [
      "kind",
      "id",
-     "label"
+     "label",
+     "edits"
     ],
     "properties": {
      "kind": {
@@ -12219,27 +12238,58 @@
      "rows_exact": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit."
-     },
-     "add": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "On an entity the dataset's role does not bind, the edit that binds the role to its members and this entity, ready to post to route 5. Absent on a bound item and where route 5 refuses the edit."
-     },
-     "remove": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "On an entity the dataset's role binds, the edit that binds the role to its members less this entity, ready to post to route 5. Absent on an unbound item and where route 5 refuses the edit, as it refuses a role left with no member."
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      }
     },
     "additionalProperties": false
+   },
+   "OptionEdits": {
+    "type": "array",
+    "description": "The changes an option offers, each ready to post to route 5. An edit route 5 refuses is left out, such as the one that states the unit the dataset already states. A source, unit or method option offers none, and neither does a constraint slot's code with no counted rows, whose edit route 5 may still accept.",
+    "items": {
+     "type": "object",
+     "required": [
+      "label",
+      "change",
+      "edit"
+     ],
+     "properties": {
+      "label": {
+       "type": "string",
+       "description": "The words of the choice, such as Kenya, Add Kenya or Constant 2022 euros."
+      },
+      "change": {
+       "type": "string",
+       "enum": [
+        "set",
+        "add",
+        "remove"
+       ],
+       "description": "What the edit does to the axis. set gives the dataset this option alone. add and remove change the members of an entity role by this entity. An entity the role does not bind has add, and one it binds remove."
+      },
+      "prices": {
+       "type": "string",
+       "enum": [
+        "current",
+        "constant"
+       ],
+       "description": "The price basis the edit states, on a currency or base_year option. A currency has at most one edit at each. Where the basis has years_without_rate, the edit also sets the window to its coverage, and it is absent on a dataset of the latest year, which no window of coverage states."
+      },
+      "edit": {
+       "$ref": "#/components/schemas/Edit"
+      }
+     },
+     "additionalProperties": false
+    }
    },
    "OptionFacet": {
     "type": "object",
     "required": [
      "kind",
      "id",
-     "label"
+     "label",
+     "edits"
     ],
     "properties": {
      "kind": {
@@ -12261,9 +12311,8 @@
      "rows_exact": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit."
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      }
     },
     "additionalProperties": false
@@ -12273,7 +12322,8 @@
     "required": [
      "kind",
      "id",
-     "label"
+     "label",
+     "edits"
     ],
     "properties": {
      "kind": {
@@ -12296,9 +12346,8 @@
       "$ref": "#/components/schemas/NodeId",
       "description": "The code's parent node in its hierarchy."
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it, and on an option with no counted rows, whose edit route 5 may still accept."
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      }
     },
     "additionalProperties": false
@@ -12308,7 +12357,8 @@
     "required": [
      "kind",
      "id",
-     "label"
+     "label",
+     "edits"
     ],
     "description": "The id is the currency's ISO 4217 code and the label its plural noun, such as euros.",
     "properties": {
@@ -12335,6 +12385,9 @@
      "constant": {
       "$ref": "#/components/schemas/ConversionPrices",
       "description": "Its conversion at constant prices, with base_years and base_year. Absent when no year or no base year converts."
+     },
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      }
     },
     "additionalProperties": false
@@ -12345,7 +12398,8 @@
      "kind",
      "id",
      "label",
-     "active"
+     "active",
+     "edits"
     ],
     "properties": {
      "kind": {
@@ -12357,9 +12411,8 @@
      "label": {
       "type": "string"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that states constant prices in the listed currency at this base year, ready to post to route 5. Where the constant prices of the currency item have years_without_rate, it also sets the window to their coverage, and it is absent as theirs is. Absent when route 5 refuses it."
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      },
      "active": {
       "type": "boolean",
@@ -12403,7 +12456,7 @@
      },
      "years_without_rate": {
       "type": "array",
-      "description": "The years in which the dataset has rows and the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the edit then also sets the window to coverage. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.",
+      "description": "The years in which the dataset has rows and the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the option's edit at this price basis then also sets the window to coverage. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.",
       "minItems": 1,
       "items": {
        "type": "object",
@@ -12445,11 +12498,7 @@
      },
      "base_year": {
       "type": "integer",
-      "description": "At constant prices, the base year a question that names none takes, and the one edit states. It is the default base year where that converts, else the latest year before it that has both an exchange rate and a deflator, else the first after it."
-     },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. With years_without_rate it also sets the window to coverage. Absent when route 5 refuses it, the unit the dataset already states included, and on a dataset of the latest year with years_without_rate, which no window of coverage states."
+      "description": "At constant prices, the base year a question that names none takes, and the one the option's edit states. It is the default base year where that converts, else the latest year before it that has both an exchange rate and a deflator, else the first after it."
      },
      "active": {
       "type": "boolean",
@@ -13408,7 +13457,7 @@
     "properties": {
      "rebuild": {
       "$ref": "#/components/schemas/VersionId",
-      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request, {method POST, href /v2/datasets/{id}/versions, body {rebuild cv_...}}. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts."
+      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 version_unknown. The next of 410 version_expired is this request, {method POST, href /v2/datasets/{id}/versions, body {rebuild cv_...}}. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts."
      },
      "priority": {
       "const": "background",
@@ -16010,7 +16059,7 @@
      },
      "partial": {
       "type": "boolean",
-      "description": "true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
+      "description": "true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. Each of an item's edits was checked and posts to route 5 as it is; an item with none has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
      },
      "next_page_token": {
       "type": "string"

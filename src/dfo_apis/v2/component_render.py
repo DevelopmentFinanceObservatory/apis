@@ -429,7 +429,7 @@ def _drawn_version(tx: Transaction, *, dataset_id: str, version_id: str, recorde
     try:
         return available_version(tx, dataset_id=dataset_id, version_id=version_id)
     except ProblemError as exc:
-        if recorded and exc.code == "not_found":
+        if recorded and exc.code == "version_unknown":
             raise ProblemError(
                 "version_expired",
                 detail="The recorded version is no longer available.",

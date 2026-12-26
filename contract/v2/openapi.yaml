@@ -168,6 +168,7 @@ x-problem-registry:
   provenance_unavailable: { status: 403, action: stop }
   not_found: { status: 404, action: stop }
   dataset_unknown: { status: 404, action: fix }
+  version_unknown: { status: 404, action: fix }
   method_not_allowed: { status: 405, action: stop }
   identity_quarantined: { status: 409, action: stop }
   version_expired: { status: 410, action: fix }
@@ -478,7 +479,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/DatasetCreateRequest" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, dataset_not_carried_over, version_withdrawn, version_replaced, identity_quarantined, no_family, placement_error, merge_unverified, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, derive_step_invalid, unsupported_media_type]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, version_unknown, dataset_not_carried_over, version_withdrawn, version_replaced, identity_quarantined, no_family, placement_error, merge_unverified, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, derive_step_invalid, unsupported_media_type]
       responses:
         "200":
           description: Already stored.
@@ -665,7 +666,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/VersionRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, capacity_exhausted, not_found, dataset_unknown, dataset_not_carried_over, requested_option_unavailable, unauthenticated, invalid_api_key, forbidden, too_many_rows, rate_limited, allowance_exhausted, upstream_unavailable, upstream_version_changed, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, version_expired, version_withdrawn, version_replaced, internal_error, service_unavailable, upstream_error, deadline_exceeded, identity_quarantined, rollup_not_summable, invalid_role_ref, role_incompatible, role_signature_incompatible, derive_step_invalid, unsupported_media_type]
+      x-problem-codes: [request_invalid, payload_too_large, capacity_exhausted, not_found, dataset_unknown, version_unknown, dataset_not_carried_over, requested_option_unavailable, unauthenticated, invalid_api_key, forbidden, too_many_rows, rate_limited, allowance_exhausted, upstream_unavailable, upstream_version_changed, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, version_expired, version_withdrawn, version_replaced, internal_error, service_unavailable, upstream_error, deadline_exceeded, identity_quarantined, rollup_not_summable, invalid_role_ref, role_incompatible, role_signature_incompatible, derive_step_invalid, unsupported_media_type]
       responses:
         "200":
           description: A version is stored. Its facts.
@@ -764,7 +765,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [capacity_exhausted, request_invalid, not_found, dataset_unknown, dataset_not_carried_over, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, not_found, dataset_unknown, version_unknown, dataset_not_carried_over, internal_error, service_unavailable]
       responses:
         "200":
           description: A page of versions.
@@ -810,7 +811,7 @@ paths:
           description: Pages series beyond 500, with the next_page_token of the facts. A token is bound to the version whose facts issued it, and any other token answers 400 request_invalid.
           schema: { type: string }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [capacity_exhausted, request_invalid, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable]
       responses:
         "200":
           description: The facts.
@@ -865,7 +866,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, allowance_exhausted, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, licence_not_redistributable, provenance_unavailable, too_many_rows, capacity_exhausted, service_unavailable, internal_error]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, allowance_exhausted, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, licence_not_redistributable, provenance_unavailable, too_many_rows, capacity_exhausted, service_unavailable, internal_error]
       responses:
         "200":
           description: format=json, a page of rows, read from the version's Parquet file with its columns, values and names, so a page never changes.
@@ -1165,7 +1166,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ComponentCreateRequest" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, subject_inactive, idempotency_key_reused, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, subject_inactive, idempotency_key_reused, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, version_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
       responses:
         "200":
           description: The same caller sent this Idempotency-Key with the same body before, and the key is still bound to that create. The response is the component that request made, as it is stored now. Two creates with different keys make two components, whatever their bodies.
@@ -1298,7 +1299,7 @@ paths:
           description: json by default. png is the image of a published component. csv returns exactly the rows drawn for that revision in display order. expand=items requires json.
           schema: { type: string, enum: [json, png, csv] }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, not_found, component_withdrawn, version_withdrawn, version_replaced, binding_invalid, select_limit_exceeded, capacity_exhausted, internal_error, service_unavailable, version_expired]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, not_found, version_unknown, component_withdrawn, version_withdrawn, version_replaced, binding_invalid, select_limit_exceeded, capacity_exhausted, internal_error, service_unavailable, version_expired]
       responses:
         "200":
           description: The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. Every JSON read has an ETag, an owner's read of an unpublished component included. Any view= answers 400 request_invalid naming the parameter.
@@ -1358,10 +1359,10 @@ paths:
         content:
           application/merge-patch+json:
             schema: { $ref: "#/components/schemas/ComponentPatch" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, dataset_unknown, component_withdrawn, subject_inactive, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, dataset_unknown, version_unknown, component_withdrawn, subject_inactive, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
       responses:
         "200":
-          description: The component as this patch stored it, in the form of ComponentStored, with the ETag the next write sends as If-Match. A published result, or a new source or selection, that cannot be drawn answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown, 422 binding_invalid or select_limit_exceeded, or 503, writes no revision, and carries no validator.
+          description: The component as this patch stored it, in the form of ComponentStored, with the ETag the next write sends as If-Match. A published result, or a new source or selection, that cannot be drawn answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown or version_unknown, 422 binding_invalid or select_limit_exceeded, or 503, writes no revision, and carries no validator.
           headers:
             Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
@@ -1454,7 +1455,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ComponentFixRequest" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, dataset_unknown, component_withdrawn, subject_inactive, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, dataset_unknown, version_unknown, component_withdrawn, subject_inactive, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
       responses:
         "200":
           description: The fixed component as stored, in the form of ComponentStored, with the ETag the next write sends as If-Match.
@@ -1566,13 +1567,13 @@ paths:
       operationId: getCitation
       tags: [versions]
       summary: The citation link of a version
-      description: The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.
+      description: The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.
       x-cache-class: short
       x-caller: any
       x-reads-headers: [Accept]
       parameters:
         - $ref: "#/components/parameters/VersionIdPath"
-      x-problem-codes: [not_found, version_withdrawn, version_replaced, internal_error, service_unavailable]
+      x-problem-codes: [not_found, version_unknown, version_withdrawn, version_replaced, internal_error, service_unavailable]
       responses:
         "200":
           description: The landing page.
@@ -1606,7 +1607,7 @@ paths:
       operationId: getCitationData
       tags: [versions]
       summary: The data link of a cited version
-      description: Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. Another format answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.
+      description: Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. Another format answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.
       x-cache-class: short
       x-caller: any
       parameters:
@@ -1614,7 +1615,7 @@ paths:
         - name: format
           in: query
           schema: { type: string, enum: [parquet, csv, xlsx, bundle, json, frame], default: csv }
-      x-problem-codes: [request_invalid, not_found, version_withdrawn, version_replaced, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, not_found, version_unknown, version_withdrawn, version_replaced, internal_error, service_unavailable]
       responses:
         "303":
           description: To the version's data link.
@@ -1682,7 +1683,7 @@ paths:
           in: query
           description: With expand=items a page has its items drawn in place, each with its chart, description and warnings, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why. Each item is held to 2 MiB, as its drawing read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items.
           schema: { type: string, enum: [items] }
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, version_expired, version_replaced, version_withdrawn, binding_invalid, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, version_unknown, component_withdrawn, version_expired, version_replaced, version_withdrawn, binding_invalid, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable]
       responses:
         "200":
           description: The component with its drawing.
@@ -1735,7 +1736,7 @@ paths:
           in: query
           description: The revision to read. The current revision without it.
           schema: { type: integer, minimum: 1, maximum: 2147483647 }
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, version_expired, version_replaced, version_withdrawn, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, version_unknown, component_withdrawn, version_expired, version_replaced, version_withdrawn, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable]
       responses:
         "200":
           description: The card's original drawing.
@@ -1782,7 +1783,7 @@ paths:
           in: query
           description: Filter the values by substring.
           schema: { type: string, minLength: 1, maxLength: 200 }
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable]
       responses:
         "200":
           description: The frame view.
@@ -5940,7 +5941,7 @@ components:
       type: object
       additionalProperties: false
       required: [inputs, steps]
-      description: An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer.
+      description: An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer, and a fixed version with no row 404 version_unknown at its version.
       x-bounds: Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.
       properties:
         inputs:
@@ -6011,7 +6012,7 @@ components:
 
     OptionEntity:
       type: object
-      required: [kind, id, label]
+      required: [kind, id, label, edits]
       properties:
         kind: { const: entity }
         id: { type: string }
@@ -6019,19 +6020,31 @@ components:
         coverage: { $ref: "#/components/schemas/OptionCoverage" }
         rows: { type: integer, minimum: 0 }
         rows_exact: { type: boolean }
-        edit:
-          $ref: "#/components/schemas/Edit"
-          description: The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit.
-        add:
-          $ref: "#/components/schemas/Edit"
-          description: On an entity the dataset's role does not bind, the edit that binds the role to its members and this entity, ready to post to route 5. Absent on a bound item and where route 5 refuses the edit.
-        remove:
-          $ref: "#/components/schemas/Edit"
-          description: On an entity the dataset's role binds, the edit that binds the role to its members less this entity, ready to post to route 5. Absent on an unbound item and where route 5 refuses the edit, as it refuses a role left with no member.
+        edits: { $ref: "#/components/schemas/OptionEdits" }
+
+    OptionEdits:
+      type: array
+      description: The changes an option offers, each ready to post to route 5. An edit route 5 refuses is left out, such as the one that states the unit the dataset already states. A source, unit or method option offers none, and neither does a constraint slot's code with no counted rows, whose edit route 5 may still accept.
+      items:
+        type: object
+        required: [label, change, edit]
+        properties:
+          label:
+            type: string
+            description: The words of the choice, such as Kenya, Add Kenya or Constant 2022 euros.
+          change:
+            type: string
+            enum: [set, add, remove]
+            description: What the edit does to the axis. set gives the dataset this option alone. add and remove change the members of an entity role by this entity. An entity the role does not bind has add, and one it binds remove.
+          prices:
+            type: string
+            enum: [current, constant]
+            description: The price basis the edit states, on a currency or base_year option. A currency has at most one edit at each. Where the basis has years_without_rate, the edit also sets the window to its coverage, and it is absent on a dataset of the latest year, which no window of coverage states.
+          edit: { $ref: "#/components/schemas/Edit" }
 
     OptionFacet:
       type: object
-      required: [kind, id, label]
+      required: [kind, id, label, edits]
       properties:
         kind: { const: facet }
         id: { type: string }
@@ -6039,13 +6052,11 @@ components:
         coverage: { $ref: "#/components/schemas/OptionCoverage" }
         rows: { type: integer, minimum: 0 }
         rows_exact: { type: boolean }
-        edit:
-          $ref: "#/components/schemas/Edit"
-          description: The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit.
+        edits: { $ref: "#/components/schemas/OptionEdits" }
 
     OptionSlot:
       type: object
-      required: [kind, id, label]
+      required: [kind, id, label, edits]
       properties:
         kind: { const: slot }
         id: { type: string }
@@ -6055,13 +6066,11 @@ components:
         parent:
           $ref: "#/components/schemas/NodeId"
           description: The code's parent node in its hierarchy.
-        edit:
-          $ref: "#/components/schemas/Edit"
-          description: The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it, and on an option with no counted rows, whose edit route 5 may still accept.
+        edits: { $ref: "#/components/schemas/OptionEdits" }
 
     OptionCurrency:
       type: object
-      required: [kind, id, label]
+      required: [kind, id, label, edits]
       description: The id is the currency's ISO 4217 code and the label its plural noun, such as euros.
       properties:
         kind: { const: currency }
@@ -6077,17 +6086,16 @@ components:
         constant:
           $ref: "#/components/schemas/ConversionPrices"
           description: Its conversion at constant prices, with base_years and base_year. Absent when no year or no base year converts.
+        edits: { $ref: "#/components/schemas/OptionEdits" }
 
     OptionBaseYear:
       type: object
-      required: [kind, id, label, active]
+      required: [kind, id, label, active, edits]
       properties:
         kind: { const: base_year }
         id: { type: string }
         label: { type: string }
-        edit:
-          $ref: "#/components/schemas/Edit"
-          description: The edit that states constant prices in the listed currency at this base year, ready to post to route 5. Where the constant prices of the currency item have years_without_rate, it also sets the window to their coverage, and it is absent as theirs is. Absent when route 5 refuses it.
+        edits: { $ref: "#/components/schemas/OptionEdits" }
         active:
           type: boolean
           description: Whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. A constant-price unit the dataset serves natively, with no unit stated, marks none.
@@ -6107,7 +6115,7 @@ components:
             to: { type: integer }
         years_without_rate:
           type: array
-          description: The years in which the dataset has rows and the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the edit then also sets the window to coverage. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.
+          description: The years in which the dataset has rows and the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the option's edit at this price basis then also sets the window to coverage. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.
           minItems: 1
           items:
             type: object
@@ -6127,10 +6135,7 @@ components:
               to: { type: integer }
         base_year:
           type: integer
-          description: At constant prices, the base year a question that names none takes, and the one edit states. It is the default base year where that converts, else the latest year before it that has both an exchange rate and a deflator, else the first after it.
-        edit:
-          $ref: "#/components/schemas/Edit"
-          description: The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. With years_without_rate it also sets the window to coverage. Absent when route 5 refuses it, the unit the dataset already states included, and on a dataset of the latest year with years_without_rate, which no window of coverage states.
+          description: At constant prices, the base year a question that names none takes, and the one the option's edit states. It is the default base year where that converts, else the latest year before it that has both an exchange rate and a deflator, else the first after it.
         active:
           type: boolean
           description: Whether this currency at this price basis is the unit in force, as route 4's active unit option states it. The currency and price basis are the ones the definition's unit states, a role's national currency read as the code the conversion gives that role, and where the definition states none, the unit facet's currency and the price basis the dataset serves. At most one price basis of one currency item is active. At constant prices axis=base_year with this currency marks the stated base year active, which can differ from base_year.
@@ -6563,7 +6568,7 @@ components:
       properties:
         rebuild:
           $ref: "#/components/schemas/VersionId"
-          description: Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request, {method POST, href /v2/datasets/{id}/versions, body {rebuild cv_...}}. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.
+          description: Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 version_unknown. The next of 410 version_expired is this request, {method POST, href /v2/datasets/{id}/versions, body {rebuild cv_...}}. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.
         priority:
           const: background
           description: Queue the build as a job and answer 202 at once. Needs a signed-in or first-party caller. An anonymous caller gets 401 unauthenticated.
@@ -7572,7 +7577,7 @@ components:
           items: { $ref: "#/components/schemas/OptionItem" }
         partial:
           type: boolean
-          description: true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one.
+          description: true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. Each of an item's edits was checked and posts to route 5 as it is; an item with none has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one.
         next_page_token: { type: string }
         clear:
           $ref: "#/components/schemas/Edit"

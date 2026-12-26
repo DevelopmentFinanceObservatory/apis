@@ -245,7 +245,7 @@ def test_a_pinned_version_whose_keep_is_unfinished_answers_its_own_route_refusal
 
     assert (expired.status_code, expired.json()["code"]) == (410, "version_expired")
     assert expired.json()["next"] == target.json()["next"]
-    assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+    assert (missing.status_code, missing.json()["code"]) == (404, "version_unknown")
     with store.transaction() as tx:
         v2.insert_hold(tx, version_id=kept, holder_kind="pin", holder_id="migrated")
         v2.mark_kept(tx, kept)
@@ -265,7 +265,7 @@ def test_a_version_of_a_moved_dataset_with_no_row_answers_404_naming_the_new_dat
     assert response.status_code == 404
     problem = response.json()
     assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
-    assert problem["code"] == "not_found"
+    assert problem["code"] == "version_unknown"
     assert problem["next"] == [{"method": "GET", "href": f"/v2/datasets/{_MOVED_TO}"}]
 
 
@@ -306,7 +306,7 @@ def test_an_ocv_under_a_mapped_ops_id_has_no_drawing_and_names_the_new_dataset(
 
     assert response.status_code == 404, response.text
     problem = response.json()
-    assert problem["code"] == "not_found"
+    assert problem["code"] == "version_unknown"
     assert problem["next"] == [{"method": "GET", "href": f"/v2/datasets/{rig.dataset}"}]
 
 

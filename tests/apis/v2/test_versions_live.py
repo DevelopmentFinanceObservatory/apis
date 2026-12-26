@@ -999,6 +999,11 @@ def _raise(exc: Exception):
             "dataset_unknown",
         ),
         (
+            (builds, "store_v2_definition"),
+            InputMissing(name="a", input_id="cv_" + "0" * 32, member="version"),
+            "version_unknown",
+        ),
+        (
             # A fixed input withdrawn after the checks, read under the store's lock on it.
             (builds, "store_v2_definition"),
             InputWithdrawn(
@@ -1021,6 +1026,7 @@ def _raise(exc: Exception):
         "registry-store",
         "pool-timeout",
         "input-missing",
+        "input-version-missing",
         "input-withdrawn",
     ],
 )
@@ -2091,10 +2097,28 @@ def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_pa
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
-def test_a_rebuild_of_a_version_with_no_row_is_dataset_unknown(store, tmp_path):
+def test_a_rebuild_of_a_version_with_no_row_is_version_unknown(store, tmp_path):
     rig = _rig(store, tmp_path)
     response = rig.post(body=_rebuild("cv_" + "f" * 32))
-    assert (response.status_code, response.json()["code"]) == (404, "dataset_unknown")
+    problem = response.json()
+    assert (response.status_code, problem["code"]) == (404, "version_unknown")
+    assert problem["pointer"] == "/rebuild"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v/{cv}",
+        "/v/{cv}/data",
+        "/v2/datasets/{dataset}/versions/{cv}",
+        "/v2/datasets/{dataset}/versions/{cv}/data",
+        "/v2/datasets/{dataset}/versions?since={cv}",
+    ],
+)
+def test_a_read_of_a_version_with_no_row_is_version_unknown(store, tmp_path, path):
+    rig = _rig(store, tmp_path)
+    response = rig.client.get(path.format(dataset=rig.dataset, cv="cv_" + "f" * 32))
+    assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
 
 
 # Routes 10 and 11

@@ -203,3 +203,20 @@ class FailingLLM:
     async def generate_structured(self, *, prompt: str, system: str, schema: type) -> Any:
         self.calls.append(schema.__name__)
         raise AssertionError(f"route 7 called the model for {schema.__name__}")
+
+
+def edit_of(item: dict, change: str = "set", *, prices: str | None = None) -> dict | None:
+    """The edit `item` offers that makes `change`, at `prices` where it offers one for each
+    price basis."""
+    found = [
+        offer["edit"]
+        for offer in item["edits"]
+        if offer["change"] == change and prices in (None, offer.get("prices"))
+    ]
+    assert len(found) <= 1, item
+    return found[0] if found else None
+
+
+def changes(item: dict) -> list[str]:
+    """What each edit of `item` does, in its order."""
+    return [offer["change"] for offer in item["edits"]]

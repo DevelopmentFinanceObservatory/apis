@@ -123,19 +123,21 @@ def _pages(part: Any, v1: dict[str, Any], v2: dict[str, Any]) -> list[dict[str, 
 
 
 def _edit(page: str, code: str, **edit: Any) -> Any:
-    """Replace on `code` the edit of its `current` or `constant` offer, or of its first base
+    """Replace on `code` the edit at `current` or `constant` prices, or that of its first base
     year, by `edit`, or drop it when `edit` is empty."""
 
     def change(role: str, currency: str | None, items: list[dict[str, Any]]) -> None:
         if role == "base_year" and page == role and currency == code:
-            offer = items[0]
+            offers, prices = items[0]["edits"], "constant"
         elif role == "currency" and page != "base_year":
-            offer = next(i for i in items if i["id"] == code)[page]
+            offers, prices = next(i for i in items if i["id"] == code)["edits"], page
         else:
             return
-        assert offer.pop("edit")
+        offer = next(offer for offer in offers if offer["prices"] == prices)
         if edit:
             offer["edit"] = edit
+        else:
+            offers.remove(offer)
 
     return change
 
@@ -178,7 +180,7 @@ def test_the_pages_state_the_conversion_and_the_edit_to_each_unit(change, equal)
             change(role, currency, page)
         return page
 
-    assert "edit" not in served("currency")[0]["current"]
+    assert [offer["prices"] for offer in served("currency")[0]["edits"]] == ["constant"]
     assert _conversion_equal(_v1(), items, dataset="spec_x", base=_BASE) is equal
 
 
@@ -385,8 +387,17 @@ def _entity_item(ref: str, label: str) -> dict[str, Any]:
         "id": ref,
         "label": label,
         "coverage": {"from": 2015, "to": 2022},
-        "edit": {"base": "spec_x", "set": {"roles": {"recipient": [ref]}}},
-        "add": {"base": "spec_x", "set": {"roles": {"recipient": ["country/GHA", ref]}}},
+        "edits": [
+            {
+                "label": edit_label,
+                "change": change,
+                "edit": {"base": "spec_x", "set": {"roles": {"recipient": members}}},
+            }
+            for edit_label, change, members in (
+                (label, "set", [ref]),
+                (f"Add {label}", "add", ["country/GHA", ref]),
+            )
+        ],
     }
 
 

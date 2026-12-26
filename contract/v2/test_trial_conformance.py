@@ -167,7 +167,11 @@ def test_options_list_currencies_and_one_currencys_base_years():
     assert [item["id"] for item in currencies.json()["items"]] == ["EUR", "USD"]
     years = httpx.get(url, params={"axis": "base_year", "currency": "EUR"})
     assert years.status_code == 200, years.text
-    assert [item["edit"]["set"]["unit"]["base_year"] for item in years.json()["items"]] == [
+    assert [
+        offer["edit"]["set"]["unit"]["base_year"]
+        for item in years.json()["items"]
+        for offer in item["edits"]
+    ] == [
         2021,
         2022,
     ]

@@ -76,8 +76,8 @@ first-party drawing of a version to a caller with the `refresh` grant, `no-store
 body with `presentation`, the frame's dimensions and available values, or with `dimension=`
 the values of that dimension matching `q=`. It is not paged. It resolves a version as route 10
 does, so an old `cv_` the pinned map has answers `308`, `no-store`, to the drawing of its kept
-version, and an `ocv_` under a mapped `ops_` id, which has no version to draw, `404 not_found`
-with `next` naming the new dataset.
+version, and an `ocv_` under a mapped `ops_` id, which has no version to draw, `404
+version_unknown` with `next` naming the new dataset.
 
 Routes 6 and 9 look the dataset id up read-only (`known.known_definition`), and route 8
 promotes a dataset known only by its definition row (`builds.stored_dataset`). Routes 10 and 11
@@ -86,14 +86,13 @@ expired version with its `410`. A token of another query answers `400 request_in
 
 An old id the id map has moves. On routes 6, 8 and 9 it answers `308` to the same path on its
 identity version 2 dataset, with the query kept (`known.DatasetMoved`). On routes 10 and 11 a
-version with a row under the path's dataset is served there, moved dataset or not. An old
-`cv_` the pinned map maps under the path's dataset answers `308` to the kept version under its
-dataset. Any other
-version of a moved dataset answers `404 not_found` with `next` naming the new dataset. An `ops_`
-id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9 as above, a `cv_` under
-it answers as under any moved dataset, and an `ocv_` under it answers `308` to the new dataset
-alone. A dataset id outside the `spec_` grammar, or an
-`ops_` id the map does not have, answers `404 not_found` on every route.
+version with a row under the path's dataset is served there, moved dataset or not. An old `cv_`
+the pinned map maps under the path's dataset answers `308` to the kept version under its
+dataset. Any other version of a moved dataset answers `404 version_unknown` with `next` naming
+the new dataset. An `ops_` id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9
+as above, a `cv_` under it answers as under any moved dataset, and an `ocv_` under it answers
+`308` to the new dataset alone. A dataset id outside the `spec_` grammar, an `ops_` id the map
+does not have, or a version id outside the `cv_` grammar answers `404 not_found` on every route.
 """
 
 from __future__ import annotations
@@ -190,6 +189,7 @@ from dfo_apis.v2.versions import (
     version_facts,
     version_href,
     version_ref,
+    version_unknown,
     wire_time,
 )
 from dfo_apis.v2.work import blocking, page_handler, wait_slot
@@ -249,10 +249,10 @@ def _check_dataset_id(
     runtime: DatasetsRuntime, dataset_id: str, *, version_id: str | None = None
 ) -> None:
     """Pass a `spec_` id, and a `cv_` (`version_id`) under an `ops_` id, which
-    `known.resolve_version` answers as under any dataset id: a `308` for an old `cv_` the
-    pinned map maps under it, and `404 not_found` with `next` naming the dataset a mapped `ops_` moved to. An
-    `ops_` id the id map has moves: a dataset route answers `308` to the same path on its new
-    id, and an `ocv_` of it `308` to the new dataset alone.
+    `known.resolve_version` answers as under any dataset id: a `308` for an old `cv_` the pinned
+    map maps under it, and `404 version_unknown` with `next` naming the dataset a mapped `ops_`
+    moved to. An `ops_` id the id map has moves: a dataset route answers `308` to the same path
+    on its new id, and an `ocv_` of it `308` to the new dataset alone.
 
     Raises:
         DatasetMoved: a mapped `ops_` id on a dataset route.
@@ -603,7 +603,7 @@ def datasets_router(
             if since is not None:
                 anchor = v2_versions.get_version(tx, since)
                 if anchor is None or anchor.dataset_id != dataset_id:
-                    raise ProblemError("not_found", detail=f"No version {since} of {dataset_id}.")
+                    raise version_unknown(since, dataset_id)
                 floor = VersionCursor(anchor.built_at, anchor.version_id)
             page_size = min(page_size, _VERSION_REFS_PER_PAGE)
             found = v2_versions.list_versions(
@@ -719,10 +719,10 @@ def version_drawing(
     site: str,
 ) -> Response:
     """The drawing operation's answer for `version_id` of `dataset_id`: route 10's body with
-    `presentation` (`chart.frame_view`), `no-store`, for a caller `drawing_router` has
-    admitted. A version is resolved and refused as route 10 resolves it, and a mapped old
-    version answers `308` to the drawing of its kept version. An `ocv_` under a mapped `ops_`
-    id has no successor version to draw, so it answers `404 not_found` with `next` naming the
+    `presentation` (`chart.frame_view`), `no-store`, for a caller `drawing_router` has admitted.
+    A version is resolved and refused as route 10 resolves it, and a mapped old version answers
+    `308` to the drawing of its kept version. An `ocv_` under a mapped `ops_` id has no
+    successor version to draw, so it answers `404 version_unknown` with `next` naming the
     dataset the id moved to.
 
     Raises:
@@ -732,12 +732,7 @@ def version_drawing(
     try:
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
     except Relocated as moved:
-        raise ProblemError(
-            "not_found",
-            detail=f"No version {version_id} of {dataset_id}, which moved to "
-            f"{moved.new_dataset_id}.",
-            next_requests=[{"method": "GET", "href": f"/v2/datasets/{moved.new_dataset_id}"}],
-        ) from None
+        raise version_unknown(version_id, dataset_id, moved_to=moved.new_dataset_id) from None
     _check_version_id(dataset_id, version_id)
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)

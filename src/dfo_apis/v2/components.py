@@ -122,6 +122,7 @@ _ITEM_PROBLEMS = frozenset(
         "version_expired",
         "version_withdrawn",
         "version_replaced",
+        "version_unknown",
         "not_found",
         "binding_invalid",
         "select_limit_exceeded",

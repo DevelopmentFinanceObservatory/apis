@@ -121,7 +121,7 @@ named Parquet and CSV bytes) is past the ledger's class cap. Under one ledger re
 charge or the build charge (`pricing.build`) for a bundle, it reads the version's files from the
 bucket `keeping.file_location` names and writes the file, then records it
 (`later_files.record_later_file`). An xlsx the writer refuses fails with its v1 code
-(`later_files.xlsx_refused`), a version whose row is gone with `404 dataset_unknown`, and a
+(`later_files.xlsx_refused`), a version whose row is gone with `404 version_unknown`, and a
 withdrawn version with the `410` a build of it fails with (`admission.job_withdrawal_problem`),
 read when the job starts and again before the file is written and when it is recorded. Any
 other failure leaves the lease to lapse, and the recovery runs the file again.
@@ -275,7 +275,7 @@ SWAP_WAIT_LIMIT = timedelta(hours=1)
 # The problem a rebuild job of a version whose row is gone fails with.
 VERSION_GONE: Mapping[str, object] = {
     "status": 404,
-    "code": "dataset_unknown",
+    "code": "version_unknown",
     "action": "fix",
     "detail": "The version to rebuild is no longer stored.",
 }
@@ -284,7 +284,7 @@ VERSION_GONE: Mapping[str, object] = {
 # The problem a file job of a version whose row or definition is gone fails with.
 FILE_VERSION_GONE: Mapping[str, object] = {
     "status": 404,
-    "code": "dataset_unknown",
+    "code": "version_unknown",
     "action": "fix",
     "detail": "The version is no longer stored.",
 }

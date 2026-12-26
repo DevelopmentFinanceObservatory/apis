@@ -28,6 +28,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from dfo_analysis_engine.refusal import RefusalCode
 from dfo_apis.contract import code_rules
 from dfo_apis.datasets.wire.shared_amounts import SharedAmountsCause
 from dfo_apis.v2.problems import ProblemError, check_next_request, next_request, problem_body
@@ -40,49 +41,18 @@ DEFINITION_POST: Mapping[str, Any] = next_request(
 )
 DERIVE_STEP = "derive_step_invalid"
 
-# The refusals of a derive step: the analysis engine's refusal codes
-# (`dfo_analysis_engine.refusal.RefusalCode`) except `op_spec_invalid`, a request fault, and
-# `frame_too_large`, a size ceiling, plus the runner's `several_members` and the causes of a step
-# that counts the same amounts twice (`SharedAmountsCause`), which `/v2` alone checks for. Each
-# answers `derive_step_invalid` with itself as the cause.
+# The refusals of a derive step: the engine's codes except a request fault and a size ceiling,
+# the runner's `several_members`, and the causes of a step that counts the same amounts twice,
+# which `/v2` alone checks for. Each answers `derive_step_invalid` with itself as the cause.
 DERIVE_STEP_CODES: frozenset[str] = frozenset(
     {
+        *(
+            code.value
+            for code in RefusalCode
+            if code not in {RefusalCode.OP_SPEC_INVALID, RefusalCode.FRAME_TOO_LARGE}
+        ),
         *SharedAmountsCause,
-        "breakdown_label_ambiguous",
-        "compare_no_key_matched",
-        "comparison_periods_disjoint",
-        "composed_unit_sum_unsupported",
-        "coverage_insufficient",
-        "cross_frame_facet_mismatch",
-        "cross_frame_unit_mismatch",
-        "cross_frame_unit_unbound",
-        "derived_input_ordinal",
-        "derived_input_unusable",
-        "facet_heterogeneous",
-        "filter_predicate_type_mismatch",
-        "filter_unit_conversion_unsupported",
-        "growth_gap_year",
-        "join_no_common_key_columns",
-        "join_output_collision",
-        "mixed_time_grain",
-        "non_finite_result",
-        "operation_uncovered",
-        "place_levels_mixed",
-        "quotient_of_no_key_matched",
-        "quotient_of_side_unit_unsupported",
-        "quotient_of_zero_denominator",
-        "role_ambiguous",
-        "rolling_anchor_unresolved",
-        "rolling_grain_unsupported",
-        "rolling_populations_differ",
         "several_members",
-        "share_of_grain_mismatch",
-        "share_of_key_unknown",
-        "share_of_key_unmatched",
-        "share_of_zero_denominator",
-        "stat_var_unresolved",
-        "sum_of_no_key_matched",
-        "unit_heterogeneous",
     }
 )
 
@@ -139,7 +109,7 @@ V1_TO_V2: Mapping[str, str] = {
     "schema_invalid": "request_invalid",
     "scope_too_broad": "scope_too_broad",
     "service_unavailable": "service_unavailable",
-    "snapshot_not_found": "not_found",
+    "snapshot_not_found": "version_unknown",
     "snapshot_revoked": "version_withdrawn",
     "spec_id_mismatch": "request_invalid",
     "spec_not_exportable": "scope_too_broad",
@@ -152,57 +122,6 @@ V1_TO_V2: Mapping[str, str] = {
     "write_token_invalid": "forbidden",
     "write_token_required": "unauthenticated",
 }
-
-# Every current code the code table retires. No `/v2` route answers one.
-RETIRED_V1_CODES: frozenset[str] = frozenset(
-    {
-        "artifact_not_found",
-        "capability_unavailable",
-        "children_anchor_ambiguous",
-        "children_anchor_required",
-        "column_not_droppable",
-        "column_unknown",
-        "definition_not_reproducible",
-        "directional_children_unsupported",
-        "door_not_implemented",
-        "exact_binding_unsupported",
-        "excel_illegal_character",
-        "frame_expired",
-        "frame_not_refreshable",
-        "frame_not_served",
-        "mixed_peers_anchor_types",
-        "observations_unavailable",
-        "operation_failed",
-        "over_ceiling",
-        "pivot_not_homogeneous",
-        "pivot_not_unique",
-        "pivot_over_cell_cap",
-        "pivot_over_column_cap",
-        "provider_ambiguous",
-        "publish_conflict",
-        "publish_not_permitted",
-        "recipe_frozen",
-        "recipe_not_found",
-        "recipe_not_migrated",
-        "refresh_not_permitted",
-        "release_mismatch",
-        "render_target_mismatch",
-        "rendering_not_recorded",
-        "resolution_ambiguous",
-        "shape_mismatch",
-        "share_id_taken",
-        "share_import_not_permitted",
-        "share_not_convertible",
-        "share_not_replaceable",
-        "skill_not_found",
-        "skill_resource_not_found",
-        "unsupported_children_anchor_type",
-        "unsupported_peers_anchor_type",
-        "unsupported_schema_version",
-        "verify_not_permitted",
-        "version_required",
-    }
-)
 
 # The retired codes the build core still classifies, with the v2 code of their condition. A
 # build reads no pivot or column selection, so those codes are request faults if one reaches it.
@@ -312,7 +231,6 @@ __all__ = [
     "DERIVE_STEP_CODES",
     "FALLBACK_CODE",
     "RETIRED_BUILD_CODES",
-    "RETIRED_V1_CODES",
     "V1_TO_V2",
     "error_body",
     "stored_problem",
