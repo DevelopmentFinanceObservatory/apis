@@ -14,7 +14,7 @@ import re
 import traceback
 import unicodedata
 from collections import Counter, defaultdict, deque
-from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cache
@@ -71,6 +71,7 @@ from dfo_apis.v2.components import (
     _run_read,
     _visible,
     component_href,
+    item_problem,
     matched_state,
     response_body,
     revision_body,
@@ -116,11 +117,6 @@ def _validate(payload: object, schema: str) -> dict[str, Any]:
         ) from error
     assert isinstance(payload, dict)
     _check_text(payload)
-    for index, item in enumerate(payload.get("items", ())):
-        # The words of a `from` item are checked where they change its card (`_changes`).
-        if isinstance(item, dict) and "from" not in item:
-            with _in_item(index):
-                _check_text(item)
     return payload
 
 
@@ -138,14 +134,17 @@ def _check_text(body: Mapping[str, Any]) -> None:
             )
 
 
-@contextmanager
-def _in_item(index: int) -> Generator[None]:
-    """Point a refusal of the page item at `index` into the page's body."""
-    try:
-        yield
-    except ProblemError as exc:
-        exc.pointer = f"/items/{index}{exc.pointer or ''}"
-        raise
+def _items_refused(problems: Mapping[int, ProblemError]) -> ProblemError:
+    """The refusal of a page for the `problems` of its items, by their places in page order: the
+    first, which names its item, with every one in `params.items`."""
+    listed = [
+        item_problem(problem, f"/items/{place}{problem.pointer or ''}")
+        for place, problem in problems.items()
+    ]
+    first = next(iter(problems.values()))
+    first.pointer = listed[0]["pointer"]
+    first.params = {**(first.params or {}), "items": listed}
+    return first
 
 
 @cache
@@ -343,49 +342,50 @@ def _check_selection(
 
 
 def _visible_members(
-    tx: Transaction, caller: V2Caller, places: Mapping[str, int], *, page_id: str | None
+    tx: Transaction, caller: V2Caller, item_ids: Collection[str], *, page_id: str | None
 ) -> dict[str, ComponentRevision]:
-    """The components `caller` may put on a page, by id. `places` gives the place each has among
-    the page's items, which a refusal points to."""
-    external_slots = external_legacy_slots(tx, list(places), page_id=page_id)
-    members: dict[str, ComponentRevision] = {}
-    for item_id, place in places.items():
-        if item_id == page_id:
-            raise ProblemError(
-                "request_invalid", detail="A page cannot contain itself.", pointer=f"/items/{place}"
-            )
-        member = component_revision(tx, item_id)
-        if (
-            item_id in external_slots
-            or member is None
-            or member.withdrawn_at
-            or not (member.public or _owns(caller, member))
-        ):
-            raise _item_missing(place)
-        members[item_id] = member
+    """Those of `item_ids` that `caller` may put on a page, by id."""
+    external_slots = external_legacy_slots(tx, list(item_ids), page_id=page_id)
+    members = {
+        item_id: member
+        for item_id in item_ids
+        if item_id not in external_slots
+        and (member := component_revision(tx, item_id)) is not None
+        and not member.withdrawn_at
+        and (member.public or _owns(caller, member))
+    }
     for item_id, _ in closed_with_card(tx, list(members.values())):
-        raise _item_missing(places[item_id])
+        del members[item_id]
     return members
 
 
-def _item_missing(place: int) -> ProblemError:
+def _item_missing() -> ProblemError:
+    return ProblemError("not_found", detail="A page item is unavailable.")
+
+
+def _item_unpublished() -> ProblemError:
     return ProblemError(
-        "not_found", detail="A page item is unavailable.", pointer=f"/items/{place}"
+        "request_invalid",
+        detail="A published page takes only published items.",
+        cause="item_unpublished",
     )
 
 
-def _check_published(page: Mapping[str, Any], items: Iterable[bool]) -> None:
-    """Refuse the first item a published `page` cannot show its readers. `items` says of each item,
-    in page order, whether it can, and is read for a published page alone."""
-    if not page.get("published", True):
-        return
-    for place, published in enumerate(items):
-        if not published:
-            raise ProblemError(
-                "request_invalid",
-                detail="A published page takes only published items.",
-                pointer=f"/items/{place}",
-            )
+def _check_kind(body: Mapping[str, Any]) -> None:
+    """Refuse a member that components of the kind of `body` do not have."""
+    kind = body["kind"]
+    if (kind in {"note", "page"} and "source" in body) or (kind != "page" and "items" in body):
+        raise ProblemError(
+            "request_invalid", detail="The source or items do not belong to this component kind."
+        )
+    if "select" in body and kind not in {"line", "bar", "key_number", "table"}:
+        raise ProblemError(
+            "request_invalid", detail="Only charts and tables take a selection.", pointer="/select"
+        )
+    if "view" in body and kind not in {"line", "bar"}:
+        raise ProblemError(
+            "request_invalid", detail="Only a line or bar component takes a view.", pointer="/view"
+        )
 
 
 def _tie_layout(body: dict[str, Any], items: tuple[PageItem, ...]) -> None:
@@ -438,18 +438,7 @@ def _candidate(
     identity = (current.owner_kind, current.owner) if current else _owner(caller)
     owner = _owner_model(identity)
     kind = body["kind"]
-    if (kind in {"note", "page"} and "source" in body) or (kind != "page" and "items" in body):
-        raise ProblemError(
-            "request_invalid", detail="The source or items do not belong to this component kind."
-        )
-    if "select" in body and kind not in {"line", "bar", "key_number", "table"}:
-        raise ProblemError(
-            "request_invalid", detail="Only charts and tables take a selection.", pointer="/select"
-        )
-    if "view" in body and kind not in {"line", "bar"}:
-        raise ProblemError(
-            "request_invalid", detail="Only a line or bar component takes a view.", pointer="/view"
-        )
+    _check_kind(body)
     _tie_layout(body, items)
     published = body.get("published", True)
     listed = body.pop("listed", False)
@@ -529,7 +518,11 @@ class StoredAnswer:
 
 
 @contextmanager
-def _write_errors(runtime: DatasetsRuntime, stored: StoredAnswer) -> Generator[None]:
+def _write_errors(
+    runtime: DatasetsRuntime, stored: StoredAnswer, *, items: Sequence[PageItem] = ()
+) -> Generator[None]:
+    """Raise the problem of a write that fails. The one for a version that cannot be kept names
+    those of the page's `items` saved on it."""
     try:
         yield
     except CountRefused as refused:
@@ -542,19 +535,28 @@ def _write_errors(runtime: DatasetsRuntime, stored: StoredAnswer) -> Generator[N
         # A takedown that reaches the settlement of a stored change withdraws its component.
         stored.response = None
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            places = [
+                place
+                for place, item in enumerate(items)
+                if item.frame_spec_id
+                and item.frame_content_version
+                and _saved_version(tx, item.frame_spec_id, item.frame_content_version)
+                == exc.version_id
+            ]
             found = v2_versions.get_version(tx, exc.version_id)
             dataset = found.dataset_id if found else ""
-            if refused := version_problem(
+            refused = version_problem(
                 tx, dataset_id=dataset, version_id=exc.version_id, version=found
-            ):
-                raise refused from None
-        if isinstance(exc, keeping.VersionWithdrawn):
-            raise ProblemError("version_withdrawn") from None
-        raise ProblemError(
-            "version_expired",
-            detail="The source version expired.",
-            next_requests=[rebuild_request(dataset, exc.version_id)] if dataset else [],
-        ) from None
+            )
+        if refused is None and isinstance(exc, keeping.VersionWithdrawn):
+            refused = ProblemError("version_withdrawn")
+        elif refused is None:
+            refused = ProblemError(
+                "version_expired",
+                detail="The source version expired.",
+                next_requests=[rebuild_request(dataset, exc.version_id)] if dataset else [],
+            )
+        raise (_items_refused(dict.fromkeys(places, refused)) if places else refused) from None
     except SubjectInactive:
         raise ProblemError(
             "subject_inactive", detail="The component owner is no longer active."
@@ -672,6 +674,14 @@ class _Member:
     version: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _Draft:
+    """The component a new page makes for an item, and whether the page saves its drawing."""
+
+    body: dict[str, Any]
+    saved: bool
+
+
 def _members(
     *,
     runtime: DatasetsRuntime,
@@ -688,17 +698,9 @@ def _members(
         raise ProblemError(
             "request_invalid", detail="Only a page can contain items.", pointer="/items"
         )
-    named = [item if isinstance(item, str) else item.get("from") for item in listed]
-    places = {item_id: named.index(item_id) for item_id in named if item_id is not None}
+    named = {item if isinstance(item, str) else item.get("from") for item in listed} - {None}
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
-        found = _visible_members(tx, caller, places, page_id=None)
-    _check_published(
-        payload,
-        (
-            item.get("published", True) if item_id is None else found[item_id].public
-            for item, item_id in zip(listed, named, strict=True)
-        ),
-    )
+        found = _visible_members(tx, caller, named, page_id=None)
     # A copy has no v1 card to lose its title with, so it takes none that may not be shown.
     shown = {
         component.id: component
@@ -706,52 +708,84 @@ def _members(
             list(found.values()), presentation=presentation, datasets=runtime.store
         )
     }
+    checked: list[_Member | _Draft] = []
+    problems: dict[int, ProblemError] = {}
+    for place, item in enumerate(listed):
+        try:
+            checked.append(
+                _checked_item(
+                    runtime, caller, shown, item, published=payload.get("published", True)
+                )
+            )
+        except ProblemError as exc:
+            problems[place] = exc
+    if problems:
+        raise _items_refused(problems)
     members: list[_Member] = []
-    for index, item in enumerate(listed):
-        item_key = _request_key([key, index])
-        with _in_item(index):
-            if isinstance(item, str):
-                members.append(_Member(PageItem(id=item)))
-            elif "from" in item:
-                members.append(
-                    _shown_as(
-                        runtime=runtime,
-                        caller=caller,
-                        component=shown[item["from"]],
-                        item=item,
-                        key=item_key,
-                    )
+    for place, item in enumerate(checked):
+        if isinstance(item, _Draft):
+            try:
+                item = _made(
+                    runtime=runtime,
+                    caller=caller,
+                    body=item.body,
+                    key=_request_key([key, place]),
+                    saved=item.saved,
                 )
-            else:
-                body = {name: value for name, value in item.items() if name != "saved"}
-                members.append(
-                    _made(
-                        runtime=runtime,
-                        caller=caller,
-                        body={"published": True, **body},
-                        key=item_key,
-                        saved="saved" in item,
-                    )
-                )
+            except ProblemError as exc:
+                raise _items_refused({place: exc}) from exc
+        members.append(item)
     return members
 
 
-def _shown_as(
+def _checked_item(
+    runtime: DatasetsRuntime,
+    caller: V2Caller,
+    shown: Mapping[str, ComponentRevision],
+    item: str | Mapping[str, Any],
     *,
+    published: bool,
+) -> _Member | _Draft:
+    """What a new page has for `item`, or the refusal of all that is known before anything is
+    drawn. `shown` are the components the caller may put on it, and `published` is the page's."""
+    if isinstance(item, Mapping) and "from" not in item:
+        body = {"published": True, **{key: item[key] for key in item if key != "saved"}}
+        if published and not body["published"]:
+            raise _item_unpublished()
+        _check_text(body)
+        checked = _Draft(body, saved="saved" in item)
+    else:
+        component = shown.get(item if isinstance(item, str) else item["from"])
+        if component is None:
+            raise _item_missing()
+        if published and not component.public:
+            raise _item_unpublished()
+        if isinstance(item, str):
+            return _Member(PageItem(id=item))
+        checked = _shown_as(runtime, caller, component, item)
+    if isinstance(checked, _Draft):
+        _check_kind(checked.body)
+    return checked
+
+
+def _shown_as(
     runtime: DatasetsRuntime,
     caller: V2Caller,
     component: ComponentRevision,
     item: Mapping[str, Any],
-    key: str,
-) -> _Member:
+) -> _Member | _Draft:
     """The page item that shows `component` as `item` states it: `component` itself, or a copy
     `caller` owns where a word or the view differs, or where the item saves a drawing of another
     owner, who alone may keep it."""
     if item["revision"] != component.revision:
-        raise ProblemError("request_invalid", detail="The item changed. Read it again.")
+        raise ProblemError(
+            "request_invalid", detail="The item changed. Read it again.", cause="item_changed"
+        )
     saved = "saved" in item
     if saved and component.drawn_on is None and component.kind not in {"note", "page"}:
-        raise ProblemError("request_invalid", detail="The item has no drawing to save.")
+        raise ProblemError(
+            "request_invalid", detail="The item has no drawing to save.", cause="item_undrawn"
+        )
     changes = _changes(component, item)
     if not changes and not saved:
         return _Member(PageItem(id=component.id))
@@ -778,7 +812,7 @@ def _shown_as(
         body["source"] = {**body["source"], "version": component.drawn_on}
     if body.get("view") == component.kind:
         del body["view"]
-    return _made(runtime=runtime, caller=caller, body=body, key=key, saved=saved)
+    return _Draft(body, saved)
 
 
 def _changes(component: ComponentRevision, item: Mapping[str, Any]) -> dict[str, Any]:
@@ -935,6 +969,7 @@ def _create_or_replay(
             update["component_id"] = mint_v2_component_id()
         if saved := {member.version for member in members if member.version is not None}:
             update["versions"] = tuple(sorted(saved))
+    with _write_errors(runtime, stored, items=items):
         write_components(
             presentation=presentation,
             datasets=runtime.store,
@@ -988,12 +1023,15 @@ def _change(
             if component.withdrawn_at is not None:
                 raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
             _check_state(component, match)
+            batch = edits()
+        # The component's own edit is the last of its batch.
+        with _write_errors(runtime, stored, items=batch[-1].items):
             write_components(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
                 deadline=bounded_deadline(None),
-                edits=edits(),
+                edits=batch,
                 on_commit=committed,
             )
     except (EditConflict, LegacyOutOfDate):
@@ -1138,17 +1176,22 @@ def _has_readers(tx: Transaction, item: PageItem) -> bool:
 def _edited_items(
     tx: Transaction,
     caller: V2Caller,
-    page_id: str,
+    page: ComponentRevision,
     refs: tuple[PageItem, ...],
     requested: list[str],
+    *,
+    published: bool,
 ) -> tuple[PageItem, ...]:
-    """Keep distinct drawings of the same card in their saved order."""
+    """The items `requested` of `page`, which has `refs` and is `published` with them. Distinct
+    drawings of the same card keep their saved order, and an item the page has already shown its
+    readers keeps its place."""
     saved: dict[str, deque[PageItem]] = defaultdict(deque)
     for item in refs:
         saved[item.id].append(item)
     counts = Counter(requested)
-    added = {item_id: requested.index(item_id) for item_id in counts if item_id not in saved}
-    for item_id in _visible_members(tx, caller, added, page_id=page_id):
+    shown = set(saved) if page.public else set()
+    added = counts.keys() - saved.keys()
+    for item_id in _visible_members(tx, caller, added, page_id=page.id):
         saved[item_id].append(PageItem(id=item_id))
     for item_id, count in counts.items():
         drawings = saved[item_id]
@@ -1159,9 +1202,22 @@ def _edited_items(
                 pointer="/items",
             )
     result: list[PageItem] = []
-    for item_id in requested:
+    problems: dict[int, ProblemError] = {}
+    for place, item_id in enumerate(requested):
         drawings = saved[item_id]
-        result.append(drawings.popleft() if len(drawings) > 1 else drawings[0])
+        if item_id == page.id:
+            problems[place] = ProblemError(
+                "request_invalid", detail="A page cannot contain itself."
+            )
+        elif not drawings:
+            problems[place] = _item_missing()
+        else:
+            item = drawings.popleft() if len(drawings) > 1 else drawings[0]
+            if published and item_id not in shown and not _has_readers(tx, item):
+                problems[place] = _item_unpublished()
+            result.append(item)
+    if problems:
+        raise _items_refused(problems)
     return tuple(result)
 
 
@@ -1334,13 +1390,14 @@ def _revise(
         items = saved = ()
         if component.kind == "page":
             with presentation.transaction(deadline=bounded_deadline(None)) as tx:
-                items = saved = _saved_items(tx, component)
-                if "items" in patch:
-                    items = _edited_items(tx, caller, component.id, saved, patch["items"])
-                # An item the page has already shown its readers keeps its place.
-                shown = {item.id for item in saved} if component.public else set()
-                _check_published(
-                    body, (item.id in shown or _has_readers(tx, item) for item in items)
+                saved = _saved_items(tx, component)
+                items = _edited_items(
+                    tx,
+                    caller,
+                    component,
+                    saved,
+                    patch.get("items", [item.id for item in saved]),
+                    published=body.get("published", True),
                 )
         edit = _edited(
             runtime=runtime,

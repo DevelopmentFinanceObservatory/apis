@@ -7730,7 +7730,12 @@
           "http_status": 400
         }
       ],
-      "lifecycle": "active"
+      "lifecycle": "active",
+      "causes": [
+        "item_changed",
+        "item_undrawn",
+        "item_unpublished"
+      ]
     },
     {
       "code": "requested_option_unavailable",

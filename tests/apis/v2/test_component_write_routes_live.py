@@ -1352,6 +1352,7 @@ def test_a_fix_is_refused_only_for_what_it_fixes(
     after = _current_state(presentation, target.json()["id"])
     if status == 410:
         assert answer.json()["code"] == "version_expired" and after == stored
+        assert answer.json().get("pointer") == ("/items/0" if "page" in shape else None)
     else:
         assert after["published"] is False and answer.json()["revision"] == 3
 
@@ -2871,23 +2872,57 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
             (undrawn,),
         )
     first = {"from": card, "revision": 1, "title": "A copy"}
+    changed = {"from": card, "revision": 2}
     written, counted = _written(presentation), _component_count()
-    for caller, item, status, at in (
-        (owner, {"from": card, "revision": 2}, 400, ""),
-        (owner, {"from": undrawn, "revision": 1, "saved": True}, 400, ""),
-        (owner, private, 400, ""),
-        (owner, {"from": private, "revision": 1, "text": "Other"}, 400, ""),
-        (owner, {"kind": "note", "text": "Mine", "published": False}, 400, ""),
-        (owner, {"from": note, "revision": 2}, 400, ""),
-        (owner, {"from": card, "revision": 1, "title": "A" * 121}, 400, "/title"),
-        (owner, {"from": card, "revision": 1, "text": "Invalid\x1b"}, 400, "/text"),
-        (owner, {"from": card, "revision": 1, "view": "bar"}, 400, "/view"),
-        (owner, {"from": inner, "revision": 1, "title": "Other"}, 400, ""),
-        (mint(sub="other"), {"from": private, "revision": 1}, 404, ""),
+
+    def refuse(caller, *items):
+        refused = client.post(
+            _PATH, json={"kind": "page", "items": [first, *items]}, headers=caller
+        )
+        problem = refused.json()
+        assert refused.status_code == problem["status"] and not schema_errors("Problem", problem)
+        listed = problem["params"]["items"]
+        assert listed[0] == {
+            name: problem[name]
+            for name in ("pointer", "code", "action", "cause")
+            if name in problem
+        }
+        return [(each["pointer"], each["code"], each.get("cause")) for each in listed]
+
+    for item, at, cause in (
+        (changed, "", "item_changed"),
+        ({"from": undrawn, "revision": 1, "saved": True}, "", "item_undrawn"),
+        (private, "", "item_unpublished"),
+        ({"from": private, "revision": 1, "text": "Other"}, "", "item_unpublished"),
+        ({"kind": "note", "text": "Mine", "published": False}, "", "item_unpublished"),
+        ({"from": note, "revision": 2}, "", "item_changed"),
+        ({"from": card, "revision": 1, "title": "A" * 121}, "/title", None),
+        ({"from": card, "revision": 1, "text": "Invalid\x1b"}, "/text", None),
+        ({"kind": "note", "text": "Invalid\x1b"}, "/text", None),
+        ({"from": card, "revision": 1, "view": "bar"}, "/view", None),
+        ({"from": inner, "revision": 1, "title": "Other"}, "", None),
     ):
-        refused = client.post(_PATH, json={"kind": "page", "items": [first, item]}, headers=caller)
-        assert (refused.status_code, refused.json()["pointer"]) == (status, f"/items/1{at}"), item
+        assert refuse(owner, item) == [(f"/items/1{at}", "request_invalid", cause)], item
+    hidden = {"from": private, "revision": 1}
+    assert refuse(mint(sub="other"), hidden, changed, first, private) == [
+        ("/items/1", "not_found", None),
+        ("/items/2", "request_invalid", "item_changed"),
+        ("/items/4", "not_found", None),
+    ]
     assert (_written(presentation), _component_count()) == (written, counted)
+    # A card saved as it is on a version that has gone is found at the commit, whose write intent
+    # stays, and is named there.
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+        version,
+    )
+    saved = {"from": card, "revision": 1, "saved": True}
+    first = note
+    assert refuse(owner, saved, note, saved) == [
+        ("/items/1", "version_expired", None),
+        ("/items/3", "version_expired", None),
+    ]
+    assert (_written(presentation)[:3], _component_count()) == (written[:3], counted)
 
 
 def test_a_published_page_takes_only_published_items(store, presentation, tmp_path, monkeypatch):
@@ -2904,15 +2939,28 @@ def test_a_published_page_takes_only_published_items(store, presentation, tmp_pa
         etag = client.get(path, headers=owner).headers["etag"]
         return _patch(client, path, change, owner, etag=etag)
 
-    def refused(answer, pointer):
-        assert (answer.status_code, answer.json()["code"]) == (400, "request_invalid"), answer.text
-        assert answer.json()["pointer"] == pointer
+    def refused(answer, *pointers):
+        assert (answer.status_code, answer.json()["pointer"]) == (400, pointers[0]), answer.text
+        assert answer.json()["params"]["items"] == [
+            {
+                "pointer": pointer,
+                "code": "request_invalid",
+                "action": "fix",
+                "cause": "item_unpublished",
+            }
+            for pointer in pointers
+        ]
 
     first, second = (create(kind="note", text=text) for text in ("First", "Second"))
     ids = [first.json()["id"], second.json()["id"]]
     public = create(kind="page", items=ids[:1])
     assert patch(second, {"published": False}).status_code == 200
-    refused(patch(public, {"items": ids}), "/items/1")
+    refused(patch(public, {"items": [*ids, ids[1]]}), "/items/1", "/items/2")
+    itself = patch(public, {"items": [public.json()["id"], ids[1]]}).json()["params"]["items"]
+    assert [(each["pointer"], each.get("cause")) for each in itself] == [
+        ("/items/0", None),
+        ("/items/1", "item_unpublished"),
+    ]
     # An unpublished page holds its owner's private items, and is published once they are.
     private = create(kind="page", items=ids, published=False)
     refused(patch(private, {"published": True}), "/items/1")
@@ -2983,9 +3031,11 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
     assert "stale" in page["items"][0]["drawn_on"] and "stale" not in page["items"][1]["drawn_on"]
     assert (page["items"][2]["text"], page["items"][3:]) == ("Words", ids[3:])
     assert page["problems"] == [
-        {"pointer": "/items/3", "code": "component_withdrawn"},
-        {"pointer": "/items/4", "code": "not_found"},
+        {"pointer": "/items/3", "code": "component_withdrawn", "action": "stop"},
+        {"pointer": "/items/4", "code": "not_found", "action": "stop"},
     ]
+    public = client.get(made.headers["location"]).json()
+    assert page["links"]["image"] == public["links"]["image"]
     assert "problems" not in client.get(made.headers["location"] + "?expand=items").json()
 
     # A chart past the bound of the page is left out, and what follows it is shown.
@@ -2993,7 +3043,11 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
     monkeypatch.setattr(components, "PAGE_DRAWING_BYTES", room)
     bounded = drawing.get(path + "?expand=items", headers=_FIRST_PARTY).json()
     assert [type(item) for item in bounded["items"][:3]] == [dict, str, dict]
-    assert bounded["problems"][0] == {"pointer": "/items/1", "code": "select_limit_exceeded"}
+    assert bounded["problems"][0] == {
+        "pointer": "/items/1",
+        "code": "select_limit_exceeded",
+        "action": "fix",
+    }
     plain = drawing.get(path, headers=_FIRST_PARTY).json()
     assert plain["items"] == ids and "problems" not in plain
 

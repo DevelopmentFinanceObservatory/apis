@@ -634,7 +634,13 @@
   "description": "Problem statuses and actions. policy.py checks the response statuses declared for each route.",
   "request_invalid": {
    "status": 400,
-   "action": "fix"
+   "action": "fix",
+   "causes": [
+    "item_changed",
+    "item_undrawn",
+    "item_unpublished"
+   ],
+   "description": "The causes are those of a page item. item_changed: its component has another revision than the item states. item_unpublished: the page is published and the item is not. item_undrawn: the item is saved, and its component has no drawing to save. Any other fault of a request has no cause."
   },
   "unauthenticated": {
    "status": 401,
@@ -3131,7 +3137,7 @@
      "components"
     ],
     "summary": "Create a component or page",
-    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. A refusal of an item points into /items. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
+    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. All items are checked before any is drawn or stored. A page refused for its items answers the problem of the first one at fault, whose pointer names it, and params.items lists that of every one. A fault found only while a new item is drawn, or a body that does not match its schema, names the first alone. A 410 names in the same way each item saved on the version that is gone. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
@@ -6330,6 +6336,14 @@
       "type": "object",
       "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others.",
       "properties": {
+       "items": {
+        "type": "array",
+        "minItems": 1,
+        "description": "On a write of a page that its items refuse, the problem of each item at fault, in page order. The problem itself is that of the first.",
+        "items": {
+         "$ref": "#/components/schemas/ItemProblem"
+        }
+       },
        "rows_estimated": {
         "type": "integer",
         "minimum": 0
@@ -15688,11 +15702,11 @@
      "revision": {
       "type": "integer",
       "minimum": 1,
-      "description": "The component's current revision. Another one answers 400 request_invalid at the item."
+      "description": "The component's current revision. Another one answers 400 request_invalid with cause item_changed at the item."
      },
      "saved": {
       "const": true,
-      "description": "Saves the item on the page at that revision and at the version the component draws now, which a copy names in its source. A note or a page has no version and is saved at its revision. Without it the item follows the component. A component with a source and no drawing answers 400 request_invalid at the item."
+      "description": "Saves the item on the page at that revision and at the version the component draws now, which a copy names in its source. A note or a page has no version and is saved at its revision. Without it the item follows the component. A component with a source and no drawing answers 400 request_invalid with cause item_undrawn at the item."
      },
      "title": {
       "type": "string",
@@ -15815,7 +15829,7 @@
      "items": {
       "type": "array",
       "maxItems": 24,
-      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one. On a published page every item is published. One that is not answers 400 request_invalid at /items/N, N its place from 0. An unpublished page also takes its owner's unpublished components. A component the request makes counts by its own published, which a copy has from its original.",
+      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one. On a published page every item is published. One that is not answers 400 request_invalid with cause item_unpublished at /items/N, N its place from 0. An unpublished page also takes its owner's unpublished components. A component the request makes counts by its own published, which a copy has from its original.",
       "items": {
        "oneOf": [
         {
@@ -15967,7 +15981,7 @@
      "items": {
       "type": "array",
       "maxItems": 24,
-      "description": "The new items of a page in order. An item a published page adds is published, and so is every item of a page that a patch publishes. One that is not answers 400 request_invalid at /items/N, N its place from 0 on the page after the patch. An item the page had already, or one withdrawn since, keeps its place.",
+      "description": "The new items of a page in order. An item a published page adds is published, and so is every item of a page that a patch publishes. One that is not answers 400 request_invalid with cause item_unpublished at /items/N, N its place from 0 on the page after the patch, and params.items lists every item at fault. An item the page had already, or one withdrawn since, keeps its place.",
       "items": {
        "$ref": "#/components/schemas/ComponentId"
       }
@@ -16657,6 +16671,31 @@
      }
     }
    },
+   "ItemProblem": {
+    "type": "object",
+    "required": [
+     "pointer",
+     "code",
+     "action"
+    ],
+    "description": "Why one item of a page is refused in a write, or left as an id in a read of the page's drawings. In a read the code is the one the item answers when it is read by itself.",
+    "properties": {
+     "pointer": {
+      "type": "string",
+      "description": "The item, as /items/3 for the fourth, or its member at fault, as /items/3/title."
+     },
+     "code": {
+      "type": "string"
+     },
+     "action": {
+      "$ref": "#/components/schemas/Action"
+     },
+     "cause": {
+      "type": "string",
+      "description": "Narrows the code where x-problem-registry lists causes for it."
+     }
+    }
+   },
    "ComponentDrawing": {
     "description": "A component with the drawing of its revision on its recorded version. The components of a page read with expand=items have their drawings too.",
     "allOf": [
@@ -16682,21 +16721,7 @@
       "type": "array",
       "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
       "items": {
-       "type": "object",
-       "required": [
-        "pointer",
-        "code"
-       ],
-       "properties": {
-        "pointer": {
-         "type": "string",
-         "description": "The item, as /items/3 for the fourth."
-        },
-        "code": {
-         "type": "string",
-         "description": "The code of the problem that the item answers when it is read."
-        }
-       }
+       "$ref": "#/components/schemas/ItemProblem"
       }
      },
      "payload": {

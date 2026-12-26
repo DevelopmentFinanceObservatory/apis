@@ -1308,6 +1308,14 @@ def test_a_page_creates_its_inline_items_with_itself():
     ):
         refused = show({"kind": "note", "text": "Hi"}, item)
         assert (refused.status_code, refused.json()["pointer"]) == (400, pointer), refused.text
+    refused = show(
+        shown | {"revision": 2}, shown, {"kind": "note", "text": "a", "published": False}
+    )
+    assert not schema_errors(refused.json(), "Problem")
+    assert [(each["pointer"], each["cause"]) for each in refused.json()["params"]["items"]] == [
+        ("/items/0", "item_changed"),
+        ("/items/2", "item_unpublished"),
+    ]
     assert set(mock_server.WORLDS[name].components) == before
 
 

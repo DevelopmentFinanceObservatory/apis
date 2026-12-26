@@ -38,7 +38,7 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
-from dfo_apis.contract import header_const
+from dfo_apis.contract import code_rules, header_const
 from dfo_apis.datasets.admission.principals import (
     Grant,
     Principal,
@@ -132,6 +132,13 @@ _ITEM_PROBLEMS = frozenset(
 _FRESHNESS_SECONDS = 1.0
 
 logger = logging.getLogger(__name__)
+
+
+def item_problem(problem: ProblemError, pointer: str) -> dict[str, str]:
+    """The contract's `ItemProblem` for the `problem` of the page item at `pointer`."""
+    rule = code_rules()[problem.code]
+    stated = {"pointer": pointer, "code": problem.code, "action": rule.action}
+    return stated if problem.cause is None else {**stated, "cause": problem.cause}
 
 
 def component_href(component_id: str) -> str:
@@ -696,7 +703,7 @@ def _get(
                 room.take(item_body)
             except ProblemError as exc:
                 room.leave_out(exc)
-                problems.append({"pointer": f"/items/{len(items)}", "code": exc.code})
+                problems.append(item_problem(exc, f"/items/{len(items)}"))
                 items.append(item.item_id)
                 continue
             items.append(item_body)
@@ -717,6 +724,11 @@ def _get(
         [body, *(item for item in body.get("items", ()) if isinstance(item, dict))],
         store=runtime.store,
     )
+    if format_ != "csv" and selected.public:
+        image = f"{component_href(selected.id)}?format=png"
+        if not selected.current:
+            image += f"&revision={selected.revision}"
+        body.setdefault("links", {})["image"] = image
     if presentation_view:
         shown = response_body(body, chart=True)
         # The items are held to their own bound (`_DrawingRoom`), and the rest of a page is small.
@@ -727,11 +739,6 @@ def _get(
         result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
         result.headers.update(window.headers())
         return result
-    if format_ != "csv" and selected.public:
-        image = f"{component_href(selected.id)}?format=png"
-        if not selected.current:
-            image += f"&revision={selected.revision}"
-        body.setdefault("links", {})["image"] = image
     if "payload" in body and selected.current:
         body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
     # The validator of a caller who may write the component, its owner or a curator of a
