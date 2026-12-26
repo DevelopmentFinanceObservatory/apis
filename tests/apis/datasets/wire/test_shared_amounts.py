@@ -260,6 +260,27 @@ def test_every_certain_cause_gives_a_held_chart_a_reason_of_the_contract() -> No
         ),
         (
             passed_on_message(
+                ("Total ODA from France", "Total ODA from EU Institutions"),
+                ("France", "EU Institutions"),
+                period="2021",
+                funded="itself",
+            ),
+            "A figure here adds up or averages Total ODA from France and Total ODA from EU "
+            "Institutions for 2021. France's figure includes what it pays to the EU "
+            "Institutions, which their own figure counts again.",
+        ),
+        (
+            passed_on_message(
+                ("Total ODA from DAC countries", "Total ODA from EU Institutions"),
+                ("DAC countries", "EU Institutions"),
+                funded="by_members",
+            ),
+            "A figure here adds up or averages Total ODA from DAC countries and Total ODA from "
+            "EU Institutions. The DAC countries' figure includes what its EU members pay to the "
+            "EU Institutions, which their own figure counts again.",
+        ),
+        (
+            passed_on_message(
                 ("Total ODA from France", "Total ODA from Multilaterals"),
                 ("France", "Multilaterals"),
             ),
@@ -296,7 +317,8 @@ def test_every_certain_cause_gives_a_held_chart_a_reason_of_the_contract() -> No
         (
             added_over_years_message("Population", "people"),
             "A figure here adds up Population over several years. Population is a count at one "
-            "date, so the figure may count the same people more than once.",
+            "date, so the figure adds the same people once for each year. It is in person-years, and is "
+            "not a number of people.",
         ),
         (
             added_over_years_message("Debt stock", "money", certain=True),
@@ -314,8 +336,7 @@ def test_every_certain_cause_gives_a_held_chart_a_reason_of_the_contract() -> No
         (
             share_unsettled_message("Commitments", "Disbursements", partly=True),
             "A figure here gives Commitments as a share of Disbursements. Disbursements includes "
-            "only some of Commitments, so the figure may not be a true share. To divide one by the "
-            'other as a ratio, send operation "quotient".',
+            "only some of Commitments, so the figure may not be a true share.",
         ),
         (
             share_unsettled_message(
@@ -328,7 +349,7 @@ def test_every_certain_cause_gives_a_held_chart_a_reason_of_the_contract() -> No
             ),
             "A figure here gives Education aid as a share of Total ODA. Total ODA has no amount from "
             "Saudi Arabia for 2018, which Education aid includes, so the figure may not be a true "
-            'share. To divide one by the other as a ratio, send operation "quotient".',
+            "share.",
         ),
         (
             share_unsettled_message(
@@ -338,13 +359,13 @@ def test_every_certain_cause_gives_a_held_chart_a_reason_of_the_contract() -> No
             "A figure here gives Total ODA from Gates Foundation as a share of Total ODA from "
             "official donors. It could not be checked whether Total ODA from official donors "
             "includes all of Total ODA from Gates Foundation, so the figure may not be a true "
-            'share. To divide one by the other as a ratio, send operation "quotient".',
+            "share.",
         ),
         (
             share_unsettled_message("Saudi Arabia", "All donors"),
             "A figure here gives Saudi Arabia as a share of All donors. It could not be checked "
             "whether All donors includes all of Saudi Arabia, so the figure may not be a true "
-            'share. To divide one by the other as a ratio, send operation "quotient".',
+            "share.",
         ),
     ],
 )

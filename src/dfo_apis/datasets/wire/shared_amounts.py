@@ -87,12 +87,18 @@ def certain_cause(problem: Mapping[str, object]) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class SharedAmountsRefusal:
-    """Why a step is refused: the `cause`, and the `detail` that says what to do instead. `amounts`
-    are those that `detail` names, in its words, and none where it names none."""
+    """Why a step is refused: the `cause`, the `fault` of the figure, and the `edit` that corrects
+    it. `amounts` are those that the `fault` names, in its words, and none where it names none. A
+    caution of a stored version says the `fault` alone, since its reader cannot change the step."""
 
     cause: SharedAmountsCause
-    detail: str
+    fault: str
+    edit: str
     amounts: tuple[str, ...]
+
+    @property
+    def detail(self) -> str:
+        return f"{self.fault} {self.edit}"
 
 
 def series_counted_twice(
@@ -111,7 +117,8 @@ def series_counted_twice(
     return SharedAmountsRefusal(
         SharedAmountsCause.SERIES_COUNTED_TWICE,
         f"{_opening(_related(labels, relation, both=_both(labels)))}, so adding the two counts "
-        f"the same amounts twice. {edit}",
+        "the same amounts twice.",
+        edit,
         named_amounts(*labels),
     )
 
@@ -135,8 +142,8 @@ def amount_added_twice(
     amount = amount_of(label, name, role=role) if name else label or "One amount"
     return SharedAmountsRefusal(
         SharedAmountsCause.SERIES_COUNTED_TWICE,
-        f"{_opening(amount)} {where}, so adding "
-        "them counts it twice. Leave it out of one of the two, so that it is read once.",
+        f"{_opening(amount)} {where}, so adding them counts it twice.",
+        "Leave it out of one of the two, so that it is read once.",
         (amount,) if label else (),
     )
 
@@ -164,7 +171,8 @@ def stock_added_over_years(label: str, *, part: str = "") -> SharedAmountsRefusa
     return SharedAmountsRefusal(
         SharedAmountsCause.STOCK_ADDED_OVER_YEARS,
         f"{_opening(label or 'a series')} is {_AT_ONE_DATE}{has}, so adding years counts the same "
-        'money again. Use the latest year, or send operation "mean".',
+        "money again.",
+        'Use the latest year, or send operation "mean".',
         ((label, inside) if inside else (label,)) if label else (),
     )
 
@@ -179,22 +187,19 @@ def share_part_outside(
     """The refusal of a share whose `whole` has nothing of its `part`, or with `whole_inside_part`
     one whose two sides are the wrong way round. `coded_under_whole` says that the code of the part
     is under that of the whole, whose rows are those coded to it alone."""
+    edit = _AS_A_RATIO
     if whole_inside_part:
-        fault = (
-            f"{_opening(part)} includes {whole}, so the total of this share is inside its part. Swap the "
-            "two to get the share."
-        )
+        fault = f"{_opening(part)} includes {whole}, so the total of this share is inside its part."
+        edit = f"Swap the two to get the share. {edit}"
     elif coded_under_whole:
         fault = (
             f"{_opening(whole)} has only the amounts coded to it directly, which leave out those of {part}, "
-            "so it cannot be the total of this share. Divide by the sum of the two and of the "
-            "other codes under it."
+            "so it cannot be the total of this share."
         )
+        edit = f"Divide by the sum of the two and of the other codes under it. {edit}"
     else:
         fault = f"{_opening(part)} is not part of {whole}, so it cannot be a share of that total."
-    return SharedAmountsRefusal(
-        SharedAmountsCause.SHARE_PART_OUTSIDE, f"{fault} {_AS_A_RATIO}", (part, whole)
-    )
+    return SharedAmountsRefusal(SharedAmountsCause.SHARE_PART_OUTSIDE, fault, edit, (part, whole))
 
 
 def series_overlap_message(
@@ -223,27 +228,42 @@ def series_overlap_message(
     return f"A figure here {does} {both}{when}. {known}, so the figure {counts}."
 
 
+_WITH_ARTICLE = frozenset({"Netherlands", "United Kingdom"})
+"""The countries that pay the EU Institutions whose name takes an article in a sentence."""
+
+
 def passed_on_message(
     amounts: Sequence[str],
     donors: tuple[str, str],
     *,
     period: str = "",
     taken_away: bool = False,
+    funded: Literal["itself", "by_members"] | None = None,
 ) -> str:
     """The `AMOUNTS_OVERLAP` message for the `amounts` of two `donors`, one of which may give again
     money that the other gave it, or of one group of donors where some may. Each of the `amounts`
-    has its donor in it (`amount_of`), and there is one where both are called the same."""
+    has its donor in it (`amount_of`), and there is one where both are called the same. With `funded`
+    the first of the `donors` pays for what the second, the EU Institutions, gives: `itself`, or a
+    group `by_members` of it that do."""
     does = "takes away" if taken_away else "adds up or averages"
     counts = "take the same amounts away twice" if taken_away else "count the same amounts twice"
     when = f" for {period}" if period else ""
+    opening = f"A figure here {does} {' and '.join(amounts)}{when}."
+    if funded is not None:
+        giver, passer = donors
+        owner = f"{giver}'" if giver.endswith("s") else f"{giver}'s"
+        owner = f"The {owner}" if funded == "by_members" or giver in _WITH_ARTICLE else owner
+        pays = "its EU members pay" if funded == "by_members" else "it pays"
+        return (
+            f"{opening} {owner} figure includes what {pays} to the {passer}, which their own figure "
+            "counts again."
+        )
     passes = (
         f"Some of the donors in {donors[0]} may pass on money that others in it gave them"
         if donors[0] == donors[1]
         else "One of the two donors may pass on money the other gave it"
     )
-    return (
-        f"A figure here {does} {' and '.join(amounts)}{when}. {passes}, so the figure may {counts}."
-    )
+    return f"{opening} {passes}, so the figure may {counts}."
 
 
 def series_unchecked_message() -> str:
@@ -283,12 +303,18 @@ def base_year_unchecked_message(places: str, *, two_series: bool) -> str:
 def added_over_years_message(label: str, counted: AddedOverYears, *, certain: bool = False) -> str:
     """The `AMOUNTS_OVERLAP` message for a value that adds the years of one series. `certain` says
     that it surely counts amounts more than once, as money at one date does in a version stored
-    before such a step was refused."""
-    again = "people" if counted == "people" else "money" if counted == "money" else "amounts"
+    before such a step was refused. A sum of people over years surely counts them each year."""
+    if counted == "people":
+        return (
+            f"A figure here adds up {label} over several years. {_opening(label)} is a count at one "
+            "date, so the figure adds the same people once for each year. It is in person-years, and "
+            "is not a number of people."
+        )
+    again = "money" if counted == "money" else "amounts"
     known = (
         f"It could not be checked whether {label} is {_AT_ONE_DATE}"
         if counted == "not_known"
-        else f"{_opening(label)} is {'a count at one date' if counted == 'people' else _AT_ONE_DATE}"
+        else f"{_opening(label)} is {_AT_ONE_DATE}"
     )
     return (
         f"A figure here adds up {label} over several years. {known}, so the figure "
@@ -324,7 +350,7 @@ def share_unsettled_message(
         else f"It could not be checked whether {whole} includes all of {part}, so the figure may "
         "not be a true share"
     )
-    return f"A figure here gives {part} as a share of {whole}. {known}. {_AS_A_RATIO}"
+    return f"A figure here gives {part} as a share of {whole}. {known}."
 
 
 def named_amounts(*labels: str) -> tuple[str, ...]:

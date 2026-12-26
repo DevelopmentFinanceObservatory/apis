@@ -21,6 +21,7 @@ from dfo_analysis_engine.kernel.memberships import (
     CountedRows,
     Memberships,
     PassesOn,
+    Pays,
     SeriesFacts,
     SeriesRelation,
 )
@@ -36,6 +37,12 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 )
 from dfo_data_tools.indexes.code_index.model.declared_words import CONCEPTS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    FUNDER_TOTALS,
+    OUTSIDE_FUNDERS,
+    PUBLISHED_PROVIDER_SCOPES,
+    REDISTRIBUTED_PROVIDERS,
+)
 from dfo_data_tools.indexes.code_index.model.series_relations import (
     SeriesDefinition,
     SeriesRelations,
@@ -838,7 +845,8 @@ def test_a_sum_of_two_donors_aid(
             passes_on=lambda donor: passes_on(donor, index=index),
             receives_core=lambda *pair: receives_core(*pair, index=index),
             gives_bilaterally=lambda donor: gives_bilaterally(donor, index=index),
-            funds=lambda donor, passer, period: False,
+            funds=lambda donor, passer, period: Pays.NOT_KNOWN,
+            counts_payment=lambda *asked: False,
             at_one_date=lambda ref: at_one_date(ref, index=index),
         ),
         single=lambda role, ref: False,
@@ -925,13 +933,15 @@ def test_a_changed_table_raises_the_version_of_the_rules():
 
     names = (
         *("PARTITIONS", "NESTINGS", "TIMINGS", "CODED_TIMINGS", "SCALES", "WHOLES", "SEPARATES"),
-        *("FLOW_FORMS", "COMPOSITES", "MEMBERS_FUND", "WORLD_BANK_RATES", "TOTAL_GROUPS"),
+        *("FLOW_FORMS", "COMPOSITES", "WORLD_BANK_RATES", "TOTAL_GROUPS"),
         "PARTIES_COUNTED_IN_TOTALS",
     )
-    tables = json.dumps([plain(getattr(declarations, name)) for name in names], sort_keys=True)
+    paying = (REDISTRIBUTED_PROVIDERS, OUTSIDE_FUNDERS, FUNDER_TOTALS, PUBLISHED_PROVIDER_SCOPES)
+    tables = [*(getattr(declarations, name) for name in names), *paying]
+    tables = json.dumps([plain(table) for table in tables], sort_keys=True)
     digest = hashlib.sha256(tables.encode()).hexdigest()[:16]
 
-    assert (SHARED_AMOUNTS_RULES, digest) == (5, "a3c48c5214b31538"), (
+    assert (SHARED_AMOUNTS_RULES, digest) == (6, "03f3374be121888b"), (
         "raise SHARED_AMOUNTS_RULES, then record it here with the new digest"
     )
 

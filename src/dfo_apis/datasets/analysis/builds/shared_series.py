@@ -50,6 +50,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     share_unsettled_message,
     stock_added_over_years,
 )
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
@@ -427,7 +428,7 @@ def _caution(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, tuple
     match fault:
         case CountedTwice(periods=periods) if periods:
             refusal = _refusal(fault, step=step, words=words)
-            return refusal.detail, refusal.amounts
+            return refusal.fault, refusal.amounts
         case CountedTwice(series=(one, other), donors=(giver, passer)):
             labels = words.pair(one, other, step=step)
             donors = words.names.get(giver, "one donor"), words.names.get(passer, "another donor")
@@ -437,8 +438,13 @@ def _caution(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, tuple
                     for label, donor in zip(labels, donors, strict=True)
                 )
             )
+            paying = "itself" if giver.startswith(COUNTRY_PREFIX) else "by_members"
             detail = passed_on_message(
-                amounts, donors, period=fault.period, taken_away=fault.taken_away
+                amounts,
+                donors,
+                period=fault.period,
+                taken_away=fault.taken_away,
+                funded=paying if fault.funded else None,
             )
             return detail, amounts if all(labels) else ()
         case CountedTwice(series=(one, other)):
@@ -462,7 +468,7 @@ def _caution(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, tuple
             return detail, named_amounts(label)
         case PartOfNoWhole() if fault.certain:
             refusal = _refusal(fault, step=step, words=words)
-            return refusal.detail, refusal.amounts
+            return refusal.fault, refusal.amounts
         case PartOfNoWhole():
             part, whole = words.share_labels(fault, step=step)
             lacking = ""

@@ -28,6 +28,7 @@ from dfo_analysis_engine.kernel.memberships import (
     Memberships,
     PartOfNoWhole,
     PassesOn,
+    Pays,
     PlaceOverlap,
     PlacesNotTold,
     ReadFailed,
@@ -127,7 +128,8 @@ def _knowing(**known: Any) -> Memberships:
         "passes_on": lambda donor: PassesOn.NO,
         "receives_core": lambda recipient, donor: False,
         "gives_bilaterally": lambda donor: False,
-        "funds": lambda donor, passer, period: False,
+        "funds": lambda donor, passer, period: Pays.NOT_KNOWN,
+        "counts_payment": lambda *asked: False,
         "at_one_date": lambda ref: AtOneDate.NO,
     }
     given = {name: known.pop(name) for name in facts if name in known}
@@ -1205,8 +1207,37 @@ def test_a_donor_that_pays_for_what_the_other_gives_is_named_before_the_rest(fun
         assert found is not None
         return frozenset(found.donors)
 
-    told = named(funds=lambda *asked: asked == (funder, _BANK, "2021"))
+    told = named(
+        funds=lambda *asked: Pays.YES if asked == (funder, _BANK, "2021") else Pays.NOT_KNOWN
+    )
     assert told == ({funder, _BANK} if year == "2021" else named())
+
+
+@pytest.mark.parametrize(
+    ("pays", "less", "funded"),
+    [(Pays.YES, False, True), (Pays.YES, True, False), (Pays.NO, False, None)],
+    ids=["it-pays", "beside-one-taken-away", "it-gives-nothing"],
+)
+def test_a_donor_that_surely_pays_is_a_sure_finding_and_one_that_never_does_is_none(
+    pays, less, funded
+):
+    both = _both(_by("WithCore", _F), _by("WithCore", _BANK))
+    tree = _less(both, _by("WithCore", _GERMANY)) if less else both
+    found = _run(
+        tree,
+        _by_donors(("WithCore",)),
+        relate=_related_of_donors,
+        passes_on=_passes_on,
+        funds=lambda *asked: pays if asked == (_F, _BANK, "2021") else Pays.NOT_KNOWN,
+        counts_payment=lambda given, to, passed, by: given == passed == {"dcid:WithCore"},
+    ).counted_twice.found
+
+    if funded is None:
+        assert found is None
+        return
+    assert found is not None
+    assert (set(found.donors), found.funded, found.certain) == ({_F, _BANK}, funded, False)
+    assert not funded or (found.donors, found.doubt) == ((_F, _BANK), 0)
 
 
 def test_what_a_bank_passed_on_may_take_away_what_two_series_of_a_donor_share():

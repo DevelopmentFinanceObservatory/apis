@@ -374,6 +374,13 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
             id="share-certain",
         ),
         pytest.param(
+            [_pair("both", "a", "a")],
+            {"a": ("Count_Unknown", _KENYA)},
+            "so adding them counts it twice.",
+            ["Count_Unknown"],
+            id="amount-certain",
+        ),
+        pytest.param(
             [_pair("part", "a", "b", "share")],
             {"a": ("Count_Unknown", _KENYA), "b": (_DEBT, _KENYA)},
             'checked whether "Debt stocks" includes all of "Some series"',
@@ -397,6 +404,8 @@ def test_a_version_with_a_fault_says_so_in_the_names_of_its_series(steps, held, 
 
     assert (warning["code"], warning["severity"]) == ("amounts_overlap", "warn")
     assert said in warning["detail"]
+    # What to send instead is for the caller of a refused step.
+    assert not any(each in warning["detail"] for each in ("send operation", "Leave it out"))
     assert [each["id"] for each in warning["params"]["members"]] == members
     assert warning["params"]["inputs"] == sorted(held)
     # A new version is refused for a certain fault alone.
@@ -451,6 +460,11 @@ def test_the_caution_of_two_donors_names_them_and_is_no_caution_of_places():
     assert '"Debt stocks" from Kenya and "Debt stocks" from Nigeria' in warning["detail"]
     _names_its_amounts(warning)
     assert of_places(ended) is None
+
+    paid = _ended(counted_twice=Checked(dataclasses.replace(_DONORS, funded=True)))
+    [warning] = _cautions_of(paid, _TWO, _NEITHER)
+
+    assert "Kenya's figure includes what it pays" in warning["detail"]
 
 
 @pytest.mark.parametrize("cut", [Cut.AGAIN, Cut.LASTING])

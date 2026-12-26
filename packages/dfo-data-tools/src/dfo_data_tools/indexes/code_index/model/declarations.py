@@ -1030,10 +1030,6 @@ SCALES: tuple[DeclaredScale, ...] = (
 and services. The exports are those of the balance of payments, without and with the primary income
 that debt service is divided by, and those of the national accounts."""
 
-MEMBERS_FUND: Mapping[str, str] = {"EuropeanUnionInstitutions": "EuropeanUnion"}
-"""The group whose members pay for the aid of a donor, by the donor. The budget of the European Union
-is paid by its member states, whose payments for its aid are multilateral aid of their own."""
-
 _DEBT_PARTS = frozenset(
     {
         "guaranteeStatus",
