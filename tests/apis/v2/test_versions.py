@@ -19,10 +19,15 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     version_prices,
 )
 from dfo_apis.stores.database.stored_facts import (
+    SERVED_PERIODS,
     BuildFacts,
     CheckFacts,
+    FindingFacts,
+    FindingKind,
     StoredFactsError,
     VariableFacts,
+    YearsReported,
+    ZeroFacts,
     build_facts,
     stored_facts,
 )
@@ -132,7 +137,17 @@ def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
             "ops_a": VariableFacts(step="gap", kind="ratio"),
             "ops_b": VariableFacts(amount=SeriesAmount("local", "constant")),
         },
-        years_reported={_CV: {"country/DEU": [[2016, 2017]]}},
+        years_reported={
+            _CV: YearsReported(
+                donors={"country/DEU": ((2016, 2017),)},
+                codes={"CRSPurposeCode11220": ()},
+                recipients={"country/KEN": (2010, 2020), "country/UGA": None},
+            )
+        },
+        findings=(
+            FindingFacts(kind=FindingKind.SERIES_FAULT, cause="series_counted_twice"),
+            FindingFacts(kind=FindingKind.YEARS_LACKING, as_zero=ZeroFacts(step="mean")),
+        ),
     )
     document = stored_facts(
         rows_sha256="0" * 64,
@@ -145,9 +160,11 @@ def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
     )
     stored = json.loads(json.dumps(document))
 
-    body = _body(_version(facts=stored))
+    periods = {"period": "2022", "rule": "latest", "left_out": []}
+    resolved = {"latest_years": [], SERVED_PERIODS: periods}
+    body = _body(_version(facts=stored, resolved_periods=resolved))
 
-    assert body["sentence"] == "Aid"
+    assert (body["sentence"], body.pop("resolved_periods")) == ("Aid", periods)
     assert stored.keys() - body.keys() == {"build"}
     assert build_facts(stored) == kept
     assert version_prices(_version(facts=stored, manifest=None, inputs={})).by_variable == {

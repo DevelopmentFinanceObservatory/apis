@@ -57,7 +57,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import build_facts, public_facts
+from dfo_apis.stores.database.stored_facts import build_facts, public_facts, served_periods
 from dfo_apis.stores.database.v2_versions import Version, VersionSource
 from dfo_apis.v2.problems import ProblemError
 
@@ -237,6 +237,8 @@ def version_facts(
     if version.release is not None:
         body["release"] = version.release
     body.update((k, v) for k, v in facts.items() if k not in _ROW_MEMBERS)
+    if (periods := served_periods(version.resolved_periods)) is not None:
+        body["resolved_periods"] = dict(periods)
     if "warnings" in body:
         body["warnings"] = stated_warnings(body["warnings"])
     if "series" in body:

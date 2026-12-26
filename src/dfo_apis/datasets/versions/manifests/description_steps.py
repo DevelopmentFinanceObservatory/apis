@@ -200,12 +200,13 @@ def origin_gaps(facts: ManifestFacts) -> Sequence[Mapping[str, object]]:
     return cast("Sequence[Mapping[str, object]]", facts.trace.get("origin_gaps", ()))
 
 
-def with_warning_codes(
+def caveat_codes(
     record: DescriptionRecord, *, trace: Mapping[str, object], codes: Collection[str]
-) -> DescriptionRecord:
-    """`record` with the one of `codes`, those of the version's warnings, that states the same as
-    each estimate and coverage gap (`CaveatFact.code`), read from what gave the caveat: what its
-    conversion left out, or the gap of `trace` with its places."""
+) -> list[str | None]:
+    """For each caveat of `record` in order, the one of `codes`, those of the version's warnings,
+    that states the same (`CardFacts.caveat_codes`), `None` for one with none and for one that is
+    neither an estimate nor a coverage gap. It is read from what gave the caveat: what its conversion
+    left out, or the gap of `trace` with its places."""
     steps = {step.id: step for step in record.known_steps}
 
     def causes(fact: CaveatFact) -> Iterable[str]:
@@ -218,18 +219,10 @@ def with_warning_codes(
             return _conversion_codes(step) if step.op == CONVERT_OP else []
         return _gap_codes(fact, trace)
 
-    return record.model_copy(
-        update={
-            "caveats": [
-                fact.model_copy(
-                    update={"code": next((code for code in causes(fact) if code in codes), None)}
-                )
-                for fact in record.caveats
-            ]
-        }
-        if record.caveats
-        else {}
-    )
+    return [
+        next((code for code in causes(fact) if code in codes), None)
+        for fact in record.caveats or ()
+    ]
 
 
 def _conversion_codes(step: Step) -> Sequence[str]:

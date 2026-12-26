@@ -50,6 +50,7 @@ from dfo_apis.stores.database.stored_facts import (
     Caution,
     CheckFacts,
     FindingFacts,
+    FindingKind,
     Statement,
     build_facts,
 )
@@ -64,7 +65,7 @@ _NOT_MADE = Caution(
         "detail": "It could not be checked whether the same amounts are counted twice, so the figure "
         "may count some amounts twice.",
     },
-    FindingFacts(kind="amounts_not_checked"),
+    FindingFacts(kind=FindingKind.AMOUNTS_NOT_CHECKED),
 )
 """The caution of a stored version whose amounts were checked under earlier rules and cannot be
 checked again."""
@@ -72,7 +73,7 @@ checked again."""
 
 def stored_fault(cause: str) -> Caution:
     """The caution of a stored calculation that has the fault `cause`, of `STORED_FAULTS`."""
-    finding = FindingFacts(kind="stored_fault", cause=cause)
+    finding = FindingFacts(kind=FindingKind.STORED_FAULT, cause=cause)
     return Caution(stored_fault_caution(STORED_FAULTS[cause]), finding)
 
 
@@ -160,9 +161,9 @@ def record_unmade_check(
         others = [
             each
             for each in stated
-            if "inputs" in each.warning
+            if each.finding.passed_on
             or (
-                each.finding != _NOT_MADE.finding
+                each.finding.kind is not FindingKind.AMOUNTS_NOT_CHECKED
                 and each.warning["code"] not in UNIT_NOT_AS_STATED_CODES
             )
         ]
@@ -170,9 +171,10 @@ def record_unmade_check(
         v2_versions.restate(tx, row, replace(statement, cautions=cautions, check=settled))
         return
     warned = any(
-        "inputs" not in each.warning
-        and (each.finding == _NOT_MADE.finding or "cause" in (each.warning.get("params") or {}))
+        each.finding.kind is FindingKind.AMOUNTS_NOT_CHECKED
+        or (each.finding.kind is FindingKind.SERIES_FAULT and each.finding.cause is not None)
         for each in stated
+        if not each.finding.passed_on
     )
     cautions = stated if warned else [*stated, _NOT_MADE]
     v2_versions.restate(tx, row, replace(statement, cautions=cautions, check=settled))

@@ -35,9 +35,9 @@ from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
+from dfo_apis.datasets.analysis.builds import absent_years, measure_changes, variable_names
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds import measure_changes, variable_names
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -75,7 +75,12 @@ from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
-from dfo_apis.stores.database.stored_facts import BUILD_RULES, build_facts
+from dfo_apis.stores.database.stored_facts import (
+    BUILD_RULES,
+    ZeroFacts,
+    build_facts,
+    cautions_of,
+)
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
@@ -2114,11 +2119,11 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
     mean = {**_SUM, "by": "recipient", "period": "all", "operation": "mean"}
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [mean]})
     with monkeypatch.context() as earlier:
-        earlier.setattr(derived_build, "reported_with", lambda *_: ())
+        earlier.setattr(absent_years, "reported_with", lambda *_: ())
         first = _build(rig, derived).json()["id"]
         assert _values_of(rig, first) == [4.0, 10.0]
     _sql(_EARLIER_RULES, first)
-    monkeypatch.setattr(derived_build, "reported_with", lambda *_: (_STAT_VAR,))
+    monkeypatch.setattr(absent_years, "reported_with", lambda *_: (_STAT_VAR,))
 
     second = _build(rig, derived).json()["id"]
 
@@ -2132,8 +2137,13 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
     assert not stored_facts_errors(facts)
     # In what years a recipient had aid is not known here, which its entry records.
     assert [*facts["build"]["years_reported"].values()] == [
-        {"country/DEU": [[2016, 2017]], f"to {kenya}": [], f"to {uganda}": []}
+        {
+            "donors": {"country/DEU": [[2016, 2017]]},
+            "recipients": {kenya: None, uganda: None},
+        }
     ]
+    zeros = [each.finding.as_zero for each in cautions_of(facts)]
+    assert [zero for zero in zeros if zero is not None] == [ZeroFacts(step=mean["as"])]
     served = _build(rig, derived)
     assert (served.status_code, served.json()["id"]) == (200, second)
     assert "build" not in served.json()
@@ -2157,7 +2167,7 @@ def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig,
     rules, over the years with a row alone, is built again before a calculation reads it."""
     kenya, uganda = "country/KEN", "country/UGA"
     _, base = _recipients(rig, {kenya: 10.0, uganda: 30.0}, years={uganda: 2017})
-    monkeypatch.setattr(derived_build, "reported_with", lambda *_: (_STAT_VAR,))
+    monkeypatch.setattr(absent_years, "reported_with", lambda *_: (_STAT_VAR,))
     whole = {**_SUM, "by": [], "period": "all"}
     years = {"as": "years", "op": "filter", "input": "aid"}
     years |= {"where": {"column": "period", "in": ["2016", "2017"]}}

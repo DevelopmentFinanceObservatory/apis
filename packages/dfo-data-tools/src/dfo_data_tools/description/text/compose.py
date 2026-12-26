@@ -874,6 +874,8 @@ def _caveats(
     if record.caveats is None:
         words.gap("caveats")
     version = record.caveats or []
+    codes = (facts.caveat_codes if facts is not None else ()) or [None] * len(version)
+    coded = list(zip(version, codes, strict=True))
     if selection is not None:
         drawn: dict[str, set[str]] = {}
         for series in selection.series:
@@ -891,9 +893,9 @@ def _caveats(
         whole = bool(roles) and all(
             len(drawn.get(role.role, ())) == role.entities for role in roles
         )
-        version = [
-            narrowed
-            for fact in version
+        coded = [
+            (narrowed, code)
+            for fact, code in coded
             if (
                 narrowed := _drawn_caveat(
                     fact,
@@ -906,12 +908,16 @@ def _caveats(
             is not None
         ]
     return blocks.caveats(
-        [*_targeted(card, numbered.card_ids), *_targeted(version, numbered.version_ids)],
+        [
+            *_targeted(card, numbered.card_ids),
+            *_targeted([fact for fact, _ in coded], numbered.version_ids),
+        ],
         words,
         steps=[*numbered.version, *numbered.card],
         grain=record.series.grain,
         opening=opening,
         card=facts,
+        codes=[*[None] * len(card), *(code for _, code in coded)],
     )
 
 

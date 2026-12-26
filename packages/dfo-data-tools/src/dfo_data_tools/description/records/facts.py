@@ -27,7 +27,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic.json_schema import SkipJsonSchema
 
 from dfo_data_tools.description.records.steps import ComposedUnit, SimpleUnit, Step, StepId, Unit
 from dfo_data_tools.description.records.stored import (
@@ -337,9 +336,6 @@ class CaveatFact(Stored):
     step: StepId | None = None
     count: Count | None = None
     reason: Literal["basis_unobserved", "change_undefined"] | MISSING = MISSING
-    code: SkipJsonSchema[Text | None] = Field(default=None, exclude=True)
-    """The warning of a `/v2` version that states the same under another name than `kind`. A card
-    reads it from the version's trace, and no record stores it, so the record's schema has none."""
 
     @model_validator(mode="after")
     def _names_a_target(self) -> Self:

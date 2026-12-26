@@ -23,7 +23,7 @@ from dfo_apis.datasets.analysis.builds.lines import (
     variables_between_parties,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import calculation_words, naming_of
-from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
+from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS, cautions_of
 from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.text.steps_text import code_noun
@@ -152,12 +152,12 @@ def _counts(base: Naming) -> dict[str, tuple[int, RoleNoun]]:
 
 
 def _counts_zero(version: Version, step: str) -> bool:
-    """Whether the `step` of `version` counts a year without a figure as zero, by its warnings."""
-    warnings = version.facts.get("warnings")
+    """Whether the `step` of `version` counts a year without a figure as zero, by what its build
+    found."""
     return any(
-        params.get("counted_as_zero") and params.get("step") == step
-        for each in (warnings if isinstance(warnings, Sequence) else ())
-        if isinstance(params := each.get("params"), Mapping)
+        zero is not None and zero.step == step
+        for each in cautions_of(version.facts)
+        for zero in [each.finding.as_zero]
     )
 
 

@@ -47,7 +47,7 @@ from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, encode_version_files
 from dfo_apis.datasets.serving.builds.later_files import csv_table_schema
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
-from dfo_apis.stores.database.stored_facts import BuildFacts
+from dfo_apis.stores.database.stored_facts import SERVED_PERIODS, BuildFacts, served_periods
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_data_tools.indexes.binding.release import current_release
@@ -113,7 +113,6 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
         fields={"country/KEN": {"label": "Kenya"}},
         files=_FILES,
         release="r",
-        resolved=None,
         build=BuildFacts(),
         continuing=(_ESTIMATED,),
     )
@@ -130,25 +129,22 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
     assert kenya["change_value"] == 80.0
 
 
-@pytest.mark.parametrize(
-    "resolved",
-    [
-        {"from": {"grown": "2015"}},
-        {"period": "2021", "rule": "half1", "left_out": [], "from": {"grown": "2015"}},
-    ],
-)
-def test_the_facts_state_every_resolved_period_with_the_growth_starts(resolved):
-    facts = derived_facts(
-        lambda: iter([_filtered_frame()]),
-        rows_sha256="0" * 64,
-        fields={},
-        files=_FILES,
-        release="r",
-        resolved=resolved,
-        build=BuildFacts(),
-    )
+_HALF = {"period": "2021", "rule": "half1", "left_out": []}
 
-    assert facts["resolved_periods"] == resolved
+
+@pytest.mark.parametrize(
+    ("resolved", "served"),
+    [
+        (None, None),
+        ({"from": {"grown": "2015"}}, {"from": {"grown": "2015"}}),
+        ({**_HALF, "newer": {"period": "2022", "without": []}}, _HALF),
+        ({"latest_years": [], SERVED_PERIODS: _HALF}, _HALF),
+        ({"latest_years": []}, None),
+    ],
+    ids=["none", "growth-start", "newer-period", "base", "base-of-several-periods"],
+)
+def test_a_reader_gets_the_periods_that_the_row_of_a_version_has(resolved, served):
+    assert served_periods(resolved) == served
 
 
 @pytest.mark.parametrize(
@@ -166,7 +162,6 @@ def test_the_facts_name_the_unit_with_its_prices(basis, unit):
         fields={},
         files=_FILES,
         release="r",
-        resolved=None,
         build=BuildFacts(),
         price_basis={"dcid:SV": basis}.__getitem__,
     )

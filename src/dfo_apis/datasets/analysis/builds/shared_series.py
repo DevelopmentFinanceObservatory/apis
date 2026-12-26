@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Literal, cast
 
@@ -38,6 +38,7 @@ from dfo_apis.datasets.analysis.builds.tree import step_names
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.wire.shared_amounts import (
     Labels,
+    SharedAmountsCause,
     SharedAmountsRefusal,
     added_over_years_message,
     amount_added_twice,
@@ -366,31 +367,35 @@ def in_a_wrong_unit(detail: str, measure: str | None) -> str:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class CertainFault:
+    """A stored version of `dataset_id` whose figures surely have a fault: the `cause` of the refusal
+    to read it, and the `detail` and `params` of its caution."""
+
+    dataset_id: str
+    cause: str
+    detail: str
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+
 def faulty_input(
-    caution: Mapping[str, Any],
-    *,
-    dataset_id: str,
-    input_name: str,
-    measure: str | None,
-    calculated: bool = True,
+    fault: CertainFault, *, input_name: str, measure: str | None, calculated: bool = True
 ) -> SharedAmountsRefused:
-    """The refusal to read, as the input `input_name`, a version that rests on one of `dataset_id`
-    with the certain `caution`. A dataset that is not `calculated` has its figures in a wrong unit."""
+    """The refusal to read, as the input `input_name`, a version that rests on one with `fault`. A
+    dataset that is not `calculated` has its figures in a wrong unit."""
     says = of_an_input if calculated else in_a_wrong_unit
     params = {
-        key: each
-        for key, each in caution["params"].items()
-        if key not in ("inputs", "cause", "check")
+        key: each for key, each in fault.params.items() if key not in ("inputs", "cause", "check")
     }
     return SharedAmountsRefused(
         {
             "status": 422,
             "code": "derive_step_invalid",
             "action": "fix",
-            "cause": caution["params"]["cause"],
-            "detail": says(str(caution["detail"]), measure),
+            "cause": fault.cause,
+            "detail": says(fault.detail, measure),
             "pointer": f"/derive/inputs/{input_name}",
-            "params": {"dataset": dataset_id, **params},
+            "params": {"dataset": fault.dataset_id, **params},
         }
     )
 
@@ -400,8 +405,18 @@ def fault_stated(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, d
     detail, amounts = _caution(fault, step=step, words=words)
     params = {**_params(fault, amounts, step=step, words=words), "check": _check_of(fault)}
     if fault.certain:
-        params["cause"] = str(_refusal(fault, step=step, words=words).cause)
+        params["cause"] = cause_of(fault).value
     return detail, params
+
+
+def cause_of(fault: Fault) -> SharedAmountsCause:
+    """The cause of the refusal of a `fault` that is certain."""
+    match fault:
+        case CountedTwice():
+            return SharedAmountsCause.SERIES_COUNTED_TWICE
+        case AddedOverYears():
+            return SharedAmountsCause.STOCK_ADDED_OVER_YEARS
+    return SharedAmountsCause.SHARE_PART_OUTSIDE
 
 
 def _check_of(fault: Fault) -> SeriesCheck:

@@ -10,8 +10,8 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.absent_years import RECEIVED, runs, with_codes, years_in
+from dfo_apis.datasets.analysis.builds import absent_years, build
+from dfo_apis.datasets.analysis.builds.absent_years import runs, with_codes, years_in
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import (
     NewerPeriod,
@@ -19,6 +19,7 @@ from dfo_apis.datasets.analysis.builds.findings import (
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
@@ -380,9 +381,11 @@ def test_a_recipient_counts_as_zero_between_its_first_and_last_year_of_aid(of_gr
     assert figures == again == {_AGO: mean}
 
     [years] = read.years_reported.values()
-    unbounded = {_A.version_id: {key: years[key] for key in years if not key.startswith(RECEIVED)}}
-    before, _, _ = _run(replace(source, recorded_years=unbounded), _MEAN)
-    assert before == {_AGO: 12 / 5}
+    assert set(years.recipients) == {_AGO}
+    for lacking in ("donors", "recipients"):
+        record = {_A.version_id: years.model_copy(update={lacking: {}})}
+        with pytest.raises(InputUnreadable, match=lacking):
+            _run(replace(source, recorded_years=record), _MEAN)
 
     assert source.definition is not None
     of_one = {**source.definition, "roles": {"provider": [_FRA], "recipient": [_AGO]}}
@@ -653,8 +656,25 @@ def test_a_rebuild_repeats_the_years_its_version_read():
     assert again == first
 
 
+def test_two_steps_over_one_base_look_for_its_variables_once(monkeypatch):
+    """The code index has tens of thousands of variables, and each look goes through all of them."""
+    looked = []
+    found = absent_years.reported_with
+    monkeypatch.setattr(
+        absent_years, "reported_with", lambda *asked: looked.append(1) or found(*asked)
+    )
+    total = {**_MEAN, "as": "total", "operation": "sum", "input": "a"}
+    apart = {"as": "gap", "op": "compare", "operation": "difference"}
+    apart |= {"input": _MEAN["as"], "of": "total"}
+
+    figures, _, _ = _run(_source(_ROWS, _REPORTED), _MEAN, total, apart)
+
+    assert figures[_AGO] == 12 / 5 - 12
+    assert looked == [1]
+
+
 def test_runs_give_their_years_back():
     years = {2010, 2011, 2013, 2020, 2021, 2022}
 
-    assert runs(years) == [[2010, 2011], [2013, 2013], [2020, 2022]]
-    assert (years_in(runs(years)), runs([])) == (years, [])
+    assert runs(years) == ((2010, 2011), (2013, 2013), (2020, 2022))
+    assert (years_in(runs(years)), runs([])) == (years, ())

@@ -14,9 +14,10 @@ from dfo_apis.datasets.analysis.builds.variable_names import CALCULATED
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.serving.builds.native_units import unit_words
 from dfo_apis.datasets.serving.builds.price_basis import quotient_prices, version_price_basis
-from dfo_apis.datasets.versions.manifests.description_steps import with_warning_codes
+from dfo_apis.datasets.versions.manifests.description_steps import caveat_codes
 from dfo_apis.datasets.wire.warnings import UNIT_NOT_AS_STATED_CODES
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+from dfo_apis.stores.database.stored_facts import cautions_of
 from dfo_data_tools.assembler.core.frame_view import hashable_cell
 from dfo_data_tools.assembler.mint.card_description import DescribedRevision, with_card_description
 from dfo_data_tools.description.records.card_facts import CardFacts, UnitWords
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
     from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
     from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
+    from dfo_apis.stores.database.stored_facts import Caution
     from dfo_apis.stores.database.v2_versions import Version
     from dfo_data_tools.assembler.core.ports import ResolvedFrame
     from dfo_data_tools.assembler.pipeline.candidate import _Candidate
@@ -68,16 +70,12 @@ class CardDescriber:
             held = self.reads.read([version_id], frame=self.frame).get(version_id)
             if held is None:
                 return None
-            trace = cast("Mapping[str, object]", (self.version.manifest or {}).get("trace") or {})
-            record = with_warning_codes(
-                held.record, trace=trace, codes={each["code"] for each in self.warnings}
-            )
             return with_card_description(
                 minted=candidate.minted,
                 member=candidate.member,
                 merged_intent=candidate.drawn_intent,
                 resolved_frame=replace(
-                    frame, description_record=_titled(record, names), input_records=held.inputs
+                    frame, description_record=_titled(held.record, names), input_records=held.inputs
                 ),
                 series=candidate.series,
                 bound_series=candidate.bound_series,
@@ -85,7 +83,7 @@ class CardDescriber:
                     vocabulary_source=LiveVocabularySource(),
                     component_id=self.component_id,
                     revision=self.revision,
-                    card=self._facts(record, rows=rows, names=graph_names),
+                    card=self._facts(held.record, rows=rows, names=graph_names),
                     names=_dataset_names(held),
                     stored_names=_stored_names(held),
                 ),
@@ -108,13 +106,17 @@ class CardDescriber:
             {"kind": each["code"], "text": each["detail"], "severity": each["severity"]}
             for each in self.warnings
         ]
+        trace = cast("Mapping[str, object]", (self.version.manifest or {}).get("trace") or {})
         faults = [each for each in caveats if each["kind"] in UNIT_NOT_AS_STATED_CODES]
         return CardFacts(
             severity=self.severity,
             units=_row_units(self.version, rows, names),
             warnings={each["kind"]: each for each in caveats},
+            caveat_codes=caveat_codes(
+                record, trace=trace, codes={each["kind"] for each in caveats}
+            ),
             unit_faults=list({each["text"]: each for each in faults}.values()),
-            zero_years=_zero_years(record, self.warnings),
+            zero_years=_zero_years(record, cautions_of(self.version.facts)),
         )
 
 
@@ -146,19 +148,18 @@ def _row_units(
     return units
 
 
-def _zero_years(record: DescriptionRecord, warnings: Sequence[Mapping[str, Any]]) -> set[str]:
-    """The steps of `record` that count a year without a figure as zero, by what `warnings` say of
-    the version: its averages and totals, and, unless only the ends of a change count so, each
+def _zero_years(record: DescriptionRecord, cautions: Sequence[Caution]) -> set[str]:
+    """The steps of `record` that count a year without a figure as zero, by what the `cautions` of
+    the version found: its averages and totals, and, unless only one year of a step counts so, each
     share and quotient, which has a value where one side has no figure."""
-    counted = [
-        params
-        for each in warnings
-        if (params := each.get("params") or {}) and params.get("counted_as_zero")
-    ]
-    if not counted:
+    zeros = [each.finding.as_zero for each in cautions if each.finding.as_zero is not None]
+    if not zeros:
         return set()
-    of_a_change = all("zero_year" in params for params in counted)
-    ops = {"aggregate"} if of_a_change else {"aggregate", "share", "quotient"}
+    ops = (
+        {"aggregate"}
+        if all(zero.one_year for zero in zeros)
+        else {"aggregate", "share", "quotient"}
+    )
     return {step.id for step in record.known_steps if step.op in ops}
 
 

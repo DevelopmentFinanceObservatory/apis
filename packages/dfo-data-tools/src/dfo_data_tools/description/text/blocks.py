@@ -1328,18 +1328,20 @@ def caveats(
     drawn_entities: Collection[str] = (),
     opening: Sequence[Wire] = (),
     card: CardFacts | None = None,
+    codes: Sequence[str | None] = (),
 ) -> list[Wire]:
     """The caveats of `opening`, then each caveat with labelled references and its sentence in
     `text`, worded from the `steps` a caveat may point at and the version's `grain`. At most
     `CAVEATS_MAX` are served. A caveat naming more than `CAVEAT_ENTITIES_MAX` entities names
     that many, those in `drawn_entities` first and the rest in stored order, and counts them
     all. With `card` each has its severity, and one that a warning states too is stated by
-    that warning, once."""
+    that warning, once. `codes` has the code of that warning for each of `facts`, `None` where it is
+    the caveat's kind, and nothing where it is so for all."""
     served: list[Wire] = list(opening[:CAVEATS_MAX])
-    for fact in facts:
+    for fact, code in zip(facts, codes or [None] * len(facts), strict=True):
         if len(served) == CAVEATS_MAX:
             break
-        if card is not None and (warning := card.warnings.get(fact.code or fact.kind)) is not None:
+        if card is not None and (warning := card.warnings.get(code or fact.kind)) is not None:
             if warning not in served:
                 served.append(dict(warning))
             continue
