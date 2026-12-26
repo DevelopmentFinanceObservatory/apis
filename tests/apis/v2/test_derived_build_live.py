@@ -326,19 +326,24 @@ def test_routes_6_and_10_state_what_a_calculation_is_at_every_depth(rig, monkeyp
 
     for body, _count in chain:
         assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
-    states = [
-        {column["name"]: column["state"] for column in body["as_input"].pop("columns")}
-        for body, _count in chain
+    columns = [body["as_input"].pop("columns") for body, _count in chain]
+    states = [{column["name"]: column["state"] for column in each} for each in columns]
+    # The filter to Kenya leaves a key of one member.
+    assert [[c["name"] for c in each if "one_member" in c] for each in columns] == [
+        [],
+        [],
+        [],
+        ["recipient"],
     ]
     assert states[0] == {"provider": "single", "recipient": "key"}
     assert states[1:] == [{"recipient": "key"}] * 3
-    points = {"kind": "points", "spans": False, "positions": False}
-    ratio = {"kind": "ratio", "spans": False}
+    points = {"kind": "points", "spans": False, "one_period": False}
+    ratio = {"kind": "ratio", "spans": False, "one_period": False}
     assert [body["as_input"] for body, _count in chain] == [
         {**points, "depth": 0},
-        {**ratio, "positions": False, "depth": 1},
-        {**ratio, "positions": True, "depth": 2},
-        {**ratio, "positions": True, "depth": 3},
+        {**ratio, "values": "figures", "depth": 1},
+        {**ratio, "values": "positions", "depth": 2},
+        {**ratio, "values": "positions", "depth": 3},
     ]
     assert len({count for _body, count in chain[1:]}) == 1
 
@@ -1769,6 +1774,8 @@ def test_a_share_by_a_map_restores_and_names_the_recipients_with_no_match(rig):
     facts = created.json()
     assert not schema_errors("VersionFacts", facts)
     assert _values_of(rig, facts["id"]) == [100, 150]
+    assert facts["unit"].keys() == {"numerator", "denominator"}
+    _described(rig, facts["id"])
     [warning] = facts["warnings"]
     assert (warning["code"], warning["severity"]) == ("members_left_out", "warn")
     [member] = warning["params"].pop("members")
@@ -1886,6 +1893,13 @@ def test_a_sum_adds_a_total_its_members_do_not_add_up_to(rig, ranked):
     params = _overlap(rig, created)["params"]
     assert "DACAfrica" in [member["id"] for member in params["members"]]
     assert params["shared"]["id"] in ("country/GHA", "country/KEN")
+    # The unit is in the words that the base's version gives its series.
+    of_base = _build(rig, base).json()
+    [unit] = {each["unit"] for each in of_base["series"]}
+    assert (of_base["unit"]["ref"], of_base["unit"]["label"]) == ("USD", unit)
+    covering = params["covering"]
+    assert (covering["member"]["id"], covering["value"]) == ("DACAfrica", 9000)
+    assert covering["unit"] == unit
 
 
 def test_a_version_whose_check_could_not_be_made_says_so(rig, monkeypatch: pytest.MonkeyPatch):
@@ -5870,6 +5884,8 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         first, second = sorted(expected)
         labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
         assert labels == expected
+        # A percentage and a quotient.
+        assert created.json()["unit"] is None
         [(facts,)] = _sql(
             "SELECT facts FROM datasets.v2_version WHERE id = %s", created.json()["id"]
         )
@@ -6379,6 +6395,7 @@ def _described(rig, version_id: str, *, kind: str = "bar", intent: dict | None =
     # What tells a reader that DFO computed the figures.
     assert ("inputs" in description["cite"]) == bool(version.inputs)
     unit = description["about"]["unit"]
+    assert version.facts["unit"] == unit
     if "ref" in unit:
         assert {row["unit_label"] for row in drawn[True]["rows"]} == {unit["label"]}
     return description

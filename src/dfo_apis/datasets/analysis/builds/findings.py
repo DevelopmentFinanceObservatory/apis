@@ -18,7 +18,9 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Literal, cast
 
-from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_frame_grammar.grammar import unit_cell_to_json
+
+from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds import reader_words
@@ -42,8 +44,11 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
 )
 from dfo_apis.datasets.analysis.builds.tree import step_names, steps_running
 from dfo_apis.datasets.analysis.counted_twice import counted_twice_message
-from dfo_apis.datasets.serving.builds.facts import CODES_WITHOUT_DATA
+from dfo_apis.datasets.serving.builds.facts import CODES_WITHOUT_DATA, unit_text
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
 from dfo_apis.datasets.serving.operations.amounts_check import stored_fault
+from dfo_apis.datasets.versions.manifests.description_facts import unit_from_cell
+from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP,
     AMOUNTS_OVERLAP_SEVERITY,
@@ -64,6 +69,9 @@ from dfo_apis.datasets.wire.warnings import (
     reporters_summed_message,
 )
 from dfo_apis.stores.database.stored_facts import Caution, FindingFacts
+from dfo_data_tools.description.records.steps import SimpleUnit
+from dfo_data_tools.description.text.lead_text import value_words
+from dfo_data_tools.description.text.steps_text import mid_sentence
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, PartyRow
 from dfo_data_tools.materialise.vocabulary.named_members import (
@@ -722,16 +730,24 @@ class MeasuresInOne(Finding):
 @dataclass(frozen=True)
 class PlacesOverlap(Finding):
     """A value counts the two places or parties of `found` twice, or one member of theirs more than
-    once. `None` says that the check could not be made, and gives no params."""
+    once. `None` says that the check could not be made, and gives no params. `covering` is the
+    amount of the one that includes the other, where it is known, and `basis` what is known of the
+    money of its series."""
 
     found: CountedTwice | None
+    covering: CoveringAmount | None = None
+    basis: NativeBasis | None = None
     code = PLACES_OR_DONORS_OVERLAP
     severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP][2]
 
     @property
     def refs(self) -> Sequence[str]:
         found = self.found
-        return [] if found is None else [ref for ref in (*found.refs, found.member) if ref]
+        unit = None if self.covering is None else self.covering.unit
+        return [
+            *([] if found is None else [ref for ref in (*found.refs, found.member) if ref]),
+            *([unit] if isinstance(unit, str) else []),
+        ]
 
     def stated(self, words: Words) -> Stated:
         if (found := self.found) is None:
@@ -748,7 +764,35 @@ class PlacesOverlap(Finding):
         names = {
             ref: label for ref in self.refs if (label := words.fields.get(ref, {}).get("label"))
         }
-        return counted_twice_message(replace(found, names=names), with_refs=False), params
+        detail = counted_twice_message(replace(found, names=names), with_refs=False)
+        if (covering := self.covering) is None:
+            return detail, params
+        member = words.node(covering.member)
+        unit = unit_text(unit_cell_to_json(covering.unit), words.fields, basis=self.basis)
+        params["covering"] = {
+            "member": member,
+            "value": covering.value,
+            **({} if unit is None else {"unit": unit}),
+        }
+        figure = _figure(covering, unit, basis=self.basis)
+        label = member["label"]
+        owner = f"{label}'" if label.endswith("s") else f"{label}'s"
+        own = f"{owner} own figure for {found.period}, {figure}, covers both."
+        return f"{own} {detail}", params
+
+
+def _figure(amount: CoveringAmount, unit: str | None, *, basis: NativeBasis | None) -> str:
+    """The value of `amount` in words, with its `unit` as the version labels it: money by its
+    currency and prices (`stated_unit`)."""
+    stated = stated_unit(amount.unit, basis)
+    cell = stated if isinstance(stated, dict) else unit_cell_to_json(amount.unit)
+    if isinstance(cell, dict) and cell.get("prices") == "constant" and "base_year" not in cell:
+        cell = None
+    known = None if isinstance(stated, str) else unit_from_cell(cell)
+    if isinstance(cell, str) and isinstance(known, SimpleUnit):
+        known = known.model_copy(update={"label": unit})
+    said = value_words(amount.value, known, release_vocabulary({})) or f"{amount.value:g}"
+    return said if known is not None or unit is None else f"{said} {mid_sentence(unit)}"
 
 
 @dataclass(frozen=True)

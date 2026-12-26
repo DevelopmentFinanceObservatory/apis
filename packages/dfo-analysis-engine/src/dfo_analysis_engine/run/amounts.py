@@ -29,7 +29,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import cast
+from typing import Any, cast
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, scalar_kernel
@@ -37,17 +37,19 @@ from dfo_frame_grammar.grammar import (
     REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
     VALUE_COLUMN,
 )
 
 from dfo_analysis_engine.kernel.columnar import distinct
-from dfo_analysis_engine.kernel.common import entity_roles
+from dfo_analysis_engine.kernel.common import Units, entity_roles
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
     Checked,
     CountedRows,
     CountedTwice,
+    CoveringAmount,
     Cut,
     Divisors,
     Memberships,
@@ -289,10 +291,11 @@ def fed(
 
 
 def _source(feed: Feed) -> pa.Table:
-    """The columns of a feed's rows that identify an amount, with which of them are 0 where any
-    is."""
-    source = feed.rows.select(amount_columns(feed.frame))
-    if VALUE_COLUMN not in feed.rows.column_names:
+    """The columns of a feed's rows that identify an amount, with its value and unit, and which of
+    them are 0 where any is."""
+    figures = [name for name in (VALUE_COLUMN, UNIT_COLUMN) if name in feed.rows.column_names]
+    source = feed.rows.select([*amount_columns(feed.frame), *figures])
+    if VALUE_COLUMN not in figures:
         return source
     nought = array_kernel("equal", feed.rows.column(VALUE_COLUMN).combine_chunks(), 0.0)
     if not scalar_kernel("any", nought).as_py():
@@ -717,6 +720,81 @@ def _sums(amounts: Amounts) -> Iterator[Sequence[CountedRows]]:
             _of_rows(part, array_kernel("is_in", part.values, value_set=read))
             for part in divisors.parts
         ]
+
+
+def covering_amount(amounts: Amounts | None, found: CountedTwice) -> CoveringAmount | None:
+    """The amount of the one of the two places or parties of `found` that includes the other, in the
+    period of the finding, where a plain sum adds one amount of each and the two are of one series:
+    alike in all but the place or party and the source. `None` where neither includes the other in
+    all of the period, a value adds no such two, or several do."""
+    if (
+        amounts is None
+        or not found.refs
+        or found.refs[0] == found.refs[1]
+        or found.member not in found.refs
+        or found.in_some_years is not None
+        or not found.period
+    ):
+        return None
+    one, other = found.refs
+    outer = other if found.member == one else one
+    for parts in _sums(amounts):
+        inside = _amounts_of(parts, found.member, found)
+        covering = _amounts_of(parts, outer, found)
+        if len(inside) != 1 or len(covering) != 1:
+            continue
+        ((part, summed),), ((whole, by),) = inside.values(), covering.values()
+        apart = (found.dimension, VALUE_COLUMN, PROVENANCE)
+        if (
+            summed & by
+            and whole.get(VALUE_COLUMN) is not None
+            and {name: cell for name, cell in part.items() if name not in apart}
+            == {name: cell for name, cell in whole.items() if name not in apart}
+        ):
+            return CoveringAmount(
+                member=outer,
+                value=whole[VALUE_COLUMN],
+                unit=whole.get(UNIT_COLUMN),
+                series=whole[STAT_VAR_COLUMN],
+            )
+    return None
+
+
+def _amounts_of(
+    parts: Sequence[CountedRows], ref: str, found: CountedTwice
+) -> dict[str, tuple[dict[str, Any], set[int]]]:
+    """Each amount of `ref` that a plain sum adds in the period of `found`: its cells, and the values
+    that add it. Two at most, since more than one is as good as many."""
+    amounts: dict[str, tuple[dict[str, Any], set[int]]] = {}
+    for part in parts:
+        source = part.source
+        if (
+            part.in_part
+            or part.taken
+            or part.difference
+            or part.in_doubt
+            or found.dimension not in source.column_names
+        ):
+            continue
+        of_ref = array_kernel(
+            "and_",
+            array_kernel("equal", source.column(found.dimension).combine_chunks(), ref),
+            array_kernel("equal", source.column(TIME_PERIOD_COLUMN).combine_chunks(), found.period),
+        )
+        at = array_kernel("indices_nonzero", of_ref).cast(part.rows.type)
+        counted = _of_rows(part, array_kernel("is_in", part.rows, value_set=at))
+        for row in cast("list[int]", counted.rows.unique()[:2].to_pylist()):
+            held = source.select([name for name in source.column_names if name != NOUGHT])
+            held = held.slice(row, 1)
+            cells = held.to_pylist()[0]
+            if UNIT_COLUMN in cells:
+                cells[UNIT_COLUMN] = Units.of(held).cells[0]
+            values = counted.values.filter(array_kernel("equal", counted.rows, row))
+            key = repr(sorted(cells.items(), key=lambda cell: cell[0]))
+            amounts.setdefault(key, (cells, set()))[1].update(cast("list[int]", values.to_pylist()))
+            if len(amounts) > 1:
+                return amounts
+    return amounts
 
 
 def _divided(amounts: Amounts) -> Iterator[Sequence[CountedRows]]:

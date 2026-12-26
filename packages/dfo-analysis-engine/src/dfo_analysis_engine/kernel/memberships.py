@@ -15,6 +15,7 @@ from enum import StrEnum
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.kernel.party_totals import PartyCells, PartyMembers
 
@@ -260,7 +261,7 @@ class Checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)]:
 @dataclass(frozen=True, slots=True)
 class CountedRows:
     """Rows of `source` that values of a frame count: `rows` are row numbers in `source`, whose
-    columns identify an amount (`run.amounts.amount_columns`), and `values`, beside each, the row number
+    columns identify an amount (`run.amounts.amount_columns`), beside its value and unit, and `values`, beside each, the row number
     in the frame of the value that counts it. `in_part` says that a value is no
     plain sum of them, as a mean or a share is not, and `taken` that they are taken away, as those
     of the side a difference subtracts are. `chosen` says that their values chose them among others,
@@ -426,6 +427,17 @@ class CountedTwice:
         if self.certain:
             return 0
         return overlap_doubt(self.member, self.in_some_years)
+
+
+@dataclass(frozen=True, slots=True)
+class CoveringAmount:
+    """The one amount of `member`, a place or party of a finding that includes the other, which
+    covers both: its `value` in `unit`, of the variable `series`."""
+
+    member: str
+    value: float
+    unit: UnitCell | None
+    series: str
 
 
 @dataclass(frozen=True, slots=True)

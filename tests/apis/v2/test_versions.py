@@ -135,7 +135,13 @@ def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
         years_reported={_CV: {"country/DEU": [[2016, 2017]]}},
     )
     document = stored_facts(
-        rows_sha256="0" * 64, coverage={}, series=[], files={}, sentence="Aid", build=kept
+        rows_sha256="0" * 64,
+        coverage={},
+        series=[],
+        unit=None,
+        files={},
+        sentence="Aid",
+        build=kept,
     )
     stored = json.loads(json.dumps(document))
 

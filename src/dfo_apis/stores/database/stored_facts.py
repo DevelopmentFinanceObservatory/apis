@@ -194,6 +194,7 @@ def stored_facts(
     rows_sha256: str,
     coverage: Mapping[str, object],
     series: Sequence[Mapping[str, object]],
+    unit: Mapping[str, object] | None,
     files: Mapping[str, object],
     release: str | None = None,
     sentence: str | None = None,
@@ -206,7 +207,7 @@ def stored_facts(
     build: BuildFacts,
 ) -> dict[str, object]:
     """The document a version stores. A member given as `None`, and `warnings` with none, is left
-    out."""
+    out, but for `unit`, whose `None` says that the rows are in several units or name none."""
     members: dict[str, object] = {
         "release": release,
         "sentence": sentence or None,
@@ -225,6 +226,7 @@ def stored_facts(
     return {
         "facts_format": FACTS_FORMAT,
         **{name: value for name, value in members.items() if value is not None},
+        "unit": unit,
         BUILD: build.document,
     }
 

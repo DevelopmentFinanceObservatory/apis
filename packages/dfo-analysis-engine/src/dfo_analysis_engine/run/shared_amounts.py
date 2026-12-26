@@ -79,6 +79,8 @@ from dfo_frame_grammar.grammar import (
     REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
+    VALUE_COLUMN,
     parse_time_period,
 )
 
@@ -697,7 +699,7 @@ def same_amounts(ones: Sequence[CountedRows], others: Sequence[CountedRows]) -> 
 def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
     """The codes of `added`, with what is added as taken away and the reverse where `turned`."""
     names = list(dict.fromkeys(name for each in added for name in each.counted.source.column_names))
-    names = [name for name in names if name != NOUGHT]
+    names = [name for name in names if name not in (NOUGHT, VALUE_COLUMN, UNIT_COLUMN)]
     parts: list[dict[str, pa.Array]] = [
         {
             _CELL: each.cells,

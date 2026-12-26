@@ -20,7 +20,7 @@ from dfo_frame_grammar import Frame
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
+from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines, tree_lines
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -1491,3 +1491,148 @@ def test_a_source_that_names_no_ratios_adds_the_years_of_a_share():
     added = _values([_PART, _ALL_YEARS], _Frames(_PARTS), None)
 
     assert added["country/KEN"] == pytest.approx((1 / 20 + 90 / 880) * 100)
+
+
+_AID_LINES = _lines_of(
+    {
+        **_KENYA,
+        "roles": {"provider": "country/DEU", "recipient": ["country/KEN", "country/UGA"]},
+    }
+)
+_ONE_YEAR = replace(_AID_LINES, one_period=True)
+_RANK = {"by": "value", "order": "desc", "limit": "all"}
+_IN_KENYA = {"column": "recipient", "in": ["country/KEN"]}
+_POSITIONS = {**_RANK, "period": "all", "per_period": True, "output": "position"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "values", "one_period", "one_member"),
+    [
+        ([_of("s", "filter", "a", where=_IN_KENYA)], "figures", False, {"recipient"}),
+        (
+            [_of("s", "filter", "a", where={**_IN_KENYA, "in": ["country/KEN", "country/UGA"]})],
+            "figures",
+            False,
+            set(),
+        ),
+        (
+            [_of("s", "filter", "a", where={"column": "period", "comparison": "=", "value": 2020})],
+            "figures",
+            True,
+            set(),
+        ),
+        (
+            [
+                _of(
+                    "s",
+                    "filter",
+                    "a",
+                    where={"column": "period", "comparison": ">=", "value": 2020},
+                )
+            ],
+            "figures",
+            False,
+            set(),
+        ),
+        (
+            [_of("s", "aggregate", "a", by=["provider", "recipient"], operation="sum")],
+            "figures",
+            False,
+            {"provider"},
+        ),
+        (
+            [_of("s", "aggregate", "a", by=["recipient"], operation="sum", period="all")],
+            "figures",
+            True,
+            set(),
+        ),
+        ([_of("s", "rank", "a", **_RANK, period="latest")], "figures", True, set()),
+        ([_of("s", "rank", "a", **_POSITIONS)], "positions", False, set()),
+        (
+            [
+                _of("p", "rank", "a", **_POSITIONS),
+                _of("s", "growth", "p", operation="difference", period={"from": 2010, "to": 2020}),
+            ],
+            "position_changes",
+            True,
+            set(),
+        ),
+        (
+            [
+                _of("p", "rank", "a", **_POSITIONS),
+                _of("s", "compare", "p", of="p", operation="difference"),
+            ],
+            "position_changes",
+            False,
+            set(),
+        ),
+        ([_of("s", "compare", "a", of="one", operation="sum")], "figures", True, set()),
+        (
+            [_of("s", "share", "a", of="one", by="recipient", match="keyed", operation="quotient")],
+            "rates",
+            True,
+            set(),
+        ),
+        (
+            [_of("s", "share", "a", of="kenya", by="recipient", match="keyed", operation="share")],
+            "figures",
+            False,
+            {"recipient"},
+        ),
+        # A peak has the year of its line, so the sum of two peaks has two periods.
+        (
+            [
+                _of("p", "aggregate", "a", by=["recipient"], operation="max", period="all"),
+                _of("s", "aggregate", "p", by=["period"], operation="sum"),
+            ],
+            "figures",
+            False,
+            set(),
+        ),
+    ],
+    ids=[
+        "filter-to-one",
+        "filter-to-two",
+        "filter-to-a-year",
+        "filter-from-a-year",
+        "aggregate-by-a-bound-role",
+        "aggregate-over-years",
+        "rank-of-a-year",
+        "positions",
+        "change-of-positions",
+        "difference-of-positions",
+        "sum-with-one-year",
+        "quotient",
+        "share-of-one-recipient",
+        "sum-of-peaks",
+    ],
+)
+def test_the_lines_of_a_step_state_what_the_next_one_reads(steps, values, one_period, one_member):
+    kenya = replace(_AID_LINES, one_member=frozenset({"recipient"}))
+    lines = tree_lines(steps, {"a": _AID_LINES, "one": _ONE_YEAR, "kenya": kenya})["s"]
+
+    assert (lines.values, lines.one_period, lines.one_member) == (values, one_period, one_member)
+
+
+@pytest.mark.parametrize(
+    ("definition", "values", "one_period"),
+    [
+        ({"window": {"kind": "latest"}}, "figures", True),
+        ({"window": {"kind": "range", "from": 2020, "to": 2020}}, "figures", True),
+        ({"window": {"kind": "range", "from": 2019, "to": 2020}}, "figures", False),
+        ({"window": {"kind": "range", "to": 2020}}, "figures", False),
+        ({"shape": {"variable": "Annual_Aid"}}, None, False),
+        (
+            {"shape": {**_COMMITMENTS["shape"], "measurement_denominator": "Count_Person"}},
+            None,
+            False,
+        ),
+    ],
+    ids=["latest", "one-year", "two-years", "up-to-a-year", "a-variable-alone", "a-denominator"],
+)
+def test_a_base_states_what_its_definition_says_of_its_values_and_years(
+    definition, values, one_period
+):
+    lines = _lines_of({**_KENYA, **definition})
+
+    assert (lines.values, lines.one_period) == (values, one_period)

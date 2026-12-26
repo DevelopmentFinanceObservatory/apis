@@ -434,7 +434,7 @@ class _Decompiler:
     def hold_positions(self, inputs: Mapping[str, Any], slots: Iterable[str], *, at: str) -> None:
         """Hold a step that adds the positions of a ranking, which route 5 refuses."""
         for slot in slots:
-            if self.lines[self.name(inputs[slot], at=f"{at}.inputs.{slot}")].positions:
+            if self.lines[self.name(inputs[slot], at=f"{at}.inputs.{slot}")].ordinal:
                 raise _Hold(HeldReason.PARAMETER, f"{at}.inputs.{slot}")
 
     def rank(self, source: str, parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
@@ -505,7 +505,7 @@ class _Decompiler:
             else:
                 by.append(word)
         name = self.name(source, at=f"{at}.inputs.frame_ref", levels=used)
-        if operation == "sum" and self.lines[name].positions:
+        if operation == "sum" and self.lines[name].ordinal:
             raise _Hold(HeldReason.PARAMETER, f"{at}.inputs.frame_ref")
         if not by and "period" not in options:
             by = [PERIOD]

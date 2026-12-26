@@ -60,7 +60,8 @@ from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, Graph
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.compose import version_title
-from dfo_data_tools.description.words.vocabulary import build_vocabulary
+from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.materialise.frames.statistics import SeriesFigures
@@ -95,6 +96,19 @@ def read_labels(
         )
         return {}
     return {ref: label for ref, read in fields.items() if (label := read.get("label"))}
+
+
+def release_vocabulary(labels: Mapping[str, str]) -> Vocabulary:
+    """The words of the bound release, with `labels` for every other node."""
+    views = current_release().views
+    return build_vocabulary(
+        index=views.code_index,
+        measure_index=views.measure_index,
+        labels=labels,
+        sources={},
+        graph_generation=None,
+        catalogue_build=None,
+    )
 
 
 def mint_title(

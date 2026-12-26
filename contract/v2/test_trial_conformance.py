@@ -1887,8 +1887,10 @@ def test_an_overlap_names_its_members_or_carries_no_params():
     bare = {"code": "places_or_donors_overlap", "severity": "warn"}
     world, kenya = ({"id": "Earth", "label": "World"}, {"id": "country/KEN", "label": "Kenya"})
     known = {"members": [world, kenya], "shared": kenya, "period": "2020"}
+    covering = {"member": world, "value": 100.0, "unit": "Current US dollars"}
     assert schema_errors(bare, "Warning") == []
     assert schema_errors({**bare, "params": known}, "Warning") == []
+    assert schema_errors({**bare, "params": {**known, "covering": covering}}, "Warning") == []
     assert schema_errors({**bare, "params": {**known, "members": [kenya]}}, "Warning") == []
     assert (
         schema_errors({**bare, "params": {**known, "in_some_years_of": "Earth"}}, "Warning") == []
@@ -1899,6 +1901,8 @@ def test_an_overlap_names_its_members_or_carries_no_params():
         {**known, "members": [world, kenya, world]},
         {**known, "shared": "country/KEN"},
         {"members": [world, kenya], "in_some_years_of": "Earth"},
+        {"members": [world, kenya], "shared": kenya, "covering": covering},
+        {**known, "covering": {"member": world}},
     ):
         assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
 

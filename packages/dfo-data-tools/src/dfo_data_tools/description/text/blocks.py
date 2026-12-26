@@ -615,14 +615,19 @@ def _series_codes(series: DrawnSeries, vocabulary: Vocabulary) -> Iterator[tuple
 def drawn_unit(
     selection: SelectionFacts, words: Words, said: Collection[UnitWords | None] = ()
 ) -> Wire | None:
-    """The unit shared by the drawn observation groups, in the words `said` of it. Unknown when
-    the units differ, or their words do."""
+    """The unit shared by the drawn observation groups, in the words `said` of it (`shared_unit`)."""
+    return shared_unit([series.unit for series in selection.series], words, said)
+
+
+def shared_unit(
+    units: Sequence[Unit], words: Words, said: Collection[UnitWords | None] = ()
+) -> Wire | None:
+    """The one unit of `units`, in the words `said` of it. Unknown when the units differ, or their
+    words do."""
     if len(said) > 1:
         words.gap("about.unit")
         return None
-    return _one_unit(
-        [series.unit for series in selection.series], words, "about.unit", next(iter(said), None)
-    )
+    return _one_unit(units, words, "about.unit", next(iter(said), None))
 
 
 # Source codes
