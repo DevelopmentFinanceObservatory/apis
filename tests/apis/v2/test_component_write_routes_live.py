@@ -1405,15 +1405,12 @@ def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_p
     drawing = DRAWING_PATH.format(component_id=made.json()["id"])
     reads = [made.headers["location"], drawing, f"{drawing}?revision=1"]
 
-    payload = component_render.version_payload
-
-    def summed(*args, **kwargs):
-        drawn = payload(*args, **kwargs)
-        drawn["description"]["caveats"].append({"kind": "reporters_summed", "text": "Summed."})
-        return drawn
-
-    monkeypatch.setattr(component_render, "version_payload", summed)
-    warning = {"code": "reporters_summed", "severity": "warn", "detail": "Added twice."}
+    _sql(
+        "UPDATE datasets.v2_version SET description = jsonb_set(jsonb_set(description, "
+        "'{record,schema_version}', '7'), '{record,caveats}', %s::jsonb)",
+        json.dumps([{"kind": "reporters_combined", "count": 2}]),
+    )
+    warning = {"code": "reporters_combined", "severity": "warn", "detail": "Side by side."}
     ratios = stored_fault_caution(STORED_FAULTS["composed_unit_sum_unsupported"])
     _sql(
         "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb)",
@@ -1428,7 +1425,7 @@ def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_p
         "text": ratios["detail"],
         "severity": ratios["severity"],
     }
-    repeated = {"kind": "reporters_summed", "text": "Added twice.", "severity": "warn"}
+    repeated = {"kind": "reporters_combined", "text": "Side by side.", "severity": "warn"}
     assert repeated in bodies[0]["description"]["caveats"]
     assert not schema_errors("Description", bodies[0]["description"])
     assert bodies[0]["description"]["describes"]["component_id"] == made.json()["id"]

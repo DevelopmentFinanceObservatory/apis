@@ -220,6 +220,7 @@ def draw_chart(
     with _selection_errors(pointer=_INTENT_POINTER):
         read = _draw_frame if led else functools.partial(_read_frame, led=False)
         frame = read(stream, version=version, datasets=datasets, enrichment=enrichment)
+        graph_names = frame.labels
         frame = replace(
             _with_unit_labels(frame, price_basis), priced_unit=priced_unit, ordinal=ordinal
         )
@@ -280,7 +281,9 @@ def draw_chart(
             rows=rows,
             _chart=chart,
             names=names,
-            description=describer.describe(candidate, frame=frame, names=names)
+            description=describer.describe(
+                candidate, frame=frame, names=names, rows=rows, graph_names=graph_names
+            )
             if describer
             else None,
         )
