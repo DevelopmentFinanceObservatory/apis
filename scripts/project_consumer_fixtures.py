@@ -548,8 +548,8 @@ def _engine() -> tuple[Any, ...]:
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.invalid")
     import jsonschema
 
+    from dfo_apis import contract
     from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
-    from dfo_apis.v2 import contract
     from dfo_apis.v2.answer.projection import ProjectionContext, project
     from dfo_apis.v2.answer.request_map import NotAskable
 
@@ -993,8 +993,8 @@ def import_answers(
     that hold a definition, the matched files that cannot be read as JSON (`unreadable`), and
     counts the answers, `imported` and each problem code."""
     _engine()
+    from dfo_apis.contract import code_rules
     from dfo_apis.stores.specs.runtime import runtime_rules
-    from dfo_apis.v2.contract import code_rules
     from dfo_apis.v2.definitions import imported_definition, v1_id
     from dfo_apis.v2.problems import ProblemError
 

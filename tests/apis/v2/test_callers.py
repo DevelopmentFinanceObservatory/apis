@@ -6,6 +6,7 @@ import pytest
 from pydantic import SecretStr
 from starlette.requests import Request
 
+from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.oidc import OidcRejected
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.runtime.config import PrincipalSource
@@ -15,7 +16,6 @@ from dfo_apis.v2.callers import (
     component_caller,
     v2_caller,
 )
-from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.wire.caller import VERIFIED_VISITOR_LOG_FIELDS, address_key

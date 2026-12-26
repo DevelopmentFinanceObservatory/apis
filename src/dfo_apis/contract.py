@@ -1,11 +1,12 @@
 """The v2 contract as the package ships it.
 
-`openapi.json` beside this module is `contract/v2/openapi.yaml` rendered as JSON
+`v2/openapi.json` is `contract/v2/openapi.yaml` rendered as JSON
 (`scripts/sync_v2_openapi.py`), read with `importlib.resources` because the runtime image
 installs only the wheel. Route 2 serves it cut to the operations the deployment serves
 (`served_openapi_bytes`), and the problem statuses and actions, the
-cache headers and the request-check bounds are read from it, so the running code and the
-published contract state the same numbers.
+cache headers, the request bounds and the limits per tier are read from it, so the running
+code and the published contract state the same numbers. This module imports no other of
+`dfo_apis`, so the Datasets worker reads its limits here as the `/v2` routes do.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ class CodeRule:
 @functools.cache
 def openapi_bytes() -> bytes:
     """The packaged contract document, as route 2 serves it."""
-    return importlib.resources.files(__package__).joinpath("openapi.json").read_bytes()
+    return importlib.resources.files(__package__).joinpath("v2/openapi.json").read_bytes()
 
 
 _METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})
@@ -142,6 +143,13 @@ def minute_rates() -> Mapping[str, Mapping[str, int]]:
         for tier, classes in document()["x-limits"].items()
         if isinstance(classes, dict)
     }
+
+
+def largest_build(tier: str) -> tuple[int, int]:
+    """The rows and the source requests of the largest build a caller of `tier` may start
+    (`x-limits`)."""
+    largest = document()["x-limits"][tier]["largest_build"]
+    return largest["rows"], largest["source_requests"]
 
 
 def header_const(name: str) -> str:

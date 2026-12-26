@@ -26,6 +26,7 @@ import pytest
 from dfo_frame_grammar import frame_sha256
 from fastapi.testclient import TestClient
 
+from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.minting.definition import (
     ROUTE_EXCEPTION_EXEMPLARS,
@@ -86,7 +87,7 @@ from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
-from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.limits.ledger import BUILD_CLASS, FILE_CLASS, daily_limit
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS
@@ -1340,6 +1341,63 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     assert rig.post(headers=_SIGNED_IN).status_code == 200
 
 
+def _counted(metered_class: str) -> list[int]:
+    """Each caller key's daily count of `metered_class`, the least first."""
+    rows = _sql(
+        "SELECT count FROM datasets.daily_count WHERE class = %s ORDER BY count", metered_class
+    )
+    return [count for (count,) in rows]
+
+
+def test_the_daily_build_count_adds_the_builds_a_request_starts_and_nothing_else(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    unbuilt = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
+
+    built = rig.post()
+    assert (built.status_code, _counted("build")) == (201, [1])
+    assert rig.post().status_code == 200
+    assert unbuilt.post(headers={"Prefer": "wait=0"}).status_code == 401
+    assert _counted("build") == [1]
+    assert rig.post(body=_rebuild(built.json()["id"])).status_code in (200, 201)
+    assert _counted("build") == [2]
+
+
+def test_a_caller_at_the_daily_build_limit_reads_and_joins_and_starts_nothing(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    unbuilt = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
+    cv = rig.post().json()["id"]
+    limit = daily_limit(Tier.ANONYMOUS, BUILD_CLASS)
+    _sql("UPDATE datasets.daily_count SET count = %s WHERE class = 'build'", limit)
+
+    served, refused = rig.post(), unbuilt.post()
+
+    assert (served.status_code, served.json()["id"]) == (200, cv)
+    assert served.headers["x-ratelimit-limit"] == "10"
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.headers["x-ratelimit-limit"] == str(limit)
+    assert refused.headers["x-ratelimit-remaining"] == "0"
+    assert refused.headers["retry-after"] == refused.headers["x-ratelimit-reset"]
+    started = "SELECT count(*) FROM datasets.operation WHERE dataset = %s"
+    assert _sql(started, unbuilt.dataset) == [(0,)]
+    assert rig.runtime.slots.busy == 0
+
+    queued = unbuilt.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+    # A slot is free, so this request would build inline were there no job to join.
+    joined = unbuilt.post(headers={"Prefer": "wait=1"})
+    assert (joined.status_code, joined.json()["id"]) == (202, queued.json()["id"])
+    assert _counted("build") == [1, limit]
+
+
+def test_a_request_that_joins_a_job_inserted_since_its_look_gives_its_build_back(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    monkeypatch.setattr(LiveJobStore, "join_live", lambda self, **kwargs: None)
+    first, second = (rig.post(body=_BACKGROUND, headers=_SIGNED_IN) for _ in range(2))
+    assert first.json()["id"] == second.json()["id"]
+    assert _counted("build") == [1]
+
+
 def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(store, tmp_path):
     rig = _rig(store, tmp_path, slots=2)
     assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
@@ -1505,6 +1563,8 @@ def test_guests_at_their_share_of_the_backlog_leave_places_for_a_signed_in_build
     assert refused.headers["retry-after"] == "60"
     assert refused.json()["detail"] == GUEST_BACKLOG_FULL["detail"]
     assert signed_in.status_code == 202, signed_in.text
+    # The guest's refused build is given back: one build each.
+    assert _counted("build") == [1, 1]
 
 
 def test_guests_at_their_share_of_the_backlog_leave_a_place_for_a_repair(
@@ -2697,6 +2757,39 @@ def _newest_file_job(cv: str, file_format: str) -> tuple[str, str]:
 
 
 _RECOVER_SECONDS = str(int(RECOVER_PERIOD.total_seconds()))
+
+
+def test_route_11_counts_each_file_an_anonymous_caller_is_sent_up_to_the_daily_limit(
+    store, tmp_path
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    first_party = {"x-dfo-principal": "first-party-secret"}
+    data = f"/v2/datasets/{rig.dataset}/versions/{cv}/data"
+
+    assert _data(rig, cv, "json").status_code == 200
+    assert rig.client.get(data.replace(cv, "cv_" + "0" * 32)).status_code == 404
+    assert rig.client.get(data, headers=first_party).status_code == 302
+    assert rig.client.get(data, headers={"Authorization": "Bearer not-a-token"}).status_code == 401
+    assert _counted("file") == []
+    assert _data(rig, cv, "csv").status_code == 302
+    assert rig.client.get(data, headers={"If-None-Match": "*"}).status_code == 302
+    assert _counted("file") == [2]
+
+    limit = daily_limit(Tier.ANONYMOUS, FILE_CLASS)
+    assert limit is not None
+    _sql(f"UPDATE datasets.daily_count SET count = {limit - 1} WHERE class = 'file'")
+    assert _data(rig, cv, "parquet").status_code == 302
+    refused = _data(rig, cv, "csv")
+
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.headers["x-ratelimit-limit"] == str(limit)
+    assert refused.headers["x-ratelimit-remaining"] == "0"
+    assert refused.headers["retry-after"] == refused.headers["x-ratelimit-reset"]
+    assert "location" not in refused.headers
+    assert _data(rig, cv, "json").status_code == 200
+    assert rig.client.get(data, headers=first_party).status_code == 302
+    assert _counted("file") == [limit]
 
 
 def _data(rig: _Rig, cv: str, file_format: str):

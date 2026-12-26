@@ -26,8 +26,9 @@
   A build runs inline only while the request waits, and one still running as the wait ends, on
   any exit of the route, goes to the worker (`builds.end_inline`).
   Before any of that past the dataset id and the caller, it admits the request as `build`
-  (`admission.Admission.admit`), taking a token of the caller's per-minute rate and one of its
-  daily count, or answering `429` with `Retry-After`. Every response from there on has the
+  (`admission.Admission.admit`), taking a token of the caller's per-minute rate or answering
+  `429 rate_limited` with `Retry-After`. The daily count adds only the builds the request starts
+  (`builds.request_version`). Every response from there on has the
   per-minute window's `X-RateLimit-*` headers.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:
@@ -46,7 +47,10 @@
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the row groups of the version's named Parquet that contain them (`page_table`), the CSV's
   columns and cells with the names they were written with, in the `short` class, with
-  a `page_token` bound to the version. A recorded object missing from the bucket answers
+  a `page_token` bound to the version. Each `302` of an anonymous caller adds one to its daily
+  count of files (`admission.Admission.count_file`), and past the limit the file answers `429
+  allowance_exhausted`. A page of rows and a refusal add nothing. A recorded object missing
+  from the bucket answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. Each format is read
   from the stored file `v2_versions.STORED_KEYS` names: `parquet` is the named Parquet, and `frame`
@@ -475,7 +479,7 @@ def datasets_router(
         await blocking(_check_dataset_id, runtime, dataset_id)
         if rebuild is None:
             await blocking(_registered_dataset, runtime, dataset_id)
-        admitted = await runtime.admission.admit(request, BUILD_CLASS)
+        admitted = await runtime.admission.admit(request, BUILD_CLASS, count_daily=False)
         caller = admitted.caller
         # Read before the request, so a malformed wait starts no build. The wait's deadline
         # counts admission, the build's start, its dispatch and every poll.
@@ -662,6 +666,7 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
+        caller = runtime.caller_of(request)
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -691,6 +696,7 @@ def datasets_router(
             )
         except ObjectMissing:
             raise _expired(found, what=f"{format} file") from None
+        runtime.admission.count_file(caller)
         return Response(
             status_code=302,
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},

@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.routing import APIRoute
 
+from dfo_apis.contract import document, input_bounds
 from dfo_apis.datasets.admission.principals import (
     Principal,
     Principals,
@@ -40,7 +41,6 @@ from dfo_apis.search.models.doors.request import PARSED_MAX_PARTS
 from dfo_apis.search.models.spec.scope import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import admit_operation
-from dfo_apis.v2.contract import document, input_bounds
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import SERIES_PAGE_SIZE
 

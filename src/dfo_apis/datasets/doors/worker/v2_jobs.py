@@ -140,6 +140,7 @@ from typing import Any, BinaryIO, Protocol, cast
 
 from dfo_analysis_engine.kernel.memberships import AtOneDate
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_apis.contract import largest_build
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
     bounded_materialise_slot,
@@ -289,11 +290,9 @@ FILE_VERSION_GONE: Mapping[str, object] = {
 }
 
 
-# The contract's build limits (`x-limits`): every build, then an anonymous caller's.
-CEILING_ROWS = 2_000_000
-CEILING_REQUESTS = 800
-ANONYMOUS_ROWS = 300_000
-ANONYMOUS_REQUESTS = 150
+# The contract's build limits: every build, then an anonymous caller's.
+CEILING_ROWS, CEILING_REQUESTS = largest_build("first-party")
+ANONYMOUS_ROWS, ANONYMOUS_REQUESTS = largest_build("anonymous")
 
 ANONYMOUS_TIER = GUEST_TIER
 """The tier (`V2Caller.tier`) of an anonymous caller, whom `limit_problem` holds to

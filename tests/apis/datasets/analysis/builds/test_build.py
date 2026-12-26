@@ -16,6 +16,7 @@ import pytest
 from dfo_analysis_engine.kernel.memberships import Checked
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_apis.contract import warning_params
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
     Recorded,
@@ -43,7 +44,6 @@ from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
-from dfo_apis.v2.contract import warning_params
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows

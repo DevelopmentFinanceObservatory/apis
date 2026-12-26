@@ -17,7 +17,7 @@ what the answer has left writes one more ledger reservation for the shortfall, l
 warning, and is refused only when the ledger refuses that reservation. Once one of the
 answer's reservations is refused, every later call raises that refusal before it is sent.
 The parts the question read finds past those the body asked (`found_parts`) are reserved
-once, at the first call after the read (`stages.ANSWER_PATHS`). When the answer's events end, on
+once, at the first call after the read. When the answer's events end, on
 success, failure and cancellation alike, the route closes the scope (`close`), which settles the
 reservations once, to what the calls cost. A call whose outcome is unknown, or whose answer the
 output-token limit cut, is charged its full draw. A reservation written after `close` is
@@ -566,7 +566,7 @@ class RequestSpend:
     async def count_to(self, parts: int, *, deadline: float | None = None) -> None:
         """Count parts until `parts` are counted, before the answer delivers them. A count the
         store cannot write, or that `deadline`, a `time.monotonic` instant, cuts, is skipped
-        (`SpendLedger.count_parts`), and the next `count_to` counts its parts again. The count
+        (`SpendLedger.take`), and the next `count_to` counts its parts again. The count
         runs in a worker thread that a cancellation does not stop. A cancelled `count_to`
         records the day of a count that thread writes, so `settle_parts` can take it back.
 
@@ -578,7 +578,7 @@ class RequestSpend:
             return
         self.pending_parts = max(0, self.pending_parts - missing)
         counting = asyncio.ensure_future(
-            asyncio.to_thread(self._ledger.count_parts, self.caller, missing, deadline=deadline)
+            asyncio.to_thread(self._ledger.take, self.caller, missing, deadline=deadline)
         )
         try:
             day = await asyncio.shield(counting)
@@ -601,7 +601,7 @@ class RequestSpend:
     async def settle_parts(self, delivered: int) -> None:
         """Settle the parts counted to the `delivered` parts, taking back every part counted
         past them from the day that counted it, the latest day first
-        (`SpendLedger.release_parts`). Runs to its end even when the caller is cancelled."""
+        (`SpendLedger.give_back`). Runs to its end even when the caller is cancelled."""
         await _finish(self._release_parts(self.counted_parts - delivered))
 
     async def _release_parts(self, excess: int) -> None:
@@ -613,7 +613,7 @@ class RequestSpend:
             self._counted[day] -= parts
             if parts:
                 self._note_settled(
-                    await asyncio.to_thread(self._ledger.release_parts, self.caller, parts, day=day)
+                    await asyncio.to_thread(self._ledger.give_back, self.caller, parts, day=day)
                 )
 
 

@@ -9,9 +9,9 @@ from typing import get_args
 
 import pytest
 
+from dfo_apis.contract import caveat_severity
 from dfo_apis.datasets.versions.manifests.description_steps import with_warning_codes
 from dfo_apis.presentation.components.card_description import CardDescriber
-from dfo_apis.v2.contract import caveat_severity
 from dfo_data_tools.assembler.mint.provenance import WARNINGS_AS_CAVEATS
 from dfo_data_tools.description.records.card_facts import UnitWords
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact

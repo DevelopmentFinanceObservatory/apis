@@ -121,6 +121,7 @@ from dfo_spec_kit.identity import IdentityError, mint_spec_id, spec_id_from_valu
 from dfo_spec_kit.identity import canonicalize as canonicalize_bytes
 from fastapi import APIRouter, Depends, Request, Response
 
+from dfo_apis.contract import document
 from dfo_apis.datasets.identities.import_v1 import (
     Held,
     Reference,
@@ -139,7 +140,6 @@ from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize, prepare_definition
 from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.checks import json_body
-from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import (
     between_parties,
     dataset_body,

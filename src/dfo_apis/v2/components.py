@@ -4,10 +4,11 @@
 request_invalid` naming the parameter. `component_drawing_router` serves the first-party
 `GET /internal/presentation/components/{id}/drawing?revision=&expand=items`, the component body
 with its saved drawing, and with `expand=items` those of a page's items, in the `no-store` class,
-for a caller whose principal holds the `refresh` grant (`service.first_party_route_class`). The visitor token beside the principal names the reader,
-so an owner reads an unpublished component. An old component id answers `308` to the drawing
-of the id it maps to. Route 18's JSON leaves out `payload.chart`, which only the drawing serves. Every response names a source's dataset as a dataset reference,
-`{id, href}`, where a request names it by id.
+for a caller whose principal holds the `refresh` grant (`service.first_party_route_class`). The
+visitor token beside the principal names the reader, so an owner reads an unpublished component. An
+old component id answers `308` to the drawing of the id it maps to. Route 18's JSON leaves out
+`payload.chart`, which only the drawing serves. Every response names a source's dataset as a dataset
+reference, `{id, href}`, where a request names it by id.
 
 `component_legacy_router` serves the first-party
 `GET /internal/presentation/components/{id}/legacy?revision=`, under the same grant: the
@@ -37,6 +38,7 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
+from dfo_apis.contract import header_const
 from dfo_apis.datasets.admission.principals import (
     Grant,
     Principal,
@@ -91,7 +93,6 @@ from dfo_apis.v2.component_render import (
     mark_withdrawn_history,
     stating_ranks,
 )
-from dfo_apis.v2.contract import header_const
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError

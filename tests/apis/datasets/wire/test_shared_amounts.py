@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_analysis_engine.kernel.memberships import SeriesRelation
+from dfo_apis.contract import document, warning_codes
 from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP,
     SharedAmountsCause,
@@ -23,7 +24,6 @@ from dfo_apis.datasets.wire.shared_amounts import (
     years_unchecked_message,
 )
 from dfo_apis.v2.codes import error_body, stored_problem
-from dfo_apis.v2.contract import document, warning_codes
 
 EQUAL, INCLUDES, OVERLAPS, NOT_KNOWN = (
     SeriesRelation.EQUAL,

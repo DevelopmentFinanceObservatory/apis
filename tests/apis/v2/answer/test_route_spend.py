@@ -61,10 +61,10 @@ class SpentAnonymousShare:
     def count(self, caller: V2Caller, amount: int, **_: object) -> None:
         pass
 
-    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+    def take(self, caller: V2Caller, parts: int, **_: object) -> date:
         return date(2026, 12, 14)
 
-    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+    def give_back(self, caller: V2Caller, parts: int, *, day: date) -> None:
         pass
 
 

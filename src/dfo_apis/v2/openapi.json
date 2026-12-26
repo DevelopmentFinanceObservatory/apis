@@ -38,7 +38,7 @@
   "body_kib": 64
  },
  "x-limits": {
-  "description": "Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part.",
+  "description": "Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. The daily build count adds one for each build a version request starts, a rebuild included, so a stored version, a joined build and a refused request add none, and a caller at the limit still gets the first two. X-RateLimit headers on a version request show the minute's count, and on its 429 allowance_exhausted the day's.",
   "anonymous": {
    "answer": {
     "minute": 20,
@@ -57,8 +57,7 @@
     "day": 3000
    },
    "file_redirects": {
-    "day": 1000,
-    "bytes_day": 10737418240
+    "day": 1000
    },
    "component_writes": {
     "day": 500,
@@ -115,7 +114,6 @@
     "source_requests": 800
    }
   },
-  "hosted-mcp-ranges": "Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address.",
   "spend_share": "The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest.",
   "spend": "When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5."
  },
@@ -1846,7 +1844,7 @@
     "x-cors": "first-party allow-list",
     "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and the body's priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
     "x-freshness": "A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.",
-    "x-metered": "build",
+    "x-metered": "build by minute, and by UTC day for each build the request starts",
     "x-reads-headers": [
      "Prefer",
      "Authorization",
@@ -2363,7 +2361,7 @@
      "versions"
     ],
     "summary": "Files by format, or a paged JSON preview",
-    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. parquet, csv, xlsx and json have the same rows, columns and names, which are read from the graph when the version is built. They are read again only when a repair writes the files of a version that lacks its parquet, or when a build replaces the files of a version after storage loses one of them. stat_var is the variable's id without the `dcid:` prefix and stat_var_label its name. Each role has its name, its code and that code's system in <role>_code_system. unit_label, measurementMethod_label and provenance_label name the unit, the method and the source. A cell with no value is null in parquet and json and empty in csv and xlsx, which put an apostrophe before a text a spreadsheet would run as a formula. frame is the canonical frame, for one use, checking a version id. Its rows are the ones the id is computed from, its stat_var has the `dcid:` prefix and it has no names, so read parquet for anything else. The xlsx is written from the parquet, and the bundle from the csv and the codebook written with them, so a version with no codebook makes no bundle. A version whose parquet is not written yet answers parquet, json and xlsx, one prepared before included, with 503 service_unavailable, cause file_pending and Retry-After. A version kept from a pinned frame has its frame and its csv, whose names are empty until its parquet is written, and no bundle, since it has no codebook. Only a repair, or a build after storage loses one of its files, writes the codebook. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. parquet, csv, xlsx and json have the same rows, columns and names, which are read from the graph when the version is built. They are read again only when a repair writes the files of a version that lacks its parquet, or when a build replaces the files of a version after storage loses one of them. stat_var is the variable's id without the `dcid:` prefix and stat_var_label its name. Each role has its name, its code and that code's system in <role>_code_system. unit_label, measurementMethod_label and provenance_label name the unit, the method and the source. A cell with no value is null in parquet and json and empty in csv and xlsx, which put an apostrophe before a text a spreadsheet would run as a formula. frame is the canonical frame, for one use, checking a version id. Its rows are the ones the id is computed from, its stat_var has the `dcid:` prefix and it has no names, so read parquet for anything else. The xlsx is written from the parquet, and the bundle from the csv and the codebook written with them, so a version with no codebook makes no bundle. A version whose parquet is not written yet answers parquet, json and xlsx, one prepared before included, with 503 service_unavailable, cause file_pending and Retry-After. A version kept from a pinned frame has its frame and its csv, whose names are empty until its parquet is written, and no bundle, since it has no codebook. Only a repair, or a build after storage loses one of its files, writes the codebook. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild. An anonymous caller past the day's file redirects answers a file with 429 allowance_exhausted, with Retry-After and the X-RateLimit headers of the daily count, and still reads format=json.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -2376,8 +2374,9 @@
      }
     ],
     "x-caller": "any",
-    "x-metered": "An anonymous caller's file redirects are counted per day, by number and by bytes.",
+    "x-metered": "file_redirects by UTC day, one for each 302 an anonymous caller is answered, a repeated request included. A page of rows, a 304, a 308 and a problem count nothing.",
     "x-reads-headers": [
+     "Authorization",
      "If-None-Match"
     ],
     "parameters": [
@@ -2415,6 +2414,8 @@
     ],
     "x-problem-codes": [
      "request_invalid",
+     "unauthenticated",
+     "invalid_api_key",
      "allowance_exhausted",
      "not_found",
      "version_expired",
@@ -2478,6 +2479,9 @@
      },
      "304": {
       "$ref": "#/components/responses/NotModified"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
      },
      "403": {
       "$ref": "#/components/responses/Problem"

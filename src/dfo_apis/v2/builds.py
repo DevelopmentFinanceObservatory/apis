@@ -96,7 +96,11 @@
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs besides
    those the build waits on (`v2_jobs.input_builds`), or `CALLER_QUEUED_TOTAL_MAX` in all, and
-   one that joins a live job is never refused by those limits. Callers of every tier share a
+   one that joins a live job is never refused by those limits. The caller's daily count of builds
+   adds one for the row this step inserts, whether it runs inline or on the worker, and a caller at
+   that limit answers `429 allowance_exhausted` with no row written (`Admission.take_build`). A
+   hand-off, a repair and the builds of a derived dataset's inputs insert no row here, so they add
+   nothing. Callers of every tier share a
    job, and the worker's recheck checks it against the limits of every caller. A job inserted for
    an anonymous caller says so (`jobs.guest_options`), and a derived one whose inputs have since
    grown past that caller's limits fails with a problem that asks each caller to ask again. A new
@@ -505,24 +509,27 @@ def _job_for(
                 return joined, None
             # Only the worker runs this build. The guest waits for it on the background queue.
             priority = "background"
+        # Only a request that starts a build meets the caller's limits, so one that joins a live
+        # job is not counted and does not read the inputs they leave out.
+        live = runtime.job_store.join_live(
+            kind="build",
+            dataset=dataset_id,
+            mode=mode,
+            build_rule=runtime.build_rule,
+            priority=priority,
+        )
+        if live is not None:
+            job, raised = live
+            return _dispatched(runtime, job, written=raised), None
         needs: Collection[tuple[str, str]] = ()
         if not inline:
-            # Only a worker insert meets the caller's limits, so a request that joins a live
-            # job does not read the inputs they leave out.
-            live = runtime.job_store.join_live(
-                kind="build",
-                dataset=dataset_id,
-                mode=mode,
-                build_rule=runtime.build_rule,
-                priority=priority,
-            )
-            if live is not None:
-                job, raised = live
-                return _dispatched(runtime, job, written=raised), None
             try:
                 needs = _input_needs(runtime, dataset_id, mode)
             except Exception as exc:
                 raise refusal_problem(exc) from exc
+        admission = runtime.admission
+        counted_on = admission.take_build(caller)
+        inserted = False
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
@@ -541,6 +548,9 @@ def _job_for(
         except CallerQueueFull:
             full = GUEST_QUEUE_FULL if guest else CALLER_QUEUE_FULL
             raise ProblemError("rate_limited", detail=str(full["detail"]), retry_after=60) from None
+        finally:
+            if not inserted:
+                admission.give_back_build(caller, counted_on)
         # A build this call raised from `background` (`create_or_join`) is still queued, and
         # goes to the worker on the default queue.
         if inserted and slot is not None and job.state == "running":

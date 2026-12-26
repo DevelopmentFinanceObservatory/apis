@@ -18,6 +18,7 @@ import pytest
 from dfo_spec_kit import identity
 from pydantic import ValidationError
 
+from dfo_apis.contract import code_rules
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
@@ -56,7 +57,6 @@ from dfo_apis.v2.answer.projection import (
     project_named,
     refusal_code,
 )
-from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import public_v2
 from dfo_data_tools.indexes.code_index.model.shared import get_index

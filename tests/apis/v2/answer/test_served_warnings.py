@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.contract import warning_codes, warning_params
 from dfo_apis.v2.answer.served_warnings import DROPPED, NOT_EMITTED, PUBLIC_DETAIL
-from dfo_apis.v2.contract import warning_codes, warning_params
 from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 from search.engine.codes import WARNING_CODES
 from tests.apis.search.guards.test_codes_registry import (
