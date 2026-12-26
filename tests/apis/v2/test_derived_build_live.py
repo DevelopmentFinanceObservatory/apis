@@ -37,7 +37,6 @@ from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds import measure_changes, ranks, variable_names
-from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -73,6 +72,7 @@ from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
@@ -130,7 +130,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.answer.offline import offline_app
-from tests.apis.v2.support import contract, schema_errors
+from tests.apis.v2.support import contract, schema_errors, stored_facts_errors
 from tests.apis.v2.test_versions_live import (
     _JSON,
     _NO_WAIT,
@@ -228,9 +228,7 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     )
     assert facts["inputs"] == {"aid": input_cv}
     [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["id"])
-    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
-        "StoredVersionFacts", stored
-    )
+    assert not stored_facts_errors(stored), stored_facts_errors(stored)
     assert facts["resolved_periods"]["period"] == str(input_facts["coverage"]["to"])
     assert facts["resolved_periods"]["rule"] == "half1"
     [(inputs, resolved)] = _sql(
@@ -723,7 +721,7 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
         shown = rig.client.get(f"/v2/datasets/{version_of[version]}/versions/{version}")
         assert shown.status_code == 200, shown.text
         assert not schema_errors("VersionFacts", shown.json())
-        assert BASE_YEAR_UNCHECKED not in shown.json()
+        assert "build" not in shown.json()
         warnings = shown.json().get("warnings", [])
         return [each for each in warnings if "base year" in each["detail"]]
 
@@ -734,9 +732,10 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
     stored = built.json()["id"]
     version_of = {stored: derived}
     assert of_base_year(stored) == []
-    earlier = {"amounts_check": {"rules": SHARED_AMOUNTS_RULES - 1}}
+    earlier = {"rules": SHARED_AMOUNTS_RULES - 1}
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,check}', %s::jsonb) "
+        "WHERE id = %s",
         json.dumps(earlier),
         stored,
     )
@@ -747,7 +746,7 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
     [caution] = of_base_year(stored)
     assert (caution["code"], caution["severity"]) == ("amounts_overlap", "warn")
     assert "country/VEN" in caution["detail"] and "params" not in caution
-    assert _facts_of(stored)["amounts_check"] == {"rules": SHARED_AMOUNTS_RULES}
+    assert _facts_of(stored)["build"]["check"] == {"rules": SHARED_AMOUNTS_RULES}
 
     kept = {"as": "kept", "op": "filter", "input": "both"}
     kept |= {"where": {"column": "recipient", "in": ["country/KEN"]}}
@@ -994,7 +993,7 @@ def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
         "detail": "It adds up amounts in several currencies.",
     }
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts - 'amounts_check' "
+        "UPDATE datasets.v2_version SET facts = facts #- '{build,check}' "
         "|| jsonb_build_object('warnings', %s::jsonb) WHERE id = %s",
         json.dumps([warning]),
         stored,
@@ -1016,7 +1015,7 @@ def test_a_stored_sum_of_yearly_percentages_is_given_again_and_nothing_new_is_bu
     assert built.status_code == 201, built.text
     stored, ranked = built.json()["id"], _latest(rig, over)
     figures = _values_of(rig, stored)
-    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' - 'warnings'")
+    _sql("UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}'")
 
     new = _derived(rig, {"inputs": {"totals": total}, "steps": [_rank("totals", "again")]})
     refused = _build(rig, new)
@@ -1079,7 +1078,7 @@ def test_no_new_calculation_reads_a_stored_total_of_two_currencies(
     [caution] = shown.json()["warnings"]
     assert caution["code"] == "unit_not_as_stated"
     assert not _NAMED.search(caution["detail"]), caution["detail"]
-    assert _facts_of(stored)["amounts_check"] == {"rules": SHARED_AMOUNTS_RULES}
+    assert _facts_of(stored)["build"]["check"] == {"rules": SHARED_AMOUNTS_RULES}
     assert _values_of(rig, stored) == figures
 
 
@@ -1241,9 +1240,9 @@ def _age(dataset_id: str, age: str) -> None:
         dataset_id,
     )
     _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{amounts_check,tried_at}', "
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,check,tried_at}', "
         "to_jsonb(now() - %s::interval)) "
-        "WHERE dataset_id = %s AND facts #> '{amounts_check,tried_at}' IS NOT NULL",
+        "WHERE dataset_id = %s AND facts #> '{build,check,tried_at}' IS NOT NULL",
         age,
         dataset_id,
     )
@@ -1647,7 +1646,7 @@ def _overlap(rig, created) -> dict:
     facts = created.json()
     assert not schema_errors("VersionFacts", facts)
     [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["id"])
-    assert not schema_errors("StoredVersionFacts", stored)
+    assert not stored_facts_errors(stored)
     [warning] = facts["warnings"]
     assert stored["warnings"] == [warning]
     assert (warning["code"], warning["severity"]) == ("places_or_donors_overlap", "warn")
@@ -1700,7 +1699,7 @@ def test_a_step_that_adds_recipients_up_leaves_out_the_total_they_add_up_to(rig,
     version_facts = created.json()
     assert not schema_errors("VersionFacts", version_facts)
     [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", version_facts["id"])
-    assert not schema_errors("StoredVersionFacts", stored)
+    assert not stored_facts_errors(stored)
     # The version says which rows it leaves out.
     for facts in (version_facts, stored):
         assert facts["warnings"]
@@ -1775,13 +1774,13 @@ def test_a_check_cut_short_is_tried_three_times_then_each_day_until_one_settles_
         slow.setattr(counted_twice, "CHECK_BUDGET_S", 0.0)
         version = _build(rig, derived).json()["id"]
         for tries in (1, 2):
-            assert _facts_of(version)["amounts_check"]["tries"] == tries
+            assert _facts_of(version)["build"]["check"]["tries"] == tries
             assert not _stale(rig, derived)
             _age(derived, "20 minutes")
             assert _stale(rig, derived)
             _build_due(rig, derived, served=version)
     facts = _facts_of(version)
-    assert facts["amounts_check"]["tries"] == 3
+    assert facts["build"]["check"]["tries"] == 3
     [unmade] = facts["warnings"]
     assert unmade["code"] == "places_or_donors_overlap" and "params" not in unmade
     _age(derived, "20 hours")
@@ -1792,11 +1791,11 @@ def test_a_check_cut_short_is_tried_three_times_then_each_day_until_one_settles_
     _build_due(rig, derived, served=version)
 
     settled = _facts_of(version)
-    assert "tries" not in settled["amounts_check"]
+    assert "tries" not in settled["build"]["check"]
     [named] = settled["warnings"]
     assert named["code"] == "places_or_donors_overlap" and named["params"]["members"]
     served = rig.client.get(f"/v2/datasets/{derived}/versions/{version}").json()
-    assert "amounts_check" not in served
+    assert "build" not in served
     assert not schema_errors("VersionFacts", served), schema_errors("VersionFacts", served)
 
 
@@ -1817,14 +1816,14 @@ def test_a_calculation_is_built_again_with_the_input_whose_check_was_cut_short(
     assert [each["inputs"] for each in unnamed] == [["sum"]]
     _age(summed, "20 minutes")
     _build_due(rig, summed, served=_latest(rig, summed))
-    assert "tries" not in _facts_of(_latest(rig, summed))["amounts_check"]
+    assert "tries" not in _facts_of(_latest(rig, summed))["build"]["check"]
     _age(over, "20 minutes")
     assert _stale(rig, over)
 
     _build_due(rig, over, served=version)
 
     settled = _facts_of(version)
-    assert "tries" not in settled["amounts_check"]
+    assert "tries" not in settled["build"]["check"]
     assert all("params" in each for each in settled["warnings"])
 
 
@@ -1840,7 +1839,7 @@ def test_an_input_checked_under_earlier_rules_is_checked_again_before_it_is_read
     )
     stored = _latest(rig, faulty)
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts - 'warnings' - 'amounts_check' WHERE id = %s",
+        "UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}' WHERE id = %s",
         stored,
     )
     target = {"dataset": faulty, "version": stored} if fixed else faulty
@@ -1852,7 +1851,7 @@ def test_an_input_checked_under_earlier_rules_is_checked_again_before_it_is_read
     assert refused.json()["cause"] == "stock_added_over_years"
     assert _sql("SELECT 1 FROM datasets.v2_version WHERE dataset_id = %s", new) == []
     if fixed:
-        assert "amounts_check" in _facts_of(stored)
+        assert "check" in _facts_of(stored)["build"]
 
 
 @pytest.mark.parametrize("over_cap", [False, True], ids=["guest", "guest-over-the-cap"])
@@ -1867,7 +1866,7 @@ def test_a_stored_calculation_with_a_certain_fault_is_served_and_gets_its_cautio
     )
     stored = _latest(rig, faulty)
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts - 'warnings' - 'amounts_check' WHERE id = %s",
+        "UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}' WHERE id = %s",
         stored,
     )
     if over_cap:
@@ -1899,7 +1898,7 @@ def _refused_head(rig, monkeypatch: pytest.MonkeyPatch, *, fixed: bool = False) 
     )
     stored = _latest(rig, faulty)
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts - 'warnings' - 'amounts_check' WHERE id = %s",
+        "UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}' WHERE id = %s",
         stored,
     )
     _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", faulty)
@@ -1923,7 +1922,9 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
     _, base = _recipients(rig, {kenya: 10.0, uganda: 4.0}, years={uganda: 2017})
     mean = {**_SUM, "by": "recipient", "period": "all", "operation": "mean"}
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [mean]})
-    earlier_facts = "UPDATE datasets.v2_version SET facts = facts - 'years_reported' WHERE id = %s"
+    earlier_facts = (
+        "UPDATE datasets.v2_version SET facts = facts #- '{build,years_reported}' WHERE id = %s"
+    )
     with monkeypatch.context() as earlier:
         earlier.setattr(derived_build, "reported_with", lambda *_: ())
         first = _build(rig, derived).json()["id"]
@@ -1931,7 +1932,7 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
         # A build that gives the same figures records the years, and the dataset is stale no more.
         _sql(earlier_facts, first)
         assert _build(rig, derived).json()["id"] == first
-        assert "years_reported" in _facts_of(first)
+        assert "years_reported" in _facts_of(first)["build"]
         assert not _stale(rig, derived)
     _sql(earlier_facts, first)
     monkeypatch.setattr(derived_build, "reported_with", lambda *_: (_STAT_VAR,))
@@ -1941,14 +1942,14 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
     assert second != first
     assert _values_of(rig, second) == [2.0, 5.0]
     facts = _facts_of(second)
-    assert not schema_errors("StoredVersionFacts", facts)
+    assert not stored_facts_errors(facts)
     # In what years a recipient had aid is not known here, which its entry records.
-    assert [*facts["years_reported"].values()] == [
+    assert [*facts["build"]["years_reported"].values()] == [
         {"country/DEU": [[2016, 2017]], f"to {kenya}": [], f"to {uganda}": []}
     ]
     served = _build(rig, derived)
     assert (served.status_code, served.json()["id"]) == (200, second)
-    assert "years_reported" not in served.json()
+    assert "build" not in served.json()
     [caution] = [w for w in served.json()["warnings"] if w["code"] == "date_coverage_partial"]
     assert caution["params"]["counted_as_zero"] is True
     _sql(
@@ -1988,7 +1989,7 @@ def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig,
         earlier.setattr(derived_build, "counted_years", lambda *_, **__: None)
         first = _build(rig, one).json()["id"]
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts - 'sums_cover_years' WHERE id = %s",
+        "UPDATE datasets.v2_version SET facts = facts #- '{build,sums_cover_years}' WHERE id = %s",
         first,
     )
     share = {"as": "part", "op": "share", "input": "one", "of": "every"}
@@ -2014,7 +2015,7 @@ def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig,
     rebuilt = _build(rig, one, rebuild=first)
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, first), rebuilt.text
     assert _figures_of(rig, first) == [("2016", 10.0)]
-    assert "sums_cover_years" not in _facts_of(first)
+    assert "sums_cover_years" not in _facts_of(first)["build"]
 
 
 def test_a_rebuild_keeps_the_member_of_a_version_that_counted_no_year(rig):
@@ -2024,17 +2025,17 @@ def test_a_rebuild_keeps_the_member_of_a_version_that_counted_no_year(rig):
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [mean]})
     version = _build(rig, derived).json()["id"]
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb, "
+        "UPDATE datasets.v2_version SET "
+        "facts = jsonb_set(facts, '{build,years_reported}', '{}'), "
         "expires_at = now() - interval '1 day', built_at = now() - interval '31 days' "
         "WHERE id = %s",
-        json.dumps({"years_reported": {}}),
         version,
     )
 
     rebuilt = _build(rig, derived, rebuild=version)
 
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
-    assert _facts_of(version)["years_reported"] == {}
+    assert _facts_of(version)["build"]["years_reported"] == {}
 
 
 def _builds_of(dataset_id: str) -> int:
@@ -2404,7 +2405,7 @@ def test_a_check_of_a_stored_version_ends_in_a_record_and_leaves_the_version_ser
     target = {"dataset": summed, "version": _latest(rig, summed)} if fixed else summed
     over = _derived(rig, {"inputs": {"sum": target}, "steps": [_rank("sum")]})
     stored = _build(rig, over).json()["id"]
-    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    _sql("UPDATE datasets.v2_version SET facts = facts #- '{build,check}' WHERE id = %s", stored)
     before = _facts_of(stored)
     assert _build(rig, over).json()["id"] == stored
     [check] = _pending(over)
@@ -2442,7 +2443,7 @@ def test_a_check_of_a_stored_version_ends_in_a_record_and_leaves_the_version_ser
 
     # The record, and no other change of the version or its dataset.
     after = _facts_of(stored)
-    record, cautions = after.pop("amounts_check"), after.pop("warnings", [])
+    record, cautions = after["build"].pop("check"), after.pop("warnings", [])
     expected = {"rules": SHARED_AMOUNTS_RULES}
     if kind == _PASSING:
         assert record.pop("tried_at")
@@ -2468,7 +2469,7 @@ def _due_check(rig) -> tuple[str, str]:
     """A calculation stored under earlier rules, and its version."""
     over = _derived(rig, {"inputs": {"aid": _base(rig)}, "steps": [_rank("aid")]})
     stored = _build(rig, over).json()["id"]
-    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    _sql("UPDATE datasets.v2_version SET facts = facts #- '{build,check}' WHERE id = %s", stored)
     return over, stored
 
 
@@ -2565,7 +2566,7 @@ def test_a_takedown_while_a_check_runs_leaves_the_version_withdrawn(
     assert ended.status == ("succeeded" if given else "failed")
     if first == "takedown":
         after = _facts_of(stored)
-        assert "amounts_check" not in after
+        assert "check" not in after["build"]
         assert after.get("warnings") == before.get("warnings")
     shown = rig.client.get(f"/v2/datasets/{over}/versions/{stored}")
     assert (shown.status_code, shown.json()["code"]) == (410, "version_withdrawn")
@@ -2687,7 +2688,7 @@ def test_two_workers_that_end_the_check_of_one_version_at_once_leave_one_record(
 
     assert [rig.runtime.job_store.get(each).status for each in jobs] == ["failed", "failed"]
     facts = _facts_of(stored)
-    assert {k: v for k, v in facts["amounts_check"].items() if k != "tried_at"} == record
+    assert {k: v for k, v in facts["build"]["check"].items() if k != "tried_at"} == record
     cautions = [each for each in facts.get("warnings", []) if each["code"] == "amounts_overlap"]
     assert len(cautions) == ("tries" not in record)
 
@@ -2698,7 +2699,7 @@ def test_a_guest_waits_for_the_check_of_a_large_input_and_is_not_charged_for_it(
     built = _build(rig, following).json()
     _stored_rows(built["inputs"]["aid"], 1_000_000)
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", built["id"]
+        "UPDATE datasets.v2_version SET facts = facts #- '{build,check}' WHERE id = %s", built["id"]
     )
     fixed = _fixed_derive(rig, (following, built["id"]))
 
@@ -2712,7 +2713,7 @@ def test_a_guest_waits_for_the_check_of_a_large_input_and_is_not_charged_for_it(
     assert (check.mode, check.status, check.caller) == (f"rebuild:{built['id']}", "queued", None)
     assert _deliver(rig, check.id).status == "succeeded"
     assert _deliver(rig, waiting.id).status == "succeeded"
-    assert "amounts_check" in _facts_of(built["id"])
+    assert "check" in _facts_of(built["id"])["build"]
 
 
 @pytest.mark.parametrize("passing", [False, True], ids=["lasting", "passing"])
@@ -2726,7 +2727,7 @@ def test_a_calculation_reads_an_input_whose_check_failed_as_it_stands(
     summed = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
     assert _build(rig, summed).status_code == 201
     stored = _latest(rig, summed)
-    _sql("UPDATE datasets.v2_version SET facts = facts - 'amounts_check' WHERE id = %s", stored)
+    _sql("UPDATE datasets.v2_version SET facts = facts #- '{build,check}' WHERE id = %s", stored)
     target = {"dataset": summed, "version": stored} if fixed else summed
     over = _derived(rig, {"inputs": {"sum": target}, "steps": [_rank("sum")]})
     build = v2_jobs.build_derived
@@ -2749,7 +2750,7 @@ def test_a_calculation_reads_an_input_whose_check_failed_as_it_stands(
     facts = _facts_of(version)
     [caution] = [each for each in facts["warnings"] if each["code"] == "amounts_overlap"]
     assert caution["inputs"] == ["sum"] and "params" not in caution
-    assert facts["amounts_check"].get("tries", 0) == passing
+    assert facts["build"]["check"].get("tries", 0) == passing
     assert _latest(rig, summed) == stored
 
     if passing:
@@ -2758,7 +2759,7 @@ def test_a_calculation_reads_an_input_whose_check_failed_as_it_stands(
             _age(each, "20 minutes")
         _build_due(rig, over, served=version)
         settled = _facts_of(version)
-        assert "tries" not in settled["amounts_check"]
+        assert "tries" not in settled["build"]["check"]
         assert not [each for each in settled.get("warnings", []) if "inputs" in each]
 
 
@@ -5651,9 +5652,8 @@ def _csv_names(rig, facts: dict, *, column: str = "stat_var_label") -> dict[str,
 
 
 @pytest.mark.parametrize("kept", [False, True], ids=["working", "kept"])
-def test_a_version_stored_without_what_its_variables_are_amounts_in_gains_it(rig, kept):
-    """A calculation over it reads this from its steps, and a build that gives it again states it
-    on the row, also on one that is kept."""
+def test_a_build_that_gives_a_version_again_states_what_its_variables_are_amounts_in(rig, kept):
+    """What is declared for a series can change while the rows do not, also of one that is kept."""
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
     ratio = {"as": "ratio", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
     both = {"as": "both", "op": "join", "input": "part", "of": "ratio", "by": "recipient"}
@@ -5661,23 +5661,19 @@ def test_a_version_stored_without_what_its_variables_are_amounts_in_gains_it(rig
     joined = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
     assert _build(rig, joined).status_code == 201
     version_id = _latest(rig, joined)
-
-    def facts_of(version: str) -> dict:
-        [(facts,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", version)
-        return facts
-
-    whole = facts_of(version_id)
-    assert len(whole["written_amounts"]) == 2
+    whole = _facts_of(version_id)
+    variables = whole["build"]["variables"]
+    assert [each["amount"]["prices"] for each in variables.values()] == ["current"] * 2
+    before = {
+        ref: {**each, "amount": {"currency": "local", "prices": "not_known"}}
+        for ref, each in variables.items()
+    }
     _sql(
-        "UPDATE datasets.v2_version SET facts = facts - 'written_amounts' WHERE id = %s", version_id
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,variables}', %s::jsonb) "
+        "WHERE id = %s",
+        json.dumps(before),
+        version_id,
     )
-    row = {"as": "row", "op": "filter", "input": "stored"}
-    row |= {"where": {"column": "recipient", "in": ["country/GHA", "country/KEN"]}}
-    over = _derived(rig, {"inputs": {"stored": joined}, "steps": [row]})
-    assert _build(rig, over).status_code == 201
-    assert facts_of(_latest(rig, over))["written_amounts"] == whole["written_amounts"]
-    assert "written_amounts" not in facts_of(version_id)
-
     if kept:
         _sql(
             "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s",
@@ -5687,7 +5683,7 @@ def test_a_version_stored_without_what_its_variables_are_amounts_in_gains_it(rig
     assert _build(rig, joined).is_success
 
     assert _latest(rig, joined) == version_id
-    assert facts_of(version_id)["written_amounts"] == whole["written_amounts"]
+    assert _facts_of(version_id) == whole
 
 
 def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypatch):
@@ -5714,8 +5710,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     for dataset in (joined, over):
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
-        kept_back = {"written_by", "written_amounts", "quotient_prices", "keeps_amounts"}
-        assert not kept_back & created.json().keys()
+        assert "build" not in created.json()
         # An id is in no label of the facts, also of a version stored with one.
         first, second = sorted(expected)
         labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
@@ -5723,15 +5718,13 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         [(facts,)] = _sql(
             "SELECT facts FROM datasets.v2_version WHERE id = %s", created.json()["id"]
         )
-        # The contract lists each member that a build stores, also those of a quotient.
-        assert not schema_errors("StoredVersionFacts", facts), schema_errors(
-            "StoredVersionFacts", facts
-        )
-        quotients.append(facts.get("quotient_prices"))
+        assert not stored_facts_errors(facts), stored_facts_errors(facts)
+        quotients.append(facts["build"].get("quotient_prices"))
         ids = {name: ref for ref, name in _csv_names(rig, created.json()).items()}
         assert ids.keys() == expected
         # The version over the stored one says what its variables are amounts in as well.
-        assert facts["written_amounts"].keys() == {bare_dcid(ref) for ref in ids.values()}
+        stated = build_facts(facts).written_amounts
+        assert stated.keys() == {bare_dcid(ref) for ref in ids.values()}
         bare = json.dumps(facts["series"]).replace(first, ids[first]).replace(second, ids[second])
         _sql(
             "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
@@ -5904,7 +5897,7 @@ def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
         with rig.store.transaction() as tx:
             version = v2_versions.get_version(tx, ids[name])
         assert version is not None
-        assert version.facts.get(price_basis.KEEPS_AMOUNTS, False) is bool(version.inputs)
+        assert build_facts(version.facts).keeps_amounts is bool(version.inputs)
         with rig.runtime.request_scope():
             runtime = replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
             card = version_payload(

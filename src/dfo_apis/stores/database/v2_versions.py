@@ -28,6 +28,7 @@ from typing import Any, Literal, NamedTuple, cast
 from dfo_apis.stores.database import api_heads, component_live
 from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.stored_facts import BUILD, BuildFacts, build_facts
 
 type FileFormat = Literal["parquet", "data", "csv", "codes", "xlsx", "bundle"]
 """The key a version records a file under. `parquet` is the canonical frame and `data` the named
@@ -826,12 +827,22 @@ def state_periods(tx: Transaction, version_id: str, periods: Mapping[str, object
     )
 
 
-def state_facts(tx: Transaction, version_id: str, stated: Mapping[str, object]) -> None:
-    """Write the members `stated` over those of the version's `facts`. Every other member and column
-    stays. The caller locks the row first (`lock_version`)."""
+def state_facts(
+    tx: Transaction,
+    version_id: str,
+    *,
+    warnings: Sequence[Mapping[str, object]] | None = None,
+    build: BuildFacts | None = None,
+) -> None:
+    """Write `warnings`, and the members that `build` states, over those of the version's `facts`.
+    Every other member and column stays. The caller locks the row first (`lock_version`)."""
+    public = {} if warnings is None else {"warnings": list(warnings)}
+    recorded = {} if build is None else build.document
     tx.execute(
-        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
-        (dict(stated), version_id),
+        f"UPDATE datasets.v2_version SET facts = facts || %s::jsonb || "
+        f"jsonb_build_object('{BUILD}', COALESCE(facts -> '{BUILD}', '{{}}') || %s::jsonb) "
+        "WHERE id = %s",
+        (public, recorded, version_id),
     )
 
 
@@ -1526,7 +1537,9 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
     """The naming of each of `version_ids` that has a row, by id, in one read of what it holds."""
     rows = tx.fetch_all(
         "SELECT id, dataset_id, inputs, facts -> 'sentence' AS sentence, "
-        "facts -> 'written_by' AS written_by, "
+        "jsonb_build_object('facts_format', facts -> 'facts_format', "
+        f"'{BUILD}', jsonb_strip_nulls(jsonb_build_object("
+        f"'variables', facts #> '{{{BUILD},variables}}'))) AS recorded, "
         "manifest #> '{trace,resolved_stat_vars}' AS resolved "
         "FROM datasets.v2_version WHERE id = ANY(%s)",
         (list(version_ids),),
@@ -1537,7 +1550,7 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
             dataset_id=cast(str, row["dataset_id"]),
             inputs=cast("Mapping[str, str]", row["inputs"]),
             sentence=sentence if isinstance(sentence := row["sentence"], str) else None,
-            written_by=cast("Mapping[str, str]", row["written_by"] or {}),
+            written_by=build_facts(cast("Mapping[str, object]", row["recorded"])).written_by,
             resolved=()
             if row["inputs"]
             else tuple(

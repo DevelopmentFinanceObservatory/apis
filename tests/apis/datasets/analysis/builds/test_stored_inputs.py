@@ -12,6 +12,7 @@ import pytest
 from dfo_apis.datasets.analysis.builds import stored_inputs
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from tests.apis.v2.support import facts_of
 
 _SPLICED = next(each for each in COMPOSITES if each.kind == "spliced")
 _STEP = {"as": "k", "op": "rank", "input": "a", "by": "value"}
@@ -34,7 +35,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             version_id=name,
             dataset_id=f"spec_{name}",
             inputs=under.get(name, {}),
-            facts={},
+            facts=facts_of(),
             manifest=None if name in under else {"trace": trace},
         )
         for name in ("top", "mid", "low", "gone")

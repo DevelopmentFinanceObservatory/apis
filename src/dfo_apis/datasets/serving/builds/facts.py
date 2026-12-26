@@ -1,10 +1,8 @@
 """The facts of a v2 version, computed in its build before publication and frozen with it.
 
-Stored facts carry `facts_format` (`FACTS_FORMAT`), the shape this module writes. They leave
-out the trace and a derived version's inputs. Route 10 renders the trace at read
-(`trace_facts`) from the version row's manifest, window end and recorded sources, and the
-inputs from the row's `inputs`. Every stored document carries the marker and neither member
-(`1023_v2_version_stored_facts.sql` rewrote the documents stored before it).
+`stored_facts.stored_facts` gives them their stored form. They leave out the trace and a derived
+version's inputs. Route 10 renders the trace at read (`trace_facts`) from the version row's
+manifest, window end and recorded sources, and the inputs from the row's `inputs`.
 
 The build hands over its materialisation, and `version_facts` describes it with the functions
 v1's describe stage (`serve.describe_version`) uses for a version not on record, with labels
@@ -83,6 +81,7 @@ from dfo_apis.datasets.wire.models.manifest import (
     WarningModel,
 )
 from dfo_apis.datasets.wire.records.versions import log_description_build_failure
+from dfo_apis.stores.database.stored_facts import stored_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -115,9 +114,6 @@ from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
 
 PREVIEW_ROWS = 50
-
-FACTS_FORMAT = 1
-"""The `facts_format` of the stored facts this module and the derived build write."""
 
 COUNTRIES_WITH_DATA = "countries_with_data"
 YEARS_WITHOUT_DATA = "years_without_data"
@@ -828,8 +824,8 @@ def version_facts(
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:
-    """The facts a v2 version stores, every member route 10 serves but `id`, `dataset`,
-    `built_at` and `trace`, which route 10 renders from the version row, with `facts_format`.
+    """The facts a base version stores (`stored_facts`): every member route 10 serves but `id`,
+    `dataset`, `built_at` and `trace`, which route 10 renders from the version row.
     `release` is the graph release the build bound.
     `continuing` are the continuations the statistics sink counted by, so `series_total` and
     `coverage.series` count the same entries. `party_totals_left_out` are the parties a
@@ -839,37 +835,32 @@ def version_facts(
     series = series_entries(
         statistics, fields=fields, price_basis=price_basis, continuing=continuing
     )
-    facts: dict[str, object] = {"facts_format": FACTS_FORMAT, "release": release}
-    if described.title:
-        facts["sentence"] = described.title
-    facts["rows_sha256"] = rows_sha256
-    facts["coverage"] = coverage_facts(
-        manifest, series=series_count, judged=described.judged, span=span
-    )
-    facts["series"] = series
-    facts["series_total"] = len(series)
-    facts["preview"] = preview_facts(*preview, fields=fields)
-    facts["citation"] = citation_facts(manifest)
-    facts["files"] = files_facts(files)
-    facts["dimensions"] = dimension_facts(manifest)
+    warnings: Sequence[Mapping[str, object]] = ()
     if manifest.warnings:
-        facts["warnings"] = warning_facts(
+        warnings = warning_facts(
             manifest, countries_fallback=described.countries_fallback, fields=fields
         )
-    resolved = resolved_period_facts(dependencies, fields=fields)
-    if resolved is not None:
-        facts["resolved_periods"] = resolved
-    if party_totals_left_out is not None:
-        facts["party_totals_left_out"] = [
-            {"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out
-        ]
-    return facts
+    return stored_facts(
+        release=release,
+        sentence=described.title,
+        rows_sha256=rows_sha256,
+        coverage=coverage_facts(manifest, series=series_count, judged=described.judged, span=span),
+        series=series,
+        preview=preview_facts(*preview, fields=fields),
+        citation=citation_facts(manifest),
+        files=files_facts(files),
+        dimensions=dimension_facts(manifest),
+        warnings=warnings,
+        resolved_periods=resolved_period_facts(dependencies, fields=fields),
+        party_totals_left_out=None
+        if party_totals_left_out is None
+        else [{"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out],
+    )
 
 
 __all__ = [
     "CODES_WITHOUT_DATA",
     "COUNTRIES_WITH_DATA",
-    "FACTS_FORMAT",
     "PLACES_WITHOUT_DATA",
     "PREVIEW_ROWS",
     "SERIES_WITHOUT_DATA",

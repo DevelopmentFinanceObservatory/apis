@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sys
 from contextlib import nullcontext
-from dataclasses import asdict
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -17,7 +16,7 @@ from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED, places_unchecked
+from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.currency_years import currency_caution, last_years_before
@@ -34,8 +33,6 @@ from dfo_apis.datasets.serving.builds.native_units import (
     quotient_label,
 )
 from dfo_apis.datasets.serving.builds.price_basis import (
-    KEEPS_AMOUNTS,
-    WRITTEN_AMOUNTS,
     NativePrices,
     native_prices,
     priced_unit,
@@ -47,6 +44,7 @@ from dfo_apis.datasets.serving.reads.other_amounts import (
     refuse_other_amounts,
     stored_amounts_caution,
 )
+from dfo_apis.stores.database.stored_facts import BaseYearFacts, BuildFacts, written_variables
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
@@ -60,6 +58,7 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds._inputs import no_store
+from tests.apis.v2.support import facts_of
 
 _CURRENT = UnitRequest(currency="USD", prices="current")
 _EUROS = UnitRequest(currency="EUR", prices="current")
@@ -136,7 +135,7 @@ def _version(
         dataset_id=dataset_id,
         version_id=version_id,
         inputs=inputs or {},
-        facts={"coverage": {"rows": 2}},
+        facts=facts_of(coverage={"rows": 2}),
         manifest=None
         if inputs or qualifier is None
         else {"trace": trace, "definition": {"identity": identity}},
@@ -757,9 +756,9 @@ def test_a_place_that_no_row_rests_on_is_not_named(monkeypatch):
     assert unchecked(_two(_PER_PLACE), keeps, alone=True) == []
     # A rank among the places rests on those that a later step leaves out.
     assert unchecked(_two(_PER_PLACE), keeps, alone=False) == [_VENEZUELA]
-    stored = cast(
-        "Version", SimpleNamespace(facts={BASE_YEAR_UNCHECKED: {"places": ["country/KEN"]}})
-    )
+    caution = BaseYearFacts(places=["country/KEN"], detail="Two base years.")
+    kept = facts_of(build=BuildFacts(base_year_unchecked=caution))
+    stored = cast("Version", SimpleNamespace(facts=kept))
     assert unchecked(_two(_PER_PLACE), alone=True, inputs=[stored]) == ["country/KEN", _VENEZUELA]
 
 
@@ -1866,7 +1865,7 @@ def test_a_value_with_no_unit_is_an_amount_only_where_every_step_keeps_amounts(
         read_at=_BUILT,
         release=None,
         release_read_at=_BUILT,
-        facts={KEEPS_AMOUNTS: True} if found else {},
+        facts=facts_of(build=BuildFacts(keeps_amounts=found)),
         files={},
         inputs={"a": "cv_mid"},
     )
@@ -2046,7 +2045,7 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
 
 def _computed(dataset_id: str, inputs: dict[str, str], written: dict[str, SeriesAmount]) -> Version:
     """A stored version computed from `inputs`, which records what its variables are amounts in."""
-    amounts = json.loads(json.dumps({ref: asdict(amount) for ref, amount in written.items()}))
+    build = BuildFacts(variables=written_variables(steps={}, amounts=written))
     return Version(
         version_id="cv_computed",
         dataset_id=dataset_id,
@@ -2054,7 +2053,7 @@ def _computed(dataset_id: str, inputs: dict[str, str], written: dict[str, Series
         read_at=_BUILT,
         release=None,
         release_read_at=_BUILT,
-        facts={WRITTEN_AMOUNTS: amounts},
+        facts=json.loads(json.dumps(facts_of(build=build))),
         files={},
         inputs=inputs,
     )
@@ -2313,7 +2312,8 @@ def test_a_calculation_has_one_caution_with_the_places_of_its_inputs(monkeypatch
 
     def stored(until):
         return cast(
-            "Version", SimpleNamespace(facts={"warnings": [currency_caution(until, fields=fields)]})
+            "Version",
+            SimpleNamespace(facts=facts_of(warnings=[currency_caution(until, fields=fields)])),
         )
 
     # An input states only places with an early year among those read of it.

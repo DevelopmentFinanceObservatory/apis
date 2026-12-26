@@ -131,7 +131,6 @@ from typing import NamedTuple, cast
 
 from dfo_apis.datasets.identities.dataset_ids import build_block
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
-from dfo_apis.datasets.serving.builds.price_basis import WRITTEN_AMOUNTS
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -163,6 +162,7 @@ from dfo_apis.stores.database import (
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.stored_facts import BuildFacts, build_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -949,11 +949,11 @@ def _state_written_amounts(
     tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
 ) -> None:
     """State on the locked `row`, which keeps its own facts, what a build's `facts` say its
-    computed variables are amounts in (`price_basis.WRITTEN_AMOUNTS`), where it says nothing or
-    something else. The rows are the same, so what the build found holds of them."""
-    now = facts.get(WRITTEN_AMOUNTS)
-    if now is not None and now != row.facts.get(WRITTEN_AMOUNTS):
-        v2_versions.state_facts(tx, row.version_id, {WRITTEN_AMOUNTS: now})
+    computed variables are amounts in, where it says something else. The rows are the same, so
+    what the build found holds of them."""
+    now = build_facts(facts)
+    if now.written_amounts and now.written_amounts != build_facts(row.facts).written_amounts:
+        v2_versions.state_facts(tx, row.version_id, build=BuildFacts(variables=now.variables))
 
 
 def _state_figure_cautions(
@@ -974,7 +974,7 @@ def _state_figure_cautions(
     before = list(filter(_of_figures, stated))
     if now != before and not row.inputs:
         others = [each for each in stated if each not in before]
-        v2_versions.state_facts(tx, row.version_id, {"warnings": [*others, *now]})
+        v2_versions.state_facts(tx, row.version_id, warnings=[*others, *now])
         if periods is not None:
             v2_versions.state_periods(tx, row.version_id, periods)
 

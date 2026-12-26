@@ -17,11 +17,13 @@ from dfo_apis.datasets.serving.builds.staleness import (
     dataset_stale_reason,
     stale_reason,
 )
-from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.stored_facts import BuildFacts, CheckFacts
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
+from tests.apis.v2.support import facts_of
 
 _READ = datetime(2026, 12, 1, tzinfo=UTC)
 _RELEASE = _READ - timedelta(hours=1)
@@ -208,7 +210,7 @@ def _version(version_id: str, *, trace: dict | None = None, inputs: dict | None 
         read_at=_READ,
         release=None,
         release_read_at=_READ,
-        facts={},
+        facts=facts_of(),
         files={},
         inputs=inputs or {},
         manifest=None if trace is None else {"trace": trace},
@@ -245,17 +247,17 @@ def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypat
     assert staleness.serves_excluded_head(tx, dataset)
 
 
-_RULES = {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES}}
+_RULES = facts_of(build=BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES)))
 
 
 def _open(tries: int) -> dict[str, Any]:
-    return {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES, "tries": tries}}
+    return facts_of(build=BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES, tries=tries)))
 
 
 def _tried(tries: int) -> dict[str, Any]:
     """A check under earlier rules, with tries under today's of which the last failed at `_RETRY`."""
     before = AmountsCheck(rules=SHARED_AMOUNTS_RULES - 1, tries=tries, tried_at=_READ + _RETRY)
-    return {AMOUNTS_CHECK: before.document}
+    return facts_of(build=BuildFacts(check=before.stated))
 
 
 @pytest.mark.parametrize(
@@ -271,9 +273,9 @@ def _tried(tries: int) -> dict[str, Any]:
         (_open(3), None, _DAY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
         (_open(3), _READ + _DAY, _DAY + _RETRY, None, None),
         (_RULES, None, _DAY, None, None),
-        ({}, None, _SECOND, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
+        (facts_of(), None, _SECOND, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
         (
-            {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES - 1, "tries": 1}},
+            facts_of(build=BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES - 1, tries=1))),
             None,
             _SECOND,
             StaleReason.AMOUNTS_RULES,
@@ -315,10 +317,10 @@ def test_a_calculation_is_due_a_build_by_how_its_amounts_were_checked(
 @pytest.mark.parametrize(
     ("facts", "of_input", "moved", "reason", "mode"),
     [
-        (_RULES, {}, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
+        (_RULES, facts_of(), False, StaleReason.AMOUNTS_RULES, "rebuild:"),
         (_RULES, _open(1), False, StaleReason.AMOUNTS_OPEN, "rebuild:"),
-        ({}, _RULES, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
-        ({}, _RULES, True, StaleReason.INPUT, "latest"),
+        (facts_of(), _RULES, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
+        (facts_of(), _RULES, True, StaleReason.INPUT, "latest"),
     ],
     ids=["input-of-earlier-rules", "input-left-open", "its-own-rules", "its-own-and-input-moved"],
 )
@@ -364,18 +366,30 @@ _ADDED = {"op": "aggregate", "period": "all", "operation": "sum"}
 @pytest.mark.parametrize(
     ("facts", "definition", "reason"),
     [
-        ({}, {"roles": {"recipient": ["country/KEN"]}}, StaleReason.PARTY_TOTALS),
-        ({"party_totals_left_out": []}, {"roles": {"recipient": ["country/KEN"]}}, None),
-        ({}, {"roles": {"provider": ["DACCountries", "country/DEU"]}}, None),
-        ({}, {"open_roles": ["provider"], "party_totals": "left_out"}, None),
-        ({}, {**_BOUND, "steps": [{"operation": "mean"}]}, StaleReason.ABSENT_YEARS),
-        ({"years_reported": {}}, {**_BOUND, "steps": [{"operation": "mean"}]}, None),
-        ({}, {**_BOUND, "steps": [{"operation": "min"}]}, StaleReason.ABSENT_YEARS),
-        ({}, {**_BOUND, "steps": [{"op": "growth"}]}, StaleReason.ABSENT_YEARS),
-        ({}, {**_BOUND, "steps": [{**_ADDED, "period": "each"}]}, None),
-        ({"years_reported": {}}, {**_BOUND, "steps": [_ADDED]}, StaleReason.ABSENT_YEARS),
-        ({"years_reported": {}}, {**_BOUND, "steps": [{"op": "rank"}]}, StaleReason.ABSENT_YEARS),
-        ({"sums_cover_years": True}, {**_BOUND, "steps": [_ADDED]}, None),
+        (facts_of(), {"roles": {"recipient": ["country/KEN"]}}, StaleReason.PARTY_TOTALS),
+        (facts_of(party_totals_left_out=[]), {"roles": {"recipient": ["country/KEN"]}}, None),
+        (facts_of(), {"roles": {"provider": ["DACCountries", "country/DEU"]}}, None),
+        (facts_of(), {"open_roles": ["provider"], "party_totals": "left_out"}, None),
+        (facts_of(), {**_BOUND, "steps": [{"operation": "mean"}]}, StaleReason.ABSENT_YEARS),
+        (
+            facts_of(build=BuildFacts(years_reported={})),
+            {**_BOUND, "steps": [{"operation": "mean"}]},
+            None,
+        ),
+        (facts_of(), {**_BOUND, "steps": [{"operation": "min"}]}, StaleReason.ABSENT_YEARS),
+        (facts_of(), {**_BOUND, "steps": [{"op": "growth"}]}, StaleReason.ABSENT_YEARS),
+        (facts_of(), {**_BOUND, "steps": [{**_ADDED, "period": "each"}]}, None),
+        (
+            facts_of(build=BuildFacts(years_reported={})),
+            {**_BOUND, "steps": [_ADDED]},
+            StaleReason.ABSENT_YEARS,
+        ),
+        (
+            facts_of(build=BuildFacts(years_reported={})),
+            {**_BOUND, "steps": [{"op": "rank"}]},
+            StaleReason.ABSENT_YEARS,
+        ),
+        (facts_of(build=BuildFacts(sums_cover_years=True)), {**_BOUND, "steps": [_ADDED]}, None),
     ],
     ids=[
         "every-row",
@@ -403,9 +417,12 @@ def test_a_derived_head_computed_under_an_earlier_rule_is_due_a_build(
     base = "spec_" + "c" * 32
     dimensions = [{"name": "financingProvider", "count": 2}]
     versions = {
-        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts={**_RULES, **facts}),
+        latest: replace(
+            _version(latest, inputs={"a": "cv_input"}),
+            facts={**facts, "build": {**_RULES["build"], **facts["build"]}},
+        ),
         "cv_input": replace(
-            _version("cv_input"), dataset_id=base, facts={"dimensions": dimensions}
+            _version("cv_input"), dataset_id=base, facts=facts_of(dimensions=dimensions)
         ),
     }
     monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])

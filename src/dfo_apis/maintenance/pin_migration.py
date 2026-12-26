@@ -116,7 +116,6 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.facts import (
-    FACTS_FORMAT,
     citation_facts,
     coverage_facts,
     dimension_facts,
@@ -157,6 +156,7 @@ from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.stored_facts import stored_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -802,7 +802,7 @@ def pinned_facts(
     files: Mapping[FileFormat, RecordedFile],
 ) -> dict[str, object]:
     """The facts of a version kept from the pinned `frame` of the v1 record `stored`, read
-    with no graph read, marked `facts_format` (`facts.FACTS_FORMAT`): `series` from the
+    with no graph read, in their stored form (`stored_facts`): `series` from the
     frame's statistics with each entry labelled by its node ids and each continuation folded
     into the entry it continues, by the rule a build's stored facts use
     (`facts.folded_series`), `coverage` with its span and count from the same statistics and
@@ -820,24 +820,20 @@ def pinned_facts(
         price_basis=lambda _stat_var: None,
         continuing=continued_series_of_trace(facts.trace),
     )
-    kept: dict[str, object] = {
-        "facts_format": FACTS_FORMAT,
-        "rows_sha256": rows_sha256,
-        "coverage": coverage_facts(
+    return stored_facts(
+        rows_sha256=rows_sha256,
+        coverage=coverage_facts(
             manifest,
             series=statistics.figures.series,
             judged=facts.incomplete_after is not None,
             span=statistics.figures.span,
         ),
-        "series": series,
-        "series_total": len(series),
-        "citation": citation_facts(manifest),
-        "files": files_facts(files),
-        "dimensions": dimension_facts(manifest),
-    }
-    if manifest.warnings:
-        kept["warnings"] = warning_facts(manifest)
-    return kept
+        series=series,
+        citation=citation_facts(manifest),
+        files=files_facts(files),
+        dimensions=dimension_facts(manifest),
+        warnings=warning_facts(manifest) if manifest.warnings else (),
+    )
 
 
 def missing_objects(

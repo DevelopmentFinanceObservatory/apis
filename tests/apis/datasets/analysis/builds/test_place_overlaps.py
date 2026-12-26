@@ -33,6 +33,7 @@ from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
+from tests.apis.v2.support import facts_of
 
 # UNICEF's Middle East and North Africa, which no list declares.
 _NO_LIST = "undata-geo/G00152000"
@@ -193,7 +194,7 @@ class _Places(OwnInputs, StoredVersions):
             inputs={} if source is None else {"a": source.replace("spec_", "cv_")},
             resolved_periods=None,
             manifest=_NOMINAL if source is None else None,
-            facts={},
+            facts=facts_of(),
         )
 
     def _definition(self, dataset_id: str) -> Any:

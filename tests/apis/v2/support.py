@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -13,6 +13,8 @@ import httpx
 import jsonschema
 import yaml
 from fastapi.testclient import TestClient
+
+from dfo_apis.stores.database.stored_facts import BUILD, FACTS_FORMAT, BuildFacts, build_facts
 
 if TYPE_CHECKING:
     from dfo_apis.v2.edit_checks import EditChecks
@@ -46,6 +48,58 @@ def schema_errors(schema_name: str, body: object) -> list[str]:
     """Where `body` breaks the strict contract schema `schema_name`, one line per error."""
     errors = sorted(_validator(schema_name).iter_errors(body), key=str)
     return [f"{list(error.absolute_path)}: {error.message}" for error in errors]
+
+
+def facts_of(*, build: BuildFacts | None = None, **members: object) -> dict[str, Any]:
+    """The facts of a version as a row stores them, with only the `members` a test needs."""
+    return {"facts_format": FACTS_FORMAT, **members, BUILD: (build or BuildFacts()).document}
+
+
+@functools.cache
+def _stored_validator() -> jsonschema.Draft202012Validator:
+    """The stored form of a version's facts: the members that the strict contract declares for a
+    version and a build writes, its files as sizes and digests, and `build`."""
+    base = "#/components/schemas/VersionFactsBase/properties/"
+    written = ("data_built_at", "release", "sentence", "rows_sha256", "coverage", "series")
+    written += ("series_total", "preview", "citation", "dimensions", "warnings")
+    written += ("resolved_periods", "party_totals_left_out")
+    digest = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["bytes", "sha256"],
+        "properties": {"bytes": {"type": "integer", "minimum": 0}, "sha256": {"type": "string"}},
+    }
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": [
+            *("facts_format", "rows_sha256", "coverage", "series", "series_total", "files"),
+            BUILD,
+        ],
+        "properties": {
+            "facts_format": {"const": FACTS_FORMAT},
+            **{name: {"$ref": base + name} for name in written},
+            "files": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["csv", "parquet"],
+                "properties": {"csv": digest, "parquet": digest},
+            },
+            BUILD: {"type": "object"},
+        },
+        "components": _strict_contract()["components"],
+    }
+    return jsonschema.Draft202012Validator(schema)
+
+
+def stored_facts_errors(stored: Mapping[str, Any]) -> list[str]:
+    """Where the facts a version row holds are not in the stored form (`stored_facts`), one line
+    per error. `build` is in it where reading it and writing it again changes nothing."""
+    found = sorted(_stored_validator().iter_errors(stored), key=str)
+    errors = [f"{list(error.absolute_path)}: {error.message}" for error in found]
+    if not errors and (again := build_facts(stored).document) != stored[BUILD]:
+        errors.append(f"build: {stored[BUILD]} reads as {again}")
+    return errors
 
 
 class ComponentClient(TestClient):

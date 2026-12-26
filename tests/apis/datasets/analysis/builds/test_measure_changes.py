@@ -33,6 +33,7 @@ from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _dataset, _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _uk_headline_aid
+from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _HEADLINE = next(composite for composite in COMPOSITES if composite.kind == "spliced")
@@ -77,7 +78,7 @@ class _Headline(OwnInputs, StoredVersions):
             inputs={each: _version(each).version_id for each in origin or ""},
             resolved_periods=None,
             manifest={"trace": _counts([self.base])} if origin is None else None,
-            facts={"warnings": self.warnings.get(name, [])},
+            facts=facts_of(warnings=self.warnings.get(name, [])),
         )
 
     def _definition(self, dataset_id: str) -> Any:

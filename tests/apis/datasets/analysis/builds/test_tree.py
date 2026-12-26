@@ -66,6 +66,7 @@ from dfo_data_tools.materialise.output import formats, groupby_codes
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds._inputs import OwnInputs, inputs_of, no_store
 from tests.apis.datasets.frames.test_groupby import _profile
+from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")
@@ -728,7 +729,11 @@ class _Stored(StoredVersions):
         # groups a sum of it keeps. A base has one, and the base of a calculation no rows here.
         if version_id in self.inputs.values():
             return SimpleNamespace(
-                dataset_id=_BELOW, version_id=version_id, facts={}, inputs={}, manifest=_NOMINAL
+                dataset_id=_BELOW,
+                version_id=version_id,
+                facts=facts_of(),
+                inputs={},
+                manifest=_NOMINAL,
             )
         if version_id not in self.frames:
             raise InputUnreadable(f"version {version_id} has no row")
@@ -736,7 +741,7 @@ class _Stored(StoredVersions):
         return SimpleNamespace(
             dataset_id=(_B if version_id == _B.version_id else _A).dataset_id,
             version_id=version_id,
-            facts={"coverage": {"rows": rows}},
+            facts=facts_of(coverage={"rows": rows}),
             inputs=self.inputs,
             manifest=self.manifest if self.inputs else {**_NOMINAL, **(self.manifest or {})},
         )
@@ -1917,7 +1922,7 @@ class _Again(OwnInputs, StoredVersions):
         row = self.stored_inputs.versions[version_id] = SimpleNamespace(
             dataset_id=version_id.replace("cv_", "spec_"),
             version_id=version_id,
-            facts={"coverage": {"rows": self.frames[version_id].num_rows}},
+            facts=facts_of(coverage={"rows": self.frames[version_id].num_rows}),
             inputs={} if base else {"c": _C.version_id},
             manifest={**_NOMINAL, "trace": _counts([self.frames[version_id]])} if base else None,
             resolved_periods=None,
@@ -2246,10 +2251,10 @@ def test_a_total_over_unnamed_codes_counts_no_group_total_of_the_donors(monkeypa
         dataset_id=_A.dataset_id,
         version_id=_A.version_id,
         inputs={},
-        facts={
-            "coverage": {"rows": frame.num_rows},
-            "dimensions": [{"name": "financingProvider", "count": 3}],
-        },
+        facts=facts_of(
+            coverage={"rows": frame.num_rows},
+            dimensions=[{"name": "financingProvider", "count": 3}],
+        ),
         manifest={"trace": _counts([frame])},
     )
     lines = {"a": base_lines(stated, between_parties=lambda _: True)}

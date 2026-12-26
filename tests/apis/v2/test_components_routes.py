@@ -40,7 +40,7 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
-from tests.apis.v2.support import contract, schema_errors
+from tests.apis.v2.support import contract, facts_of, schema_errors
 from tests.apis.v2.token_support import install_signer
 
 NOTE = "comp_" + "0" * 25 + "1"
@@ -639,7 +639,7 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
                 version_id="version_next",
                 inputs={},
                 manifest=None,
-                facts={},
+                facts=facts_of(),
             ),
             deps,
         )

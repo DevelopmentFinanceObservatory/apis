@@ -2,7 +2,7 @@
 
 A build of a derived version checks whether its values count the same amounts twice
 (`dfo_apis.datasets.analysis.builds.shared_series`), and states in its facts how that ended
-(`AMOUNTS_CHECK`). No route serves this member. It has two uses.
+(`stored_facts.CheckFacts`). It has two uses.
 
 `rules` is the engine's `SHARED_AMOUNTS_RULES` at the build. A version that states an earlier one, or
 none, was checked by rules that may have let a double count through (`checked_before`). It is built
@@ -47,9 +47,9 @@ from dfo_apis.datasets.wire.warnings import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.stored_facts import BuildFacts, CheckFacts, build_facts
 from dfo_apis.stores.database.v2_versions import Version
 
-AMOUNTS_CHECK = "amounts_check"
 MOST_TRIES = 3
 
 _NOT_MADE: Mapping[str, object] = {
@@ -74,16 +74,13 @@ class AmountsCheck:
 
     @classmethod
     def of(cls, facts: Mapping[str, object]) -> AmountsCheck:
-        stated = cast("Mapping[str, Any]", facts.get(AMOUNTS_CHECK) or {})
-        rules = stated.get("rules", 0)
-        if stated.get("tried_under", rules) != SHARED_AMOUNTS_RULES:
-            return cls(rules=rules)
-        at = stated.get("tried_at")
-        return cls(
-            rules=rules,
-            tries=stated.get("tries", 0),
-            tried_at=None if at is None else datetime.fromisoformat(at),
-        )
+        stated = build_facts(facts).check
+        if stated is None:
+            return cls()
+        under = stated.rules if stated.tried_under is None else stated.tried_under
+        if under != SHARED_AMOUNTS_RULES:
+            return cls(rules=stated.rules)
+        return cls(rules=stated.rules, tries=stated.tries, tried_at=stated.tried_at)
 
     @classmethod
     def after(cls, stored: Version | None, *, settled: bool) -> AmountsCheck:
@@ -99,13 +96,14 @@ class AmountsCheck:
         return AmountsCheck(rules=self.rules, tries=min(self.tries + 1, MOST_TRIES), tried_at=at)
 
     @property
-    def document(self) -> dict[str, object]:
-        stated: dict[str, object] = {"rules": self.rules}
-        if self.tries:
-            stated["tries"] = self.tries
-        if self.tried_at is not None:
-            stated |= {"tried_under": SHARED_AMOUNTS_RULES, "tried_at": self.tried_at.isoformat()}
-        return stated
+    def stated(self) -> CheckFacts:
+        """This check as a version's facts state it."""
+        return CheckFacts(
+            rules=self.rules,
+            tries=self.tries,
+            tried_under=None if self.tried_at is None else SHARED_AMOUNTS_RULES,
+            tried_at=self.tried_at,
+        )
 
 
 def checked_before(version: Version) -> bool:
@@ -138,9 +136,10 @@ def record_unmade_check(
         if check.tried_at is not None and check.tried_at >= began:
             return
         check = check.failed(v2_versions.database_now(tx))
-        v2_versions.state_facts(tx, version_id, {AMOUNTS_CHECK: check.document})
+        v2_versions.state_facts(tx, version_id, build=BuildFacts(check=check.stated))
         return
     stated = cast("list[Mapping[str, Any]]", row.facts.get("warnings") or [])
+    settled = BuildFacts(check=AmountsCheck(rules=SHARED_AMOUNTS_RULES).stated)
     cause = None if problem is None else certain_cause(problem)
     if cause is not None and cause in STORED_FAULTS:
         caution = stored_fault_caution(STORED_FAULTS[cause])
@@ -150,10 +149,7 @@ def record_unmade_check(
             if each["detail"] != _NOT_MADE["detail"]
             and (each["code"] not in UNIT_NOT_AS_STATED_CODES or "inputs" in each)
         ]
-        check = AmountsCheck(rules=SHARED_AMOUNTS_RULES)
-        v2_versions.state_facts(
-            tx, version_id, {AMOUNTS_CHECK: check.document, "warnings": [*others, caution]}
-        )
+        v2_versions.state_facts(tx, version_id, warnings=[*others, caution], build=settled)
         return
     warned = any(
         each["code"] == AMOUNTS_OVERLAP
@@ -162,13 +158,8 @@ def record_unmade_check(
         for each in stated
     )
     v2_versions.state_facts(
-        tx,
-        version_id,
-        {
-            AMOUNTS_CHECK: AmountsCheck(rules=SHARED_AMOUNTS_RULES).document,
-            "warnings": stated if warned else [*stated, _NOT_MADE],
-        },
+        tx, version_id, warnings=stated if warned else [*stated, _NOT_MADE], build=settled
     )
 
 
-__all__ = ["AMOUNTS_CHECK", "MOST_TRIES", "AmountsCheck", "checked_before", "record_unmade_check"]
+__all__ = ["MOST_TRIES", "AmountsCheck", "checked_before", "record_unmade_check"]

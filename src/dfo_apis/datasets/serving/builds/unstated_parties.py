@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any, cast
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY, open_party_roles
+from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.materialise.reads.enrichment import is_party_role
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
@@ -30,16 +31,6 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 TOTALS_LEFT_OUT = TRACE_KEY
 """The member of a derived version's facts that names the group totals its inputs were read
 without."""
-
-YEARS_REPORTED = "years_reported"
-"""The member of a derived version's facts that holds the years each donor of an average over years,
-or of a change between two, reported in (`analysis.builds.absent_years`), by base version and donor, empty where none was read.
-A version without it read the years with a row alone."""
-
-SUMS_COVER_YEARS = "sums_cover_years"
-"""The member of a derived version's facts that says its sums over years cover the years without a
-row that count as zero (`analysis.builds.absent_years`). A version without it is labelled by the
-years with a row alone."""
 
 
 def unstated_parties(
@@ -99,9 +90,10 @@ def _adds_years(step: Mapping[str, Any]) -> bool:
 def states_absent_years(steps: Iterable[Mapping[str, Any]], facts: Mapping[str, object]) -> bool:
     """Whether a derived version of the canonical `steps` with `facts` says how it counts the years
     without a row, as every build states, where that may change its rows."""
+    recorded = build_facts(facts)
     return all(
-        (YEARS_REPORTED in facts or not averages(step))
-        and (SUMS_COVER_YEARS in facts or not _adds_years(step))
+        (recorded.years_reported is not None or not averages(step))
+        and (recorded.sums_cover_years or not _adds_years(step))
         for step in steps
     )
 
@@ -113,9 +105,7 @@ def reads_without_totals(facts: Mapping[str, object]) -> bool:
 
 
 __all__ = [
-    "SUMS_COVER_YEARS",
     "TOTALS_LEFT_OUT",
-    "YEARS_REPORTED",
     "parties_read_with_totals",
     "reads_without_totals",
     "states_absent_years",

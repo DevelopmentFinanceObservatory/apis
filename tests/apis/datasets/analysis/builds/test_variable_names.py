@@ -25,7 +25,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     variable_labels,
     written_labels,
 )
-from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
+from dfo_apis.datasets.analysis.builds.written_by import written_by
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.mapped_card import (
@@ -37,6 +37,7 @@ from dfo_apis.presentation.components.mapped_card import (
 from dfo_apis.presentation.components.row_projection import read_enrichment
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.stored_facts import BuildFacts, written_variables
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_data_tools.assembler.core.ports import FrameRef
@@ -46,6 +47,7 @@ from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.presentation.components.test_chart import _COMPONENT, _ETH, source
+from tests.apis.v2.support import facts_of
 
 _TIME = datetime(2026, 12, 12, tzinfo=UTC)
 _AID, _GNI, _MANY, _LOANS = ("spec_" + digit * 32 for digit in "1236")
@@ -69,13 +71,18 @@ def _version(dataset: str, inputs: dict[str, str] | None = None, **facts: object
         read_at=_TIME,
         release=None,
         release_read_at=_TIME,
-        facts=facts,
+        facts=facts_of(**facts),
         files={},
         inputs={name: _cv(read) for name, read in (inputs or {}).items()},
         manifest=None
         if inputs
         else {"trace": {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}},
     )
+
+
+def _wrote(steps: dict[str, str] | None) -> dict[str, BuildFacts]:
+    """The fact of a version that records the step that wrote each variable of `steps`."""
+    return {"build": BuildFacts(variables=written_variables(steps=steps or {}, amounts={}))}
 
 
 class _Labels:
@@ -146,11 +153,11 @@ def named(monkeypatch: pytest.MonkeyPatch):
         for dataset, members in (priced or {}).items():
             definitions[dataset] |= members
         if under is not None:
-            stored = {WRITTEN_BY: under_written} if under_written else {}
+            stored = _wrote(under_written)
             rows.append(_version(_MADE, inputs, **stored))
             definitions[_MADE] = {"inputs": inputs, "steps": under}
             inputs = {**inputs, "made": _MADE}
-        version = _version(_OVER, inputs, **({WRITTEN_BY: written} if written else {}))
+        version = _version(_OVER, inputs, **_wrote(written))
         definitions[_OVER] = {"inputs": inputs, "steps": steps}
         held = {row.version_id: variable_names.naming_of(row) for row in (*rows, version)}
         monkeypatch.setattr(

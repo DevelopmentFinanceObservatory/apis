@@ -32,7 +32,8 @@ from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
-from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
+from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.v2.contract import warning_params
@@ -44,7 +45,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import facts_of, schema_errors
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
@@ -105,7 +106,7 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
 
     assert facts["series_total"] == facts["coverage"]["series"] == 1
     # Stored facts carry their format; route 10 renders the inputs from the version row.
-    assert facts["facts_format"] == 1
+    assert facts["facts_format"] == 2
     assert "inputs" not in facts
     (kenya,) = facts["series"]
     assert (kenya["first"], kenya["latest"]) == (
@@ -197,7 +198,7 @@ def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_
             Any,
             SimpleNamespace(
                 version_id="cv_" + "b" * 32,
-                facts={"party_totals_left_out": []},
+                facts=facts_of(party_totals_left_out=[]),
                 resolved_periods=_RECORDED,
             ),
         )
@@ -406,7 +407,7 @@ class _Flows(StoredVersions):
             dataset_id=self.dataset_id,
             version_id=version_id,
             inputs={},
-            facts={},
+            facts=facts_of(),
             manifest={},
         )
 
@@ -1707,7 +1708,7 @@ def _donors_source(
             dataset_id=_A.dataset_id,
             version_id=_A.version_id,
             inputs={},
-            facts={"dimensions": [{"name": role, "count": len(parties)}]},
+            facts=facts_of(dimensions=[{"name": role, "count": len(parties)}]),
         ),
     )
     return source
@@ -1822,9 +1823,10 @@ def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
     assert ("1968 and 1969" in str(warning["detail"])) == bool(periods)
 
 
-def _checked(*, rules: int = SHARED_AMOUNTS_RULES, tries: int = 0, codes: tuple[str, ...] = ()):
+def _checked(*, tries: int = 0, codes: tuple[str, ...] = (), **build: object):
     warnings = {"warnings": [{"code": code} for code in codes]} if codes else {}
-    return {AMOUNTS_CHECK: AmountsCheck(rules=rules, tries=tries).document, **warnings}
+    check = AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=tries).stated
+    return facts_of(build=BuildFacts(check=check, **build), **warnings)
 
 
 @pytest.mark.parametrize(
@@ -1837,17 +1839,17 @@ def _checked(*, rules: int = SHARED_AMOUNTS_RULES, tries: int = 0, codes: tuple[
         (_checked(), _checked(tries=1, codes=("amounts_overlap",)), False),
         (_checked(tries=1), _checked(tries=2), True),
         (_checked(tries=3), _checked(tries=3), False),
-        ({}, _checked(), True),
-        ({}, _checked(tries=1), True),
+        (facts_of(), _checked(), True),
+        (facts_of(), _checked(tries=1), True),
         (
-            {**_checked(), "sums_cover_years": True},
-            {**_checked(), "years_reported": {}, "sums_cover_years": True},
+            _checked(sums_cover_years=True),
+            _checked(years_reported={}, sums_cover_years=True),
             True,
         ),
-        (*[{**_checked(), "years_reported": {}, "sums_cover_years": True}] * 2, False),
+        (*[_checked(years_reported={}, sums_cover_years=True)] * 2, False),
         (
-            {**_checked(), "years_reported": {}},
-            {**_checked(), "years_reported": {}, "sums_cover_years": True},
+            _checked(years_reported={}),
+            _checked(years_reported={}, sums_cover_years=True),
             True,
         ),
     ],

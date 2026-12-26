@@ -28,6 +28,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 
 pytestmark = [
     pytest.mark.live,
@@ -81,7 +82,7 @@ def copies(store: LiveDatasetStore, tmp_path: Path) -> DirectoryCopies:
                     read_at=now,
                     release=None,
                     release_read_at=now,
-                    facts={"rows_sha256": hashlib.sha256(data).hexdigest()},
+                    facts=facts_of(rows_sha256=hashlib.sha256(data).hexdigest()),
                     files={
                         "csv": v2.RecordedFile(name, len(data), hashlib.sha256(data).hexdigest())
                     },

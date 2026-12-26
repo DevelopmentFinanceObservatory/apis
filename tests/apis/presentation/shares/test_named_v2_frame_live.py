@@ -20,6 +20,7 @@ from tests.apis.stores.database.live_database import (
     connect_live,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 
 pytestmark = [
     pytest.mark.live,
@@ -69,7 +70,7 @@ def _v2_version(
                 read_at=now,
                 release="0" * 64,
                 release_read_at=now,
-                facts={},
+                facts=facts_of(),
                 files={},
                 expires_at=expires_at,
             ),

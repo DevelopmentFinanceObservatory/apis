@@ -19,6 +19,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 
 pytestmark = [
     pytest.mark.live,
@@ -130,7 +131,7 @@ def test_a_registration_under_a_version_withdrawn_through_its_lineage_is_refused
                 read_at=now,
                 release="0" * 64,
                 release_read_at=now,
-                facts={},
+                facts=facts_of(),
                 files={},
                 inputs={"x": _BASE},
                 expires_at=now + timedelta(days=30),

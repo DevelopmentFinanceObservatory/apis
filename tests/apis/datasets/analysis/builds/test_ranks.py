@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.datasets.analysis.builds import ranks
+from dfo_apis.stores.database.stored_facts import BuildFacts
+from tests.apis.v2.support import facts_of
 
 _POSITIONS = {"op": "rank", "input": "aid", "output": "position"}
 _AMOUNTS = {"op": "rank", "input": "aid", "output": "amount"}
@@ -63,13 +65,14 @@ def test_the_values_are_ranks_where_every_side_gives_positions(monkeypatch, step
         monkeypatch,
         {"made": (named, inputs), "placed": (placed, {"aid": "cv_aid"}), "aid": ([], {})},
     )
-    version = SimpleNamespace(dataset_id="spec_made", inputs=inputs, facts={})
+    version = SimpleNamespace(dataset_id="spec_made", inputs=inputs, facts=facts_of())
 
     assert ranks.holds_ranks(version, datasets=store) is expected
 
 
 @pytest.mark.parametrize(
-    ("inputs", "facts"), [({}, {}), ({"aid": "cv_aid"}, {ranks.KEEPS_AMOUNTS: True})]
+    ("inputs", "facts"),
+    [({}, facts_of()), ({"aid": "cv_aid"}, facts_of(build=BuildFacts(keeps_amounts=True)))],
 )
 def test_a_version_of_amounts_is_known_without_a_read(inputs, facts):
     version = SimpleNamespace(dataset_id="spec_made", inputs=inputs, facts=facts)

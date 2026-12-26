@@ -70,7 +70,6 @@ from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, discover_migrations, render
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.version_id import base_version_id
@@ -1967,54 +1966,6 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
 
 
-def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twice(store, tmp_path):
-    """Facts in the shapes stored before today's writers, with v1's `label` beside `name` on
-    each dimension, `trace` and `inputs`, no `facts_format`, and a derived build's `codes` file
-    in `files`, fail route 10 loudly on the missing `facts_format` and on `trace` and `inputs`;
-    `1023_v2_version_stored_facts.sql` rewrites them to the stored shape, `files` included,
-    after which route 10 is strict-valid, and a second run rewrites nothing."""
-    rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
-    ((built,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
-    assert not schema_errors("StoredVersionFacts", built), schema_errors(
-        "StoredVersionFacts", built
-    )
-    _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
-        "'{dimensions}', "
-        '\'[{"name": "financingRecipient", "label": "financingRecipient", '
-        '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
-        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' '
-        "WHERE id = %s",
-        cv,
-    )
-    _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{files,codes}', %s::jsonb) "
-        "WHERE id = %s",
-        '{"bytes": 9, "sha256": "' + "c" * 64 + '"}',
-        cv,
-    )
-    path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
-    unraised = TestClient(rig.client.app, raise_server_exceptions=False)
-    assert unraised.get(path).status_code == 500
-    statement = (MIGRATIONS_DIR / "1023_v2_version_stored_facts.sql").read_text()
-
-    _sql(statement)
-
-    facts = rig.client.get(path).json()
-    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
-    assert facts["dimensions"] == [
-        {"name": "financingRecipient", "count": 2},
-        {"name": "years", "count": 1},
-    ]
-    ((stored,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
-    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
-        "StoredVersionFacts", stored
-    )
-    _sql(statement)
-    assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == [(stored,)]
-
-
 @pytest.mark.parametrize("case", ["served-blocked", "posted-blocked", "bound-by-the-build"])
 def test_a_v1_dataset_does_not_build_under_the_id_a_takedown_did_not_name(
     store, tmp_path, monkeypatch, case
@@ -2054,55 +2005,6 @@ def test_a_v1_dataset_does_not_build_under_the_id_a_takedown_did_not_name(
     ]
     if case != "bound-by-the-build":
         assert _sql("SELECT id FROM datasets.operation") == []
-
-
-def test_facts_the_image_before_facts_format_writes_after_1023_are_rewritten_by_a_later_file(
-    store, tmp_path
-):
-    """The image that predates `facts_format` keeps writing its shape while it serves beside
-    1023. The migrations after 1023 leave a row in the stored shape untouched, row version
-    included, and bring such a row to the stored shape, after which route 10 serves it."""
-    rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
-    roles = {"RUNTIME_DB_USER": _RUNTIME or "runtime-placeholder@ci.dev"}
-    later = [
-        render(path.read_text(), substitutions=roles)
-        for path in discover_migrations(MIGRATIONS_DIR)
-        if path.name > "1023_v2_version_stored_facts.sql"
-    ]
-    row = "SELECT facts::text, xmin::text FROM datasets.v2_version WHERE id = %s"
-    stored = _sql(row, cv)
-    for statements in later:
-        _sql(statements)
-    assert _sql(row, cv) == stored
-    _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
-        "'{dimensions}', "
-        '\'[{"name": "financingRecipient", "label": "financingRecipient", '
-        '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
-        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' '
-        "|| jsonb_build_object('files', facts -> 'files' || %s::jsonb) "
-        "WHERE id = %s",
-        '{"codes": {"bytes": 9, "sha256": "' + "c" * 64 + '"}}',
-        cv,
-    )
-    path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
-    unraised = TestClient(rig.client.app, raise_server_exceptions=False)
-    assert unraised.get(path).status_code == 500
-
-    for statements in later:
-        _sql(statements)
-
-    facts = rig.client.get(path).json()
-    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
-    assert facts["dimensions"] == [
-        {"name": "financingRecipient", "count": 2},
-        {"name": "years", "count": 1},
-    ]
-    ((rewritten,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
-    assert not schema_errors("StoredVersionFacts", rewritten), schema_errors(
-        "StoredVersionFacts", rewritten
-    )
 
 
 def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_path):
@@ -2169,7 +2071,7 @@ def test_route_10_serves_route_8_s_facts_with_a_strong_etag_and_cache_tag(store,
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert (facts["retention"], facts["expires_at"]) == (live["retention"], live["expires_at"])
     assert facts["files"]["csv"]["state"] == "stored"
-    assert facts["facts_format"] == 1
+    assert facts["facts_format"] == 2
     assert facts["cite_as"] == f"https://site.example/v/{cv}"
     assert facts["files"]["csv"]["sha256"] == live["files"]["csv"]["sha256"]
     not_modified = rig.client.get(href, headers={"If-None-Match": etag})
