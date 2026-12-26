@@ -93,6 +93,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     preview_rows,
     read_build_fields,
     read_entity_fields,
+    resolved_period_facts,
     unserved_places,
     version_facts,
 )
@@ -102,7 +103,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
-from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
+from dfo_apis.datasets.serving.builds.price_basis import native_prices
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -134,6 +135,7 @@ from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedRead
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.stored_facts import SERVED_PERIODS
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
@@ -509,14 +511,8 @@ def _build_version(
         deadline=deps.deadline,
     )
     trace = result.trace.to_dict()
-    price_basis = version_price_basis(
-        v2_versions.Described(
-            version_id=version_id,
-            dataset_id=job.dataset,
-            inputs={},
-            manifest={"definition": {"identity": query.identity}, "trace": trace},
-        ),
-        deps.code_index,
+    prices = native_prices(
+        job.dataset, identity=query.identity, trace=trace, code_index=deps.code_index
     )
     try:
         files = write_version_files(
@@ -527,7 +523,7 @@ def _build_version(
             objects=services.objects,
             grant=grant,
             enrichment=CsvEnrichment(
-                fields=fields, code_index=deps.code_index, price_basis=price_basis
+                fields=fields, code_index=deps.code_index, price_basis=prices.named_basis()
             ),
             progress=progress,
         )
@@ -567,8 +563,7 @@ def _build_version(
         fields=fields,
         files=files,
         release=release.release_id,
-        dependencies=dependencies,
-        price_basis=price_basis,
+        prices=prices,
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
@@ -595,9 +590,7 @@ def _build_version(
         facts=facts,
         sources=sources,
         window_end=None if dependencies.window is None else {"window": encoded["window"]},
-        resolved_periods=(
-            {"latest_years": encoded["latest_years"]} if dependencies.latest_years else None
-        ),
+        resolved_periods=_resolved_periods(dependencies, fields=fields),
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
         description=(
@@ -733,6 +726,21 @@ def under_recorded_window(
         else request
         for request in requests
     )
+
+
+def _resolved_periods(
+    dependencies: Dependencies, *, fields: Mapping[str, Mapping[str, str]]
+) -> dict[str, object] | None:
+    """The `resolved_periods` of a base version: what each `latest` read resolved (`latest_years`, which
+    `under_recorded_periods` reads), and what a reader gets of them (`resolved_period_facts`).
+    `None` where nothing was read so."""
+    if not dependencies.latest_years:
+        return None
+    served = resolved_period_facts(dependencies, fields=fields)
+    return {
+        "latest_years": dependencies.as_json()["latest_years"],
+        **({} if served is None else {SERVED_PERIODS: served}),
+    }
 
 
 def under_recorded_periods(

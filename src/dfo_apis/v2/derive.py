@@ -13,7 +13,7 @@ in this order:
    them, and a quarantined one `409 identity_quarantined`. The version of a fixed
    input must have a row of that dataset. An old `cv_` the pinned map maps under the input's
    dataset (`pinned_map.pinned_version_under`) is replaced by the kept version and its
-   dataset. Any other answers `404 dataset_unknown` at the
+   dataset. Any other answers `404 version_unknown` at the
    input's `version`. A dataset known only by the definition row an answer stored
    (`KnownDefinition.registered` false) is promoted into the registry
    (`builds.promote_definition`) once every check has passed, since the stored derive names
@@ -49,7 +49,14 @@ in this order:
      value of several years, through any `filter`), and a `rank` over a span at any period but
      `latest`, since it ranks each line by its one whole span: cause `derived_input_unusable`.
    - a `rank`, a `share`, a relative `growth`, or an `aggregate` or `compare` that adds, over
-     positions in a ranking (`Lines.positions`), which are no amounts: cause `derived_input_ordinal`.
+     positions in a ranking (`Lines.ordinal`), which are no amounts: cause `derived_input_ordinal`.
+   - a step that uses ratios as no ratio may be used (`Lines.barred`), refused as the build would,
+     in its words: an `aggregate` or a `rank` that adds the years of a share, and an `aggregate`,
+     a `rank` or a `compare` that adds quotients, with cause `composed_unit_sum_unsupported`, and a
+     `share` that divides a quotient or a relative change, or divides by one, with cause
+     `quotient_of_side_unit_unsupported`. Whether a percentage that a dataset publishes is added
+     over years, and whether values that each stand for several years are, the build tells from the
+     rows.
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
      that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
    - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
@@ -76,7 +83,7 @@ in this order:
    `match` on a share with no `by` answers
    `400 request_invalid`.
 6. The tree. A `growth` whose `from` is not before its `to`, a step no later step reads other
-   than the last, and a tree that expands past `max_nodes` analysis nodes, a step read twice
+   than the last, and a tree that expands past `derive_nodes` analysis nodes, a step read twice
    counted twice (`lines.expanded_nodes`), answer `400 request_invalid`.
 7. The build. The definition compiles to the analysis request its build computes, with no
    version read (`tree.check_steps`), so a step every build would refuse is refused here with
@@ -117,17 +124,22 @@ from typing import Any
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
-from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
-from dfo_apis.datasets.analysis.builds.tree import StepRefused, check_steps
-from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
+from dfo_analysis_engine.definition import lines as line_rules
+from dfo_analysis_engine.definition.lines import VALUE, Lines
+from dfo_analysis_engine.definition.periods import PERIOD, bound_offset
+from dfo_analysis_engine.definition.values import Use
+from dfo_analysis_engine.refusal import RefusalCode
+from dfo_apis.contract import input_bounds
+from dfo_apis.datasets.analysis.builds import base_definitions
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, StepRefused, check_steps
+from dfo_apis.datasets.doors.worker.step_refusals import ratio_detail, ratio_years_detail
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import (
     DERIVED,
     PAIRED,
     StepInvalid,
-    bound_offset,
     canonical_pairing,
     column_name,
 )
@@ -136,12 +148,11 @@ from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.codes import v2_code
-from dfo_apis.v2.contract import input_bounds
-from dfo_apis.v2.datasets import stored_definition
+from dfo_apis.v2.datasets import between_parties, stored_definition
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.versions import withdrawal_problem
+from dfo_apis.v2.versions import version_unknown, withdrawal_problem
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -215,7 +226,7 @@ class _Tree:
             recorded = recorded_inputs(tx, version_id)
             if recorded.keys() != inputs.keys():
                 raise ProblemError(
-                    "dataset_unknown", detail=f"Version {version_id} lacks a recorded input."
+                    "version_unknown", detail=f"Version {version_id} lacks a recorded input."
                 )
             self.recorded[version_id] = recorded
         return self.recorded[version_id]
@@ -244,7 +255,7 @@ class _Tree:
                         ),
                     )
                 aliases = enabled_rules().aliases
-                self.lines[target] = line_rules.base_lines(
+                self.lines[target] = base_definitions.base_lines(
                     definition,
                     between_parties=self.between_parties,
                     name=lambda word: column_name(word, aliases),
@@ -254,13 +265,7 @@ class _Tree:
 
 def _tree(runtime: DatasetsRuntime) -> _Tree:
     """An empty tree, over the bound release's code index."""
-
-    def between_parties(variable: str) -> bool:
-        with runtime.request_scope():
-            code_index = runtime.definition_deps().code_index
-            return line_rules.variables_between_parties(code_index)(variable)
-
-    return _Tree(between_parties=between_parties)
+    return _Tree(between_parties=between_parties(runtime))
 
 
 def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, bytes]:
@@ -433,7 +438,7 @@ def _fixed_version(
 
     Raises:
         ProblemError: at `pointer`, the `410` of a withdrawn or replaced version
-            (`versions.withdrawal_problem`), and `404 dataset_unknown` for any other version
+            (`versions.withdrawal_problem`), and `404 version_unknown` for any other version
             with no row.
     """
     withdrawal = v2_versions.get_withdrawal(tx, version_id)
@@ -446,11 +451,7 @@ def _fixed_version(
     kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_version)
     if kept is not None:
         return kept.dataset_id, kept.version_id
-    raise ProblemError(
-        "dataset_unknown",
-        detail=f"Version {version_id} of {dataset_id} is not stored.",
-        pointer=pointer,
-    )
+    raise version_unknown(version_id, dataset_id, pointer=pointer)
 
 
 def _check_depth(
@@ -627,6 +628,24 @@ def _check_lines(
         with runtime.request_scope():
             return runtime.definition_deps().code_index
 
+    def at_one_date() -> frozenset[str]:
+        """The inputs whose years do not add up, by the version each would be read at now. One
+        that has no version yet, or one that cannot be read, says nothing of it."""
+        versions = {}
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            for name, value in document["inputs"].items():
+                dataset_id, version_id = tree.target(tx, value)
+                if version_id is None and (row := v2_versions.get_dataset(tx, dataset_id)):
+                    version_id = row.latest_version
+                if version_id is not None:
+                    versions[name] = InputVersion(dataset_id=dataset_id, version_id=version_id)
+        try:
+            return StoredInputs(store=runtime.store, code_index=code_index()).held_at_one_date(
+                versions
+            )
+        except InputUnreadable:
+            return frozenset()
+
     try:
         _check_steps(
             document,
@@ -635,6 +654,7 @@ def _check_lines(
             pointer=pointer,
             restored=restored,
             code_index=code_index,
+            at_one_date=at_one_date,
         )
     except _PartyUnstated as refused:
         if (request := _opened(refused, document, tree=tree)) is not None:
@@ -673,10 +693,13 @@ def _check_steps(
     pointer: str,
     restored: bool,
     code_index: Callable[[], CodeIndex],
+    at_one_date: Callable[[], Collection[str]] = frozenset,
 ) -> None:
     """The checks of the module docstring's steps 5 to 7 over the input lines `inputs`, which
     state each share's `match` in `document`. A `restored` definition states it
-    already. `code_index` gives the code index, read where an `aggregate` rolls up by level.
+    already. `code_index` gives the code index, read where an `aggregate` rolls up by level, and
+    `at_one_date` the inputs whose amounts are held at one date, read where a step adds the years of
+    a ratio.
 
     Raises:
         ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
@@ -709,6 +732,7 @@ def _check_steps(
                 column = step["where"]["column"]
                 if column not in (PERIOD, VALUE):
                     _check_column(column, source, name=step["input"], pointer=f"{at}/where/column")
+        _check_ratios(step, lines, document, at=at, at_one_date=at_one_date)
         lines[step["as"]] = line_rules.step_lines(step, lines)
     _check_tree(steps, pointer=pointer)
     try:
@@ -733,14 +757,8 @@ def _check_steps(
 
 def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: str) -> None:
     """Refuse a `rank`, a `share`, a relative `growth` or a sum over positions in a ranking."""
-    if step["op"] not in ("rank", "share") and (step["op"], step.get("operation")) not in (
-        ("growth", "relative"),
-        ("aggregate", "sum"),
-        ("compare", "sum"),
-    ):
-        return
     for side in ("input", "of"):
-        if side in step and lines[step[side]].positions:
+        if side in step and lines[step[side]].ordinal and lines[step[side]].barred(step):
             raise ProblemError(
                 "derive_step_invalid",
                 cause="derived_input_ordinal",
@@ -751,6 +769,36 @@ def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: s
                 ),
                 pointer=f"{at}/{side}",
             )
+
+
+def _check_ratios(
+    step: Mapping[str, Any],
+    lines: Mapping[str, Lines],
+    definition: Mapping[str, Any],
+    *,
+    at: str,
+    at_one_date: Callable[[], Collection[str]],
+) -> None:
+    """Refuse a step that adds or divides ratios that no build of it can (`Lines.barred`), as a build
+    refuses it. `step` is one of `definition`."""
+    for side in ("input", "of"):
+        if side not in step or not (barred := lines[step[side]].barred(step)):
+            continue
+        code = (
+            RefusalCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED
+            if Use.DIVIDE in barred
+            else RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+        )
+        raise ProblemError(
+            "derive_step_invalid",
+            cause=code.value,
+            detail=(
+                ratio_years_detail(step["as"], definition, at_one_date=at_one_date())
+                if Use.ADD_YEARS in barred
+                else ratio_detail(code, step)
+            ),
+            pointer=f"{at}/{side}",
+        )
 
 
 def _check_partition(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
@@ -1087,7 +1135,7 @@ def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
 
 def _check_tree(steps: Sequence[Mapping[str, Any]], *, pointer: str) -> None:
     """Refuse a step no later step reads other than the last, and a tree that expands past
-    `max_nodes` analysis nodes."""
+    `derive_nodes` analysis nodes."""
     read = {name for step in steps for name in (step["input"], step.get("of")) if name}
     for index, step in enumerate(steps[:-1]):
         if step["as"] not in read:
@@ -1095,10 +1143,11 @@ def _check_tree(steps: Sequence[Mapping[str, Any]], *, pointer: str) -> None:
                 f"No later step reads {step['as']}. Every step but the last is read.",
                 pointer=f"{pointer}/steps/{index}",
             )
-    if (nodes := line_rules.expanded_nodes(steps)) > DEFAULT_MAX_NODES:
+    limit = input_bounds()["derive_nodes"]
+    if (nodes := line_rules.expanded_nodes(steps)) > limit:
         raise _invalid(
             f"The steps expand to {nodes} analysis nodes, a step read twice counted twice, "
-            f"and a derive expands to at most {DEFAULT_MAX_NODES}.",
+            f"and a derive expands to at most {limit}.",
             pointer=f"{pointer}/steps",
         )
 

@@ -18,6 +18,7 @@ from tests.apis.stores.database.live_database import (
     connect_live,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 
 pytestmark = [
     pytest.mark.live,
@@ -80,10 +81,11 @@ def _v2(
         tx.execute(
             "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
             "release_read_at, facts, files, inputs, manifest) "
-            "VALUES (%s, %s, now(), now(), 'r', now(), '{}', '{}', %s::jsonb, %s::jsonb)",
+            "VALUES (%s, %s, now(), now(), 'r', now(), %s::jsonb, '{}', %s::jsonb, %s::jsonb)",
             (
                 version,
                 dataset,
+                json.dumps(facts_of()),
                 json.dumps({f"x{i}": each for i, each in enumerate(inputs)}),
                 None if trace is None else json.dumps({"trace": trace}),
             ),

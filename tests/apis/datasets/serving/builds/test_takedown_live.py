@@ -1434,9 +1434,14 @@ def test_a_takedown_takes_the_figures_out_of_the_facts(store, jobs, buckets, com
         _publish(store, jobs, buckets, dataset, version)
     figures = {"preview": [{"value": 1}], "series": [{"latest": 1}], "sentence": "It is 1."}
     _sql("UPDATE datasets.v2_version SET facts = facts || %s::jsonb", json.dumps(figures))
+    _sql(
+        """UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,names}', '{"a": "b"}')"""
+    )
 
     for dry_run, kept in ((True, {_BASE, _REPLACEMENT}), (False, {_REPLACEMENT})):
         command(buckets, dry_run=dry_run)
+        named = _sql("SELECT id FROM datasets.v2_version WHERE facts -> 'build' ? 'names'")
+        assert {version for (version,) in named} == kept
         for fact in figures:
             rows = _sql("SELECT id FROM datasets.v2_version WHERE facts ? %s", fact)
             assert {version for (version,) in rows} == kept

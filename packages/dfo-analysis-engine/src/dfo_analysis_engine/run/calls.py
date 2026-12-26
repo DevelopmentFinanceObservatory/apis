@@ -283,7 +283,8 @@ class Input:
     reporters the row's value reads beside the member it shows
     (`engine.columnar.READ_SEPARATOR`). A root's cells name its rows' one reporter each.
     `amounts` is what each value adds up (`run.amounts`), `None` where each row is one amount or
-    no caller asks."""
+    no caller asks. `known` is what the caller knows of the frame beyond its cells
+    (`policy.Rules.after`), `None` without rules."""
 
     frame: Frame
     content_version: str
@@ -293,6 +294,7 @@ class Input:
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = _UNKNOWN
     amounts: Amounts | None = None
+    known: Any = None
 
 
 logger = logging.getLogger(__name__)

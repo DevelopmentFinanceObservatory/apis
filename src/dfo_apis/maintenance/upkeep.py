@@ -19,6 +19,7 @@ from dfo_spec_kit import identity
 from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
@@ -37,7 +38,6 @@ from dfo_apis.datasets.serving.builds.expiry import (
     mark_expired,
 )
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
-from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
@@ -45,10 +45,8 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
-    StaleReason,
     check_due,
-    dataset_build_reason,
-    due_mode,
+    judge,
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     API_VERSION,
@@ -117,6 +115,7 @@ from dfo_apis.presentation.components.mapped_card import LiveCardCheck
 from dfo_apis.presentation.components.mapping import (
     Mapped,
     Outcome,
+    layout_counts,
     map_components,
     map_scheduled_components,
     mapping_enabled,
@@ -173,7 +172,7 @@ from dfo_apis.stores.database import (
     withdrawals,
 )
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
-from dfo_apis.stores.database.dataset_blocks import DatasetBlock
+from dfo_apis.stores.database.dataset_blocks import DatasetBlock, refused_among
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
@@ -538,6 +537,7 @@ def run_recover(
         mapped_legacy_components=mapped.mapped,
         deferred_legacy_components=mapped.deferred,
         legacy_component_counts=outcome_counts(mapped.outcomes),
+        legacy_layout_counts=layout_counts(mapped.outcomes),
         legacy_components_left=mapped.next_after is not None,
         unfinished_takedowns="not checked" if unfinished is None else len(unfinished),
         failed_legacy_mapping=mapping_failed,
@@ -720,8 +720,9 @@ def map_components_command(
     never draws, has one `legacy_component_stays_on_v1` WARNING line with its
     `code` and its digest (`mapping.Outcome`), and the last line,
     `legacy_component_mapping_counts`, counts the ids of the whole run by result, code, kind and
-    mode, and those whose sources or warnings `/v2` states otherwise, each on its own
-    `legacy_component_states_differently` line. With
+    mode, those whose sources or warnings `/v2` states otherwise, each on its own
+    `legacy_component_states_differently` line, and the mapped shares by what became of their
+    arrangement, each that gave no layout on its own `legacy_component_without_layout` line. With
     `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
     owner export included."""
     owners: dict[str, str | None] = {}
@@ -759,6 +760,14 @@ def map_components_command(
                                 code=outcome.code,
                                 detail=outcome.detail,
                             )
+                        if outcome.layout not in {None, "stored"}:
+                            emit(
+                                "legacy_component_without_layout",
+                                severity="WARNING",
+                                dry_run=dry_run,
+                                **outcome.named(),
+                                layout=outcome.layout,
+                            )
                         if outcome.stated:
                             emit(
                                 "legacy_component_states_differently",
@@ -782,6 +791,7 @@ def map_components_command(
                 dry_run=dry_run,
                 counts=outcome_counts(outcomes),
                 stated_differences=stated_counts(outcomes),
+                layouts=layout_counts(outcomes),
             )
             deferred = sum(outcome.result == "deferred" for outcome in outcomes)
             return deferred or int(result.next_after is not None)
@@ -794,36 +804,28 @@ def map_components_command(
 def stale_live_datasets(
     store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
 ) -> list[tuple[str, str]]:
-    """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first, each
-    with the mode of that build (`staleness.due_mode`), regardless of holder kind. A dataset a block refuses (`dataset_blocks.refusing_block`) is
-    left out, since no build of it publishes, and so is one whose next version would be refused again
-    (`staleness.StaleReason.REFUSED`), unless a build has recorded a later release since
-    (`v2_versions.newest_activation`). Of that one the check of the version it keeps is due
-    (`staleness.check_due`). A `datasets_live_versions_refused` line counts and names every
-    dataset whose charts keep an earlier version while the refusal of the next one stands."""
+    """The stale live datasets that a build is due for (`staleness.judge`), oldest first, each
+    with the mode of that build, regardless of holder kind. A dataset a block refuses, by id alone,
+    since this process can have no release, has none due, and one whose next version would be
+    refused again has the check of the version it keeps alone. A version that is withdrawn or
+    expired makes no build due here by itself: the next request asks for it. A
+    `datasets_live_versions_refused` line counts and names every dataset whose charts keep an
+    earlier version while the refusal of the next one stands."""
     stale: list[tuple[v2_versions.Dataset, str]] = []
     refused: list[str] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
+        # This process has no release, and a refusal stands until a build has recorded a later one.
+        newest = v2_versions.newest_activation(tx)
         for dataset_id in discover(tx):
             head = v2_versions.get_head(tx, dataset_id)
             if head is None or head.dataset.latest_version is None:
                 continue
-            reason = dataset_build_reason(tx, head, serving=None, now=now)
-            if reason is None or dataset_blocks.refusing_block(tx, dataset_id) is not None:
-                continue
-            refusal = Refusal.of(head.dataset)
-            if (
-                reason is not StaleReason.REFUSED
-                or refusal is None
-                or not refusal.stands(head.dataset, activation=v2_versions.newest_activation(tx))
-            ):
-                stale.append((head.dataset, due_mode(reason, head.dataset)))
-                continue
-            refused.append(dataset_id)
-            latest = v2_versions.get_version(tx, head.dataset.latest_version)
-            if latest is not None and check_due(head.dataset, latest, now=now):
-                stale.append((head.dataset, rebuild_mode(latest.version_id)))
+            judged = judge(tx, head, serving=None, now=now, newest=newest, by_content=False)
+            if judged.refusal is not None:
+                refused.append(dataset_id)
+            if judged.reason is not None and judged.due is not None:
+                stale.append((head.dataset, judged.due))
     if refused:
         emit(
             "datasets_live_versions_refused",
@@ -835,14 +837,61 @@ def stale_live_datasets(
     return [(dataset.dataset_id, mode) for dataset, mode in stale]
 
 
+PINNED_CHECKS_BATCH = 100
+"""The most checks of kept versions that one pass queues."""
+
+
+def pinned_checks_due(store: DatasetStore) -> list[tuple[str, str]]:
+    """The dataset of each calculated version that a card, a share or a citation keeps and whose
+    amounts are to be checked again (`staleness.check_due`), with the mode of the rebuild that checks
+    it, at most `PINNED_CHECKS_BATCH`, the longest unchecked first. The rebuild gives the version
+    again under its id and moves no head. A dataset a block refuses has none due, by id alone."""
+    due: list[tuple[str, str]] = []
+    with store.transaction() as tx:
+        now = v2_versions.database_now(tx)
+        for ids in batched(
+            v2_versions.kept_checks(tx, rules=SHARED_AMOUNTS_RULES),
+            PINNED_CHECKS_BATCH,
+        ):
+            versions = v2_versions.get_versions(tx, ids)
+            blocked = refused_among(tx, {each.dataset_id for each in versions.values()})
+            for version_id in ids:
+                version = versions.get(version_id)
+                if version is None or version.dataset_id in blocked:
+                    continue
+                dataset = v2_versions.get_dataset(tx, version.dataset_id)
+                if dataset is not None and check_due(dataset, version, now=now):
+                    due.append((version.dataset_id, rebuild_mode(version_id)))
+                    if len(due) == PINNED_CHECKS_BATCH:
+                        return due
+    return due
+
+
+def enqueue_pinned_checks(
+    store: DatasetStore, *, jobs: LiveJobStore, task_client: TaskClient
+) -> tuple[int, int]:
+    """Queue the checks of `pinned_checks_due` as `enqueue_live_refresh` queues builds. A caller
+    runs it after the builds of the live datasets, which take the free places of the backlog first."""
+    return enqueue_live_refresh(
+        pinned_checks_due(store),
+        jobs=jobs,
+        task_client=task_client,
+        refusal_event="datasets_pinned_checks_left",
+        full_fails=False,
+    )
+
+
 def enqueue_live_refresh(
     due: Sequence[tuple[str, str]],
     *,
     jobs: LiveJobStore,
     task_client: TaskClient,
     refusal_event: str = "datasets_live_build_refused",
+    full_fails: bool = True,
 ) -> tuple[int, int]:
-    """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the background backlog is full."""
+    """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the
+    background backlog is full, which counts as a failure unless `full_fails` is off. Return how many
+    builds were joined or enqueued, and how many failures there were."""
     builds = failed = 0
     for index, (dataset_id, mode) in enumerate(due):
         try:
@@ -863,7 +912,7 @@ def enqueue_live_refresh(
                 error=failure_text(exc),
                 left=len(due) - index,
             )
-            return builds, failed + 1
+            return builds, failed + full_fails
         builds += 1
         started = dispatch_job_if_due(job, job_store=jobs, task_client=task_client)
         if started.state == "pending" and started.dispatched_at is None:
@@ -874,14 +923,16 @@ def enqueue_live_refresh(
 def run_refresh_live_components(
     *, store: DatasetStore, task_client: TaskClient, job_store: LiveJobStore | None = None
 ) -> tuple[int, int]:
-    """Refresh subscribed components without opening Presentation or visiting v1 slots."""
+    """Refresh subscribed components without opening Presentation or visiting v1 slots, then queue
+    the checks that kept versions are due (`enqueue_pinned_checks`)."""
     if not component_live.scheduling_enabled():
         return 0, 0
-    return enqueue_live_refresh(
-        stale_live_datasets(store, component_live.datasets),
-        jobs=job_store if job_store is not None else LiveJobStore(store=store),
-        task_client=task_client,
+    jobs = job_store if job_store is not None else LiveJobStore(store=store)
+    builds, failed = enqueue_live_refresh(
+        stale_live_datasets(store, component_live.datasets), jobs=jobs, task_client=task_client
     )
+    checks, checks_failed = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
+    return builds + checks, failed + checks_failed
 
 
 def refresh_live_components_command() -> int:

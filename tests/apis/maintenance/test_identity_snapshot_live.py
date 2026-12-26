@@ -65,6 +65,7 @@ from tests.apis.stores.database.live_database import (
     database_name,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 from tests.scripts.test_identity_assemble import joined
 from tests.scripts.test_identity_assemble import part as part_text
 
@@ -284,8 +285,8 @@ def _fill_v2(store: LiveDatasetStore) -> None:
         )
         tx.execute(
             "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
-            "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), '{}', '{}')",
-            (_CV_V2, _V2),
+            "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), %s, '{}')",
+            (_CV_V2, _V2, facts_of()),
         )
 
 
@@ -816,7 +817,7 @@ def test_a_version_of_a_v1_dataset_that_only_the_v2_tables_hold_is_a_reference(
                 "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
                 "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), %s, '{}')",
                 # The text puts the version after an id that is not its own.
-                (version, dataset, {"links": f"/{_V2}/{held} /{_OLD}/{_CV_V2}"}),
+                (version, dataset, facts_of(links=f"/{_V2}/{held} /{_OLD}/{_CV_V2}")),
             )
     pinned, live = "comp_" + "0" * 26, "comp_" + "1" * 26
     with presentation.transaction() as tx:
@@ -906,7 +907,7 @@ def test_the_component_digests_of_a_composite_are_left_out_and_any_other_key_sto
                 read_at=now,
                 release="r",
                 release_read_at=now,
-                facts={},
+                facts=facts_of(),
                 files={},
                 manifest=manifest_facts_document(stored.facts),
             ),

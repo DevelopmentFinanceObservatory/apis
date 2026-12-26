@@ -14,6 +14,7 @@ from typing import Any, cast
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
@@ -21,9 +22,7 @@ from dfo_analysis_engine.spec.recipe import (
     normal_form_hash,
     rolling_places,
 )
-from dfo_apis.datasets.analysis.builds import build, ops_proof
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds import ops_proof, step_columns
 from dfo_apis.datasets.analysis.builds.ops_decompile import HeldReason, MappedRoot, Proven
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     Inputs,
@@ -34,6 +33,8 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     live_recipe,
     rows_digests,
 )
+from dfo_apis.datasets.analysis.builds.run import Shared
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK, PINNED_FILE, RECIPE_FORM
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -57,6 +58,7 @@ from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, Rollup
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._analysis_doubles import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds._inputs import no_store
 from tests.apis.datasets.analysis.builds.test_build import flow_source
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _BY_RECIPIENT,
@@ -147,7 +149,10 @@ def _stored(source: _Frames) -> StoredVersions:
     """`source` as the prover's versions, which adds no column of its own."""
     stored = cast(Any, source)
     stored.reading = lambda definition, *, lines: source
-    stored.read_inputs_again = lambda definition, versions: None
+    # No input is a calculation, so none is computed again.
+    stored.compares, stored.shared = False, Shared()
+    stored.stored_inputs = no_store()
+    stored.version = lambda version_id: SimpleNamespace(inputs={})
     stored.asked_for = lambda root, columns, *, without_party_totals: source.read(root)
     return stored
 
@@ -308,7 +313,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     source = flow_source(("financingRecipient",), flows, dataset_id=A2)
     types = {"country/KEN": "Country", "africa": "UNGeoRegion"}
     monkeypatch.setattr(
-        build,
+        step_columns,
         "read_entity_fields",
         lambda enrichment, refs, *, deadline: {ref: {"type": types[ref]} for ref in refs},
     )
@@ -358,7 +363,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     monkeypatch.setattr(prover, "_head", lambda tx, name: SimpleNamespace(version_id=_HEAD))
     monkeypatch.setattr(prover, "_stored", lambda proof, structure, *, at: proof)
     if unread:
-        reads = build.read_entity_fields
+        reads = step_columns.read_entity_fields
         failures = iter(range(unread))
 
         def failing(enrichment, refs, *, deadline):
@@ -366,7 +371,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
                 raise GraphReadError("the graph answered 503")
             return reads(enrichment, refs, deadline=deadline)
 
-        monkeypatch.setattr(build, "read_entity_fields", failing)
+        monkeypatch.setattr(step_columns, "read_entity_fields", failing)
     monkeypatch.setattr(ops_proof.ops_proofs, "recipes_of", lambda tx, ids: [recipe])
 
     [outcome] = prover.prove([recipe.subject_id])

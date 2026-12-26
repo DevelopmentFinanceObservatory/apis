@@ -18,6 +18,7 @@ from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_v
 from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
 
+from dfo_apis.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_lines
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
@@ -40,7 +41,6 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds, definitions
-from dfo_apis.v2.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import Named, write_named
@@ -52,7 +52,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import facts_of, schema_errors
 from tests.apis.v2.test_versions_live import (
     _V2_DEFINITION,
     _enable_v2_identity,
@@ -157,6 +157,16 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
         "id": dataset_id,
         "kind": "base",
         "definition": canonical,
+        "as_input": {
+            "columns": [
+                {"name": "provider", "state": "unstated"},
+                {"name": "recipient", "state": "single"},
+            ],
+            "kind": "points",
+            "spans": False,
+            "one_period": False,
+            "depth": 0,
+        },
         "latest_version": None,
         "links": {"versions": f"/v2/datasets/{dataset_id}/versions"},
     }
@@ -618,7 +628,7 @@ def _version(store: LiveDatasetStore, dataset_id: str, version_id: str) -> None:
                 read_at=now,
                 release="release-1",
                 release_read_at=now,
-                facts={},
+                facts=facts_of(),
                 files={},
                 expires_at=now + timedelta(days=30),
             ),
@@ -728,7 +738,7 @@ def test_a_derive_nests_three_deep_and_no_deeper(client: TestClient):
 
     assert problem["pointer"] == "/derive/inputs/deep"
     fixed = {"dataset": third, "version": "cv_" + "1" * 32}
-    _problem(client.post("/v2/datasets", json=_derive({"deep": fixed})), 404, "dataset_unknown")
+    _problem(client.post("/v2/datasets", json=_derive({"deep": fixed})), 404, "version_unknown")
 
 
 @pytest.mark.parametrize("restore", [True, False], ids=["restore", "derive"])
@@ -802,7 +812,7 @@ def _fixed_restore(client: TestClient, store: LiveDatasetStore) -> tuple[str, st
         ("input-unknown", 404, "dataset_unknown", "/definition/inputs/a/dataset"),
         ("input-quarantined", 409, "identity_quarantined", "/definition/inputs/a/dataset"),
         ("version-withdrawn", 410, "version_withdrawn", "/definition/inputs/a/version"),
-        ("version-gone", 404, "dataset_unknown", "/definition/inputs/a/version"),
+        ("version-gone", 404, "version_unknown", "/definition/inputs/a/version"),
     ],
 )
 def test_a_trusted_restore_of_a_derive_is_refused_once_its_input_is(
@@ -865,7 +875,7 @@ def test_a_trusted_restore_of_a_derive_reads_no_alias_row_added_after_its_store(
         (
             {"dataset": "BASE", "version": "cv_" + "e" * 32},
             404,
-            "dataset_unknown",
+            "version_unknown",
             "/derive/inputs/a/version",
         ),
         (
@@ -920,7 +930,7 @@ def test_an_input_the_daily_delete_removes_before_the_store_is_refused(
 
     response = client.post("/v2/datasets", json=_derive({"a": value}))
 
-    problem = _problem(response, 404, "dataset_unknown")
+    problem = _problem(response, 404, "version_unknown" if fixed else "dataset_unknown")
     assert problem["pointer"] == ("/derive/inputs/a/version" if fixed else "/derive/inputs/a")
 
 
@@ -950,7 +960,7 @@ def test_a_restore_names_the_original_version_when_its_pin_disappears_before_sto
     monkeypatch.setattr(definitions, "store_definition", expired_then_stored)
     response = client.post("/v2/datasets", json=body)
 
-    problem = _problem(response, 404, "dataset_unknown")
+    problem = _problem(response, 404, "version_unknown")
     assert problem["pointer"] == "/definition/inputs/a/version"
     assert problem["detail"] == f"{version} is not stored."
 

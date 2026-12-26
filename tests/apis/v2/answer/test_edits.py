@@ -15,12 +15,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from dfo_apis import contract
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.specs.issued import issuing
-from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import base as base_route
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer import projection as answer_projection
@@ -581,7 +582,7 @@ def test_a_node_the_graph_omits_costs_the_other_sources_nothing(
     assert [sorted(read) for read in graph.reads] == [keys, *([readable] if readable else [])]
 
 
-_SWITCH_REFUSED = "On a unit or source switch route 5 refuses, the code it answers: "
+_SWITCH_REFUSED = "On a unit or source switch that POST /v2/datasets refuses, the code it answers: "
 
 _REFUSING = {
     "src/dfo_apis/v2/edits.py": "ProblemError",

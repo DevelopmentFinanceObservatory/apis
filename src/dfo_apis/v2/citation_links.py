@@ -6,7 +6,8 @@
 - `GET /v/{cv}/data?format=` answers `303` to the version's data link in that format.
 
 A withdrawn version answers `410 version_withdrawn`, or `version_replaced` when a successor
-replaced it (`versions.withdrawal_problem`), and an id with no version row `404 not_found`.
+replaced it (`versions.withdrawal_problem`), an id with no version row `404 version_unknown`,
+and an id outside the `cv_` grammar `404 not_found`.
 The `200` and the `303` are served in the `short` class, and the problems `no-store`. Each of
 these answers varies on `Accept`. A `format` outside `CitedFormat` answers `400
 request_invalid` naming the parameter. Neither route reads `If-None-Match` or sends an `ETag`.
@@ -27,7 +28,13 @@ from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import RuntimeCell
-from dfo_apis.v2.versions import data_href, version_href, wire_time, withdrawal_problem
+from dfo_apis.v2.versions import (
+    data_href,
+    version_href,
+    version_unknown,
+    wire_time,
+    withdrawal_problem,
+)
 from dfo_apis.v2.work import page_handler
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
@@ -66,8 +73,9 @@ def cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetime
     built (`v2_versions.data_built_at`).
 
     Raises:
-        ProblemError: `410` for a withdrawn or replaced version, `404 not_found` for an id
-            with no row, each with `Vary: Accept`.
+        ProblemError: `410` for a withdrawn or replaced version, `404 version_unknown` for
+            an id with no row, and `404 not_found` for one outside the `cv_` grammar, each
+            with `Vary: Accept`.
     """
     try:
         return _cited_version(cell, version_id)
@@ -85,7 +93,7 @@ def _cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetim
             raise withdrawal_problem(tx, withdrawal)
         version = v2_versions.get_version(tx, version_id)
         if version is None:
-            raise ProblemError("not_found", detail=f"No version {version_id}.")
+            raise version_unknown(version_id)
         return version, v2_versions.data_built_at(tx, version)
 
 

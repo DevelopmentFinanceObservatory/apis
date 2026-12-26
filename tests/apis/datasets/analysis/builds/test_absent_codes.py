@@ -14,20 +14,27 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import Lines, output_lines
 from dfo_analysis_engine.kernel.memberships import PlaceOverlap
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds import findings, step_columns, stored_versions
 from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes, passes
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
+from dfo_apis.datasets.analysis.builds.added_codes import codes_lacking
+from dfo_apis.datasets.analysis.builds.findings import (
+    CodesLacking,
+)
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import certain_faults
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
+from dfo_apis.datasets.analysis.builds.summed_frames import TOTAL
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
     kept_by_filters,
     level_columns_read,
 )
+from dfo_apis.datasets.analysis.builds.variable_measures import distinct_cells
 from dfo_apis.datasets.analysis.counted_twice import series_facts
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -37,7 +44,11 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import no_store
+from tests.apis.datasets.analysis.builds._inputs import (
+    as_built,
+    no_store,
+    warnings_of,
+)
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -50,7 +61,7 @@ from tests.apis.datasets.render.test_render_groupby_declaration import (
     _SOUTH,
     _ledger_index,
 )
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import facts_of, schema_errors
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _SCHOOLS = replace(_PURPOSE_HEALTH, dcid="dcid:CRSPurposeCode113", code="113", label="Schools")
@@ -169,7 +180,7 @@ def _stored(
 ) -> StoredVersions:
     """A build over the one base version `frame`, whose definition resolved to the variables
     `resolved`."""
-    monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
+    monkeypatch.setattr(stored_versions, "read_version_frame", lambda version, *, reads: frame)
     parties = {"provider": ["country/USA"], "recipient": ["country/KEN"]}
     source = StoredVersions(
         stored_inputs=no_store(
@@ -189,13 +200,12 @@ def _stored(
         coverage=lambda: _HELD_COVERAGE,
         checks_codes=True,
     )
-    source.stored_inputs.versions[_A.version_id] = cast(
-        Any,
+    source.stored_inputs.versions[_A.version_id] = as_built(
         SimpleNamespace(
             dataset_id=_A.dataset_id,
             version_id=_A.version_id,
             inputs={},
-            facts={"coverage": {"rows": frame.num_rows}},
+            facts=facts_of(coverage={"rows": frame.num_rows}),
             manifest={
                 "trace": {
                     "facets": [{"axis": "provenance", "ref": _LEDGER}],
@@ -205,6 +215,7 @@ def _stored(
                 }
             },
         ),
+        code_index=index,
     )
     return source
 
@@ -218,7 +229,7 @@ def _computed(source: StoredVersions, *steps: dict[str, Any]) -> tuple[Computed,
         overlapping=frozenset({_NORTH, _SOUTH}),
     )
     assert isinstance(computed, Computed)
-    return computed, source.check_added_codes(computed)
+    return computed, codes_lacking(source, computed)
 
 
 def _years(*last: int, name: str = "recent") -> dict[str, Any]:
@@ -304,9 +315,9 @@ def test_a_value_that_adds_two_reporting_organisations_is_known(monkeypatch, apa
         overlapping=frozenset({_NORTH, _SOUTH}),
     )
 
-    assert build.adds_reporters(computed.evaluation) == (not apart)
+    assert findings.adds_reporters(computed.evaluation) == (not apart)
     # Each purpose is filed by one organisation, so the read itself adds none.
-    assert source.adds_reporters == set()
+    assert source.run.adds_reporters == set()
 
 
 def test_a_read_that_adds_codes_counts_a_missing_one_as_zero_in_a_year_its_reporter_has(
@@ -320,7 +331,7 @@ def test_a_read_that_adds_codes_counts_a_missing_one_as_zero_in_a_year_its_repor
 
     totals = {row["time_period"]: row["value"] for row in frame.table.to_pylist()}
     assert totals == {"2021": 14.0, "2022": 4.0, "2023": 14.0}
-    assert source.adds_reporters == {_A.version_id}
+    assert source.run.adds_reporters == {_A.version_id}
 
 
 @pytest.mark.parametrize("health", [("2021", "2023"), ()], ids=["one-year", "every-year"])
@@ -407,7 +418,7 @@ def test_the_total_of_a_measure_with_rows_of_one_code_misses_the_other(monkeypat
     version = source.version(_A.version_id)
 
     def summed() -> list[float]:
-        frame = source.root_frame(version, groupby=build._TOTAL)
+        frame = source.root_frame(version, groupby=TOTAL)
         return sorted(row["value"] for row in frame.table.to_pylist())
 
     if health:
@@ -493,7 +504,9 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
     rows = whole.table.filter(passes(whole.table, [{**predicate, "column": word}]))
     left = Frame.from_table(columns=whole.columns, table=rows)
     monkeypatch.setattr(
-        build, "read_version_frame", lambda version, *, reads: left if version.inputs else whole
+        stored_versions,
+        "read_version_frame",
+        lambda version, *, reads: left if version.inputs else whole,
     )
     base.stored_inputs.definitions[stored.dataset_id] = filtered
     base.stored_inputs.versions[stored.version_id] = cast(
@@ -502,7 +515,9 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
             dataset_id=stored.dataset_id,
             version_id=stored.version_id,
             inputs={"a": _A.version_id},
-            facts={"coverage": {"rows": base.rows(base.stored_inputs.versions[_A.version_id])}},
+            facts=facts_of(
+                coverage={"rows": base.rows(base.stored_inputs.versions[_A.version_id])}
+            ),
             manifest=None,
         ),
     )
@@ -539,9 +554,9 @@ def test_the_rows_held_for_the_check_of_codes_are_counted_once_a_frame(monkeypat
 
     source.root_frame(version, groupby={"by": ["crsPurpose", "time_period"], "op": "sum"})
 
-    assert len(source.code_rows[_A.version_id]) == 2
+    assert len(source.shared.code_rows[_A.version_id]) == 2
     assert source.held_bytes == frame.table.nbytes
-    reads = source.code_rows[_A.version_id]
+    reads = source.shared.code_rows[_A.version_id]
     [first, *_] = reads
     copied = Frame.from_table(columns=frame.columns, table=frame.table.slice(0))
     reads[first] = replace(reads[first], frame=copied)
@@ -558,7 +573,7 @@ def test_the_rows_held_for_the_check_of_totals_are_counted_once_a_frame(monkeypa
         memberships=source.memberships,
     )
 
-    [totals] = source.total_rows.values()
+    [totals] = source.run.total_rows.values()
     frame = source.stored_frame(source.version(_A.version_id))
     assert source.held_bytes == frame.table.nbytes
     [first] = totals
@@ -583,7 +598,7 @@ def test_a_total_over_unnamed_codes_that_adds_two_reporting_organisations_is_kno
         "2022": 4.0,
         "2023": 14.0,
     }
-    assert source.adds_reporters == {_A.version_id}
+    assert source.run.adds_reporters == {_A.version_id}
 
 
 def test_the_latest_year_of_a_breakdown_is_counted_where_its_total_lacks_a_code(monkeypatch):
@@ -677,7 +692,7 @@ def test_a_total_of_one_row_a_year_of_codes_not_declared_to_add_up_names_the_one
 
     codes = (_PURPOSE_HEALTH.dcid, _PURPOSE_MALARIA.dcid)
     expected = {code.removeprefix("dcid:"): n for code, n in zip(codes, lacking, strict=True) if n}
-    absent = source.check_added_codes(computed)
+    absent = codes_lacking(source, computed)
     assert absent.codes == expected
     assert absent.parties == {("country/KEN",): sum(lacking)}
 
@@ -752,8 +767,8 @@ def test_a_total_that_a_step_rests_on_is_checked_though_a_later_filter_drops_it(
     def kinds(field, ref, **_):
         return "party" if field == "party_kind" else None
 
-    monkeypatch.setattr(build, "read_entity_fields", fields)
-    monkeypatch.setattr(build, "row_party_cell", kinds)
+    monkeypatch.setattr(step_columns, "read_entity_fields", fields)
+    monkeypatch.setattr(step_columns, "row_party_cell", kinds)
     definition = _definition(_EACH, *steps)
     source = _source(
         monkeypatch, last_year=2023, health=(), uganda=_EARLY, absent_zero=False, summable=False
@@ -766,7 +781,7 @@ def test_a_total_that_a_step_rests_on_is_checked_though_a_later_filter_drops_it(
         memberships=source.memberships,
     )
 
-    absent = source.check_added_codes(computed)
+    absent = codes_lacking(source, computed)
     expected = {("country/KEN",): kenya, (_UGANDA,): uganda}
     assert absent.parties == {party: years for party, years in expected.items() if years}
 
@@ -774,7 +789,9 @@ def test_a_total_that_a_step_rests_on_is_checked_though_a_later_filter_drops_it(
 def test_an_average_position_rests_on_the_codes_of_every_party_ranked(monkeypatch):
     """Kenya and Uganda have malaria alone in each year from 2021 to 2023."""
     monkeypatch.setattr(
-        build, "row_party_cell", lambda field, ref, **_: "party" if field == "party_kind" else None
+        step_columns,
+        "row_party_cell",
+        lambda field, ref, **_: "party" if field == "party_kind" else None,
     )
     definition = _definition(
         {**_ranked(**_POSITIONS), "input": "a"},
@@ -791,7 +808,7 @@ def test_an_average_position_rests_on_the_codes_of_every_party_ranked(monkeypatc
         memberships=source.memberships,
     )
 
-    absent = source.check_added_codes(computed)
+    absent = codes_lacking(source, computed)
     assert absent.parties == {("country/KEN",): 3, (_UGANDA,): 3}
 
 
@@ -833,8 +850,8 @@ def test_a_group_total_that_a_sum_leaves_out_lacks_no_code(monkeypatch, chooses)
     )
 
     assert computed.evaluation.frame.table.column("value").to_pylist() == [10.0]
-    assert source.total_rows
-    absent = source.check_added_codes(computed, chooses=chooses)
+    assert source.run.total_rows
+    absent = codes_lacking(source, computed, chooses=chooses)
     group = {("DACCountriesTotal",): 1} if chooses else {}
     assert absent.parties == {("country/DEU",): 1, ("country/FRA",): 1, **group}
 
@@ -843,8 +860,11 @@ def test_the_caution_of_absent_codes_names_five_and_counts_the_rest():
     codes = Counter({f"Code{at}": 9 - at for at in range(7)})
     absent = AbsentCodes(codes=codes, parties=Counter({("country/KEN",): 1}))
 
-    warning = build.absent_codes_warning(
-        absent, fields={"country/KEN": {"label": "Kenya"}}, code_index=_ledger_index()
+    [warning] = warnings_of(
+        [CodesLacking(absent)],
+        sides=Sides([], {}),
+        fields={"country/KEN": {"label": "Kenya"}},
+        codes=_ledger_index(),
     )
 
     assert not schema_errors("Warning", warning)
@@ -888,10 +908,11 @@ def test_codes_and_parties_are_listed_apart_where_some_pairs_have_a_figure(parti
     )
     labels = {"KEN": "Kenya", "GHA": "Ghana", "USA": "USA"}
 
-    warning = build.absent_codes_warning(
-        AbsentCodes(codes=Counter(list(names)), parties=Counter(parties)),
+    [warning] = warnings_of(
+        [CodesLacking(AbsentCodes(codes=Counter(list(names)), parties=Counter(parties)))],
+        sides=Sides([], {}),
         fields={f"country/{code}": {"label": label} for code, label in labels.items()},
-        code_index=cast(Any, named),
+        codes=named,
     )
 
     assert not schema_errors("Warning", warning)
@@ -945,7 +966,7 @@ def test_a_sum_over_codes_not_declared_to_add_up_is_refused_where_one_is_in_anot
 
     assert bool(certain_faults(computed.evaluation)) is refused
     assert computed.evaluation.frame.num_rows == (4 if by else 2)
-    assert not source.check_added_codes(computed)
+    assert not codes_lacking(source, computed)
 
 
 def test_the_variables_of_a_column_are_read_whatever_the_codes_of_each_chunk():
@@ -957,7 +978,7 @@ def test_the_variables_of_a_column_are_read_whatever_the_codes_of_each_chunk():
     column = pa.chunked_array(chunks)
     assert len({tuple(chunk.dictionary.to_pylist()) for chunk in chunks}) == 3
 
-    assert build._distinct(pa.table({"stat_var": column}), "stat_var") == ("a", "b", "c")
+    assert distinct_cells(pa.table({"stat_var": column}), "stat_var") == ("a", "b", "c")
 
 
 _KENYA, _IN_UGANDA = (
@@ -1097,9 +1118,7 @@ def test_a_copy_of_the_rows_a_filter_keeps_is_priced_where_a_total_can_lack_a_co
 ):
     def priced(*steps):
         source = _source(monkeypatch, **dataset).reading(_definition(*steps))
-        return source.copy_bytes(
-            source.version(_A.version_id), groupby=build._TOTAL, rows=1_800_000
-        )
+        return source.copy_bytes(source.version(_A.version_id), groupby=TOTAL, rows=1_800_000)
 
     # A step that reads every row refuses a total that lacks a code, with no copy.
     assert priced(_KENYA, {**_KENYA_LESS, "of": "a", "by": ["provider"]}) == 0
@@ -1144,7 +1163,7 @@ def test_a_code_that_only_a_place_at_no_kept_level_lacks_refuses_nothing(
     def fields(enrichment, refs, *, deadline):
         return {ref: {"type": typed[ref]} for ref in refs}
 
-    monkeypatch.setattr(build, "read_entity_fields", fields)
+    monkeypatch.setattr(step_columns, "read_entity_fields", fields)
     definition = _definition(*steps)
     source = _source(
         monkeypatch,
@@ -1161,7 +1180,7 @@ def test_a_code_that_only_a_place_at_no_kept_level_lacks_refuses_nothing(
             memberships=source.memberships,
         )
         assert isinstance(computed, Computed)
-        assert not source.check_added_codes(computed)
+        assert not codes_lacking(source, computed)
         return computed.evaluation.frame.table.column("value").to_pylist()
 
     if refused:
@@ -1176,7 +1195,7 @@ def test_the_types_a_filter_on_a_level_reads_are_priced(monkeypatch):
     def fields(enrichment, refs, *, deadline):
         return {ref: {"type": "Country"} for ref in refs}
 
-    monkeypatch.setattr(build, "read_entity_fields", fields)
+    monkeypatch.setattr(step_columns, "read_entity_fields", fields)
 
     def priced(where):
         definition = _definition({**_AT_COUNTRY, "where": {"column": "recipient", **where}})

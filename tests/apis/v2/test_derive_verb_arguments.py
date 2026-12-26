@@ -11,8 +11,8 @@ from collections.abc import Iterator
 
 import pytest
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, kind_column
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest

@@ -28,6 +28,7 @@ from dfo_analysis_engine.kernel.memberships import (
     Memberships,
     PartOfNoWhole,
     PassesOn,
+    Pays,
     PlaceOverlap,
     PlacesNotTold,
     ReadFailed,
@@ -46,6 +47,7 @@ from dfo_analysis_engine.run.amounts import (
     counted_twice,
     fed,
     onto,
+    part_of_no_whole,
     summed_from,
 )
 from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
@@ -127,7 +129,8 @@ def _knowing(**known: Any) -> Memberships:
         "passes_on": lambda donor: PassesOn.NO,
         "receives_core": lambda recipient, donor: False,
         "gives_bilaterally": lambda donor: False,
-        "funds": lambda donor, passer, period: False,
+        "funds": lambda donor, passer, period: Pays.NOT_KNOWN,
+        "counts_payment": lambda *asked: False,
         "at_one_date": lambda ref: AtOneDate.NO,
     }
     given = {name: known.pop(name) for name in facts if name in known}
@@ -702,7 +705,7 @@ def test_a_stored_sum_counts_twice_what_it_adds_with_no_step_that_adds():
     assert found is not None and set(found.refs) == {_W, _K}
 
 
-def test_a_stored_result_that_differs_from_its_definition_could_not_be_checked():
+def test_a_stored_result_that_differs_from_its_definition_could_not_be_checked(caplog):
     """A result adds it, so what the result counts twice could not be checked. One that adds nothing
     has nothing to check."""
     computed, amounts = _summed(_places((_K, 1.0, "2020"), (_U, 2.0, "2021")))
@@ -722,6 +725,7 @@ def test_a_stored_result_that_differs_from_its_definition_could_not_be_checked()
         ).counted_twice
 
     assert found(_both(_ROOT, _total(_SECOND))) == Checked(cut=Cut.LASTING)
+    assert (1, _ONE.content_version) in [record.args for record in caplog.records]
     assert found(_kept(_ROOT, "time_period", "2020")) == Checked()
 
 
@@ -1205,8 +1209,37 @@ def test_a_donor_that_pays_for_what_the_other_gives_is_named_before_the_rest(fun
         assert found is not None
         return frozenset(found.donors)
 
-    told = named(funds=lambda *asked: asked == (funder, _BANK, "2021"))
+    told = named(
+        funds=lambda *asked: Pays.YES if asked == (funder, _BANK, "2021") else Pays.NOT_KNOWN
+    )
     assert told == ({funder, _BANK} if year == "2021" else named())
+
+
+@pytest.mark.parametrize(
+    ("pays", "less", "funded"),
+    [(Pays.YES, False, True), (Pays.YES, True, False), (Pays.NO, False, None)],
+    ids=["it-pays", "beside-one-taken-away", "it-gives-nothing"],
+)
+def test_a_donor_that_surely_pays_is_a_sure_finding_and_one_that_never_does_is_none(
+    pays, less, funded
+):
+    both = _both(_by("WithCore", _F), _by("WithCore", _BANK))
+    tree = _less(both, _by("WithCore", _GERMANY)) if less else both
+    found = _run(
+        tree,
+        _by_donors(("WithCore",)),
+        relate=_related_of_donors,
+        passes_on=_passes_on,
+        funds=lambda *asked: pays if asked == (_F, _BANK, "2021") else Pays.NOT_KNOWN,
+        counts_payment=lambda given, to, passed, by: given == passed == {"dcid:WithCore"},
+    ).counted_twice.found
+
+    if funded is None:
+        assert found is None
+        return
+    assert found is not None
+    assert (set(found.donors), found.funded, found.certain) == ({_F, _BANK}, funded, False)
+    assert not funded or (found.donors, found.doubt) == ((_F, _BANK), 0)
 
 
 def test_what_a_bank_passed_on_may_take_away_what_two_series_of_a_donor_share():
@@ -1998,12 +2031,13 @@ def test_a_failure_of_several_checks_is_told_once():
 
 
 @pytest.mark.parametrize("check", ["added_over_years", "part_of_no_whole"])
-def test_a_check_with_no_time_left_says_so(check):
+def test_a_check_with_no_time_left_says_so(check, caplog):
     tree = _step("share_of", _of("Health", _K), _of("Total", _K))
     known = {"relate": _related, "at_one_date": lambda ref: AtOneDate.MONEY}
     result = _run(tree, _EVERY_SERIES, unmade=True, **known, spent=lambda: True)
 
     assert getattr(result, check) == Checked(cut=Cut.AGAIN)
+    assert [record.args[0] for record in caplog.records].count(check) == 1
 
 
 def _same(one: str, other: str) -> SeriesRelated:
@@ -2256,6 +2290,61 @@ def test_two_sums_of_many_variables_are_not_compared_one_by_one(verb, told):
     found = result.counted_twice.found or result.part_of_no_whole.found
     assert (found is None or found.certain) is (told is SeriesRelation.APART)
     assert len(asked) < 5 * len(_MANY)
+
+
+def _share_of_lines(part: Collection[str], whole: Collection[str]) -> Amounts:
+    """What the share of one sum of series in another adds up, both in Kenya in 2021."""
+    counted, divisor = (
+        Feed(frame=frame, amounts=None, rows=frame.table, on={"time_period": "time_period"})
+        for frame in (_series(*((name, _K, 1.0) for name in names)) for names in (part, whole))
+    )
+    result = pa.table({"time_period": ["2021"]})
+    return fed(result, [counted], divisor=dataclasses.replace(divisor, whole=True))
+
+
+@pytest.mark.parametrize("doubled", [False, True])
+def test_a_whole_of_many_series_is_checked_in_its_time(doubled):
+    """The aid to a country has hundreds of series, and its part some of the same. The whole alone
+    has 19,900 pairs, and the check has the time to relate 2,000. The two series that share amounts
+    are the first and the last by name."""
+    names = [f"Line{at:03}" for at in range(200)]
+    pair = {f"dcid:{names[0]}", f"dcid:{names[-1]}"} if doubled else set()
+    asked = []
+
+    def relate(one: str, other: str) -> SeriesRelated:
+        asked.append((one, other))
+        if one == other:
+            return SeriesRelated(SeriesRelation.EQUAL)
+        return SeriesRelated(SeriesRelation.EQUAL if {one, other} == pair else _APART, True)
+
+    def relate_sums(ones: frozenset[str], others: frozenset[str]) -> SeriesRelated:
+        meet = ones & others or (pair & ones and pair & others)
+        return SeriesRelated(_NOT_KNOWN if meet else _APART)
+
+    checked = counted_twice(
+        _share_of_lines(names[-1:], names),
+        memberships=_knowing(
+            relate=relate, relate_sums=relate_sums, spent=lambda: len(asked) > 2_000
+        ),
+    )
+
+    assert checked.cut is None
+    assert set(checked.found.series if checked.found else ()) == pair
+
+
+def test_a_share_relates_no_two_series_where_its_whole_has_each_of_its_part():
+    names = [f"Line{at:03}" for at in range(40)]
+    asked = set()
+
+    def relate(one: str, other: str) -> SeriesRelated:
+        asked.add(frozenset((one, other)))
+        return SeriesRelated(SeriesRelation.EQUAL if one == other else _APART)
+
+    amounts = _share_of_lines(names[20:], names)
+
+    assert part_of_no_whole(amounts, memberships=_knowing(relate=relate)) == Checked()
+    # Each series of the part is asked once whether it is a ratio of the whole.
+    assert len(asked) <= 20
 
 
 def test_the_time_of_a_check_ends_while_two_sums_are_compared():

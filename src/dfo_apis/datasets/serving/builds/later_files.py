@@ -76,12 +76,13 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.render.reshape import ZIP_FIXED_DATE_TIME
+from dfo_apis.datasets.serving.builds.admission import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.files import (
     attempt_prefix,
     csv_column_types,
     read_codebook,
 )
-from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal, job_withdrawal_problem
+from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     FileKind,
@@ -473,7 +474,7 @@ def write_later_file(
     Raises:
         FileRefused: A withdrawn version or input, read from `store` as the object's name is
             registered, or after a tombstone took the name, with the `410` its jobs fail with
-            (`publication.job_withdrawal_problem`).
+            (`admission.job_withdrawal_problem`).
         FileRefused: An xlsx the writer refuses for a column or cell past Excel's limits
             (`xlsx_refused`), which stores no object.
     """

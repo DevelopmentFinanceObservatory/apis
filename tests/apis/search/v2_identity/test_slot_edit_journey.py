@@ -28,12 +28,12 @@ from fastapi.testclient import TestClient
 import dfo_apis.v2.answer.edits as answer_edits
 import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
+from dfo_apis import contract
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.binding.release import bound_release
@@ -62,7 +62,7 @@ from tests.apis.search.v2_identity.test_scope_option_journey import (
     _described,
 )
 from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services
-from tests.apis.v2.options_support import FailingLLM, StoredDatasets
+from tests.apis.v2.options_support import FailingLLM, StoredDatasets, changes, edit_of
 from tests.apis.v2.support import fake_graph_checks
 from tests.data_tools.release.support import origin_release
 from tests.fixtures import FakeGraph, make_resolver
@@ -182,7 +182,7 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
 
     # The health item's edit, posted as route 7 wrote it, binds the slot to health and its
     # descendants, keeping the measure and every other slot.
-    health_edit = purposes[_HEALTH]["edit"]
+    health_edit = edit_of(purposes[_HEALTH])
     assert health_edit == {"base": stored.spec_id, "set": {"slots": {_PURPOSE: _HEALTH}}}
     health = _posted(client, health_edit, 201)
     assert health["id"] not in (stored.spec_id,)
@@ -200,7 +200,7 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
     assert (refused.json()["code"], refused.json()["pointer"]) == ("request_invalid", "/set/slots")
     assert set(store.stored) == held
     assert all(
-        isinstance(item["edit"]["set"]["slots"][_PURPOSE], str) for item in purposes.values()
+        isinstance(edit_of(item)["set"]["slots"][_PURPOSE], str) for item in purposes.values()
     )
 
     # Route 4 describes the inexact dataset, and route 7 lists its codes, each with its own
@@ -213,8 +213,8 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
     again = {item["id"]: item for item in _items(client, health["id"], _PURPOSE)}
     child = again[_GENERAL_HEALTH]
     assert (child["rows"], child["rows_exact"], child["parent"]) == (6, True, _HEALTH)
-    assert child["edit"] == {"base": health["id"], "set": {"slots": {_PURPOSE: _GENERAL_HEALTH}}}
-    general = _posted(client, child["edit"], 201)
+    assert edit_of(child) == {"base": health["id"], "set": {"slots": {_PURPOSE: _GENERAL_HEALTH}}}
+    general = _posted(client, edit_of(child), 201)
     assert general["definition"]["shape"]["slots"] == base_slots | {_PURPOSE: _GENERAL_HEALTH}
     _described(app, general["id"])
 
@@ -225,7 +225,7 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
     # edit is the dataset itself.
     (usa,) = _items(client, health["id"], "provider")
     assert usa["id"] == provider._USA
-    assert _posted(client, usa["edit"], 200)["id"] == health["id"]
+    assert _posted(client, edit_of(usa), 200)["id"] == health["id"]
     assert llm.calls == []
 
 
@@ -297,24 +297,27 @@ def test_entity_items_add_remove_and_clear_post_on_route_5(two_donors: Spec):
     page = _page(client, stored.spec_id, "provider")
     items = {item["id"]: item for item in page["items"]}
     assert set(items) == {usa, gbr}
-    assert ("add" in items[usa], "remove" in items[usa]) == (False, False)
-    assert "remove" not in items[gbr]
-    assert items[gbr]["add"] == {
+    assert {i: changes(item) for i, item in items.items()} == {usa: ["set"], gbr: ["set", "add"]}
+    assert edit_of(items[gbr], "add") == {
         "base": stored.spec_id,
         "set": {"roles": {"provider": [gbr, usa]}},
     }
 
-    both = _posted(client, items[gbr]["add"], 201)
+    both = _posted(client, edit_of(items[gbr], "add"), 201)
     assert both["definition"]["roles"]["provider"] == [gbr, usa]
 
     # On the two-member dataset both items are bound, each with the remove that keeps the
     # other.
     again = {item["id"]: item for item in _page(client, both["id"], "provider")["items"]}
-    assert {i: ("add" in item, "remove" in item) for i, item in again.items()} == {
-        usa: (False, True),
-        gbr: (False, True),
+    assert {i: changes(item) for i, item in again.items()} == {
+        usa: ["set", "remove"],
+        gbr: ["set", "remove"],
     }
-    alone = _posted(client, again[gbr]["remove"], 200)
+    assert [e["label"] for e in again[gbr]["edits"]] == [
+        again[gbr]["label"],
+        f"Remove {again[gbr]['label']}",
+    ]
+    alone = _posted(client, edit_of(again[gbr], "remove"), 200)
     assert alone["id"] == stored.spec_id
     assert alone["definition"]["roles"]["provider"] == [usa]
 
@@ -449,7 +452,7 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
             "InterestPayment": (2, True),
         }
 
-        edit = items["InterestPayment"]["edit"]
+        edit = edit_of(items["InterestPayment"])
         assert edit == {
             "base": stored.spec_id,
             "set": {"slots": {_FLOW_TYPE: "InterestPayment"}},

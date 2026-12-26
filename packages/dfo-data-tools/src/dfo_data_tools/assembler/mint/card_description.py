@@ -71,6 +71,7 @@ from dfo_data_tools.assembler.mint.provenance import (
 )
 from dfo_data_tools.assembler.mint.selection import in_stated_units, selection_facts
 from dfo_data_tools.assembler.mint.source_refs import renamed_source_refs, source_dcids, source_refs
+from dfo_data_tools.description.records.card_facts import CardFacts
 from dfo_data_tools.description.records.facts import CaveatFact, DescriptionRecord, SelectionFacts
 from dfo_data_tools.description.records.steps import VersionRef
 from dfo_data_tools.description.text.blocks import drawn_inputs
@@ -94,17 +95,17 @@ class DescribedRevision:
     """The card revision a description describes, and where its words come from.
 
     `live` marks a render, whose description includes `rendering: "live"` and the frame it drew
-    on, and is stored nowhere. `v2` marks a card of `/v2`, whose description links the routes
-    there. `names` are the words the version's build gave the datasets its steps name, by id, which
-    a calculation's steps read in place of any other: two datasets of one title are told apart in
-    them. `stored_names` are those it read for anything else, by dcid, which name what has no name
-    today, marked `at_mint`."""
+    on, and is stored nowhere. `card` is what a card of `/v2` knows of its version
+    (`describe_card`), `None` for one of `/api`. `names` are the words the version's build
+    gave the datasets its steps name, by id, which a calculation's steps read in place of
+    any other: two datasets of one title are told apart in them. `stored_names` are those it
+    read for anything else, by dcid, which name what has no name today, marked `at_mint`."""
 
     vocabulary_source: VocabularySource
     component_id: str
     revision: int
     live: bool = False
-    v2: bool = False
+    card: CardFacts | None = None
     names: Mapping[str, str] = field(default_factory=dict)
     stored_names: Mapping[str, str] = field(default_factory=dict)
 
@@ -222,7 +223,7 @@ def with_card_description(
             warnings=warning_caveats(minted.provenance),
             inputs=resolved_frame.input_records,
             marked=marked,
-            v2=described.v2,
+            card=described.card,
             stated=in_stated_units(selection, series=series, resolved_frame=resolved_frame),
         )
     else:

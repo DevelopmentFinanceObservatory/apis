@@ -550,7 +550,7 @@ built for one or one leaves the document, and when a documented operation loses 
 
 
 def test_with_every_group_on_the_served_document_is_the_packaged_one(monkeypatch) -> None:
-    from dfo_apis.v2.contract import document, openapi_bytes
+    from dfo_apis.contract import document, openapi_bytes
     from dfo_data_tools.platform.web.static_response import strong_etag
 
     app = _every_group(monkeypatch)
@@ -591,6 +591,7 @@ def test_component_writes_off_leave_the_write_methods_out_of_the_shared_path_ite
     assert paths["/v2/components"].keys() == {"get"}
     assert every["/v2/components/{id}"].keys() >= {"get", "patch", "delete"}
     assert paths["/v2/components/{id}"].keys() == {"get"}
+    assert "post" in every["/v2/components/{id}/fix"] and "/v2/components/{id}/fix" not in paths
     assert paths["/v2/components"]["get"] == every["/v2/components"]["get"]
 
 

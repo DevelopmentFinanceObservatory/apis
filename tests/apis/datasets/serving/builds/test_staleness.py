@@ -1,9 +1,8 @@
-"""`staleness`: whether a dataset's head is stale, and why, and whether a build of it is due."""
+"""`staleness`: whether a dataset's head is stale, and why, and whether a build of it is due. What
+each caller does about it is in `test_judgement`."""
 
-import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -13,15 +12,17 @@ from dfo_apis.datasets.serving.builds import staleness
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
-    dataset_build_reason,
     dataset_stale_reason,
+    judge,
     stale_reason,
 )
-from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, CheckFacts
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
+from tests.apis.v2.support import facts_of
 
 _READ = datetime(2026, 12, 1, tzinfo=UTC)
 _RELEASE = _READ - timedelta(hours=1)
@@ -86,6 +87,13 @@ def _serving(
     """The serving release giving each source its revision in `revisions`, activated after the
     head's release unless `activation` says otherwise."""
     return None if revisions is None else ServingRelease(activation, revisions.__getitem__)
+
+
+@pytest.fixture(autouse=True)
+def _nothing_is_taken_down_or_declared(monkeypatch):
+    monkeypatch.setattr(v2_versions, "get_withdrawal", lambda _tx, _version_id: None)
+    monkeypatch.setattr(v2_versions, "get_versions", lambda _tx, _version_ids: {})
+    monkeypatch.setattr(staleness, "build_refusal", lambda _tx, _dataset_id, **_: None)
 
 
 @pytest.mark.parametrize(
@@ -193,7 +201,7 @@ def test_a_kept_head_stays_stale_while_its_next_build_waits(monkeypatch, dataset
         now = _KEPT_AT + after
         return (
             dataset_stale_reason(tx, head, serving=None, now=now),
-            dataset_build_reason(tx, head, serving=None, now=now),
+            judge(tx, head, serving=None, now=now).reason,
         )
 
     assert reasons(_RETRY - _SECOND) == (stale, None)
@@ -208,7 +216,7 @@ def _version(version_id: str, *, trace: dict | None = None, inputs: dict | None 
         read_at=_READ,
         release=None,
         release_read_at=_READ,
-        facts={},
+        facts=facts_of(),
         files={},
         inputs=inputs or {},
         manifest=None if trace is None else {"trace": trace},
@@ -241,21 +249,21 @@ def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypat
     now = _READ + _SECOND
 
     assert dataset_stale_reason(tx, head, serving=None, now=now) is StaleReason.EXCLUDED_SERIES
-    assert dataset_build_reason(tx, head, serving=None, now=now) is StaleReason.EXCLUDED_SERIES
+    assert judge(tx, head, serving=None, now=now).reason is StaleReason.EXCLUDED_SERIES
     assert staleness.serves_excluded_head(tx, dataset)
 
 
-_RULES = {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES}}
+_RULES = facts_of(build=BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES)))
 
 
 def _open(tries: int) -> dict[str, Any]:
-    return {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES, "tries": tries}}
+    return facts_of(build=BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES, tries=tries)))
 
 
 def _tried(tries: int) -> dict[str, Any]:
     """A check under earlier rules, with tries under today's of which the last failed at `_RETRY`."""
     before = AmountsCheck(rules=SHARED_AMOUNTS_RULES - 1, tries=tries, tried_at=_READ + _RETRY)
-    return {AMOUNTS_CHECK: before.document}
+    return facts_of(build=BuildFacts(check=before.stated))
 
 
 @pytest.mark.parametrize(
@@ -271,9 +279,9 @@ def _tried(tries: int) -> dict[str, Any]:
         (_open(3), None, _DAY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
         (_open(3), _READ + _DAY, _DAY + _RETRY, None, None),
         (_RULES, None, _DAY, None, None),
-        ({}, None, _SECOND, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
+        (facts_of(), None, _SECOND, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
         (
-            {AMOUNTS_CHECK: {"rules": SHARED_AMOUNTS_RULES - 1, "tries": 1}},
+            facts_of(build=BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES - 1, tries=1))),
             None,
             _SECOND,
             StaleReason.AMOUNTS_RULES,
@@ -309,16 +317,16 @@ def test_a_calculation_is_due_a_build_by_how_its_amounts_were_checked(
     tx, head, now = cast(Any, None), Head(dataset=dataset, sources=()), _READ + after
 
     assert dataset_stale_reason(tx, head, serving=None, now=now) is stale
-    assert dataset_build_reason(tx, head, serving=None, now=now) is due
+    assert judge(tx, head, serving=None, now=now).reason is due
 
 
 @pytest.mark.parametrize(
     ("facts", "of_input", "moved", "reason", "mode"),
     [
-        (_RULES, {}, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
+        (_RULES, facts_of(), False, StaleReason.AMOUNTS_RULES, "rebuild:"),
         (_RULES, _open(1), False, StaleReason.AMOUNTS_OPEN, "rebuild:"),
-        ({}, _RULES, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
-        ({}, _RULES, True, StaleReason.INPUT, "latest"),
+        (facts_of(), _RULES, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
+        (facts_of(), _RULES, True, StaleReason.INPUT, "latest"),
     ],
     ids=["input-of-earlier-rules", "input-left-open", "its-own-rules", "its-own-and-input-moved"],
 )
@@ -351,70 +359,30 @@ def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_curre
     monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
     head = Head(dataset=dataset, sources=())
 
-    found = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + _RETRY)
+    found = judge(cast(Any, None), head, serving=None, now=_READ + _RETRY)
 
-    assert found is reason
-    assert staleness.due_mode(found, dataset).startswith(mode)
-
-
-_BOUND = {"roles": {"provider": ["country/DEU"]}}
-_ADDED = {"op": "aggregate", "period": "all", "operation": "sum"}
+    assert found.reason is reason
+    assert found.due is not None and found.due.startswith(mode)
 
 
 @pytest.mark.parametrize(
-    ("facts", "definition", "reason"),
+    ("rules", "stale_at", "sources", "reason"),
     [
-        ({}, {"roles": {"recipient": ["country/KEN"]}}, StaleReason.PARTY_TOTALS),
-        ({"party_totals_left_out": []}, {"roles": {"recipient": ["country/KEN"]}}, None),
-        ({}, {"roles": {"provider": ["DACCountries", "country/DEU"]}}, None),
-        ({}, {"open_roles": ["provider"], "party_totals": "left_out"}, None),
-        ({}, {**_BOUND, "steps": [{"operation": "mean"}]}, StaleReason.ABSENT_YEARS),
-        ({"years_reported": {}}, {**_BOUND, "steps": [{"operation": "mean"}]}, None),
-        ({}, {**_BOUND, "steps": [{"operation": "min"}]}, StaleReason.ABSENT_YEARS),
-        ({}, {**_BOUND, "steps": [{"op": "growth"}]}, StaleReason.ABSENT_YEARS),
-        ({}, {**_BOUND, "steps": [{**_ADDED, "period": "each"}]}, None),
-        ({"years_reported": {}}, {**_BOUND, "steps": [_ADDED]}, StaleReason.ABSENT_YEARS),
-        ({"years_reported": {}}, {**_BOUND, "steps": [{"op": "rank"}]}, StaleReason.ABSENT_YEARS),
-        ({"sums_cover_years": True}, {**_BOUND, "steps": [_ADDED]}, None),
+        (BUILD_RULES, None, (_DFO,), None),
+        (BUILD_RULES + 1, None, (_DFO,), None),
+        (BUILD_RULES - 1, None, (_DFO,), StaleReason.RULES),
+        (BUILD_RULES - 1, _READ, (_DFO,), StaleReason.MARKED),
+        (BUILD_RULES - 1, None, None, StaleReason.UNOBSERVED),
     ],
-    ids=[
-        "every-row",
-        "marked",
-        "bound",
-        "opened",
-        "mean",
-        "mean-of-reported-years",
-        "lowest",
-        "change",
-        "sum-of-each-year",
-        "sum-over-years",
-        "ranked-sum",
-        "sum-that-covers-years",
-    ],
+    ids=["todays", "of-a-later-image", "earlier", "earlier-and-marked", "earlier-and-unobserved"],
 )
-def test_a_derived_head_computed_under_an_earlier_rule_is_due_a_build(
-    monkeypatch, facts, definition, reason
-):
-    """The input is fixed, so no input of the head is followed. The head has the same definition
-    as its input here, of which it reads the steps alone."""
-    dataset = _dataset()
+def test_a_version_of_earlier_build_rules_is_stale(monkeypatch, rules, stale_at, sources, reason):
+    dataset = _dataset(stale_at=stale_at)
     latest = dataset.latest_version
     assert latest is not None
-    base = "spec_" + "c" * 32
-    dimensions = [{"name": "financingProvider", "count": 2}]
-    versions = {
-        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts={**_RULES, **facts}),
-        "cv_input": replace(
-            _version("cv_input"), dataset_id=base, facts={"dimensions": dimensions}
-        ),
-    }
-    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
-    monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {})
-    stored = dict.fromkeys(
-        (base, dataset.dataset_id), SimpleNamespace(identity_bytes=json.dumps(definition))
-    )
-    monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, stored))
-    head = Head(dataset=dataset, sources=())
+    version = replace(_version(latest), facts=facts_of(rules=rules))
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, _version_id: version)
+    head = Head(dataset=dataset, sources=sources)
 
     found = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + _SECOND)
 

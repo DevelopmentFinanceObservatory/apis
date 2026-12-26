@@ -37,7 +37,7 @@ entity whose computed value overflows to a non-finite float as
 `non_finite`. The call refuses (`GrowthNonFiniteResultError`) only when
 every entity with both endpoints is excluded this way.
 
-Where the caller says which years without a row count as zero (`kernel.keys.ZeroYears`), an
+Where the caller says how the years without a row are read (`kernel.keys.MissingYears`), an
 entity with a row in the window and none in an endpoint year has zero there if that year counts
 for each of its lines. Its absolute change counts the zero. A relative change from zero is
 undefined as above, and one from a positive value to zero is a fall of the whole, -1.
@@ -51,7 +51,7 @@ over different windows include different labels.
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Literal, cast
@@ -87,7 +87,6 @@ from dfo_analysis_engine.kernel.common import (
     GapReason,
     KeyPairs,
     available_entity_columns,
-    entity_roles,
     facet_columns,
     frame_keeping_role_types,
     narrow_and_resolve,
@@ -95,7 +94,7 @@ from dfo_analysis_engine.kernel.common import (
     require_single_stat_var,
     validate_entity_columns,
 )
-from dfo_analysis_engine.kernel.keys import ZeroYears, keys_of, zero_years
+from dfo_analysis_engine.kernel.keys import MissingYears, keys_of
 from dfo_analysis_engine.verbs.aggregate import refuse_untyped_code_groups
 from dfo_analysis_engine.vocabulary.time_grain import span_label
 from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
@@ -266,52 +265,6 @@ def _group_rows(
     )
 
 
-def _at_zero(
-    windowed: pa.Table,
-    zeros: ZeroYears | None,
-    *,
-    lines_by: Sequence[str],
-    entity_by: Sequence[str],
-    window: tuple[str, str],
-) -> tuple[pa.Table, dict[str, tuple[KeyPairs, ...]]]:
-    """One row of zero for each entity of `windowed` and year of `window` it has no row in, where
-    `zeros` counts that year for every line of the entity, its cells of `lines_by`, and the
-    entities by that year. Each is the entity's first row with the year and the value changed."""
-    of_lines, _ = zero_years(windowed, lines_by, zeros, window=(int(window[0]), int(window[1])))
-    if not of_lines:
-        return windowed.slice(0, 0), {}
-    counted: dict[KeyPairs, frozenset[int]] = {}
-    for line in keys_of(windowed, lines_by):
-        cells = dict(line)
-        key = tuple((column, cells[column]) for column in entity_by)
-        years = of_lines.get(line, frozenset())
-        counted[key] = counted[key] & years if key in counted else years
-    groups = group_rows(windowed, entity_by)
-    named = [
-        tuple(zip(entity_by, cells, strict=True))
-        for cells in zip(*(groups.keys.column(each).to_pylist() for each in entity_by), strict=True)
-    ] or [()]
-    periods = windowed.column(TIME_PERIOD_COLUMN).to_pylist()
-    added: list[pa.Table] = []
-    at_zero: dict[str, tuple[KeyPairs, ...]] = {}
-    for year in dict.fromkeys(window):
-        lacking = [
-            index
-            for index, key in enumerate(named)
-            if int(year) in counted[key]
-            and year not in periods[groups.offsets[index] : groups.offsets[index + 1]]
-        ]
-        if not lacking:
-            continue
-        rows = windowed.take(_indices(groups.offsets[index] for index in lacking))
-        for column, value in ((TIME_PERIOD_COLUMN, year), (VALUE_COLUMN, 0.0)):
-            cells = pa.array([value] * len(lacking), rows.schema.field(column).type)
-            rows = rows.set_column(rows.schema.get_field_index(column), column, cells)
-        added.append(rows)
-        at_zero[year] = tuple(sorted(named[index] for index in lacking))
-    return pa.concat_tables(added) if added else windowed.slice(0, 0), at_zero
-
-
 def _endpoints_missing(
     table: pa.Table,
     windowed: pa.Table,
@@ -361,7 +314,7 @@ def run_growth(
     change: GrowthChange = "relative",
     pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
-    zeros: ZeroYears | None = None,
+    missing_in: Callable[[pa.Table], MissingYears | None] = lambda _: None,
 ) -> GrowthResult:
     """Compute each entity's growth across `[window_start, window_end]`
     (whole calendar years) -- a relative rate or an absolute change per
@@ -374,7 +327,8 @@ def run_growth(
     `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
     reporter cell continues those its `window_end` row read, the current period
     (`columnar.agreed_cells`). A growth rate adds none.
-    `zeros` gives the years without a row that count as zero at an endpoint, `None` none.
+    `missing_in` says how the years without a row in the rows inside the window are read, `None`
+    where nothing is known of them. A relative fall to zero then has no rate.
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
@@ -411,15 +365,10 @@ def run_growth(
             entity_by=entity_by, available=available_entity_columns(frame)
         )
 
-    zero_rows, keys_at_zero = _at_zero(
-        windowed,
-        zeros,
-        lines_by=tuple(dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *entity_by))),
-        entity_by=entity_by,
-        window=(window_start, window_end),
-    )
-    if keys_at_zero:
-        windowed = pa.concat_tables([windowed, zero_rows]).sort_by(in_order)
+    missing = missing_in(windowed)
+    keys_at_zero = {} if missing is None else missing.at_zero
+    if missing is not None and missing.rows is not None:
+        windowed = pa.concat_tables([windowed, missing.rows]).sort_by(in_order)
 
     # With one row per period in period order, a group has both endpoints
     # exactly when its first row is `window_start` and its last `window_end`.
@@ -484,7 +433,7 @@ def run_growth(
     non_finite: list[int] = []
     for index, value_start, value_end in zip(kept, starts_at, ends_at, strict=True):
         if change == "relative":
-            falls_to_zero = zeros is not None and value_start > 0.0 and value_end == 0.0
+            falls_to_zero = missing is not None and value_start > 0.0 and value_end == 0.0
             if not falls_to_zero and (
                 value_start == 0.0 or value_end == 0.0 or (value_start < 0) != (value_end < 0)
             ):

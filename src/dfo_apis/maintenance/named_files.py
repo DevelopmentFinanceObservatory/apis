@@ -20,8 +20,8 @@ with the CSV it was written from, and each object a kept version no longer names
 (`publication.log_orphaned_pinned`). The version's id, its canonical Parquet, its `release`,
 `kept_at`, `expires_at` and `hold` rows and every other fact stay, and no version is deleted.
 
-The names and codes are those the graph and the code index give when the run reads them. A
-derived version's units take the price basis of the versions under it.
+The names and codes are those the graph and the code index give when the run reads them. The
+units take the price basis that the version's build stored in its facts.
 
 Each version commits alone and a version with `data` is not visited, so a run can be stopped at
 any point and started again. A version stopped before its transaction keeps the files it had, and
@@ -264,7 +264,7 @@ def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
             writer.enrichment, frame_refs(chunks), deadline=time.monotonic() + NAMES_READ_SECONDS
         ),
         code_index=writer.code_index,
-        price_basis=version_price_basis(version, writer.code_index, datasets=writer.store),
+        price_basis=version_price_basis(version),
         quotient_prices=quotient_prices(version),
     )
     run = f"names-{uuid.uuid4().hex}"

@@ -8,7 +8,7 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 (`operations.dispatch.claim_and_dispatch_job`) settles it.
 
 `run_build_job` first reads whether the dataset, or one it is derived from, is blocked
-(`publication.blocked_build_problem`). A blocked one fails the job with `410 version_withdrawn`,
+(`admission.build_refusal`). A blocked one fails the job with `410 version_withdrawn`,
 before any graph read, and publication checks it again under the retention lock. It
 then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
@@ -67,7 +67,7 @@ on an input's job (`waiting_on`) reads that job first: a failed one fails the jo
 problem, a live one defers the job again, and any other outcome lets the attempt go on. The
 build then takes the version of every input (`input_versions`). A fixed input is its version,
 rebuilt from its recorded window when it has expired; a withdrawn one fails the job with its
-`410` (`publication.job_withdrawal_problem`), and so does one withdrawn while the build reads it
+`410` (`admission.job_withdrawal_problem`), and so does one withdrawn while the build reads it
 (`InputUnreadable`). A rebuild of an expired one that returns another `cv_` fails the job with
 `410 version_expired` for that input, its `next` naming the rebuilt version. An unexpired input whose
 amounts are to be checked again for a double count (`_check_due`) is rebuilt by its id first, from
@@ -86,7 +86,7 @@ well.
 
 A `rebuild:cv_...` job takes each input
 version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
-dataset's latest version while no build of it is due (`staleness.dataset_build_reason`) and the
+dataset's latest version while no build of it is due (`staleness.judge`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot, under the derived job's `InlineStop`: an input build stopped with the
@@ -121,8 +121,8 @@ named Parquet and CSV bytes) is past the ledger's class cap. Under one ledger re
 charge or the build charge (`pricing.build`) for a bundle, it reads the version's files from the
 bucket `keeping.file_location` names and writes the file, then records it
 (`later_files.record_later_file`). An xlsx the writer refuses fails with its v1 code
-(`later_files.xlsx_refused`), a version whose row is gone with `404 dataset_unknown`, and a
-withdrawn version with the `410` a build of it fails with (`publication.job_withdrawal_problem`),
+(`later_files.xlsx_refused`), a version whose row is gone with `404 version_unknown`, and a
+withdrawn version with the `410` a build of it fails with (`admission.job_withdrawal_problem`),
 read when the job starts and again before the file is written and when it is recorded. Any
 other failure leaves the lease to lapse, and the recovery runs the file again.
 """
@@ -133,13 +133,14 @@ import json
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, BinaryIO, Protocol, cast
 
-from dfo_analysis_engine.kernel.memberships import AtOneDate
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, RefusalCode
+from dfo_apis.contract import largest_build
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
     bounded_materialise_slot,
@@ -147,17 +148,12 @@ from dfo_apis.datasets.admission.admission import (
     within_sync_budget,
 )
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
-from dfo_apis.datasets.analysis.builds.build import (
-    Recorded,
-    build_derived,
-    dataset_measure,
-    derived_definition,
-)
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.build import build_derived, derived_definition
+from dfo_apis.datasets.analysis.builds.input_measures import dataset_measure
+from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded
 from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, ends_before_it_starts
-from dfo_apis.datasets.analysis.builds.variable_names import resolved_variables
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, step_at
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.step_refusals import (
@@ -169,6 +165,7 @@ from dfo_apis.datasets.doors.worker.step_refusals import (
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds import later_files
+from dfo_apis.datasets.serving.builds.admission import build_refusal, job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -199,16 +196,14 @@ from dfo_apis.datasets.serving.builds.publication import (
     Refused,
     Superseded,
     began_reading_at,
-    blocked_build_problem,
-    job_withdrawal_problem,
     keep_after_failure,
 )
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
+    VersionReads,
     check_due,
-    dataset_build_reason,
-    due_mode,
+    judge,
 )
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
@@ -241,7 +236,6 @@ from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
-from dfo_data_tools.indexes.code_index.model.series_relations import at_one_date as held_at
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -275,7 +269,7 @@ SWAP_WAIT_LIMIT = timedelta(hours=1)
 # The problem a rebuild job of a version whose row is gone fails with.
 VERSION_GONE: Mapping[str, object] = {
     "status": 404,
-    "code": "dataset_unknown",
+    "code": "version_unknown",
     "action": "fix",
     "detail": "The version to rebuild is no longer stored.",
 }
@@ -284,17 +278,15 @@ VERSION_GONE: Mapping[str, object] = {
 # The problem a file job of a version whose row or definition is gone fails with.
 FILE_VERSION_GONE: Mapping[str, object] = {
     "status": 404,
-    "code": "dataset_unknown",
+    "code": "version_unknown",
     "action": "fix",
     "detail": "The version is no longer stored.",
 }
 
 
-# The contract's build limits (`x-limits`): every build, then an anonymous caller's.
-CEILING_ROWS = 2_000_000
-CEILING_REQUESTS = 800
-ANONYMOUS_ROWS = 300_000
-ANONYMOUS_REQUESTS = 150
+# The contract's build limits: every build, then an anonymous caller's.
+CEILING_ROWS, CEILING_REQUESTS = largest_build("first-party")
+ANONYMOUS_ROWS, ANONYMOUS_REQUESTS = largest_build("anonymous")
 
 ANONYMOUS_TIER = GUEST_TIER
 """The tier (`V2Caller.tier`) of an anonymous caller, whom `limit_problem` holds to
@@ -614,6 +606,7 @@ def _fail_refused(
     with services.store.transaction() as tx:
         if fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem) is None:
             return
+        refusal = replace(refusal, declared=VersionReads(tx).declared_under(inputs.values()))
         v2_versions.refuse_head(tx, dataset_id=job.dataset, refusal=refusal.document)
         dataset = v2_versions.get_dataset(tx, job.dataset)
         latest = None if dataset is None else dataset.latest_version
@@ -644,14 +637,13 @@ def _refused_before(
     where no refusal stands for them."""
     with services.store.transaction() as tx:
         dataset = v2_versions.get_dataset(tx, job.dataset)
-    refusal = None if dataset is None else Refusal.of(dataset)
-    if (
-        dataset is None
-        or refusal is None
-        or not refusal.stands(dataset, activation=current_release().activation)
-    ):
-        return None
-    return refusal.problem if refusal.inputs == inputs else None
+        refusal = None if dataset is None else Refusal.of(dataset)
+        if dataset is None or refusal is None or refusal.inputs != inputs:
+            return None
+        declared = VersionReads(tx).declared_under(inputs.values())
+    activation = current_release().activation
+    stands = refusal.stands(dataset, activation=activation, declared=declared)
+    return refusal.problem if stands else None
 
 
 def _run_build(
@@ -667,9 +659,9 @@ def _run_build(
         if job.mode == "latest":
             # Waits for a mark that is not committed yet, whose time can be before this claim.
             v2_versions.lock_dataset(tx, job.dataset)
-        blocked = blocked_build_problem(tx, job.dataset, read_at=job.claimed_at)
-    if blocked is not None:
-        job_store.fail(job.id, attempt=job.attempt_count, problem=blocked)
+        refusal = build_refusal(tx, job.dataset, read_at=job.claimed_at)
+    if refusal is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=refusal.problem)
         return
     recorded: v2_versions.Version | None = None
     if job.mode.startswith(REBUILD_MODE_PREFIX):
@@ -773,12 +765,11 @@ def _run_build(
     elif outcome.kept:
         logger.warning(
             "Datasets job %r: attempt %d could not read the full list of places; the head %s, "
-            "which has it, stays (%s old, stale: %s)",
+            "which has it, stays (%s old)",
             job.id,
             job.attempt_count,
             outcome.version_id,
             outcome.head_age,
-            outcome.stale,
         )
     else:
         logger.info(
@@ -807,12 +798,11 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
     if kept is None:
         return False
     logger.warning(
-        "Datasets job %r: attempt %d failed; the head %s stays (%s old, stale: %s)",
+        "Datasets job %r: attempt %d failed; the head %s, whose places are short too, stays (%s old)",
         job.id,
         job.attempt_count,
         kept.version_id,
         kept.head_age,
-        kept.stale,
         exc_info=exc,
     )
     return True
@@ -1008,13 +998,12 @@ def _derived_outcome(
         )
         return None
     except AnalysisRefused as refused:
-        backwards = ends_before_it_starts(definition, refused)
-        if refused.code is RefusalCode.OP_SPEC_INVALID and not backwards:
+        if refused.code is RefusalCode.OP_SPEC_INVALID and not isinstance(refused, PeriodReversed):
             # The definition's steps passed `check_steps` when it was stored, so the call the
             # build made of them is at fault.
             raise
         lines = stored_inputs.lines(versions)
-        held = _held_at_one_date(versions, stored_inputs=stored_inputs)
+        held = stored_inputs.held_at_one_date(versions)
         if refused.code is RefusalCode.PLACE_LEVELS_MIXED and refused.verb == "rank":
             raise DefinitionNotBuildable(
                 levels_mixed_detail(
@@ -1044,25 +1033,6 @@ def _derived_outcome(
             raise
         job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
         return None
-
-
-def _held_at_one_date(
-    versions: Mapping[str, InputVersion], *, stored_inputs: StoredInputs
-) -> frozenset[str]:
-    """The inputs among `versions` with a variable whose amounts are held at one date, such as a
-    debt or a population, those that a stored calculation reads with them."""
-    if stored_inputs.code_index is None:
-        return frozenset()
-    kind = partial(held_at, index=stored_inputs.code_index)
-
-    def held(version_id: str) -> bool:
-        version = stored_inputs.version(version_id)
-        return any(map(held, version.inputs.values())) or any(
-            kind(variable) in (AtOneDate.MONEY, AtOneDate.PEOPLE)
-            for variable in resolved_variables(version)
-        )
-
-    return frozenset(name for name, version in versions.items() if held(version.version_id))
 
 
 def _past_guest_cap(job: Job, cost: TreeEstimate) -> bool:
@@ -1273,16 +1243,23 @@ def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -
 def _withdrawn_input(
     versions: Mapping[str, InputVersion], *, job: Job, store: DatasetStore
 ) -> Mapping[str, object] | None:
-    """The `410` of the first input version, by name, that is withdrawn, or `None`. The block
-    its takedown put on the dataset answers in its place (`blocked_build_problem`)."""
+    """The problem of the first input version, by name, that is withdrawn (`_input_refusal`), or
+    `None`."""
     with store.transaction() as tx:
         for _, version in sorted(versions.items()):
-            withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
-            if withdrawal is not None:
-                return blocked_build_problem(
-                    tx, job.dataset, read_at=job.claimed_at
-                ) or job_withdrawal_problem(tx, withdrawal, subject=version.version_id)
+            if (problem := _input_refusal(tx, version.version_id, job=job)) is not None:
+                return problem
     return None
+
+
+def _input_refusal(tx: Transaction, version_id: str, *, job: Job) -> Mapping[str, object] | None:
+    """The `410` that `job` fails with for its input `version_id`, or `None` where that is not
+    withdrawn. The block its takedown put on the dataset of `job` answers in its place
+    (`admission.build_refusal`)."""
+    if v2_versions.get_withdrawal(tx, version_id) is None:
+        return None
+    refusal = build_refusal(tx, job.dataset, version_id=version_id, read_at=job.claimed_at)
+    return None if refusal is None else refusal.problem
 
 
 def _recorded_versions(
@@ -1392,20 +1369,12 @@ def _latest_to_read(
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
             return None, "latest"
-        now = v2_versions.database_now(tx)
-        latest = v2_versions.get_version(tx, head.dataset.latest_version)
-        if (
-            latest is None
-            or _expired(latest, now=now)
-            or v2_versions.get_withdrawal(tx, latest.version_id) is not None
-        ):
-            return latest, "latest"
-        due = dataset_build_reason(tx, head, serving=serving, now=now)
-        # A first check that is queued makes no build due, and a calculation waits for it.
-        first = checked_before(latest) and check_due(head.dataset, latest, now=now)
-    if due is None:
-        return latest, rebuild_mode(latest.version_id) if first else None
-    return latest, due_mode(due, head.dataset)
+        judged = judge(tx, head, serving=serving, now=v2_versions.database_now(tx))
+    if judged.version is None or not judged.answers:
+        return judged.version, "latest"
+    # A first check that is queued makes no build due, and a calculation waits for it.
+    waits = rebuild_mode(judged.version.version_id) if judged.check else None
+    return judged.version, judged.due or waits
 
 
 def _followed_version(
@@ -1464,11 +1433,8 @@ def _fixed_version(
 ) -> InputVersion:
     dataset_id, version_id = value["dataset"], value["version"]
     with services.store.transaction() as tx:
-        if (withdrawal := v2_versions.get_withdrawal(tx, version_id)) is not None:
-            raise InputBuildFailed(
-                blocked_build_problem(tx, job.dataset, read_at=job.claimed_at)
-                or job_withdrawal_problem(tx, withdrawal, subject=version_id)
-            )
+        if (problem := _input_refusal(tx, version_id, job=job)) is not None:
+            raise InputBuildFailed(problem)
         row = v2_versions.get_version(tx, version_id)
         if row is None or row.dataset_id != dataset_id:
             raise InputBuildFailed(VERSION_GONE)
@@ -2012,10 +1978,9 @@ def step_refused_problem(
     `definition`, the `lines` of its inputs and the `labels` of what it names
     (`step_refusals.step_refusal_detail`), with the inputs whose amounts are `at_one_date`. Where
     the definition says how to divide the totals of a ratio whose years a step adds, `next` stores
-    the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it starts
-    (`tree.ends_before_it_starts`), the one invalid argument a build meets, is stored as the v2
-    problem it answers, with a cause of its own."""
-    backwards = refused.code is RefusalCode.OP_SPEC_INVALID
+    the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it
+    starts (`PeriodReversed`), the one invalid argument a build meets, is stored as the v2 problem
+    it answers, with a cause of its own and the step and its years as `params`."""
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     settled = ratio_of_totals(
         refused,
@@ -2033,8 +1998,8 @@ def step_refused_problem(
     return {
         "status": 422,
         **(
-            {"code": "derive_step_invalid", "cause": "period_ends_before_it_starts"}
-            if backwards
+            _period_reversed(refused, definition)
+            if isinstance(refused, PeriodReversed)
             else {"code": refused.code.value}
         ),
         "action": "fix",
@@ -2044,6 +2009,19 @@ def step_refused_problem(
             if settled is None
             else {"next": [{"method": "POST", "href": "/v2/datasets", "body": {"derive": settled}}]}
         ),
+    }
+
+
+def _period_reversed(refused: PeriodReversed, definition: Mapping[str, Any]) -> dict[str, object]:
+    step = None if refused.path is None else step_at(definition, refused.path)
+    return {
+        "code": "derive_step_invalid",
+        "cause": "period_ends_before_it_starts",
+        "params": {
+            **({} if step is None else {"step": step["as"]}),
+            "from": refused.start,
+            "to": refused.end,
+        },
     }
 
 

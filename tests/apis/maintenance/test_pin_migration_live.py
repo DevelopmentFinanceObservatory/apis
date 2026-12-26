@@ -64,7 +64,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import schema_errors, stored_facts_errors
 from tests.apis.v2.test_versions_live import _built, _Rig, _rig, _sql
 
 pytestmark = [
@@ -307,11 +307,18 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
     assert served.status_code == 200, served.text
     facts = served.json()
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
-    # The facts `pin_migration.pinned_facts` stores are the contract's stored shape.
+    # The facts `pin_migration.pinned_facts` stores are in the stored form.
     [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", kept)
-    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
-        "StoredVersionFacts", stored
-    )
+    assert not stored_facts_errors(stored), stored_facts_errors(stored)
+    # Its prices are worked out from the v1 record, and no reader works them out again.
+    assert stored["build"]["amounts"] == {
+        "prices": [None],
+        "series": [{"name": "dcid:MalariaGrantDisbursements", "sources": ["OECD_DAC2A"]}],
+        "amounts": [None],
+        "in_dollars": [None],
+        "in_constant_dollars": [None],
+        "places": [None],
+    }
     assert "release" not in facts
     # No codebook, so no bundle until `admin write-names` writes one.
     assert set(facts["files"]) == {"parquet", "frame", "csv", "xlsx"}

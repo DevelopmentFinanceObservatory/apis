@@ -238,6 +238,8 @@ def test_map_components_exits_1_while_it_leaves_work(
             next_after,
             (
                 Outcome("old_1", "line", "live", "mapped", stated=("warnings_differ",)),
+                Outcome("old_2", "canvas", "live", "mapped", layout="stored"),
+                Outcome("old_3", "canvas", "live", "mapped", layout="item_order"),
                 *stays[:deferred],
             ),
         )
@@ -282,7 +284,15 @@ def test_map_components_exits_1_while_it_leaves_work(
         {(2, key_digest("component", "cmp_shown"))} if deferred else set()
     )
     assert lines[-1]["event"] == "legacy_component_mapping_counts"
-    assert sum(entry["count"] for entry in lines[-1]["counts"]) == deferred + len(batches)
+    assert sum(entry["count"] for entry in lines[-1]["counts"]) == deferred + 3 * len(batches)
+    assert lines[-1]["layouts"] == [
+        {"layout": layout, "kind": "canvas", "mode": "live", "count": len(batches)}
+        for layout in ("item_order", "stored")
+    ]
+    unarranged = [line for line in lines if line["event"] == "legacy_component_without_layout"]
+    assert [(line["digest"], line["layout"]) for line in unarranged] == [
+        (key_digest("share", "old_3"), "item_order")
+    ] * len(batches)
     assert lines[-1]["stated_differences"] == [
         {"difference": "warnings_differ", "kind": "line", "mode": "live", "count": len(batches)}
     ]

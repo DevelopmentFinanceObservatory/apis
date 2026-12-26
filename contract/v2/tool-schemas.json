@@ -1007,7 +1007,7 @@
           "inputs",
           "steps"
         ],
-        "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer.",
+        "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer, and a fixed version with no row 404 version_unknown at its version.",
         "properties": {
           "inputs": {
             "type": "object",
@@ -1015,7 +1015,7 @@
             "additionalProperties": {
               "oneOf": [
                 {
-                  "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+                  "description": "A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
                   "oneOf": [
                     {
                       "type": "string",
@@ -1036,7 +1036,7 @@
                   ],
                   "properties": {
                     "dataset": {
-                      "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+                      "description": "A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
                       "oneOf": [
                         {
                           "type": "string",
@@ -1969,11 +1969,13 @@
           },
           "title": {
             "type": "string",
+            "description": "The title of a component as a request gives it.",
             "minLength": 1,
             "maxLength": 120
           },
           "text": {
             "type": "string",
+            "description": "The text of a component as a request gives it.",
             "maxLength": 1000
           },
           "select": {
@@ -2034,15 +2036,15 @@
           "items": {
             "type": "array",
             "maxItems": 24,
+            "description": "Component ids, for a page.",
             "items": {
               "type": "string",
               "pattern": "^comp_[0-9A-HJKMNP-TV-Z]{26}$"
-            },
-            "description": "Component ids, for a page."
+            }
           },
           "fix": {
             "const": true,
-            "description": "With component: turn a live component into a fixed one on the version it draws."
+            "description": "With component: turn a live component into a fixed one on the version it draws, after any other change of the call."
           },
           "component": {
             "type": "string",

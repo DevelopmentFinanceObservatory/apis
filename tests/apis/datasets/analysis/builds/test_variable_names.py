@@ -18,14 +18,15 @@ from dfo_apis.datasets.analysis.builds import variable_names
 from dfo_apis.datasets.analysis.builds.variable_names import (
     CALCULATED,
     calculation_words,
-    facts_ids,
     labels_under,
-    named_facts,
+    naming_of,
+    plain_labels,
     stored_lineage,
     variable_labels,
+    with_names,
     written_labels,
 )
-from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
+from dfo_apis.datasets.analysis.builds.written_by import written_by
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.mapped_card import (
@@ -37,6 +38,7 @@ from dfo_apis.presentation.components.mapped_card import (
 from dfo_apis.presentation.components.row_projection import read_enrichment
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.stored_facts import BuildFacts, VariableFacts
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_data_tools.assembler.core.ports import FrameRef
@@ -46,6 +48,7 @@ from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.presentation.components.test_chart import _COMPONENT, _ETH, source
+from tests.apis.v2.support import facts_of
 
 _TIME = datetime(2026, 12, 12, tzinfo=UTC)
 _AID, _GNI, _MANY, _LOANS = ("spec_" + digit * 32 for digit in "1236")
@@ -69,13 +72,22 @@ def _version(dataset: str, inputs: dict[str, str] | None = None, **facts: object
         read_at=_TIME,
         release=None,
         release_read_at=_TIME,
-        facts=facts,
+        facts=facts_of(**facts),
         files={},
         inputs={name: _cv(read) for name, read in (inputs or {}).items()},
         manifest=None
         if inputs
         else {"trace": {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}},
     )
+
+
+def _wrote(steps: dict[str, str] | None) -> dict[str, BuildFacts]:
+    """The fact of a version that records the step that wrote each variable of `steps`."""
+    return {
+        "build": BuildFacts(
+            variables={ref: VariableFacts(step=step) for ref, step in (steps or {}).items()}
+        )
+    }
 
 
 class _Labels:
@@ -146,11 +158,11 @@ def named(monkeypatch: pytest.MonkeyPatch):
         for dataset, members in (priced or {}).items():
             definitions[dataset] |= members
         if under is not None:
-            stored = {WRITTEN_BY: under_written} if under_written else {}
+            stored = _wrote(under_written)
             rows.append(_version(_MADE, inputs, **stored))
             definitions[_MADE] = {"inputs": inputs, "steps": under}
             inputs = {**inputs, "made": _MADE}
-        version = _version(_OVER, inputs, **({WRITTEN_BY: written} if written else {}))
+        version = _version(_OVER, inputs, **_wrote(written))
         definitions[_OVER] = {"inputs": inputs, "steps": steps}
         held = {row.version_id: variable_names.naming_of(row) for row in (*rows, version)}
         monkeypatch.setattr(
@@ -164,10 +176,10 @@ def named(monkeypatch: pytest.MonkeyPatch):
                 enrichment=_Labels(),
                 deadline=None,
             )
-        return variable_labels(
+        return written_labels(
             refs if isinstance(refs, dict) else dict.fromkeys(refs),
-            version=version,
-            datasets=_STORE,
+            version=naming_of(version),
+            lineage=stored_lineage(_STORE, deadline=None),
             enrichment=_Labels(),
             deadline=None,
             units=units,
@@ -231,6 +243,8 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
     read = named([_step("g", "growth", "aid", operation="percent", period=period)], words=True)
 
     assert read.steps is None and read.titles[_AID] == "Gross ODA"
+    # The version then states the name of its result in place of the step.
+    assert read.sentence({}) == "Change in gross ODA"
 
 
 @pytest.mark.parametrize(
@@ -521,9 +535,10 @@ def test_amounts_recorded_on_a_code_with_others_below_it_are_named_apart_from_it
     assert named(steps, refs=(), codes=codes, bound=bound, led=False) == {}
 
 
-def _over(named, monkeypatch, steps, *refs):
-    """The file of a version of `steps` with a row under each of `refs`, and the version."""
-    named(steps)
+def _over(named, monkeypatch, steps, *refs, codes=None):
+    """The file of a version of `steps` with a row under each of `refs`, and the version, which
+    records the names of its variables and `codes`."""
+    names = named(steps, refs, codes=codes)
     stream, version = source((_ETH, "2020", 10), variables=tuple(f"dcid:{ref}" for ref in refs))
     lineage, definitions = variable_names._read_lineage(None, None, also=())
     calculation = lineage[_cv(_OVER)]
@@ -533,7 +548,11 @@ def _over(named, monkeypatch, steps, *refs):
             "inputs": calculation.inputs,
             "dataset_id": _OVER,
             "version_id": _cv(_OVER),
-            "facts": {**version.facts, "data_built_at": "2025-01-02T00:00:00Z"},
+            "facts": {
+                **version.facts,
+                **facts_of(build=BuildFacts(names=names)),
+                "data_built_at": "2025-01-02T00:00:00Z",
+            },
         }
     )
     lineage = {**lineage, version.version_id: variable_names.naming_of(version)}
@@ -573,7 +592,8 @@ def test_a_drawing_shows_the_name_in_its_axis_and_its_picker(
 def test_a_drawing_and_its_rows_name_the_amounts_recorded_on_a_code_itself(
     named, monkeypatch
 ) -> None:
-    _, version = _over(named, monkeypatch, [_by(_purposes(2))], _AID)
+    codes = {"CRSPurposeCode110": "education (CRS Purpose)"}
+    _, version = _over(named, monkeypatch, [_by(_purposes(2))], _AID, codes=codes)
     frame = build_frame(
         role_keys=["stat_var_crsPurpose"],
         rows=[
@@ -588,12 +608,10 @@ def test_a_drawing_and_its_rows_name_the_amounts_recorded_on_a_code_itself(
             for year in ("2020", "2021")
         ],
     )
-    labels = _Named({"CRSPurposeCode110": "education (CRS Purpose)"})
+    labels = _Named(codes)
 
     drawn = chart._labels(frame, version=version, datasets=_STORE, enrichment=labels, led=True)
-    rows = read_enrichment(
-        labels, None, frame.table, version=version, deadline=None, datasets=_STORE
-    )
+    rows = read_enrichment(labels, None, frame.table, version=version, deadline=None)
 
     name = "education, no further detail given (CRS Purpose)"
     assert drawn["CRSPurposeCode110"] == name
@@ -987,7 +1005,7 @@ def test_a_failed_read_costs_the_names_alone(named, monkeypatch, caplog, error) 
 
     monkeypatch.setattr(variable_names, "_read_lineage", fail)
     version = _version(_OVER, {"aid": _AID})
-    labels = variable_labels(
+    labels = plain_labels(
         {_REF: None, "A": "Aid"},
         version=version,
         datasets=_STORE,
@@ -1007,9 +1025,7 @@ def test_a_failed_read_of_the_graph_fails_a_build_and_costs_a_reader_only_its_na
     held, _ = variable_names._read_lineage(None, None, also=())
     version = _version(_OVER, {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS})
     reads = {"datasets": _STORE, "enrichment": Unread(), "deadline": None}
-    assert variable_labels({_REF: None}, version=version, **reads) == {
-        _REF: "Difference in gross ODA"
-    }
+    assert plain_labels({_REF: None}, version=version, **reads) == {_REF: "Difference in gross ODA"}
     top = held[_cv(_OVER)]
     lineage = stored_lineage(_STORE, deadline=None)
     # A build reads the labels before it computes its rows, and fails where a name needs one.
@@ -1043,9 +1059,7 @@ def test_the_names_of_a_build_rest_on_the_labels_read_before_it(named) -> None:
 
 def test_an_id_with_a_full_stop_in_its_variable_is_replaced_whole() -> None:
     ref = f"{_AID}.sdg/SH_STA_MORT.SEX--F"
-    facts = {"series": [{"label": f"{ref}, Kenya"}]}
-    assert facts_ids(facts) == [ref]
-    assert named_facts(facts, {ref: "Deaths"}) == {"series": [{"label": "Deaths, Kenya"}]}
+    assert with_names([{"label": f"{ref}, Kenya"}], {ref: "Deaths"}) == [{"label": "Deaths, Kenya"}]
 
 
 _ID = re.compile(r"(?:ops|spec|cv|mv)_[0-9a-f]")
@@ -1070,28 +1084,27 @@ _ID = re.compile(r"(?:ops|spec|cv|mv)_[0-9a-f]")
 def test_no_label_shows_the_id_of_a_calculation(named, steps, ref, name) -> None:
     labels = named(steps, (ref,))
     assert labels == {ref: name}
-    facts = {
-        "series": [
-            {"label": f"{ref}, Kenya", "unit": f'{{"numerator":{{"stat_var":"dcid:{ref}"}}}}'}
-        ],
-        "preview": [{"period": "2020", "variable": ref, "value": 1}],
-        "rows_sha256": "f" * 64,
-    }
-    assert facts_ids(facts) == [ref]
+    unit = f'{{"numerator":{{"stat_var":"dcid:{ref}"}}}}'
 
-    shown = named_facts(facts, labels)
+    shown = with_names([{"label": f"{ref}, Kenya", "unit": unit, "value": 1}], labels)
 
-    assert shown["series"][0]["label"] == f"{name}, Kenya"
-    assert json.loads(shown["series"][0]["unit"]) == {"numerator": {"stat_var": name}}
-    assert shown["preview"][0]["variable"] == name
-    assert shown["rows_sha256"] == facts["rows_sha256"]
+    assert shown[0]["label"] == f"{name}, Kenya"
+    assert json.loads(shown[0]["unit"]) == {"numerator": {"stat_var": name}}
+    assert shown[0]["value"] == 1
     assert not _ID.search(json.dumps(shown))
 
 
-def test_a_calculation_that_cannot_be_read_has_the_general_word() -> None:
-    refs = dict.fromkeys((_REF, f"{_AID}.Count_Person", "Count_Person"))
-    labels = variable_labels(refs, version=None, datasets=None, enrichment=_Labels(), deadline=None)
-    assert labels == {_REF: CALCULATED, f"{_AID}.Count_Person": CALCULATED}
+def test_a_reader_has_the_names_that_the_version_records() -> None:
+    names = {_REF: "Aid per person", "A": "Rank by aid", "code/health": "Health, alone"}
+    version = _version(_OVER, {"aid": _AID}, build=BuildFacts(names=names))
+    unit = f'{{"numerator":{{"stat_var":"dcid:{_OTHER}"}}}}'
+
+    read = variable_labels(
+        (_REF, "A", "B"), codes=("code/health", "code/x"), version=version, units=(unit,)
+    )
+
+    assert read == {**names, _OTHER: CALCULATED}
+    assert variable_labels((_REF, "A"), version=None) == {_REF: CALCULATED}
 
 
 def test_a_unit_names_a_step_only_where_it_is_surely_the_one(named) -> None:
@@ -1109,8 +1122,7 @@ def test_a_quoted_name_leaves_the_text_of_a_unit_readable() -> None:
     unit = f'{{"numerator":{{"stat_var":"dcid:{_REF}"}}}}'
     name = 'Aid "in kind"'
 
-    shown = named_facts({"series": [{"label": _REF, "unit": unit}]}, {_REF: name})
+    [entry] = with_names([{"label": _REF, "unit": unit}], {_REF: name})
 
-    [entry] = shown["series"]
     assert entry["label"] == name
     assert json.loads(entry["unit"]) == {"numerator": {"stat_var": name}}

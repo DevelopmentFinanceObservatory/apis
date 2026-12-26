@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.contract import warning_codes, warning_params
 from dfo_apis.v2.answer.served_warnings import DROPPED, NOT_EMITTED, PUBLIC_DETAIL
-from dfo_apis.v2.contract import warning_codes, warning_params
 from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 from search.engine.codes import WARNING_CODES
 from tests.apis.search.guards.test_codes_registry import (
@@ -45,8 +45,8 @@ def test_the_codes_dropped_as_not_emitted_are_the_dropped_codes_no_engine_path_e
 
 def _codes_of_built_warnings() -> set[str]:
     """The code of each warning the materialiser and Datasets make: a dict display or a call
-    with a `code` and a `severity`, or a `code_warning` call. A code held in a variable that is
-    no module constant is one passed on from such a place."""
+    with a `code` and a `severity`, a `code_warning` call, or the `code` of a `Finding` class. A
+    code held in a variable that is no module constant is one passed on from such a place."""
     root = Path(__file__).parents[4]
     sources = [
         path
@@ -67,6 +67,7 @@ def _codes_of_built_warnings() -> set[str]:
     }
     found: set[str] = set()
     for node in (node for tree in trees for node in ast.walk(tree)):
+        members: dict[object, ast.expr]
         match node:
             case ast.Dict():
                 members = {
@@ -74,6 +75,15 @@ def _codes_of_built_warnings() -> set[str]:
                     for key, value in zip(node.keys, node.values, strict=True)
                     if isinstance(key, ast.Constant)
                 }
+            case ast.ClassDef(bases=[ast.Name(id="Finding")], body=body):
+                members = {
+                    target.id: statement.value
+                    for statement in body
+                    if isinstance(statement, ast.Assign)
+                    for target in statement.targets
+                    if isinstance(target, ast.Name)
+                }
+                members |= {"severity": members["code"]} if "code" in members else {}
             case ast.Call(func=ast.Name(id="code_warning"), args=[code]):
                 members = {"code": code, "severity": code}
             case ast.Call():

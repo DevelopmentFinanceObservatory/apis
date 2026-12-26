@@ -116,12 +116,12 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.facts import (
-    FACTS_FORMAT,
     citation_facts,
     coverage_facts,
     dimension_facts,
     files_facts,
     series_entries,
+    unit_facts,
     warning_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
@@ -133,6 +133,7 @@ from dfo_apis.datasets.serving.builds.files import (
     recorded_file,
 )
 from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
@@ -157,6 +158,7 @@ from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.stored_facts import BuildFacts, stored_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -169,6 +171,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredVersion,
     manifest_facts_document,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
@@ -711,7 +714,9 @@ def planned_keep(
         read_at=facts.prepared_at,
         release=None,
         release_read_at=facts.prepared_at,
-        facts=pinned_facts(basis.stored, frame, rows_sha256=rows_sha256, files=files),
+        facts=pinned_facts(
+            basis.stored, frame, dataset_id=basis.dataset_id, rows_sha256=rows_sha256, files=files
+        ),
         files=files,
         manifest=manifest_facts_document(facts),
     )
@@ -798,19 +803,27 @@ def pinned_facts(
     stored: StoredVersion,
     frame: Frame,
     *,
+    dataset_id: str,
     rows_sha256: str,
     files: Mapping[FileFormat, RecordedFile],
 ) -> dict[str, object]:
-    """The facts of a version kept from the pinned `frame` of the v1 record `stored`, read
-    with no graph read, marked `facts_format` (`facts.FACTS_FORMAT`): `series` from the
+    """The facts of a version of `dataset_id` kept from the pinned `frame` of the v1 record
+    `stored`, read with no graph read, in their stored form (`stored_facts`): `series` from the
     frame's statistics with each entry labelled by its node ids and each continuation folded
     into the entry it continues, by the rule a build's stored facts use
     (`facts.folded_series`), `coverage` with its span and count from the same statistics and
     its judgement from the record's `incomplete_after`, and `citation`, `dimensions` and
-    `warnings` from the record's manifest."""
+    `warnings` from the record's manifest. What is known of its native units of money is worked out
+    from the record's definition and trace, as a build does (`price_basis.native_prices`)."""
     facts = stored.facts
     assert isinstance(facts, ManifestFacts)
     manifest = stored_manifest(stored)
+    prices = native_prices(
+        dataset_id,
+        identity=cast("Mapping[str, object]", facts.definition.get("identity") or {}),
+        trace=facts.trace,
+        code_index=get_index(),
+    )
     sink = SeriesStatisticsSink(continuing=continued_series_of_trace(facts.trace))
     sink.write(compute_series_statistics_table(frame))
     statistics = sink.finish()
@@ -820,24 +833,22 @@ def pinned_facts(
         price_basis=lambda _stat_var: None,
         continuing=continued_series_of_trace(facts.trace),
     )
-    kept: dict[str, object] = {
-        "facts_format": FACTS_FORMAT,
-        "rows_sha256": rows_sha256,
-        "coverage": coverage_facts(
+    return stored_facts(
+        rows_sha256=rows_sha256,
+        coverage=coverage_facts(
             manifest,
             series=statistics.figures.series,
             judged=facts.incomplete_after is not None,
             span=statistics.figures.span,
         ),
-        "series": series,
-        "series_total": len(series),
-        "citation": citation_facts(manifest),
-        "files": files_facts(files),
-        "dimensions": dimension_facts(manifest),
-    }
-    if manifest.warnings:
-        kept["warnings"] = warning_facts(manifest)
-    return kept
+        series=series,
+        unit=unit_facts(statistics.data, fields={}, price_basis=lambda _stat_var: None),
+        citation=citation_facts(manifest),
+        files=files_facts(files),
+        dimensions=dimension_facts(manifest),
+        warnings=warning_facts(manifest) if manifest.warnings else (),
+        build=BuildFacts(amounts=stored_amounts(prices)),
+    )
 
 
 def missing_objects(

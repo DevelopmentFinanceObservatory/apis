@@ -26,6 +26,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     frame_refs,
     read_build_fields,
     series_entries,
+    unit_facts,
     warning_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
@@ -97,6 +98,45 @@ def test_the_facts_state_the_unit_that_the_data_is_in(unit, basis, label) -> Non
     rows = [(*row[:5], unit_cell_from_json(unit), *row[6:]) for row in _ROWS[:1]]
     (entry,) = series_entries(_statistics(rows), fields=_LABELS, price_basis=lambda _: basis)
     assert entry["unit"] == label
+
+
+_DOLLARS = {"ref": "USDollar", "label": "Constant 2015 US dollars"}
+_CONVERTED = {"currency": "USD", "prices": "constant", "base_year": 2023}
+
+
+@pytest.mark.parametrize(
+    ("cells", "unit"),
+    [
+        (["USDollar", "USDollar"], _DOLLARS),
+        ([_CONVERTED], {**_CONVERTED, "label": "Constant 2023 US dollars"}),
+        (["Percent"], {"ref": "Percent", "label": "Percent"}),
+        (
+            [{"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}],
+            {
+                "numerator": {"ref": "USDollar", "label": "US dollars"},
+                "denominator": {"stat_var": "Count_Person", "label": "Population"},
+            },
+        ),
+        (["USDollar", "Percent"], None),
+        ([None], None),
+    ],
+    ids=["constant-prices", "converted", "percentage", "quotient", "several-units", "no-unit"],
+)
+def test_the_facts_state_the_one_unit_of_the_rows(cells, unit) -> None:
+    rows = [
+        (*row[:5], unit_cell_from_json(cell), *row[6:])
+        for row, cell in zip((_ROWS[0], _ROWS[3]), cells, strict=False)
+    ]
+    labels = {**_LABELS, "Count_Person": {"label": "Population"}, "Percent": {"label": "Percent"}}
+
+    stated = unit_facts(
+        _statistics(rows),
+        fields=labels,
+        price_basis=lambda _: NativeBasis("constant", base_year=2015),
+    )
+
+    assert stated == unit
+    assert not schema_errors("DescriptionUnit", stated)
 
 
 def _CURRENT(_stat_var: object) -> NativeBasis:

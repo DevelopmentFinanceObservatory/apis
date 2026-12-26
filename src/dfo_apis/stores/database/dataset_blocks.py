@@ -331,11 +331,11 @@ def blocked_since(tx: Transaction, read_at: datetime | None) -> list[tuple[str, 
     return [(cast(str, row["dataset_id"]), cast(str, row["version_id"])) for row in rows]
 
 
-def built_from(tx: Transaction, dataset_id: str) -> set[str]:
-    """`dataset_id`, every dataset it is derived from, through others too, and every other id of
-    each: those whose block refuses its builds (`refusing_block`)."""
-    rows = tx.fetch_all(f"{_TREE}SELECT DISTINCT dataset_id FROM tree", ([dataset_id],))
-    return {dataset_id, *(cast(str, row["dataset_id"]) for row in rows)}
+def built_from(tx: Transaction, *dataset_ids: str) -> set[str]:
+    """`dataset_ids`, every dataset they are derived from, through others too, and every other id
+    of each: those whose block refuses their builds (`refusing_block`)."""
+    rows = tx.fetch_all(f"{_TREE}SELECT DISTINCT dataset_id FROM tree", (sorted(dataset_ids),))
+    return {*dataset_ids, *(cast(str, row["dataset_id"]) for row in rows)}
 
 
 def refused_among(tx: Transaction, dataset_ids: Collection[str]) -> frozenset[str]:

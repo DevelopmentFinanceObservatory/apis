@@ -15,6 +15,8 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.kernel.memberships import (
+    Amounts,
+    CountedRows,
     CountedTwice,
     Memberships,
     PlaceOverlap,
@@ -1645,15 +1647,55 @@ def test_a_share_of_the_world_is_sound(place, whole, fault, series, every_series
     assert _fault_of(*sides, index=every_series, role="observationAbout") == fault
 
 
+_EU_DONOR, _EU_MEMBERS = "EuropeanUnionInstitutions", "DACEUMembers"
+_DAC1_MULTILATERAL = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType2000_Nominal"
+_DAC1_BILATERAL = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1015_Nominal"
+_ALL = "DACAllRecipients"
+
+
 @pytest.mark.parametrize(
-    ("donor", "passer", "period", "pays"),
+    ("ours", "donor", "to", "theirs", "period", "funded"),
     [
-        ("country/DEU", "EuropeanUnionInstitutions", "2021", True),
-        ("country/HRV", "EuropeanUnionInstitutions", "2014", True),
-        ("country/HRV", "EuropeanUnionInstitutions", "2012", False),
-        ("country/ARE", "EuropeanUnionInstitutions", "2021", False),
-        ("country/DEU", "InternationalDevelopmentAssociation", "2021", False),
+        (_DAC1_ODA, _FRANCE, None, _DAC1_ODA, "2021", True),
+        (_GRANT_EQUIVALENT, _FRANCE, None, _GRANT_EQUIVALENT, "2021", True),
+        (_NET_ODA, _FRANCE, _ALL, _NET_ODA, "2021", True),
+        (_DAC1_MULTILATERAL, _FRANCE, None, _DAC1_ODA, "2021", True),
+        (_DAC1_MULTILATERAL, _FRANCE, None, _DAC1_MULTILATERAL, "2021", False),
+        (_DAC1_BILATERAL, _FRANCE, None, _DAC1_ODA, "2021", None),
+        (_NET_ODA, _FRANCE, "country/KEN", _NET_ODA, "2021", None),
+        (_HEALTH, _FRANCE, "country/KEN", _HEALTH, "2021", None),
+        (_IMPUTED, _FRANCE, "country/KEN", _NET_ODA, "2021", False),
+        (_DAC1_ODA, _DAC, None, _DAC1_ODA, "2021", True),
+        (_DAC1_ODA, _G7, None, _DAC1_ODA, "2021", True),
+        (_DAC1_ODA, _EU_MEMBERS, None, _DAC1_ODA, "2021", True),
+        (_DAC1_ODA, _UK, None, _DAC1_ODA, "2022", True),
+        (_DAC1_ODA, _US, None, _DAC1_ODA, "2021", None),
+        (_DAC1_ODA, "country/HRV", None, _DAC1_ODA, "2012", None),
+        (_DAC1_ODA, "country/TUR", None, _DAC1_ODA, "2023", True),
     ],
 )
-def test_a_member_state_pays_for_the_aid_of_the_european_union(donor, passer, period, pays):
-    assert counted_twice.funds(donor, passer, period) is pays
+def test_a_figure_with_what_its_donor_pays_the_eu_institutions_beside_their_own(
+    ours, donor, to, theirs, period, funded, every_series
+):
+    """`funded` is `None` where nothing is counted twice, and false where it only may be."""
+    rows = pa.array([0], pa.int32())
+    parts = []
+    for series, giver in ((theirs, _EU_DONOR), (ours, donor)):
+        cells = {"stat_var": f"dcid:{series}", "time_period": period, "financingProvider": giver}
+        cells |= {} if to is None else {"financingRecipient": to}
+        source = pa.table({name: [cell] for name, cell in cells.items()})
+        parts.append(CountedRows(source=source, rows=rows, values=rows, sides=rows))
+    known = counted_twice.run_memberships(
+        codes=every_series,
+        reads=counted_twice.OverlapReads(enrichment=_reads()),
+        roots=[],
+        frames={},
+    )
+    memberships = dataclasses.replace(
+        known, series=counted_twice.series_facts(every_series, unlisted={})
+    )
+
+    found = amounts.counted_twice(Amounts(parts=tuple(parts)), memberships=memberships).found
+
+    assert (found and found.funded) == funded
+    assert not funded or (found.donors, found.refs) == ((donor, _EU_DONOR), ())

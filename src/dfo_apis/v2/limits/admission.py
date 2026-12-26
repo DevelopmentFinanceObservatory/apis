@@ -6,7 +6,11 @@ count of it (`SpendLedger.count`). Route 4 admits a question or parts as `answer
 count adds the answer's parts with its first reservation (`spend.RequestSpend`), and a `base`
 as `read-heavy`. Route 7 admits every options read as `read-heavy`, route 5 every definition
 post as `write`, and route 8 every version request as `build`
-(`runtime.DatasetsRuntime.admission`).
+(`runtime.DatasetsRuntime.admission`). The daily count of `build` adds one for each build a
+request starts, taken just before its job is written (`take_build`) and given back when the
+request writes none (`give_back_build`), so a stored version, a joined job and a refusal add
+nothing. Route 11 has no per-minute rate: `count_file` adds each
+file redirect of an anonymous caller to its daily count, once the file's URL is signed.
 
 A daily count the store cannot write is skipped and the request is served, since a read is
 answered without a row. Over a limit the request is refused: `429 rate_limited` for the
@@ -26,12 +30,19 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 
 from starlette.requests import Request
 
 from dfo_apis.v2.access import BearerRefused
 from dfo_apis.v2.callers import V2Caller
-from dfo_apis.v2.limits.ledger import ANSWER_CLASS, SpendLedger, Window
+from dfo_apis.v2.limits.ledger import (
+    ANSWER_CLASS,
+    BUILD_CLASS,
+    FILE_CLASS,
+    SpendLedger,
+    Window,
+)
 from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited
 from dfo_apis.v2.problems import record_rate_headers
 
@@ -121,6 +132,31 @@ class Admission:
         """
         if metered_class != ANSWER_CLASS:
             await asyncio.to_thread(self.ledger().count, caller, 1, metered_class=metered_class)
+
+    def take_build(self, caller: V2Caller) -> date | None:
+        """Add the build a request is about to start to `caller`'s daily count, and return the
+        day that counted it, or `None` when the count was skipped. Blocks on the store.
+
+        Raises:
+            CountExhausted: the daily count is at its limit.
+        """
+        return self.ledger().take(caller, 1, metered_class=BUILD_CLASS)
+
+    def give_back_build(self, caller: V2Caller, day: date | None) -> None:
+        """Take off a build that `take_build` counted on `day` and the request did not start.
+        Blocks on the store."""
+        if day is not None:
+            self.ledger().give_back(caller, 1, day=day, metered_class=BUILD_CLASS)
+
+    def count_file(self, caller: V2Caller) -> None:
+        """Add one file redirect to an anonymous `caller`'s daily count. No other tier has a
+        limit on them. Blocks on the store, so it runs in a route's worker thread.
+
+        Raises:
+            CountExhausted: the daily count is at its limit.
+        """
+        if caller.anonymous:
+            self.ledger().count(caller, 1, metered_class=FILE_CLASS)
 
 
 __all__ = ["Admission", "Admitted"]

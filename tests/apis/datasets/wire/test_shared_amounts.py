@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
-from dfo_analysis_engine.kernel.memberships import SeriesRelation
+from dfo_analysis_engine.kernel.memberships import CountedTwice, SeriesRelation
+from dfo_apis.contract import document, warning_codes
 from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP,
+    REFUSED_REASONS,
+    STORED_FAULTS,
     SharedAmountsCause,
     SharedAmountsRefusal,
     added_over_years_message,
     amount_added_twice,
     amount_of,
+    own_figure_message,
     passed_on_message,
+    places_overlap_message,
     series_counted_twice,
     series_overlap_message,
     series_unchecked_message,
@@ -23,7 +30,6 @@ from dfo_apis.datasets.wire.shared_amounts import (
     years_unchecked_message,
 )
 from dfo_apis.v2.codes import error_body, stored_problem
-from dfo_apis.v2.contract import document, warning_codes
 
 EQUAL, INCLUDES, OVERLAPS, NOT_KNOWN = (
     SeriesRelation.EQUAL,
@@ -75,7 +81,7 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str, tuple[str, ...]]] = [
         stock_added_over_years("Debt stock"),
         "stock_added_over_years",
         "Debt stock is an amount at one date, such as a debt owed at the end of a year, so "
-        "adding years counts the same money again. Use "
+        "adding years counts the same money more than once. Use "
         'the latest year, or send operation "mean".',
         ("Debt stock",),
     ),
@@ -84,7 +90,7 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str, tuple[str, ...]]] = [
         "stock_added_over_years",
         "Total debt is an amount at one date, such as a debt owed at the end of a year, and "
         "includes Long-term debt, so adding years counts "
-        'the same money again. Use the latest year, or send operation "mean".',
+        'the same money more than once. Use the latest year, or send operation "mean".',
         ("Total debt", "Long-term debt"),
     ),
     (
@@ -165,7 +171,7 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str, tuple[str, ...]]] = [
         stock_added_over_years(""),
         "stock_added_over_years",
         "A series is an amount at one date, such as a debt owed at the end of a year, so adding "
-        'years counts the same money again. Use the latest year, or send operation "mean".',
+        'years counts the same money more than once. Use the latest year, or send operation "mean".',
         (),
     ),
     (
@@ -195,6 +201,12 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
     assert AMOUNTS_OVERLAP in warning_codes()
 
 
+def test_every_certain_cause_gives_a_held_chart_a_reason_of_the_contract() -> None:
+    drawn_on = document()["components"]["schemas"]["Component"]["properties"]["drawn_on"]
+    assert REFUSED_REASONS.keys() == {*SharedAmountsCause, *STORED_FAULTS}
+    assert set(REFUSED_REASONS.values()) == set(drawn_on["properties"]["stale_reason"]["enum"])
+
+
 @pytest.mark.parametrize(
     ("message", "text"),
     [
@@ -216,7 +228,7 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
         (
             series_overlap_message(("Aid", "External debt"), NOT_KNOWN),
             "A figure here adds up or averages Aid and External debt. It could not be checked "
-            "whether they include the same amounts, so the figure may count the same amounts "
+            "whether they include the same amounts, so the figure may count some amounts "
             "twice.",
         ),
         (
@@ -232,7 +244,7 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
         (
             series_overlap_message(SAME, NOT_KNOWN),
             "A figure here adds up or averages two series named Grants. It could not be checked "
-            "whether they include the same amounts, so the figure may count the same amounts "
+            "whether they include the same amounts, so the figure may count some amounts "
             "twice.",
         ),
         (
@@ -249,6 +261,27 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
             "A figure here adds up or averages Imputed aid from France and Outflows from World "
             "Bank for 2021. One of the two donors may pass on money the other gave it, so the "
             "figure may count the same amounts twice.",
+        ),
+        (
+            passed_on_message(
+                ("Total ODA from France", "Total ODA from EU Institutions"),
+                ("France", "EU Institutions"),
+                period="2021",
+                funded="itself",
+            ),
+            "A figure here adds up or averages Total ODA from France and Total ODA from EU "
+            "Institutions for 2021. France's figure includes what it pays to the EU "
+            "Institutions, which their own figure counts again.",
+        ),
+        (
+            passed_on_message(
+                ("Total ODA from DAC countries", "Total ODA from EU Institutions"),
+                ("DAC countries", "EU Institutions"),
+                funded="by_members",
+            ),
+            "A figure here adds up or averages Total ODA from DAC countries and Total ODA from "
+            "EU Institutions. The DAC countries' figure includes what its EU members pay to the "
+            "EU Institutions, which their own figure counts again.",
         ),
         (
             passed_on_message(
@@ -277,18 +310,19 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
         (
             years_unchecked_message(),
             "It could not be checked whether an amount at one date, such as a debt owed at the end of a year, "
-            "is added over several years here, so the figure may count the same amounts more than "
+            "is added over several years here, so the figure may count some amounts more than "
             "once.",
         ),
         (
             share_unchecked_message(),
-            "It could not be checked whether the whole of a share here includes all of its part, "
+            "It could not be checked whether the total of a share here includes all of its part, "
             "so the figure may not be a true share.",
         ),
         (
             added_over_years_message("Population", "people"),
             "A figure here adds up Population over several years. Population is a count at one "
-            "date, so the figure may count the same people more than once.",
+            "date, so the figure adds the same people once for each year. It is in person-years, and is "
+            "not a number of people.",
         ),
         (
             added_over_years_message("Debt stock", "money", certain=True),
@@ -300,14 +334,13 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
             added_over_years_message("Reserves", "not_known"),
             "A figure here adds up Reserves over several years. It could not be checked whether "
             "Reserves is an amount at one date, such as a debt owed at the end of a year, "
-            "so the figure may count the same amounts more than "
+            "so the figure may count some amounts more than "
             "once.",
         ),
         (
             share_unsettled_message("Commitments", "Disbursements", partly=True),
             "A figure here gives Commitments as a share of Disbursements. Disbursements includes "
-            "only some of Commitments, so the figure may not be a true share. To divide one by the "
-            'other as a ratio, send operation "quotient".',
+            "only some of Commitments, so the figure may not be a true share.",
         ),
         (
             share_unsettled_message(
@@ -320,7 +353,7 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
             ),
             "A figure here gives Education aid as a share of Total ODA. Total ODA has no amount from "
             "Saudi Arabia for 2018, which Education aid includes, so the figure may not be a true "
-            'share. To divide one by the other as a ratio, send operation "quotient".',
+            "share.",
         ),
         (
             share_unsettled_message(
@@ -330,18 +363,81 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
             "A figure here gives Total ODA from Gates Foundation as a share of Total ODA from "
             "official donors. It could not be checked whether Total ODA from official donors "
             "includes all of Total ODA from Gates Foundation, so the figure may not be a true "
-            'share. To divide one by the other as a ratio, send operation "quotient".',
+            "share.",
         ),
         (
             share_unsettled_message("Saudi Arabia", "All donors"),
             "A figure here gives Saudi Arabia as a share of All donors. It could not be checked "
             "whether All donors includes all of Saudi Arabia, so the figure may not be a true "
-            'share. To divide one by the other as a ratio, send operation "quotient".',
+            "share.",
         ),
     ],
 )
 def test_a_caution_names_the_series_and_what_is_known_of_them(message: str, text: str) -> None:
     assert message == text
+
+
+_NAMES = {"Earth": "World", "country/KEN": "Kenya", "geo/1": "Georgia", "geo/2": "Georgia"}
+
+
+@pytest.mark.parametrize(
+    ("found", "says"),
+    [
+        (
+            CountedTwice(refs=("Earth", "country/KEN"), member="country/KEN"),
+            "World includes Kenya, so the figure counts Kenya twice.",
+        ),
+        (
+            CountedTwice(refs=("Earth", "x/1"), member="x/1", taken_away=True),
+            "World includes that place, so the figure takes the same amounts away twice.",
+        ),
+        (
+            CountedTwice(refs=("x/1", "country/KEN"), member="country/KEN"),
+            "That place includes Kenya, so the figure counts Kenya twice.",
+        ),
+        (
+            CountedTwice(refs=("x/1", "x/2"), member="x/2", dimension="financingProvider"),
+            "averages two donors without a name. One of the two includes the other, so",
+        ),
+        (
+            CountedTwice(refs=("geo/1", "geo/2"), member="geo/2", in_some_years="geo/1"),
+            "two places named Georgia. One of the two may include the other in some years only, so "
+            "the figure may count the same amounts twice.",
+        ),
+        (
+            CountedTwice(refs=("Earth", "x/1"), member="country/KEN"),
+            "Both include Kenya, so the figure counts Kenya twice.",
+        ),
+        (
+            CountedTwice(refs=("Earth", "geo/1"), member="x/1", in_some_years="geo/1"),
+            "Georgia may include a place without a name in some years only, so",
+        ),
+        (
+            CountedTwice(refs=("Earth", "x/1"), period="2021"),
+            "World and a place without a name for 2021. It could not be checked whether",
+        ),
+        (
+            CountedTwice(refs=("x/1", "x/1"), member="x/1", dimension="financingRecipient"),
+            "counts a recipient without a name more than once",
+        ),
+    ],
+)
+def test_a_caution_of_two_places_says_what_is_counted_twice_and_shows_no_id(
+    found: CountedTwice, says: str
+) -> None:
+    named = {ref: _NAMES[ref] for ref in (*found.refs, found.member) if ref in _NAMES}
+    message = places_overlap_message(dataclasses.replace(found, names=named))
+
+    assert says in message
+    assert "/" not in message
+
+
+def test_the_figure_of_a_place_without_a_name_is_not_given_an_id() -> None:
+    named = own_figure_message("Honduras", "5", period="2020", role="observationAbout")
+    unnamed = own_figure_message("", "5", period="2020", role="financingProvider")
+
+    assert named.startswith("Honduras' own figure for 2020, 5,")
+    assert unnamed.startswith("A donor without a name has its own figure for 2020, 5,")
 
 
 @pytest.mark.parametrize(

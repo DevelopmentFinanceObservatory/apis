@@ -171,10 +171,20 @@ def _unknown_members(name: str, instance: dict[str, Any]) -> set[tuple[str, str]
         ("Component", {"cite": {}}, "$", "cite"),
         ("Component", {"payload": {"chart": {}}}, "$.payload", "chart"),
         ("Node", {"detail": {}}, "$", "detail"),
+        ("ComponentStored", {"payload": {"rows": []}}, "$", "payload"),
+        ("ComponentStored", {"drawn_on": {"stale": True}}, "$.drawn_on", "stale"),
+        ("Component", {"withdrawn": True}, "$", "withdrawn"),
     ],
-    ids=["component-cite", "component-payload-chart", "node-detail"],
+    ids=[
+        "component-cite",
+        "component-payload-chart",
+        "node-detail",
+        "stored-payload",
+        "stored-stale",
+        "component-withdrawn",
+    ],
 )
-def test_the_strict_document_refuses_a_removed_member_where_a_response_names_the_base(
+def test_the_strict_document_refuses_a_member_of_another_form_or_of_none(
     name: str, instance: dict[str, Any], path: str, member: str
 ) -> None:
     found = _unknown_members(name, instance)
@@ -182,7 +192,8 @@ def test_the_strict_document_refuses_a_removed_member_where_a_response_names_the
 
 
 def test_the_first_party_drawing_keeps_its_chart() -> None:
-    assert _unknown_members("ComponentDrawing", {"payload": {"chart": {}}}) == set()
+    card = {"payload": {"chart": {}}}
+    assert _unknown_members("ComponentDrawing", {**card, "items": [card]}) == set()
 
 
 _CONDITIONS = frozenset({"if", "then", "else", "not", "contains", "dependentSchemas"})
@@ -297,6 +308,7 @@ _ECHOED = "the caller's own definition or request members, served back as they w
 # with the reason the service sends none of their members every time.
 _UNREQUIRED_BY_DESIGN: dict[str, str] = {
     "Problem/params": "the members depend on the code and its cause",
+    "ProblemParams": "the members depend on the code and its cause",
     "Refusal/params": "the members depend on the code",
     "AlternativeScope/params": "the members depend on the reason",
     "Coverage": "each member is left out where the answer cannot count it (projection._coverage)",
@@ -426,7 +438,7 @@ _ALWAYS_SENT: dict[str, frozenset[str]] = {
     "AlternativeScope": frozenset({"active", "available"}),
     "DatasetRef": frozenset({"href"}),
     "VersionRef": frozenset({"built_at", "href"}),
-    "VersionFacts": frozenset({"facts_format", "cite_as"}),
+    "VersionFacts": frozenset({"cite_as"}),
     "FileDigest": frozenset({"state"}),
     "FileLink": frozenset({"state"}),
     "JobQueued": frozenset({"kind", "dataset", "progress", "created_at"}),
@@ -434,8 +446,11 @@ _ALWAYS_SENT: dict[str, frozenset[str]] = {
     "JobSucceeded": frozenset({"kind", "dataset", "progress", "created_at"}),
     "JobFailed": frozenset({"kind", "dataset", "progress", "created_at"}),
     "JobOther": frozenset({"kind", "dataset", "progress", "created_at"}),
-    "OptionBaseYear": frozenset({"active"}),
-    "Component": frozenset({"revisions", "published", "listed", "created_at"}),
+    **dict.fromkeys(
+        ("OptionEntity", "OptionFacet", "OptionSlot", "OptionCurrency"), frozenset({"edits"})
+    ),
+    "OptionBaseYear": frozenset({"active", "edits"}),
+    "ComponentBase": frozenset({"revisions", "published", "listed", "created_at"}),
 }
 
 

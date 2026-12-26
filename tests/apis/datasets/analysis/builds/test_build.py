@@ -1,9 +1,11 @@
-"""The derived build's facts (`build.derived_facts`) over frames the engine computed, and the
+"""The derived build's facts (`derived_version.derived_facts`) over frames the engine computed, and the
 continuations a derived build reads from the versions under its inputs
 (`stored_inputs.input_continuations`)."""
 
 from __future__ import annotations
 
+import csv
+import io
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import replace
@@ -11,40 +13,53 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pyarrow.compute as pc
+import pyarrow.parquet as pq
 import pytest
+from dfo_spec_kit.identity.core import IdentityError
 
-from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES, Checked
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.kernel.memberships import Checked
+from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
-from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.build import (
-    Recorded,
-    StoredVersions,
-    derived_facts,
-    half_start,
-    resolution,
+from dfo_apis.contract import warning_params
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.analysis.builds import growth_starts, stored_versions
+from dfo_apis.datasets.analysis.builds.derived_version import derived_facts, unworded
+from dfo_apis.datasets.analysis.builds.findings import (
+    TotalsCut,
+    TotalsLeftOut,
+    cells_short,
+    keys_left_out,
+    parties_left_out,
+    years_lacking,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.growth_starts import half_start
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded, resolution
+from dfo_apis.datasets.analysis.builds.run import Run
+from dfo_apis.datasets.analysis.builds.share_amounts import share_amounts
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.version_frames import without_columns
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, encode_version_files
+from dfo_apis.datasets.serving.builds.later_files import csv_table_schema
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
-from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
+from dfo_apis.stores.database.stored_facts import SERVED_PERIODS, BuildFacts, served_periods
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
-from dfo_apis.v2.contract import warning_params
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import inputs_of, no_store
+from tests.apis.datasets.analysis.builds._inputs import inputs_of, no_store, warnings_of
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import facts_of, schema_errors
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
@@ -99,13 +114,13 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
         fields={"country/KEN": {"label": "Kenya"}},
         files=_FILES,
         release="r",
-        resolved=None,
+        build=BuildFacts(),
         continuing=(_ESTIMATED,),
     )
 
     assert facts["series_total"] == facts["coverage"]["series"] == 1
     # Stored facts carry their format; route 10 renders the inputs from the version row.
-    assert facts["facts_format"] == 1
+    assert facts["facts_format"] == 2
     assert "inputs" not in facts
     (kenya,) = facts["series"]
     assert (kenya["first"], kenya["latest"]) == (
@@ -115,24 +130,22 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
     assert kenya["change_value"] == 80.0
 
 
-@pytest.mark.parametrize(
-    "resolved",
-    [
-        {"from": {"grown": "2015"}},
-        {"period": "2021", "rule": "half1", "left_out": [], "from": {"grown": "2015"}},
-    ],
-)
-def test_the_facts_state_every_resolved_period_with_the_growth_starts(resolved):
-    facts = derived_facts(
-        lambda: iter([_filtered_frame()]),
-        rows_sha256="0" * 64,
-        fields={},
-        files=_FILES,
-        release="r",
-        resolved=resolved,
-    )
+_HALF = {"period": "2021", "rule": "half1", "left_out": []}
 
-    assert facts["resolved_periods"] == resolved
+
+@pytest.mark.parametrize(
+    ("resolved", "served"),
+    [
+        (None, None),
+        ({"from": {"grown": "2015"}}, {"from": {"grown": "2015"}}),
+        ({**_HALF, "newer": {"period": "2022", "without": []}}, _HALF),
+        ({"latest_years": [], SERVED_PERIODS: _HALF}, _HALF),
+        ({"latest_years": []}, None),
+    ],
+    ids=["none", "growth-start", "newer-period", "base", "base-of-several-periods"],
+)
+def test_a_reader_gets_the_periods_that_the_row_of_a_version_has(resolved, served):
+    assert served_periods(resolved) == served
 
 
 @pytest.mark.parametrize(
@@ -150,7 +163,7 @@ def test_the_facts_name_the_unit_with_its_prices(basis, unit):
         fields={},
         files=_FILES,
         release="r",
-        resolved=None,
+        build=BuildFacts(),
         price_basis={"dcid:SV": basis}.__getitem__,
     )
 
@@ -197,7 +210,7 @@ def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_
             Any,
             SimpleNamespace(
                 version_id="cv_" + "b" * 32,
-                facts={"party_totals_left_out": []},
+                facts=facts_of(party_totals_left_out=[]),
                 resolved_periods=_RECORDED,
             ),
         )
@@ -327,9 +340,8 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
 ):
     # One line holds rows from 1960 and two from 2000, so half the lines first hold a value in
     # 2000. The stored frame names each role by its graph property.
-    monkeypatch.setattr(build, "derived_permit", lambda deps: lambda price: nullcontext())
-    monkeypatch.setattr(build.pricing, "analysis", lambda **kw: None)
-    monkeypatch.setattr(build.pricing, "class_cap", lambda ledger: None)
+    monkeypatch.setattr(pricing, "analysis", lambda **kw: None)
+    monkeypatch.setattr(pricing, "class_cap", lambda ledger: None)
     rows = [("dcid:SV", "country/AAA", str(year), 1.0) for year in range(1960, 2021, 10)]
     rows += [
         ("dcid:SV", code, str(year), 1.0)
@@ -340,16 +352,25 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
     definition = {
         "identity_version": 2,
         "inputs": {"aid": _A.dataset_id},
-        "steps": [{"as": "g", "op": "growth", "input": "aid", "period": {"to": "latest"}}],
+        "steps": [
+            {
+                "as": "g",
+                "op": "growth",
+                "input": "aid",
+                "operation": "relative",
+                "period": {"to": "latest"},
+            }
+        ],
     }
 
-    start = build._start(
+    start = growth_starts._start(
         definition,
         "aid",
         versions={"aid": _A},
         lines={"aid": Lines(keys=frozenset({word}), base=True)},
         source=_StoredFrame(frame),
-        deps=SimpleNamespace(materialise_ledger=None),
+        permit=lambda price: nullcontext(),
+        ledger=None,
     )
 
     assert start == "2000"
@@ -363,26 +384,80 @@ def test_a_growth_start_is_priced_for_no_amounts(monkeypatch):
         prices.append(price.bytes)
         return nullcontext()
 
-    monkeypatch.setattr(build, "derived_permit", lambda deps: permit)
     flows: list[_Row] = [("country/DEU", year, 3.0) for year in ("2019", "2020")]
     summed = _sum("provider", name="s")
-    grown = {"as": "g", "op": "growth", "input": "s", "period": {"to": "latest"}}
+    grown = {
+        "as": "g",
+        "op": "growth",
+        "input": "s",
+        "operation": "relative",
+        "period": {"to": "latest"},
+    }
     definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [summed, grown]}
 
     def start() -> str:
-        return build._start(
+        return growth_starts._start(
             definition,
             "s",
             versions={"a": _A},
             lines=_lines(_PROVIDER),
             source=flow_source(_PROVIDER, flows).reading(definition),
-            deps=cast(Any, SimpleNamespace(materialise_ledger=None)),
+            permit=permit,
+            ledger=None,
         )
 
     assert start() == "2019"
-    monkeypatch.setattr(build.pricing, "AMOUNT_BYTES_PER_ROW", 0)
+    monkeypatch.setattr(pricing, "AMOUNT_BYTES_PER_ROW", 0)
     start()
     assert prices[0] == prices[1]
+
+
+def test_the_start_of_an_input_is_read_once_for_the_growths_over_it(monkeypatch):
+    """The year each growth ends in is still checked against it."""
+    read: list[str] = []
+    monkeypatch.setattr(
+        growth_starts, "_start", lambda definition, name, **_: read.append(name) or "2015"
+    )
+    ends = {"g": "latest", "h": 2020, "i": 2015}
+    steps = [
+        {"as": name, "op": "growth", "input": "a", "operation": "relative", "period": {"to": end}}
+        for name, end in ends.items()
+    ]
+
+    def starts(*of: dict[str, Any]) -> dict[str, str]:
+        definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [*of]}
+        return growth_starts.growth_starts(
+            definition,
+            recorded={},
+            versions={"a": _A},
+            lines=_lines(_PROVIDER),
+            source=flow_source(_PROVIDER, []).reading(definition),
+            permit=lambda price: nullcontext(),
+            ledger=None,
+        )
+
+    assert starts(*steps[:2]) == {"g": "2015", "h": "2015"}
+    assert read == ["a"]
+    with pytest.raises(PeriodReversed):
+        starts(*steps)
+
+
+def test_each_run_starts_with_nothing_found_beside_what_the_runs_of_its_build_share():
+    built = flow_source(_PROVIDER, [])
+    built.run.adds_reporters.add("cv")
+
+    again = built.reading({"inputs": {}, "steps": [_sum("provider")]})
+
+    assert again.run == Run()
+    assert again.shared is built.shared
+
+
+def test_a_version_is_stored_without_a_sentence_only_where_its_words_do_not_fit():
+    """A fault of the code that makes them fails the build."""
+    with unworded("cv"):
+        raise IdentityError("/steps/0", "no such step")
+    with pytest.raises(KeyError), unworded("cv"):
+        raise KeyError("label")
 
 
 _WORDS = {
@@ -406,7 +481,7 @@ class _Flows(StoredVersions):
             dataset_id=self.dataset_id,
             version_id=version_id,
             inputs={},
-            facts={},
+            facts=facts_of(),
             manifest={},
         )
 
@@ -457,7 +532,8 @@ def _evaluated(
         lines=lines or _lines(roles),
     )
     source = flow_source(roles, flows).reading(definition)
-    computed = compute_analysis(request, source=source, memberships=source.memberships)
+    memberships = replace(source.memberships, states_result=True)
+    computed = compute_analysis(request, source=source, memberships=memberships)
     return computed.evaluation, definition
 
 
@@ -478,9 +554,7 @@ def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dic
         tuple(row[key] for key in keys): pytest.approx(row["value"])
         for row in frame.table.to_pylist()
     }
-    warnings = build.left_out_warnings(
-        build.parties_left_out(evaluation.steps), definition=definition, fields={}
-    )
+    warnings = warnings_of(parties_left_out(evaluation.steps), sides=_sides(definition))
     return figures, warnings
 
 
@@ -572,8 +646,8 @@ def test_a_step_counts_the_members_one_side_alone_has(step, left_out):
         {"as": "s", "input": "us", "of": "uk", **step},
     )
 
-    warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition),
+    warnings = warnings_of(
+        keys_left_out(evaluation, definition=definition),
         sides=_sides(definition),
         fields={"country/KEN": {"label": "Kenya"}},
     )
@@ -627,8 +701,8 @@ def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_mat
         _FLOW, flows, *steps, {"as": "s", "input": "us", "of": "uk", **step}
     )
 
-    warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
+    warnings = warnings_of(
+        keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
 
     assert [
@@ -661,8 +735,8 @@ def test_a_member_a_quotient_would_divide_by_zero_is_named():
         _FLOW, flows, *steps, {**share, "match": "keyed", "operation": "quotient"}
     )
 
-    [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
+    [warning] = warnings_of(
+        keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     params = warning["params"]
 
@@ -682,8 +756,8 @@ def test_a_combination_left_out_names_no_member_that_keeps_other_rows():
     both = {"as": "s", "op": "compare", "input": "a", "of": "part"}
     evaluation, definition = _evaluated(_FLOW, flows, part, both)
 
-    [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
+    [warning] = warnings_of(
+        keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     params = warning["params"]
 
@@ -710,15 +784,150 @@ def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(opera
     evaluation, definition = _evaluated(_FLOW, flows, kept, share)
 
     assert evaluation.frame.table.num_rows == 1
-    assert [entry.parties for entry in build.parties_left_out(evaluation.steps)] == [
+    assert [entry.parties for entry in parties_left_out(evaluation.steps)] == [
         ("DACCountriesTotal",)
     ]
-    assert build.keys_left_out(evaluation, definition=definition) == []
+    assert keys_left_out(evaluation, definition=definition) == []
+
+
+def _amounts(flows: list[_Row], *steps: dict) -> dict[tuple, float]:
+    """The value of each row that `steps` give, by its recipient, where it has one, and period."""
+    rows = _evaluated(_RECIPIENT, flows, *steps)[0].frame.table.to_pylist()
+    return {(row.get("financingRecipient"), row["time_period"]): row["value"] for row in rows}
+
+
+def _kept(name: str, *recipients: str) -> dict:
+    where = {"column": "recipient", "in": list(recipients)}
+    return {"as": name, "op": "filter", "input": "a", "where": where}
+
+
+@pytest.mark.parametrize("by_recipient", [False, True], ids=["over-years", "by-recipient"])
+def test_a_share_states_the_two_amounts_of_each_row_beside_it(by_recipient):
+    """Every place has other years, and in 2022 the whole has no figure."""
+    nga, uga, ken = "country/NGA", "country/UGA", "country/KEN"
+    flows = [
+        *((nga, str(year), 10.0 + year - 2019) for year in (2022, 2020, 2019, 2021)),
+        *((uga, str(year), 30.0 + year - 2019) for year in (2021, 2019)),
+        (ken, "2020", 50.0),
+    ]
+    part = _kept("part", nga, uga) if by_recipient else _kept("part", nga)
+    whole = _kept("whole", uga, ken)
+    share = {"as": "share", "op": "share", "input": "part", "of": "whole"}
+    share |= {"by": "recipient", "match": "pooled"} if by_recipient else {}
+
+    evaluation, _ = _evaluated(_RECIPIENT, flows, part, whole, share)
+
+    assert evaluation.divided is not None
+    amounts = share_amounts(evaluation.divided, known=evaluation.known, fields={})
+    party = [name for name in evaluation.frame.columns if "_party_" in name]
+    frame = without_columns(evaluation.frame, party)
+    files = encode_version_files(
+        lambda: iter([frame]),
+        enrichment=replace(NO_ENRICHMENT, amounts=amounts.values),
+        formats=("parquet", "data", "csv"),
+    )
+    rows = pq.read_table(io.BytesIO(files["data"])).to_pylist()
+    parts = _amounts(flows, part)
+    wholes = _amounts(flows, whole, _sum(source="whole"))
+    assert {row["time_period"] for row in rows} == {"2019", "2020", "2021"}
+    assert len(rows) == (5 if by_recipient else 3)
+    for row in rows:
+        place, year = row.get("financingRecipient", nga), row["time_period"]
+        assert (row["part_value"], row["whole_value"]) == (parts[place, year], wholes[None, year])
+        assert row["value"] == pytest.approx(100 * row["part_value"] / row["whole_value"])
+    header, *lines = csv.reader(io.StringIO(files["csv"].decode("utf-8-sig")))
+    assert header[-2:] == ["part_value", "whole_value"]
+    assert [[float(cell) for cell in line[-2:]] for line in lines] == [
+        [row["part_value"], row["whole_value"]] for row in rows
+    ]
+    # A calculation and the id of the version read the canonical rows, which stay as they are.
+    assert (
+        files["parquet"]
+        == encode_version_files(
+            lambda: iter([frame]), enrichment=NO_ENRICHMENT, formats=("parquet",)
+        )["parquet"]
+    )
+    schema = csv_table_schema(io.BytesIO(files["parquet"]), header)
+    assert {each["type"] for each in schema["fields"][-2:]} == {"number"}
+    assert amounts.unit is not None and amounts.unit["ref"] == "USD"
+
+
+def _divided(evaluation: Evaluation) -> list[tuple]:
+    """The recipient, the period and the two amounts of each row, in the order of the rows."""
+    assert evaluation.divided is not None
+    rows = evaluation.frame.table.to_pylist()
+    amounts = evaluation.divided.rows.to_pylist()
+    return [
+        (row["financingRecipient"], row["time_period"], each["part"], each["whole"])
+        for row, each in zip(rows, amounts, strict=True)
+    ]
+
+
+_OF_2020 = {"column": "period", "comparison": "=", "value": 2020}
+_NGA_2020 = ("country/NGA", "2020", 30.0, 40.0)
+_NGA_2021 = ("country/NGA", "2021", 10.0, 50.0)
+_UGA_2021 = ("country/UGA", "2021", 40.0, 50.0)
+
+
+@pytest.mark.parametrize(
+    ("step", "amounts"),
+    [
+        ({"op": "filter", "where": _OF_2020}, [_NGA_2020, ("country/UGA", "2020", 10.0, 40.0)]),
+        ({"op": "rank", "limit": 1, "period": 2021}, [_UGA_2021]),
+        ({"op": "rank", "limit": 1, "period": "all", "per_period": True}, [_NGA_2020, _UGA_2021]),
+        ({"op": "rank", "limit": 5, "period": "all", "operation": "max"}, None),
+        (
+            {
+                "op": "rank",
+                "limit": "all",
+                "period": "all",
+                "per_period": True,
+                "output": "position",
+            },
+            None,
+        ),
+        ({"op": "aggregate", "by": ["recipient", "period"], "operation": "sum"}, None),
+    ],
+    ids=["filter", "rank", "rank-of-each-year", "rank-of-the-largest", "positions", "sum"],
+)
+def test_a_step_that_keeps_rows_of_a_share_keeps_their_amounts(step, amounts):
+    flows = [
+        ("country/NGA", "2020", 30.0),
+        ("country/UGA", "2020", 10.0),
+        ("country/NGA", "2021", 10.0),
+        ("country/UGA", "2021", 40.0),
+    ]
+    share = {"as": "s", "op": "share", "input": "a", "of": "a", "by": "recipient"}
+    by_value = {"by": "value"} if step["op"] == "rank" else {}
+    last = {"as": "last", "input": "s", **by_value, **step}
+
+    evaluation, _ = _evaluated(_RECIPIENT, flows, {**share, "match": "pooled"}, last)
+
+    if amounts is None:
+        assert evaluation.divided is None
+    else:
+        assert sorted(_divided(evaluation)) == amounts
+
+
+def test_a_row_that_is_none_of_a_share_states_no_amount():
+    kenya, uganda = ("country/KEN", "2020", 5.0), ("country/UGA", "2020", 7.0)
+    share = {"as": "s", "op": "share", "input": "a", "of": "a", "by": "recipient"}
+    evaluation, _ = _evaluated(_RECIPIENT, [kenya, uganda], {**share, "match": "pooled"})
+    others = _evaluated(
+        _RECIPIENT, [("country/GHA", "2020", 1.0), uganda], _kept("k", "country/GHA", "country/UGA")
+    )
+    assert evaluation.divided is not None
+
+    beside = evaluation.divided.beside(others[0].frame)
+
+    assert beside is not None
+    assert beside.rows.column("part").to_pylist() == [None, 7.0]
+    assert beside.rows.column("whole").to_pylist() == [None, 12.0]
 
 
 def _left_out(evaluation: Evaluation, definition: dict[str, Any]) -> list[dict]:
-    warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
+    warnings = warnings_of(
+        keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     for warning in warnings:
         assert not schema_errors("Warning", warning)
@@ -894,8 +1103,8 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
     ]
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, {"as": "s", "input": "a", **step})
-    warnings = build.years_warnings(
-        build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)),
+    warnings = warnings_of(
+        years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)),
         sides=_sides(definition),
         fields={},
     )
@@ -945,8 +1154,8 @@ def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present
         roles = _FLOW
 
     evaluation, definition = _evaluated(roles, flows, {"as": "s", "input": "a", **step})
-    warnings = build.cells_warnings(
-        build.cells_short(evaluation, definition=definition, lines=_lines(roles)),
+    warnings = warnings_of(
+        cells_short(evaluation, definition=definition, lines=_lines(roles)),
         sides=_sides(definition),
     )
 
@@ -990,9 +1199,9 @@ def test_a_rank_counts_the_pairs_that_have_a_figure_and_the_years_that_anyone_ha
     rank = {"as": "s", "op": "rank", "input": "a", "by": "value", "period": "all"}
 
     evaluation, definition = _evaluated(_FLOW, flows, {**rank, "per_period": True})
-    short = build.cells_short(evaluation, definition=definition, lines=_lines(_FLOW))
+    short = cells_short(evaluation, definition=definition, lines=_lines(_FLOW))
 
-    [warning] = build.cells_warnings(short, sides=_sides(definition))
+    [warning] = warnings_of(short, sides=_sides(definition))
     assert warning["params"] == {"step": "s", "input": "a", "present": 3, "expected": 9}
     assert "of donor, recipient, and year" in str(warning["detail"])
 
@@ -1020,7 +1229,7 @@ def test_a_code_that_a_member_has_nothing_under_is_no_gap(years, full, op):
 
     def cells(**stated: Any) -> list[tuple[int, int, tuple[str, ...]]]:
         evaluation, definition = _evaluated(roles, flows, step | stated, lines=lines)
-        short = build.cells_short(evaluation, definition=definition, lines=lines)
+        short = cells_short(evaluation, definition=definition, lines=lines)
         return [(found.present, found.expected, found.columns) for found in short]
 
     if full:
@@ -1041,7 +1250,7 @@ def test_an_aggregate_with_one_row_a_line_by_its_columns_has_no_floor_and_no_cau
     evaluation, definition = _evaluated(_RECIPIENT, _SPARSE_YEARS, step)
 
     assert evaluation.frame.num_rows == 3
-    assert build.cells_short(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
+    assert cells_short(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
 
 
 def test_data_of_every_second_year_names_only_the_member_that_missed_a_round():
@@ -1054,7 +1263,7 @@ def test_data_of_every_second_year_names_only_the_member_that_missed_a_round():
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
 
-    [found] = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    [found] = years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
     assert (found.asked, found.present, found.keys) == (5, 3, (("country/NGA",),))
 
 
@@ -1064,7 +1273,7 @@ def test_a_value_of_years_every_member_has_carries_no_caution():
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
 
-    assert build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
+    assert years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
 
 
 @pytest.mark.parametrize("shared", [False, True], ids=["peaks", "shares-of-peaks"])
@@ -1085,7 +1294,7 @@ def test_a_mean_of_each_members_peak_lacks_no_years(shared):
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, *steps)
 
-    lacking = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    lacking = years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
     # The peaks come from 2015 and 2019, and no member has a figure between them.
     assert [entry.step for entry in lacking] == ["peaks"]
 
@@ -1122,7 +1331,7 @@ def test_a_mean_of_amounts_over_each_members_peak_lacks_no_years(divided):
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, *steps)
 
-    lacking = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    lacking = years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
     assert "m" not in {entry.step for entry in lacking}
 
 
@@ -1693,7 +1902,7 @@ def _donors_source(
             for year in totals_alone_in
         ],
     )
-    monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
+    monkeypatch.setattr(stored_versions, "read_version_frame", lambda version, *, reads: frame)
     source = StoredVersions(
         stored_inputs=no_store(definitions={_A.dataset_id: stated}),
         reads={},
@@ -1707,7 +1916,7 @@ def _donors_source(
             dataset_id=_A.dataset_id,
             version_id=_A.version_id,
             inputs={},
-            facts={"dimensions": [{"name": role, "count": len(parties)}]},
+            facts=facts_of(dimensions=[{"name": role, "count": len(parties)}]),
         ),
     )
     return source
@@ -1717,67 +1926,55 @@ _TO_KENYA = {"roles": {"recipient": ["country/KEN"]}}
 
 
 @pytest.mark.parametrize(
-    ("stated", "role", "fields", "total"),
+    ("stated", "role", "total"),
     [
-        pytest.param(_TO_KENYA, "financingProvider", {}, 25.0, id="provider-unstated"),
+        pytest.param(_TO_KENYA, "financingProvider", 25.0, id="provider-unstated"),
         pytest.param(
             {"roles": {"provider": ["country/DEU"]}},
             "financingRecipient",
-            {},
             25.0,
             id="recipient-unstated",
         ),
         pytest.param(
             {"entities": {"financingRecipient": ["country/KEN"]}},
             "financingProvider",
-            {},
             25.0,
             id="version-1-definition",
         ),
         pytest.param(
             {"roles": {"provider": ["DACCountriesTotal", "country/DEU", "country/FRA"]}},
             "financingProvider",
-            {},
             55.0,
             id="bound",
         ),
         pytest.param(
             {**_TO_KENYA, "open_roles": ["provider"], "party_totals": "kept"},
             "financingProvider",
-            {},
             55.0,
             id="kept",
         ),
         pytest.param(
             {"open_roles": ["recipient"], "party_totals": "kept"},
             "financingProvider",
-            {},
             25.0,
             id="kept-of-the-other-party",
-        ),
-        pytest.param(
-            _TO_KENYA,
-            "financingProvider",
-            {"keeps_unstated_totals": True},
-            55.0,
-            id="rebuild-of-a-version-computed-over-every-row",
         ),
     ],
 )
 def test_an_input_is_read_without_the_group_totals_of_a_party_it_leaves_unstated(
-    monkeypatch, stated, role, fields, total
+    monkeypatch, stated, role, total
 ):
-    source = _donors_source(monkeypatch, stated, role=role, **fields)
+    source = _donors_source(monkeypatch, stated, role=role)
     version = source.version(_A.version_id)
 
     frame = source.stored_frame(version)
 
     assert sum(frame.table.column("value").to_pylist()) == total
     left_out = total < 55
-    assert source.cuts == (
-        {_A.version_id: build.TotalsCut(rows=1, parties=(_TOTALS[role],))} if left_out else {}
+    assert source.run.cuts == (
+        {_A.version_id: TotalsCut(rows=1, parties=(_TOTALS[role],))} if left_out else {}
     )
-    plain = build.pricing.root_read_bytes(None, rows=3)
+    plain = pricing.root_read_bytes(None, rows=3)
     assert (source.read_bytes(version, groupby=None, rows=3) > plain) == left_out
 
 
@@ -1786,7 +1983,7 @@ def test_a_cut_names_the_years_it_leaves_with_no_row(monkeypatch):
 
     source.stored_frame(source.version(_A.version_id))
 
-    assert source.cuts[_A.version_id] == build.TotalsCut(
+    assert source.run.cuts[_A.version_id] == TotalsCut(
         rows=3, parties=("DACCountriesTotal",), periods=("1968", "1969")
     )
 
@@ -1805,8 +2002,8 @@ def test_a_version_1_recipe_reads_the_group_totals_unless_its_root_left_them_out
 
 @pytest.mark.parametrize("periods", [(), ("1968", "1969")])
 def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
-    [warning] = build.cut_warnings(
-        {"a": build.TotalsCut(rows=2, parties=("DACCountriesTotal",), periods=periods)},
+    [warning] = warnings_of(
+        [TotalsLeftOut("a", TotalsCut(rows=2, parties=("DACCountriesTotal",), periods=periods))],
         sides=_NO_SIDES,
         fields={"DACCountriesTotal": {"label": "DAC countries"}},
     )
@@ -1820,65 +2017,6 @@ def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
         **({"periods_without_rows": list(periods)} if periods else {}),
     }
     assert ("1968 and 1969" in str(warning["detail"])) == bool(periods)
-
-
-def _checked(*, rules: int = SHARED_AMOUNTS_RULES, tries: int = 0, codes: tuple[str, ...] = ()):
-    warnings = {"warnings": [{"code": code} for code in codes]} if codes else {}
-    return {AMOUNTS_CHECK: AmountsCheck(rules=rules, tries=tries).document, **warnings}
-
-
-@pytest.mark.parametrize(
-    ("stored", "given", "replaced"),
-    [
-        (_checked(), _checked(), False),
-        (_checked(), _checked(codes=("amounts_overlap",)), True),
-        (_checked(codes=("places_or_donors_overlap",)), _checked(), True),
-        (_checked(), _checked(codes=("reporters_summed",)), False),
-        (_checked(), _checked(tries=1, codes=("amounts_overlap",)), False),
-        (_checked(tries=1), _checked(tries=2), True),
-        (_checked(tries=3), _checked(tries=3), False),
-        ({}, _checked(), True),
-        ({}, _checked(tries=1), True),
-        (
-            {**_checked(), "sums_cover_years": True},
-            {**_checked(), "years_reported": {}, "sums_cover_years": True},
-            True,
-        ),
-        (*[{**_checked(), "years_reported": {}, "sums_cover_years": True}] * 2, False),
-        (
-            {**_checked(), "years_reported": {}},
-            {**_checked(), "years_reported": {}, "sums_cover_years": True},
-            True,
-        ),
-    ],
-    ids=[
-        "same",
-        "series",
-        "places",
-        "another-caution",
-        "settled-then-cut",
-        "tried-again",
-        "tried-enough",
-        "no-rules",
-        "no-rules-then-cut",
-        "no-years",
-        "same-years",
-        "no-years-of-sums",
-    ],
-)
-def test_a_version_given_again_is_replaced_where_its_check_says_more(
-    monkeypatch, stored, given, replaced
-):
-    files = {"parquet": object()}
-    row = SimpleNamespace(facts=stored, files=files)
-    monkeypatch.setattr(build.v2_versions, "get_version", lambda _tx, _version_id: row)
-    store = cast(Any, SimpleNamespace(transaction=nullcontext))
-    again = cast(Any, SimpleNamespace(version_id="cv_a", facts=given))
-
-    steps = [{"op": "aggregate", "period": "all", "operation": each} for each in ("mean", "sum")]
-    found = build._recautioned_files(store, again, steps=steps)
-
-    assert found == (files if replaced else None)
 
 
 class _Types:
@@ -1933,10 +2071,10 @@ def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(bef
     kept = evaluation.frame.table.column("financingRecipient").to_pylist()
     assert sorted(kept) == ["country/KEN", "country/UGA"]
     # The check of missing codes reads the same types, and asks no third time.
-    assert source._at_level(["country/SSD", "country/UGA"], "Country") == {"country/UGA"}
+    assert source.at_level(["country/SSD", "country/UGA"], "Country") == {"country/UGA"}
     assert types.asked == [["DACAfrica", "country/SSD", "country/UGA"]]
-    [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(
+    [warning] = warnings_of(
+        keys_left_out(
             evaluation, definition=definition, parties=current_release().views.code_index.parties
         ),
         sides=_sides(definition),

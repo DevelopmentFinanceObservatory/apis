@@ -10,6 +10,7 @@ from typing import Any
 import jsonschema
 import pytest
 
+from dfo_apis import contract
 from dfo_apis.search.models.doors.request import (
     ParsedDate,
     ParsedEntity,
@@ -25,7 +26,6 @@ from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.reading.words.posted_unit import unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_apis.search.reading.words.time_bind import parse_time_text
-from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
     INPUT_FIELDS,

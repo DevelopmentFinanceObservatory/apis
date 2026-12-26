@@ -11,10 +11,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dfo_apis.contract import openapi_bytes
 from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.search.runtime.config import settings as search_settings
-from dfo_apis.v2.contract import openapi_bytes
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.service import CATALOGUE_PATH, ServedRelease
 from dfo_data_tools.release.serving.service import get_release_service, release_release_service
@@ -79,6 +80,8 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
     (format_parameter,) = [p for p in data_route["parameters"] if p.get("name") == "format"]
     assert document["formats"] == format_parameter["schema"]["enum"]
     assert document["caps"]["question_characters"] == search_settings().max_query_chars
+    # The engine refuses a tree of more nodes.
+    assert document["caps"]["derive_nodes"] == DEFAULT_MAX_NODES
     assert document["caps"]["json_depth"] == contract()["x-input-bounds"]["json_depth"]
     assert set(document["limits"]) == {
         "anonymous",

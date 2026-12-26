@@ -21,6 +21,7 @@ from dfo_analysis_engine.kernel.memberships import (
     CountedRows,
     Memberships,
     PassesOn,
+    Pays,
     SeriesFacts,
     SeriesRelation,
 )
@@ -36,6 +37,12 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 )
 from dfo_data_tools.indexes.code_index.model.declared_words import CONCEPTS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    FUNDER_TOTALS,
+    OUTSIDE_FUNDERS,
+    PUBLISHED_PROVIDER_SCOPES,
+    REDISTRIBUTED_PROVIDERS,
+)
 from dfo_data_tools.indexes.code_index.model.series_relations import (
     SeriesDefinition,
     SeriesRelations,
@@ -226,12 +233,19 @@ def relations(index: CodeIndex) -> SeriesRelations:
                 ),
             )
         ),
-        pytest.param(
-            f"{_INTEREST_ON}_IDSCreditorTypeBLAT_Nominal",
-            f"{_INTEREST_ON}_IDSCreditorTypeOFFT_Nominal",
-            INSIDE_CAUTION,
-            "idsCreditorType",
-            id="a-creditor-in-its-group",
+        *(
+            pytest.param(
+                f"{_INTEREST_ON}_{part}_Nominal",
+                f"{_INTEREST_ON}_{group}_Nominal",
+                INSIDE,
+                dimension,
+                id=f"{part}-in-{group}",
+            )
+            for part, group, dimension in (
+                ("IDSCreditorTypeBLAT", "IDSCreditorTypeOFFT", "idsCreditorType"),
+                ("IDSCreditorTypePBND", "IDSCreditorTypePRVT", "idsCreditorType"),
+                ("IDSDebtorTypeCB", "IDSDebtorTypePS", "idsDebtorType"),
+            )
         ),
         pytest.param(_ODA_NET, _ODA_GROSS, OVERLAPS, "nettingBasis", id="net-and-gross"),
         pytest.param(
@@ -288,13 +302,6 @@ def relations(index: CodeIndex) -> SeriesRelations:
             INSIDE_CAUTION,
             "dac2aAidType",
             id="a-parent-only-the-graph-gives",
-        ),
-        pytest.param(
-            "Amount_FinancialFlow_InterestPayment_IDSDebtorTypeGG_Nominal",
-            "Amount_FinancialFlow_InterestPayment_IDSDebtorTypePS_Nominal",
-            INSIDE_CAUTION,
-            "idsDebtorType",
-            id="a-value-parent-only-the-graph-gives",
         ),
         pytest.param(
             _INTEREST,
@@ -838,7 +845,8 @@ def test_a_sum_of_two_donors_aid(
             passes_on=lambda donor: passes_on(donor, index=index),
             receives_core=lambda *pair: receives_core(*pair, index=index),
             gives_bilaterally=lambda donor: gives_bilaterally(donor, index=index),
-            funds=lambda donor, passer, period: False,
+            funds=lambda donor, passer, period: Pays.NOT_KNOWN,
+            counts_payment=lambda *asked: False,
             at_one_date=lambda ref: at_one_date(ref, index=index),
         ),
         single=lambda role, ref: False,
@@ -863,6 +871,10 @@ _BY_ABSENT_VALUE = (
     f"{_GROSS}_DAC1AidType1010_Nominal",
 )
 _BY_NESTING = (f"{_GROSS}_DAC2aAidType216_Nominal", _ODA_GROSS)
+_BY_GROUP = (
+    f"{_INTEREST_ON}_IDSCreditorTypeBLAT_Nominal",
+    f"{_INTEREST_ON}_IDSCreditorTypeOFFT_Nominal",
+)
 _BY_FORMS = (_ODA_NET, _ODA_GROSS)
 _BY_CONCEPT = (_crs("12220"), _ODA_NET)
 _BY_SEPARATE = (
@@ -879,6 +891,7 @@ def test_a_refusal_rests_on_the_publishers_definition(
         _BY_PARTITION,
         _BY_ABSENT_VALUE,
         _BY_NESTING,
+        _BY_GROUP,
         _BY_FORMS,
         _BY_CONCEPT,
         (_GRANTS, _LOANS),
@@ -925,13 +938,15 @@ def test_a_changed_table_raises_the_version_of_the_rules():
 
     names = (
         *("PARTITIONS", "NESTINGS", "TIMINGS", "CODED_TIMINGS", "SCALES", "WHOLES", "SEPARATES"),
-        *("FLOW_FORMS", "COMPOSITES", "MEMBERS_FUND", "WORLD_BANK_RATES", "TOTAL_GROUPS"),
+        *("FLOW_FORMS", "COMPOSITES", "WORLD_BANK_RATES", "TOTAL_GROUPS"),
         "PARTIES_COUNTED_IN_TOTALS",
     )
-    tables = json.dumps([plain(getattr(declarations, name)) for name in names], sort_keys=True)
+    paying = (REDISTRIBUTED_PROVIDERS, OUTSIDE_FUNDERS, FUNDER_TOTALS, PUBLISHED_PROVIDER_SCOPES)
+    tables = [*(getattr(declarations, name) for name in names), *paying]
+    tables = json.dumps([plain(table) for table in tables], sort_keys=True)
     digest = hashlib.sha256(tables.encode()).hexdigest()[:16]
 
-    assert (SHARED_AMOUNTS_RULES, digest) == (5, "a3c48c5214b31538"), (
+    assert (SHARED_AMOUNTS_RULES, digest) == (7, "0d0d15b5207248a1"), (
         "raise SHARED_AMOUNTS_RULES, then record it here with the new digest"
     )
 

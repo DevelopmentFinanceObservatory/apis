@@ -4,9 +4,10 @@
 - Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
   the canonical public definition of an identity version 2 dataset, its latest version as a
   route 9 item with `stale`, or `null` when it has none or the latest is withdrawn, the
-  `sentence` of that latest version's facts, `checked_at` once a build confirmed it, and the
-  link to its versions, with `Cache-Tag` naming the latest version. `stale` is `true` when
-  the head is stale (`staleness.dataset_stale_reason`). A
+  `sentence` of that latest version's facts, the number of its `variables`, `as_input`, what a
+  calculation over the dataset reads (`stored_inputs.dataset_lines`), `checked_at` once a build
+  confirmed it, and the link to its versions, with `Cache-Tag` naming the latest version.
+  `stale` is `true` when the head is stale (`staleness.dataset_stale_reason`). A
   quarantined id answers `409 identity_quarantined`. The dataset is looked up read-only
   (`known.known_definition`). A dataset known only through a definition row an answer stored
   is served from that row while it hashes to the id, with `latest_version` `null`. The GET
@@ -25,8 +26,9 @@
   A build runs inline only while the request waits, and one still running as the wait ends, on
   any exit of the route, goes to the worker (`builds.end_inline`).
   Before any of that past the dataset id and the caller, it admits the request as `build`
-  (`admission.Admission.admit`), taking a token of the caller's per-minute rate and one of its
-  daily count, or answering `429` with `Retry-After`. Every response from there on has the
+  (`admission.Admission.admit`), taking a token of the caller's per-minute rate or answering
+  `429 rate_limited` with `Retry-After`. The daily count adds only the builds the request starts
+  (`builds.request_version`). Every response from there on has the
   per-minute window's `X-RateLimit-*` headers.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:
@@ -44,7 +46,10 @@
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the row groups of the version's named Parquet that contain them (`page_table`), the CSV's
   columns and cells with the names they were written with, in the `short` class, with
-  a `page_token` bound to the version. A recorded object missing from the bucket answers
+  a `page_token` bound to the version. Each `302` of an anonymous caller adds one to its daily
+  count of files (`admission.Admission.count_file`), and past the limit the file answers `429
+  allowance_exhausted`. A page of rows and a refusal add nothing. A recorded object missing
+  from the bucket answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. Each format is read
   from the stored file `v2_versions.STORED_KEYS` names: `parquet` is the named Parquet, and `frame`
@@ -70,8 +75,8 @@ first-party drawing of a version to a caller with the `refresh` grant, `no-store
 body with `presentation`, the frame's dimensions and available values, or with `dimension=`
 the values of that dimension matching `q=`. It is not paged. It resolves a version as route 10
 does, so an old `cv_` the pinned map has answers `308`, `no-store`, to the drawing of its kept
-version, and an `ocv_` under a mapped `ops_` id, which has no version to draw, `404 not_found`
-with `next` naming the new dataset.
+version, and an `ocv_` under a mapped `ops_` id, which has no version to draw, `404
+version_unknown` with `next` naming the new dataset.
 
 Routes 6 and 9 look the dataset id up read-only (`known.known_definition`), and route 8
 promotes a dataset known only by its definition row (`builds.stored_dataset`). Routes 10 and 11
@@ -80,14 +85,13 @@ expired version with its `410`. A token of another query answers `400 request_in
 
 An old id the id map has moves. On routes 6, 8 and 9 it answers `308` to the same path on its
 identity version 2 dataset, with the query kept (`known.DatasetMoved`). On routes 10 and 11 a
-version with a row under the path's dataset is served there, moved dataset or not. An old
-`cv_` the pinned map maps under the path's dataset answers `308` to the kept version under its
-dataset. Any other
-version of a moved dataset answers `404 not_found` with `next` naming the new dataset. An `ops_`
-id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9 as above, a `cv_` under
-it answers as under any moved dataset, and an `ocv_` under it answers `308` to the new dataset
-alone. A dataset id outside the `spec_` grammar, or an
-`ops_` id the map does not have, answers `404 not_found` on every route.
+version with a row under the path's dataset is served there, moved dataset or not. An old `cv_`
+the pinned map maps under the path's dataset answers `308` to the kept version under its
+dataset. Any other version of a moved dataset answers `404 version_unknown` with `next` naming
+the new dataset. An `ops_` id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9
+as above, a `cv_` under it answers as under any moved dataset, and an `ocv_` under it answers
+`308` to the new dataset alone. A dataset id outside the `spec_` grammar, an `ops_` id the map
+does not have, or a version id outside the `cv_` grammar answers `404 not_found` on every route.
 """
 
 from __future__ import annotations
@@ -107,12 +111,16 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from dfo_analysis_engine.definition.as_input import as_input
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.analysis.builds.variable_names import facts_ids, named_facts, variable_labels
+from dfo_apis.datasets.analysis.builds.base_definitions import variables_between_parties
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, dataset_lines
+from dfo_apis.datasets.analysis.builds.variable_names import variable_count
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -124,6 +132,7 @@ from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import PublicFormat, Version, VersionCursor
+from dfo_apis.stores.specs.runtime import unread_members
 from dfo_apis.v2.builds import (
     Served,
     end_inline,
@@ -135,7 +144,6 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
-from dfo_apis.v2.frame_rows import price_basis_of
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,
@@ -171,6 +179,7 @@ from dfo_apis.v2.versions import (
     version_facts,
     version_href,
     version_ref,
+    version_unknown,
     wire_time,
 )
 from dfo_apis.v2.work import blocking, page_handler, wait_slot
@@ -230,10 +239,10 @@ def _check_dataset_id(
     runtime: DatasetsRuntime, dataset_id: str, *, version_id: str | None = None
 ) -> None:
     """Pass a `spec_` id, and a `cv_` (`version_id`) under an `ops_` id, which
-    `known.resolve_version` answers as under any dataset id: a `308` for an old `cv_` the
-    pinned map maps under it, and `404 not_found` with `next` naming the dataset a mapped `ops_` moved to. An
-    `ops_` id the id map has moves: a dataset route answers `308` to the same path on its new
-    id, and an `ocv_` of it `308` to the new dataset alone.
+    `known.resolve_version` answers as under any dataset id: a `308` for an old `cv_` the pinned
+    map maps under it, and `404 version_unknown` with `next` naming the dataset a mapped `ops_`
+    moved to. An `ops_` id the id map has moves: a dataset route answers `308` to the same path
+    on its new id, and an `ocv_` of it `308` to the new dataset alone.
 
     Raises:
         DatasetMoved: a mapped `ops_` id on a dataset route.
@@ -291,7 +300,6 @@ def _version_response(
         body = _facts_body(tx, version, site=site)
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
-    body = _named_body(runtime, version, body)
     headers["Cache-Tag"] = version.version_id
     headers["Content-Location" if status_code == 200 else "Location"] = location
     return json_response(body, status_code=status_code, headers=headers)
@@ -309,23 +317,6 @@ def _facts_body(
         site=site,
         series_from=series_from,
     )
-
-
-def _named_body(runtime: DatasetsRuntime, version: Version, body: dict[str, Any]) -> dict[str, Any]:
-    """`body` with a name for each variable that a calculation wrote
-    (`variable_names.named_facts`), read outside the transaction that read the facts."""
-    ids = facts_ids(body)
-    if not ids:
-        return body
-    with runtime.request_scope():
-        labels = variable_labels(
-            dict.fromkeys(ids),
-            version=version,
-            datasets=runtime.store,
-            enrichment=runtime.definition_deps().enrichment,
-            deadline=bounded_deadline(None),
-        )
-    return named_facts(body, labels)
 
 
 def _refuse_parameters(request: Request, names: tuple[str, ...], *, detail: str) -> None:
@@ -401,8 +392,14 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
         serving = serving_release(runtime)
+        observed_between_parties = between_parties(runtime)
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-            body = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
+            body = dataset_body(
+                tx,
+                served_definition(tx, dataset_id),
+                serving=serving,
+                observed_between_parties=observed_between_parties,
+            )
         latest = body["latest_version"]
         tags = (latest["id"],) if latest is not None else ()
         return cached_response(request, _dumps(body), CacheClass.SHORT, tags=tags)
@@ -430,7 +427,7 @@ def datasets_router(
         await blocking(_check_dataset_id, runtime, dataset_id)
         if rebuild is None:
             await blocking(_registered_dataset, runtime, dataset_id)
-        admitted = await runtime.admission.admit(request, BUILD_CLASS)
+        admitted = await runtime.admission.admit(request, BUILD_CLASS, count_daily=False)
         caller = admitted.caller
         # Read before the request, so a malformed wait starts no build. The wait's deadline
         # counts admission, the build's start, its dispatch and every poll.
@@ -554,7 +551,7 @@ def datasets_router(
             if since is not None:
                 anchor = v2_versions.get_version(tx, since)
                 if anchor is None or anchor.dataset_id != dataset_id:
-                    raise ProblemError("not_found", detail=f"No version {since} of {dataset_id}.")
+                    raise version_unknown(since, dataset_id)
                 floor = VersionCursor(anchor.built_at, anchor.version_id)
             page_size = min(page_size, _VERSION_REFS_PER_PAGE)
             found = v2_versions.list_versions(
@@ -603,7 +600,6 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             offset = 0 if page_token is None else series_offset(page_token, found)
             body = _facts_body(tx, found, site=site, series_from=offset)
-        body = _named_body(runtime, found, body)
         return cached_response(request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,))
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
@@ -617,6 +613,7 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
+        caller = runtime.caller_of(request)
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -646,6 +643,7 @@ def datasets_router(
             )
         except ObjectMissing:
             raise _expired(found, what=f"{format} file") from None
+        runtime.admission.count_file(caller)
         return Response(
             status_code=302,
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
@@ -668,10 +666,10 @@ def version_drawing(
     site: str,
 ) -> Response:
     """The drawing operation's answer for `version_id` of `dataset_id`: route 10's body with
-    `presentation` (`chart.frame_view`), `no-store`, for a caller `drawing_router` has
-    admitted. A version is resolved and refused as route 10 resolves it, and a mapped old
-    version answers `308` to the drawing of its kept version. An `ocv_` under a mapped `ops_`
-    id has no successor version to draw, so it answers `404 not_found` with `next` naming the
+    `presentation` (`chart.frame_view`), `no-store`, for a caller `drawing_router` has admitted.
+    A version is resolved and refused as route 10 resolves it, and a mapped old version answers
+    `308` to the drawing of its kept version. An `ocv_` under a mapped `ops_` id has no
+    successor version to draw, so it answers `404 version_unknown` with `next` naming the
     dataset the id moved to.
 
     Raises:
@@ -681,17 +679,11 @@ def version_drawing(
     try:
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
     except Relocated as moved:
-        raise ProblemError(
-            "not_found",
-            detail=f"No version {version_id} of {dataset_id}, which moved to "
-            f"{moved.new_dataset_id}.",
-            next_requests=[{"method": "GET", "href": f"/v2/datasets/{moved.new_dataset_id}"}],
-        ) from None
+        raise version_unknown(version_id, dataset_id, moved_to=moved.new_dataset_id) from None
     _check_version_id(dataset_id, version_id)
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         body = _facts_body(tx, found, site=site)
-    body = _named_body(runtime, found, body)
     body.pop("next_page_token", None)
     body["presentation"] = _frame_view(runtime, found, dimension=dimension, query=query)
     return cached_response(request, _dumps(body), CacheClass.NO_STORE, tags=(found.version_id,))
@@ -752,15 +744,54 @@ def stored_definition(known: KnownDefinition) -> dict[str, Any] | None:
     return None
 
 
+def _input_facts(
+    tx: Transaction,
+    known: KnownDefinition,
+    definition: Mapping[str, Any] | None,
+    *,
+    observed_between_parties: Callable[[str], bool],
+) -> dict[str, Any] | None:
+    """What a calculation over the dataset `known` reads (`stored_inputs.dataset_lines`), whose
+    public form is `definition`. `None` for a dataset this process does not read, one that no
+    version of can build (`unread_members`), and one with a definition under it that is gone."""
+    if definition is None:
+        if known.stored is None:
+            return None
+        definition = json.loads(known.stored.identity_bytes)
+    elif "steps" not in definition and unread_members(definition):
+        return None
+    try:
+        read = dataset_lines(tx, definition, between_parties=observed_between_parties)
+    except InputUnreadable:
+        return None
+    return as_input(read.lines, depth=read.depth)
+
+
+def between_parties(runtime: DatasetsRuntime) -> Callable[[str], bool]:
+    """Whether the code index of the bound release observes a statistical variable between parties
+    (`base_definitions.variables_between_parties`). Routes take it before their store transaction
+    opens, as they take `builds.serving_release`."""
+    with runtime.request_scope():
+        return variables_between_parties(runtime.definition_deps().code_index)
+
+
 def dataset_body(
-    tx: Transaction, known: KnownDefinition, *, serving: ServingRelease
+    tx: Transaction,
+    known: KnownDefinition,
+    *,
+    serving: ServingRelease,
+    observed_between_parties: Callable[[str], bool],
 ) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`
     (`stored_definition`), since a version 1 definition has no public form in the contract's
     schema. A dataset known only by its definition row has no dataset row, so no latest version.
-    `sentence` is the latest version's, and is left out while the dataset has none.
+    `sentence` is the title of the latest version of a base dataset, and is left out while the dataset
+    has none, and for a calculation, whose sentence is each version's own.
     `latest_version.stale` is whether the head is stale (`staleness.dataset_stale_reason`)
-    under the serving release `serving`, also while route 8 leaves its next build for later."""
+    under the serving release `serving`, also while route 8 leaves its next build for later.
+    `as_input` is what a calculation over the dataset reads (`_input_facts`), with
+    `observed_between_parties` from `between_parties`, and `variables` how many variables its
+    latest version has."""
     dataset_id = known.dataset.id
     body: dict[str, Any] = {"id": dataset_id}
     definition = stored_definition(known)
@@ -773,11 +804,16 @@ def dataset_body(
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is not None and v2_versions.get_withdrawal(tx, latest.version_id) is not None:
             latest = None
-    sentence = None if latest is None else latest.facts.get("sentence")
+    sentence = None if latest is None or latest.inputs else latest.facts.get("sentence")
     if isinstance(sentence, str):
         body["sentence"] = sentence
     if definition is not None:
         body["definition"] = definition
+    facts = _input_facts(tx, known, definition, observed_between_parties=observed_between_parties)
+    if facts is not None:
+        body["as_input"] = facts
+    if latest is not None and (variables := variable_count(latest)) is not None:
+        body["variables"] = variables
     if head is None or latest is None:
         body["latest_version"] = None
     else:
@@ -786,6 +822,7 @@ def dataset_body(
             head,
             serving=serving,
             now=v2_versions.database_now(tx),
+            version=latest,
         )
         body["latest_version"] = version_ref(
             latest, data_built_at=v2_versions.data_built_at(tx, latest), stale=stale is not None
@@ -874,8 +911,6 @@ def _frame_view(
     if "parquet" not in version.files:
         raise _cannot_make(version, "frame")
     tier, name = file_location(version, "parquet")
-    with runtime.request_scope():
-        price_basis = price_basis_of(runtime, version)
     pages = (
         runtime.page_reads.holding() if current_classes() is None else contextlib.nullcontext(True)
     )
@@ -895,7 +930,7 @@ def _frame_view(
                     query=query,
                     datasets=runtime.store,
                     enrichment=runtime.enrichment,
-                    price_basis=price_basis,
+                    price_basis=version_price_basis(version),
                 )
     except ObjectMissing:
         raise _expired(version, what="frame") from None
@@ -1007,6 +1042,7 @@ __all__ = [
     "DEFAULT_WAIT_SECONDS",
     "DRAWING_PATH",
     "PAGE_SIZE_MAX",
+    "between_parties",
     "dataset_body",
     "datasets_router",
     "drawing_router",

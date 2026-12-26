@@ -6,7 +6,7 @@
   reason: get_data stores a definition and builds a version, so its hints leave out readOnlyHint.
 /paths/~1v2~1mcp/post/x-mcp-tools/4:
   reason:
-    A revise passes component and revision. The adapter reads the component (route 18),
+    A revise passes component and revision. The adapter reads the component (GET /v2/components/{id}),
     refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as
     If-Match. A 412's next is a re-read of the component.
 /paths/~1v2~1mcp/post/x-mcp-tools/5:

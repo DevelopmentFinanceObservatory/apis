@@ -851,7 +851,7 @@ def test_each_candidate_of_an_ambiguous_name_is_v1s_own_answer_to_its_reading(ch
     sentence, `partial` dropped) each fail on their own, through the reading they change."""
     import jsonschema
 
-    from dfo_apis.v2 import contract
+    from dfo_apis import contract
 
     v1, v2, reasks = _changed_reading(change)
     assert [p["status"] for p in v2["parts"]] == ["candidates"]
@@ -2033,7 +2033,7 @@ _SLOT_PAGE = {
     "role": "crsCooperationModality",
     "currency": None,
     "status": 200,
-    "items": [{"id": "ModalityB", "label": "pooled", "rows": 7, "rows_exact": True, "edit": {}}],
+    "items": [{"id": "ModalityB", "label": "pooled", "rows": 7, "rows_exact": True, "edits": []}],
     "partial": False,
 }
 
@@ -2163,10 +2163,10 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
         pytest.param("changed-years", [], {}, True, id="directional-years-differ"),
         pytest.param("place", [], {}, False, id="place-coverage-unknown"),
         pytest.param("no-remove", [], {}, True, id="remove-missing"),
-        pytest.param("edit", ["KEN"], {}, False, id="replace"),
-        pytest.param("edit", ["KEN"], {"base": "spec_other"}, True, id="other-part"),
-        pytest.param("edit", ["UGA"], {}, True, id="other-country"),
-        pytest.param("edit", ["KEN"], {"clear": ["roles.provider"]}, True, id="drops-provider"),
+        pytest.param("set", ["KEN"], {}, False, id="replace"),
+        pytest.param("set", ["KEN"], {"base": "spec_other"}, True, id="other-part"),
+        pytest.param("set", ["UGA"], {}, True, id="other-country"),
+        pytest.param("set", ["KEN"], {"clear": ["roles.provider"]}, True, id="drops-provider"),
         pytest.param("add", ["GHA", "KEN", "NGA"], {}, False, id="add"),
         pytest.param("add", ["GHA", "NGA", "UGA"], {}, True, id="adds-another"),
         pytest.param("add", ["KEN"], {}, True, id="drops-members"),
@@ -2195,18 +2195,19 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
     edit = {"base": "spec_x", "set": {"roles": {"recipient": [country]}}}
     selection = {"recipient": [f"country/{ref}" for ref in refs]}
     toggle = {"base": "spec_x", "set": {"roles": selection}, **change}
-    item = {"id": country, "label": country, "edit": edit}
+    item = {"id": country, "label": country}
+    offers = {"set": edit}
     if "coverage" in option:
         item["coverage"] = {"from": 2015, "to": 2022}
-    if action in {"edit", "add-only", "years", "bad-years", "changed-years"}:
-        item["add"] = {
+    if action in {"set", "add-only", "years", "bad-years", "changed-years"}:
+        offers["add"] = {
             "base": "spec_x",
             "set": {"roles": {"recipient": ["country/GHA", country, "country/NGA"]}},
         }
-    if action in {"edit", "add", "remove"}:
-        item[action] = toggle
+    if action in {"set", "add", "remove"}:
+        offers[action] = toggle
     if action in {"none", "unknown", "place", "add-only"}:
-        del item["edit"]
+        del offers["set"]
     page = {"part": 0, "role": "recipient", "status": 200, "items": [item], "partial": False}
 
     if action in {"years", "bad-years"}:
@@ -2223,10 +2224,10 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
         page["refused_members"] = _refused_members("recipient", {country: None})
         assert page["refused_members"] == [country]
         if action == "refused":
-            del item["edit"]
+            del offers["set"]
     if action == "partial":
         page["partial"] = True
-        item["edit"]["set"]["roles"]["recipient"] = ["country/UGA"]
+        edit["set"]["roles"]["recipient"] = ["country/UGA"]
     if action in {"capped", "overflow"}:
         from dfo_apis.v2.answer.edits import public_of
 
@@ -2235,13 +2236,16 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
         base["roles"]["recipient"] = members
         page["definition"] = base
         if action == "overflow":
-            item["add"] = {"base": "spec_x", "set": {"roles": {"recipient": [country, *members]}}}
+            offers["add"] = {"base": "spec_x", "set": {"roles": {"recipient": [country, *members]}}}
     if action == "stored":
         from dfo_apis.v2.answer.edits import public_of
 
         page["definition"] = public_of(spec["definition"]["identity"])
         spec["definition"]["identity"]["entities"]["destination"] = ["country/UGA"]
-        item["add"] = toggle
+        offers["add"] = toggle
+    item["edits"] = [
+        {"label": country, "change": change, "edit": edit} for change, edit in offers.items()
+    ]
 
     differences, evidenced = route_7_differences(v1, _SLOT_V2, [page])
 

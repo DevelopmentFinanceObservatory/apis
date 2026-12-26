@@ -19,6 +19,7 @@ from dfo_descriptions import description_schema
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from pydantic import MISSING
 
+from dfo_data_tools.description.records.card_facts import CardFacts, UnitWords
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     ComposedVariable,
@@ -42,7 +43,7 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 from dfo_data_tools.description.text.caveats_text import caveat_text
-from dfo_data_tools.description.text.steps_text import PartyNouns
+from dfo_data_tools.description.text.steps_text import PartyCounts, PartyNouns
 from dfo_data_tools.description.words.vocabulary import MeasureWords, Vocabulary, named_source
 from dfo_data_tools.description.words.world_bank import world_bank_definition
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -51,7 +52,12 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.runtime.config import emits_v2_paths
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily, RoleNoun, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import (
+    COUNTRY_NOUN,
+    FlowFamily,
+    RoleNoun,
+    axis_for_role,
+)
 from dfo_data_tools.platform.wire.links import source_documentation_path
 
 type Wire = dict[str, Any]
@@ -91,7 +97,8 @@ class Words:
     A label is today's, from `vocabulary`; else the one stored with the fact or as evidence,
     marked `at_mint`; else the dcid itself, with a gap naming the label. `family` words the
     two parties of a flow. With `v2` the description links the routes of `/v2`, which serve the
-    versions stored there, and `parties` (`party_nouns`) gives its steps the sentences of `/v2`.
+    versions stored there, `parties` (`party_nouns`) gives its steps the sentences of `/v2`, and
+    `counts` (`party_counts`) tells the sides of a share apart in them.
     """
 
     vocabulary: Vocabulary
@@ -100,6 +107,7 @@ class Words:
     gaps: list[str] = field(default_factory=list)
     v2: bool = False
     parties: PartyNouns | None = None
+    counts: PartyCounts = field(default_factory=dict)
 
     @classmethod
     def for_record(
@@ -203,29 +211,39 @@ class Words:
             return {"ref": prop, "label": noun}
         return self.ref(prop, path)
 
-    def unit(self, unit: Unit, path: str) -> Wire | None:
+    def unit(self, unit: Unit, path: str, said: UnitWords | None = None) -> Wire | None:
         """A served unit, with a label on each side; `None` for a unit the data declares
-        none of."""
+        none of. The words are those of `said`, what the rows call the unit, where it has them. A
+        ratio has one unit on both sides."""
         if unit is None:
             return None
-        if isinstance(unit, ComposedUnit):
-            return {
-                "numerator": self._unit_side(unit.numerator, f"{path}.numerator"),
-                "denominator": self._unit_side(unit.denominator, f"{path}.denominator"),
-            }
-        return self._simple_unit(unit, path)
+        if not isinstance(unit, ComposedUnit):
+            return self._simple_unit(unit, path, said.label if said else None)
+        if said is not None and said.ratio:
+            side = self._unit_side(unit.numerator, f"{path}.numerator")
+            return {"numerator": side, "denominator": side}
+        over, under = said.sides if said and said.sides else (None, None)
+        return {
+            "numerator": self._unit_side(unit.numerator, f"{path}.numerator", over),
+            "denominator": self._unit_side(unit.denominator, f"{path}.denominator", under),
+        }
 
-    def _unit_side(self, side: SimpleUnit | VariableSide, path: str) -> Wire:
+    def _unit_side(
+        self, side: SimpleUnit | VariableSide, path: str, said: str | None = None
+    ) -> Wire:
         if isinstance(side, VariableSide):
+            if said is not None:
+                return {"stat_var": side.stat_var, "label": said}
             stored = side.model_dump().get("label")
             return {"stat_var": side.stat_var, **self.label(side.stat_var, path, stored)}
-        return self._simple_unit(side, path)
+        return self._simple_unit(side, path, said)
 
-    def _simple_unit(self, unit: SimpleUnit, path: str) -> Wire:
+    def _simple_unit(self, unit: SimpleUnit, path: str, said: str | None = None) -> Wire:
         held = unit.model_dump()
         ref, currency = held.get("ref"), held.get("currency")
         today = (
-            (self.vocabulary.unit_noun(ref) if ref is not None else None)
+            said
+            or (self.vocabulary.unit_noun(ref) if ref is not None else None)
             or (CURRENCY_NOUNS.get(currency) if currency is not None else None)
             or (self.vocabulary.label(ref) if ref is not None else None)
         )
@@ -446,7 +464,9 @@ def series_unit(series: SeriesFacts, words: Words, path: str = "about.unit") -> 
     return _one_unit([count.unit for count in series.by_source_unit], words, path)
 
 
-def _one_unit(units: Sequence[Unit], words: Words, path: str) -> Wire | None:
+def _one_unit(
+    units: Sequence[Unit], words: Words, path: str, said: UnitWords | None = None
+) -> Wire | None:
     distinct: list[Unit] = []
     for unit in units:
         if unit not in distinct:
@@ -454,7 +474,7 @@ def _one_unit(units: Sequence[Unit], words: Words, path: str) -> Wire | None:
     if len(distinct) > 1:
         words.gap(path)
         return None
-    return words.unit(distinct[0], path) if distinct else None
+    return words.unit(distinct[0], path, said) if distinct else None
 
 
 # Cards
@@ -599,9 +619,22 @@ def _series_codes(series: DrawnSeries, vocabulary: Vocabulary) -> Iterator[tuple
             yield from row.constraint_properties.items()
 
 
-def drawn_unit(selection: SelectionFacts, words: Words) -> Wire | None:
-    """The unit shared by the drawn observation groups. Unknown when the units differ."""
-    return _one_unit([series.unit for series in selection.series], words, "about.unit")
+def drawn_unit(
+    selection: SelectionFacts, words: Words, said: Collection[UnitWords | None] = ()
+) -> Wire | None:
+    """The unit shared by the drawn observation groups, in the words `said` of it (`shared_unit`)."""
+    return shared_unit([series.unit for series in selection.series], words, said)
+
+
+def shared_unit(
+    units: Sequence[Unit], words: Words, said: Collection[UnitWords | None] = ()
+) -> Wire | None:
+    """The one unit of `units`, in the words `said` of it. Unknown when the units differ, or their
+    words do."""
+    if len(said) > 1:
+        words.gap("about.unit")
+        return None
+    return _one_unit(units, words, "about.unit", next(iter(said), None))
 
 
 # Source codes
@@ -1027,13 +1060,14 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
 PLACE_PROPERTY: Final = "observationAbout"
 """The property naming the place a variable without flow roles is about."""
 
-_COUNTRY = RoleNoun(singular="country", plural="countries", preposition="in")
 _PLACE = RoleNoun(singular="place", plural="places", preposition="in")
 
 
 def _place_noun(places: Collection[str]) -> RoleNoun | None:
     """What `places` are where every one is a country, `None` where one is not or none is listed."""
-    return _COUNTRY if places and all(each.startswith(COUNTRY_PREFIX) for each in places) else None
+    return (
+        COUNTRY_NOUN if places and all(each.startswith(COUNTRY_PREFIX) for each in places) else None
+    )
 
 
 def _all_values(dimension: DimensionFacts) -> list[str]:
@@ -1066,6 +1100,25 @@ def party_nouns(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) ->
             for role in roles
         }
     return nouns
+
+
+def party_counts(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) -> PartyCounts:
+    """How many parties of a flow fill each role in the version of each of `records`, by its content
+    version, with the noun `party_nouns` has for them. A record that counts none is left out."""
+    return {
+        str(record.content_version): {
+            count.role: (
+                count.entities,
+                vocabulary.roles(
+                    None if record.variables is None else record.variables.family
+                ).noun(axis),
+            )
+            for count in counts
+            if (axis := axis_for_role(count.role)) is not None
+        }
+        for record in records
+        if (counts := record.series.entities_by_role) is not None
+    }
 
 
 def documentation_link(ref: str, *, v2: bool = False) -> str:
@@ -1184,11 +1237,13 @@ def partial_periods(
     """The `partial_periods` member of `freshness`: each source the version's record marks
     partial (`dfo_apis.datasets.wire.models.manifest.IncompleteAfter`), with the period its import recorded
     only in part, once per source and period, in source order. `[]` when the record marks none,
-    `null` when the version stores no record (`marked` `None`), and no member at all while the
-    pinned schema lacks it (`STATES_PARTIAL_PERIODS`)."""
+    `null` when the version stores no record (`marked` `None`), a gap under `/v2`, and no member at
+    all while the pinned schema lacks it (`STATES_PARTIAL_PERIODS`)."""
     if not STATES_PARTIAL_PERIODS:
         return {}
     if marked is None:
+        if words.v2:
+            words.gap("freshness.partial_periods")
         return {"partial_periods": None}
     pairs = sorted(
         {
@@ -1271,21 +1326,32 @@ def caveats(
     steps: Sequence[Step],
     grain: str | None,
     drawn_entities: Collection[str] = (),
+    opening: Sequence[Wire] = (),
+    card: CardFacts | None = None,
+    codes: Sequence[str | None] = (),
 ) -> list[Wire]:
-    """Each caveat with labelled references and its sentence in `text`, worded from the
-    `steps` a caveat may point at and the version's `grain`. At most `CAVEATS_MAX` are
-    served. A caveat naming more than `CAVEAT_ENTITIES_MAX` entities names that many, those in
-    `drawn_entities` first and the rest in stored order, and counts them all."""
-    served: list[Wire] = []
-    for fact in facts:
+    """The caveats of `opening`, then each caveat with labelled references and its sentence in
+    `text`, worded from the `steps` a caveat may point at and the version's `grain`. At most
+    `CAVEATS_MAX` are served. A caveat naming more than `CAVEAT_ENTITIES_MAX` entities names
+    that many, those in `drawn_entities` first and the rest in stored order, and counts them
+    all. With `card` each has its severity, and one that a warning states too is stated by
+    that warning, once. `codes` has the code of that warning for each of `facts`, `None` where it is
+    the caveat's kind, and nothing where it is so for all."""
+    served: list[Wire] = list(opening[:CAVEATS_MAX])
+    for fact, code in zip(facts, codes or [None] * len(facts), strict=True):
         if len(served) == CAVEATS_MAX:
             break
+        if card is not None and (warning := card.warnings.get(code or fact.kind)) is not None:
+            if warning not in served:
+                served.append(dict(warning))
+            continue
         entities, count = fact.entities, fact.count
         if len(entities) > CAVEAT_ENTITIES_MAX:
             count = max(count or 0, len(entities))
             entities = sorted(entities, key=lambda ref: ref not in drawn_entities)
             entities = entities[:CAVEAT_ENTITIES_MAX]
-        path = f"caveats.{len(served)}"
+        # The gaps of an `/api` card count its caveats from the end of `opening`.
+        path = f"caveats.{len(served) - (len(opening) if card is None else 0)}"
         caveat: Wire = {"kind": fact.kind}
         if fact.series:
             caveat["series"] = [
@@ -1311,6 +1377,8 @@ def caveats(
             family=words.family,
             parties=words.parties,
         )
+        if card is not None:
+            caveat["severity"] = card.severity(fact.kind)
         served.append(caveat)
     return served
 

@@ -8,45 +8,45 @@
    On a miss, a definition row an answer stored (`stores.database.definition_rows`) is
    promoted (`promote_definition`, `stored_dataset`), the one promotion any route makes. A
    promotion whose derived definition names an input the store does not have answers
-   `404 dataset_unknown`.
+   `404 dataset_unknown`, or `404 version_unknown` for the version of a fixed input.
    Without one the request answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For a body
    `{"rebuild": "cv_..."}` the named version is read first, and a withdrawn or replaced one
    answers its `410` at the pointer `/rebuild`. The
    rebuild runs under the dataset its row records, which the path names or the id map moved
    to the path's dataset, so the `next` of an expired version under a moved dataset rebuilds it
-   after the `308`. A named version with no row of either answers `404 dataset_unknown`.
+   after the `308`. A named version with no row of either answers `404 version_unknown`.
 2. The dataset's `last_used_at` moves to now when it is a day or more old
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
    builds, in a separate transaction, so a request answered with a `410` records it too and a
    dataset requested daily keeps its definition. Without `rebuild`, the dataset's
    latest version is served at once (`Served`) while no build of it is due
-   (`staleness.dataset_build_reason`) and the version has not
+   (`staleness.judge`) and the version has not
    expired. The check writes nothing else. A withdrawn or replaced latest version answers its
    `410` while no build is due, expired or not, unless its dataset is blocked. One is due 15
-   minutes after the last build began reading or failed (`staleness.withdrawn_head_due`),
+   minutes after the last build began reading or failed,
    whatever the release and the version's age. Otherwise the dataset builds. A takedown marks stale every dataset whose latest version it withdraws, and
    blocks it. A request that would build a blocked dataset, one derived from it, or a `rebuild`
    of a version of either answers `410 version_withdrawn`, naming the version taken down
-   (`dataset_ids.build_block`), before any estimate, graph read or job. Where the
+   (`admission.build_refusal`), before any estimate, graph read or job. Where the
    takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
    head, clears the mark and answers that `410` (`builds.publication.publish_version`), so a
    stale mark costs one build, and a withdrawn version one build in 15 minutes at most.
 
    A calculation whose next version was refused for a certain fault of a step (`builds.refusals`)
    answers with that refusal at once, while the same inputs, release and rules would give it again
-   (`staleness.StaleReason.REFUSED`).
+   (`staleness.Judgement.refusal`).
 
    A version whose build could not read the full list of places is served the same way
    15 minutes after that build, and so is a calculation whose amounts are to be checked again for a
-   double count (`staleness.ANSWERING_REASONS`). The request queues its repair for the worker
+   double count (`staleness.Judgement.answers`). The request queues its repair for the worker
    (`_queue_repair`): a build of the latest version, or for such a calculation a rebuild of the
-   version served (`staleness.due_mode`). It is a background job under no caller, so no sign-in, limit or wait of the
-   caller applies to it. Under a block it is served with no repair. The next repair is due
-   15 minutes after one was queued or failed, whatever ended it, and one that cannot be queued
-   is logged and left to the next request. A repair that fails leaves the stored version
-   (`publication.keep_after_failure`), as does any build that falls short of a version with the
-   full list of places. An inline build under the default wait never checks the places a second
+   version served (`staleness.Judgement.due`). It is a background job under no caller, so no
+   sign-in, limit or wait of the caller applies to it. Under a block it is served with no repair.
+   The next repair is due 15 minutes after one was queued or failed, whatever ended it, and one that
+   cannot be queued is logged and left to the next request. A repair that fails leaves the stored
+   version (`publication.keep_after_failure`), as does any build that falls short of a version with
+   the full list of places. An inline build under the default wait never checks the places a second
    time, since its reads end 27 seconds after the request and that check needs 34 seconds left.
 3. The cost of the dataset's whole tree (`v2_jobs.tree_estimate`), read under the request
    scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`): a
@@ -96,7 +96,11 @@
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs besides
    those the build waits on (`v2_jobs.input_builds`), or `CALLER_QUEUED_TOTAL_MAX` in all, and
-   one that joins a live job is never refused by those limits. Callers of every tier share a
+   one that joins a live job is never refused by those limits. The caller's daily count of builds
+   adds one for the row this step inserts, whether it runs inline or on the worker, and a caller at
+   that limit answers `429 allowance_exhausted` with no row written (`Admission.take_build`). A
+   hand-off, a repair and the builds of a derived dataset's inputs insert no row here, so they add
+   nothing. Callers of every tier share a
    job, and the worker's recheck checks it against the limits of every caller. A job inserted for
    an anonymous caller says so (`jobs.guest_options`), and a derived one whose inputs have since
    grown past that caller's limits fails with a problem that asks each caller to ask again. A new
@@ -177,21 +181,15 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     tree_estimate,
     wait_over,
 )
-from dfo_apis.datasets.identities.dataset_ids import build_block
+from dfo_apis.datasets.serving.builds.admission import build_refusal
 from dfo_apis.datasets.serving.builds.build import build_charge
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
-from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import (
-    ANSWERING_REASONS,
     ServingRelease,
-    StaleReason,
-    check_due,
-    dataset_build_reason,
-    due_mode,
-    withdrawn_head_due,
+    judge,
 )
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
@@ -233,10 +231,16 @@ from dfo_apis.stores.specs.registry import (
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
-from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, registered_dataset
+from dfo_apis.v2.known import (
+    KnownDataset,
+    dataset_stands,
+    dataset_unknown,
+    missing_input_code,
+    registered_dataset,
+)
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS, ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.versions import version_problem, withdrawal_problem
+from dfo_apis.v2.versions import version_unknown, withdrawal_problem
 from dfo_apis.v2.work import blocking, class_full
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -511,24 +515,27 @@ def _job_for(
                 return joined, None
             # Only the worker runs this build. The guest waits for it on the background queue.
             priority = "background"
+        # Only a request that starts a build meets the caller's limits, so one that joins a live
+        # job is not counted and does not read the inputs they leave out.
+        live = runtime.job_store.join_live(
+            kind="build",
+            dataset=dataset_id,
+            mode=mode,
+            build_rule=runtime.build_rule,
+            priority=priority,
+        )
+        if live is not None:
+            job, raised = live
+            return _dispatched(runtime, job, written=raised), None
         needs: Collection[tuple[str, str]] = ()
         if not inline:
-            # Only a worker insert meets the caller's limits, so a request that joins a live
-            # job does not read the inputs they leave out.
-            live = runtime.job_store.join_live(
-                kind="build",
-                dataset=dataset_id,
-                mode=mode,
-                build_rule=runtime.build_rule,
-                priority=priority,
-            )
-            if live is not None:
-                job, raised = live
-                return _dispatched(runtime, job, written=raised), None
             try:
                 needs = _input_needs(runtime, dataset_id, mode)
             except Exception as exc:
                 raise refusal_problem(exc) from exc
+        admission = runtime.admission
+        counted_on = admission.take_build(caller)
+        inserted = False
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
@@ -547,6 +554,9 @@ def _job_for(
         except CallerQueueFull:
             full = GUEST_QUEUE_FULL if guest else CALLER_QUEUE_FULL
             raise ProblemError("rate_limited", detail=str(full["detail"]), retry_after=60) from None
+        finally:
+            if not inserted:
+                admission.give_back_build(caller, counted_on)
         # A build this call raised from `background` (`create_or_join`) is still queued, and
         # goes to the worker on the default queue.
         if inserted and slot is not None and job.state == "running":
@@ -715,12 +725,9 @@ def _admitted_job(
     earlier try of the request was admitted at, `None` on its first."""
     with runtime.request_scope():
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-            block = build_block(tx, dataset_id)
-        if block is not None:
-            # The problem a build job fails with under the block (`blocked_build_problem`).
-            raise ProblemError(
-                "version_withdrawn", detail=f"Version {block.version_id} was withdrawn."
-            )
+            refusal = build_refusal(tx, dataset_id)
+        if refusal is not None:
+            raise stored_problem(refusal.problem)
         if cost is None:
             try:
                 cost = _estimate(runtime, dataset_id, recorded)
@@ -761,8 +768,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry has
             other bytes at, a retryable `503 service_unavailable` when the registry or the
             store does not answer, the `410` of a withdrawn fixed input
-            (`versions.withdrawal_problem`), and `404 dataset_unknown` naming the input when a
-            version 2 definition is derived and an input is not stored.
+            (`versions.withdrawal_problem`), and a `404` naming the input
+            (`known.missing_input_code`) when a version 2 definition is derived and an input is
+            not stored.
     """
     try:
         with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -790,7 +798,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             raise withdrawal_problem(tx, withdrawn.withdrawal) from None
     except InputMissing as missing:
         raise ProblemError(
-            "dataset_unknown",
+            missing_input_code(missing),
             detail=f"Input {missing.name} of {dataset_id} names {missing.input_id}, which is not "
             "stored.",
             next_requests=[DEFINITION_POST],
@@ -920,42 +928,12 @@ def _stored_state(
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
             return None
-        latest = v2_versions.get_version(tx, head.dataset.latest_version)
-        if latest is None:
-            return None
-        now = v2_versions.database_now(tx)
-        due = dataset_build_reason(tx, head, serving=serving, now=now)
-        refusal = Refusal.of(head.dataset) if due is StaleReason.REFUSED else None
-        if refusal is not None and build_block(tx, dataset_id) is not None:
-            refusal = None
-        if refusal is None and due is not None and due not in ANSWERING_REASONS:
-            return None
-        problem = version_problem(
-            tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
-        )
-        if refusal is not None:
-            # A withdrawn or expired version has no check to make.
-            unchecked = problem is None and check_due(head.dataset, latest, now=now)
-        elif problem is not None:
-            if (
-                problem.code == "version_expired"
-                or withdrawn_head_due(head.dataset, now=now)
-                or build_block(tx, dataset_id) is not None
-            ):
-                # `_admitted_job` answers for the block, whatever the withdrawn version's own code.
-                return None
-            raise problem
-        if due is not None and build_block(tx, dataset_id) is not None:
-            due = None
-    if refusal is not None:
-        if unchecked:
-            _queue_repair(
-                runtime, dataset_id, mode=rebuild_mode(latest.version_id), keeps_head=False
-            )
-        raise stored_problem(refusal.problem)
-    if due is not None:
-        _queue_repair(runtime, dataset_id, mode=due_mode(due, head.dataset))
-    return Served(latest)
+        judged = judge(tx, head, serving=serving, now=v2_versions.database_now(tx))
+    if judged.due is not None and (judged.answers or judged.problem is not None):
+        _queue_repair(runtime, dataset_id, mode=judged.due, keeps_head=judged.answers)
+    if judged.problem is not None:
+        raise stored_problem(judged.problem)
+    return None if judged.version is None or not judged.answers else Served(judged.version)
 
 
 def _queue_repair(
@@ -996,7 +974,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
     dataset's use is recorded.
 
     Raises:
-        ProblemError: the `410` of a withdrawn or replaced version, and `404 dataset_unknown`
+        ProblemError: the `410` of a withdrawn or replaced version, and `404 version_unknown`
             when the version has no row under either dataset.
         DatasetMoved: as `stored_dataset`, for a version with no such row under a moved id.
     """
@@ -1017,11 +995,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
             v2_versions.touch_dataset(tx, named.dataset_id, throttle=LAST_USED_THROTTLE)
         return named
     stored_dataset(runtime.store, dataset_id)
-    raise ProblemError(
-        "dataset_unknown",
-        detail=f"Version {version_id} of {dataset_id} is no longer stored.",
-        next_requests=[DEFINITION_POST],
-    )
+    raise version_unknown(version_id, dataset_id, pointer="/rebuild")
 
 
 def serving_release(runtime: DatasetsRuntime) -> ServingRelease:

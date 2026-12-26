@@ -20,7 +20,7 @@ from typing import Any, BinaryIO, override
 
 import httpx
 
-from dfo_apis.datasets.analysis.builds.build import derived_facts
+from dfo_apis.datasets.analysis.builds.derived_version import derived_facts
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds.facts import STORED_FILE_FORMATS
@@ -40,6 +40,7 @@ from dfo_apis.stores.artifacts.named import (
     SourceObjectMissing,
 )
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -409,7 +410,7 @@ def _built_facts() -> dict[str, object]:
 
 @functools.cache
 def _one_row_facts() -> dict[str, object]:
-    """The facts a production writer (`build.derived_facts`) stores for a one-row frame, so a
+    """The facts a production writer (`derived_version.derived_facts`) stores for a one-row frame, so a
     `_built` version reads on route 10 as a built one does. The writer records both stored
     files and reads the bound release's code index; a call from a test's own thread binds the
     release the session's release service serves."""
@@ -429,7 +430,7 @@ def _one_row_facts() -> dict[str, object]:
             fields={},
             files=files,
             release="f" * 64,
-            resolved=None,
+            build=BuildFacts(rules=BUILD_RULES),
         )
 
 

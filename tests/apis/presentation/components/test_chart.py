@@ -14,12 +14,17 @@ import pytest
 from dfo_frame_grammar import Frame
 from PIL import Image, ImageChops, ImageDraw
 
-from dfo_apis.datasets.serving.builds.price_basis import NativePrices, priced_unit
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    priced_unit,
+    stored_amounts,
+)
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
 from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
 from dfo_apis.presentation.store.v2_component_reads import SavedDrawing
+from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, Withdrawal
 from dfo_apis.v2.component_export import component_png
 from dfo_apis.v2.component_render import (
@@ -31,6 +36,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BI
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_amount
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
+from tests.apis.v2.support import facts_of
 
 _DATASET = "spec_" + "1" * 32
 _VERSION = "cv_" + "2" * 32
@@ -81,7 +87,7 @@ def _stored(frame: Frame) -> tuple[BytesIO, Version]:
         read_at=_TIME,
         release=None,
         release_read_at=_TIME,
-        facts={},
+        facts=facts_of(),
         files={
             "parquet": RecordedFile("frame.parquet", len(data), hashlib.sha256(data).hexdigest())
         },
@@ -453,9 +459,9 @@ def test_component_draw_scope_decodes_a_shared_frame_once(monkeypatch: pytest.Mo
     decode = chart._read_frame
     decoded = []
 
-    def count_decode(stream, *, version, datasets, enrichment):
+    def count_decode(stream, *, version, **options):
         decoded.append(version.version_id)
-        return decode(stream, version=version, datasets=datasets, enrichment=enrichment)
+        return decode(stream, version=version, **options)
 
     monkeypatch.setattr(chart, "_read_frame", count_decode)
     with component_draw_scope():
@@ -497,7 +503,7 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
     parent = "cv_" + "4" * 32
     root = "cv_" + "5" * 32
     version = replace(
-        version, inputs={"input": parent}, facts={"data_built_at": "2020-01-02T00:00:00+00:00"}
+        version, inputs={"input": parent}, facts=facts_of(data_built_at="2020-01-02T00:00:00+00:00")
     )
 
     borrowed = []
@@ -528,6 +534,7 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
             if "AS citation" in query and ids == [root]:
                 return [
                     {
+                        "id": root,
                         "citation": {
                             "sources": [
                                 {
@@ -537,7 +544,7 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
                                     "license": "CC BY 4.0",
                                 }
                             ]
-                        }
+                        },
                     }
                 ]
             raise AssertionError((query, ids))
@@ -855,10 +862,9 @@ def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:
         enrichment=Labels(),
         priced_unit=partial(priced_unit, prices=told),
     )
-    over = replace(version, inputs={"in0": version.version_id})
-    rows = served_rows(
-        Labels(), None, stored_rows(chart.rows), version=over, deadline=None, prices=told
-    )
+    facts = facts_of(build=BuildFacts(amounts=stored_amounts(told)))
+    over = replace(version, inputs={"in0": version.version_id}, facts=facts)
+    rows = served_rows(Labels(), None, stored_rows(chart.rows), version=over, deadline=None)
 
     payload = chart.at_revision(component_id=_COMPONENT, revision=1).public()["resolved_payload"]
     assert payload["component"]["series"][0]["unit"] == {

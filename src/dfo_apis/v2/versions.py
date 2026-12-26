@@ -1,7 +1,7 @@
-"""Version bodies and version states, as routes 8 to 12 serve them.
+"""Render version bodies and judge version states, as routes 8 to 12 serve them.
 
-A version row's `facts` are an opaque object frozen at build (`facts.version_facts`). Routes 8
-and 10 serve one body (`version_facts`): those facts with the row's `id`, `built_at` and
+Routes 8 and 10 serve one body (`version_facts`): the public members of the version row's `facts`
+(`stored_facts.public_facts`) with the row's `id`, `built_at` and
 `release` over them, `dataset` as a reference (`dataset_ref`), and the members rendered at
 read:
 
@@ -11,18 +11,15 @@ read:
 - `trace`, from the row's manifest, window end and recorded sources (`facts.trace_facts`), on
   a version a release built from a manifest; `inputs`, the input versions by input name, on a
   derived version.
-- `facts_format`, the stored facts' marker. Every writer stores it and no writer stores
-  `trace` or `inputs`, so stored facts with no marker or with either member fail the read
-  (`StoredFactsError`).
 - `retention`: `permanent` once a citation made the version permanent (`cited_at`), `kept`
   while something keeps it (`kept_at` with no `released_at`), else `temporary` with its
   `expires_at` when the row has one.
 - `cite_as`, the version's citation link outside the API major (`citations.cite_as`), under
   the public site origin.
-- `files`: each recorded file but the internal ones with its link, bytes, SHA-256 and `state`
-  `stored`, and each prepared file (`jobs.FILE_KINDS`) the version can make
-  (`v2_versions.can_make`) `pending`, with its `ready_in` (`jobs.ready_in`) while its newest
-  job is queued or running, and with none when there is no such job.
+- `files`: each file the version has or can make (`version_files`) with its link and `state`.
+  A recorded file but the internal ones is `stored`, with its bytes and SHA-256 unless it is a
+  prepared file (`jobs.FILE_KINDS`). A prepared file still to be made is `pending`, with its
+  `ready_in` (`jobs.ready_in`) while its newest job is queued or running.
 - At most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
   `next_page_token`, bound to that version, for route 10 to serve the next entries
   (`series_offset`).
@@ -31,12 +28,11 @@ A version kept from a pinned frame records no release (`release` is `None`), and
 leave `release` and `trace` out. Route 9 lists `version_ref` items: id, `built_at`,
 `data_built_at`, `release`, `retention`, `expires_at` and the version's `href`.
 
-`version_problem` names a version's state as its `410`: a withdrawal record answers
-`version_withdrawn`, or `version_replaced` with `next` reading its successor under the
-successor's dataset, read from the successor's row, and a version past its `expires_at` on
-the database clock answers `version_expired` with `next` the rebuild request
-(`rebuild_request`). A successor with no row, or one that is withdrawn or expired itself,
-leaves `next` out.
+`version_problem` names a version's state as its `410`. A withdrawal record answers
+`version_withdrawn`, or `version_replaced` with `next` reading the successor under the
+successor's dataset, read from the successor's row. A version past its `expires_at` on the
+database clock answers `version_expired` with `next` the rebuild request (`rebuild_request`). A
+successor with no row, or one that is withdrawn or expired itself, leaves `next` out.
 """
 
 from __future__ import annotations
@@ -44,21 +40,14 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from dfo_apis import contract
 from dfo_apis.citations import cite_as
-from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED
-from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
-from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
-from dfo_apis.datasets.serving.builds.price_basis import (
-    KEEPS_AMOUNTS,
-    QUOTIENT_PRICES,
-    WRITTEN_AMOUNTS,
-)
-from dfo_apis.datasets.serving.builds.unstated_parties import SUMS_COVER_YEARS, YEARS_REPORTED
-from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK
+from dfo_apis.datasets.serving.builds.facts import trace_facts
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
     FileKind,
@@ -68,34 +57,13 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.stored_facts import build_facts, public_facts, served_periods
 from dfo_apis.stores.database.v2_versions import Version, VersionSource
-from dfo_apis.v2 import contract
 from dfo_apis.v2.problems import ProblemError
 
 # The members a route takes from the row or renders at read. The writers also store `release`
 # and `files` in the facts (`facts.files_facts`), and the route serves the row's.
 _ROW_MEMBERS = ("id", "dataset", "built_at", v2_versions.DATA_BUILT_AT, "release", "files")
-
-# The stored facts no route serves.
-_KEPT_BACK = (
-    AMOUNTS_CHECK,
-    BASE_YEAR_UNCHECKED,
-    KEEPS_AMOUNTS,
-    QUOTIENT_PRICES,
-    SUMS_COVER_YEARS,
-    WRITTEN_AMOUNTS,
-    WRITTEN_BY,
-    YEARS_REPORTED,
-)
-
-# Members of a version's body that the stored facts never hold.
-_RENDERED_ONLY = frozenset({"trace", "inputs"})
-
-
-class StoredFactsError(ValueError):
-    """A version's stored facts are in a shape no writer stores: no `facts_format` of
-    `FACTS_FORMAT`, or a `trace` or `inputs` member."""
-
 
 # The `series` entries one body lists.
 SERIES_PAGE_SIZE = 500
@@ -173,6 +141,31 @@ def data_href(dataset_id: str, version_id: str, file_format: str) -> str:
     return f"{version_href(dataset_id, version_id)}/data?format={file_format}"
 
 
+def version_unknown(
+    version_id: str,
+    dataset_id: str | None = None,
+    *,
+    moved_to: str | None = None,
+    pointer: str | None = None,
+) -> ProblemError:
+    """The `404 version_unknown` problem of a request that names `version_id`, which no row
+    records under `dataset_id`, the dataset the request names if it names one. `moved_to` is
+    the dataset the id map moved `dataset_id` to, which `next` then reads."""
+    detail = f"No version {version_id}"
+    if dataset_id is not None:
+        detail += f" of {dataset_id}"
+    if moved_to is not None:
+        detail += f", which moved to {moved_to}"
+    return ProblemError(
+        "version_unknown",
+        detail=f"{detail}.",
+        pointer=pointer,
+        next_requests=None
+        if moved_to is None
+        else [{"method": "GET", "href": dataset_href(moved_to)}],
+    )
+
+
 def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
     """The ready request that rebuilds `version_id`: a version request whose body names it."""
     return {
@@ -185,9 +178,9 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
 def version_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
     """The body's `files`: every public format (`v2_versions.STORED_KEYS`) the version can make
     (`v2_versions.can_make`). The `parquet` and the xlsx of a version with no named Parquet are
-    `pending` with no `ready_in`, an xlsx it records included (`v2_versions.names_pending`). Any
-    other recorded file is `stored`, one whose newest job is queued or running `pending` with its
-    `ready_in`, and the rest `pending` with none."""
+    `pending` with no `ready_in`, even where the version records an xlsx
+    (`v2_versions.names_pending`). Any other recorded file is `stored`, one whose newest job is
+    queued or running `pending` with its `ready_in`, and the rest `pending` with none."""
     files: dict[str, dict[str, Any]] = {}
     for file_format, stored_key in sorted(v2_versions.STORED_KEYS.items()):
         if not v2_versions.can_make(version.files, stored_key):
@@ -232,13 +225,9 @@ def version_facts(
     and `site` the public site origin `cite_as` starts with.
 
     Raises:
-        StoredFactsError: the stored facts are in a shape no writer stores.
+        StoredFactsError: the stored facts are not in the form this service writes.
     """
-    if version.facts.get("facts_format") != FACTS_FORMAT or _RENDERED_ONLY & set(version.facts):
-        raise StoredFactsError(
-            f"the stored facts of {version.version_id} have no facts_format "
-            f"{FACTS_FORMAT} or hold trace or inputs"
-        )
+    facts = public_facts(version.facts)
     body: dict[str, Any] = {
         "id": version.version_id,
         "dataset": dataset_ref(version.dataset_id),
@@ -247,7 +236,9 @@ def version_facts(
     }
     if version.release is not None:
         body["release"] = version.release
-    body.update((k, v) for k, v in version.facts.items() if k not in (*_ROW_MEMBERS, *_KEPT_BACK))
+    body.update((k, v) for k, v in facts.items() if k not in _ROW_MEMBERS)
+    if (periods := served_periods(version.resolved_periods)) is not None:
+        body["resolved_periods"] = dict(periods)
     if "warnings" in body:
         body["warnings"] = stated_warnings(body["warnings"])
     if "series" in body:
@@ -290,9 +281,9 @@ def _data_built_at(value: datetime | None) -> dict[str, str]:
 
 
 def is_kept(version: Version) -> bool:
-    """Whether something keeps `version`: a citation made it permanent, or it has a live
-    `hold` row, `kept_at` set and no `released_at`, since the last `hold` row to end sets
-    `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`)."""
+    """Whether something keeps `version`: a citation made it permanent, or it has a live `hold`
+    row. A live `hold` row shows as `kept_at` set with no `released_at`, because the last `hold` row
+    to end sets `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`)."""
     return version.cited_at is not None or (
         version.kept_at is not None and version.released_at is None
     )
@@ -333,13 +324,23 @@ def withdrawal_problem(
 ) -> ProblemError:
     """The `410` of a withdrawn version, as the module docstring describes, at `pointer`
     when a request member named the version."""
+    replacement = (
+        None
+        if withdrawal.replaced_by is None
+        else v2_versions.readable_replacement(tx, withdrawal.replaced_by)
+    )
+    return _withdrawn(withdrawal, replacement, pointer=pointer)
+
+
+def _withdrawn(
+    withdrawal: v2_versions.Withdrawal, replacement: Version | None, *, pointer: str | None = None
+) -> ProblemError:
     if withdrawal.replaced_by is None:
         return ProblemError(
             "version_withdrawn",
             detail=f"Version {withdrawal.version_id} was withdrawn.",
             pointer=pointer,
         )
-    replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
     return ProblemError(
         "version_replaced",
         detail=f"Version {withdrawal.version_id} was replaced by {withdrawal.replaced_by}.",
@@ -366,20 +367,24 @@ def version_problem(
     if version is None:
         return None
     if version.expires_at is not None and version.expires_at <= v2_versions.database_now(tx):
-        return ProblemError(
-            "version_expired",
-            detail=f"Version {version_id} expired. Rebuild it to read it again.",
-            next_requests=[rebuild_request(dataset_id, version_id)],
-        )
+        return _expired(dataset_id, version_id)
     return None
+
+
+def _expired(dataset_id: str, version_id: str) -> ProblemError:
+    return ProblemError(
+        "version_expired",
+        detail=f"Version {version_id} expired. Rebuild it to read it again.",
+        next_requests=[rebuild_request(dataset_id, version_id)],
+    )
 
 
 def available_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Version:
     """The version `version_id` of `dataset_id` when it is available.
 
     Raises:
-        ProblemError: `410` for a withdrawn, replaced or expired version, and `404 not_found`
-            for an id with no row of this dataset.
+        ProblemError: `410` for a withdrawn, replaced or expired version, and `404
+            version_unknown` for an id with no row of this dataset.
     """
     version = v2_versions.get_version(tx, version_id)
     if version is not None and version.dataset_id != dataset_id:
@@ -388,8 +393,50 @@ def available_version(tx: Transaction, *, dataset_id: str, version_id: str) -> V
     if problem is not None:
         raise problem
     if version is None:
-        raise ProblemError("not_found", detail=f"No version {version_id} of {dataset_id}.")
+        raise version_unknown(version_id, dataset_id)
     return version
+
+
+@dataclass(frozen=True, slots=True)
+class VersionStates:
+    """The stored rows of several versions, with what says whether each is available."""
+
+    versions: Mapping[str, Version]
+    _withdrawals: Mapping[str, v2_versions.Withdrawal]
+    _replacements: Mapping[str, Version]
+    _now: datetime | None
+
+    def available(self, *, dataset_id: str, version_id: str) -> Version:
+        """The `available_version` of a version that was read.
+
+        Raises:
+            ProblemError: as `available_version` does.
+        """
+        if (withdrawal := self._withdrawals.get(version_id)) is not None:
+            raise _withdrawn(withdrawal, self._replacements.get(withdrawal.replaced_by or ""))
+        version = self.versions.get(version_id)
+        if version is None or version.dataset_id != dataset_id:
+            raise version_unknown(version_id, dataset_id)
+        if version.expires_at is not None and self._now and version.expires_at <= self._now:
+            raise _expired(dataset_id, version_id)
+        return version
+
+
+def version_states(tx: Transaction, version_ids: Collection[str]) -> VersionStates:
+    """The rows and the state of `version_ids`, in a number of reads that does not grow with the
+    ids."""
+    if not version_ids:
+        return VersionStates({}, {}, {}, None)
+    versions = v2_versions.get_versions(tx, sorted(set(version_ids)))
+    withdrawals = v2_versions.withdrawals_of(tx, sorted(set(version_ids)))
+    replaced_by = {found.replaced_by for found in withdrawals if found.replaced_by is not None}
+    expires = any(version.expires_at is not None for version in versions.values())
+    return VersionStates(
+        versions,
+        {found.version_id: found for found in withdrawals},
+        v2_versions.readable_replacements(tx, replaced_by),
+        v2_versions.database_now(tx) if expires else None,
+    )
 
 
 def rebuild_changes(
@@ -398,8 +445,9 @@ def rebuild_changes(
     """`requested`, `rows_changed` and `changed` of a rebuild that returned `built` in place of
     `requested`, or nothing when it returned the same `cv_`. `rows_changed` is left out when
     either digest is unknown. `changed` names `source_revision` when the two versions recorded
-    another revision for any source. Neither the build rule nor the code index is recorded on
-    a version yet, so `changed` never names them."""
+    another revision for any source, and `build_rule` when they were made under other build rules
+    or declared tables (`stored_facts.BuildFacts`). No version records its code index, so it is
+    never named."""
     if requested is None or requested.version_id == built.version_id:
         return {}
     out: dict[str, Any] = {"requested": requested.version_id}
@@ -408,13 +456,18 @@ def rebuild_changes(
         out["rows_changed"] = old != new
     before = v2_versions.version_sources(tx, requested.version_id)
     after = v2_versions.version_sources(tx, built.version_id)
-    out["changed"] = ["source_revision"] if before != after else []
+    old, new = build_facts(requested.facts), build_facts(built.facts)
+    moved = {
+        "source_revision": before != after,
+        "build_rule": (old.rules, old.declared) != (new.rules, new.declared),
+    }
+    out["changed"] = [name for name, differs in moved.items() if differs]
     return out
 
 
 __all__ = [
     "SERIES_PAGE_SIZE",
-    "StoredFactsError",
+    "VersionStates",
     "available_version",
     "data_href",
     "dataset_href",
@@ -432,6 +485,8 @@ __all__ = [
     "version_href",
     "version_problem",
     "version_ref",
+    "version_states",
+    "version_unknown",
     "wire_time",
     "withdrawal_problem",
 ]

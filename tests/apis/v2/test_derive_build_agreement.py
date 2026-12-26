@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
@@ -17,14 +17,15 @@ from typing import Any, cast
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import Lines, tree_lines
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
+from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.doors.worker import step_refusals, v2_jobs
+from dfo_apis.datasets.doors.worker import step_refusals
 from dfo_apis.datasets.doors.worker.v2_jobs import step_refused_problem
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
@@ -199,6 +200,53 @@ _SHAPES = [
         id="sum-of-positions-and-amounts",
     ),
     pytest.param(
+        [_share("b", operation="share", match="keyed"), _over(_total(period="all"), "q")],
+        "/derive/steps/1/input",
+        None,
+        id="sum-of-a-share-over-years",
+    ),
+    pytest.param(
+        [_share("b", operation="share", match="keyed"), _over(_rank("all"), "q")],
+        "/derive/steps/1/input",
+        None,
+        id="rank-by-the-sum-of-a-share",
+    ),
+    pytest.param(
+        [_share("b", operation="share", match="keyed"), {**_over(_total(), "q"), "by": "period"}],
+        None,
+        None,
+        id="sum-of-a-share-over-members",
+    ),
+    pytest.param(
+        [_share("b", match="keyed"), {**_over(_total(), "q"), "by": "period"}],
+        "/derive/steps/1/input",
+        None,
+        id="sum-of-a-quotient-over-members",
+    ),
+    pytest.param(
+        [_share("b", match="keyed"), _compare("q", "q", operation="sum")],
+        "/derive/steps/1/input",
+        None,
+        id="sum-of-two-quotients",
+    ),
+    pytest.param(
+        [_change("relative", "a"), _share("c", operation="share", match="keyed")],
+        "/derive/steps/1/of",
+        None,
+        id="share-in-a-relative-growth",
+    ),
+    # Each growth has one row, of the same span, so no line of the total adds two periods.
+    pytest.param(
+        [
+            _change("relative", "t"),
+            {**_over(_total(operation="mean"), "c"), "as": "each"},
+            {**_over(_total(period="all"), "each"), "by": []},
+        ],
+        None,
+        None,
+        id="sum-of-relative-growths-of-one-span",
+    ),
+    pytest.param(
         [_positions(), _over(_total(operation="mean"), "r")], None, None, id="mean-of-positions"
     ),
     pytest.param(
@@ -302,7 +350,7 @@ _SHAPES = [
 
 
 def _route_5(
-    steps: list[dict], lines: dict[str, Lines] = _LINES
+    steps: list[dict], lines: dict[str, Lines] = _LINES, at_one_date: Collection[str] = ()
 ) -> tuple[ProblemError | None, dict]:
     definition = {
         "identity_version": 2,
@@ -327,6 +375,7 @@ def _route_5(
             pointer="/derive",
             restored=False,
             code_index=lambda: load_index(INDEX_FIXTURE),
+            at_one_date=lambda: at_one_date,
         )
     except ProblemError as problem:
         return problem, document
@@ -1295,10 +1344,12 @@ def test_the_edit_a_two_sided_refusal_names_is_stored_and_computes(
         assert problem is not None
         detail = problem.detail
     else:
-        assert problem is None
         refused = _build(document, frames=held)
         assert refused is not None and refused.code is code
         detail = step_refusals.step_refusal_detail(refused, document, lines=_LINES)
+        if problem is not None:
+            assert problem.cause == code.value
+            assert words in problem.detail
     # The words tie the edit below to the text a caller reads.
     assert words in detail
 
@@ -1350,22 +1401,29 @@ _POOLED = {"country/KEN": 91 / 900 * 100, "country/UGA": 14 / 900 * 100}
 
 def _values(steps: list[dict], source: _Frames, checks: Memberships | None) -> dict[str, float]:
     """The value of each recipient, by the last of `steps` over `source`."""
-    problem, document = _route_5(steps)
-    assert problem is None
+    _, document = _route_5(steps)
     request = derived_request(document, versions=_VERSIONS, lines=_LINES)
     frame = compute_analysis(request, source=source, memberships=checks).evaluation.frame
     return {row["recipient"]: row["value"] for row in frame.table.to_pylist()}
 
 
-def _refused_sum(steps: list[dict], **stated: object) -> dict:
-    """The problem that a build of `steps` over `_PARTS` stores."""
-    problem, document = _route_5(steps)
-    assert problem is None
+def _refused_sum(steps: list[dict], at_one_date: Collection[str] = ()) -> dict:
+    """The problem that a build of `steps` over `_PARTS` stores, which route 5 refuses them with, but
+    for the request that needs the years of the rows."""
+    problem, document = _route_5(steps, at_one_date=at_one_date)
     refused = _build(document, frames=_PARTS)
     assert refused is not None
-    return step_refused_problem(
-        refused, definition=document, lines=_LINES, labels=lambda _: {}, **stated
+    stored = step_refused_problem(
+        refused,
+        definition=document,
+        lines=_LINES,
+        labels=lambda _: {},
+        at_one_date=at_one_date,
     )
+    assert problem is not None
+    assert (problem.code, problem.cause) == ("derive_step_invalid", stored["code"])
+    assert problem.detail == stored["detail"].removesuffix(" The request in next divides the sums.")
+    return stored
 
 
 @pytest.mark.parametrize(
@@ -1428,24 +1486,42 @@ def test_a_ratio_of_amounts_held_at_one_date_is_refused_with_no_sum_of_their_yea
     assert "Read one year" in problem["detail"]
 
 
-def test_an_input_is_held_at_one_date_by_what_a_stored_calculation_reads():
-    def version(*variables: str, **inputs: str) -> SimpleNamespace:
-        trace = {"resolved_stat_vars": [{"ref": f"dcid:{each}"} for each in variables]}
-        return SimpleNamespace(inputs=inputs, manifest={"trace": trace})
+@pytest.mark.parametrize(
+    ("step", "years"),
+    [
+        (_rank({"from": 2030, "to": "latest"}), {"from": "2030", "to": "2023"}),
+        ({**_change("relative", "a"), "period": {"from": 2023, "to": "latest"}}, {"from": "2023"}),
+    ],
+    ids=["rank", "growth"],
+)
+def test_a_period_that_ends_before_it_starts_is_refused_with_its_years(step, years):
+    problem, document = _route_5([step])
+    refused = _build(document)
+    assert problem is None and refused is not None
 
-    rows = {
-        _VERSIONS["a"].version_id: version("worldBank/NY_GDP_MKTP_CD"),
-        _VERSIONS["b"].version_id: version(under="debt"),
-        "debt": version("worldBank/DT_DOD_DECT_CD"),
-    }
+    stored = step_refused_problem(refused, definition=document, lines=_LINES, labels=lambda _: {})
+
+    assert stored["cause"] == "period_ends_before_it_starts"
+    assert stored["params"] == {"step": step["as"], "to": "2023", **years}
+
+
+def test_an_input_is_held_at_one_date_by_what_a_stored_calculation_reads():
+    def version(version_id: str, *variables: str, **inputs: str) -> SimpleNamespace:
+        trace = {"resolved_stat_vars": [{"ref": f"dcid:{each}"} for each in variables]}
+        return SimpleNamespace(version_id=version_id, inputs=inputs, manifest={"trace": trace})
+
+    stored = (
+        version(_VERSIONS["a"].version_id, "worldBank/NY_GDP_MKTP_CD"),
+        version(_VERSIONS["b"].version_id, under="debt"),
+        version("debt", "worldBank/DT_DOD_DECT_CD"),
+    )
+    rows = {each.version_id: each for each in stored}
     stored_inputs = StoredInputs(
         store=cast(Any, None), code_index=load_index(INDEX_FIXTURE), versions=cast(Any, rows)
     )
     versions = {name: _VERSIONS[name] for name in ("a", "b")}
 
-    held = v2_jobs._held_at_one_date(versions, stored_inputs=stored_inputs)
-
-    assert held == {"b"}
+    assert stored_inputs.held_at_one_date(versions) == {"b"}
 
 
 def test_a_per_cent_that_an_input_holds_is_not_added_over_years():
@@ -1491,3 +1567,165 @@ def test_a_source_that_names_no_ratios_adds_the_years_of_a_share():
     added = _values([_PART, _ALL_YEARS], _Frames(_PARTS), None)
 
     assert added["country/KEN"] == pytest.approx((1 / 20 + 90 / 880) * 100)
+
+
+_AID_LINES = _lines_of(
+    {
+        **_KENYA,
+        "roles": {"provider": "country/DEU", "recipient": ["country/KEN", "country/UGA"]},
+    }
+)
+_ONE_YEAR = replace(_AID_LINES, one_period=True)
+_RANK = {"by": "value", "order": "desc", "limit": "all"}
+_IN_KENYA = {"column": "recipient", "in": ["country/KEN"]}
+_POSITIONS = {**_RANK, "period": "all", "per_period": True, "output": "position"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "values", "one_period", "one_member"),
+    [
+        ([_of("s", "filter", "a", where=_IN_KENYA)], "figures", False, {"recipient"}),
+        (
+            [_of("s", "filter", "a", where={**_IN_KENYA, "in": ["country/KEN", "country/UGA"]})],
+            "figures",
+            False,
+            set(),
+        ),
+        (
+            [_of("s", "filter", "a", where={"column": "period", "comparison": "=", "value": 2020})],
+            "figures",
+            True,
+            set(),
+        ),
+        (
+            [
+                _of(
+                    "s",
+                    "filter",
+                    "a",
+                    where={"column": "period", "comparison": ">=", "value": 2020},
+                )
+            ],
+            "figures",
+            False,
+            set(),
+        ),
+        (
+            [_of("s", "aggregate", "a", by=["provider", "recipient"], operation="sum")],
+            "figures",
+            False,
+            {"provider"},
+        ),
+        (
+            [_of("s", "aggregate", "a", by=["recipient"], operation="sum", period="all")],
+            "figures",
+            True,
+            set(),
+        ),
+        ([_of("s", "rank", "a", **_RANK, period="latest")], "figures", True, set()),
+        ([_of("s", "rank", "a", **_POSITIONS)], "positions", False, set()),
+        (
+            [
+                _of("p", "rank", "a", **_POSITIONS),
+                _of("s", "growth", "p", operation="difference", period={"from": 2010, "to": 2020}),
+            ],
+            "position_changes",
+            True,
+            set(),
+        ),
+        (
+            [
+                _of("p", "rank", "a", **_POSITIONS),
+                _of("s", "compare", "p", of="p", operation="difference"),
+            ],
+            "position_changes",
+            False,
+            set(),
+        ),
+        ([_of("s", "compare", "a", of="one", operation="sum")], "figures", True, set()),
+        (
+            [_of("s", "share", "a", of="one", by="recipient", match="keyed", operation="quotient")],
+            "rates",
+            True,
+            set(),
+        ),
+        (
+            [_of("s", "share", "a", of="kenya", by="recipient", match="keyed", operation="share")],
+            "shares",
+            False,
+            {"recipient"},
+        ),
+        (
+            [_of("s", "growth", "a", operation="relative", period={"from": 2010, "to": 2020})],
+            "relative_changes",
+            True,
+            set(),
+        ),
+        (
+            [
+                _of("q", "share", "a", of="a", by="recipient", match="keyed", operation="share"),
+                _of("s", "join", "a", of="q", by="recipient"),
+            ],
+            None,
+            False,
+            set(),
+        ),
+        # A peak has the year of its line, so the sum of two peaks has two periods.
+        (
+            [
+                _of("p", "aggregate", "a", by=["recipient"], operation="max", period="all"),
+                _of("s", "aggregate", "p", by=["period"], operation="sum"),
+            ],
+            "figures",
+            False,
+            set(),
+        ),
+    ],
+    ids=[
+        "filter-to-one",
+        "filter-to-two",
+        "filter-to-a-year",
+        "filter-from-a-year",
+        "aggregate-by-a-bound-role",
+        "aggregate-over-years",
+        "rank-of-a-year",
+        "positions",
+        "change-of-positions",
+        "difference-of-positions",
+        "sum-with-one-year",
+        "quotient",
+        "share-of-one-recipient",
+        "relative-growth",
+        "amounts-beside-shares",
+        "sum-of-peaks",
+    ],
+)
+def test_the_lines_of_a_step_state_what_the_next_one_reads(steps, values, one_period, one_member):
+    kenya = replace(_AID_LINES, one_member=frozenset({"recipient"}))
+    lines = tree_lines(steps, {"a": _AID_LINES, "one": _ONE_YEAR, "kenya": kenya})["s"]
+
+    assert (lines.values, lines.one_period, lines.one_member) == (values, one_period, one_member)
+
+
+@pytest.mark.parametrize(
+    ("definition", "values", "one_period"),
+    [
+        ({"window": {"kind": "latest"}}, "figures", True),
+        ({"window": {"kind": "range", "from": 2020, "to": 2020}}, "figures", True),
+        ({"window": {"kind": "range", "from": 2019, "to": 2020}}, "figures", False),
+        ({"window": {"kind": "range", "to": 2020}}, "figures", False),
+        ({"shape": {"variable": "Annual_Aid"}}, None, False),
+        (
+            {"shape": {**_COMMITMENTS["shape"], "measurement_denominator": "Count_Person"}},
+            None,
+            False,
+        ),
+    ],
+    ids=["latest", "one-year", "two-years", "up-to-a-year", "a-variable-alone", "a-denominator"],
+)
+def test_a_base_states_what_its_definition_says_of_its_values_and_years(
+    definition, values, one_period
+):
+    lines = _lines_of({**_KENYA, **definition})
+
+    assert (lines.values, lines.one_period) == (values, one_period)

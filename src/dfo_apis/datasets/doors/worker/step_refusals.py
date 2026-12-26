@@ -14,6 +14,8 @@ from typing import Any
 
 from dfo_frame_grammar.grammar import unit_cell_from_json
 
+from dfo_analysis_engine.definition.lines import Lines, party_word
+from dfo_analysis_engine.definition.periods import relative_periods, stated_period, years_operation
 from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode, deflated_apart
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
@@ -23,23 +25,17 @@ from dfo_apis.datasets.analysis.builds.divided_totals import (
     inputs_read,
     ratio_sides,
 )
-from dfo_apis.datasets.analysis.builds.lines import (
-    Lines,
-    relative_periods,
-    stated_period,
-    years_operation,
-)
 from dfo_apis.datasets.analysis.builds.reader_words import period_word
 from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_running
+from dfo_apis.datasets.wire.shared_amounts import GROUP_TOTAL_REASON
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-
-_AXIS_WORDS = {"origin": "provider", "destination": "recipient"}
 
 # The verbs that name the column they group by in `by`.
 _AGGREGATE = "aggregate"
 # The verbs whose step has an `operation` that takes a mean.
 _REDUCING = frozenset({_AGGREGATE, "rank"})
+
+_OR_A_MEAN = ", or set the step's operation to mean"
 
 _NO_ROWS = (
     "{step} reads no rows: the step or input before it keeps none. Change that filter, or widen "
@@ -48,10 +44,10 @@ _NO_ROWS = (
 
 # What each refusal found and the change that settles it, by code. `{step}` names the step.
 _DETAILS: Mapping[RefusalCode, str] = {
-    # The one invalid argument a build meets (`tree.ends_before_it_starts`).
+    # The one invalid argument a build meets (`dfo_analysis_engine.refusal.PeriodReversed`).
     RefusalCode.OP_SPEC_INVALID: (
-        "The period of {step} ends before it starts, counted from the latest period of the "
-        "inputs. Choose an earlier from or a later to."
+        "The period of {step} does not start before it ends, counted from the latest period of "
+        "the inputs. Choose an earlier from, a later to, or an input with more years."
     ),
     RefusalCode.STAT_VAR_UNRESOLVED: (
         "{step} reads rows of more than one variable, which it cannot put into one figure. Bind "
@@ -220,10 +216,13 @@ def step_refusal_detail(
     refusal = _marked(refused.refusal)
     step = None if refused.path is None else step_at(definition, refused.path)
     name = None if step is None else str(step["as"])
-    detail = _ratios_added(refusal, name, definition, at_one_date=at_one_date)
-    if detail is None:
-        detail = _step_detail(refusal, refused.verb, name, definition, lines=lines)
-    return _named(detail, labels)
+    if (
+        name is not None
+        and refusal.code is RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+        and "periods" in refusal.fix
+    ):
+        return ratio_years_detail(name, definition, at_one_date=at_one_date)
+    return _named(_step_detail(refusal, refused.verb, name, definition, lines=lines), labels)
 
 
 def ratio_of_totals(
@@ -347,26 +346,23 @@ def _step_detail(
         expected=expected,
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
-        mean=", or set the step's operation to mean" if verb in _REDUCING else "",
+        mean=_OR_A_MEAN if verb in _REDUCING else "",
     )
     return detail[0].upper() + detail[1:]
 
 
-def _ratios_added(
-    refusal: Refusal,
-    name: str | None,
-    definition: Mapping[str, Any],
-    *,
-    at_one_date: Collection[str],
-) -> str | None:
+def ratio_detail(code: RefusalCode, step: Mapping[str, Any]) -> str:
+    """Why the `step` of a definition cannot use the ratios it reads: it adds them up
+    (`composed_unit_sum_unsupported`) or divides them (`quotient_of_side_unit_unsupported`)."""
+    mean = _OR_A_MEAN if step["op"] in _REDUCING else ""
+    return _sentence(_DETAILS[code].format(step=f"the step {step['as']}", mean=mean))
+
+
+def ratio_years_detail(
+    name: str, definition: Mapping[str, Any], *, at_one_date: Collection[str]
+) -> str:
     """Why the step `name` cannot add several years of a ratio, and how to get the ratio of the
-    years together. `None` for any other refusal."""
-    if (
-        refusal.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
-        or name is None
-        or "periods" not in refusal.fix
-    ):
-        return None
+    years together. `at_one_date` are the inputs whose years do not add up either."""
     why = (
         f"The step {name} adds up a ratio over several years, and the sum is not the ratio of "
         "those years together."
@@ -773,7 +769,7 @@ def _sides_apart(refusal: Refusal) -> _Apart | None:
 
 def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str | None:
     """Why the variables of an input that the step `name` reads do not add up, as the build found
-    (`build.StoredVersions.explains`), and the datasets to make in its place. With no `name`, the
+    (`stored_versions.StoredVersions.explains`), and the datasets to make in its place. With no `name`, the
     build met it as it read the input, for the first step over it that is no filter."""
     found: Mapping[str, Mapping[str, Any]] = refusal.fix.get("unsummed") or {}
     if not found:
@@ -807,7 +803,7 @@ def _two_measures(
     lines: Mapping[str, Lines],
 ) -> str | None:
     """The two measures that the step `name` reads from one input, as the build found
-    (`build.StoredVersions.input_refused`), and the datasets to make in its place. `None` where the
+    (`row_measures.RowMeasures.refusal`), and the datasets to make in its place. `None` where the
     two are the sides of a join under it, each a dataset of its own already."""
     why: Mapping[str, Any] | None = refusal.fix.get("two_measures")
     if why is None or name is None:
@@ -857,17 +853,10 @@ def _step_words(verb: str | None, definition: Mapping[str, Any]) -> str:
     return f"the step {names[0]}" if len(names) == 1 else "a step"
 
 
-def column_word(role: str | None) -> str:
-    """The word a definition names the column of `role` by."""
-    if role is None:
-        return "place"
-    return _AXIS_WORDS.get(role_key_axis(role) or "", "place")
-
-
 def _levels_mixed(refusal: Refusal, *, verb: str | None, lines: Mapping[str, Lines]) -> str:
     fix = refusal.fix
     role = enrichment_role(str(fix["column"]), roles=TYPED_ROLES)
-    word = column_word(role)
+    word = "place" if role is None else party_word(role)
     is_party = role in PARTY_ROLES
     # A step cannot filter on a flow role its input's definition does not name.
     unnamed = [name for name, line in lines.items() if is_party and word not in line.names]
@@ -904,8 +893,8 @@ def _total_not_divided_by(totals: Sequence[str], *, step: str) -> str:
     one = len(totals) == 1
     return (
         f"{step} divides {_listed(totals)}, left out of its of input as "
-        f"{'a group total' if one else 'group totals'}, because rows beside "
-        f"{'it' if one else 'them'} there can include the same amounts. Filter the of input to "
+        f"{'a group total' if one else 'group totals'}, because "
+        f"{GROUP_TOTAL_REASON}. Filter the of input to "
         f"keep {'that total' if one else 'one of those totals'} alone"
         f"{'' if one else ', and divide the same one by it'}."
     )
@@ -921,4 +910,11 @@ def _sentence(text: str) -> str:
     return text[0].upper() + text[1:]
 
 
-__all__ = ["Labels", "column_word", "levels_mixed_detail", "step_refusal_detail"]
+__all__ = [
+    "Labels",
+    "levels_mixed_detail",
+    "ratio_detail",
+    "ratio_of_totals",
+    "ratio_years_detail",
+    "step_refusal_detail",
+]

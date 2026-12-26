@@ -740,6 +740,10 @@
       "action": "fix_request"
     },
     {
+      "code": "version_unknown",
+      "action": "check_id"
+    },
+    {
       "code": "version_withdrawn",
       "action": "take_newest_version"
     },

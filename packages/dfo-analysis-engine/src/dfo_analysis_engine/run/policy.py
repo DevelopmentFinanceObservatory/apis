@@ -10,18 +10,32 @@ from typing import Any, Protocol
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
+from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.refusal import Refusal
 from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.calls import DEFAULT_COVERAGE_FLOOR, DEFAULT_MAX_FRAME_ROWS
+from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.steps import TotalMembers
 
 
-class Rules(Protocol):
-    """What a caller knows of the frames a tree reads. Each method is given a frame's node of the
+class Rules[Known](Protocol):
+    """What a caller knows of the frames a tree reads. It states what it knows of a root (`of_root`)
+    and of the result of a step (`after`), in a value of the type `Known` that the engine carries
+    beside the frame (`calls.Input.known`) and does not read. A method given a `tree` reads the frame's node of the
     computed tree (`evaluate.Evaluation.tree`), which says what made it."""
+
+    def of_root(self, content_version: str) -> Known:
+        """What is known of the root frame of `content_version`."""
+        ...
+
+    def after(
+        self, op_spec: OpSpecVariant, known_by_slot: Mapping[str, Known], *, name: str
+    ) -> Known:
+        """What is known of the result of `op_spec`, whose id is `name`, from what is known of the
+        frame in each of its slots."""
+        ...
 
     def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> Refusal | None:
         """The refusal of a step that puts the rows of `frame` under one key, as those of two
@@ -29,23 +43,22 @@ class Rules(Protocol):
         as a step's, except one that keeps each variable apart."""
         ...
 
-    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
-        """`unit`, a cell of the frame, as every two-sided step compares it. By it a quotient of two
-        unlike units of money is refused, and a step that puts the local currencies of several
-        places into one figure (`kernel.compared_units`)."""
+    def compared_unit(self, unit: UnitCell | None, known: Known) -> ComparedUnit:
+        """`unit`, a cell of a frame of which `known` is known, as every two-sided step compares it.
+        By it a quotient of two unlike units of money is refused, and a step that puts the local
+        currencies of several places into one figure (`kernel.compared_units`)."""
         ...
 
     def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
         """The years without a row that a mean, lowest value or sum over years of the frame counts as
-        zero, or a change between two (`kernel.keys.ZeroYears`), `None` where its missing rows say
-        nothing. A sum over years covers such years too, and its period says so
-        (`kernel.keys.years_summed`). In the latest period a step that reads it alone has a row of
+        zero, or a change between two (`missing_years.ZeroYears`), `None` where its missing rows say
+        nothing. A sum over years covers such years too, and its period says so. In the latest period a step that reads it alone has a row of
         zero for each named place or party the period counts as zero for."""
         ...
 
 
 @dataclass(frozen=True, kw_only=True)
-class Policy:
+class Policy[Known]:
     """The limits of a run.
 
     `latest` rewrites each rolling literal to the latest period of the roots,
@@ -82,10 +95,10 @@ class Policy:
     memberships: Memberships | None = None
     is_ratio: Callable[[UnitCell], bool] | None = None
     asked: Asked | None = None
-    rules: Rules | None = None
+    rules: Rules[Known] | None = None
 
 
-EXACT = Policy()
+EXACT: Policy[Any] = Policy()
 """The policy of a call that states none."""
 
 

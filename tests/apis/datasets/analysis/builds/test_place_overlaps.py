@@ -4,35 +4,48 @@ derived input to say it."""
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from dfo_frame_grammar.grammar import UnitRequest
 
-from dfo_analysis_engine.kernel.memberships import CountedTwice, Cut
+from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount, Cut
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run import shared_amounts
+from dfo_analysis_engine.run.amounts import covering_amount
+from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis import counted_twice
-from dfo_apis.datasets.analysis.builds.build import (
-    StoredVersions,
-    overlap_warning,
+from dfo_apis.datasets.analysis.builds import inputs_again
+from dfo_apis.datasets.analysis.builds.findings import (
+    PlacesOverlap,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
+from tests.apis.datasets.analysis.builds._inputs import (
+    IN_CURRENT_PRICES,
+    OwnInputs,
+    no_store,
+    warnings_of,
+)
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
+from tests.apis.v2.support import facts_of
 
 # UNICEF's Middle East and North Africa, which no list declares.
 _NO_LIST = "undata-geo/G00152000"
@@ -125,13 +138,13 @@ def test_an_input_computed_again_is_priced_beside_those_already_held():
             name: InputVersion(dataset_id=_dataset(name), version_id="cv_" + name * 32)
             for name in names
         }
-        source.read_inputs_again({"inputs": {}, "steps": [_sum()]}, versions, permit=permit)
+        read_inputs_again(source, {"inputs": {}, "steps": [_sum()]}, versions, permit=permit)
         return prices, source
 
     [alone], _ = computed("d")
     [_, after], both = computed("c", "d")
 
-    kept = both.computed_again["cv_" + "c" * 32]
+    kept = both.shared.computed_again["cv_" + "c" * 32]
     assert kept is not None and kept.amounts is not None and kept.amounts.nbytes > 0
     assert after - alone == kept.frame.table.nbytes + kept.amounts.nbytes
 
@@ -193,7 +206,7 @@ class _Places(OwnInputs, StoredVersions):
             inputs={} if source is None else {"a": source.replace("spec_", "cv_")},
             resolved_periods=None,
             manifest=_NOMINAL if source is None else None,
-            facts={},
+            facts=facts_of(build=IN_CURRENT_PRICES),
         )
 
     def _definition(self, dataset_id: str) -> Any:
@@ -241,6 +254,20 @@ def _built(
     """The values `steps` give, and what they count twice or why that is not known, over `inputs`, named `a` and `b` and each with `lines`, as a
     derived build computes them. `derived` names inputs computed from another by steps, each
     with one line, and `variables` gives an input's variable."""
+    evaluation = _evaluated(*inputs, steps=steps, lines=lines, variables=variables, derived=derived)
+    values = sorted(row["value"] for row in evaluation.frame.table.to_pylist())
+    checked = evaluation.counted_twice
+    return values, checked.found or checked.cut
+
+
+def _evaluated(
+    *inputs: list[_Row],
+    steps: list[dict[str, Any]],
+    lines: Lines,
+    variables: dict[str, str] | None = None,
+    derived: dict[str, tuple[str, list[dict[str, Any]] | None]] | None = None,
+) -> Evaluation:
+    """The evaluation behind `_built`, which states what its values add up."""
     held = dict(zip("ab", inputs, strict=False))
     computed = derived or {}
     read = {step[side] for step in steps for side in ("input", "of") if side in step}
@@ -273,11 +300,9 @@ def _built(
             for name, (origin, their_steps) in computed.items()
         },
     ).reading(definition)
-    source.read_inputs_again(definition, versions)
-    computed = compute_analysis(request, source=source, memberships=source.memberships)
-    values = sorted(row["value"] for row in computed.evaluation.frame.table.to_pylist())
-    checked = computed.evaluation.counted_twice
-    return values, checked.found or checked.cut
+    read_inputs_again(source, definition, versions)
+    memberships = replace(source.memberships, states_result=True)
+    return compute_analysis(request, source=source, memberships=memberships).evaluation
 
 
 def _sum(*by: str, operation: str = "sum") -> dict[str, Any]:
@@ -735,7 +760,7 @@ def test_a_build_compares_no_amounts_past_those_its_price_counts(spare, named, m
 
 def test_a_difference_of_stored_sums_computes_no_input_again(monkeypatch):
     monkeypatch.setattr(
-        StoredVersions, "_read_again", lambda *_, **__: pytest.fail("the sum was computed again")
+        inputs_again, "_read_again", lambda *_, **__: pytest.fail("the sum was computed again")
     )
     stored = {"c": ("a", _WORLD_SUM), "d": ("a", _KENYA_SUM)}
 
@@ -795,9 +820,9 @@ def test_a_rank_reads_what_its_input_adds_up_only_where_it_sums_periods(period, 
     version = InputVersion(dataset_id=_dataset("c"), version_id="cv_" + "c" * 32)
     ranked = {"as": "r", "op": "rank", "input": "c", "period": period}
 
-    source.read_inputs_again({"inputs": {}, "steps": [ranked]}, {"c": version})
+    read_inputs_again(source, {"inputs": {}, "steps": [ranked]}, {"c": version})
 
-    assert (source.computed_again[version.version_id] is not None) is read
+    assert (source.shared.computed_again[version.version_id] is not None) is read
 
 
 def test_the_growth_taken_away_is_added_back():
@@ -902,10 +927,117 @@ _WORLD_NODE = {"id": "Earth", "label": "World"}
     ids=["includes", "one-place-twice", "some-years", "not-known", "not-checked"],
 )
 def test_the_warning_of_a_version_names_what_is_counted_twice(found, params):
-    warning = overlap_warning(found, fields=_LABELS)
+    [warning] = warnings_of([PlacesOverlap(found)], sides=Sides([], {}), fields=_LABELS)
 
     assert (warning["code"], warning["severity"]) == ("places_or_donors_overlap", "warn")
     assert warning.get("params") == params
+    assert not any(ref in warning["detail"] for ref in found.refs)
+
+
+_EARTH = CoveringAmount(member="Earth", value=100.0, unit="USD", series="dcid:SV")
+_YEARS = _in("2019", _WORLD) + _in("2020", _KENYA, ("Earth", 90.0))
+
+
+@pytest.mark.parametrize(
+    ("rows", "steps", "derived", "covering"),
+    [
+        pytest.param(_THREE, [_sum()], {}, _EARTH, id="sum"),
+        pytest.param(
+            _THREE,
+            [*_KENYA_SUM, *_WORLD_SUM, _plus("t", "ks", "ws")],
+            {},
+            _EARTH,
+            id="sum-of-two-steps",
+        ),
+        pytest.param(
+            _THREE,
+            [_plus("t", "c", "d")],
+            {"c": ("a", _KENYA_SUM), "d": ("a", _WORLD_SUM)},
+            _EARTH,
+            id="sum-of-stored-results",
+        ),
+        pytest.param(
+            _YEARS,
+            [{**_sum(), "by": [], "period": "all"}],
+            {},
+            replace(_EARTH, value=90.0),
+            id="the-year-of-the-finding",
+        ),
+        pytest.param(_THREE, [_sum(operation="mean")], {}, None, id="mean"),
+        pytest.param(
+            _THREE,
+            [*_REST, *_NIGERIA_SUM, _plus("t", "rest", "ns")],
+            {},
+            None,
+            id="after-a-difference",
+        ),
+        pytest.param(
+            _in("2020", ("EasternAfrica", 5.0), ("WorldBankLowIncome", 6.0)),
+            [_sum()],
+            {},
+            None,
+            id="neither-includes-the-other",
+        ),
+    ],
+)
+def test_the_figure_of_the_place_that_includes_the_other_covers_both(
+    rows, steps, derived, covering
+):
+    evaluation = _evaluated(rows, steps=steps, lines=_BY_PLACE, derived=derived)
+
+    found = evaluation.counted_twice.found
+    assert found is not None
+    assert covering_amount(evaluation.amounts, found) == covering
+
+
+def test_two_figures_of_the_place_that_includes_the_other_cover_nothing_alone():
+    lines = Lines(keys=frozenset({"place", "reporter"}), base=True)
+    rows = [
+        (place, reporter, "2020", value)
+        for reporter in ("country/USA", "country/GBR")
+        for place, value in (_KENYA, _WORLD)
+    ]
+
+    evaluation = _evaluated(cast(Any, rows), steps=[_sum()], lines=lines)
+
+    found = evaluation.counted_twice.found
+    assert found is not None
+    assert covering_amount(evaluation.amounts, found) is None
+
+
+@pytest.mark.parametrize(
+    ("cell", "basis", "unit", "figure"),
+    [
+        (
+            UnitRequest(currency="USD", prices="constant", base_year=2023),
+            None,
+            "USD/constant/2023",
+            "US$127 million (constant 2023 prices)",
+        ),
+        (
+            "USDollar",
+            NativeBasis("current"),
+            "Current US dollars",
+            "US$127 million (current prices)",
+        ),
+        ("Tonnes", None, "Tonnes", "127 million tonnes"),
+        (None, None, None, "127 million"),
+    ],
+    ids=["converted", "native", "no-money", "no-unit"],
+)
+def test_the_warning_states_the_figure_that_covers_both(cell, basis, unit, figure):
+    found = CountedTwice(refs=("Earth", "country/KEN"), member="country/KEN", period="2020")
+    covering = CoveringAmount(member="Earth", value=127e6, unit=cell, series="dcid:SV")
+
+    [plain] = warnings_of([PlacesOverlap(found)], sides=Sides([], {}), fields=_LABELS)
+    [warning] = warnings_of(
+        [PlacesOverlap(found, covering, basis)], sides=Sides([], {}), fields=_LABELS
+    )
+
+    stated = {"member": plain["params"]["members"][0], "value": 127e6}
+    assert warning["params"]["covering"] == stated | ({} if unit is None else {"unit": unit})
+    own = f"{stated['member']['label']}'s own figure for 2020, {figure}, covers both."
+    assert warning["detail"] == f"{own} {plain['detail']}"
 
 
 class _Slow:

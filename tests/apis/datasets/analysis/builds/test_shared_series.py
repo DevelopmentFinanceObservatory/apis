@@ -17,17 +17,23 @@ from dfo_analysis_engine.kernel.memberships import (
     SeriesRelation,
 )
 from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_apis.datasets.analysis.builds.findings import (
+    Words,
+    series_findings,
+    worded,
+)
+from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import (
     Asked,
     SeriesWords,
-    cautions,
     certain_faults,
     named_refs,
     of_places,
     open_again,
     refused,
     series_faults,
+    several_series,
     unlisted_series,
 )
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -38,6 +44,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     share_unchecked_message,
     years_unchecked_message,
 )
+from dfo_apis.stores.database.stored_facts import Caution, FindingKind
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -88,7 +95,7 @@ def _evaluated(
         held={_dataset(name): rows for name, (_, rows) in held.items()},
         variables={_dataset(name): f"dcid:{variable}" for name, (variable, _) in held.items()},
     ).reading(definition)
-    source.read_inputs_again(definition, versions)
+    read_inputs_again(source, definition, versions)
     facts: SeriesFacts | None = series_facts(index, unlisted={}) if series else None
     evaluation = compute_analysis(
         derived_request(definition, versions=versions, lines=dict.fromkeys(versions, _BY_PLACE)),
@@ -149,10 +156,27 @@ def _words(
     )
 
 
+def _found(
+    evaluation: Evaluation, definition: dict[str, Any], held: dict[str, tuple[str, list]], *, asked
+) -> list[Caution]:
+    """The cautions that a build of `evaluation` has of its series."""
+    words = _words(definition, held)
+    found = series_findings(
+        evaluation, definition=definition, asked=asked, several=several_series(words.held)
+    )
+    return worded(found, Words(fields={}, series=words))
+
+
+def _stated(
+    evaluation: Evaluation, definition: dict[str, Any], held: dict[str, tuple[str, list]], *, asked
+) -> list[Any]:
+    """The warnings of those cautions."""
+    return [each.warning for each in _found(evaluation, definition, held, asked=asked)]
+
+
 def _cautions(steps: list[dict[str, Any]], held: dict[str, tuple[str, list]]) -> list[Any]:
     evaluation, definition = _evaluated(steps, held)
-    words = _words(definition, held)
-    found = cautions(evaluation, words=words, asked=Asked(years=True, share=True))
+    found = _stated(evaluation, definition, held, asked=Asked(years=True, share=True))
     for each in found:
         _names_its_amounts(each)
     return found
@@ -333,7 +357,7 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
         pytest.param(
             [_pair("both", "a", "b")],
             {"a": (_DEBT, _KENYA), "b": ("Count_Unknown", _KENYA)},
-            "so the figure may count the same amounts twice",
+            "so the figure may count some amounts twice",
             [_DEBT, "Count_Unknown"],
             id="series",
         ),
@@ -347,7 +371,7 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
         pytest.param(
             [_sum("total", "a", "place")],
             {"a": ("Count_Unknown", _KENYA)},
-            "so the figure may count the same amounts more than once",
+            "so the figure may count some amounts more than once",
             ["Count_Unknown"],
             id="years",
         ),
@@ -357,6 +381,13 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
             '"Debt stocks" in Kenya is not part of "Debt stocks" in Nigeria',
             [_DEBT, _DEBT],
             id="share-certain",
+        ),
+        pytest.param(
+            [_pair("both", "a", "a")],
+            {"a": ("Count_Unknown", _KENYA)},
+            "so adding them counts it twice.",
+            ["Count_Unknown"],
+            id="amount-certain",
         ),
         pytest.param(
             [_pair("part", "a", "b", "share")],
@@ -378,15 +409,25 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
     ],
 )
 def test_a_version_with_a_fault_says_so_in_the_names_of_its_series(steps, held, said, members):
-    [warning] = _cautions(steps, held)
+    evaluation, definition = _evaluated(steps, held)
+    asked = Asked(years=True, share=True)
+    [caution] = _found(evaluation, definition, held, asked=asked)
+    warning, finding = caution.warning, caution.finding
+    _names_its_amounts(warning)
 
     assert (warning["code"], warning["severity"]) == ("amounts_overlap", "warn")
     assert said in warning["detail"]
+    # What to send instead is for the caller of a refused step.
+    assert not any(each in warning["detail"] for each in ("send operation", "Leave it out"))
     assert [each["id"] for each in warning["params"]["members"]] == members
     assert warning["params"]["inputs"] == sorted(held)
     # A new version is refused for a certain fault alone.
-    certain = "cause" in warning["params"]
-    assert certain == bool(certain_faults(_evaluated(steps, held)[0]))
+    faults = certain_faults(_evaluated(steps, held)[0])
+    assert ("cause" in warning["params"]) == bool(faults)
+    assert (finding.kind, finding.cause) == (
+        FindingKind.SERIES_FAULT,
+        warning["params"].get("cause"),
+    )
 
 
 def test_the_cautions_of_one_version_put_the_certain_first_then_series_before_years():
@@ -413,7 +454,7 @@ def _ended(**checks: Checked[Any]) -> Evaluation:
 
 def _cautions_of(evaluation: Evaluation, held: dict[str, tuple[str, list]], asked: Asked) -> list:
     _, definition = _evaluated([_pair("both", "a", "b")], held)
-    return cautions(evaluation, words=_words(definition, held), asked=asked)
+    return _stated(evaluation, definition, held, asked=asked)
 
 
 _ONE = {"a": (_DEBT, _KENYA), "b": (_DEBT, _KENYA)}
@@ -436,6 +477,11 @@ def test_the_caution_of_two_donors_names_them_and_is_no_caution_of_places():
     assert '"Debt stocks" from Kenya and "Debt stocks" from Nigeria' in warning["detail"]
     _names_its_amounts(warning)
     assert of_places(ended) is None
+
+    paid = _ended(counted_twice=Checked(dataclasses.replace(_DONORS, funded=True)))
+    [warning] = _cautions_of(paid, _TWO, _NEITHER)
+
+    assert "Kenya's figure includes what it pays" in warning["detail"]
 
 
 @pytest.mark.parametrize("cut", [Cut.AGAIN, Cut.LASTING])

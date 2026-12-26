@@ -29,10 +29,10 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, TIME_PERIOD_COLUMN
 
+from dfo_analysis_engine.definition.lines import VALUE
 from dfo_analysis_engine.kernel.memberships import CountedRows
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, levels_of
-from dfo_apis.datasets.analysis.builds.lines import VALUE
 from dfo_apis.datasets.analysis.runner.requests import PRIMARY_SLOT, SLOTS, ResolvedRoot
 from dfo_apis.datasets.frames.decode import build_decode_plan
 from dfo_apis.datasets.frames.groupby import STAT_VAR_COLUMN, SpliceCheck, roll_up_levels, row_codes

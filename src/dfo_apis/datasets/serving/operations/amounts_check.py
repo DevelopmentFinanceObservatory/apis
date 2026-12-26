@@ -2,7 +2,7 @@
 
 A build of a derived version checks whether its values count the same amounts twice
 (`dfo_apis.datasets.analysis.builds.shared_series`), and states in its facts how that ended
-(`AMOUNTS_CHECK`). No route serves this member. It has two uses.
+(`stored_facts.CheckFacts`). It has two uses.
 
 `rules` is the engine's `SHARED_AMOUNTS_RULES` at the build. A version that states an earlier one, or
 none, was checked by rules that may have let a double count through (`checked_before`). It is built
@@ -22,7 +22,7 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
   under, with `tried_under` and `tried_at` for the rules and the time of the try.
 - A rebuild refused for amounts in unlike units or for years of a ratio added up (`shared_amounts.STORED_FAULTS`) is
   the last one: the version takes today's rules and a caution of that fault. No new calculation reads such a
-  version (`StoredVersions.certain_fault`).
+  version (`input_cautions.certain_fault`).
 - Any other failure, and a rebuild that gives another `cv_`, is the last one: the version takes
   today's rules and the caution that the check could not be made.
 """
@@ -30,9 +30,8 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, cast
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.wire.shared_amounts import (
@@ -40,6 +39,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP_SEVERITY,
     STORED_FAULTS,
     certain_cause,
+    figures_unchecked_message,
 )
 from dfo_apis.datasets.wire.warnings import (
     UNIT_NOT_AS_STATED_CODES,
@@ -47,19 +47,34 @@ from dfo_apis.datasets.wire.warnings import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.stored_facts import (
+    Caution,
+    CheckFacts,
+    FindingFacts,
+    FindingKind,
+    Statement,
+    build_facts,
+)
 from dfo_apis.stores.database.v2_versions import Version
 
-AMOUNTS_CHECK = "amounts_check"
 MOST_TRIES = 3
 
-_NOT_MADE: Mapping[str, object] = {
-    "code": AMOUNTS_OVERLAP,
-    "severity": AMOUNTS_OVERLAP_SEVERITY,
-    "detail": "It could not be checked whether the same amounts are counted twice, so the figure may "
-    "count some amounts twice.",
-}
+_NOT_MADE = Caution(
+    {
+        "code": AMOUNTS_OVERLAP,
+        "severity": AMOUNTS_OVERLAP_SEVERITY,
+        "detail": figures_unchecked_message(),
+    },
+    FindingFacts(kind=FindingKind.AMOUNTS_NOT_CHECKED),
+)
 """The caution of a stored version whose amounts were checked under earlier rules and cannot be
 checked again."""
+
+
+def stored_fault(cause: str) -> Caution:
+    """The caution of a stored calculation that has the fault `cause`, of `STORED_FAULTS`."""
+    finding = FindingFacts(kind=FindingKind.STORED_FAULT, cause=cause)
+    return Caution(stored_fault_caution(STORED_FAULTS[cause]), finding)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,16 +89,13 @@ class AmountsCheck:
 
     @classmethod
     def of(cls, facts: Mapping[str, object]) -> AmountsCheck:
-        stated = cast("Mapping[str, Any]", facts.get(AMOUNTS_CHECK) or {})
-        rules = stated.get("rules", 0)
-        if stated.get("tried_under", rules) != SHARED_AMOUNTS_RULES:
-            return cls(rules=rules)
-        at = stated.get("tried_at")
-        return cls(
-            rules=rules,
-            tries=stated.get("tries", 0),
-            tried_at=None if at is None else datetime.fromisoformat(at),
-        )
+        stated = build_facts(facts).check
+        if stated is None:
+            return cls()
+        under = stated.rules if stated.tried_under is None else stated.tried_under
+        if under != SHARED_AMOUNTS_RULES:
+            return cls(rules=stated.rules)
+        return cls(rules=stated.rules, tries=stated.tries, tried_at=stated.tried_at)
 
     @classmethod
     def after(cls, stored: Version | None, *, settled: bool) -> AmountsCheck:
@@ -99,13 +111,14 @@ class AmountsCheck:
         return AmountsCheck(rules=self.rules, tries=min(self.tries + 1, MOST_TRIES), tried_at=at)
 
     @property
-    def document(self) -> dict[str, object]:
-        stated: dict[str, object] = {"rules": self.rules}
-        if self.tries:
-            stated["tries"] = self.tries
-        if self.tried_at is not None:
-            stated |= {"tried_under": SHARED_AMOUNTS_RULES, "tried_at": self.tried_at.isoformat()}
-        return stated
+    def stated(self) -> CheckFacts:
+        """This check as a version's facts state it."""
+        return CheckFacts(
+            rules=self.rules,
+            tries=self.tries,
+            tried_under=None if self.tried_at is None else SHARED_AMOUNTS_RULES,
+            tried_at=self.tried_at,
+        )
 
 
 def checked_before(version: Version) -> bool:
@@ -134,41 +147,37 @@ def record_unmade_check(
     check = AmountsCheck.of(row.facts)
     if not checked_before(row) and not check.tries:
         return
+    statement = Statement.of(row.facts)
     if retryable:
         if check.tried_at is not None and check.tried_at >= began:
             return
-        check = check.failed(v2_versions.database_now(tx))
-        v2_versions.state_facts(tx, version_id, {AMOUNTS_CHECK: check.document})
+        failed = check.failed(v2_versions.database_now(tx))
+        v2_versions.restate(tx, row, replace(statement, check=failed.stated))
         return
-    stated = cast("list[Mapping[str, Any]]", row.facts.get("warnings") or [])
+    stated = statement.cautions
+    settled = AmountsCheck(rules=SHARED_AMOUNTS_RULES).stated
     cause = None if problem is None else certain_cause(problem)
     if cause is not None and cause in STORED_FAULTS:
-        caution = stored_fault_caution(STORED_FAULTS[cause])
         others = [
             each
             for each in stated
-            if each["detail"] != _NOT_MADE["detail"]
-            and (each["code"] not in UNIT_NOT_AS_STATED_CODES or "inputs" in each)
+            if each.finding.passed_on
+            or (
+                each.finding.kind is not FindingKind.AMOUNTS_NOT_CHECKED
+                and each.warning["code"] not in UNIT_NOT_AS_STATED_CODES
+            )
         ]
-        check = AmountsCheck(rules=SHARED_AMOUNTS_RULES)
-        v2_versions.state_facts(
-            tx, version_id, {AMOUNTS_CHECK: check.document, "warnings": [*others, caution]}
-        )
+        cautions = [*others, stored_fault(cause)]
+        v2_versions.restate(tx, row, replace(statement, cautions=cautions, check=settled))
         return
     warned = any(
-        each["code"] == AMOUNTS_OVERLAP
-        and "inputs" not in each
-        and ("cause" in (each.get("params") or {}) or each["detail"] == _NOT_MADE["detail"])
+        each.finding.kind is FindingKind.AMOUNTS_NOT_CHECKED
+        or (each.finding.kind is FindingKind.SERIES_FAULT and each.finding.cause is not None)
         for each in stated
+        if not each.finding.passed_on
     )
-    v2_versions.state_facts(
-        tx,
-        version_id,
-        {
-            AMOUNTS_CHECK: AmountsCheck(rules=SHARED_AMOUNTS_RULES).document,
-            "warnings": stated if warned else [*stated, _NOT_MADE],
-        },
-    )
+    cautions = stated if warned else [*stated, _NOT_MADE]
+    v2_versions.restate(tx, row, replace(statement, cautions=cautions, check=settled))
 
 
-__all__ = ["AMOUNTS_CHECK", "MOST_TRIES", "AmountsCheck", "checked_before", "record_unmade_check"]
+__all__ = ["MOST_TRIES", "AmountsCheck", "checked_before", "record_unmade_check", "stored_fault"]

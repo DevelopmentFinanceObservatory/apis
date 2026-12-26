@@ -45,6 +45,12 @@ _BY_MIGRATION = {
     "datasets/doors/stored/versions.py": {"read_version_state"},
     "datasets/doors/worker/v2_jobs.py": {"get_withdrawal", "has_version"},
     "datasets/render/retention.py": {"read_version_state"},
+    "datasets/serving/builds/admission.py": {
+        "get_withdrawal",
+        "readable_replacement",
+        "uncut_withdrawal",
+        "withdrawals_of",
+    },
     "datasets/serving/builds/component_retention.py": {
         "end_keeps",
         "get_withdrawal",
@@ -59,15 +65,13 @@ _BY_MIGRATION = {
         "revoke_pinned_pairs",
         "unkept_versions",
     },
-    "datasets/serving/builds/price_basis.py": {"described_under"},
     "datasets/serving/builds/publication.py": {
         "get_withdrawal",
         "lock_version",
-        "readable_replacement",
-        "uncut_withdrawal",
         "withdrawals_of",
     },
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
+    "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
         "closed_with",
         "get_withdrawal",
@@ -106,22 +110,29 @@ _BY_MIGRATION = {
     "presentation/shares/slot_pass.py": {"withdrawals_of"},
     "v2/builds.py": {"get_withdrawal"},
     "v2/citation_links.py": {"get_withdrawal"},
+    "v2/component_edits.py": {"saved_frames"},
+    "v2/component_page.py": {"historical_page_drawings"},
     "v2/component_render.py": {"withdrawals_of"},
-    "v2/component_writes.py": {"saved_frames"},
-    "v2/components.py": {"historical_page_drawings", "withdrawals_of"},
+    "v2/components.py": {"withdrawals_of"},
     "v2/datasets.py": {"get_withdrawal", "list_versions"},
     "v2/derive.py": {"get_withdrawal"},
     "v2/mount.py": {"saved_frames"},
-    "v2/versions.py": {"get_withdrawal", "readable_replacement"},
+    "v2/versions.py": {
+        "get_withdrawal",
+        "readable_replacement",
+        "readable_replacements",
+        "withdrawals_of",
+    },
 }
 """The names that read a marker, by the module that uses them, which the check knows by the
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
 reads, or when it guards a write of its own module alone, which an image without the module does not
-make (`amounts_check.py`), or a read of its own that an image without the function does not make, so
-that it serves nothing of the withdrawn version (`price_basis.version_prices`), or when it decides only
-whether a new version may be built (`has_version`), whose rows the reads of its build and its
-publication check. Any other new read of an older marker goes in `_BY_STATEMENT`, since an image can
-hold the migration and lack the read."""
+make (`amounts_check.py`), or when it decides only whether a new version may be built
+(`has_version`), whose rows the reads of its build and its publication check, or when an image
+without the module makes the same read in another one (`admission.py` and `staleness.py`, in
+`publication.py` and `v2/versions.py`, `component_page.py`, in `components.py`, and
+`component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
+`_BY_STATEMENT`, since an image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {

@@ -1,10 +1,8 @@
 """The facts of a v2 version, computed in its build before publication and frozen with it.
 
-Stored facts carry `facts_format` (`FACTS_FORMAT`), the shape this module writes. They leave
-out the trace and a derived version's inputs. Route 10 renders the trace at read
-(`trace_facts`) from the version row's manifest, window end and recorded sources, and the
-inputs from the row's `inputs`. Every stored document carries the marker and neither member
-(`1023_v2_version_stored_facts.sql` rewrote the documents stored before it).
+`stored_facts.stored_facts` gives them their stored form. They leave out the trace and a derived
+version's inputs. Route 10 renders the trace at read (`trace_facts`) from the version row's
+manifest, window end and recorded sources, and the inputs from the row's `inputs`.
 
 The build hands over its materialisation, and `version_facts` describes it with the functions
 v1's describe stage (`serve.describe_version`) uses for a version not on record, with labels
@@ -25,10 +23,12 @@ read once:
 - `citation` lists every cited source of v1's citation (`manifest.build_citation`) with its
   processing level, licence and publisher's page.
 - `dimensions` lists v1's coverage dimensions (`coverage.coverage_model`).
-- `resolved_periods` records the period a `latest` read served and the variables it left out.
 - `preview` has the first 50 rows, each role as its label (its node id where none was read).
 - `party_totals_left_out`, on a version of a definition that leaves party totals out, names each
   party the build's cut left out of some rows, with its label, empty when it left none out.
+
+`resolved_period_facts` gives the period a `latest` read served and the variables it left out, which
+the build stores in the row's `resolved_periods` (`stored_facts.served_periods`).
 
 Labels and units are read once, by `read_build_fields`, in the build, and stored with the
 facts, so the facts never change after the build. The named files' enrichment columns read the
@@ -57,8 +57,11 @@ from dfo_apis.datasets.serving.builds.native_units import (
     native_label,
     quotient_label,
     stated_unit,
+    unit_words,
 )
+from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
+from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
     refs_from_resolved_stat_vars,
@@ -71,25 +74,34 @@ from dfo_apis.datasets.serving.reads.serve import (
     prepared_now,
 )
 from dfo_apis.datasets.versions.manifests.coverage import judged_record, year_coverage
+from dfo_apis.datasets.versions.manifests.description_facts import bare, unit_from_cell
 from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     coverage_facts_of,
     definition_version_record,
 )
-from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
+from dfo_apis.datasets.versions.manifests.version_descriptions import (
+    mint_describers,
+    release_vocabulary,
+)
 from dfo_apis.datasets.wire.models.manifest import (
     Manifest,
     PartyTotalsLeftOutModel,
     WarningModel,
 )
 from dfo_apis.datasets.wire.records.versions import log_description_build_failure
+from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, stored_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, manifest_facts_document
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.description.records.card_facts import UnitWords
 from dfo_data_tools.description.records.facts import DescriptionRecord
+from dfo_data_tools.description.records.steps import Unit
+from dfo_data_tools.description.text.blocks import Words, shared_unit
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
@@ -101,6 +113,7 @@ from dfo_data_tools.materialise.frames.statistics import (
     series_identity,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
@@ -115,9 +128,6 @@ from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
 
 PREVIEW_ROWS = 50
-
-FACTS_FORMAT = 1
-"""The `facts_format` of the stored facts this module and the derived build write."""
 
 COUNTRIES_WITH_DATA = "countries_with_data"
 YEARS_WITHOUT_DATA = "years_without_data"
@@ -148,7 +158,7 @@ def role_columns(columns: Sequence[str]) -> tuple[str, ...]:
 
 def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
     """Every node a frame names that a label is read for: each role cell, each `StatVar`
-    (bare), each measurement method, each node its units name (`_unit_refs`) and each provenance,
+    (bare), each measurement method, each node its units name (`unit_refs`) and each provenance,
     once each, in first-seen order."""
     refs: dict[str, None] = {}
     for chunk in frame_chunks():
@@ -161,20 +171,21 @@ def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
                 if isinstance(cell, str) and cell:
                     refs[cell.removeprefix(_STAT_VAR_PREFIX)] = None
         if "unit" in table.column_names:
-            refs |= dict.fromkeys(_unit_refs(table.column("unit")))
+            refs |= dict.fromkeys(unit_refs(_unit_cells(table.column("unit"))))
     return list(refs)
 
 
-def _unit_refs(unit: pa.ChunkedArray) -> Iterator[str]:
-    """The nodes the distinct cells of a `unit` column name: a native unit, and each native side
-    of a composed one, with a side's `StatVar` bare. A converted unit names none."""
+def _unit_cells(unit: pa.ChunkedArray) -> Iterable[object]:
+    """The distinct cells of a `unit` column that can name a node."""
     if pa.types.is_struct(unit.type):
         struct = cast("pa.StructType", unit.type)
-        if struct.get_field_index("ref") < 0:
-            return
-        cells: Iterable[object] = unit_cells(unit, unit_codes(unit))
-    else:
-        cells = unit.unique().to_pylist()
+        return () if struct.get_field_index("ref") < 0 else unit_cells(unit, unit_codes(unit))
+    return unit.unique().to_pylist()
+
+
+def unit_refs(cells: Iterable[object]) -> Iterator[str]:
+    """The nodes that `unit` cells name: a native unit, and each native side of a composed one,
+    with a side's `StatVar` bare. A converted unit names none."""
     for cell in cells:
         sides = (cell.numerator, cell.denominator) if isinstance(cell, ComposedUnit) else (cell,)
         for side in sides:
@@ -278,12 +289,14 @@ class LabelledResult:
 
 @dataclass(frozen=True)
 class Described:
-    """What v1's describe stage gives a version not on record: its manifest, with no
-    artefacts, the facts v1's version record stores for it (`manifest.definition_version_record`),
-    whether its rows were judged against the catalogue, the title its description record
-    composes, `None` when the composer could not word it, whether a definition that names no
-    place was served the countries with data alone, and that description record, `None` when it
-    could not be made. The record names the version by v1's `content_version`."""
+    """What v1's describe stage gives a version not on record.
+
+    `manifest` has no artefacts. `facts` are those v1's version record stores for the version
+    (`manifest.definition_version_record`). `judged` says whether its rows were judged against the
+    catalogue. `title` is the one its description record composes, `None` when the composer could
+    not word it. `countries_fallback` says whether a definition that names no place was served the
+    countries with data alone. `record` is that description record, `None` when it could not be
+    made. It names the version by v1's `content_version`."""
 
     manifest: Manifest
     facts: ManifestFacts
@@ -467,7 +480,7 @@ def _label(fields: EntityFields, ref: str) -> str:
     return fields.get(ref, {}).get("label") or ref
 
 
-def _unit_text(
+def unit_text(
     unit: object,
     fields: EntityFields,
     *,
@@ -514,7 +527,7 @@ def series_entries(
         variable = _label(fields, str(row["stat_var"]).removeprefix(_STAT_VAR_PREFIX))
         label = ", ".join([variable, *names] if several or not names else names)
         entry: dict[str, object] = {"label": label}
-        unit = _unit_text(
+        unit = unit_text(
             json.loads(row["facet"]).get("unit"),
             fields,
             basis=price_basis(row["stat_var"]),
@@ -528,6 +541,55 @@ def series_entries(
         entry |= change_facts(first=row["first_value"], change_value=row["change_absolute"])
         entries.append(entry)
     return entries
+
+
+def unit_facts(
+    statistics: bytes,
+    *,
+    fields: EntityFields,
+    price_basis: Callable[[object], NativeBasis | None],
+    quotient_prices: PriceBasis | None = None,
+) -> dict[str, Any] | None:
+    """The one unit that the rows of a version are in, as the description of a card on it states
+    it (`blocks.shared_unit`), from v1's `series-statistics/1` table. `None` where the rows are in
+    several units or name none. `fields` has the names of the units, and `price_basis` and
+    `quotient_prices` say what is known of native units, as for its files
+    (`files.CsvEnrichment`)."""
+    if not statistics:
+        return None
+    table = pq.read_table(io.BytesIO(statistics), columns=["stat_var", "facet"])
+    pairs = table.group_by(["stat_var", "facet"]).aggregate([]).to_pylist()
+    return unit_of_cells(
+        [(pair["stat_var"], json.loads(pair["facet"]).get("unit")) for pair in pairs],
+        fields=fields,
+        price_basis=price_basis,
+        quotient_prices=quotient_prices,
+    )
+
+
+def unit_of_cells(
+    cells: Iterable[tuple[str, Any]],
+    *,
+    fields: EntityFields,
+    price_basis: Callable[[object], NativeBasis | None],
+    quotient_prices: PriceBasis | None,
+) -> dict[str, Any] | None:
+    """The one unit of `cells`, each a `stat_var` with a `unit` cell of it in its JSON form, as
+    `unit_facts` states that of the rows of a version."""
+    names = {ref: name for ref, each in fields.items() if (name := each.get("label"))}
+    units: list[Unit] = []
+    said: set[UnitWords | None] = set()
+    for stat_var, cell in cells:
+        units.append(unit_from_cell(cell))
+        said.add(
+            unit_words(
+                bare(cell) if isinstance(cell, str) else unit_cell_from_json(cell),
+                price_basis(stat_var),
+                lambda ref: None if names.get(ref) == ref else names.get(ref),
+                quotient_prices=quotient_prices,
+            )
+        )
+    return shared_unit(units, Words(release_vocabulary(names), evidence={}), said)
 
 
 def folded_series(
@@ -739,11 +801,12 @@ def warning_facts(
     countries_fallback: bool | None = None,
     fields: EntityFields | None = None,
 ) -> list[dict[str, object]]:
-    """v1's warnings, each with its code, the contract's severity and its message as
-    `detail`. A `coverage_below_scope` states its `reasons` where `countries_fallback` says whether
-    the rows are of the countries with data alone, which no v1 warning has a field for, and with them the `places`
-    it asks for and has no data of, by their labels in `fields`, as far as v1 lists them, and their
-    `count`."""
+    """v1's warnings, each with its code, the contract's severity and its message as `detail`.
+
+    A `coverage_below_scope` states its `reasons` where `countries_fallback` is given. That says
+    whether the rows are of the countries with data alone, which no v1 warning has a field for.
+    With the reasons go the `places` the warning asks for and has no data of, by their labels in
+    `fields`, as far as v1 lists them, and their `count`."""
 
     def params(warning: WarningModel) -> dict[str, object]:
         if warning.code != "coverage_below_scope" or countries_fallback is None:
@@ -823,53 +886,53 @@ def version_facts(
     fields: EntityFields,
     files: Mapping[FileFormat, RecordedFile],
     release: str,
-    dependencies: Dependencies,
-    price_basis: Callable[[object], NativeBasis | None],
+    prices: NativePrices,
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:
-    """The facts a v2 version stores, every member route 10 serves but `id`, `dataset`,
-    `built_at` and `trace`, which route 10 renders from the version row, with `facts_format`.
-    `release` is the graph release the build bound.
+    """The facts a base version stores (`stored_facts`): every member route 10 serves but `id`,
+    `dataset`, `built_at` and `trace`, which route 10 renders from the version row.
+    `release` is the graph release the build bound, and `prices` what is known of the native units
+    of the rows (`price_basis.native_prices`).
     `continuing` are the continuations the statistics sink counted by, so `series_total` and
     `coverage.series` count the same entries. `party_totals_left_out` are the parties a
     definition that leaves party totals out left out of the frame, `None` for any other
     definition, which states no such member."""
     manifest = described.manifest
     series = series_entries(
-        statistics, fields=fields, price_basis=price_basis, continuing=continuing
+        statistics, fields=fields, price_basis=prices.named_basis(), continuing=continuing
     )
-    facts: dict[str, object] = {"facts_format": FACTS_FORMAT, "release": release}
-    if described.title:
-        facts["sentence"] = described.title
-    facts["rows_sha256"] = rows_sha256
-    facts["coverage"] = coverage_facts(
-        manifest, series=series_count, judged=described.judged, span=span
-    )
-    facts["series"] = series
-    facts["series_total"] = len(series)
-    facts["preview"] = preview_facts(*preview, fields=fields)
-    facts["citation"] = citation_facts(manifest)
-    facts["files"] = files_facts(files)
-    facts["dimensions"] = dimension_facts(manifest)
+    warnings: Sequence[Mapping[str, object]] = ()
     if manifest.warnings:
-        facts["warnings"] = warning_facts(
+        warnings = warning_facts(
             manifest, countries_fallback=described.countries_fallback, fields=fields
         )
-    resolved = resolved_period_facts(dependencies, fields=fields)
-    if resolved is not None:
-        facts["resolved_periods"] = resolved
-    if party_totals_left_out is not None:
-        facts["party_totals_left_out"] = [
-            {"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out
-        ]
-    return facts
+    return stored_facts(
+        release=release,
+        sentence=described.title,
+        rows_sha256=rows_sha256,
+        coverage=coverage_facts(manifest, series=series_count, judged=described.judged, span=span),
+        series=series,
+        unit=unit_facts(statistics, fields=fields, price_basis=prices.named_basis()),
+        preview=preview_facts(*preview, fields=fields),
+        citation=citation_facts(manifest),
+        files=files_facts(files),
+        dimensions=dimension_facts(manifest),
+        warnings=warnings,
+        party_totals_left_out=None
+        if party_totals_left_out is None
+        else [{"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out],
+        build=BuildFacts(
+            rules=BUILD_RULES,
+            declared=declared_digest(names_read(manifest_facts_document(described.facts))),
+            amounts=stored_amounts(prices),
+        ),
+    )
 
 
 __all__ = [
     "CODES_WITHOUT_DATA",
     "COUNTRIES_WITH_DATA",
-    "FACTS_FORMAT",
     "PLACES_WITHOUT_DATA",
     "PREVIEW_ROWS",
     "SERIES_WITHOUT_DATA",
@@ -886,9 +949,14 @@ __all__ = [
     "preview_rows",
     "read_build_fields",
     "read_entity_fields",
+    "resolved_period_facts",
     "role_columns",
     "series_entries",
     "trace_facts",
+    "unit_facts",
+    "unit_of_cells",
+    "unit_refs",
+    "unit_text",
     "unserved_places",
     "version_facts",
     "warning_facts",

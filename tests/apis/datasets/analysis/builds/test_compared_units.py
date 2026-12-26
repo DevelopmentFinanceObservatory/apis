@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import sys
-from contextlib import nullcontext
-from dataclasses import asdict
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -13,32 +11,39 @@ from typing import Any, cast
 import pytest
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitRequest
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
-from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED, places_unchecked
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
+from dfo_apis.datasets.analysis.builds import frame_facts, stored_versions
+from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
-from dfo_apis.datasets.analysis.builds.currency_years import currency_caution, last_years_before
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.currency_years import last_years_before
+from dfo_apis.datasets.analysis.builds.findings import (
+    BaseYearNotChecked,
+    BeforeTheEuro,
+    worded,
+)
+from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
-from dfo_apis.datasets.serving.builds import price_basis
+from dfo_apis.datasets.render.unit_labels import composed_prices_label
 from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
     is_ratio,
     names_another_unit,
     native_label,
-    quotient_label,
+    quotient_words,
 )
 from dfo_apis.datasets.serving.builds.price_basis import (
-    KEEPS_AMOUNTS,
-    WRITTEN_AMOUNTS,
     NativePrices,
     native_prices,
     priced_unit,
+    quotient_prices,
+    stored_amounts,
     version_price_basis,
     version_prices,
 )
@@ -47,6 +52,7 @@ from dfo_apis.datasets.serving.reads.other_amounts import (
     refuse_other_amounts,
     stored_amounts_caution,
 )
+from dfo_apis.stores.database.stored_facts import BuildFacts, findings_of
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
@@ -59,7 +65,12 @@ from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import no_store
+from tests.apis.datasets.analysis.builds._inputs import (
+    no_store,
+    warnings_of,
+    words_of,
+)
+from tests.apis.v2.support import facts_of
 
 _CURRENT = UnitRequest(currency="USD", prices="current")
 _EUROS = UnitRequest(currency="EUR", prices="current")
@@ -71,6 +82,7 @@ _RECIPIENT = UnitRequest(
     currency="USD", prices="constant", base_year=2024, deflation_basis="recipient"
 )
 
+_BUILT = datetime(2026, 1, 1, tzinfo=UTC)
 _PLACE = "observationAbout"
 _AT = {name: InputVersion(f"spec_{name * 32}", f"cv_{name * 32}") for name in "ab"}
 _LINES = {name: Lines(keys=frozenset(), columns=frozenset({"place"})) for name in "ab"}
@@ -117,7 +129,7 @@ def _version(
     origin: str = "",
 ) -> Any:
     """A stored version of two rows, whose statistical variables have the measurement `qualifier`,
-    or one computed from `inputs`. With no `qualifier` at all it has no manifest to state one. Its
+    or one computed from `inputs`. With no `qualifier` at all it stores nothing of its prices. Its
     trace records its one variable, `measure`, and the native `unit` it read."""
     shape = {
         "population_type": population,
@@ -132,14 +144,45 @@ def _version(
             *([{"axis": "provenance", "ref": origin}] if origin else []),
         ],
     }
+    unread = bool(inputs) or qualifier is None
+    amounts = (
+        None
+        if unread
+        else stored_amounts(
+            native_prices(dataset_id, identity=identity, trace=trace, code_index=None)
+        )
+    )
     return SimpleNamespace(
         dataset_id=dataset_id,
         version_id=version_id,
         inputs=inputs or {},
-        facts={"coverage": {"rows": 2}},
-        manifest=None
-        if inputs or qualifier is None
-        else {"trace": trace, "definition": {"identity": identity}},
+        facts=facts_of(coverage={"rows": 2}, build=BuildFacts(amounts=amounts)),
+        manifest=None if unread else {"trace": trace, "definition": {"identity": identity}},
+    )
+
+
+def _after(spec: dict[str, Any], *over: FrameFacts, name: str = "ops_any") -> FrameFacts:
+    """What is known of the result `name` of a step of `spec` over frames of which `over` is."""
+    known = {"change": "absolute", "per_period": False, "limit": None, **spec}
+    return frame_facts.after(SimpleNamespace(**known), over, name=name)
+
+
+def _computed(dataset_id: str, known: FrameFacts, *refs: str) -> Version:
+    """The stored version `cv_computed` of the frame of which `known` is known, whose rows are of
+    the variables `refs`."""
+    build = BuildFacts(
+        amounts=stored_amounts(known.stored_prices), variables=known.variables(refs, steps={})
+    )
+    return Version(
+        version_id="cv_computed",
+        dataset_id=dataset_id,
+        built_at=_BUILT,
+        read_at=_BUILT,
+        release=None,
+        release_read_at=_BUILT,
+        facts=json.loads(json.dumps(facts_of(build=build))),
+        files={},
+        inputs={"a": "cv_any"},
     )
 
 
@@ -182,7 +225,7 @@ def _evaluated(
         )
     }
     monkeypatch.setattr(
-        build, "read_version_frame", lambda version, *, reads: frames[version.version_id]
+        stored_versions, "read_version_frame", lambda version, *, reads: frames[version.version_id]
     )
     source = StoredVersions(
         stored_inputs=no_store(
@@ -757,9 +800,9 @@ def test_a_place_that_no_row_rests_on_is_not_named(monkeypatch):
     assert unchecked(_two(_PER_PLACE), keeps, alone=True) == []
     # A rank among the places rests on those that a later step leaves out.
     assert unchecked(_two(_PER_PLACE), keeps, alone=False) == [_VENEZUELA]
-    stored = cast(
-        "Version", SimpleNamespace(facts={BASE_YEAR_UNCHECKED: {"places": ["country/KEN"]}})
-    )
+    [caution] = worded([BaseYearNotChecked(("country/KEN",), True)], words_of(Sides([], {})))
+    kept = facts_of(warnings=[caution.warning], build=BuildFacts(findings=findings_of([caution])))
+    stored = cast("Version", SimpleNamespace(facts=kept))
     assert unchecked(_two(_PER_PLACE), alone=True, inputs=[stored]) == ["country/KEN", _VENEZUELA]
 
 
@@ -1294,22 +1337,10 @@ def test_a_share_of_an_amount_served_in_per_cent_is_a_share(monkeypatch):
 
 @pytest.mark.parametrize(("operation", "money"), [("share", False), ("quotient", True)])
 def test_the_per_cent_of_a_stored_share_is_no_native_unit(operation, money):
-    step = {"as": "r", "op": "share", "operation": operation, "input": "a", "of": "a"}
-    source = StoredVersions(
-        stored_inputs=no_store(definitions={"ds_top": {"identity_version": 2, "steps": [step]}}),
-        reads={},
-        enrichment=None,  # ty: ignore[invalid-argument-type]
-        groupby_index=None,
-    )
-    source.stored_inputs.versions["cv_top"] = _version(
-        "cv_top", dataset_id="ds_top", inputs={"a": "cv_base"}
-    )
-    source.stored_inputs.versions["cv_base"] = _version(
-        "cv_base", measure=_AID_PER_HEAD, unit="Percent"
-    )
-    tree = {"frame": {"content_version": "cv_top"}, "root": 0}
+    base = frame_facts.of_version(_version("cv_base", measure=_AID_PER_HEAD, unit="Percent"))
+    top = _computed("ds_top", _after({"verb": f"{operation}_of"}, base, base), "ops_any")
 
-    assert source.compared_unit("Percent", tree).money is money
+    assert compared_unit("Percent", native=frame_facts.of_version(top).native).money is money
 
 
 def test_two_undeclared_purchasing_power_sources_under_one_side_match_a_third():
@@ -1545,21 +1576,14 @@ def test_rows_from_several_inputs(native, left, right, same):
 )
 def test_a_calculation_is_at_the_prices_of_the_data_under_it(bases, same):
     """Beside an amount converted to current US dollars."""
-    source = StoredVersions(
-        stored_inputs=no_store(),
-        reads={},
-        enrichment=None,  # ty: ignore[invalid-argument-type]
-        groupby_index=None,
-    )
-    source.stored_inputs.versions["cv_top"] = _version("cv_top", inputs={"a": "cv_mid"})
-    source.stored_inputs.versions["cv_mid"] = _version("cv_mid", inputs={"a": "cv_base"})
-    for name, qualifier in bases.items():
-        source.stored_inputs.versions[name] = _version(name, qualifier=qualifier)
-    tree = {"frame": {"content_version": "cv_top"}, "root": 0}
+    [(name, qualifier)] = bases.items()
+    known = frame_facts.of_version(_version(name, qualifier=qualifier))
+    for _ in range(3):
+        known = frame_facts.of_version(_computed("spec_mid", _after({"verb": "join"}, known)))
 
     converted = compared_unit(_CURRENT, native=_native("current"))
 
-    assert (source.compared_unit("USDollar", tree).key == converted.key) is same
+    assert (compared_unit("USDollar", native=known.native).key == converted.key) is same
 
 
 _ROWS = {
@@ -1605,42 +1629,55 @@ def test_the_prices_of_a_dataset_are_read_from_its_variables_its_shape_and_the_d
     version = _version("cv_base", unit=unit)
     version.manifest["trace"]["resolved_stat_vars"] = [{"ref": f"dcid:{v}"} for v in variables]
     version.manifest["definition"]["identity"]["shape"] = shape
-    index = SimpleNamespace(statvar_by_dcid=_ROWS.get)
+    index = SimpleNamespace(statvar_by_dcid=_ROWS.get, statvars=())
 
-    found = native_prices(version, index)  # ty: ignore[invalid-argument-type]
+    found = native_prices(
+        "",
+        identity=version.manifest["definition"]["identity"],
+        trace=version.manifest["trace"],
+        code_index=index,  # ty: ignore[invalid-argument-type]
+    )
 
     assert (found.prices, found.unnamed) == (prices, unnamed)
 
 
 @pytest.mark.parametrize(
-    ("unit", "qualifier", "prices"),
+    ("held", "unit", "place"),
     [
-        (ComposedUnit("CurrencyUSD", "USDollar"), "Nominal", "current"),
-        (ComposedUnit("CurrencyUSD", "USDollar"), "RealValue", "constant"),
-        (ComposedUnit("CurrencyUSD", "USDollar"), None, None),
-        (ComposedUnit("CurrencyUSD", "USDollar"), "", None),
-        (ComposedUnit(_CURRENT, "USDollar"), "Nominal", "current"),
-        (ComposedUnit("USDollar", _CURRENT), "Nominal", "current"),
-        (ComposedUnit(_DONOR, _DONOR), "Nominal", None),
-        (_REAL_PER_HEAD, "RealValue", None),
-        ("USDollar", "Nominal", None),
+        ({"entities": {_PLACE: ["country/GHA"]}}, "USDollar", "country/GHA"),
+        ({"roles": {"place": ["country/GHA"]}}, "USDollar", "country/GHA"),
+        ({"roles": {"place": ["country/GHA"]}}, None, "country/GHA"),
+        ({}, "USDollar", None),
+        ({"roles": {"place": ["country/GHA"]}}, "Person", None),
     ],
 )
-def test_a_quotient_records_the_prices_of_the_native_units_it_divides(unit, qualifier, prices):
-    source = StoredVersions(
-        stored_inputs=no_store(),
-        reads={},
-        enrichment=None,  # ty: ignore[invalid-argument-type]
-        groupby_index=None,
-    )
-    source.stored_inputs.versions["cv_base"] = _version("cv_base", qualifier=qualifier)
-    frame = frame_of_rows(
-        ("stat_var", "recipient", "time_period", "value", "unit"),
-        [("dcid:a", "country/KEN", "2020", 1.0, unit)],
-    )
+def test_the_amounts_of_a_dataset_are_of_the_one_place_its_definition_names(held, unit, place):
+    refs = [{"ref": f"dcid:{each}"} for each in (_GDP, _OUTPUT + "PP_CD")]
+    trace = {"resolved_stat_vars": refs, "facets": [{"axis": "unit", "ref": unit}]}
 
-    tree = {"frame": {"content_version": "cv_base"}, "root": 0}
-    assert source.quotient_prices(frame, tree) == prices
+    found = native_prices("spec_two", identity=held, trace=trace, code_index=None)
+
+    assert found.place == place
+    assert bool(found.by_variable) is (unit != "Person")
+
+
+@pytest.mark.parametrize(
+    ("unit", "qualifier", "label"),
+    [
+        (ComposedUnit("CurrencyUSD", "USDollar"), "Nominal", "In current prices"),
+        (ComposedUnit("CurrencyUSD", "USDollar"), "RealValue", "In constant prices"),
+        (ComposedUnit("CurrencyUSD", "USDollar"), None, None),
+        (ComposedUnit("CurrencyUSD", "USDollar"), "", None),
+        (ComposedUnit("USDollar", _CURRENT), "RealValue", None),
+        (ComposedUnit(_DONOR, _DONOR), "Nominal", "In constant 2024 donor prices"),
+        (_REAL_PER_HEAD, "RealValue", None),
+    ],
+)
+def test_a_quotient_records_the_prices_of_the_native_units_it_divides(unit, qualifier, label):
+    base = frame_facts.of_version(_version("cv_base", qualifier=qualifier))
+    top = _computed("spec_top", _after({"verb": "quotient_of"}, base), "ops_any")
+
+    assert composed_prices_label(unit, native_prices=quotient_prices(top)) == label
 
 
 _DOLLARS_NOW = {"currency": "USD", "prices": "current"}
@@ -1707,30 +1744,16 @@ _PPP_2021 = "Constant 2021 PPP international dollars"
 def test_a_calculation_in_a_currency_states_the_prices_of_its_inputs(
     monkeypatch, step, unit, qualifier, measure, stated
 ):
-    """The build and every later read of the version give its units the same prices."""
     data = {"qualifiers": (qualifier,) * 2, "measures": (measure,) * 2}
-    rows = _built(monkeypatch, (unit, unit), _two(step), **data)
-    held = {
-        each.version_id: _version(each.version_id, unit=unit, qualifier=qualifier, measure=measure)
-        for each in _AT.values()
-    }
-    top = _version("cv_top", inputs={name: each.version_id for name, each in _AT.items()})
-    source = StoredVersions(
-        stored_inputs=no_store(),
-        reads={},
-        enrichment=None,  # ty: ignore[invalid-argument-type]
-        groupby_index=None,
-    )
-    source.stored_inputs.versions |= held
-    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
-    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+    evaluation = _evaluated(monkeypatch, (unit, unit), _two(step), **data)
+    top = _computed("spec_top", cast(FrameFacts, evaluation.known), "ops_any")
+    rows = evaluation.frame.table.to_pylist()
 
-    prices = version_prices(top, None, datasets=datasets)
+    prices = version_prices(top)
     [ref] = {None if (cell := row["unit"]) is None else cell["ref"] for row in rows}
 
     assert (None if ref is None else priced_unit(ref, None, prices=prices)) == stated
-    assert source.amounts_basis(held, keeps_amounts=False)(None) == prices.basis
-    assert version_price_basis(top, None, datasets=datasets)("dcid:any") == prices.basis
+    assert version_price_basis(top)("dcid:any") == prices.basis
 
 
 _REAL_DOLLARS = {"currency": "USD", "prices": "constant", "base_year": 2015}
@@ -1752,10 +1775,10 @@ def test_a_base_version_with_no_unit_is_in_the_dollars_its_series_is_declared_in
 ):
     version = _version("cv_base", unit=unit, qualifier=qualifier, measure=measure)
 
-    prices = version_prices(version, None, datasets=None)
+    prices = version_prices(version)
 
     assert priced_unit(unit, None, prices=prices) == stated
-    label = native_label(unit, version_price_basis(version, None)(f"dcid:{measure}"), None)
+    label = native_label(unit, version_price_basis(version)(f"dcid:{measure}"), None)
     assert label == ("Constant 2015 US dollars" if stated == _REAL_DOLLARS else stated)
 
 
@@ -1777,9 +1800,9 @@ def test_a_base_version_with_no_unit_is_in_the_dollars_its_series_is_declared_in
 def test_a_unit_that_no_conversion_made_gives_way_to_the_declared_one(cell, measure, stated, label):
     version = _version("cv_base", qualifier="", measure=measure)
 
-    prices = version_prices(version, None, datasets=None)
+    prices = version_prices(version)
     assert priced_unit(cell.as_json(), None, prices=prices) == stated
-    basis = version_price_basis(version, None)(f"dcid:{measure}")
+    basis = version_price_basis(version)(f"dcid:{measure}")
     assert native_label(cell, basis, None) == label
 
 
@@ -1818,8 +1841,9 @@ def test_money_over_money_is_a_ratio_only_in_one_unit(numerator, denominator, ba
     assert is_ratio(ComposedUnit(numerator, denominator), basis) is ratio
 
 
-_AMOUNTS = {"as": "s", "input": "a"}
-_BUILT = datetime(2026, 1, 1, tzinfo=UTC)
+_KENYA = {"column": "place", "in": ["country/KEN"]}
+_EACH_PLACE = {"as": "s", "input": "a", "by": ["place"], "period": "all"}
+_RANKED = {"as": "s", "input": "a", "op": "rank", "order": "desc", "period": 2021}
 
 
 @pytest.mark.parametrize(
@@ -1827,72 +1851,41 @@ _BUILT = datetime(2026, 1, 1, tzinfo=UTC)
     [
         (_two(_SUM), True),
         (_two(_DIFFERENCE), True),
-        ({**_AMOUNTS, "op": "filter"}, True),
-        ({**_AMOUNTS, "op": "aggregate", "operation": "mean"}, True),
-        ({**_AMOUNTS, "op": "growth", "operation": "difference"}, True),
-        ({**_AMOUNTS, "op": "rank"}, True),
+        ({"as": "s", "input": "a", "op": "filter", "where": _KENYA}, True),
+        ({**_EACH_PLACE, "op": "aggregate", "operation": "mean"}, True),
+        ({**_GROWTH, "input": "a", "operation": "difference"}, True),
+        ({**_RANKED, "limit": 1, "output": "amount"}, True),
         (_two(_QUOTIENT), False),
         (_two(_SHARE), False),
-        ({**_AMOUNTS, "op": "growth", "operation": "relative"}, False),
-        ({**_AMOUNTS, "op": "rank", "output": "position"}, False),
-        ({**_AMOUNTS, "op": "unheard-of"}, False),
+        ({**_GROWTH, "input": "a"}, False),
+        ({**_RANKED, "limit": "all", "per_period": True, "output": "position"}, False),
     ],
 )
 def test_a_value_with_no_unit_is_an_amount_only_where_every_step_keeps_amounts(
     monkeypatch, step, keeps
 ):
-    held = {"cv_real": _version("cv_real", unit=None, measure=_REAL_GDP)}
-    source = StoredVersions(
-        stored_inputs=no_store(definitions={"spec_mid": {"steps": [step]}}),
-        reads={},
-        enrichment=None,  # ty: ignore[invalid-argument-type]
-        groupby_index=None,
+    series = (_REAL_GDP, _REAL_GDP)
+    evaluation = _evaluated(monkeypatch, (None, None), step, measures=series, qualifiers=("", ""))
+    middle = _computed("spec_mid", cast(FrameFacts, evaluation.known))
+    top = _computed("spec_top", _after({"verb": "join"}, frame_facts.of_version(middle)))
+
+    assert priced_unit(None, None, prices=version_prices(top)) == (_REAL_DOLLARS if keeps else None)
+
+
+def test_the_prices_of_inputs_that_differ_or_have_no_row_are_not_known():
+    now, real, gone = (
+        frame_facts.of_version(_version(name, qualifier=qualifier))
+        for name, qualifier in (
+            ("cv_now", "Nominal"),
+            ("cv_real", "RealValue"),
+            ("cv_not_known", None),
+        )
     )
-    source.stored_inputs.versions["cv_mid"] = _version(
-        "cv_mid", dataset_id="spec_mid", inputs={"a": "cv_real"}
-    )
-    source.stored_inputs.versions |= held
-    over = {"steps": [{**_AMOUNTS, "op": "filter"}]}
-    at = {"a": InputVersion("spec_mid", "cv_mid")}
-    held = source.stored_inputs.versions
-    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
-    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
-
-    found = not source.has_step(over, at, such=build._gives_no_amounts)
-    top = Version(
-        version_id="cv_top",
-        dataset_id="spec_top",
-        built_at=_BUILT,
-        read_at=_BUILT,
-        release=None,
-        release_read_at=_BUILT,
-        facts={KEEPS_AMOUNTS: True} if found else {},
-        files={},
-        inputs={"a": "cv_mid"},
-    )
-    prices = version_prices(top, None, datasets=datasets)
-
-    assert found is keeps
-    assert priced_unit(None, None, prices=prices) == (_REAL_DOLLARS if keeps else None)
-    assert source.amounts_basis(["cv_mid"], keeps_amounts=found)(None) == prices.basis
-
-
-def test_the_prices_of_inputs_that_differ_or_have_no_row_are_not_known(monkeypatch):
-    held = {
-        "cv_now": _version("cv_now", qualifier="Nominal"),
-        "cv_real": _version("cv_real", qualifier="RealValue"),
-        "cv_mid": _version("cv_mid", inputs={"x": "cv_now"}),
-    }
-    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: held)
-    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+    middle = frame_facts.of_version(_computed("spec_mid", _after({"verb": "join"}, now)))
 
     found = [
-        version_prices(_version("cv_top", inputs=inputs), None, datasets=datasets).of_currency
-        for inputs in (
-            {"a": "cv_mid", "b": "cv_now"},
-            {"a": "cv_mid", "b": "cv_real"},
-            {"a": "cv_mid", "b": "cv_gone"},
-        )
+        version_prices(_computed("spec_top", _after({"verb": "join"}, middle, other))).of_currency
+        for other in (now, real, gone)
     ]
 
     assert found == ["current", None, None]
@@ -1906,16 +1899,14 @@ _MIXED = {
     "cv_aid": _version("cv_aid", dataset_id="spec_aid", measure=_AID, unit=None),
     "cv_oecd": _version("cv_oecd", dataset_id="spec_oecd", measure="SV", qualifier="Nominal"),
     "cv_people": _version("cv_people", dataset_id="spec_people", measure="People", unit="Person"),
-    "cv_no_manifest": _version("cv_no_manifest", qualifier=None),
+    "cv_not_known": _version("cv_not_known", qualifier=None),
 }
 
 
-def _read(monkeypatch, *names: str) -> NativePrices:
-    """What a calculation over the versions `names`, of which `cv_gone` has no row, reads."""
-    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: _MIXED)
-    top = _version("cv_top", inputs={name: name for name in names})
-    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
-    return version_prices(top, None, datasets=datasets)
+def _read(*names: str) -> NativePrices:
+    """What a calculation over the versions `names` states."""
+    over = [frame_facts.of_version(_MIXED[name]) for name in names]
+    return version_prices(_computed("spec_top", _after({"verb": "join"}, *over)))
 
 
 @pytest.mark.parametrize(
@@ -1933,28 +1924,26 @@ def _read(monkeypatch, *names: str) -> NativePrices:
         ("cv_oecd", "SV", _CURRENT, None),
         ("cv_oecd", _OUTPUT + "PP_CD", _CURRENT, _PPP_NOW),
         ("cv_oecd", "SV", "USDollar", None),
-        # An input that cannot be read can be of any currency.
-        ("cv_gone", "SV", _CURRENT, None),
-        ("cv_gone", "SV", "USDollar", None),
-        ("cv_no_manifest", "SV", _CURRENT, None),
-        ("cv_gone", _OUTPUT + "PP_CD", "USDollar", _PPP_NOW),
+        # An input that states nothing can be of any currency.
+        ("cv_not_known", "SV", _CURRENT, None),
+        ("cv_not_known", "SV", "USDollar", None),
+        ("cv_not_known", _OUTPUT + "PP_CD", "USDollar", _PPP_NOW),
         # The other input is no money.
         ("cv_people", "ops_any", "USDollar", _PPP_NOW),
     ],
 )
-def test_a_row_is_in_the_unit_of_its_own_series(monkeypatch, beside, stat_var, cell, stated):
-    prices = _read(monkeypatch, "cv_ppp", beside)
+def test_a_row_is_in_the_unit_of_its_own_series(beside, stat_var, cell, stated):
+    prices = _read("cv_ppp", beside)
     in_json = cell if isinstance(cell, str) else cell.as_json()
 
     assert priced_unit(in_json, f"dcid:{stat_var}", prices=prices) == stated
 
 
-def test_a_dataset_of_two_series_in_two_currencies_names_each(monkeypatch):
-    version = _version("cv_two", dataset_id="spec_two", measure=_GDP)
+def test_a_dataset_of_two_series_in_two_currencies_names_each():
     refs = [{"ref": f"dcid:{each}"} for each in (_GDP, _OUTPUT + "PP_CD")]
-    version.manifest["trace"]["resolved_stat_vars"] = refs
+    trace = {"resolved_stat_vars": refs, "facets": [{"axis": "unit", "ref": "USDollar"}]}
 
-    basis = version_price_basis(version, None)
+    basis = native_prices("spec_two", identity={}, trace=trace, code_index=None).named_basis()
 
     found = [native_label("USDollar", basis(each["ref"]), None) for each in refs]
     assert found == ["Current US dollars", _PPP_NOW]
@@ -1982,10 +1971,8 @@ _NAMES = {"USDollar": "US dollars", "Person": "People"}
         ("cv_oecd", (_DONOR, "Person"), None, None),
     ],
 )
-def test_a_figure_per_head_is_in_the_currency_of_its_series(
-    monkeypatch, money, cell, numerator, label
-):
-    prices = _read(monkeypatch, money, "cv_people")
+def test_a_figure_per_head_is_in_the_currency_of_its_series(money, cell, numerator, label):
+    prices = _read(money, "cv_people")
     composed = ComposedUnit(*cell)
 
     stated = priced_unit(composed.as_json(), "dcid:ops_any", prices=prices)
@@ -1996,7 +1983,9 @@ def test_a_figure_per_head_is_in_the_currency_of_its_series(
         else {"numerator": numerator, "denominator": composed.as_json()["denominator"]}
     )
     names = {**_NAMES, "People": "People"}
-    assert quotient_label(composed, prices.basis_of("dcid:ops_any"), names.get) == label
+    words = quotient_words(composed, prices.basis_of("dcid:ops_any"), names.get)
+    assert (words and words.label) == label
+    assert (words and words.sides) == (label and tuple(label.split(" per ")))
 
 
 @pytest.mark.parametrize(
@@ -2044,69 +2033,73 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
     assert (f"read {dollars}" in str(error.value)) is (dollars is not None)
 
 
-def _computed(dataset_id: str, inputs: dict[str, str], written: dict[str, SeriesAmount]) -> Version:
-    """A stored version computed from `inputs`, which records what its variables are amounts in."""
-    amounts = json.loads(json.dumps({ref: asdict(amount) for ref, amount in written.items()}))
-    return Version(
-        version_id="cv_computed",
-        dataset_id=dataset_id,
-        built_at=_BUILT,
-        read_at=_BUILT,
-        release=None,
-        release_read_at=_BUILT,
-        facts={WRITTEN_AMOUNTS: amounts},
-        files={},
-        inputs=inputs,
-    )
-
-
-def test_a_variable_a_calculation_wrote_is_in_the_unit_of_what_it_is_computed_from(monkeypatch):
+def test_a_variable_a_calculation_wrote_is_in_the_unit_of_what_it_is_computed_from():
     """A join keeps the rows of two steps, whose ids name no series, and of a calculation that a
     dataset of its own already holds."""
+    roots = {name: frame_facts.of_version(version) for name, version in _MIXED.items()}
 
-    def root(name: str) -> dict[str, Any]:
-        return {"root": name, "frame": {"content_version": name}}
+    def step(verb: str, written: str, *over: FrameFacts) -> FrameFacts:
+        return _after({"verb": verb}, *over, name=written)
 
-    def step(verb: str, written: str, *over: dict[str, Any]) -> dict[str, Any]:
-        inputs = dict(zip(("a", "b"), over, strict=False))
-        return {"op_spec": {"verb": verb}, "frame": {"spec_id": written}, "inputs": inputs}
-
-    source = StoredVersions(
-        stored_inputs=no_store(),
-        reads={},
-        enrichment=None,  # ty: ignore[invalid-argument-type]
-        groupby_index=None,
+    real = step("compare", "ops_real", roots["cv_real"], roots["cv_real"])
+    beside = step("join", "ops_join", real, step("sum_of", "ops_sum", *[roots["cv_ppp"]] * 2))
+    inner = frame_facts.of_version(_computed("spec_inner", beside, "ops_real"))
+    of_ppp = frame_facts.of_version(
+        _computed("spec_ppp_total", step("sum_of", "ops_total", *[roots["cv_ppp"]] * 2))
     )
-    source.stored_inputs.versions |= _MIXED
-    real = source.amounts_written(step("compare", "ops_real", root("cv_real"), root("cv_real")))
-    source.stored_inputs.versions["cv_inner"] = _computed("spec_inner", {"a": "cv_ppp"}, real)
-    ppp = step("quotient_of", "ops_ppp", root("cv_ppp"), root("cv_people"))
-    usd = step("quotient_of", "ops_usd", root("cv_usd"), root("cv_people"))
-    both = step("compare", "ops_both", root("cv_ppp"), root("cv_usd"))
-    tree = step(
+    ppp = step("quotient_of", "ops_ppp", roots["cv_ppp"], roots["cv_people"])
+    usd = step("quotient_of", "ops_usd", roots["cv_usd"], roots["cv_people"])
+    both = step("compare", "ops_both", roots["cv_ppp"], roots["cv_usd"])
+    known = step(
         "join",
-        "ops_join",
+        "ops_top",
         step("join", "ops_j", ppp, usd),
-        step("join", "ops_k", both, root("cv_inner")),
+        step("join", "ops_k", both, step("join", "ops_l", inner, of_ppp)),
     )
+    variables = ("ops_ppp", "ops_usd", "ops_real", "ops_both", "spec_ppp_total", "spec_inner")
 
-    written = source.amounts_written(tree)
-    inputs = ["cv_ppp", "cv_usd", "cv_real", "cv_people"]
-    top = _computed("spec_top", {name: name for name in inputs}, written)
-    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: _MIXED)
-    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
-    read = version_prices(top, None, datasets=datasets)
-    of_build = source.amounts_basis(inputs, keeps_amounts=False, written=written)
+    read = version_prices(_computed("spec_top", known, *variables))
 
-    stated = {ref: priced_unit("USDollar", f"dcid:{ref}", prices=read) for ref in written}
+    stated = {ref: priced_unit("USDollar", f"dcid:{ref}", prices=read) for ref in variables}
     assert stated == {
         "ops_ppp": _PPP_NOW,
         "ops_usd": {"currency": "USD", "prices": "current"},
         "ops_real": _REAL_DOLLARS,
-        "spec_inner": _PPP_NOW,
+        "ops_both": None,
+        "spec_ppp_total": _PPP_NOW,
+        "spec_inner": None,
     }
-    assert priced_unit("USDollar", "dcid:ops_both", prices=read) is None
-    assert all(of_build(ref) == read.basis_of(ref) for ref in written)
+
+
+@pytest.mark.parametrize(
+    ("steps", "positions"),
+    [
+        (["rank"], True),
+        ([], False),
+        (["rank", "category_match"], True),
+        (["rank", "aggregate"], True),
+        (["rank", "growth"], False),
+        (["rank", "compare"], False),
+        (["rank", "share_of"], False),
+        (["rank", "join"], False),
+        (["rank", "rank-of-amounts"], False),
+    ],
+)
+def test_the_values_are_positions_where_every_side_gives_them(steps, positions):
+    aid = frame_facts.of_version(_version("cv_aid", measure=_AID))
+    known = aid
+    for verb in ("join", *steps):
+        spec = {"verb": verb.partition("-")[0], "per_period": True}
+        # The rows of a join are beside those of the amounts that the first rank read.
+        over = (known, aid) if verb == "join" else (known,)
+        known = _after(spec | ({"limit": 5} if "-" in verb else {}), *over, name=f"ops_{verb}")
+
+    variables = [f"ops_{each}" for each in steps] or [_AID]
+    top = _computed("spec_top", known, *{variables[-1], _AID})
+    over_top = _after({"verb": "category_match"}, frame_facts.of_version(top))
+
+    assert frame_facts.holds_positions(top) is positions
+    assert frame_facts.holds_positions(_computed("spec_over", over_top, _AID)) is positions
 
 
 def test_the_unit_that_a_series_is_in_already_is_not_refused():
@@ -2311,17 +2304,22 @@ def test_a_calculation_has_one_caution_with_the_places_of_its_inputs(monkeypatch
     found = _euros(monkeypatch, _TOTALS[0], places=(places, places), years=("2000", "2020"))
     fields = {_GREECE: {"label": "Greece"}, _GERMANY: {"label": "Germany"}}
 
+    def said(until, fields=fields):
+        [warning] = warnings_of([BeforeTheEuro(until)], sides=Sides([], {}), fields=fields)
+        return warning
+
     def stored(until):
         return cast(
-            "Version", SimpleNamespace(facts={"warnings": [currency_caution(until, fields=fields)]})
+            "Version",
+            SimpleNamespace(facts=facts_of(warnings=[said(until)])),
         )
 
     # An input states only places with an early year among those read of it.
     read = frozenset({2000, 2020})
     inputs = [(stored({_GREECE: 2000}), read), (stored({_GERMANY: 1998}), read)]
     assert last_years_before(found, inputs=inputs) == {_GREECE: 2000, _CROATIA: 2022}
-    caution = currency_caution({_GERMANY: 1998, _GREECE: 2000}, fields=fields)
+    caution = said({_GERMANY: 1998, _GREECE: 2000})
     assert "Germany (until 1998) and Greece (until 2000)" in str(caution["detail"])
-    many = currency_caution({f"country/{each}": 2000 for each in "ABCDEFG"}, fields={})
+    many = said({f"country/{each}": 2000 for each in "ABCDEFG"}, {})
     assert "country/E (until 2000), and 2 more" in str(many["detail"])
     assert len(cast("dict[str, Any]", many["params"])["places"]) == 7

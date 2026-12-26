@@ -23,7 +23,6 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows
-from dfo_apis.datasets.analysis.builds.reader_words import Sides, measures_text
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     clipped_window,
@@ -276,13 +275,9 @@ def _serving(composite: CompositeDeclaration, year: int) -> int:
     )
 
 
-def measure_warnings(mixed: Iterable[MeasuresMixed], *, sides: Sides) -> list[dict[str, object]]:
-    """A `measures_mixed` warning for each composite of `mixed`: what its components measure and in
-    which years, and the years of the figures that mix them. `sides` words the inputs."""
-    return [_warning(each, sides=sides) for each in mixed]
-
-
-def _warning(mixed: MeasuresMixed, *, sides: Sides) -> dict[str, object]:
+def measures_params(mixed: MeasuresMixed) -> dict[str, Any]:
+    """The `params` of a `measures_mixed` warning: what the components of the composite measure and
+    in which years, and the years of the figures that mix them."""
     params: dict[str, Any] = {
         "measures": [
             {
@@ -302,14 +297,7 @@ def _warning(mixed: MeasuresMixed, *, sides: Sides) -> dict[str, object]:
     if spans := list(dict.fromkeys((span.first, span.last) for span in mixed.spans)):
         params["spans"] = [{"from": first, "to": last} for first, last in spans[:MAX_SPANS]]
         params["count"] = len(spans)
-    data, _ = sides.all_of(mixed.inputs)
-    changes = bool(mixed.spans) and all(span.change for span in mixed.spans)
-    return {
-        "code": MEASURES_MIXED,
-        "severity": "warn",
-        "detail": measures_text(params, data=data, changes=changes),
-        "params": params,
-    }
+    return params
 
 
 def _words(recipe: ComponentRecipe) -> str:
@@ -324,7 +312,7 @@ __all__ = [
     "Span",
     "SplicedRead",
     "combined",
-    "measure_warnings",
     "measures_mixed",
+    "measures_params",
     "spliced_read",
 ]

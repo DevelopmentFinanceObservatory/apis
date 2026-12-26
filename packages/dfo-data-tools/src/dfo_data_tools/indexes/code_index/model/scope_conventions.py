@@ -20,11 +20,13 @@ rule version.
 
 `OECD_HEADLINE` holds the words that ask for the OECD's headline, and `SECTOR_CHOICES` the names
 that fit several sectors. Search reads both from the code alone, and they are in neither hash.
+`OUTSIDE_FUNDERS` and `FUNDER_TOTALS` say more of who pays for a redistributed provider. Datasets
+alone reads them, so they are in neither hash either.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -571,6 +573,37 @@ _EUROPEAN_UNION = "EuropeanUnion"
 REDISTRIBUTED_PROVIDERS: tuple[RedistributedProvider, ...] = (
     RedistributedProvider(provider=_EU_INSTITUTIONS, funders=_EUROPEAN_UNION),
 )
+
+
+@dataclass(frozen=True)
+class OutsideFunder:
+    """A country that pays a redistributed `provider` in years it is no member of the group that
+    funds it: in each of `years`, and in every year from `since`."""
+
+    provider: str
+    funder: str
+    years: frozenset[int] = frozenset()
+    since: int | None = None
+
+
+# DAC1's line of contributions to the EU institutions (aid type 2102, net disbursements in current
+# US dollars, 1960 to 2025) has amounts of every EU member from the year it joined or later, and
+# of three other countries. The United Kingdom paid 1,815 million in 2021 and 322 million in 2025,
+# Türkiye 19 million at most, and Norway 0.5 million once. The other countries outside the EU that
+# report multilateral aid to DAC1 have no amount there.
+OUTSIDE_FUNDERS: tuple[OutsideFunder, ...] = (
+    OutsideFunder(provider=_EU_INSTITUTIONS, funder="country/GBR", since=2021),
+    OutsideFunder(provider=_EU_INSTITUTIONS, funder="country/NOR", years=frozenset({1992})),
+    OutsideFunder(
+        provider=_EU_INSTITUTIONS,
+        funder="country/TUR",
+        years=frozenset({1999, 2003, 2005, 2006, 2007, 2008, 2011, 2013, 2014, 2023}),
+    ),
+)
+
+# The provider totals the DAC defines as members of a funding group alone, whose members the code
+# index does not list.
+FUNDER_TOTALS: Mapping[str, str] = {"DACEUMembers": _EUROPEAN_UNION}
 
 # The rule each provider scope names on a part no convention or published row settles: the
 # bilateral default, or a scope an entry or a posted identity chose.

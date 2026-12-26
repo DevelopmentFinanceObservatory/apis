@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
 import dfo_apis.v2.options as options_module
+from dfo_apis import contract
 from dfo_apis.search.models.doors.outcomes import NoData
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.resolved_facts import (
@@ -42,7 +43,7 @@ from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
-from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.base import description_unavailable
 from dfo_apis.v2.answer.described import PARTS, described_part
@@ -90,7 +91,13 @@ from tests.apis.search.test_served_slot_options import (
     _index_member_nodes,
 )
 from tests.apis.v2.answer.test_route import _SKILLS, Ledger
-from tests.apis.v2.options_support import FailingLLM, StoredDatasets, stored_definition
+from tests.apis.v2.options_support import (
+    FailingLLM,
+    StoredDatasets,
+    changes,
+    edit_of,
+    stored_definition,
+)
 from tests.apis.v2.support import fake_graph_checks
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
@@ -404,17 +411,22 @@ def test_each_role_class_lists_its_options(rig: Rig):
         "source": {"facet"},
         _PURPOSE: {"slot"},
     }
-    # Entity options carry coverage over the dataset's window, an edit and, on a provider
-    # role that binds no member, the edit that adds each, and never rows or a parent.
-    assert [(d["id"], d["coverage"], d.keys() - {"label"}) for d in donors] == [
-        (_DEU, {"from": 2019, "to": 2021}, {"id", "coverage", "edit", "add"}),
-        (_FRA, {"from": 2021, "to": 2021}, {"id", "coverage", "edit", "add"}),
+    # Entity options carry coverage over the dataset's window, the edit that picks each and, on
+    # a provider role that binds no member, the one that adds it, and never rows or a parent.
+    assert [(d["id"], d["coverage"]) for d in donors] == [
+        (_DEU, {"from": 2019, "to": 2021}),
+        (_FRA, {"from": 2021, "to": 2021}),
+    ]
+    assert all(d.keys() == {"id", "label", "coverage", "edits"} for d in donors)
+    assert [[(e["label"], e["change"]) for e in d["edits"]] for d in donors] == [
+        [(d["label"], "set"), (f"Add {d['label']}", "add")] for d in donors
     ]
     assert [(r["id"], r["coverage"]) for r in recipients] == [(_GTM, {"from": 2019, "to": 2021})]
     assert sources == [
         {
             "id": "provenance/OECDCreditorReportingSystem",
             "label": "provenance/OECDCreditorReportingSystem",
+            "edits": [],
         }
     ]
     assert all("rows" in p and "rows_exact" in p for p in purposes)
@@ -450,11 +462,11 @@ def test_a_bound_entity_role_lists_the_peers_with_data_and_the_edits_that_pick_t
         (_DEU, {"from": 2019, "to": 2021}),
         (_FRA, {"from": 2021, "to": 2021}),
     ]
-    assert recipients[1]["edit"] == {
+    assert edit_of(recipients[1]) == {
         "base": GERMANY_TO_GUATEMALA.spec_id,
         "set": {"roles": {"recipient": [_KEN]}},
     }
-    assert providers[1]["edit"] == {
+    assert edit_of(providers[1]) == {
         "base": GERMANY_TO_GUATEMALA.spec_id,
         "set": {"roles": {"provider": [_FRA]}},
     }
@@ -470,7 +482,7 @@ def test_an_open_entity_role_lists_the_entities_with_data_in_the_dataset_window(
     # France gives to Guatemala in 2021 alone, outside the window, and the United Kingdom
     # gives to Kenya alone.
     assert [(p["id"], p["coverage"]) for p in providers] == [(_DEU, {"from": 2019, "to": 2020})]
-    assert providers[0]["edit"] == {
+    assert edit_of(providers[0]) == {
         "base": OPEN_DONOR_TO_GUATEMALA_TO_2020.spec_id,
         "set": {"roles": {"provider": [_DEU]}},
         "clear": ["open_roles.provider"],
@@ -713,7 +725,7 @@ def test_a_page_checks_its_edits_against_the_graph_route_5_checks_against(rig: R
     with rig.v2(graph=Datasets()) as v2:
         donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
     assert reads
-    assert all({"edit", "add"} <= item.keys() for item in donors)
+    assert all(changes(item) == ["set", "add"] for item in donors)
 
 
 def test_a_page_whose_edit_check_the_graph_did_not_answer_is_partial(rig, monkeypatch):
@@ -785,11 +797,11 @@ def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(
     with rig.v2() as v2:
         response = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
     (unknown,) = [item for item in _page(response) if item["id"] == _NOWHERE]
-    assert not {"edit", "add", "remove"} & unknown.keys()
+    assert unknown["edits"] == []
     if omitted:
         others = [item for item in _page(response) if item["id"] != _NOWHERE]
         assert others
-        assert all({"edit", "add", "remove"} & item.keys() for item in others)
+        assert all(item["edits"] for item in others)
     assert response.json()["partial"] is True
     assert response.headers["Cache-Control"] == "no-store"
     assert "ETag" not in response.headers
@@ -1123,7 +1135,7 @@ def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears)
     base = base_definition(stored)
     assert base is not None
     for donor in donors:
-        edit = donor["edit"]
+        edit = edit_of(donor)
         assert list(_EDIT.iter_errors(edit)) == []
         assert edit == {
             "base": stored.spec_id,
@@ -1141,17 +1153,17 @@ def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears)
 def test_a_facet_item_has_no_edit_and_a_slot_item_binds_its_code(rig: Rig):
     """A constraint-slot item carries the route 5 edit that binds the slot to its code, with
     its rows and parent, and the edit keeps the measure and every other slot; a facet item
-    has no edit form and omits the member."""
+    has no edit form and offers none."""
     with rig.v2() as v2:
         slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
         source = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
     assert slot and source
-    assert all("edit" not in item for item in source)
+    assert all(item["edits"] == [] for item in source)
     base = base_definition(GERMANY_TO_GUATEMALA)
     assert base is not None
     assert any("parent" in item for item in slot)
     for item in slot:
-        edit = item["edit"]
+        edit = edit_of(item)
         assert list(_EDIT.iter_errors(edit)) == []
         assert edit == {
             "base": GERMANY_TO_GUATEMALA.spec_id,
@@ -1211,7 +1223,7 @@ def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: p
         donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
     assert slot and donors
     for item in [*slot, *donors]:
-        assert not {"edit", "add", "remove"} & item.keys()
+        assert item["edits"] == []
 
 
 @pytest.mark.parametrize("timed_out", [False, True])
@@ -1261,7 +1273,10 @@ def test_a_counted_option_keeps_its_edit_where_the_place_check_timed_out(
     items = _page(response)
     assert {item["id"] for item in items} == {"Male", "Female"}
     for item in items:
-        assert item["edit"] == {"base": stored.spec_id, "set": {"slots": {"gender": item["id"]}}}
+        assert edit_of(item) == {
+            "base": stored.spec_id,
+            "set": {"slots": {"gender": item["id"]}},
+        }
         assert {"rows", "rows_exact", "coverage"}.isdisjoint(item) is timed_out
 
 
@@ -1328,11 +1343,11 @@ def test_an_option_route_5_would_refuse_carries_no_edit_and_a_page_reads_types_o
         reads.clear()
         donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
     (unindexed_code,) = [item for item in slot if item["id"] == "CRSPurposeCode0"]
-    assert "edit" not in unindexed_code
-    assert all("edit" in item for item in slot if item is not unindexed_code)
+    assert unindexed_code["edits"] == []
+    assert all(item["edits"] for item in slot if item is not unindexed_code)
     (unknown,) = [item for item in donors if item["id"] == _NOWHERE]
-    assert not {"edit", "add", "remove"} & unknown.keys()
-    assert all({"edit", "add"} <= item.keys() for item in donors if item is not unknown)
+    assert unknown["edits"] == []
+    assert all(changes(item) == ["set", "add"] for item in donors if item is not unknown)
     assert len(reads) == 1
 
 
@@ -1403,12 +1418,7 @@ def test_currencies_list_the_unit_conversion_with_the_edits_that_state_each(rig:
         listed = _options(v2, GERMANY_TO_GUATEMALA, "currency")
         assert {item["kind"] for item in listed.json()["items"]} == {"currency"}
         currencies = _page(listed)
-    edits = [
-        (c["id"], prices, c[prices].pop("edit"))
-        for c in currencies
-        for prices in ("current", "constant")
-        if prices in c
-    ]
+    offers = [(c["id"], offer) for c in currencies for offer in c.pop("edits")]
     # The default base year, 2022, lies past EUR's base years and completes to the last.
     assert currencies == [
         {
@@ -1430,11 +1440,24 @@ def test_currencies_list_the_unit_conversion_with_the_edits_that_state_each(rig:
         },
     ]
     assert [
-        (code, prices, _applied_unit(GERMANY_TO_GUATEMALA, edit)) for code, prices, edit in edits
+        (code, e["label"], e["change"], e["prices"], _applied_unit(GERMANY_TO_GUATEMALA, e["edit"]))
+        for code, e in offers
     ] == [
-        ("EUR", "current", {"currency": "EUR", "prices": "current"}),
-        ("EUR", "constant", {"currency": "EUR", "prices": "constant", "base_year": 2021}),
-        ("GTQ", "current", {"currency": "GTQ", "prices": "current"}),
+        ("EUR", "Current euros", "set", "current", {"currency": "EUR", "prices": "current"}),
+        (
+            "EUR",
+            "Constant 2021 euros",
+            "set",
+            "constant",
+            {"currency": "EUR", "prices": "constant", "base_year": 2021},
+        ),
+        (
+            "GTQ",
+            "Current Guatemalan quetzales",
+            "set",
+            "current",
+            {"currency": "GTQ", "prices": "current"},
+        ),
     ]
     assert rig.llm.calls == []
 
@@ -1455,7 +1478,10 @@ def test_a_currencys_base_years_each_carry_the_edit_that_states_it(rig: Rig):
     assert [(y["id"], y["label"], y["active"]) for y in years] == [
         (str(y), str(y), False) for y in (2019, 2020, 2021)
     ]
-    assert [_applied_unit(GERMANY_TO_GUATEMALA, y["edit"]) for y in years] == [
+    assert [[(e["label"], e["prices"]) for e in y["edits"]] for y in years] == [
+        [(f"Constant {year} euros", "constant")] for year in (2019, 2020, 2021)
+    ]
+    assert [_applied_unit(GERMANY_TO_GUATEMALA, edit_of(y)) for y in years] == [
         {"currency": "EUR", "prices": "constant", "base_year": year} for year in (2019, 2020, 2021)
     ]
     assert none == []
@@ -1558,7 +1584,7 @@ def test_the_unit_the_definition_states_is_active(
     assert marked == ([active] if active else [])
     assert [y["id"] for y in years if y["active"]] == ([base_year] if base_year else [])
     # The base year the definition states has no edit, since route 5 refuses no change.
-    assert all(("edit" in y) != y["active"] for y in years)
+    assert all(bool(y["edits"]) != y["active"] for y in years)
 
 
 def test_a_dataset_with_no_unit_conversion_lists_no_currency(rig: Rig):
@@ -1597,8 +1623,8 @@ def test_the_unit_a_base_states_has_no_edit():
         (euros, quetzales) = currency_items(
             _CONVERSION, base_id=GERMANY_TO_GUATEMALA.spec_id, base=stating
         )
-    assert "edit" not in euros["current"]
-    assert "edit" in euros["constant"] and "edit" in quetzales["current"]
+    assert [e["prices"] for e in euros["edits"]] == ["constant"]
+    assert [e["prices"] for e in quetzales["edits"]] == ["current"]
 
 
 _GAPPED = _CONVERSION.model_copy(
@@ -1642,16 +1668,17 @@ def test_the_edit_of_a_currency_without_every_rate_states_the_years_that_convert
     def window_of(first: int, last: int) -> dict[str, Any] | None:
         return None if sets is None else {"kind": "range", "from": first, "to": last} | sets
 
-    def stated(item: dict[str, Any]) -> dict[str, Any] | None:
-        return item["edit"]["set"]["window"] if "edit" in item else None
+    def stated(item: dict[str, Any], prices: str) -> dict[str, Any] | None:
+        edit = edit_of(item, prices=prices)
+        return None if edit is None else edit["set"]["window"]
 
     assert euros["current"]["years_without_rate"] == [
         {"from": 2015, "to": 2016},
         {"from": 2021, "to": 2021},
     ]
     assert euros["constant"]["years_without_rate"] == [{"from": 2017, "to": 2017}]
-    assert stated(euros["current"]) == window_of(2017, 2020)
-    assert [stated(item) for item in (euros["constant"], *years)] == [window_of(2018, 2022)] * 4
+    assert stated(euros, "current") == window_of(2017, 2020)
+    assert [stated(item, "constant") for item in (euros, *years)] == [window_of(2018, 2022)] * 4
 
 
 def test_the_base_years_of_a_currency_with_a_gap_are_every_one_that_converts():
@@ -1678,7 +1705,7 @@ def test_the_base_years_of_a_currency_with_a_gap_are_every_one_that_converts():
         {"from": 2021, "to": 2021},
         {"from": 2023, "to": 2024},
     ]
-    assert offer["edit"]["set"]["unit"]["base_year"] == 2021
+    assert edit_of(euros, prices="constant")["set"]["unit"]["base_year"] == 2021
     assert [item["id"] for item in years] == ["2018", "2019", "2021", "2023", "2024"]
 
 
@@ -1686,9 +1713,7 @@ def test_a_currency_with_every_rate_edits_the_unit_alone():
     base = base_definition(GERMANY_TO_GUATEMALA)
     with edit_checks.unchecked():
         items = currency_items(_CONVERSION, base_id=GERMANY_TO_GUATEMALA.spec_id, base=base)
-    offers = [
-        item[prices] for item in items for prices in ("current", "constant") if prices in item
-    ]
-    assert [(list(offer["edit"]["set"]), "years_without_rate" in offer) for offer in offers] == [
+    offers = [(item[offer["prices"]], offer["edit"]) for item in items for offer in item["edits"]]
+    assert [(list(edit["set"]), "years_without_rate" in basis) for basis, edit in offers] == [
         (["unit"], False)
     ] * 3

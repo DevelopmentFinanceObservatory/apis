@@ -20,11 +20,33 @@ from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_covera
 from dfo_apis.search.retrieval.plans.read_plan import confirming_years, plan_standard
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.v2 import definitions, options
+from dfo_apis.v2.limits import ledger
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.v2.support import contract, schema_errors
 
 _DATASET = f"spec_{'0' * 32}"
+
+
+def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
+    """The contract lists the classes with a daily limit, and every class the ledger counts by the
+    day is one of them, so a client finds the limit it met."""
+    limits = [tier for tier in contract()["x-limits"].values() if isinstance(tier, dict)]
+    daily = {name for tier in limits for name, limit in tier.items() if "day" in limit}
+    allowances = contract()["components"]["schemas"]["ProblemParams"]["properties"]["allowance"]
+    assert set(allowances["enum"]) == daily
+
+    window = ledger.Window(limit=1, used=1, reset_seconds=60)
+    counted = {
+        value
+        for name, value in vars(ledger).items()
+        if name.endswith("_CLASS") and isinstance(value, str) and name != "SPEND_CLASS"
+    }
+    named = {
+        ledger.CountExhausted(metered_class=each, window=window).params["allowance"]
+        for each in counted
+    }
+    assert named == daily
 
 
 @pytest.mark.parametrize(
@@ -98,7 +120,11 @@ def test_a_whole_create_always_answers_with_the_whole(monkeypatch, stored, statu
     monkeypatch.setattr(definitions, "serving_release", lambda _: None)
     monkeypatch.setattr(definitions, "served_definition", lambda *_: None)
     monkeypatch.setattr(definitions, "dataset_body", lambda *_, **__: dict(body))
-    runtime = SimpleNamespace(store=SimpleNamespace(transaction=lambda **_: nullcontext()))
+    runtime = SimpleNamespace(
+        store=SimpleNamespace(transaction=lambda **_: nullcontext()),
+        request_scope=nullcontext,
+        definition_deps=lambda: SimpleNamespace(code_index=None),
+    )
     request = {"base": _DATASET, "whole": {"axis": "recipient"}}
 
     response = definitions._post(runtime, request, {})  # type: ignore[arg-type]
@@ -142,7 +168,7 @@ def test_an_option_of_a_half_open_window_states_no_coverage(window, coverage) ->
     )
     assert option.coverage is not None and option.coverage.has_data
 
-    item = options._item(option, with_counts=False)
+    item = options._item(option, [], with_counts=False)
 
     assert item.get("coverage", "absent") == (coverage or "absent")
     assert schema_errors("OptionEntity", {"kind": "entity", **item}) == []
@@ -161,7 +187,6 @@ def test_the_end_of_an_open_window_is_null_when_it_starts_after_the_clock_year(
         "id": f"cv_{'0' * 32}",
         "dataset": {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"},
         "built_at": "2026-12-16T12:00:00Z",
-        "facts_format": 1,
         "cite_as": f"https://developmentfinance.org/v/cv_{'0' * 32}",
         "rows_sha256": "0" * 64,
         "coverage": {"from": 2028, "to": 2030, "series": 1, "rows": 3},

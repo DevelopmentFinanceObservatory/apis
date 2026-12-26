@@ -918,6 +918,34 @@ _DAC1_LINES: tuple[tuple[bool, int, tuple[int, ...], str], ...] = (
     ),
 )
 
+# The groups of the World Bank's debt codes: the property, the group, the codes in it, and the
+# definition that says so. No definition says what multilateral creditors include, so the regional
+# development banks (RDB) and other multilateral creditors (MOTH) have no row. Nor have commercial
+# banks and other creditors (PNGC), which the page 6 figure lists for private nonguaranteed debt.
+_DEBT_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    (
+        "idsCreditorType",
+        "IDSCreditorTypeOFFT",
+        ("IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT"),
+        "World Bank IDS 2025 methodology, page 7: official creditors include multilateral and"
+        " bilateral lenders.",
+    ),
+    (
+        "idsCreditorType",
+        "IDSCreditorTypePRVT",
+        ("IDSCreditorTypePBND", "IDSCreditorTypePCBK", "IDSCreditorTypePROP"),
+        "World Bank IDS 2025 methodology, page 8: private creditors include commercial banks,"
+        " bondholders, and other private creditors.",
+    ),
+    (
+        "idsDebtorType",
+        "IDSDebtorTypePS",
+        ("IDSDebtorTypeCB", "IDSDebtorTypeGG", "IDSDebtorTypeOPS"),
+        "World Bank IDS 2025 methodology, page 6 figure: public sector debtors are the general"
+        " government, the central bank and other public sector bodies.",
+    ),
+)
+
 # The lines whose definition puts them in another line, though they may overlap one another. That of
 # the DAC2a lines speaks of bilateral aid only, so for another donor they give a caution. Net debt
 # relief (255) has no row, as no definition says where it lies: DAC2a publishes it net of offsetting
@@ -965,6 +993,11 @@ NESTINGS: tuple[DeclaredNesting, ...] = (
             summed=summed,
         )
         for summed, total, parts, source in _DAC1_LINES
+        for part in parts
+    ),
+    *(
+        DeclaredNesting(property=prop, part=part, total=total, source=source)
+        for prop, total, parts, source in _DEBT_GROUPS
         for part in parts
     ),
 )
@@ -1029,10 +1062,6 @@ SCALES: tuple[DeclaredScale, ...] = (
 """The gross domestic product, the gross national income, the population, and the exports of goods
 and services. The exports are those of the balance of payments, without and with the primary income
 that debt service is divided by, and those of the national accounts."""
-
-MEMBERS_FUND: Mapping[str, str] = {"EuropeanUnionInstitutions": "EuropeanUnion"}
-"""The group whose members pay for the aid of a donor, by the donor. The budget of the European Union
-is paid by its member states, whose payments for its aid are multilateral aid of their own."""
 
 _DEBT_PARTS = frozenset(
     {

@@ -18,7 +18,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from dfo_apis.v2 import contract
+from dfo_apis import contract
 
 logger = logging.getLogger(__name__)
 

@@ -83,6 +83,7 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting import test_definition_door as definition_fixture
 from tests.apis.datasets.doors.minting.test_definition_door_currency import _RenderableArtifactStore
+from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
@@ -1136,7 +1137,7 @@ def test_citation_switch_requires_proof_for_the_exact_version(
             read_at=_RECORDED,
             release=None,
             release_read_at=_RECORDED,
-            facts={"rows_sha256": found_hash},
+            facts=facts_of(rows_sha256=found_hash),
             files={},
         )
 

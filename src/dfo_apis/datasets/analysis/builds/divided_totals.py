@@ -11,7 +11,8 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from dfo_apis.datasets.analysis.builds.lines import PERIOD, by_words, pairs_of
+from dfo_analysis_engine.definition.lines import by_words, pairs_of
+from dfo_analysis_engine.definition.periods import PERIOD
 
 
 def ratio_sides(definition: Mapping[str, Any], name: str) -> tuple[str, str] | None:

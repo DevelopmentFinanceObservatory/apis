@@ -24,7 +24,6 @@ from dfo_analysis_engine.spec.recipe import (
     rolling_places,
 )
 from dfo_apis.datasets.analysis.builds import ops_proof as ops_proof_module
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     PROOF_CHECKS,
     OpsProver,
@@ -32,6 +31,7 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     write_redirects,
 )
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs, input_lines
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe

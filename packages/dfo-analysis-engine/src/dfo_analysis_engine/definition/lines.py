@@ -8,64 +8,62 @@ periods:
 
 - `points`: one row per line and period.
 - `span`: one row per line for all its periods, as a `growth`, and a `rank` or an `aggregate`
-  that makes one value of several years (`years_operation`), gives.
-- `ratio`: a `share`, whose value is a ratio.
+  that makes one value of several years (`periods.years_operation`), gives.
 
-A base definition's key columns are its open roles, each role bound to more than one member and
-each slot bound to a set of more than one node, since each member has a line. A role bound
-to one member is a column of the frame and identifies no line. A definition that names no role
-of a measure observed at places reads every place (`stores.specs.runtime.holds_every_place`),
-and its key column is `place`. A party role a definition leaves unnamed is no column, though its
-version has a row for every party: the definition says nothing of it, so no step may name it
-(`Lines.unstated`), and a step reads its rows without their group totals
-(`serving.builds.unstated_parties`). Neither is a slot it leaves unbound a column. Its rows still
-hold every code of such a slot, so an `aggregate` directly over the definition may name one whose
-codes add up to the total (`Lines.codes`), and its root is then summed by that slot too. The same
-goes for a slot bound to one code, whose rows hold that code and those below it. An open
-role that is no party
-(`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
-of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
+The lines of a base dataset come from its definition, and those of a dataset known only by its
+address from what it states (`as_input.read_as_input`). A role that a base definition binds to one
+member is a column of the frame and identifies no line. A party that it leaves unnamed is no column,
+though its version has a row for every party: the definition says nothing of it, so no step may name
+it (`Lines.unstated`). Neither is a slot that it leaves unbound a column. Its rows still hold every
+code of such a slot, so an `aggregate` directly over the definition may name one whose codes add up
+to the total (`Lines.codes`).
+
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
 them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` gives the columns it
-matches its sides on (`compare_pairs`), and `join` gives its `by`. The values of a `rank` with
-`output: "position"` are positions, and so are those of every step over them. Each two-sided step names a
-column its sides call by two names as its `input` does (`pairs_of`). Route 5 reads them to refuse a
-step the definition alone rules out, and the derived build reads them for each step's engine
-arguments, so both read the same lines.
+matches its sides on (`compare_pairs`), and `join` gives its `by`. What the values are follows the
+steps too (`values.result`), as do which keys hold one member and whether each line has one period.
+Each two-sided step names a column its sides call by two names as its `input` does (`pairs_of`). The
+check of a posted step and the build of a stored one read the same lines. A reader that follows
+something else through the steps, such as the unit of the values, keeps it beside the `Lines` of each
+step.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
-from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
-from dfo_analysis_engine.run.anchor import MAX_NAMED
-from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
-from dfo_apis.stores.specs.definition import ROLES, public_definition
-from dfo_apis.stores.specs.derived import bound_offset, several_periods
-from dfo_apis.stores.specs.runtime import (
-    bound_codes,
-    holds_every_place,
-    is_summable,
-    left_out_codes,
+from dfo_analysis_engine.definition.periods import PERIOD, years_operation
+from dfo_analysis_engine.definition.values import (
+    Use,
+    Values,
+    makes,
+    of_joined,
+    of_two_sides,
+    result,
+    uses,
 )
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_analysis_engine.run.anchor import MAX_NAMED
+from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 
-type Kind = Literal["points", "span", "ratio"]
+type Kind = Literal["points", "span"]
 
-PERIOD = "period"
 VALUE = "value"
+"""The word a definition names the value column by."""
+FLOW_PARTIES = frozenset({"provider", "recipient"})
+"""The words of the two sides of a flow."""
+PARTY_WORDS = FLOW_PARTIES | {"place"}
+"""The words of the columns that hold a party or a place."""
+STAT_VAR_PREFIX = "stat_var_"
+"""What a sum that keeps a slot of its variables puts before the slot's name in its column."""
 # The engine's column of each word a derived definition names a frame column by: a party role
-# by its flow axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which the
-# analysis planner reads as the one column on that axis.
+# by its flow axis (`place_type.IDENTITY_KEY_AXES`), which the analysis planner reads as the one
+# column on that axis.
 _ENGINE_WORDS = {"provider": "origin", "recipient": "destination", PERIOD: TIME_PERIOD_COLUMN}
-_FLOW_PARTIES = frozenset({"provider", "recipient"})
-PARTY_WORDS = _FLOW_PARTIES | {"place"}
+_AXIS_WORDS = {"origin": "provider", "destination": "recipient", "place": "place"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,16 +71,17 @@ class Lines:
     """The key columns, other role columns and period kind of one input or step. `slots` are
     the key columns that are open slots of a base definition, which the build keeps as
     `stat_var_<slot>` columns. `base` is whether the frame is a base dataset's version as
-    built, which a root rendering can roll up by level. `positions` is whether the values are
-    positions in a ranking, which are no amounts. `codes` are the code columns a base definition
-    under this frame leaves out, or binds to one code, whose codes add up to its total, which an
-    `aggregate` directly over the base may name, and `overlapping` such columns whose codes do not
-    (`stores.specs.runtime.left_out_codes`). `bound` are the codes a base definition binds
-    each code column to. `unstated` are the parties of a flow the base
-    definition neither binds nor opens. None of `codes`, `overlapping` and `unstated` is a column of
-    this frame. `broken_down` are the columns of this frame that were `codes` of a base definition
-    under it and a step named: a
-    latest period is counted without them (`tree.derived_request`). `spans` is
+    built, which a root rendering can roll up by level. `values` is what the values are, `None` where
+    the definition does not say, and `one_member` the keys that hold one member by definition: a
+    column with one that a step names, and a key that a filter cut to one. `one_period` is whether
+    each line has one period in every version of the definition. `codes` are the code columns that a
+    base definition under this frame leaves out, or binds to one code, whose codes add up to its
+    total, which an `aggregate` directly over the base may name, and `overlapping` such columns
+    whose codes do not. `bound` are the codes a base definition binds each code column to.
+    `unstated` are the parties of a flow the base definition neither binds nor opens. None of
+    `codes`, `overlapping` and `unstated` is a column of this frame. `broken_down` are the columns of
+    this frame that were `codes` of a base definition under it and a step named: a latest period is
+    counted without them. `spans` is
     whether each line has one value for several years, or a value made with one, as a yearly amount
     divided by a peak: its period says where that value comes from, as the year of a line's peak,
     and not which years the line has. `named` are the party and place columns whose members a
@@ -95,7 +94,9 @@ class Lines:
     kind: Kind = "points"
     slots: frozenset[str] = frozenset()
     base: bool = False
-    positions: bool = False
+    values: Values | None = Values.AMOUNTS
+    one_member: frozenset[str] = frozenset()
+    one_period: bool = False
     codes: frozenset[str] = frozenset()
     overlapping: frozenset[str] = frozenset()
     bound: Mapping[str, frozenset[str]] = field(default_factory=dict)
@@ -109,6 +110,33 @@ class Lines:
         """Every role column a step may name: the keys and the other role columns."""
         return self.keys | self.columns
 
+    @property
+    def ordinal(self) -> bool:
+        """Whether the values are positions in a ranking or changes of those, which are no
+        amounts."""
+        return self.values is not None and self.values.ordinal
+
+    @property
+    def held_to_one(self) -> frozenset[str]:
+        """The columns that hold one member by definition, keys or not."""
+        return self.columns | self.one_member
+
+    def one_period_by(self, keys: Collection[str]) -> bool:
+        """Whether the rows of this frame that share `keys` have one period. Lines of values made of
+        several years may each have a period of their own, as the years of two peaks."""
+        return self.one_period and (not self.spans or self.keys <= {*keys})
+
+    def barred(self, step: Mapping[str, Any]) -> frozenset[Use]:
+        """What the canonical `step` over this frame does that its values may not be used for, in
+        every version of the definition. Values that each stand for several years are in one period
+        or in several by the data, so whether a sum of theirs adds years is for the build to say."""
+        if self.values is None:
+            return frozenset()
+        asked = uses(step)
+        if self.one_period or self.spans:
+            asked -= {Use.ADD_YEARS}
+        return frozenset(use for use in asked if not self.values.may(use))
+
     def groups_by(self, word: str) -> bool:
         """Whether an `aggregate` over this frame may name `word`."""
         return word in self.names or (self.base and word in self.codes)
@@ -116,88 +144,27 @@ class Lines:
 
 def party_word(role: str) -> str:
     """The word a definition names the party column `role` of a frame by."""
-    words = {axis: word for word, axis in _ENGINE_WORDS.items()}
-    return words.get(role_key_axis(role) or "", "place")
+    return _AXIS_WORDS[IDENTITY_KEY_AXES.get(role, "place")]
 
 
-def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], bool]:
-    """Whether `code_index` observes a statistical variable between parties, as `base_lines`
-    asks. A variable the index lacks is taken as observed at places.
-
-    Raises:
-        ValueError: from the answer, where there is no index to ask.
-    """
-
-    def between_parties(variable: str) -> bool:
-        if code_index is None:
-            raise ValueError(f"No code index says what {variable} is observed at")
-        row = code_index.statvar_by_dcid(variable)
-        return row is not None and any(map(role_key_axis, row.observation_properties))
-
-    return between_parties
+def column_word(column: str) -> str:
+    """The word a definition names the frame column `column` by, as `engine_column` inverts: a
+    party column by its side of the flow or as `place`, the time column as `period`, a kept slot
+    without its prefix, and any other column as itself."""
+    if column.startswith(STAT_VAR_PREFIX):
+        return column.removeprefix(STAT_VAR_PREFIX)
+    if column == TIME_PERIOD_COLUMN:
+        return PERIOD
+    return party_word(column) if column in IDENTITY_KEY_AXES else column
 
 
-def base_lines(
-    definition: Mapping[str, Any],
-    *,
-    between_parties: Callable[[str], bool],
-    name: Callable[[str], str] = str,
-) -> Lines:
-    """The lines of a public or legacy base definition, with the deployment's column aliases.
-    `between_parties` says whether a statistical variable is observed between parties, so that
-    it has no `place` column (`variables_between_parties`)."""
-    legacy = definition.get("identity_version") == SPEC1
-    if legacy:
-        definition = public_definition(dict(definition))
-
-    def role_name(role: str) -> str:
-        # A legacy pin preserves the caller's graph role spelling, as named before materialisation.
-        axis = role_key_axis(role) if legacy else None
-        return name(role if axis is None else ROLES[axis])
-
-    opened = {role_name(role) for role in definition.get("open_roles", ())}
-    keys: set[str] = set(opened)
-    columns: set[str] = set()
-    for role, members in definition.get("roles", {}).items():
-        (keys if isinstance(members, list) and len(members) > 1 else columns).add(role_name(role))
-    named_lists = {
-        role_name(role)
-        for role, members in definition.get("roles", {}).items()
-        if isinstance(members, list) and is_named(members)
-    }
-    slots = opened - PARTY_WORDS
-    for slot, binding in definition.get("shape", {}).get("slots", {}).items():
-        if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
-            slots.add(name(slot))
-    every_place = holds_every_place(definition, between_parties=between_parties)
-    if every_place:
-        keys.add("place")
-    named = keys | columns
-    # A definition that names a party measures a flow, and so does one that names no role and
-    # reads no places.
-    unstated = (
-        _FLOW_PARTIES - named
-        if named & _FLOW_PARTIES or not (named or every_place)
-        else frozenset[str]()
-    )
-    codes, overlapping = (
-        frozenset(map(name, left_out)) - named - slots - _FLOW_PARTIES
-        for left_out in left_out_codes(definition)
-    )
-    held = bound_codes(definition)
-    one_code = {slot for slot, bound in held.items() if len(bound) == 1}
-    summable = {slot for slot in one_code if is_summable(slot)}
-    return Lines(
-        keys=frozenset(keys | slots),
-        columns=frozenset(columns),
-        slots=frozenset(slots),
-        base=True,
-        codes=codes | set(map(name, summable)),
-        overlapping=overlapping | set(map(name, one_code - summable)),
-        bound={name(slot): bound for slot, bound in held.items()},
-        unstated=unstated,
-        named=frozenset(named_lists & PARTY_WORDS),
-    )
+def engine_column(word: str, *, slots: frozenset[str] = frozenset()) -> str:
+    """The analysis engine's name of the column a derived definition names `word`: a party
+    role as its flow axis, `period` as `time_period`, a slot in `slots` as the `stat_var_<slot>`
+    column its root's sum keeps, any other word as itself."""
+    if word in slots:
+        return f"{STAT_VAR_PREFIX}{word}"
+    return _ENGINE_WORDS.get(word, word)
 
 
 def is_named(members: Sequence[str]) -> bool:
@@ -221,52 +188,6 @@ def by_words(step: Mapping[str, Any]) -> list[str]:
     `period`, which every aggregate keeps, left out."""
     words = [item["role"] if is_level(item) else item for item in by_items(step)]
     return [word for word in words if word != PERIOD]
-
-
-def years_operation(step: Mapping[str, Any]) -> str | None:
-    """The operation by which the canonical step `step` makes one value of several years of a
-    line: `sum`, `mean`, `max` or `min`. `None` for a step that keeps each year apart, reads one,
-    or takes one from another. No other step adds years, so a rule about adding them reads this."""
-    if step["op"] == "aggregate" and step.get("period") == "all":
-        return step["operation"]
-    if (
-        step["op"] == "rank"
-        and several_periods(step.get("period", "latest"))
-        and not step.get("per_period")
-    ):
-        return step.get("operation", "sum")
-    return None
-
-
-def relative_periods(step: Mapping[str, Any]) -> bool:
-    """Whether the canonical step `step` states a period counted from the latest period."""
-    match step["op"]:
-        case "rank":
-            period = step["period"]
-            if isinstance(period, dict) and "from" in period:
-                return any(bound_offset(bound) is not None for bound in period.values())
-            return period == "latest" or isinstance(period, dict)
-        case "filter":
-            where = step["where"]
-            return where["column"] == PERIOD and bound_offset(where.get("value")) is not None
-        case "growth":
-            period = step["period"]
-            return "from" not in period or any(
-                bound_offset(period.get(bound)) is not None for bound in ("from", "to")
-            )
-    return False
-
-
-def stated_period(step: Mapping[str, Any]) -> object | None:
-    """The period that the canonical `step` keeps of what it reads, `None` for one that keeps all."""
-    match step["op"]:
-        case "rank":
-            return None if step["period"] == "all" else step["period"]
-        case "growth":
-            return step["period"]
-        case "filter" if step["where"]["column"] == PERIOD:
-            return step["where"]
-    return None
 
 
 def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
@@ -313,49 +234,87 @@ def _named(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) 
 
 
 def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) -> Lines:
+    of = inputs[step["of"]] if "of" in step else source
+    values = result(makes(step), source.values)
     match step["op"]:
         case "rank":
             return replace(
                 source,
                 kind=source.kind if years_operation(step) is None else "span",
                 base=False,
-                positions=step.get("output") == "position",
+                values=values,
+                one_period=source.one_period or not step.get("per_period"),
             )
         case "growth":
-            return replace(source, kind="span", base=False)
+            return replace(
+                source,
+                kind="span",
+                base=False,
+                values=values,
+                one_period=True,
+            )
         case "filter":
-            return replace(source, base=False)
+            where = step["where"]
+            one = len(where["in"]) == 1 if "in" in where else where.get("comparison") == "="
+            return replace(
+                source,
+                base=False,
+                one_member=source.one_member | ({where["column"]} & source.keys if one else set()),
+                one_period=source.one_period or (one and where["column"] == PERIOD),
+            )
         case "aggregate":
             keys = frozenset(by_words(step))
             return Lines(
                 keys=keys,
                 kind=source.kind if years_operation(step) is None else "span",
                 slots=(source.slots | source.codes) & keys,
-                positions=source.positions,
+                values=values,
+                one_member=source.held_to_one & keys,
+                one_period=step.get("period") == "all" or source.one_period_by(keys),
             )
         case "share":
-            keys = frozenset(pairs_of(step.get("by")))
-            return Lines(keys=keys, kind="ratio", slots=source.slots & keys)
+            pairs = pairs_of(step.get("by"))
+            keys = frozenset(pairs)
+            # A share of a pooled total matches no column of it.
+            matched = pairs if step.get("match") == "keyed" else {}
+            return Lines(
+                keys=keys,
+                slots=source.slots & keys,
+                values=values,
+                one_member=(source.held_to_one & keys) | _of_one_member(matched, of),
+                one_period=source.one_period_by(keys) or of.one_period_by(matched.values()),
+            )
         case "compare":
             # Compare and sum emit only the roles they pair on.
-            keys = frozenset(compare_pairs(step, inputs))
+            pairs = compare_pairs(step, inputs)
+            keys = frozenset(pairs)
             return Lines(
                 keys=keys,
                 kind=source.kind,
                 slots=source.slots & keys,
-                positions=source.positions or inputs[step["of"]].positions,
+                values=result(makes(step), of_two_sides(source.values, of.values)),
+                one_member=(source.held_to_one & keys) | _of_one_member(pairs, of),
+                one_period=source.one_period_by(keys) or of.one_period_by(pairs.values()),
             )
         case "join":
             # A join emits only the roles it matches on, a column with one member among them.
-            names = frozenset(pairs_of(step["by"]))
+            pairs = pairs_of(step["by"])
+            names = frozenset(pairs)
             return Lines(
                 keys=names & source.keys,
                 columns=names - source.keys,
                 kind=source.kind,
                 slots=source.slots & names,
-                positions=source.positions or inputs[step["of"]].positions,
+                values=of_joined(source.values, of.values),
+                one_member=(source.one_member | _of_one_member(pairs, of)) & names & source.keys,
+                one_period=source.one_period_by(names) or of.one_period_by(pairs.values()),
             )
     raise ValueError(f"unknown op {step['op']!r}")
+
+
+def _of_one_member(pairs: Mapping[str, str], of: Lines) -> frozenset[str]:
+    """The columns that `pairs` matches with a column of `of` that holds one member."""
+    return frozenset(key for key, paired in pairs.items() if paired in of.held_to_one)
 
 
 def tree_lines(steps: Sequence[Mapping[str, Any]], inputs: Mapping[str, Lines]) -> dict[str, Lines]:
@@ -439,37 +398,26 @@ def expanded_nodes(steps: Sequence[Mapping[str, Any]]) -> int:
     return sizes[steps[-1]["as"]]
 
 
-def engine_column(word: str, *, slots: frozenset[str] = frozenset()) -> str:
-    """The analysis engine's name of the column a derived definition names `word`: a party
-    role as its flow axis, `period` as `time_period`, a slot in `slots` as the `stat_var_<slot>`
-    column its root's sum keeps, any other word as itself."""
-    if word in slots:
-        return f"{STAT_VAR_PREFIX}{word}"
-    return _ENGINE_WORDS.get(word, word)
-
-
 __all__ = [
+    "FLOW_PARTIES",
     "PARTY_WORDS",
-    "PERIOD",
+    "STAT_VAR_PREFIX",
     "VALUE",
     "Kind",
     "Lines",
-    "base_lines",
     "by_items",
     "by_words",
+    "column_word",
     "compare_pairs",
     "engine_column",
     "expanded_nodes",
     "is_level",
+    "is_named",
     "output_lines",
     "pairs_of",
     "party_word",
-    "relative_periods",
     "share_match",
-    "stated_period",
     "step_lines",
     "tree_lines",
     "unpaired_keys",
-    "variables_between_parties",
-    "years_operation",
 ]

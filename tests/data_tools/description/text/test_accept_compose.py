@@ -28,6 +28,7 @@ import pytest
 from dfo_descriptions import check_description, operations
 from dfo_frame_grammar import STAT_VAR_COLUMN
 
+from dfo_data_tools.description.records.card_facts import CardFacts
 from dfo_data_tools.description.records.facts import (
     Builds,
     CaveatFact,
@@ -1985,9 +1986,18 @@ def test_a_card_of_v2_links_the_routes_of_v2(record, data):
 
     selection = selection_facts(drawn_series("ratio", {}))
     card = functools.partial(
-        describe_card, record, selection, todays_words(), component_id="cmp_12345678", revision=1
+        describe_card,
+        record,
+        selection,
+        todays_words(),
+        component_id="cmp_12345678",
+        revision=1,
+        marked=(),
     )
-    served, legacy = card(v2=True), card()
+    served, legacy = card(card=CardFacts(severity=lambda kind: kind)), card()
+
+    # Each caveat of `/v2` has a severity beside its words.
+    assert all(caveat.pop("severity") == caveat["kind"] for caveat in served["caveats"])
 
     assert links(served) and all(link.startswith("/v2/") for link in links(served))
     assert data is None or served["cite"]["data"] == data
@@ -2079,14 +2089,15 @@ def test_a_card_of_v2_names_a_place_that_fills_no_flow_role_in_words(places, par
     record = record.model_copy(update={"variables": record.variables.model_copy(update=facts)})
     selection = selection_facts(drawn_series("s", {place: places[0]}))
 
-    def labels(v2: bool) -> list[str]:
+    def labels(card: CardFacts | None) -> list[str]:
         about = describe_card(
-            record, selection, todays_words(), component_id="cmp_12345678", revision=1, v2=v2
+            record, selection, todays_words(), component_id="cmp_12345678", revision=1, card=card
         )["about"]
         named = [*about["fixed"], *about["drawn"]["dimensions"]]
         return [each["property"]["label"] for each in named]
 
-    assert (labels(True), labels(False)) == ([label], [place])
+    served = CardFacts(severity=lambda kind: kind)
+    assert (labels(served), labels(None)) == ([label], [place])
 
 
 _WDI = "worldBank/NY_GDP_MKTP_CD"

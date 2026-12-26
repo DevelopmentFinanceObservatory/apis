@@ -69,6 +69,7 @@ from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 
 pytestmark = [
     pytest.mark.live,
@@ -250,7 +251,7 @@ def _filled(tx: Transaction, items: tuple[_Item, ...], ids: Mapping[str, str]) -
                     read_at=now,
                     release=None,
                     release_read_at=now,
-                    facts={"rows_sha256": digest, "coverage": {"rows": len(_FRAMES[frame])}},
+                    facts=facts_of(rows_sha256=digest, coverage={"rows": len(_FRAMES[frame])}),
                     files={},
                     inputs={},
                     manifest={"trace": _TRACE},
@@ -265,7 +266,7 @@ def _filled(tx: Transaction, items: tuple[_Item, ...], ids: Mapping[str, str]) -
                             _of_sums(dataset), total, inputs=inputs, resolved_periods=None
                         ),
                         dataset_id=_of_sums(dataset),
-                        facts={"rows_sha256": total, "coverage": {"rows": 1}},
+                        facts=facts_of(rows_sha256=total, coverage={"rows": 1}),
                         inputs=inputs,
                     )
                     v2_versions.insert_version(tx, derived)

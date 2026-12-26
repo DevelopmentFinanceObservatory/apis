@@ -1,7 +1,7 @@
 """RFC 9457 problems for `/v2`.
 
 A problem's status and action come from the contract's code registry
-(`dfo_apis.v2.contract.code_rules`), so one code has one status and one action on every route.
+(`dfo_apis.contract.code_rules`), so one code has one status and one action on every route.
 A problem whose action is `retry` has `retry_after` and the `Retry-After` header. Every problem
 is `no-store`, and a problem answering a request a limit counted has that count's
 `X-RateLimit-*` headers (`record_rate_headers`). A store that could not answer, such as a
@@ -21,8 +21,8 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import BaseRoute, Match, Route
 
+from dfo_apis.contract import code_rules
 from dfo_apis.v2.caching import CacheClass
-from dfo_apis.v2.contract import code_rules
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 

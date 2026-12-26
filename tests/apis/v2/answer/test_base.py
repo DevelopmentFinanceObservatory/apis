@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.contract import document
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import issuing
@@ -23,7 +24,6 @@ from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.v2.answer import base as base_module
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.projection import Projected
-from dfo_apis.v2.contract import document
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import write_named
@@ -192,7 +192,7 @@ def test_with_identity_version_2_off_route_4_answers_a_base_alone(
     on = _app(rig, Definitions(), Ledger())
     offered = asyncio.run(call(on, _base(dataset_id))).json()["parts"][0]["alternatives"]
     listed = _page(_options(TestClient(on), GERMANY_TO_GUATEMALA, "recipient"))
-    assert any("edit" in each for each in offered) and any("edit" in each for each in listed)
+    assert any("edit" in each for each in offered) and any(each["edits"] for each in listed)
     monkeypatch.setattr(base_module, "project_checked", with_alternatives)
     monkeypatch.setattr(runtime, "opens_new_definitions", lambda: False)
     definitions, ledger = Definitions(), Ledger()
@@ -219,7 +219,7 @@ def test_with_identity_version_2_off_route_4_answers_a_base_alone(
     assert {r.headers["retry-after"] for r in asked} == {"3600"}
     assert (rig.llm.calls, ledger.counted) == ([], [])
     assert [each["id"] for each in _page(options)] == [each["id"] for each in listed]
-    assert not any({"edit", "add", "remove"} & each.keys() for each in _page(options))
+    assert not any(each["edits"] for each in _page(options))
 
 
 def test_a_base_with_skip_cache_describes_again_past_a_kept_part(rig: Rig):
@@ -314,6 +314,20 @@ def test_route_6_and_route_7_serve_a_definition_row_and_register_nothing(rig: Ri
     assert dataset.json() == {
         "id": alternative,
         "kind": "base",
+        "as_input": {
+            "columns": [
+                {"name": "crsPurpose", "state": "summed"},
+                {"name": "crsTypeOfFinance", "state": "summed"},
+                {"name": "crsTypeOfFlow", "state": "summed"},
+                {"name": "provider", "state": "unstated"},
+                {"name": "recipient", "state": "single"},
+            ],
+            "kind": "points",
+            "spans": False,
+            "one_period": False,
+            "values": "figures",
+            "depth": 0,
+        },
         "latest_version": None,
         "links": {"versions": f"/v2/datasets/{alternative}/versions"},
     }
@@ -444,11 +458,11 @@ def test_routes_10_and_11_name_the_moved_to_dataset_for_a_version_of_an_old_id_w
     rig: Rig, old_id: str, path: str
 ):
     """A version is read by its own row (`known.resolve_version`), so a version of a mapped
-    old id with no row answers `404 not_found` with `next` naming the moved-to dataset."""
+    old id with no row answers `404 version_unknown` with `next` naming the moved-to dataset."""
     rig.datasets.id_map[old_id] = ANY_DONOR_TO_GUATEMALA.spec_id
     with rig.v2(groups=(RouteGroup.SEARCH, RouteGroup.DATASETS)) as v2:
         refused = v2.get(f"/v2/datasets/{old_id}{path}", follow_redirects=False)
-    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+    assert (refused.status_code, refused.json()["code"]) == (404, "version_unknown")
     assert refused.json()["next"] == [
         {"method": "GET", "href": f"/v2/datasets/{ANY_DONOR_TO_GUATEMALA.spec_id}"}
     ]

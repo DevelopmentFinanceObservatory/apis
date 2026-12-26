@@ -9,7 +9,10 @@ root index its frame (`RootFrame`).
 The tree is computed from its roots up. Each derived node's op-spec is rebuilt
 with its slots naming its inputs' new pairs, and run as the verb's call runs it
 (`calls.call_verb`), so each node's frame, `ops_` id and `ocv_` content version
-are those the verbs give called one at a time on the same frames.
+are those the verbs give called one at a time on the same frames under the same policy. An `ocv_`
+is unique within one policy. It is minted over the op-spec and the versions of the inputs, and the
+policy says which rows a step leaves out and which years without a row it reads as zero
+(`missing_years`).
 
 A tree whose op-specs have a rolling overlay has its latest period found once,
 before any verb runs (`anchor.latest_period`), over the root frames a path
@@ -39,6 +42,7 @@ from __future__ import annotations
 import copy
 import functools
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -64,11 +68,7 @@ from dfo_analysis_engine.kernel.common import (
     Units,
     entity_roles,
 )
-from dfo_analysis_engine.kernel.keys import (
-    YearsHeld,
-    keys_without_row,
-    with_members_at_zero,
-)
+from dfo_analysis_engine.kernel.keys import MissingYears, YearsHeld
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
@@ -81,8 +81,12 @@ from dfo_analysis_engine.kernel.memberships import (
 )
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
-from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.paired_verbs.share_of import (
+    DividedAmounts,
+    ShareOfResult,
+    divided_amounts,
+)
+from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, Refusal
 from dfo_analysis_engine.run.amounts import (
     FAILED,
     added_over_years,
@@ -112,6 +116,11 @@ from dfo_analysis_engine.run.calls import (
 from dfo_analysis_engine.run.checked_calls import ADDING, call_verb
 from dfo_analysis_engine.run.currency_years import EarlyYears, place_years, years_before
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
+from dfo_analysis_engine.run.missing_years import (
+    at_period,
+    counts_zero_years,
+    keys_without_row,
+)
 from dfo_analysis_engine.run.policy import EXACT, Policy
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.run.step_places import PlaceYear
@@ -156,6 +165,7 @@ __all__ = [
 ]
 
 _ROLLING = "rolling"
+_YEAR = re.compile(r"[0-9]{4}")
 _ANCHOR_ROOTS = "anchor_roots"
 
 _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
@@ -210,7 +220,7 @@ def may_add(
     """Whether a value of the tree `node` may add two amounts: a step sums or averages values, or
     takes a difference from another, which adds what the second takes away. `call_of` reads the call
     of a node, `None` for a root, and `taken` says that a step above takes a difference. `root_adds`
-    says it of each root, given `taken`."""
+    says whether a value of a root may add two amounts, given `taken`."""
     if (call := call_of(node)) is None:
         return root_adds(node["root"], taken)
     verb, parameters = call
@@ -238,12 +248,13 @@ type DropReason = (
         "level_unknown",
     ]
 )
-"""Why a step leaves out a key or some rows of it. A key it has no row for (`GapReason` for a verb
-over one input) the other input lacks in every period (`unmatched_key`), has in other periods only
-(`period_unmatched`), or has as zero in every period both have (`zero_denominator`). A key it keeps
-loses the periods one input alone has (`some_periods_unmatched`) and those with a zero denominator
-(`some_zero_denominators`). `unit_unbound` is rows with no unit beside rows that have one. A `filter` on a level of place leaves
-out a place whose level is not known (`level_unknown`)."""
+"""Why a step leaves out a key or some rows of it. A verb over one input gives a `GapReason` for a
+key it has no row for. Over two inputs, the step has no row for a key that the other input lacks in
+every period (`unmatched_key`), has in other periods only (`period_unmatched`), or has as zero in
+every period both have (`zero_denominator`). A key the step keeps loses the periods one input alone
+has (`some_periods_unmatched`) and those with a zero denominator (`some_zero_denominators`).
+`unit_unbound` is rows with no unit beside rows that have one. A `filter` on a level of place
+leaves out a place whose level is not known (`level_unknown`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,12 +277,13 @@ type _Dropped = tuple[Literal["data", "other"], DropReason, Sequence[KeyPairs], 
 def dropped_keys(
     result: object, *, frame: Frame, exclusions: Exclusions, sides: Mapping[str, str] | None
 ) -> list[DroppedKeys]:
-    """What a verb's `result`, whose rows are `frame`, left out of each input (`DropReason`), a reason with nothing left
-    out. A ratio has what its numerator lost alone, since a denominator no numerator asks for is
-    left out of nothing, and nothing of a group total its own call left out of the denominator.
-    `sides` maps `data` and `other` to the engine sides, `None` for a verb whose `data` is its left
-    side. The rows a predicate or a period leaves out, and those past a limit, were asked for and
-    are no part of this, save the places whose level a `place_level` predicate cannot tell."""
+    """What a verb's `result`, whose rows are `frame`, left out of each input (`DropReason`). A
+    reason that left nothing out has no entry. A ratio has only what its numerator lost, since a
+    denominator that no numerator asks for is left out of nothing. It also has nothing of a group
+    total that its call left out of the denominator. `sides` maps `data` and `other` to the engine
+    sides, `None` for a verb whose `data` is its left side. The rows a predicate or a period leaves
+    out, and those past a limit, were asked for and are no part of this, save the places whose level
+    a `place_level` predicate cannot tell."""
     found: list[_Dropped] = []
     named = sides or {"data": "left", "other": "right"}
     totals: frozenset[KeyPairs] = frozenset()
@@ -448,8 +460,12 @@ class EvaluatedStep:
     early_years: Mapping[str, EarlyYears] = field(default_factory=dict)
 
 
+# What is known of a frame under a policy without rules.
+_NOT_ASKED: Any = None
+
+
 @dataclass(frozen=True, kw_only=True)
-class Evaluation:
+class Evaluation[Known]:
     """A tree's result.
 
     `ref` and `frame` are the top node's `{ops_, ocv_}` pair and frame, and
@@ -459,7 +475,8 @@ class Evaluation:
     `resolved_periods` is the latest period the rolling op-specs
     count from, `None` for a tree of fixed periods. `tree` is the tree as
     computed: each derived node with its `frame` pair and its canonical op-spec
-    over its inputs' pairs, and each root node with its root frame's pair.
+    over its inputs' pairs, and each root node with its root frame's pair. `known` is what the
+    policy's rules know of `frame` beyond its cells (`policy.Rules.after`), `None` without rules.
     `steps` has every derived node's call, in `recipe.derived_nodes` order,
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
@@ -472,7 +489,9 @@ class Evaluation:
     does not have its part, each a fault of its own (`run.amounts`). `amounts` is
     what each row of `frame` adds up, where the policy's `Memberships.with_result` or
     `states_result` asks and a row does not name it itself. Each of the three is `Checked`: what was
-    found, and why the check was cut short where it was. Under the first of the two nothing is."""
+    found, and why the check was cut short where it was. Under `with_result` nothing is checked.
+    `divided` has the two amounts of each row where the rows are those of a `share_of`
+    (`_keeps_values`) and `states_result` asks."""
 
     ref: FrameRef
     frame: Frame
@@ -482,20 +501,22 @@ class Evaluation:
     shape: VerbResult = field(repr=False)
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
+    known: Known = field(default=_NOT_ASKED, repr=False)
     counted_twice: Checked[CountedTwice]
     added_over_years: Checked[AddedOverYears]
     part_of_no_whole: Checked[PartOfNoWhole]
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
     amounts: Amounts | None = field(default=None, repr=False)
+    divided: DividedAmounts | None = field(default=None, repr=False)
 
 
-def evaluate(
+def evaluate[Known](
     recipe: Mapping[str, Any],
     input_frames: Mapping[int, RootFrame],
     *,
-    policy: Policy = EXACT,
-) -> Evaluation:
+    policy: Policy[Known] = EXACT,
+) -> Evaluation[Known]:
     """Compute the recipe tree `recipe` over `input_frames`. See the module docstring.
 
     Args:
@@ -521,9 +542,22 @@ def evaluate(
             )
             for index, root in roots.items()
         }
+    if (rules := policy.rules) is not None:
+        roots = {
+            index: replace(
+                root,
+                input=replace(root.input, known=rules.of_root(root.ref.content_version)),
+            )
+            for index, root in roots.items()
+        }
     periods = _latest_period(recipe, roots, asked=policy.asked)
-    walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree, carried = walk.derived(recipe)
+    walk = _Walk(
+        roots=roots,
+        periods=periods,
+        policy=policy,
+        states_result=memberships is not None and memberships.states_result,
+    )
+    call, tree, carried, known = walk.derived(recipe)
     checking = (
         replace(memberships, failed=functools.cache(memberships.failed))
         if memberships is not None
@@ -533,6 +567,7 @@ def evaluate(
         else None
     )
     twice = _checked(counted_twice, walk.amounts, memberships=checking)
+    divided = walk.divided.get(call.ref.content_version)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -542,6 +577,7 @@ def evaluate(
         shape=call.shape,
         summary=call.summary(),
         tree=tree,
+        known=known,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
         counted_twice=_of_a_doubled_sum(twice, walk.amounts, memberships=checking),
@@ -550,16 +586,23 @@ def evaluate(
         amounts=call.amounts
         if memberships is not None and (memberships.with_result or memberships.states_result)
         else None,
+        divided=None if divided is None else divided.beside(call.frame),
     )
 
 
 def _stated_amounts(root: _Root, *, memberships: Memberships) -> Amounts | None:
     """`Memberships.stored` for `root`, not known, logged, where it cannot be read."""
+    frame, version = root.input.frame, root.ref.content_version
     try:
-        return memberships.stored(root.ref.content_version, root.input.frame, memberships.most_rows)
+        amounts = memberships.stored(version, frame, memberships.most_rows)
     except Exception:
         logger.warning("What an input adds up could not be read", exc_info=True)
         return FAILED
+    if amounts is not None and amounts.parts is None:
+        logger.warning(
+            "What the %d rows of the input %s add up is not known", frame.num_rows, version
+        )
+    return amounts
 
 
 class _Check[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](Protocol):
@@ -588,9 +631,23 @@ def _checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
         logger.warning("What a result adds up could not be checked", exc_info=True)
         memberships.failed()
         return Checked(cut=Cut.AGAIN)
+    if checked.cut is not None and checked.found is None:
+        logger.warning(
+            "What a result adds up was not checked by %s: %s",
+            getattr(check, "__name__", check),
+            _why_unmade(amounts, checked.cut),
+        )
     if checked.cut is Cut.AGAIN:
         memberships.failed()
     return checked
+
+
+def _why_unmade(amounts: Amounts | None, cut: Cut) -> str:
+    """Why a check of `amounts` ended with nothing found, for a log."""
+    if amounts is None or amounts.parts is None:
+        return "the amounts are not known"
+    over = "its time was over or a read failed" if cut is Cut.AGAIN else "it is past a limit"
+    return f"{over}, with sums of {', '.join(map(str, amounts.sum_rows))} amounts"
 
 
 def _at_its_step[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
@@ -618,9 +675,9 @@ def _of_a_doubled_sum(
     *,
     memberships: Memberships | None,
 ) -> Checked[CountedTwice]:
-    """`checked`, what the last of `held` counts twice, or where that is possible alone and its
-    values are a mean, or the largest or smallest, of sums that surely count an amount twice, the
-    fault of the step that adds them (`run.amounts.certain_below`)."""
+    """`checked`, what the last of `held` counts twice. Where that is only possible, and its
+    values are a mean, or the largest or smallest, of sums that are certain to count an amount
+    twice, this is the fault of the step that adds them (`run.amounts.certain_below`)."""
     if memberships is None or checked.found is None or checked.certain:
         return checked
     cut = checked.cut
@@ -842,6 +899,27 @@ def node_op_spec(
     return build_op_spec({**op_spec["parameters"], **pairs, "verb": op_spec.get("verb")})
 
 
+def _in_known_years(
+    op_spec: Mapping[str, Any], pairs: Mapping[str, Mapping[str, str]]
+) -> OpSpecVariant:
+    """`node_op_spec` of an `op_spec` whose window holds the years it runs on.
+
+    Raises:
+        PeriodReversed: The window of a `growth` does not end after its start, or that of a `rank`
+            ends before it.
+        AnalysisRefused: `op_spec_invalid`, for any other fault.
+    """
+    try:
+        return node_op_spec(op_spec, pairs)
+    except AnalysisRefused as refused:
+        start, end = (op_spec["parameters"].get(bound) for bound in WINDOW_BOUNDS)
+        if not all(isinstance(year, str) and _YEAR.fullmatch(year) for year in (start, end)):
+            raise
+        if start > end or (start == end and op_spec.get("verb") == Verb.GROWTH):
+            raise PeriodReversed(refused.refusal, start=start, end=end) from refused
+        raise
+
+
 # A well-formed pair `op_specs_parse` fills each input slot with. A run names each slot by the
 # frame it read or computed there, so the pair's value determines no parse.
 _SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
@@ -1012,32 +1090,56 @@ def _one_period(op_spec: OpSpecVariant) -> str | None:
     return None
 
 
+def _keeps_values(op_spec: OpSpecVariant) -> bool:
+    """Whether each row of the step's result has the value of the row of its input with the same
+    members and period: a `filter`, and a `rank` that neither reduces periods to one value nor
+    gives positions."""
+    if isinstance(op_spec, RankOpSpec):
+        return op_spec.aggregation is None and not (op_spec.per_period and op_spec.limit is None)
+    return op_spec.verb == Verb.FILTER
+
+
+def _without_period(
+    op_spec: OpSpecVariant, frame: Frame, columns: Sequence[str], *, period: str
+) -> tuple[DroppedKeys, ...]:
+    """The keys of `columns` in `frame` that a filter to `period` alone leaves out, which have no
+    row in it. Empty for any other `op_spec`."""
+    if not isinstance(op_spec, FilterOpSpec) or len(op_spec.predicates) != 1:
+        return ()
+    lacking = keys_without_row(frame.table, columns, period=period)
+    if not lacking:
+        return ()
+    keys = tuple(tuple(member for _, member in key) for key in lacking)
+    members = tuple(member for (member,) in keys) if len(columns) == 1 else ()
+    return (
+        DroppedKeys(slot="data", keys=keys, without_rows=members, reason="no_figure_in_period"),
+    )
+
+
 @dataclass(kw_only=True)
-class _Walk:
+class _Walk[Known]:
     roots: Mapping[int, _Root]
     periods: ResolvedPeriods | None
-    policy: Policy
+    policy: Policy[Known]
+    states_result: bool
     steps: list[EvaluatedStep] = field(default_factory=list)
     amounts: list[tuple[int, Amounts | None]] = field(default_factory=list)
     place_years: dict[str, tuple[PlaceYear, ...]] = field(default_factory=dict)
+    divided: dict[str, DividedAmounts] = field(default_factory=dict)
     reached: int = 0
 
     def _years_before(
-        self, op_spec: OpSpecVariant, inputs: Mapping[str, Input], trees: Mapping[str, Any], cv: str
+        self, op_spec: OpSpecVariant, inputs: Mapping[str, Input], pairs: Mapping[str, Any], cv: str
     ) -> dict[str, EarlyYears]:
-        """`EvaluatedStep.early_years` of `op_spec`, whose `inputs` `trees` computed and whose result is of
-        the content version `cv`."""
+        """`EvaluatedStep.early_years` of `op_spec`, whose `inputs` are the frames of `pairs` and
+        whose result is of the content version `cv`."""
         if (rules := self.policy.rules) is None:
             return {}
         rows: dict[PlaceYear, None] = {}
         for slot, side in inputs.items():
-            tree = trees[slot]
-            under = self.place_years.get(tree["frame"]["content_version"], ())
-            rows |= dict.fromkeys(
-                place_years(
-                    side.frame, under, read=lambda unit, tree=tree: rules.compared_unit(unit, tree)
-                )
-            )
+            under = self.place_years.get(pairs[slot]["content_version"], ())
+            read = functools.partial(rules.compared_unit, known=side.known)
+            rows |= dict.fromkeys(place_years(side.frame, under, read=read))
         self.place_years[cv] = tuple(rows)
         return years_before(op_spec, inputs, rows)
 
@@ -1047,43 +1149,25 @@ class _Walk:
         amounts = self.roots[root].input.amounts
         return amounts is not None and (taken or amounts.parts is not None)
 
-    def _named_at_zero(
-        self, op_spec: OpSpecVariant, read: Input, tree: Mapping[str, Any]
-    ) -> tuple[Input, dict[str, tuple[KeyPairs, ...]], tuple[DroppedKeys, ...]]:
-        """`read`, the input `tree` computed, with a row of zero in the latest period for each line
-        of a named place or party that has no row there, where `op_spec` reads that period alone
-        and the period counts as zero for the line (`Rules.zero_years`), and the named by it. Beside them
-        are the named that a filter to that period alone leaves out, which have no row in it."""
-        asked, rules = self.policy.asked, self.policy.rules
-        if asked is None:
-            return read, {}, ()
+    def _named_in_latest(
+        self, op_spec: OpSpecVariant, frame: Frame, tree: Mapping[str, Any]
+    ) -> tuple[str, tuple[str, ...]] | None:
+        """The latest period, where `op_spec` reads it alone, and the columns of `frame`, which
+        `tree` computed, that have the places or parties a reader names, `None` for any other."""
+        if (asked := self.policy.asked) is None:
+            return None
         period = asked.period if self.periods is None else self.periods.period
         if period is None or _one_period(op_spec) != period:
-            return read, {}, ()
-        columns = named_columns_under(tree, read.frame.columns, asked.named)
-        if not columns:
-            return read, {}, ()
-        frame, named = read.frame, ()
-        if rules is not None and (zeros := rules.zero_years(tree)) is not None:
-            frame, named = with_members_at_zero(frame, zeros, members_by=columns, year=period)
-        without: tuple[DroppedKeys, ...] = ()
-        alone = isinstance(op_spec, FilterOpSpec) and len(op_spec.predicates) == 1
-        if alone and (lacking := keys_without_row(frame.table, columns, year=period)):
-            keys = tuple(tuple(member for _, member in key) for key in lacking)
-            members = tuple(member for (member,) in keys) if len(columns) == 1 else ()
-            without = (
-                DroppedKeys(
-                    slot="data", keys=keys, without_rows=members, reason="no_figure_in_period"
-                ),
-            )
-        if named:
-            read = replace(read, frame=frame)
-        return read, {period: named} if named else {}, without
+            return None
+        columns = named_columns_under(tree, frame.columns, asked.named)
+        return (period, columns) if columns else None
 
-    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
-        """`node` computed, its computed tree, and how its facts were copied from its roots'
-        (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
-        which is `recipe.derived_nodes` order."""
+    def derived(
+        self, node: Mapping[str, Any]
+    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any], Known]:
+        """`node` computed, its computed tree, how its facts were copied from its roots'
+        (`Evaluation.carry`), and what is known of it (`policy.Rules.after`). Nodes are numbered as
+        they are reached, before their inputs, which is `recipe.derived_nodes` order."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
@@ -1099,12 +1183,12 @@ class _Walk:
                 carries[slot] = {"root": child["root"]}
             else:
                 try:
-                    call, trees[slot], carries[slot] = self.derived(child)
+                    call, trees[slot], carries[slot], known = self.derived(child)
                 except AnalysisRefused as refused:
                     if refused.path is not None:
                         refused.path = (slot, *refused.path)
                     raise
-                inputs[slot] = call.as_input()
+                inputs[slot] = replace(call.as_input(), known=known)
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
         parameters: Mapping[str, Any] = op_spec["parameters"]
@@ -1116,7 +1200,7 @@ class _Walk:
                 latest=self.policy.latest,
             )
         try:
-            built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
+            built = _in_known_years({**op_spec, "parameters": parameters}, pairs)
             if (rules := self.policy.rules) is not None and not _keeps_variables(built):
                 for slot, each in inputs.items():
                     if (refusal := rules.input_refused(each.frame, trees[slot])) is not None:
@@ -1125,14 +1209,29 @@ class _Walk:
                 _refuse_ratios_added(
                     built, inputs["frame_ref"].frame, is_ratio=self.policy.is_ratio
                 )
-            inputs["frame_ref"], at_zero, without = self._named_at_zero(
-                built, inputs["frame_ref"], trees["frame_ref"]
-            )
+            frame = inputs["frame_ref"].frame
+            named = self._named_in_latest(built, frame, trees["frame_ref"])
+            zeros = None
+            if rules is not None and (named or counts_zero_years(built)):
+                zeros = rules.zero_years(trees["frame_ref"])
+            added = MissingYears()
+            without: tuple[DroppedKeys, ...] = ()
+            if named is not None:
+                period, columns = named
+                if zeros is not None:
+                    added = at_period(frame, zeros, by=columns, period=period)
+                if added.rows is not None:
+                    frame = Frame.from_table(
+                        columns=frame.columns, table=pa.concat_tables([frame.table, added.rows])
+                    )
+                    inputs["frame_ref"] = replace(inputs["frame_ref"], frame=frame)
+                without = _without_period(built, frame, columns, period=period)
             call = call_verb(
                 built,
                 inputs,
                 policy=self.policy,
                 trees=trees,
+                zeros=zeros,
                 # Only the top node's facts reach the caller (`Evaluation.shape`).
                 with_move_facts=index == 0,
                 total_members=None
@@ -1152,6 +1251,12 @@ class _Walk:
                 for anchor in anchors
             ]
         self.amounts.append((index, call.amounts))
+        if self.states_result:
+            under = self.divided.get(pairs["frame_ref"]["content_version"])
+            if isinstance(call.result, ShareOfResult):
+                self.divided[call.ref.content_version] = divided_amounts(call.result)
+            elif under is not None and _keeps_values(built):
+                self.divided[call.ref.content_version] = under
         self.steps.append(
             EvaluatedStep(
                 node=index,
@@ -1178,10 +1283,10 @@ class _Walk:
                 else None,
                 keys_at_zero=call.result.keys_at_zero
                 if isinstance(call.result, GrowthResult)
-                else at_zero,
+                else added.at_zero,
                 cells_short=call.cells_short,
                 unsure_at=call.unsure_at,
-                early_years=self._years_before(built, inputs, trees, call.ref.content_version),
+                early_years=self._years_before(built, inputs, pairs, call.ref.content_version),
             )
         )
         rule = call.carry_rule
@@ -1190,4 +1295,8 @@ class _Walk:
             # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
             "inputs": [carries.pop("frame_ref"), *carries.values()],
         }
-        return call, tree, carried
+        known = _NOT_ASKED
+        if (rules := self.policy.rules) is not None:
+            by_slot = {slot: each.known for slot, each in inputs.items()}
+            known = rules.after(built, by_slot, name=call.ref.spec_id)
+        return call, tree, carried, known

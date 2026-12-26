@@ -3,10 +3,10 @@
 A donor's amounts have a row for each year it gave something, and mostly none for a year it gave
 nothing, so an average over the rows alone is one over the years with aid. In a dataset declared so
 (`declarations.ABSENT_YEARS_READ_ZERO`) a mean over years counts the years asked for in which the
-donor reported (`counted_years`), and so does the lowest value. A change from one year to another reads zero in
-either year by the same rule. A total over years is the same with them, and its period reaches over
-those next to the years with a row in which every line it adds counts one
-(`dfo_analysis_engine.kernel.keys.years_summed`). All leave these out:
+donor reported (`counted_years`), and so does the lowest value. A change from one year to another
+reads zero in either year by the same rule. A total over years has the same value with them. Its
+period also covers those next to the years with a row, where every line it adds counts one
+(`dfo_analysis_engine.run.missing_years`). All of these leave out:
 
 - A year in which the donor reported nothing of the same measure to that dataset, which the
   release's coverage gives: it began later, stopped, or nobody has reported the year yet. A line
@@ -22,34 +22,34 @@ those next to the years with a row in which every line it adds counts one
 - A year in which a line has rows of group totals alone, which the read of an input left out.
 - A year after the last an input has, where a later release than the input's gives the coverage.
 
-An input counts by this rule where each step between it and the mean, total or change keeps rows or adds them within
-a year. A value that a step chose, divided or compared can be missing for another reason, as can an
-amount whose conversion has no deflator or rate.
+An input counts by this rule where each step between it and the mean, total or change keeps rows or
+adds them within a year. A value that a step chose, divided or compared can be missing for another
+reason, as can an amount whose conversion has no deflator or rate.
 
 A version records the years its donors reported and its codes were in use, and the first and last
-year of aid of its recipients (`YEARS_REPORTED`), so a rebuild of it repeats its figures. A version without that member read the years with a row
-alone, and so does its rebuild, while its dataset is built again
-(`staleness.StaleReason.ABSENT_YEARS`). The same holds for the period of its totals and the member
-`SUMS_COVER_YEARS`.
+year of aid of its recipients (`stored_facts.YearsReported`), so a rebuild of it repeats its
+figures (`BaseYears`). A rebuild of a version made under earlier build rules reads the release's
+coverage (`resolved_periods.Recorded`).
 """
 
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import Any
+from typing import Any, NamedTuple, Self
 
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
-from dfo_analysis_engine.kernel.keys import ZeroYears
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
+from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.vocabulary.place_type import party_roles_on
 from dfo_apis.datasets.analysis.builds.absent_codes import ComputedTree
-from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.serving.builds.unstated_parties import YEARS_REPORTED
+from dfo_apis.stores.database.stored_facts import YearRuns, YearsReported
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.code_index.model.declarations import (
     ABSENT_YEARS_READ_ZERO,
@@ -59,18 +59,14 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FIRST_YEAR_COLUMN, LAST_YEAR_COLUMN
 
 _DONORS = frozenset(party_roles_on("origin"))
 """The columns that name a donor: the provider, and in IATI the agency that extends the money."""
 _RECIPIENTS = frozenset(party_roles_on("destination"))
 _BASIS = ("financialFlowType", "financialObligationType", "nettingBasis")
 """The properties that say on what basis an amount is measured, beside its five-tuple."""
-
-type Runs = list[list[int]]
-"""Years as the first and last of each run of them."""
-
-RECEIVED = "to "
-"""What a recipient's years of aid are recorded under, before its id: a donor's have the id alone."""
 
 type Codes = frozenset[tuple[str, frozenset[str]]]
 """The values that some columns of codes or variables keep (`with_codes`)."""
@@ -133,7 +129,7 @@ def base_read(
 
 def reported_with(refs: Collection[str], index: CodeIndex) -> tuple[str, ...]:
     """The variables that say in what years a donor reported the amounts `refs`: those of the same
-    measure and basis in the same datasets, whatever their codes. None where a dataset of theirs is
+    measure and basis in the same datasets, whatever their codes. Empty where a dataset of theirs is
     not declared to read a year without a row as zero, or one of them is no amount of a flow."""
     rows = [index.statvar_by_dcid(bare_dcid(ref)) for ref in refs]
     kinds: set[object] = set()
@@ -158,7 +154,7 @@ def reported_with(refs: Collection[str], index: CodeIndex) -> tuple[str, ...]:
 
 def publisher_variables(refs: Collection[str], index: CodeIndex) -> tuple[str, ...]:
     """Every variable of the tables that say when the recipients of the amounts `refs` had aid:
-    their own, and with one that is or comes from an OECD table, all of the OECD's."""
+    their own and, where none of those is IATI's, all of the OECD's."""
     rows = [index.statvar_by_dcid(bare_dcid(ref)) for ref in refs]
     tables = {dataset for row in rows if row is not None for dataset in row.datasets}
     if IATI not in tables:
@@ -167,13 +163,13 @@ def publisher_variables(refs: Collection[str], index: CodeIndex) -> tuple[str, .
 
 
 def with_codes(refs: Collection[str], index: CodeIndex) -> UnderCodes:
-    """What gives, for the values that some columns keep, those of the variables `refs` whose amounts
-    have them, a variable, or a code or one above it, and a name for those values. It gives `None`
-    where they leave out none of `refs`. A column that says nothing of `refs`, such as the name of a
-    sum of several, leaves out none.
+    """A function of the values that some columns keep. It gives the variables of `refs` whose
+    amounts have those values, and a name for the values. A value is a variable, or a code or one
+    above it. The function gives `None` where the values leave out none of `refs`. A column that
+    says nothing of `refs`, such as the name of a sum of several, leaves out none.
 
-    A base can have thousands of variables under a few hundred codes, and each line asks for its own, so
-    the variables are put under their codes once, and a value is compared with the codes."""
+    A base can have thousands of variables under a few hundred codes, and each line asks for its
+    own, so the variables are put under their codes once, and a value is compared with the codes."""
     every = frozenset(map(bare_dcid, refs))
     of_axis: dict[str, dict[str, set[str]]] = {}
     for dcid in every:
@@ -208,6 +204,118 @@ def with_codes(refs: Collection[str], index: CodeIndex) -> UnderCodes:
     return of_codes
 
 
+class _Source(NamedTuple):
+    """Where the years of a base version are read, each by the key that `YearsReported` has it by."""
+
+    donors: Callable[[str, frozenset[str]], YearRuns]
+    """By the ids of some donors in order, and those donors."""
+    codes: Callable[[str, frozenset[str]], YearRuns]
+    """By the name of some codes, and the variables that have them."""
+    recipient: Callable[[str], tuple[int, int] | None]
+
+
+@dataclass(frozen=True, slots=True)
+class BaseYears:
+    """The years in which the donors of a base version reported, its codes were in use and its
+    recipients had aid. They are read from one source: what the version being rebuilt recorded
+    (`recorded`), or the release's coverage (`covered`). Each is read once, however many steps ask
+    for it, and kept for the version to record (`stated`)."""
+
+    _under: UnderCodes
+    _source: _Source
+    _donors: dict[str, YearRuns] = field(default_factory=dict)
+    _codes: dict[str, YearRuns] = field(default_factory=dict)
+    _recipients: dict[str, tuple[int, int] | None] = field(default_factory=dict)
+
+    @classmethod
+    def recorded(cls, refs: Collection[str], *, index: CodeIndex, record: YearsReported) -> Self:
+        """Those of a base version of the variables `refs`, as `record` has them. A question that the
+        recorded build did not ask raises `InputUnreadable`."""
+
+        def held[T](what: str, years: Mapping[str, T], key: str) -> T:
+            if key not in years:
+                raise InputUnreadable(f"the recorded years of {what} lack {key!r}")
+            return years[key]
+
+        source = _Source(
+            donors=lambda key, _: held("donors", record.donors, key),
+            codes=lambda key, _: held("codes", record.codes, key),
+            recipient=lambda ref: held("recipients", record.recipients, ref),
+        )
+        return cls(with_codes(refs, index), source)
+
+    @classmethod
+    def covered(
+        cls, refs: Collection[str], *, index: CodeIndex, coverage: Callable[[], CoverageIndex]
+    ) -> Self | None:
+        """Those of a base version of the variables `refs`, by the release's `coverage`, `None` where
+        `refs` are not declared to read a year without a row as zero (`reported_with`)."""
+        variables = reported_with(refs, index)
+        if not variables:
+            return None
+
+        def of_donors(_: str, donors: frozenset[str]) -> YearRuns:
+            return runs(
+                coverage().years_held(
+                    variables=variables, bound={"donor": donors} if donors else {}
+                )
+                & coverage().years_held(variables=list(map(bare_dcid, refs)))
+            )
+
+        @functools.cache
+        def spans() -> dict[str, tuple[int, int]]:
+            held = coverage().grouped(by=("recipient",), variables=publisher_variables(refs, index))
+            return {
+                row["recipient"]: (row[FIRST_YEAR_COLUMN], row[LAST_YEAR_COLUMN])
+                for row in held.to_pylist()
+            }
+
+        source = _Source(
+            donors=of_donors,
+            codes=lambda _, under: runs(coverage().years_held(variables=under)),
+            recipient=lambda ref: spans().get(ref),
+        )
+        return cls(with_codes(refs, index), source)
+
+    @property
+    def stated(self) -> YearsReported:
+        """The years read so far."""
+        return YearsReported(
+            donors=dict(self._donors),
+            codes=dict(self._codes),
+            recipients=dict(self._recipients),
+        )
+
+    def reported(self, donors: frozenset[str]) -> frozenset[int]:
+        """The years in which any of `donors` reported, or for none any donor at all."""
+        key = " ".join(sorted(donors))
+        if key not in self._donors:
+            self._donors[key] = self._source.donors(key, donors)
+        return years_in(self._donors[key])
+
+    def in_use(self, codes: Codes) -> frozenset[int] | None:
+        """The years in which any donor has an amount under `codes`, `None` where they leave out no
+        variable of the base."""
+        if (under := self._under(codes)) is None:
+            return None
+        variables, key = under
+        if key not in self._codes:
+            self._codes[key] = self._source.codes(key, variables)
+        return years_in(self._codes[key])
+
+    def received(self, recipients: frozenset[str]) -> tuple[int, int] | None:
+        """The first and the last year in which any of `recipients` had aid, `None` for no recipient
+        and where the tables do not list one of them."""
+        for ref in recipients:
+            if ref not in self._recipients:
+                self._recipients[ref] = self._source.recipient(ref)
+        spans = [self._recipients[ref] for ref in recipients]
+        known = [span for span in spans if span is not None]
+        if not known or len(known) < len(spans):
+            return None
+        return min(first for first, _ in known), max(last for _, last in known)
+
+
 def _measure(row: StatVarRow) -> tuple[object, ...]:
     return row_five_tuple(row), *(row.constraint_properties.get(name) for name in _BASIS)
 
@@ -221,12 +329,14 @@ def counted_years(
     received: Callable[[frozenset[str]], tuple[int, int] | None],
     newest: int | None,
 ) -> ZeroYears | None:
-    """The years without a row that a step over years of `read` counts as zero. `definition` is that of its
-    base, as either identity version writes it, `reported` gives the years in which any of
-    some donors reported, of every donor for none, and `in_use` those in which any donor has an
-    amount under some codes, `None` for codes that leave out no variable of the base. `received`
-    gives the first and last year in which any of some recipients had aid, `None` where that is not
-    known. `newest` is the last year the coverage may say anything of. `None` where the input states one year, or its steps keep none of its donors."""
+    """The years without a row that a step over years of `read` counts as zero. `None` where the
+    input states one year, or its steps keep none of its donors.
+
+    `definition` is that of its base, as either identity version writes it. `reported` gives the
+    years in which any of some donors reported, of every donor for none. `in_use` gives those in
+    which any donor has an amount under some codes, `None` for codes that leave out no variable of
+    the base. `received` gives the first and last year in which any of some recipients had aid,
+    `None` where that is not known. `newest` is the last year the coverage may say anything of."""
     window = definition.get("requested_window") or definition.get("window") or {}
     first, last = (
         window.get("start_year", window.get("from")),
@@ -349,22 +459,22 @@ def _bounds(periods: Iterable[Mapping[str, Any]]) -> tuple[int | None, int | Non
     return max(lows, default=None), min(highs, default=None)
 
 
-def runs(years: Iterable[int]) -> Runs:
-    """`years` as the first and last of each run of them."""
+def runs(years: Iterable[int]) -> YearRuns:
+    """`years` as the first and last of each run of consecutive years."""
     ordered = sorted(years)
     starts = [now for before, now in pairwise(ordered) if now != before + 1]
     ends = [before for before, now in pairwise(ordered) if now != before + 1]
-    return [list(run) for run in zip(ordered[:1] + starts, ends + ordered[-1:], strict=True)]
+    return tuple(zip(ordered[:1] + starts, ends + ordered[-1:], strict=True))
 
 
-def years_in(found: Sequence[Sequence[int]]) -> frozenset[int]:
+def years_in(found: YearRuns) -> frozenset[int]:
     """The years of `found`, as `runs` states them."""
     return frozenset(year for first, last in found for year in range(first, last + 1))
 
 
 __all__ = [
-    "YEARS_REPORTED",
     "BaseRead",
+    "BaseYears",
     "Codes",
     "base_read",
     "counted_years",

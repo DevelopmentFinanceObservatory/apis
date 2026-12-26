@@ -10,6 +10,7 @@ from dfo_client_contract.analysis_summary import BOUNDED_MEMBER
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import Memberships
@@ -65,7 +66,6 @@ from dfo_apis.datasets.analysis.runner.planning import (
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     ANCHOR_ROOTS,
-    STAT_VAR_PREFIX,
     STAT_VAR_WORD,
     AnalysisBounds,
     AnalysisPending,
@@ -480,7 +480,7 @@ and stores (`doors.analysis.analysis_permit`); `nullcontext` where no ledger bou
 
 
 @dataclass(frozen=True, kw_only=True)
-class Computed:
+class Computed[Known]:
     """A tree computed and not stored: the engine's evaluation, the roots it read in the
     recipe's order, the `stat_var` values of each root's frame by its index in the tree, the
     output digest of its frame, the overlapping reporters the engine's policy read
@@ -488,7 +488,7 @@ class Computed:
     whether the check of what its sums count twice was made or failed, `None` where the run makes
     none (`counted_twice.OverlapReads.outcome`)."""
 
-    evaluation: Evaluation
+    evaluation: Evaluation[Known]
     roots: tuple[ResolvedRoot, ...]
     root_variables: Mapping[int, frozenset[str]]
     output_digest: str
@@ -550,11 +550,11 @@ def read_roots(resolved: Sequence[LocatedRoot], *, source: RootSource, cap: int)
     return frames
 
 
-def evaluated(
+def evaluated[Known](
     working: dict[str, Any],
     resolved: Sequence[LocatedRoot],
     *,
-    source: RootSource,
+    source: RootSource[Known],
     bounds: AnalysisBounds,
     latest: bool,
     memberships: Memberships | None = None,
@@ -562,7 +562,7 @@ def evaluated(
     priced_amounts: int = 0,
     enrichment: EnrichmentLookup | None = None,
     adds_ratios: bool = False,
-) -> Computed:
+) -> Computed[Known]:
     """Read the resolved roots and evaluate the working tree over them. The caller has the
     run's ledger reservation. With `enrichment`, the result states the places or parties its
     values count twice (`counted_twice.run_memberships`), and its figures are as without.
@@ -626,7 +626,7 @@ def _with_unmatched_codes(summary: Mapping[str, Any], codes: CodeIndex) -> dict[
     return {**summary, BOUNDED_MEMBER: {**result, "unmatched_breakdown_values": named}}
 
 
-def evaluated_frames(
+def evaluated_frames[Known](
     working: dict[str, Any],
     resolved: Sequence[LocatedRoot],
     frames: Sequence[Frame],
@@ -634,12 +634,12 @@ def evaluated_frames(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
-    rules: SourceRules | None,
+    rules: SourceRules[Known] | None,
     memberships: Memberships | None = None,
     overlapping: frozenset[str] | None = None,
     enrichment: EnrichmentLookup | None = None,
     is_ratio: Callable[[UnitCell], bool] | None = None,
-) -> Computed:
+) -> Computed[Known]:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
     (`Engine.matched`). `memberships`, `overlapping` and `enrichment` are as `evaluated` takes
@@ -667,7 +667,7 @@ def evaluated_frames(
         )
 
 
-def _evaluated_tree(
+def _evaluated_tree[Known](
     working: dict[str, Any],
     resolved: Sequence[LocatedRoot],
     frames: Sequence[Frame],
@@ -678,9 +678,9 @@ def _evaluated_tree(
     memberships: Memberships | None,
     overlapping: frozenset[str] | None,
     enrichment: EnrichmentLookup | None,
-    rules: SourceRules | None,
+    rules: SourceRules[Known] | None,
     is_ratio: Callable[[UnitCell], bool] | None,
-) -> Computed:
+) -> Computed[Known]:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
     # One rule places a recipe's anchor roots, on its top node (`recipe_store.canonical_tree`),
@@ -926,10 +926,10 @@ def _with_summed_read(
 
 
 @overload
-def compute_analysis(
+def compute_analysis[Known](
     request: AnalysisRequest,
     *,
-    source: RootSource,
+    source: RootSource[Known],
     bounds: AnalysisBounds = ...,
     permit: Permit = ...,
     ledger: ByteLedger | None = ...,
@@ -937,14 +937,14 @@ def compute_analysis(
     memberships: Memberships | None = ...,
     overlapping: frozenset[str] | None = ...,
     beside: int = ...,
-) -> Computed: ...
+) -> Computed[Known]: ...
 
 
 @overload
-def compute_analysis[T](
+def compute_analysis[Known, T](
     request: AnalysisRequest,
     *,
-    source: RootSource,
+    source: RootSource[Known],
     bounds: AnalysisBounds = ...,
     permit: Permit = ...,
     ledger: ByteLedger | None = ...,
@@ -952,14 +952,14 @@ def compute_analysis[T](
     memberships: Memberships | None = ...,
     overlapping: frozenset[str] | None = ...,
     beside: int = ...,
-    then: Callable[[Computed], T],
+    then: Callable[[Computed[Known]], T],
 ) -> T: ...
 
 
-def compute_analysis(
+def compute_analysis[Known](
     request: AnalysisRequest,
     *,
-    source: RootSource,
+    source: RootSource[Known],
     bounds: AnalysisBounds = DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
     ledger: ByteLedger | None = None,
@@ -967,7 +967,7 @@ def compute_analysis(
     memberships: Memberships | None = None,
     overlapping: frozenset[str] | None = None,
     beside: int = 0,
-    then: Callable[[Computed], object] | None = None,
+    then: Callable[[Computed[Known]], object] | None = None,
 ) -> object:
     """Compute `request`'s tree as `run_analysis` does, storing nothing, under `permit` of its
     price, bounded by the class cap of `ledger`, and by none without one (`run_price`). Planning, resolving and locating the roots

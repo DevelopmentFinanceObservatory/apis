@@ -26,6 +26,7 @@ import pytest
 from dfo_frame_grammar import frame_sha256
 from fastapi.testclient import TestClient
 
+from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.minting.definition import (
     ROUTE_EXCEPTION_EXEMPLARS,
@@ -70,9 +71,9 @@ from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, discover_migrations, render
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.stored_facts import BUILD_RULES
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.errors import (
@@ -86,7 +87,7 @@ from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
-from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.limits.ledger import BUILD_CLASS, FILE_CLASS, daily_limit
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS
@@ -998,6 +999,11 @@ def _raise(exc: Exception):
             "dataset_unknown",
         ),
         (
+            (builds, "store_v2_definition"),
+            InputMissing(name="a", input_id="cv_" + "0" * 32, member="version"),
+            "version_unknown",
+        ),
+        (
             # A fixed input withdrawn after the checks, read under the store's lock on it.
             (builds, "store_v2_definition"),
             InputWithdrawn(
@@ -1020,6 +1026,7 @@ def _raise(exc: Exception):
         "registry-store",
         "pool-timeout",
         "input-missing",
+        "input-version-missing",
         "input-withdrawn",
     ],
 )
@@ -1340,6 +1347,63 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     assert rig.post(headers=_SIGNED_IN).status_code == 200
 
 
+def _counted(metered_class: str) -> list[int]:
+    """Each caller key's daily count of `metered_class`, the least first."""
+    rows = _sql(
+        "SELECT count FROM datasets.daily_count WHERE class = %s ORDER BY count", metered_class
+    )
+    return [count for (count,) in rows]
+
+
+def test_the_daily_build_count_adds_the_builds_a_request_starts_and_nothing_else(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    unbuilt = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
+
+    built = rig.post()
+    assert (built.status_code, _counted("build")) == (201, [1])
+    assert rig.post().status_code == 200
+    assert unbuilt.post(headers={"Prefer": "wait=0"}).status_code == 401
+    assert _counted("build") == [1]
+    assert rig.post(body=_rebuild(built.json()["id"])).status_code in (200, 201)
+    assert _counted("build") == [2]
+
+
+def test_a_caller_at_the_daily_build_limit_reads_and_joins_and_starts_nothing(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    unbuilt = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
+    cv = rig.post().json()["id"]
+    limit = daily_limit(Tier.ANONYMOUS, BUILD_CLASS)
+    _sql("UPDATE datasets.daily_count SET count = %s WHERE class = 'build'", limit)
+
+    served, refused = rig.post(), unbuilt.post()
+
+    assert (served.status_code, served.json()["id"]) == (200, cv)
+    assert served.headers["x-ratelimit-limit"] == "10"
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.headers["x-ratelimit-limit"] == str(limit)
+    assert refused.headers["x-ratelimit-remaining"] == "0"
+    assert refused.headers["retry-after"] == refused.headers["x-ratelimit-reset"]
+    started = "SELECT count(*) FROM datasets.operation WHERE dataset = %s"
+    assert _sql(started, unbuilt.dataset) == [(0,)]
+    assert rig.runtime.slots.busy == 0
+
+    queued = unbuilt.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+    # A slot is free, so this request would build inline were there no job to join.
+    joined = unbuilt.post(headers={"Prefer": "wait=1"})
+    assert (joined.status_code, joined.json()["id"]) == (202, queued.json()["id"])
+    assert _counted("build") == [1, limit]
+
+
+def test_a_request_that_joins_a_job_inserted_since_its_look_gives_its_build_back(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    monkeypatch.setattr(LiveJobStore, "join_live", lambda self, **kwargs: None)
+    first, second = (rig.post(body=_BACKGROUND, headers=_SIGNED_IN) for _ in range(2))
+    assert first.json()["id"] == second.json()["id"]
+    assert _counted("build") == [1]
+
+
 def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(store, tmp_path):
     rig = _rig(store, tmp_path, slots=2)
     assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
@@ -1505,6 +1569,8 @@ def test_guests_at_their_share_of_the_backlog_leave_places_for_a_signed_in_build
     assert refused.headers["retry-after"] == "60"
     assert refused.json()["detail"] == GUEST_BACKLOG_FULL["detail"]
     assert signed_in.status_code == 202, signed_in.text
+    # The guest's refused build is given back: one build each.
+    assert _counted("build") == [1, 1]
 
 
 def test_guests_at_their_share_of_the_backlog_leave_a_place_for_a_repair(
@@ -1936,7 +2002,10 @@ def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
     assert "requested" not in body and "changed" not in body
 
 
-def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_path):
+@pytest.mark.parametrize(
+    ("rules", "changed"), [(BUILD_RULES, []), (BUILD_RULES - 1, ["build_rule"])]
+)
+def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_path, rules, changed):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     # Give the stored version another id and digest, as one built from other rows.
@@ -1946,9 +2015,11 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
         "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
         "release_read_at, facts, files, expires_at) "
         "SELECT %s, dataset_id, built_at, read_at, release, release_read_at, "
-        'facts || \'{"rows_sha256": "other"}\', files, expires_at FROM datasets.v2_version '
-        "WHERE id = %s",
+        "facts || '{\"rows_sha256\": \"other\"}' || jsonb_build_object('build', "
+        "facts->'build' || jsonb_build_object('rules', %s::int)), files, expires_at "
+        "FROM datasets.v2_version WHERE id = %s",
         old,
+        rules,
         cv,
     )
     _sql(
@@ -1963,56 +2034,8 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     assert rebuilt.status_code == 201
     body = rebuilt.json()
     assert body["id"] == cv
-    assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, [])
+    assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, changed)
     assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
-
-
-def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twice(store, tmp_path):
-    """Facts in the shapes stored before today's writers, with v1's `label` beside `name` on
-    each dimension, `trace` and `inputs`, no `facts_format`, and a derived build's `codes` file
-    in `files`, fail route 10 loudly on the missing `facts_format` and on `trace` and `inputs`;
-    `1023_v2_version_stored_facts.sql` rewrites them to the stored shape, `files` included,
-    after which route 10 is strict-valid, and a second run rewrites nothing."""
-    rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
-    ((built,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
-    assert not schema_errors("StoredVersionFacts", built), schema_errors(
-        "StoredVersionFacts", built
-    )
-    _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
-        "'{dimensions}', "
-        '\'[{"name": "financingRecipient", "label": "financingRecipient", '
-        '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
-        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' '
-        "WHERE id = %s",
-        cv,
-    )
-    _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{files,codes}', %s::jsonb) "
-        "WHERE id = %s",
-        '{"bytes": 9, "sha256": "' + "c" * 64 + '"}',
-        cv,
-    )
-    path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
-    unraised = TestClient(rig.client.app, raise_server_exceptions=False)
-    assert unraised.get(path).status_code == 500
-    statement = (MIGRATIONS_DIR / "1023_v2_version_stored_facts.sql").read_text()
-
-    _sql(statement)
-
-    facts = rig.client.get(path).json()
-    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
-    assert facts["dimensions"] == [
-        {"name": "financingRecipient", "count": 2},
-        {"name": "years", "count": 1},
-    ]
-    ((stored,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
-    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
-        "StoredVersionFacts", stored
-    )
-    _sql(statement)
-    assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == [(stored,)]
 
 
 @pytest.mark.parametrize("case", ["served-blocked", "posted-blocked", "bound-by-the-build"])
@@ -2056,55 +2079,6 @@ def test_a_v1_dataset_does_not_build_under_the_id_a_takedown_did_not_name(
         assert _sql("SELECT id FROM datasets.operation") == []
 
 
-def test_facts_the_image_before_facts_format_writes_after_1023_are_rewritten_by_a_later_file(
-    store, tmp_path
-):
-    """The image that predates `facts_format` keeps writing its shape while it serves beside
-    1023. The migrations after 1023 leave a row in the stored shape untouched, row version
-    included, and bring such a row to the stored shape, after which route 10 serves it."""
-    rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
-    roles = {"RUNTIME_DB_USER": _RUNTIME or "runtime-placeholder@ci.dev"}
-    later = [
-        render(path.read_text(), substitutions=roles)
-        for path in discover_migrations(MIGRATIONS_DIR)
-        if path.name > "1023_v2_version_stored_facts.sql"
-    ]
-    row = "SELECT facts::text, xmin::text FROM datasets.v2_version WHERE id = %s"
-    stored = _sql(row, cv)
-    for statements in later:
-        _sql(statements)
-    assert _sql(row, cv) == stored
-    _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
-        "'{dimensions}', "
-        '\'[{"name": "financingRecipient", "label": "financingRecipient", '
-        '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
-        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' '
-        "|| jsonb_build_object('files', facts -> 'files' || %s::jsonb) "
-        "WHERE id = %s",
-        '{"codes": {"bytes": 9, "sha256": "' + "c" * 64 + '"}}',
-        cv,
-    )
-    path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
-    unraised = TestClient(rig.client.app, raise_server_exceptions=False)
-    assert unraised.get(path).status_code == 500
-
-    for statements in later:
-        _sql(statements)
-
-    facts = rig.client.get(path).json()
-    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
-    assert facts["dimensions"] == [
-        {"name": "financingRecipient", "count": 2},
-        {"name": "years", "count": 1},
-    ]
-    ((rewritten,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
-    assert not schema_errors("StoredVersionFacts", rewritten), schema_errors(
-        "StoredVersionFacts", rewritten
-    )
-
-
 def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_path):
     """The definition read of route 8's estimate refuses the quarantined id."""
     rig = _rig(store, tmp_path)
@@ -2123,10 +2097,28 @@ def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_pa
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
-def test_a_rebuild_of_a_version_with_no_row_is_dataset_unknown(store, tmp_path):
+def test_a_rebuild_of_a_version_with_no_row_is_version_unknown(store, tmp_path):
     rig = _rig(store, tmp_path)
     response = rig.post(body=_rebuild("cv_" + "f" * 32))
-    assert (response.status_code, response.json()["code"]) == (404, "dataset_unknown")
+    problem = response.json()
+    assert (response.status_code, problem["code"]) == (404, "version_unknown")
+    assert problem["pointer"] == "/rebuild"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v/{cv}",
+        "/v/{cv}/data",
+        "/v2/datasets/{dataset}/versions/{cv}",
+        "/v2/datasets/{dataset}/versions/{cv}/data",
+        "/v2/datasets/{dataset}/versions?since={cv}",
+    ],
+)
+def test_a_read_of_a_version_with_no_row_is_version_unknown(store, tmp_path, path):
+    rig = _rig(store, tmp_path)
+    response = rig.client.get(path.format(dataset=rig.dataset, cv="cv_" + "f" * 32))
+    assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
 
 
 # Routes 10 and 11
@@ -2169,7 +2161,6 @@ def test_route_10_serves_route_8_s_facts_with_a_strong_etag_and_cache_tag(store,
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert (facts["retention"], facts["expires_at"]) == (live["retention"], live["expires_at"])
     assert facts["files"]["csv"]["state"] == "stored"
-    assert facts["facts_format"] == 1
     assert facts["cite_as"] == f"https://site.example/v/{cv}"
     assert facts["files"]["csv"]["sha256"] == live["files"]["csv"]["sha256"]
     not_modified = rig.client.get(href, headers={"If-None-Match": etag})
@@ -2789,6 +2780,39 @@ def _newest_file_job(cv: str, file_format: str) -> tuple[str, str]:
 
 
 _RECOVER_SECONDS = str(int(RECOVER_PERIOD.total_seconds()))
+
+
+def test_route_11_counts_each_file_an_anonymous_caller_is_sent_up_to_the_daily_limit(
+    store, tmp_path
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    first_party = {"x-dfo-principal": "first-party-secret"}
+    data = f"/v2/datasets/{rig.dataset}/versions/{cv}/data"
+
+    assert _data(rig, cv, "json").status_code == 200
+    assert rig.client.get(data.replace(cv, "cv_" + "0" * 32)).status_code == 404
+    assert rig.client.get(data, headers=first_party).status_code == 302
+    assert rig.client.get(data, headers={"Authorization": "Bearer not-a-token"}).status_code == 401
+    assert _counted("file") == []
+    assert _data(rig, cv, "csv").status_code == 302
+    assert rig.client.get(data, headers={"If-None-Match": "*"}).status_code == 302
+    assert _counted("file") == [2]
+
+    limit = daily_limit(Tier.ANONYMOUS, FILE_CLASS)
+    assert limit is not None
+    _sql(f"UPDATE datasets.daily_count SET count = {limit - 1} WHERE class = 'file'")
+    assert _data(rig, cv, "parquet").status_code == 302
+    refused = _data(rig, cv, "csv")
+
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.headers["x-ratelimit-limit"] == str(limit)
+    assert refused.headers["x-ratelimit-remaining"] == "0"
+    assert refused.headers["retry-after"] == refused.headers["x-ratelimit-reset"]
+    assert "location" not in refused.headers
+    assert _data(rig, cv, "json").status_code == 200
+    assert rig.client.get(data, headers=first_party).status_code == 302
+    assert _counted("file") == [limit]
 
 
 def _data(rig: _Rig, cv: str, file_format: str):

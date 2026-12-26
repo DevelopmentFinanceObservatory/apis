@@ -12,6 +12,7 @@ import pytest
 from dfo_apis.datasets.analysis.builds import stored_inputs
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from tests.apis.v2.support import facts_of
 
 _SPLICED = next(each for each in COMPOSITES if each.kind == "spliced")
 _STEP = {"as": "k", "op": "rank", "input": "a", "by": "value"}
@@ -34,7 +35,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             version_id=name,
             dataset_id=f"spec_{name}",
             inputs=under.get(name, {}),
-            facts={},
+            facts=facts_of(),
             manifest=None if name in under else {"trace": trace},
         )
         for name in ("top", "mid", "low", "gone")
@@ -96,3 +97,18 @@ def test_a_version_with_no_row_is_unreadable_and_asked_for_once(store):
             inputs.version("none")
 
     assert store.read == ["transaction", ["none"]]
+
+
+def test_every_version_under_one_is_listed_once_and_walked_once(store, monkeypatch):
+    inputs = StoredInputs(store=cast(Any, store), code_index=None)
+    inputs.read(["top"])
+    walked: list[str] = []
+    version = StoredInputs.version
+    monkeypatch.setattr(
+        StoredInputs, "version", lambda self, each: walked.append(each) or version(self, each)
+    )
+
+    for _ in range(2):
+        assert [each.version_id for each in inputs.under("top")] == ["top", "low", "mid", "gone"]
+
+    assert sorted(walked) == ["gone", "low", "mid", "top"]

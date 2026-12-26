@@ -9,7 +9,7 @@ row's spent plus reserved stays within its ceiling, so concurrent reservations c
 one. With `parts` the same statement adds an answer's parts to the caller's daily `answer`
 rows, so the counts and reservation are written together or not at all. A guest has a subject
 row and shares its address row with other callers there. An answer's parts counted past those
-it delivers are taken back from the count of the day that counted them (`release_parts`).
+it delivers are taken back from the count of the day that counted them (`give_back`).
 
 `SpendLedger.settle` closes a reservation once, in the day and hour it names, so spend that
 spans midnight is settled in the day it reserved: it releases the whole reservation and adds
@@ -96,10 +96,10 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 
+from dfo_apis.contract import document
 from dfo_apis.datasets.admission.allowance import seconds_to_reset, utc_day
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.contract import document
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -130,6 +130,18 @@ WRITE_CLASS = "write"
 COMPONENT_CLASS = "component"
 CITE_CLASS = "cite"
 TOKENLESS_COMPONENT_CLASS = "component-tokenless"
+FILE_CLASS = "file"
+_CONTRACT_CLASS = {
+    COMPONENT_CLASS: "component_writes",
+    TOKENLESS_COMPONENT_CLASS: "component_writes",
+    FILE_CLASS: "file_redirects",
+}
+"""The contract's name of a class the ledger stores under another."""
+
+
+def allowance(metered_class: str) -> str:
+    """The daily allowance that `metered_class` counts in, by its name in the contract."""
+    return _CONTRACT_CLASS.get(metered_class, metered_class)
 
 
 class Share(StrEnum):
@@ -154,8 +166,7 @@ def daily_limit(tier: Tier, metered_class: str) -> int | None:
     limits = document()["x-limits"][tier.value]
     if metered_class == TOKENLESS_COMPONENT_CLASS:
         return limits.get("component_writes", {}).get("mcp_without_token_day")
-    contract_class = "component_writes" if metered_class == COMPONENT_CLASS else metered_class
-    return limits.get(contract_class, {}).get("day")
+    return limits.get(allowance(metered_class), {}).get("day")
 
 
 def component_count_keys(caller: V2Caller, *, cite: bool) -> tuple[tuple[str, str, int], ...]:
@@ -274,7 +285,7 @@ class SpendExhausted(ProblemError):
 
 class CountExhausted(ProblemError):
     """The caller's daily count of a class is at the tier's limit, reported in the
-    `X-RateLimit-*` headers."""
+    `X-RateLimit-*` headers. `params.allowance` names the class as the contract does."""
 
     def __init__(self, *, metered_class: str, window: Window) -> None:
         self.metered_class = metered_class
@@ -283,6 +294,7 @@ class CountExhausted(ProblemError):
             "allowance_exhausted",
             detail=f"this caller has used today's {metered_class} allowance of {window.limit}",
             retry_after=window.reset_seconds,
+            params={"allowance": allowance(metered_class)},
             headers=window.headers(),
         )
 
@@ -594,32 +606,38 @@ class SpendLedger:
             return None
         return self._read_window(adds, now)
 
-    def count_parts(
+    def take(
         self,
         caller: V2Caller,
-        parts: int,
+        amount: int,
         *,
+        metered_class: str = ANSWER_CLASS,
         now: datetime | None = None,
         deadline: float | None = None,
     ) -> date | None:
-        """Add `parts` to the caller's daily `answer` count as `count` does, and return the
-        UTC day that counted them, or `None` when the count was skipped.
+        """Add `amount` to the caller's daily count of `metered_class` as `count` does, and
+        return the UTC day that counted it, for `give_back`, or `None` when the count was
+        skipped.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
         """
         now = now or datetime.now(UTC)
         day = utc_day(now)
-        adds = self._count_adds(caller, parts, day)
+        adds = self._count_adds(caller, amount, day, metered_class=metered_class)
         return day if self._write_count(adds, now, deadline=deadline) else None
 
-    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> bool:
-        """Take `parts` back from the caller's daily `answer` count of `day`, the day that
-        counted them, to a floor of zero. A store fault skips the release, which keeps them
+    def give_back(
+        self, caller: V2Caller, amount: int, *, day: date, metered_class: str = ANSWER_CLASS
+    ) -> bool:
+        """Take `amount` off the caller's daily count of `metered_class` on `day`, the day that
+        counted it, to a floor of zero. A store fault skips the release, which keeps it
         counted, and returns False. Runs under the ledger's deadline (`CLEANUP_BOUND_S`)."""
         try:
-            with self._transaction(f"releasing parts of {caller.key!r}", cleanup=True) as tx:
-                tx.execute(_RELEASE_SQL, (list(caller.count_keys), ANSWER_CLASS, day, parts))
+            with self._transaction(
+                f"releasing {metered_class} of {caller.key!r}", cleanup=True
+            ) as tx:
+                tx.execute(_RELEASE_SQL, (list(caller.count_keys), metered_class, day, amount))
         except _StoreFailed:
             return False
         return True
@@ -859,6 +877,7 @@ __all__ = [
     "CITE_CLASS",
     "CLEANUP_BOUND_S",
     "COMPONENT_CLASS",
+    "FILE_CLASS",
     "IN_FLIGHT_RETRY_S",
     "RATE_LIMIT_HEADERS",
     "READ_HEAVY_CLASS",

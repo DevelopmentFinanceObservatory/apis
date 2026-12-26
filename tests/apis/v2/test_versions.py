@@ -4,6 +4,7 @@ citation links' refusals (`citation_links`)."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -11,12 +12,33 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.citations import cite_as
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    read_amounts,
+    stored_amounts,
+    version_prices,
+)
+from dfo_apis.stores.database.stored_facts import (
+    SERVED_PERIODS,
+    BuildFacts,
+    CheckFacts,
+    FindingFacts,
+    FindingKind,
+    StoredFactsError,
+    VariableFacts,
+    YearsReported,
+    ZeroFacts,
+    build_facts,
+    stored_facts,
+)
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionSource
 from dfo_apis.v2.citation_links import citation_router, prefers_html
 from dfo_apis.v2.datasets import version_request
 from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
 from dfo_apis.v2.runtime import RuntimeCell
-from dfo_apis.v2.versions import StoredFactsError, rebuild_request, version_facts, version_ref
+from dfo_apis.v2.versions import rebuild_request, version_facts, version_ref
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
+from tests.apis.v2.support import facts_of
 
 _DATASET = "spec_" + "d" * 32
 _CV = "cv_" + "c" * 32
@@ -36,7 +58,7 @@ def _version(**changes: object) -> Version:
         "read_at": _AT,
         "release": "rel_1",
         "release_read_at": _AT,
-        "facts": {"facts_format": 1, "rows_sha256": "0" * 64, "series": [], "series_total": 0},
+        "facts": facts_of(rows_sha256="0" * 64, series=[], series_total=0),
         "files": {"csv": RecordedFile(object_name="x/data.csv", bytes=3, sha256="a" * 64)},
         "manifest": {"trace": _MANIFEST_TRACE},
     }
@@ -59,7 +81,7 @@ def test_each_warning_has_the_severity_of_the_contract():
         {"code": "enrichment_unavailable", "severity": "warn", "detail": "Names not read."},
         {"code": "undeclared", "severity": "info", "detail": "A later code."},
     ]
-    version = _version(facts={"facts_format": 1, "warnings": kept})
+    version = _version(facts=facts_of(warnings=kept))
 
     assert _body(version)["warnings"] == [
         kept[0] | {"severity": "warn"},
@@ -72,7 +94,7 @@ def test_each_warning_has_the_severity_of_the_contract():
 def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
     body = _body(_version())
 
-    assert body["facts_format"] == 1
+    assert body.keys().isdisjoint({"facts_format", "build"})
     assert body["trace"] == {
         "release": "rel_1",
         "sources": [{"source": "crs", "revision": "r9", "known_by": "release"}],
@@ -81,6 +103,75 @@ def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
     }
     assert body["dataset"] == {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"}
     assert body["cite_as"] == f"{_SITE}/v/{_CV}" == cite_as(_CV, site=_SITE + "/")
+
+
+_LOCAL, _DOLLARS = (
+    SeriesAmount("local", "constant"),
+    SeriesAmount("USD", "constant", base_year=2015),
+)
+_KNOWN = NativePrices(
+    prices=frozenset({None, "constant"}),
+    series=frozenset({"spec_a", ("SV_a", frozenset({"dataset/x"}))}),
+    amounts=frozenset({None, _DOLLARS, _LOCAL}),
+    in_dollars=frozenset({None, "SV_c"}),
+    in_constant_dollars=frozenset({None}),
+    places=frozenset({None, "country/KEN"}),
+    unnamed=True,
+    in_percent=True,
+    unsaid=frozenset({"spec_b"}),
+    rates=frozenset({(None, None), ("Person", "USD")}),
+    by_variable=frozenset({("SV_a", _DOLLARS), ("SV_b", _DOLLARS), ("SV_d", _LOCAL)}),
+    unsure_at=frozenset({"country/JAM"}),
+    not_amounts=frozenset({"share"}),
+    stated=("current", frozenset({("dcid:SV_a", None), ("dcid:SV_b", "constant")})),
+)
+
+
+def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
+    kept = BuildFacts(
+        rules=1,
+        declared="0123456789abcdef",
+        check=CheckFacts(rules=1, tries=1, tried_under=2, tried_at=_AT),
+        amounts=stored_amounts(_KNOWN),
+        variables={
+            "ops_a": VariableFacts(step="gap", kind="ratio"),
+            "ops_b": VariableFacts(amount=SeriesAmount("local", "constant")),
+        },
+        years_reported={
+            _CV: YearsReported(
+                donors={"country/DEU": ((2016, 2017),)},
+                codes={"CRSPurposeCode11220": ()},
+                recipients={"country/KEN": (2010, 2020), "country/UGA": None},
+            )
+        },
+        findings=(
+            FindingFacts(kind=FindingKind.SERIES_FAULT, cause="series_counted_twice"),
+            FindingFacts(kind=FindingKind.YEARS_LACKING, as_zero=ZeroFacts(step="mean")),
+        ),
+    )
+    document = stored_facts(
+        rows_sha256="0" * 64,
+        coverage={},
+        series=[],
+        unit=None,
+        files={},
+        sentence="Aid",
+        build=kept,
+    )
+    stored = json.loads(json.dumps(document))
+
+    periods = {"period": "2022", "rule": "latest", "left_out": []}
+    resolved = {"latest_years": [], SERVED_PERIODS: periods}
+    body = _body(_version(facts=stored, resolved_periods=resolved))
+
+    assert (body["sentence"], body.pop("resolved_periods")) == ("Aid", periods)
+    assert stored.keys() - body.keys() == {"build", "facts_format"}
+    assert build_facts(stored) == kept
+    assert version_prices(_version(facts=stored, manifest=None, inputs={})).by_variable == {
+        *_KNOWN.by_variable,
+        ("ops_b", SeriesAmount("local", "constant")),
+    }
+    assert read_amounts(build_facts(stored).amounts, dataset_id=_DATASET) == _KNOWN
 
 
 def test_a_derived_version_states_its_inputs_and_no_trace():
@@ -96,15 +187,15 @@ def test_a_derived_version_states_its_inputs_and_no_trace():
     "facts",
     [
         {"series": []},
-        {"facts_format": 2, "series": []},
-        {"facts_format": 1, "trace": {"stale": True}, "series": []},
-        {"facts_format": 1, "inputs": {"old": "x"}, "series": []},
+        {"facts_format": 1, "series": []},
     ],
-    ids=["unmarked", "other-format", "stored-trace", "stored-inputs"],
+    ids=["unmarked", "other-format"],
 )
 def test_stored_facts_in_a_shape_no_writer_stores_fail_the_read(facts):
     with pytest.raises(StoredFactsError):
         _body(_version(facts=facts))
+    with pytest.raises(StoredFactsError):
+        build_facts(facts)
 
 
 @pytest.mark.parametrize(

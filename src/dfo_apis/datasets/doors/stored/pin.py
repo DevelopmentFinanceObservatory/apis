@@ -152,6 +152,7 @@ from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.errors import STORE_FAILURES
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     ArtifactReferenceWriter,
@@ -429,7 +430,7 @@ def keep_v2_version(
                 found = frame_record.read_v2_frame(
                     deps.store, version_id=content_version, dataset_ids=dataset_ids
                 )
-            except frame_record.STORE_FAILURES as exc:
+            except STORE_FAILURES as exc:
                 raise _registry_failure(
                     frame_record.unreadable(exc, version_id=content_version)
                 ) from None

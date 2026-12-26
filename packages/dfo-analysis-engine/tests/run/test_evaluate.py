@@ -28,10 +28,10 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import reporter_sets
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit, PlaceCurrency
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.paired_verbs.paired import run_paired_compare
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run import calls, checked_calls, step_places
+from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.calls import derive_frame_content_version
 from dfo_analysis_engine.run.evaluate import (
     Policy,
@@ -41,6 +41,7 @@ from dfo_analysis_engine.run.evaluate import (
     latest_period_of,
     op_specs_parse,
 )
+from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import OpSpecAdapter, OpSpecRequestAdapter, ParameterInvalid
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
@@ -1614,6 +1615,102 @@ def test_a_sum_is_over_no_year_a_line_may_have_an_unknown_figure_in(
     assert [(row["time_period"], row["value"]) for row in rows] == [(period, 2.0)] * 2
 
 
+@pytest.mark.parametrize(
+    ("verb", "parameters", "times", "figure"),
+    [
+        ("rank", {"aggregation": "mean", "window_start": "2021", "window_end": "2021"}, 1, 0.0),
+        ("rank", {"aggregation": "mean", "per_period": True}, 0, 1.0),
+        ("aggregate", {"aggregation": "mean", "group_by": ["origin", "time_period"]}, 0, 5.0),
+    ],
+    ids=["mean-of-the-latest-year", "rank-by-year", "mean-by-year"],
+)
+def test_a_step_asks_once_for_the_zero_years_it_counts(
+    verb: str, parameters: dict[str, Any], times: int, figure: float
+) -> None:
+    cells = [("dcid:USA", "2021", 3.0), ("dcid:FRA", "2020", 5.0)]
+    frame = Frame.build(
+        role_keys=["origin"],
+        rows=[
+            {"stat_var": "dcid:Oda", "origin": origin, "time_period": year, "value": value}
+            for origin, year, value in cells
+        ],
+    )
+    asked: list[object] = []
+
+    class Counting(KnownRules):
+        def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
+            asked.append(tree)
+            return ZeroYears(of_line=lambda _: {2021})
+
+    if verb == "rank":
+        parameters = {"rank_by": ["origin"], "ascending": False, **parameters}
+    named = Asked(named={_ROOT.spec_id: frozenset({"origin"})}, period="2021")
+
+    evaluation = evaluate(
+        _node(verb, {"frame_ref": _root(0)}, **parameters),
+        {0: RootFrame(ref=_ROOT, frame=frame)},
+        policy=Policy(rules=Counting(), asked=named),
+    )
+
+    assert len(asked) == times
+    rows = {row["origin"]: row["value"] for row in evaluation.frame.table.to_pylist()}
+    assert rows["dcid:FRA"] == figure
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameters", "expected"),
+    [
+        (
+            "aggregate",
+            {"aggregation": "mean"},
+            {"USA": ("2020/2021", 15.0), "FRA": ("2020/2021", 3.0)},
+        ),
+        ("aggregate", {"aggregation": "min"}, {"USA": ("2020", 10.0), "FRA": ("2022", 0.0)}),
+        (
+            "aggregate",
+            {"aggregation": "sum"},
+            {"USA": ("2020/2021", 30.0), "FRA": ("2020/2021", 9.0)},
+        ),
+        (
+            "growth",
+            {"window_start": "2020", "window_end": "2022", "change": "absolute"},
+            {"FRA": ("2020/2022", -3.0)},
+        ),
+    ],
+    ids=["mean", "lowest", "sum", "change"],
+)
+def test_a_year_whose_row_has_no_unit_is_no_year_of_zero(
+    verb: str, parameters: dict[str, Any], expected: dict[str, tuple[str, float]]
+) -> None:
+    """The USA has an amount in 2022 that nobody can read, and France has no row there."""
+    cells = [("USA", 2020, 10.0), ("USA", 2021, 20.0), ("USA", 2022, 5.0)]
+    cells += [("FRA", 2020, 3.0), ("FRA", 2021, 6.0)]
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "reporter": reporter,
+                "time_period": str(year),
+                "value": value,
+                "unit": None if year == 2022 else "dcid:USDollar",
+            }
+            for reporter, year, value in cells
+        ],
+    )
+    by = "group_by" if verb == "aggregate" else "entity_by"
+    zeros = ZeroYears(of_line=lambda _: {2020, 2021, 2022}, first=2020, last=2022)
+
+    evaluation = evaluate(
+        _node(verb, {"frame_ref": _root(0)}, **{by: ["reporter"]}, **parameters),
+        {0: RootFrame(ref=_ROOT, frame=frame)},
+        policy=Policy(rules=KnownRules(zeros=zeros)),
+    )
+
+    rows = evaluation.frame.table.to_pylist()
+    assert {row["reporter"]: (row["time_period"], row["value"]) for row in rows} == expected
+
+
 def test_two_relative_growths_compare_in_relative_change() -> None:
     """A growth of a share is a relative growth, in `RelativeChange` as the growth it is
     compared with, and their difference keeps the unit both share."""
@@ -1771,10 +1868,10 @@ def test_the_policy_reads_the_units_a_two_sided_step_compares(
         )
         for index, (ref, unit) in enumerate(((_ROOT, "CurrencyUSD"), (_OTHER_ROOT, "USDollar")))
     }
-    read: list[tuple[object, int]] = []
+    read: list[tuple[object, object]] = []
 
-    def compared(unit: object, tree: Mapping[str, Any]) -> ComparedUnit:
-        read.append((unit, tree["root"]))
+    def compared(unit: object, known: object) -> ComparedUnit:
+        read.append((unit, known))
         return ComparedUnit(key="dollars" if one_unit else unit, money=True)
 
     other = "denominator_frame_ref" if verb in ("quotient_of", "share_of") else "right_frame_ref"
@@ -1787,14 +1884,15 @@ def test_the_policy_reads_the_units_a_two_sided_step_compares(
         assert caught.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
     else:
         assert evaluate(tree, roots, policy=policy).frame.num_rows == 1
-    # Each side's unit is read with the tree that made its rows.
-    assert set(read) == (set() if one_unit is None else {("CurrencyUSD", 0), ("USDollar", 1)})
+    # Each side's unit is read with what is known of its own frame.
+    by_side = {("CurrencyUSD", _ROOT.content_version), ("USDollar", _OTHER_ROOT.content_version)}
+    assert set(read) == (set() if one_unit is None else by_side)
 
 
 _KENYA, _GHANA = "country/KEN", "country/GHA"
 
 
-def _local(_unit: object, _tree: Mapping[str, Any]) -> ComparedUnit:
+def _local(_unit: object, _known: object) -> ComparedUnit:
     """An amount in the currency of its own place."""
     return ComparedUnit(key="local", money=True, by_place=True)
 
@@ -1902,13 +2000,15 @@ def test_two_series_are_refused_at_the_places_where_they_are_no_one_unit(
     second = "denominator_frame_ref" if ratio else "right_frame_ref"
     tree = _node(verb, {"frame_ref": _root(0), second: _root(1)}, **parameters)
 
-    def compared(_cell: Any, side: Any) -> ComparedUnit:
+    of_root = dict(zip((_ROOT.content_version, _OTHER_ROOT.content_version), series, strict=True))
+
+    def compared(_cell: Any, known: Any) -> ComparedUnit:
         return ComparedUnit(
             key="local",
             money=True,
             by_place=True,
             apart_at=frozenset(at),
-            series=series[side["root"]],
+            series=of_root[known],
         )
 
     policy = Policy(rules=KnownRules(reads=compared))
@@ -1992,7 +2092,7 @@ def _in_euros(tree: dict[str, Any], *, local: bool, reporters: int = 1) -> Any:
         ],
     )
     unit = ComparedUnit(key="amount", money=True, by_place=local, currencies=_EURO)
-    policy = Policy(rules=KnownRules(reads=lambda _unit, _tree: unit))
+    policy = Policy(rules=KnownRules(reads=lambda _unit, _known: unit))
     return evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)}, policy=policy)
 
 

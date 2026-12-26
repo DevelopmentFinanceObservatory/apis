@@ -58,8 +58,12 @@ from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
-from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_unit
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    declared_amount,
+    declared_unit,
+)
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.facets.other_amounts import OtherAmounts, other_amounts
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
@@ -76,6 +80,7 @@ from search.engine.region.convertibility import (
     accepted_base_years,
     rate_gap,
     served_units,
+    unit_request_for_materialise,
 )
 from search.engine.region.facets import national_currency_unservable
 from search.engine.region.grounding import (
@@ -399,6 +404,25 @@ def asks_for_declared_unit(state: ResolveState, shape: ShapeDraft) -> bool:
     return asked == declared
 
 
+def renamed_by_unit(
+    state: ResolveState, shape: ShapeDraft, stat_vars: Sequence[str]
+) -> OtherAmounts | None:
+    """What the figures of `stat_vars`, the members of `shape`, are in where the leg's unit would
+    only rename them (`other_amounts`): GDP at purchasing-power parity in current US dollars, whose
+    graph unit is the US dollar. A definition that asks for it is refused, so no answer has it. None where the
+    unit renames nothing or is the one the series is declared in (`asks_for_declared_unit`), and on
+    every door but route 4 of `/v2`."""
+    if state.unit_request is None or not answer_profile.current().base_years_settled:
+        return None
+    if asks_for_declared_unit(state, shape):
+        return None
+    unit = unit_request_for_materialise(state.unit_request)
+    found = other_amounts(
+        ((stat_var, shape.pop_type_dcid, shape.meas_prop_dcid), unit) for stat_var in stat_vars
+    )
+    return None if found is None or found.met else found
+
+
 def drop_unit_request(state: ResolveState) -> None:
     """Have the leg read as if no unit were asked."""
     state.unit_request = None
@@ -409,7 +433,9 @@ def drop_unit_request(state: ResolveState) -> None:
     state.unit_elected_selections = None
 
 
-def withdraw_typed_unit(state: ResolveState, exc: UnitConversionRefusal) -> bool:
+def withdraw_typed_unit(
+    state: ResolveState, exc: UnitConversionRefusal, *, shown: str | None = None
+) -> bool:
     """Whether the leg answers without its unit request instead of refusing it, for a unit
     election refused for conversion (`UNIT_CONVERSION_REFUSALS`).
 
@@ -420,7 +446,8 @@ def withdraw_typed_unit(state: ResolveState, exc: UnitConversionRefusal) -> bool
     the byline, whose token clears the departure (`price_basis_not_applied`); data in no
     currency (`NonCurrencyUnitError`) has no unit token, so no one slot clears it. Any other
     unit request (the parsed door's, a resubmit's) is explicit, returns False, and refuses
-    through `unit_conversion_refusal`."""
+    through `unit_conversion_refusal`. `shown` is what the figures are in where the graph's own
+    unit does not say it (`renamed_by_unit`)."""
     if not state.unit_text_best_effort or state.unit_text is None:
         return False
     stated = _answer_states_unit_text(state)
@@ -436,7 +463,7 @@ def withdraw_typed_unit(state: ResolveState, exc: UnitConversionRefusal) -> bool
         warning,
         measure_not_applied(asked=state.unit_text, property_dcid=None)
         if isinstance(exc, NonCurrencyUnitError)
-        else price_basis_not_applied(asked=state.unit_text, shown=None),
+        else price_basis_not_applied(asked=state.unit_text, shown=shown),
     )
     return True
 
@@ -463,6 +490,14 @@ def _answer_states_unit_text(state: ResolveState) -> bool:
         if not bases or not all(shape_carries_measure_match(shape, match) for match in bases):
             return False
     if basis.get("currency") == "bound":
+        declared = declared_amount((shape.pop_type_dcid, shape.meas_prop_dcid))
+        if (
+            answer_profile.current().base_years_settled
+            and declared is not None
+            and declared.currency == "international"
+        ):
+            # The graph serves purchasing-power dollars in the unit of US dollars.
+            return False
         plan = state.mat_result.read_plan if isinstance(state.mat_result, Materialised) else None
         units = served_units(plan) if plan is not None else frozenset()
         return bool(units) and all(_unit_currency(unit) == request.currency for unit in units)

@@ -27,6 +27,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 
 pytestmark = [
     pytest.mark.live,
@@ -76,7 +77,7 @@ def _version(n: int, *, read_at: datetime, dataset_id: str = _DATASET, **fields)
         built_at=read_at + timedelta(minutes=1),
         read_at=read_at,
         release="rel-20261201-001",
-        facts={"rows_sha256": "5e0d", "coverage": {"rows": 34}},
+        facts=facts_of(rows_sha256="5e0d", coverage={"rows": 34}),
         files={"csv": v2.RecordedFile(object_name=f"working/{n}.csv", bytes=1840, sha256="ab")},
         **{"expires_at": read_at + timedelta(days=30), "release_read_at": _T0, **fields},
     )
@@ -809,3 +810,34 @@ def test_a_locked_version_takes_new_holds_and_fences_input_readers(store, other_
             v2.lock_input_versions(reader, [_cv(1)])
 
     assert fenced.value.args[0]["C"] == "55P03"
+
+
+def test_the_sources_of_several_versions_are_read_at_once_each_as_the_first_recorded_it(store):
+    of = {
+        2: [
+            v2.VersionSource(source="worldBank/WDI", revision="r2", known_by="release"),
+            v2.VersionSource(source="OECD_DAC2A", revision="a", known_by="release"),
+        ],
+        1: [
+            v2.VersionSource(source="worldBank/WDI", revision="r1", known_by="release"),
+            v2.VersionSource(source="IMF_WEO", revision="w", known_by="release"),
+        ],
+    }
+    with store.transaction() as tx:
+        _dataset(tx)
+        for n, sources in of.items():
+            assert v2.insert_version(tx, _version(n, read_at=_T0 + timedelta(hours=n)))
+            v2.record_version_sources(tx, _cv(n), sources)
+        reads = _Selects(tx)
+        found = v2.sources_of_versions(reads, [_cv(2), _cv(1)])
+        other = v2.sources_of_versions(tx, [_cv(1), _cv(2)])
+        none = v2.sources_of_versions(tx, [])
+
+    assert [(each.source, each.revision) for each in found] == [
+        ("IMF_WEO", "w"),
+        ("OECD_DAC2A", "a"),
+        ("worldBank/WDI", "r2"),
+    ]
+    assert [each.revision for each in other] == ["w", "a", "r1"]
+    assert none == ()
+    assert len(reads.sent) == 1

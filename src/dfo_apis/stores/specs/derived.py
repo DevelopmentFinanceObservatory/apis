@@ -10,6 +10,7 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, with_confi
 from pydantic.config import JsonDict
 from typing_extensions import TypedDict
 
+from dfo_analysis_engine.definition.periods import bound_offset, several_periods
 from dfo_analysis_engine.spec.op_spec import (
     MAX_CATEGORY_VALUE_CHARS,
     MAX_COLUMN_NAME_CHARS,
@@ -281,15 +282,6 @@ def canonical_pairing(
     return names[0] if len(names) == 1 else names
 
 
-def bound_offset(bound: object) -> int | None:
-    """A relative bound's offset from the latest period, `None` for a year."""
-    if bound == "latest":
-        return 0
-    if isinstance(bound, Mapping) and "latest" in bound:
-        return bound["latest"]
-    return None
-
-
 def canonical_bound(bound: Any) -> Any:
     """`bound` with the latest period in its one spelling, `"latest"`."""
     return "latest" if bound_offset(bound) == 0 else bound
@@ -309,11 +301,6 @@ def canonical_period(period: Any) -> Any:
     if end == "latest" and first is not None:
         return {"last": 1 - first}
     return {"from": start, "to": end}
-
-
-def several_periods(period: object) -> bool:
-    """Whether a rank's canonical `period` holds more than one period."""
-    return period == "all" or (isinstance(period, Mapping) and "latest" not in period)
 
 
 def runs_backwards(start: object, end: object) -> bool:

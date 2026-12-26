@@ -9,7 +9,7 @@ from tests.apis.datasets.test_component_retention_live import _DATASET, _counts,
 from tests.apis.presentation.components import test_component_pass_live as pass_fixtures
 from tests.apis.stores.database.live_database import live_database  # noqa: F401 (fixture)
 from tests.apis.v2 import test_component_write_routes_live as write_fixtures
-from tests.apis.v2.test_component_write_routes_live import _PATH, _patch, _writer_client
+from tests.apis.v2.test_component_write_routes_live import _PATH, _fix, _patch, _writer_client
 from tests.apis.v2.token_support import ADDRESS, GUEST, install_signer
 
 copies = pass_fixtures.copies
@@ -41,19 +41,18 @@ def test_guest_snapshot_keeps_its_own_saved_frame_on_account_move(
     )
     assert card.status_code == 201, card.text
     card_id = card.json()["id"]
-    body = {"kind": "page", "published": False, "items": [card_id]}
-    if operation != "fix":
-        body["snapshot"] = [{"revision": 1, "version": original}]
+    saved_item = {"from": card_id, "revision": 1, "saved": True}
+    item = card_id if operation == "fix" else saved_item
+    body = {"kind": "page", "published": False, "items": [item]}
     page = client.post(_PATH, json=body, headers=guest)
     assert page.status_code == 201, page.text
     path = page.headers["location"]
     if operation != "create":
-        revised = _patch(
-            client,
-            path,
-            {"fix": True} if operation == "fix" else {"title": "Saved drawing"},
-            guest,
-            etag=page.headers["etag"],
+        etag = page.headers["etag"]
+        revised = (
+            _fix(client, path, guest, etag=etag)
+            if operation == "fix"
+            else _patch(client, path, {"title": "Saved drawing"}, guest, etag=etag)
         )
         assert revised.status_code == 200, revised.text
     page_id = page.json()["id"]

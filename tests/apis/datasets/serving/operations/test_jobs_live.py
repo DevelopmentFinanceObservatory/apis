@@ -85,6 +85,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
     wait_for_a_lock,
 )
+from tests.apis.v2.support import facts_of
 
 pytestmark = [
     pytest.mark.live,
@@ -682,7 +683,7 @@ def _version(store: LiveDatasetStore, version_id: str) -> None:
                 read_at=_T0,
                 release="rel-1",
                 release_read_at=_T0,
-                facts={},
+                facts=facts_of(),
                 files={},
             ),
         )

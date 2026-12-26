@@ -85,18 +85,23 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_frame_grammar.rolling import shift_period
 from pydantic import ValidationError
 
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_analysis_engine.definition import lines as line_rules
+from dfo_analysis_engine.definition.lines import VALUE, Lines, engine_column
+from dfo_analysis_engine.definition.periods import (
+    PERIOD,
+    bound_offset,
+    relative_periods,
+    years_operation,
+)
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
 from dfo_analysis_engine.vocabulary.place_type import type_column
-from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines, engine_column
 from dfo_apis.datasets.analysis.runner.requests import (
     SLOTS,
     AnalysisRequest,
     LatestAsked,
 )
 from dfo_apis.stores.specs.definition import ROLES
-from dfo_apis.stores.specs.derived import bound_offset
 
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
 # The frame pair each slot of an op-spec names while its arguments are checked, as a run names
@@ -215,8 +220,8 @@ def _partners(definition: Mapping[str, Any], lines: Mapping[str, Lines]) -> set[
 
     def keeps_years(step: Mapping[str, Any]) -> bool:
         if step["op"] == "filter":
-            return step["where"]["column"] not in (line_rules.PERIOD, line_rules.VALUE)
-        return step["op"] not in ("rank", "growth") and line_rules.years_operation(step) is None
+            return step["where"]["column"] not in (PERIOD, VALUE)
+        return step["op"] not in ("rank", "growth") and years_operation(step) is None
 
     def by_year(name: str) -> bool:
         return lines[name].kind != "span" and not lines[name].spans
@@ -226,9 +231,7 @@ def _partners(definition: Mapping[str, Any], lines: Mapping[str, Lines]) -> set[
         if "of" not in step or not (by_year(step["input"]) and by_year(step["of"])):
             continue
         for one, other in ((step["input"], step["of"]), (step["of"], step["input"])):
-            if any(map(line_rules.relative_periods, under(one))) and all(
-                map(keeps_years, under(other))
-            ):
+            if any(map(relative_periods, under(one))) and all(map(keeps_years, under(other))):
                 found |= inputs(other)
     return found
 
@@ -252,7 +255,7 @@ def check_steps(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) ->
         definition,
         versions=versions,
         lines=lines,
-        growth_from=dict.fromkeys((name for name, _ in growth_inputs(definition)), _UNREAD_START),
+        growth_from=dict.fromkeys((name for name, *_ in growth_inputs(definition)), _UNREAD_START),
     )
     for step in definition["steps"]:
         if step["op"] == "join":
@@ -444,7 +447,7 @@ class _Builder:
             return arguments
         if step.get("per_period"):
             arguments["per_period"] = True
-        if (operation := line_rules.years_operation(step)) is not None:
+        if (operation := years_operation(step)) is not None:
             arguments["aggregation"] = operation
         if period == "all":
             return arguments
@@ -479,7 +482,7 @@ class _Builder:
         columns = [
             engine_column(word, slots=source.slots | codes | levels.keys()) for word in words
         ]
-        kept = {TIME_PERIOD_COLUMN} if line_rules.years_operation(step) is None else set()
+        kept = {TIME_PERIOD_COLUMN} if years_operation(step) is None else set()
         arguments: dict[str, Any] = {
             "group_by": sorted({*columns} | kept),
             "aggregation": step["operation"],
@@ -601,20 +604,6 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
 def side_of(step: Mapping[str, Any], slot: str) -> str:
     """The member of `step` that names what its verb reads in the engine's `slot`."""
     return "input" if slot == SLOTS[verb_of(step)][0] else "of"
-
-
-def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:
-    """Whether `refused` is the engine's refusal of a step whose period runs backwards once the
-    latest period is known, as one from 2030 to the latest does while that is 2024. Route 5
-    stores such a step, since only a build knows the latest period, and it refuses every other
-    invalid argument (`check_steps`)."""
-    if refused.code is not RefusalCode.OP_SPEC_INVALID or refused.path is None:
-        return False
-    step = step_at(definition, refused.path)
-    period = None if step is None else step.get("period")
-    if not isinstance(period, Mapping) or not {"from", "to"} <= period.keys():
-        return False
-    return (bound_offset(period["from"]) is None) != (bound_offset(period["to"]) is None)
 
 
 def step_names(definition: Mapping[str, Any], tree: Mapping[str, Any]) -> list[str]:
@@ -847,10 +836,10 @@ def verb_of(step: Mapping[str, Any]) -> str:
             return str(op)
 
 
-def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str]]:
-    """Each `growth` that states no `from`, as `(step name, input name)`, in step order."""
+def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str, Any]]:
+    """Each `growth` that states no `from`, as `(step name, input name, its to)`, in step order."""
     return [
-        (step["as"], step["input"])
+        (step["as"], step["input"], step["period"]["to"])
         for step in definition["steps"]
         if step["op"] == "growth" and "from" not in step["period"]
     ]
@@ -861,7 +850,6 @@ __all__ = [
     "StepRefused",
     "check_steps",
     "derived_request",
-    "ends_before_it_starts",
     "growth_inputs",
     "input_root",
     "is_difference",

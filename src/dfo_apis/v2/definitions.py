@@ -98,14 +98,14 @@ whole's option and any side option it rebinds. A whole the base does not have an
 with the derivation's code and cause, and a ready edit for every whole it has in its place.
 
 The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the derive checks
-(`derive.derive_definition`): bounds, input existence with each old input id replaced by the
-id the resolver gives, depth, the canonicaliser and the roll-up rule. It then stores the result
-as a new definition is stored. A restore of a derived definition runs the same checks on the
+(`derive.derive_definition`): bounds, input existence with each old input id replaced by the id
+the resolver gives, depth, the canonicaliser and the roll-up rule. It then stores the result as
+a new definition is stored. A restore of a derived definition runs the same checks on the
 definition as written (`derive.check_restored`), and a trusted one the input checks alone
-(`derive.check_held_inputs`). The store locks each input's row, so an input
-the daily delete removes after those checks answers `404 dataset_unknown` at the input
-(`registry.InputMissing`), and a fixed input withdrawn after them answers the `410` the checks
-give it at its `version` (`registry.InputWithdrawn`).
+(`derive.check_held_inputs`). The store locks each input's row, so an input the daily delete
+removes after those checks answers `404 dataset_unknown` at the input, or `404 version_unknown`
+at its `version` (`registry.InputMissing`), and a fixed input withdrawn after them answers the
+`410` the checks give it at its `version` (`registry.InputWithdrawn`).
 """
 
 from __future__ import annotations
@@ -121,6 +121,7 @@ from dfo_spec_kit.identity import IdentityError, mint_spec_id, spec_id_from_valu
 from dfo_spec_kit.identity import canonicalize as canonicalize_bytes
 from fastapi import APIRouter, Depends, Request, Response
 
+from dfo_apis.contract import document
 from dfo_apis.datasets.identities.import_v1 import (
     Held,
     Reference,
@@ -139,8 +140,12 @@ from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize, prepare_definition
 from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.checks import json_body
-from dfo_apis.v2.contract import document
-from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definition
+from dfo_apis.v2.datasets import (
+    between_parties,
+    dataset_body,
+    served_definition,
+    stored_definition,
+)
 from dfo_apis.v2.derive import check_held_inputs, check_restored, derive_definition
 from dfo_apis.v2.edit_checks import (
     EditChecks,
@@ -151,7 +156,13 @@ from dfo_apis.v2.edit_checks import (
 )
 from dfo_apis.v2.edits import without_declared_unit
 from dfo_apis.v2.jobs import json_response
-from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
+from dfo_apis.v2.known import (
+    DatasetMoved,
+    KnownDefinition,
+    dataset_unknown,
+    missing_input_code,
+    registered_dataset,
+)
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
@@ -259,10 +270,16 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
                     tx, withdrawn.withdrawal, pointer=f"{inputs_at}/inputs/{withdrawn.name}/version"
                 ) from None
         except InputMissing as missing:
-            raise _input_missing(missing, canonical=canonical, at=inputs_at) from None
+            raise _input_missing(missing, at=inputs_at) from None
     serving = serving_release(runtime)
+    observed_between_parties = between_parties(runtime)
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        content = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
+        content = dataset_body(
+            tx,
+            served_definition(tx, dataset_id),
+            serving=serving,
+            observed_between_parties=observed_between_parties,
+        )
     if whole is not None:
         content["whole"] = whole
     if stored is V2Stored.NEW:
@@ -542,15 +559,17 @@ def _options_definition(
         return options_definition(stored, options, base_id=known.dataset.id)
 
 
-def _input_missing(missing: InputMissing, *, canonical: bytes, at: str) -> ProblemError:
-    """The `404 dataset_unknown` of an input the store found missing, at the input, or at its
-    `dataset` or `version` for a fixed input, under `at`, the derive or the definition."""
+def _input_missing(missing: InputMissing, *, at: str) -> ProblemError:
+    """The `404` of an input the store found missing (`known.missing_input_code`), at the
+    input, or at its `dataset` or `version` for a fixed input, under `at`, the derive or the
+    definition."""
     pointer = f"{at}/inputs/{missing.name}"
-    value = json.loads(canonical)["inputs"][missing.name]
-    if isinstance(value, dict):
-        pointer += "/version" if value["version"] == missing.input_id else "/dataset"
+    if missing.member is not None:
+        pointer += f"/{missing.member}"
     return ProblemError(
-        "dataset_unknown", detail=f"{missing.input_id} is not stored.", pointer=pointer
+        missing_input_code(missing),
+        detail=f"{missing.input_id} is not stored.",
+        pointer=pointer,
     )
 
 

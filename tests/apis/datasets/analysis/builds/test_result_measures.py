@@ -5,22 +5,24 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import Lines, output_lines
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
+from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, as_built, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _measures_by_place
 from tests.apis.datasets.frames.test_groupby import _profile
+from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 type _Steps = Sequence[Mapping[str, Any]]
@@ -65,8 +67,7 @@ class _Datasets(OwnInputs, StoredVersions):
         name = _name(version_id)
         if version_id not in self.stored_inputs.versions:
             base = self.bases_of.get(name)
-            self.stored_inputs.versions[version_id] = cast(
-                Any,
+            self.stored_inputs.versions[version_id] = as_built(
                 SimpleNamespace(
                     dataset_id=_dataset(name),
                     version_id=version_id,
@@ -75,8 +76,10 @@ class _Datasets(OwnInputs, StoredVersions):
                     else {each: _version(each).version_id for each in self.read_by(name)},
                     resolved_periods=None,
                     manifest=None if base is None else {"trace": _counts([base])},
-                    facts={},
+                    facts=facts_of(),
                 ),
+                code_index=self.groupby_index,
+                known=None if base is not None else self.evaluated_when_stored(name).known,
             )
         return self.stored_inputs.versions[version_id]
 
@@ -114,17 +117,23 @@ class _Datasets(OwnInputs, StoredVersions):
         name = _name(version.dataset_id)
         if name in self.bases_of:
             return self.bases_of[name]
-        return replace(self, gone=frozenset(), stored_inputs=no_store()).run(self.stored[name])
+        return self.evaluated_when_stored(name).frame
 
-    def run(self, steps: _Steps) -> Frame:
+    def evaluated_when_stored(self, name: str) -> Evaluation:
+        """The run that made the result `name`, whose definitions were all there."""
+        source = replace(self, gone=frozenset(), stored_inputs=no_store())
+        return source.evaluated(self.stored[name])
+
+    def rows_of_steps(self, steps: _Steps) -> Frame:
+        return self.evaluated(steps).frame
+
+    def evaluated(self, steps: _Steps) -> Evaluation:
         definition, lines = self.tree(steps)
         source = self.reading(definition)
         request = derived_request(
             definition, versions={name: _version(name) for name in lines}, lines=lines
         )
-        return compute_analysis(
-            request, source=source, memberships=source.memberships
-        ).evaluation.frame
+        return compute_analysis(request, source=source, memberships=source.memberships).evaluation
 
 
 def _read(steps: _Steps) -> list[str]:
@@ -207,7 +216,7 @@ def _answer(source: _Datasets, steps: _Steps) -> Any:
     """The rows of `steps`, less the names their sums and steps have and the columns a build does
     not store, or the refusal of them."""
     try:
-        rows = source.run(steps).table.to_pylist()
+        rows = source.rows_of_steps(steps).table.to_pylist()
     except AnalysisRefused as refused:
         fix = refused.refusal.fix
         return refused.code, fix.get("reason"), fix.get("two_measures")

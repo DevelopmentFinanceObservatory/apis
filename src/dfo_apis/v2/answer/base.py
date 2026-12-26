@@ -25,6 +25,7 @@ from datetime import date
 from functools import partial
 from typing import Any
 
+from dfo_apis.contract import code_rules, document
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
@@ -45,7 +46,6 @@ from dfo_apis.v2.answer.projection import (
 )
 from dfo_apis.v2.answer.request_map import BaseRequest
 from dfo_apis.v2.builds import stored_dataset
-from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.known import DatasetMoved
 from dfo_apis.v2.naming import Named, named_ids, quarantined_named
 from dfo_apis.v2.problems import ProblemError

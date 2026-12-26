@@ -24,6 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
@@ -34,7 +35,7 @@ from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication, publisher_names
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
+from dfo_apis.datasets.serving.builds.facts import trace_facts
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
@@ -51,6 +52,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     Superseded,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_MAX_ATTEMPTS,
@@ -63,10 +65,19 @@ from dfo_apis.datasets.versions.manifests import stored_description, version_des
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.wire.records.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.stores.database import store as store_module
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.stored_facts import (
+    BUILD_RULES,
+    BuildFacts,
+    CheckFacts,
+    VariableFacts,
+    public_facts,
+    served_periods,
+)
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -82,6 +93,7 @@ from dfo_data_tools.indexes.binding.release import (
     current_release,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -93,6 +105,7 @@ from tests.apis.datasets.serving.builds._support import (
     REFRESH_DATE,
     DirectoryObjects,
     _built,
+    _built_facts,
     _claimed,
     build_deps,
     publish_registered,
@@ -109,7 +122,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.support import contract
+from tests.apis.v2.support import contract, facts_of, stored_facts_errors
 
 pytestmark = [
     pytest.mark.live,
@@ -241,7 +254,8 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
     """The stored facts, with the members the version row and route 8 add, validate against
     the contract's `VersionFacts`, every observed number is a row value, and the CSV has every
     enrichment column."""
-    facts = dict(version.facts)
+    assert not stored_facts_errors(version.facts)
+    facts = public_facts(version.facts)
     files = cast("dict[str, dict[str, object]]", facts["files"])
     assert files == {
         file_format: {
@@ -250,7 +264,6 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
         }
         for file_format in ("csv", "parquet")
     }
-    assert facts["facts_format"] == 1
     body = facts | {
         "id": version.version_id,
         "dataset": {"id": version.dataset_id, "href": f"/v2/datasets/{version.dataset_id}"},
@@ -963,7 +976,7 @@ def test_a_source_the_release_moved_marks_the_published_dataset_stale(store, job
     )
 
     assert isinstance(outcome, Published)
-    assert (outcome.latest, outcome.stale) == (True, True)
+    assert outcome.latest
     assert _dataset(store, dataset).stale_at is not None
 
 
@@ -981,7 +994,7 @@ def test_an_older_serving_release_leaves_the_published_head_fresh(store, jobs):
     )
 
     assert isinstance(outcome, Published)
-    assert (outcome.latest, outcome.stale) == (True, False)
+    assert outcome.latest
     assert _dataset(store, dataset).stale_at is None
 
 
@@ -997,7 +1010,7 @@ def test_a_release_that_moved_another_source_leaves_the_published_head_fresh(sto
     )
 
     assert isinstance(outcome, Published)
-    assert (outcome.latest, outcome.stale) == (True, False)
+    assert outcome.latest
     assert _dataset(store, dataset).stale_at is None
 
 
@@ -1023,7 +1036,7 @@ def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(st
     )
 
     assert isinstance(again, Published)
-    assert (again.inserted, again.latest, again.stale) == (False, True, False)
+    assert (again.inserted, again.latest) == (False, True)
     head = _dataset(store, dataset)
     assert head.head_sources_read_at == head.head_read_at == start + timedelta(hours=1)
     with store.transaction() as tx:
@@ -1031,6 +1044,119 @@ def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(st
         recorded = v2.get_head(tx, dataset)
     assert recorded is not None
     assert recorded.sources == second
+
+
+def _stating(caution: str, *, check: CheckFacts | None = None, amount: str = "USD") -> dict:
+    """The facts of a build of the same rows that states `caution`, and `amount` of a variable."""
+    variables = {"SV": VariableFacts(amount=SeriesAmount(amount, "current"))}
+    return {
+        **_built_facts(),
+        "warnings": [{"code": "amounts_overlap", "severity": "warn", "detail": caution}],
+        "build": BuildFacts(rules=BUILD_RULES, check=check, variables=variables).document,
+    }
+
+
+@pytest.mark.parametrize("kind", ["base", "derived", "imported"])
+def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, jobs, kind):
+    """The rows, the files and what the files rest on stay, unless the build knows the rows by other
+    amounts, which the files name them by. A base build checks the list of places, and a derived one
+    its amounts."""
+    settled = CheckFacts(rules=SHARED_AMOUNTS_RULES) if kind == "derived" else None
+    deps = build_deps(store)
+    dataset = register_definition(deps)
+    inputs = {}
+    if kind == "derived":
+        base = register_definition(deps, window={"kind": "latest"})
+        input_id = "cv_" + "b" * 32
+        built = _built(base, version_id=input_id, read_at=datetime.now(UTC))
+        publish_registered(store, job=_claimed(jobs, base), built=built, serving=None)
+        inputs = {"aid": input_id}
+
+    def publish(facts: dict, *, mode: str = rebuild_mode(_A), **fields) -> None:
+        name = f"{_A}/{len(_sql('SELECT 1 FROM datasets.operation'))}/data.csv"
+        files = {"csv": RecordedFile(object_name=name, bytes=1, sha256="0")}
+        built = _built(
+            dataset,
+            read_at=datetime.now(UTC),
+            facts=facts,
+            files=files,
+            inputs=inputs,
+            **fields,
+        )
+        job = _claimed(jobs, dataset, mode=mode)
+        outcome = publish_registered(store, job=job, built=built, serving=None)
+        assert isinstance(outcome, Published)
+
+    publish(_stating("first", check=settled), mode="latest")
+    if kind == "imported":
+        _sql("UPDATE datasets.v2_version SET release = NULL WHERE id = %s", _A)
+    stored = _version(store, _A)
+
+    open_check = CheckFacts(rules=SHARED_AMOUNTS_RULES, tries=1) if kind == "derived" else None
+    unchecked = _stating("not checked", check=open_check)
+
+    publish(unchecked, scope_unsettled=kind != "derived")
+    assert _version(store, _A) == stored
+
+    # A figure listed as wrong is stated at once, and the caution goes when it is listed no more.
+    wrong = {"code": FIGURES_DIFFER, "severity": "warn", "detail": "listed"}
+    listed = {**unchecked, "warnings": [*unchecked["warnings"], wrong]}
+    publish(listed, scope_unsettled=kind != "derived")
+    cautioned = {**stored.facts, "warnings": [*stored.facts["warnings"], wrong]}
+    assert _version(store, _A) == replace(stored, facts=cautioned)
+    # Neither does it hold back the rules the rows are made under, which the next build is due for.
+    _sql("UPDATE datasets.v2_version SET facts = facts #- '{build,rules}' WHERE id = %s", _A)
+    publish(unchecked, scope_unsettled=kind != "derived")
+    assert _version(store, _A) == stored
+
+    periods = {"latest_years": [{"stat_var": "dcid:SV", "served": 2024}]}
+    publish(_stating("second", check=settled), resolved_periods=periods)
+
+    again = _version(store, _A)
+    assert [each["detail"] for each in again.facts["warnings"]] == ["second"]
+    assert (again.files, again.resolved_periods) == (stored.files, periods)
+    if kind != "imported":
+        # A build completes a row that no release built, and restates any other.
+        assert again.facts["build"] == stored.facts["build"]
+
+    other = _stating("not checked", check=open_check, amount="local")
+    publish(other, scope_unsettled=kind != "derived")
+
+    named = _version(store, _A)
+    assert named.files != again.files
+    facts = cast("dict[str, Any]", named.facts)
+    assert facts["build"]["variables"] == other["build"]["variables"]
+    assert [each["detail"] for each in facts["warnings"]] == ["second"]
+    assert named.resolved_periods == periods
+
+
+def test_a_publication_ends_with_its_job_and_reads_no_staleness(store, jobs, monkeypatch):
+    """The transaction holds the retention lock and the row locks until it ends."""
+    deps = build_deps(store)
+    base = register_definition(deps)
+    derived = register_definition(deps, window={"kind": "latest"})
+    publish_registered(
+        store,
+        job=_claimed(jobs, base),
+        built=_built(base, read_at=datetime.now(UTC)),
+        serving=None,
+    )
+    job = _claimed(jobs, derived)
+    built = _built(
+        derived, version_id="cv_" + "b" * 32, read_at=datetime.now(UTC), inputs={"aid": _A}
+    )
+    statements: list[str] = []
+    fetch_all = store_module._LiveTransaction.fetch_all
+    monkeypatch.setattr(
+        store_module._LiveTransaction,
+        "fetch_all",
+        lambda tx, sql, params=(): statements.append(sql) or fetch_all(tx, sql, params),
+    )
+
+    outcome = publish_registered(store, job=job, built=built, serving=None)
+
+    assert isinstance(outcome, Published)
+    assert statements[-1].startswith("UPDATE datasets.operation SET state = 'done'")
 
 
 def test_a_stale_attempt_publishes_nothing(store, jobs):
@@ -1263,7 +1389,8 @@ def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
     assert _rows(store, objects, first.result_version) == [("2021", 100.0)]
     assert _rows(store, objects, newer.result_version) == [("2022", 100.0)]
     assert rebuilt.result_version == first.result_version
-    resolved = _version(store, newer.result_version).facts["resolved_periods"]
+    resolved = served_periods(_version(store, newer.result_version).resolved_periods)
+    assert resolved is not None
     assert (resolved["period"], resolved["rule"]) == ("2022", "latest")
 
 
@@ -1345,15 +1472,15 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "45d52e4593788d329c4b9d925d0351f4e2c25f21d204c6afebb2ae4e5930128e",
+        "23609be7a8952d143794bf39d5f07aa1145e3ed3d8630dfce7e8ade11d1867f0",
         "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
     ),
     "kept": (
-        "7fb04dfcf410dd0ac64c02d6c8ff44d6344fb38aeb7b6daef13cb7202b6f9f81",
+        "9c74c8530c7ce0788d91104085273c7489922b2e397b692c2b794a9f08878a6e",
         "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
     ),
     "left_out": (
-        "6328a11e15b1817b6297b7754092f8a5505402c38eca34f12988e1eb1b619e2d",
+        "851883aac71d55640079030776e1d393f3ae206f184406eed1f9fa8959f7ce59",
         "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
     ),
 }
@@ -1654,12 +1781,7 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
         release="e" * 64,
         release_read_at=start - timedelta(hours=1),
         files={"csv": RecordedFile(object_name="cv/job.2/data.csv", bytes=2, sha256="1")},
-        facts={
-            "facts_format": FACTS_FORMAT,
-            "rows": 1,
-            "rows_sha256": "0" * 64,
-            "series": [{"label": "Kenya renamed"}],
-        },
+        facts=facts_of(rows=1, rows_sha256="0" * 64, series=[{"label": "Kenya renamed"}]),
         sources=sources,
         window_end={"window": {"end": "2024"}},
     )

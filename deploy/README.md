@@ -544,7 +544,7 @@ The run withdraws the version and every version derived from it in one transacti
 
 ### Rebuild after a build fix
 
-A fix to the code that builds versions leaves the versions already stored as they are. A base head is built again within 24 hours or 7 days, when its window passes and a request arrives, but a derived head has no age limit: until one of its inputs moves, it is served as it was stored. Run `admin mark-stale` after such a fix. Pass as `--before` the instant the rollout finished, when no instance of the old image takes requests or jobs any more. An earlier instant leaves out what the old image built during the rollout, and an instant in the future is refused.
+A fix to the code that builds versions leaves the versions already stored as they are. A base head is built again within 24 hours or 7 days, when its window passes and a request arrives, but a derived head has no age limit: until one of its inputs moves, it is served as it was stored. A fix that reaches the rows of every dataset raises `BUILD_RULES` in `stores/database/stored_facts.py`, and each head made under a lower number is then built again on its next request or daily run. An edit of `series_prices.toml`, or of the UN declarations or exclusions in `registry.toml`, needs neither: it makes due the heads over the series it changes. For a fix that reaches some heads alone, run `admin mark-stale`. Pass as `--before` the instant the rollout finished, when no instance of the old image takes requests or jobs any more. An earlier instant leaves out what the old image built during the rollout, and an instant in the future is refused.
 
 For example, an image stores the growth of some series with no rows. Once the fixed image serves everywhere, count the heads to mark:
 
@@ -572,7 +572,7 @@ The run never marks a dataset under a [takedown block](takedown.md), nor one der
 
 A withdrawn head without a block had its block lifted, or its source was corrected before the takedown. The run does not mark it, but a mark on a dataset it follows makes it stale too, and `withdrawn_stale` counts those. The next request builds such a dataset, and publishes a new version if the rows differ from the withdrawn ones.
 
-The daily `reconcile-slot-holds` run queues the marked datasets that live shares read while `DFO_V2_LIVE_SLOT_PASS` and `DFO_V2_KEEPING` are on, and it and `refresh-live-components` queue those that live components read while `DFO_V2_COMPONENT_WRITES` is on. A run stops queueing once `backlog_max` jobs are live (`DATASETS_OPERATION_BACKLOG_MAX`, 20 by default), and the next daily run goes on with the oldest, so `live_rebuilds` far above that cap takes several days. To go faster, run the two tasks by hand as the queue drains.
+The daily `reconcile-slot-holds` run queues the marked datasets that live shares read while `DFO_V2_LIVE_SLOT_PASS` and `DFO_V2_KEEPING` are on, and it and `refresh-live-components` queue those that live components read while `DFO_V2_COMPONENT_WRITES` is on. A run stops queueing once `backlog_max` jobs are live (`DATASETS_OPERATION_BACKLOG_MAX`, 20 by default), and the next daily run goes on with the oldest, so `live_rebuilds` far above that cap takes several days. Then each of the two tasks queues, in the places left, the check for amounts counted twice of at most 100 calculated versions that a card, a share or a citation keeps (`upkeep.enqueue_pinned_checks`), the longest unchecked first. A `datasets_pinned_checks_left` line counts those a full backlog left to the next run, and is no failure. To go faster, run the two tasks by hand as the queue drains.
 
 A build that gives other rows publishes a new `cv_`, and the old version still opens at its own link until it expires. Withdraw it with `admin takedown` if nobody should read it. A dataset whose input is fixed to a version goes on reading that version, so post it again over the new one.
 
@@ -1187,12 +1187,15 @@ A mapped live card follows v1's rules on a later version until its selection or 
 
 A share's page on the website empties a slot that no card it shows names, as `shareForViewer` in the website's `src/lib/chat/sharePrune.ts` decides from the share's payload. `share_slots.py` holds the same rule, and `tests/apis/presentation/components/share_slots.json` holds the cases for both. A share with such a slot in any of its revisions is deferred before its page is written. A payload that lists no cards hides none, and a deleted share still maps, since its component page is not published.
 
+A share's page takes the arrangement that the share saved as its `layout`, when the layout can state the arrangement exactly: `share_layout.py` holds the rule, which gives what the website's `pageLayoutOf` gives. Otherwise the page maps without a layout, and the website keeps the share's link on its v1 page. The layout is stored when the share is mapped, so a page mapped earlier has one only once its share changes.
+
 A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A share mapped earlier can be deferred for a later revision. Its component page then gains nothing from that revision, and a card its owner took off is still withdrawn from it. So is a card that another one replaced in its slot, and the slot gets a component of its own again once the share maps. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. Each later run lists it as `unchanged` until the frame is back. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
 
 - One `legacy_component_stays_on_v1` warning for each id that stays, and for each mapped share with `slot_not_shown`, with `digest`, `kind`, `mode` (`live`, `snapshot`, or `card` for a card itself), `result`, `code` and `detail`. A share's line also gives its first `slot` that shows a card and that card's `card_digest`.
 - One `legacy_component_states_differently` line for each mapped id whose sources or warnings differ, with the same `digest`, `kind`, `mode`, `slot` and `card_digest`, and `differences` (`sources_differ`, `warnings_differ`).
+- One `legacy_component_without_layout` warning for each share whose saved arrangement gives its page no layout, with the same `digest`, `kind`, `mode`, `slot` and `card_digest`, and the reason as `layout`.
 - One `legacy_component_mapping` line for each batch, with `mapped`, `deferred`, and `ids_left`, which is true while later ids remain. An `unchanged` id is in neither count.
-- One `legacy_component_mapping_counts` line at the end, which counts the ids by `result`, `code`, `kind` and `mode`. `result` is `mapped`, `repaired` (given the intent it lacked), `unchanged` (mapped earlier, and still without one) or `deferred`. Its `stated_differences` counts the ids whose sources or warnings differ by `difference`, `kind` and `mode`.
+- One `legacy_component_mapping_counts` line at the end, which counts the ids by `result`, `code`, `kind` and `mode`. `result` is `mapped`, `repaired` (given the intent it lacked), `unchanged` (mapped earlier, and still without one) or `deferred`. Its `stated_differences` counts the ids whose sources or warnings differ by `difference`, `kind` and `mode`. Its `layouts` counts the mapped shares by `layout`, `kind` and `mode`, where `stored` is a page that got its layout.
 
 | `code` | Why the id stays on v1 | What to do |
 | --- | --- | --- |
@@ -1212,6 +1215,17 @@ A deferred id is unchanged: its link opens on its v1 page with the numbers it sh
 | `frame_gone`, `result` `mapped` or `unchanged` | The id is mapped, but an item has no rows or no intent on `/v2`, because a frame it is shown on expired or was withdrawn | Nothing. It does not change the exit code |
 | `frame_gone`, `result` `deferred` | A share shows a card on a frame that expired or was withdrawn, and the card got its intent before the share was made, so the drawing there was never compared | Leave it. It maps once a rebuild brings the frame back |
 | `no_figures` | The id is mapped, but an item is a note or source card, which has no rows | Nothing. It does not change the exit code |
+
+No `layout` reason changes the exit code, and none needs an action:
+
+| `layout` | Why the page has no layout |
+| --- | --- |
+| `not_saved` | The share has several cards and saved no arrangement |
+| `cards_unlike_items` | The share's page shows a card that is no item of the component page, such as a text card |
+| `card_not_placed` | A card has no saved size, or no place in the saved lines |
+| `item_order` | The cards read in another order than the share's slots, which is the order of the page's items |
+| `spare_height_unknown` | The share has a key number and saved no `pads`, so only a browser can tell how much of the card's height is empty |
+| `size_unsupported` | A size is no whole number of cells, or is outside the bounds of `ComponentLayoutCardRequest` |
 
 ### Files with the names
 

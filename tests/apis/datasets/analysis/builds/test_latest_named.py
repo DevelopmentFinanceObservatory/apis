@@ -8,16 +8,19 @@ from collections.abc import Mapping, Sequence
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import tree_lines
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.anchor import Newer, ResolvedPeriods
 from dfo_analysis_engine.run.evaluate import Evaluation
-from dfo_apis.datasets.analysis.builds import build as builds
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import base_lines, tree_lines
+from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
+from dfo_apis.datasets.analysis.builds.findings import (
+    keys_left_out,
+)
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from tests.apis.datasets.analysis.builds._inputs import no_store
+from tests.apis.datasets.analysis.builds._inputs import no_store, warnings_of
 from tests.apis.datasets.analysis.builds.test_tree import _A, _B, _Stored
 from tests.apis.v2.support import schema_errors
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
@@ -358,8 +361,8 @@ def test_named_places_have_a_latest_year_where_no_year_is_held_by_half():
 def test_a_step_over_the_latest_year_names_who_it_leaves_out(step):
     definition, evaluation = _evaluated({"a": _LAPSED}, [step], listed={"a": [*_LAPSED]}, asks=True)
 
-    [warning] = builds.keys_left_out_warnings(
-        builds.keys_left_out(evaluation, definition=definition),
+    [warning] = warnings_of(
+        keys_left_out(evaluation, definition=definition),
         sides=Sides(definition["steps"], {}),
         fields={},
     )
@@ -418,8 +421,8 @@ def test_who_had_no_aid_figure_in_the_latest_year_is_told_by_donor(lacking, word
     frame = Frame.build(role_keys=[*roles, *kinds], rows=rows)
     definition, evaluation = _evaluated({"a": frame}, [_TOP], listed={"a": [*donors]}, asks=True)
 
-    [warning] = builds.keys_left_out_warnings(
-        builds.keys_left_out(evaluation, definition=definition),
+    [warning] = warnings_of(
+        keys_left_out(evaluation, definition=definition),
         sides=Sides(definition["steps"], {}),
         fields={f"country/{code}": {"label": name} for code, name in donors.items()},
     )

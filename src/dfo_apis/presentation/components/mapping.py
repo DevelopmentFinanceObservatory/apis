@@ -26,6 +26,7 @@ from dfo_apis.presentation.components.mapped_card import (
     StatedDifference,
     mapped_intent,
 )
+from dfo_apis.presentation.components.share_layout import LayoutCode, share_layout
 from dfo_apis.presentation.components.share_slots import unshown_slots
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import (
@@ -34,6 +35,7 @@ from dfo_apis.presentation.components.write import (
     IntentAbandoned,
     LegacyProjection,
     PageItem,
+    page_layout,
     write_component,
 )
 from dfo_apis.presentation.store import v2_components
@@ -81,6 +83,10 @@ type Undrawn = Literal["no_figures", "frame_gone"]
 no intent, since its drawing on that frame cannot be compared (`frame_gone`). The website keeps
 a link that shows one on its v1 page."""
 
+type Reading = Literal["stored"] | LayoutCode
+"""What the map made of the arrangement a share saved: the layout of its page (`stored`), or why
+the page has none."""
+
 _SLOTS_CHECKED = "legacy_slots_checked"
 """Set in the state of a page whose share has no slot that `unshown_slots` finds."""
 
@@ -95,7 +101,8 @@ class Outcome:
     `deferred`. `code` says why the id stays on v1: a `DeferralCode`
     when `result` is `deferred`, and an `Undrawn` for a mapped id with an item that `/v2` draws
     without rows or an intent. `stated` names what `/v2` states otherwise about the data of the
-    drawings the id shows. `slot` and `card_id` are a share's first slot that shows a card, and
+    drawings the id shows. `layout` is the `Reading` of a share that this run mapped.
+    `slot` and `card_id` are a share's first slot that shows a card, and
     that card. `old_id` and `card_id` open a page, so a log states them only through `named`."""
 
     old_id: str
@@ -105,6 +112,7 @@ class Outcome:
     code: DeferralCode | Undrawn | None = None
     detail: str = ""
     stated: tuple[StatedDifference, ...] = ()
+    layout: Reading | None = None
     slot: int | None = None
     card_id: str | None = None
 
@@ -137,6 +145,15 @@ def stated_counts(outcomes: Iterable[Outcome]) -> list[dict[str, object]]:
     return [
         {"difference": name, "kind": kind, "mode": mode, "count": count}
         for (name, kind, mode), count in sorted(counts.items())
+    ]
+
+
+def layout_counts(outcomes: Iterable[Outcome]) -> list[dict[str, object]]:
+    """The mapped shares with a `Reading`, counted by `Reading`, kind and mode."""
+    counts = Counter((o.layout, o.kind, o.mode) for o in outcomes if o.layout is not None)
+    return [
+        {"layout": layout, "kind": kind, "mode": mode, "count": count}
+        for (layout, kind, mode), count in sorted(counts.items())
     ]
 
 
@@ -297,7 +314,8 @@ def map_components(
     card with a frame that is gone maps without an intent, and v1's reader still draws it. A
     card mapped earlier without an intent gets one in its stored revisions, under the same
     check. A share with a filled slot that its page never draws is deferred. One mapped earlier is
-    named and left as it is. With `dry_run` the same ids go through the same reads and
+    named and left as it is. A share's page is stored with the share's arrangement as its layout
+    (`share_layout`). With `dry_run` the same ids go through the same reads and
     checks, and nothing is written. The batch ends early once `time.monotonic()` passes
     `stop_at`.
 
@@ -370,7 +388,8 @@ def map_components(
                 outcomes.append(outcome(result="unchanged", code="slot_not_shown", detail=unshown))
             # An unchanged id is listed while its link stays on v1.
             elif result in {"mapped", "repaired"} or (result == "unchanged" and undrawn):
-                outcomes.append(outcome(result=result, code=undrawn, stated=stated))
+                layout = mapper.readings.get(old_id)
+                outcomes.append(outcome(result=result, code=undrawn, stated=stated, layout=layout))
         if stop_at is not None and monotonic() >= stop_at:
             break
     more = bool(candidates) and old_id != candidates[-1]["old_id"]
@@ -579,6 +598,8 @@ class _Mapper:
     )
     # The stored revisions, by component and revision, that keep v1's reader after `repair`.
     without_intent: set[tuple[str, int]] = field(default_factory=set)
+    # What this run made of each share's arrangement.
+    readings: dict[str, Reading | None] = field(default_factory=dict)
 
     def source(self, old_id: str, *, kind: LegacyKind) -> _Source:
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
@@ -649,6 +670,9 @@ class _Mapper:
             }
             if source.deleted_at is None:
                 state[_SLOTS_CHECKED] = True
+                # The share holds the arrangement of its head alone.
+                if revision == source.head and (cards := self.read_layout(old_id, row, slots)):
+                    state["layout"] = page_layout([item.id for item in items], cards)
             if live:
                 state["legacy_saved_items"] = [
                     {
@@ -681,6 +705,18 @@ class _Mapper:
             self.withdraw_share_slots(source.old_id)
         assert source.mapped_id is not None
         return source.mapped_id
+
+    def read_layout(
+        self, old_id: str, share: Row, slots: Sequence[Row]
+    ) -> list[dict[str, object]] | None:
+        """The layout that the arrangement of the share gives its page, noted in `readings`."""
+        filled = [cast(int, slot["slot"]) for slot in slots if slot["component_id"] is not None]
+        layout = share_layout(cast(str, share["kind"]), share["payload"], filled)
+        if isinstance(layout, list):
+            self.readings[old_id] = "stored"
+            return layout
+        self.readings[old_id] = layout
+        return None
 
     def unshown(self, old_id: str) -> str:
         """The filled slots of the share that its page on the website never draws, in words, or
@@ -894,7 +930,7 @@ class _Mapper:
     def read_share_revision(self, old_id: str, revision: int) -> tuple[Row, list[Row]]:
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             row = tx.fetch_one(
-                "SELECT s.mode, s.title, r.created_at FROM presentation.share s "
+                "SELECT s.kind, s.mode, s.title, s.payload, r.created_at FROM presentation.share s "
                 "JOIN presentation.share_revision r ON r.share_id = s.id "
                 "WHERE s.id = %s AND r.revision = %s",
                 (old_id, revision),

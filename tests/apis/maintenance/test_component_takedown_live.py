@@ -56,9 +56,10 @@ from dfo_apis.stores.database.definition_rows import DeadlinePassed
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, NO_FACTS, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
+from dfo_apis.v2.component_edits import merged_state
 from dfo_apis.v2.component_render import LegacyFrames
-from dfo_apis.v2.component_writes import _merged, _visible_members
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.page_items import visible_members
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
@@ -99,7 +100,7 @@ from tests.apis.stores.database.live_database import (
     connect_live,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.support import ComponentClient
+from tests.apis.v2.support import ComponentClient, facts_of
 from tests.apis.v2.test_component_write_routes_live import (
     SavedFrames,
     saved_card_reader,  # noqa: F401 (fixture)
@@ -2880,7 +2881,7 @@ def _edit_selection(presentation, component_id, version):
     """Store the revision that an edit of the selection makes, now drawn on `version`."""
     with presentation.transaction() as tx:
         current = component_revision(tx, component_id)
-        state = _merged(current, {"select": {"limit": 1}})
+        state = merged_state(current, {"select": {"limit": 1}})
         assert "legacy_component_id" not in state
         tx.execute(
             "INSERT INTO presentation.v2_component_revision "
@@ -2926,8 +2927,7 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     if edited:
         _edit_selection(presentation, slot, _OTHER)
     with presentation.transaction() as tx:
-        [member] = _visible_members(tx, None, [slot], component_id=page)
-    assert member.id == slot
+        assert set(visible_members(tx, None, {slot: 0}, page_id=page)) == {slot}
 
     status, line, _ = _withdraw_lines(capsys, card)
     assert (status, {card, page, slot} <= set(line["purge_tags"])) == (0, True)
@@ -2941,9 +2941,8 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     assert (shown.status_code, shown.json()["items"]) == (200, [slot])
     assert _FIGURE not in shown.text
     assert client.get("/v2/components", params={"listed": "true"}).json()["items"] == []
-    with presentation.transaction() as tx, pytest.raises(ProblemError) as unavailable:
-        _visible_members(tx, None, [slot], component_id=page)
-    assert unavailable.value.code == "not_found"
+    with presentation.transaction() as tx:
+        assert visible_members(tx, None, {slot: 0}, page_id=page) == {}
 
     def patch(component, change, caller, etag):
         merge = {"If-Match": etag, "Content-Type": "application/merge-patch+json"}
@@ -2958,7 +2957,9 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
         assert (refused.status_code, refused.json()["code"]) == answer
     revision = writer_fixtures._component(presentation, slot)["current_revision"]
     etag = client.get(f"/v2/components/{page}", headers=headers).headers["etag"]
-    fixed = patch(page, {"fix": True}, headers, etag)
+    fixed = client.post(
+        f"/v2/components/{page}/fix", json={}, headers={**headers, "If-Match": etag}
+    )
     assert fixed.status_code == 200, fixed.text
     assert writer_fixtures._component(presentation, slot)["current_revision"] == revision
 
@@ -3152,6 +3153,47 @@ def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
     assert title() == _FIGURE
     _takedown(store, copies, presentation)
     assert title() is None
+
+
+def test_a_copy_of_a_card_takes_no_title_that_its_reads_leave_out(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    """A copy is made in v2, so nothing takes its title away later."""
+    from dfo_apis.v2 import component_edits, component_writes
+
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(presentation, "liveOneA", version=_DERIVED, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    card = mapping.mapped_component_id(presentation, "liveOneA:1")
+    assert card is not None
+    _edit_selection(presentation, card, _OTHER)
+    with presentation.transaction() as tx:
+        # A share edited in v2 leaves its cards to any page.
+        tx.execute("UPDATE presentation.v2_component_map SET authority = 'v2'")
+    _takedown(store, copies, presentation)
+    owner = install_signer(tmp_path, monkeypatch)(sub="account")
+    client = _component_client(store, presentation, tmp_path)
+    # The fixture's versions have no files, so the write stops at what it would store.
+    stored = []
+
+    def stop(*, edits, **_kwargs):
+        stored.extend(edits)
+        raise ProblemError("service_unavailable")
+
+    monkeypatch.setattr(component_edits, "_check_selection", lambda *args, **kwargs: None)
+    monkeypatch.setattr(component_writes, "write_components", stop)
+    with presentation.transaction() as tx:
+        current = component_revision(tx, card)
+    assert current.editing_state["title"] == _FIGURE
+    item = {"from": card, "revision": current.revision, "saved": True, "text": "Mine"}
+    client.post(
+        "/v2/components",
+        json={"kind": "page", "items": [item]},
+        headers=owner | {"Idempotency-Key": "a" * 16},
+    )
+    copy, _page = stored
+    assert copy.editing_state["text"] == "Mine" and "title" not in copy.editing_state
 
 
 def test_a_card_loses_its_title_to_a_takedown_during_the_payload_reads(
@@ -3658,12 +3700,12 @@ def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
             (unrelated, twin_dataset, "b", {}),
             (gone, _DATASET, "a", {}),
         ):
-            facts = {"rows_sha256": rows * 64}
+            facts = facts_of(rows_sha256=rows * 64)
             copy = replace(seed, version_id=version, dataset_id=dataset, facts=facts, inputs=inputs)
             v2_versions.insert_version(tx, copy)
         tx.execute(
             "UPDATE datasets.v2_version SET facts = %s WHERE id = ANY(%s)",
-            (json.dumps({"rows_sha256": "a" * 64}), [_INPUT, _DERIVED, _OTHER]),
+            (json.dumps(facts_of(rows_sha256="a" * 64)), [_INPUT, _DERIVED, _OTHER]),
         )
         tx.execute(
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
@@ -3768,7 +3810,7 @@ def _record_rows(store, rows):
         for version, digit in rows.items():
             tx.execute(
                 "UPDATE datasets.v2_version SET facts = %s WHERE id = %s",
-                (json.dumps({"rows_sha256": digit * 64}), version),
+                (json.dumps(facts_of(rows_sha256=digit * 64)), version),
             )
 
 
@@ -3867,7 +3909,7 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
     from dfo_apis.maintenance import upkeep
 
     with store.transaction() as tx:
-        tx.execute("UPDATE datasets.v2_version SET facts = '{}'")
+        tx.execute("UPDATE datasets.v2_version SET facts = %s", (json.dumps(facts_of()),))
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
 
     def broken(*args, **kwargs):
@@ -3970,7 +4012,7 @@ def _store_v2_frame(store, copies, dataset, version, data, *, variable=_POPULATI
                 dataset_id=dataset,
                 files=files,
                 inputs={},
-                facts={"rows_sha256": hashlib.sha256(version.encode()).hexdigest()},
+                facts=facts_of(rows_sha256=hashlib.sha256(version.encode()).hexdigest()),
                 manifest={"trace": _traced(variable)},
             ),
         )

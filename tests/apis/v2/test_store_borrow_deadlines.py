@@ -130,9 +130,9 @@ def _chart_lineage(store: LiveDatasetStore) -> Any:
 
 
 def _component_read(store: LiveDatasetStore) -> Any:
-    """Routes 17 and 18 run their reads under `_run_read`'s timeout, bound as the deadline."""
+    """Routes 17 and 18 run their reads under `run_read`'s timeout, bound as the deadline."""
     return asyncio.run(
-        components._run_read(
+        components.run_read(
             components._sample,
             store=store,
             limit=1,
@@ -216,7 +216,7 @@ def test_a_committed_write_cut_at_its_settle_borrow_answers_as_written(
         "reserve",
         lambda *args, deadline, **kwargs: reserved.append(deadline),
     )
-    monkeypatch.setattr(write, "_commit_batch", lambda *args: ([committed], True))
+    monkeypatch.setattr(write, "_commit_batch", lambda *args: ([committed], True, None))
     source = _ExhaustedSource()
     store = _store(source)
 

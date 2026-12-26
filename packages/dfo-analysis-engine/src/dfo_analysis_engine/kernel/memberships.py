@@ -15,6 +15,7 @@ from enum import StrEnum
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.kernel.party_totals import PartyCells, PartyMembers
 
@@ -207,20 +208,35 @@ one, so that money given to it may be counted again as what the donor named last
 type GivesBilaterally = Callable[[str], bool]
 """Whether the donor named is a country, or a group of countries alone. It is asked once of each."""
 
-type Funds = Callable[[str, str, str], bool]
-"""Whether the donor named first is known to pay for what the donor named next gives, in the period
-named last, as a member state does for the European Union's aid. It decides which two donors a
-finding names, and never whether there is one."""
+
+class Pays(StrEnum):
+    """Whether a donor pays for what another donor gives."""
+
+    YES = "yes"
+    """It does, or a member of it does, as a member state for the European Union's aid."""
+    NO = "no"
+    """It gives the other nothing, so that no money of its own is counted again there."""
+    NOT_KNOWN = "not_known"
 
 
-SHARED_AMOUNTS_RULES = 5
+type Funds = Callable[[str, str, str], Pays]
+"""Whether the donor named first pays for what the donor named next gives, in the period named
+last."""
+
+type CountsPayment = Callable[[frozenset[str], str | None, frozenset[str], str | None], bool]
+"""Whether an amount of the variables and the recipient named first surely has all that its donor
+pays an organisation, and one of those named next all that the organisation gives. A recipient is
+`None` where the amounts name none."""
+
+
+SHARED_AMOUNTS_RULES = 7
 """The version of the rules by which a result is refused, or has a caution, for what its values add
 up: the checks of `run.amounts`, the facts of series, places and parties that they are given, and
 the refusal of amounts in the currencies of several places, or at a place whose series have no one
 base year (`run.checked_calls`), and the caution where that cannot be checked
 (`kernel.compared_units`). Whoever changes a check, or a declared fact such as a row of
-`NESTINGS` in the code index or of `series_prices.toml`, raises it in the same change where that
-alters what is refused or cautioned. A caller stores it with a result, so that one checked under
+`NESTINGS` in the code index, raises it in the same change where that alters what is refused or
+cautioned. A caller stores it with a result, so that one checked under
 earlier rules can be told."""
 
 
@@ -260,7 +276,7 @@ class Checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)]:
 @dataclass(frozen=True, slots=True)
 class CountedRows:
     """Rows of `source` that values of a frame count: `rows` are row numbers in `source`, whose
-    columns identify an amount (`run.amounts.amount_columns`), and `values`, beside each, the row number
+    columns identify an amount (`run.amounts.amount_columns`), beside its value and unit, and `values`, beside each, the row number
     in the frame of the value that counts it. `in_part` says that a value is no
     plain sum of them, as a mean or a share is not, and `taken` that they are taken away, as those
     of the side a difference subtracts are. `chosen` says that their values chose them among others,
@@ -389,6 +405,10 @@ class CountedTwice:
     counted again as what the other passed on (`SeriesRelated.gives` and `core`). `dimension` is then the
     donor's role column, the relation is `NOT_KNOWN`, and the two series may be one.
 
+    `funded` says that the first of the `donors`, or a member of it, surely pays for what the second
+    gives, and that the two series count the payment and what is made of it. Such a finding has no
+    doubt. How much is counted twice is not known, so it is not `certain`.
+
     `periods` are those of one amount that two sums added to each other both have, all of them in
     order, and empty in every other finding. The finding is then `certain`, its `series` are one
     variable twice, `EQUAL`, and `refs` its place or party twice. They are empty where it names none,
@@ -415,6 +435,7 @@ class CountedTwice:
     relation: SeriesRelation | None = None
     certain: bool = False
     donors: tuple[str, str] | tuple[()] = ()
+    funded: bool = False
     groups: tuple[str, ...] = ()
     periods: tuple[str, ...] = ()
     in_every_period: bool = False
@@ -423,9 +444,20 @@ class CountedTwice:
     @property
     def doubt(self) -> int:
         """How far the two are from being known to share an amount (`overlap_doubt`)."""
-        if self.certain:
+        if self.certain or self.funded:
             return 0
         return overlap_doubt(self.member, self.in_some_years)
+
+
+@dataclass(frozen=True, slots=True)
+class CoveringAmount:
+    """The one amount of `member`, a place or party of a finding that includes the other, which
+    covers both: its `value` in `unit`, of the variable `series`."""
+
+    member: str
+    value: float
+    unit: UnitCell | None
+    series: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -497,7 +529,8 @@ class SeriesFacts:
     donors for which the relation of one donor's amounts does not hold (`SeriesRelated.gives`),
     `receives_core` the recipients for which it does not (`SeriesRelated.core`), and
     `gives_bilaterally` the donors for which a fact of bilateral aid refuses
-    (`SeriesRelated.bilateral`). `funds` tells the donors that surely pay for what another gives.
+    (`SeriesRelated.bilateral`). `funds` tells the donors that pay for what another gives, and
+    `counts_payment` the amounts that surely have the payment and what is made of it.
     `at_one_date` tells the variables whose years do not add up.
 
     None has a default, since a check without one of them would find less and say nothing of it."""
@@ -508,6 +541,7 @@ class SeriesFacts:
     receives_core: ReceivesCore
     gives_bilaterally: GivesBilaterally
     funds: Funds
+    counts_payment: CountsPayment
     at_one_date: HeldAtOneDate
 
 

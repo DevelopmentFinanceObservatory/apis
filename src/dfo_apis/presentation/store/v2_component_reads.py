@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+import re
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
+from itertools import zip_longest
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict
@@ -15,7 +17,14 @@ type OwnerKind = Literal["user", "guest", "first_party"]
 type LegacyCard = tuple[str, int]
 """A v1 card and its revision."""
 type ItemRef = tuple[str, int | None]
-"""A page item's component and the revision the page fixes it at, if any."""
+"""A component and one of its revisions, or `None` for the current one: how a page refers to an
+item, and what `component_revisions` reads."""
+
+COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
+"""The id of a component, matched whole."""
+
+ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
+"""The kinds of a component that draws rows of a dataset version."""
 
 
 class ComponentRevision(BaseModel):
@@ -68,6 +77,10 @@ class ReadPageItem(BaseModel):
     frame_content_version: str | None
     available: bool = True
 
+    @property
+    def ref(self) -> ItemRef:
+        return self.item_id, self.item_revision
+
 
 class SavedDrawing(BaseModel):
     """One frame served by a mapped slot during its page revision."""
@@ -83,7 +96,7 @@ class SavedDrawing(BaseModel):
 # for older ones under the public limit of 50, and a longer timeline is marked truncated.
 MAX_SLOT_DRAWINGS = 200
 
-_PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version "
+_PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version"
 _REVISION_ENTRY_FIELDS = (
     "revision, created_at, drawn_version, "
     "COALESCE((editing_state->>'published')::boolean, true) AS published "
@@ -94,14 +107,33 @@ _PAGE_ITEM_FIELDS = "item_id, item_revision, frame_spec_id, frame_content_versio
 def component_revision(
     tx: Transaction, component_id: str, *, revision: int | None = None
 ) -> ComponentRevision | None:
-    """Read the selected or current revision and visibility together."""
-    row = tx.fetch_one(
-        _PROJECTION + "FROM presentation.v2_component AS c "
+    """The one revision that `component_revisions` reads for a component."""
+    ref = (component_id, revision)
+    return component_revisions(tx, [ref]).get(ref)
+
+
+def component_revisions(
+    tx: Transaction, refs: Collection[ItemRef]
+) -> dict[ItemRef, ComponentRevision]:
+    """The selected or current revision that each of `refs` names, with the visibility of its
+    component, for those that exist. One statement reads them all."""
+    if not refs:
+        return {}
+    ids, revisions = zip(*dict.fromkeys(refs), strict=True)
+    rows = tx.fetch_all(
+        _PROJECTION + ", asked.revision AS asked_revision "
+        "FROM unnest(%s::text[], %s::integer[]) AS asked(id, revision) "
+        "JOIN presentation.v2_component AS c ON c.id = asked.id "
         "JOIN presentation.v2_component_revision AS r ON r.component_id = c.id "
-        "AND r.revision = COALESCE(%s, c.current_revision) WHERE c.id = %s",
-        (revision, component_id),
+        "AND r.revision = COALESCE(asked.revision, c.current_revision)",
+        (list(ids), list(revisions)),
     )
-    return ComponentRevision.model_validate(row) if row is not None else None
+    return {
+        (cast(str, row["id"]), cast("int | None", row["asked_revision"])): (
+            ComponentRevision.model_validate(row)
+        )
+        for row in rows
+    }
 
 
 def legacy_card(component: ComponentRevision) -> LegacyCard | None:
@@ -159,7 +191,8 @@ def legacy_cards(
 
 
 def mapped_revision(tx: Transaction, component_id: str, old_id: str, revision: int) -> int | None:
-    """Translate a saved revision even when the head has since changed."""
+    """The revision of `component_id` mapped from `revision` of the v1 card or share `old_id`,
+    `None` where there is none. It is found even when the head has since changed."""
     row = tx.fetch_one(
         """
         SELECT revision FROM presentation.v2_component_revision
@@ -174,32 +207,67 @@ def mapped_revision(tx: Transaction, component_id: str, old_id: str, revision: i
     return cast(int, row["revision"]) if row else None
 
 
-def revision_entries(tx: Transaction, revision: ComponentRevision) -> list[RevisionEntry]:
-    """Read the history as it stood at the head observed with `revision`."""
-    return [
-        RevisionEntry.model_validate(row)
+def mapped_page_versions(tx: Transaction, component_id: str) -> set[str]:
+    """The versions that the revisions of a page mapped from a v1 share saved, up to the one the
+    mapping made last. They stay kept once the page is edited in v2."""
+    return {
+        cast(str, row["version_id"])
         for row in tx.fetch_all(
-            "SELECT "
-            + _REVISION_ENTRY_FIELDS
-            + "FROM presentation.v2_component_revision WHERE component_id = %s AND revision <= %s "
-            "ORDER BY revision",
-            (revision.id, revision.current_revision),
+            "SELECT DISTINCT v.version_id FROM presentation.v2_component_map m "
+            "JOIN presentation.v2_component_version v ON v.comp_id = m.comp_id "
+            "WHERE m.comp_id = %s AND m.kind = 'share' AND v.role = 'snapshot' "
+            "AND v.revision <= m.legacy_revision",
+            (component_id,),
         )
-    ]
+    }
+
+
+def _entries(
+    tx: Transaction, revisions: Iterable[ComponentRevision]
+) -> dict[str, list[RevisionEntry]]:
+    """The history of each component of `revisions` as it stood at its head, by component id."""
+    heads: dict[str, int] = {}
+    for each in revisions:
+        heads[each.id] = max(each.current_revision, heads.get(each.id, 0))
+    entries: dict[str, list[RevisionEntry]] = {component_id: [] for component_id in heads}
+    if not heads:
+        return entries
+    for row in tx.fetch_all(
+        "SELECT component_id, "
+        + _REVISION_ENTRY_FIELDS
+        + "FROM presentation.v2_component_revision "
+        "JOIN unnest(%s::text[], %s::integer[]) AS selected(head_id, head_revision) "
+        "ON component_id = head_id AND revision <= head_revision "
+        "ORDER BY component_id, revision",
+        (list(heads), list(heads.values())),
+    ):
+        entries[cast(str, row["component_id"])].append(RevisionEntry.model_validate(row))
+    return entries
 
 
 def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPageItem]:
     """Return the items from exactly one page revision in saved order."""
-    return [
-        ReadPageItem.model_validate(row)
-        for row in tx.fetch_all(
-            "SELECT "
-            + _PAGE_ITEM_FIELDS
-            + "FROM presentation.v2_page_item WHERE page_id = %s AND page_revision = %s "
-            "ORDER BY position",
-            (component_id, revision),
-        )
-    ]
+    return _recorded_items(tx, [(component_id, revision)])[component_id, revision]
+
+
+def _recorded_items(
+    tx: Transaction, pages: Collection[tuple[str, int]]
+) -> dict[tuple[str, int], list[ReadPageItem]]:
+    """The items of each of `pages`, a page and one of its revisions, in saved order."""
+    items: dict[tuple[str, int], list[ReadPageItem]] = {page: [] for page in pages}
+    if not items:
+        return items
+    ids, revisions = zip(*items, strict=True)
+    for row in tx.fetch_all(
+        "SELECT page_id, page_revision, " + _PAGE_ITEM_FIELDS + "FROM presentation.v2_page_item "
+        "JOIN unnest(%s::text[], %s::integer[]) AS selected(head_id, head_revision) "
+        "ON page_id = head_id AND page_revision = head_revision "
+        "ORDER BY page_id, page_revision, position",
+        (list(ids), list(revisions)),
+    ):
+        page = (cast(str, row["page_id"]), cast(int, row["page_revision"]))
+        items[page].append(ReadPageItem.model_validate(row))
+    return items
 
 
 def live_pages(tx: Transaction, pages: Mapping[str, Iterable[ItemRef]]) -> set[str]:
@@ -232,13 +300,14 @@ def live_pages(tx: Transaction, pages: Mapping[str, Iterable[ItemRef]]) -> set[s
 
 
 def item_refs(items: Iterable[ReadPageItem]) -> list[ItemRef]:
-    return [(item.item_id, item.item_revision) for item in items]
+    return [item.ref for item in items]
 
 
 def external_legacy_slots(
     tx: Transaction, item_ids: Sequence[str], *, page_id: str | None
 ) -> set[str]:
-    """Find v1 live slots that can be retired by a different page's legacy edit."""
+    """Those of `item_ids` that are v1 live slots which a different page's legacy edit can
+    retire."""
     if not item_ids:
         return set()
     rows = tx.fetch_all(
@@ -258,39 +327,91 @@ def external_legacy_slots(
     return {cast(str, row["comp_id"]) for row in rows}
 
 
-def revision_page_items(
-    tx: Transaction, page: ComponentRevision, *, recorded_items: list[ReadPageItem] | None = None
-) -> list[ReadPageItem]:
-    """Use the saved members of a past revision or a retired live projection."""
-    items = page_items(tx, page.id, page.revision) if recorded_items is None else recorded_items
-    old_id = page.editing_state.get("legacy_share_id")
-    old_revision = page.editing_state.get("legacy_share_revision")
-    if not isinstance(old_id, str) or not isinstance(old_revision, int):
-        return items
-    if all(item.item_revision is not None for item in items):
-        return items
-    if (
-        page.current
-        and tx.fetch_one(
-            "SELECT 1 FROM presentation.share s JOIN presentation.v2_component_map m ON m.old_id = s.id "
-            "WHERE s.id = %s AND s.mode = 'snapshot' AND m.comp_id = %s AND m.authority = 'v1'",
-            (old_id, page.id),
-        )
-        is None
-    ):
-        return items
-    saved = page.editing_state.get("legacy_saved_items")
-    if isinstance(saved, list):
-        recorded = [ReadPageItem.model_validate(item) for item in saved]
-        return _still_shared(tx, old_id, recorded) if page.current else recorded
+def _shown_items(
+    tx: Transaction,
+    pages: Sequence[ComponentRevision],
+    recorded: Mapping[tuple[str, int], list[ReadPageItem]],
+) -> dict[tuple[str, int], list[ReadPageItem]]:
+    """The items each of `pages` shows, by its id and revision: those `recorded` for it, or the
+    saved members of a past revision or of a retired live projection."""
+    items = {(page.id, page.revision): recorded[page.id, page.revision] for page in pages}
+    projected = [
+        (page, share)
+        for page in pages
+        if (share := _legacy_share(page)) is not None
+        and any(item.item_revision is None for item in items[page.id, page.revision])
+    ]
+    retired = _snapshots(tx, {page.id: share for page, (share, _) in projected if page.current})
+    projected = [each for each in projected if not each[0].current or each[0].id in retired]
+    recovered = _recovered(
+        tx,
+        {
+            share
+            for page, share in projected
+            if not isinstance(page.editing_state.get("legacy_saved_items"), list)
+        },
+    )
+    shared = _still_shared(tx, {share for page, (share, _) in projected if page.current})
+    for page, share in projected:
+        place = (page.id, page.revision)
+        if (rows := recovered.get(share)) is None:
+            saved = page.editing_state["legacy_saved_items"]
+            kept = [ReadPageItem.model_validate(item) for item in saved]
+        else:
+            kept = [
+                row or item.model_copy(update={"available": False})
+                for item, row in zip_longest(items[place], rows[: len(items[place])])
+            ]
+        if page.current:
+            on_share = shared.get(share[0], set())
+            kept = [
+                item if item.item_id in on_share else item.model_copy(update={"available": False})
+                for item in kept
+            ]
+        items[place] = kept
+    return items
 
-    # Earlier mappers recorded only the moving slot id. Recover its saved pair
-    # from the append-only v1 slots and the canonical card's immutable revision.
+
+def _legacy_share(page: ComponentRevision) -> tuple[str, int] | None:
+    """The v1 share and its revision that `page` was mapped from."""
+    share = page.editing_state.get("legacy_share_id")
+    revision = page.editing_state.get("legacy_share_revision")
+    return (share, revision) if isinstance(share, str) and isinstance(revision, int) else None
+
+
+def _snapshots(tx: Transaction, shares: Mapping[str, str]) -> set[str]:
+    """The pages of `shares`, share ids by page id, whose share is a snapshot that v1 still
+    writes."""
+    if not shares:
+        return set()
     rows = tx.fetch_all(
+        "SELECT DISTINCT m.comp_id FROM unnest(%s::text[], %s::text[]) AS asked(page_id, share_id) "
+        "JOIN presentation.share s ON s.id = asked.share_id AND s.mode = 'snapshot' "
+        "JOIN presentation.v2_component_map m ON m.old_id = s.id "
+        "AND m.comp_id = asked.page_id AND m.authority = 'v1'",
+        (list(shares), list(shares.values())),
+    )
+    return {cast(str, row["comp_id"]) for row in rows}
+
+
+def _recovered(
+    tx: Transaction, shares: Collection[tuple[str, int]]
+) -> dict[tuple[str, int], list[ReadPageItem | None]]:
+    """The saved card and frame of each slot of `shares`, a v1 share and its revision, in slot
+    order, `None` for a card that has none. A mapper that recorded only the moving slot id left
+    them to the append-only v1 slots and the canonical card's immutable revision."""
+    slots: dict[tuple[str, int], list[ReadPageItem | None]] = {share: [] for share in shares}
+    if not slots:
+        return slots
+    ids, revisions = zip(*slots, strict=True)
+    for row in tx.fetch_all(
         """
-        SELECT frozen.comp_id AS item_id, frozen.revision AS item_revision,
+        SELECT s.share_id, s.revision AS share_revision,
+               frozen.comp_id AS item_id, frozen.revision AS item_revision,
                s.frame_spec_id, s.frame_content_version
-        FROM presentation.share_slot s
+        FROM unnest(%s::text[], %s::integer[]) AS asked(share_id, revision)
+        JOIN presentation.share_slot s
+          ON s.share_id = asked.share_id AND s.revision = asked.revision
         LEFT JOIN LATERAL (
             SELECT m.comp_id, r.revision
             FROM presentation.v2_component_map m
@@ -300,38 +421,75 @@ def revision_page_items(
               AND r.editing_state->>'legacy_revision' = s.component_revision::text
             ORDER BY r.revision LIMIT 1
         ) frozen ON true
-        WHERE s.share_id = %s AND s.revision = %s AND s.component_id IS NOT NULL
-        ORDER BY s.slot
+        WHERE s.component_id IS NOT NULL
+        ORDER BY s.share_id, s.revision, s.slot
         """,
-        (old_id, old_revision),
-    )
-    recovered = []
-    for index, item in enumerate(items):
-        row = rows[index] if index < len(rows) else None
-        if row is not None and row["item_id"] is not None:
-            recovered.append(ReadPageItem.model_validate(row))
-        else:
-            recovered.append(item.model_copy(update={"available": False}))
-    return _still_shared(tx, old_id, recovered) if page.current else recovered
+        (list(ids), list(revisions)),
+    ):
+        slots[cast(str, row["share_id"]), cast(int, row["share_revision"])].append(
+            None if row["item_id"] is None else ReadPageItem.model_validate(row)
+        )
+    return slots
 
 
-def _still_shared(tx: Transaction, share_id: str, items: list[ReadPageItem]) -> list[ReadPageItem]:
-    """`items` with each card that the share no longer shows made unavailable. The mapper can
-    refuse the share's newest revision, and the page then stands at an earlier one."""
-    rows = tx.fetch_all(
+def _still_shared(tx: Transaction, shares: Collection[str]) -> dict[str, set[str]]:
+    """The cards that each of `shares` still shows, by share id. The mapper can refuse a share's
+    newest revision, and its page then stands at an earlier one."""
+    shown: dict[str, set[str]] = {}
+    if not shares:
+        return shown
+    for row in tx.fetch_all(
         """
-        SELECT m.comp_id FROM presentation.share_slot s
+        SELECT s.share_id, m.comp_id FROM presentation.share_slot s
         JOIN presentation.v2_component_map m ON m.old_id = s.component_id AND m.kind = 'component'
-        WHERE s.share_id = %s AND s.revision = (
-            SELECT max(revision) FROM presentation.share_revision WHERE share_id = %s)
+        WHERE s.share_id = ANY(%s) AND s.revision = (
+            SELECT max(r.revision) FROM presentation.share_revision r
+            WHERE r.share_id = s.share_id)
         """,
-        (share_id, share_id),
-    )
-    shared = {cast(str, row["comp_id"]) for row in rows}
+        (sorted(shares),),
+    ):
+        shown.setdefault(cast(str, row["share_id"]), set()).add(cast(str, row["comp_id"]))
+    return shown
+
+
+@dataclass(frozen=True, slots=True)
+class StoredComponent:
+    """One revision of a component with the listed entries, items and `live` state it is read by."""
+
+    revision: ComponentRevision
+    entries: list[RevisionEntry]
+    items: list[ReadPageItem]
+    live: bool
+
+
+def stored_revisions(
+    tx: Transaction, revisions: Sequence[ComponentRevision]
+) -> list[StoredComponent]:
+    """Each of `revisions` with its entries, and for a page its items, in a number of statements
+    that does not grow with them."""
+    entries = _entries(tx, revisions)
+    pages = {(each.id, each.revision): each for each in revisions if each.kind == "page"}
+    recorded = _recorded_items(tx, pages.keys())
+    # A page can stand at two of its revisions, whose items differ.
+    keys = {page: f"{page[0]}:{page[1]}" for page in pages}
+    live = live_pages(tx, {keys[page]: item_refs(items) for page, items in recorded.items()})
+    shown = _shown_items(tx, list(pages.values()), recorded)
     return [
-        item if item.item_id in shared else item.model_copy(update={"available": False})
-        for item in items
+        StoredComponent(
+            revision=each,
+            entries=[row for row in entries[each.id] if row.revision <= each.current_revision],
+            items=shown.get((each.id, each.revision), []),
+            live=keys.get((each.id, each.revision)) in live,
+        )
+        for each in revisions
     ]
+
+
+def stored_component(tx: Transaction, component_id: str) -> StoredComponent:
+    """The current revision of a component that exists, withdrawn or not."""
+    revision = component_revision(tx, component_id)
+    assert revision is not None
+    return stored_revisions(tx, [revision])[0]
 
 
 def historical_page_drawings(
@@ -462,57 +620,13 @@ def list_components(
     return [
         ComponentRevision.model_validate(row)
         for row in tx.fetch_all(
-            _PROJECTION + "FROM presentation.v2_component AS c "
+            _PROJECTION + " FROM presentation.v2_component AS c "
             "JOIN presentation.v2_component_revision AS r ON r.component_id = c.id "
             "AND r.revision = c.current_revision WHERE c.withdrawn_at IS NULL "
             f"AND {scope} {cursor}ORDER BY c.created_at DESC, c.id LIMIT %s",
             params,
         )
     ]
-
-
-@dataclass(slots=True)
-class ListingDetails:
-    entries: list[RevisionEntry] = field(default_factory=list)
-    items: list[ReadPageItem] = field(default_factory=list)
-    live: bool = False
-
-
-def listing_details(
-    tx: Transaction, components: Sequence[ComponentRevision]
-) -> dict[str, ListingDetails]:
-    """Fetch metadata in batches under the exact heads selected for a listing."""
-    details = {component.id: ListingDetails() for component in components}
-    if not details:
-        return details
-    for row in tx.fetch_all(
-        "SELECT component_id, "
-        + _REVISION_ENTRY_FIELDS
-        + "FROM presentation.v2_component_revision "
-        "JOIN unnest(%s::text[], %s::integer[]) AS selected(head_id, head_revision) "
-        "ON component_id = head_id AND revision <= head_revision "
-        "ORDER BY component_id, revision",
-        ([head.id for head in components], [head.current_revision for head in components]),
-    ):
-        details[str(row["component_id"])].entries.append(RevisionEntry.model_validate(row))
-    pages = [component for component in components if component.kind == "page"]
-    if pages:
-        for row in tx.fetch_all(
-            "SELECT page_id, " + _PAGE_ITEM_FIELDS + "FROM presentation.v2_page_item "
-            "JOIN unnest(%s::text[], %s::integer[]) AS selected(head_id, head_revision) "
-            "ON page_id = head_id AND page_revision = head_revision "
-            "ORDER BY page_id, position",
-            ([page.id for page in pages], [page.revision for page in pages]),
-        ):
-            details[str(row["page_id"])].items.append(ReadPageItem.model_validate(row))
-        for page_id in live_pages(
-            tx, {page.id: item_refs(details[page.id].items) for page in pages}
-        ):
-            details[page_id].live = True
-        for page in pages:
-            saved = details[page.id]
-            saved.items = revision_page_items(tx, page, recorded_items=saved.items)
-    return details
 
 
 def sample_components(

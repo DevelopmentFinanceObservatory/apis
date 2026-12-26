@@ -1,9 +1,8 @@
-"""Whether a v2 dataset's head is stale, and why (`dataset_stale_reason`), and whether a build
-of it is due (`dataset_build_reason`). Route 6's `stale` and publication's `Published.stale`
-read the first. Route 8's choice between serving the latest version and building, a derived
-build's reuse of its inputs and the scheduled refresh read the second. A build is due when the
-head is stale, except for `SCOPE_RETRY` after a build left the head in place or its repair was
-queued.
+"""Whether a v2 dataset's head is stale, and why (`dataset_stale_reason`), and what is to be done
+about it (`judge`). Route 6's `stale` and a component's read the first. Route 8, a derived build
+that follows the dataset and the scheduled refresh act on the `Judgement` alone. A build is due when
+the head is stale, except for `SCOPE_RETRY` after a build left the head in place or its repair was
+queued, and when its version is withdrawn or expired.
 
 The rule reads only what the stores have: the dataset row's stale mark and head observation,
 the source revisions the observation that established the head read, both from one statement
@@ -25,38 +24,42 @@ A head is otherwise stale, checked in this order, when:
 2. It has no observation, or its observation recorded no source revisions or no release
    activation: no build has established it, or a writer that records neither moved it
    (`Dataset.head_sources_read_at`, `Dataset.observed_activation`).
-3. The serving release was activated after the release the head was built under: the release
-   pointer named it later (`Release.activation` against `Dataset.head_activation`), so a move
-   back to an older release counts as a move. And a source the head read as known by the release, a DFO
-   source, has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
-   the revision of the provenances that source reads. An instance serving an older release
-   judges nothing by revision, since its builds cannot move the head. An import of a provenance
-   with no variable in common with them leaves the head fresh. A release without per-provenance revisions gives every source its whole import's
-   digest, so the comparison is valid across releases of both kinds. A caller that knows no
-   serving release passes `None`, and the rule skips this comparison, as it does for a serving
-   release with no activation.
-4. The head's window has passed since its build began reading (`head_read_at`): `DFO_WINDOW`
+3. Its version was made under earlier build rules than today's (`StaleReason.RULES`): its facts
+   state a lower number than `stored_facts.BUILD_RULES`, or none, or the declared tables have
+   other rows for the series it read (`BuildFacts.declared`). The build that is due states
+   today's, on the version it gives, which is the same one where the rules change none of its rows.
+4. The serving release was activated after the release the head was built under: the release pointer
+   named it later (`Release.activation` against `Dataset.head_activation`), so a move back to an
+   older release counts as a move. And a source the head read as known by the release, a DFO source,
+   has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
+   the revision of the provenances that source reads. An instance serving an older release judges
+   nothing by revision, since its builds cannot move the head. An import of a provenance with no
+   variable in common with them leaves the head fresh. A release without per-provenance revisions
+   gives every source its whole import's digest, so the comparison is valid across releases of both
+   kinds. A caller that knows no serving release passes `None`, and the rule skips this comparison,
+   as it does for a serving release with no activation.
+5. The head's window has passed since its build began reading (`head_read_at`): `DFO_WINDOW`
    when every source was known by the release, else `BASE_WINDOW`, the window of a base Data
    Commons or UN System source known by its refresh date or its age, and of a head that read
    no source.
-5. Its build took the countries with data because a read of the full list of places timed out
+6. Its build took the countries with data because a read of the full list of places timed out
    or failed (`Dataset.scope_unsettled`), so its rows can lack places, and `SCOPE_RETRY` has
    passed since that build began reading.
 
-No build of any other head is due for `SCOPE_RETRY` after one left it in place, or after route 8
-queued the repair rule 5 asks for (`Dataset.head_kept_at`), whatever these rules say, and the head
-stays stale by them meanwhile. So a repair that can never succeed is tried once each `SCOPE_RETRY`. Publication keeps a head
-when a build takes the countries for a head that has the full list of places, and when the
-build rule 5 asked for fails (`publication.keep_after_failure`). A later stale mark ends it.
+For any other head, no build is due for `SCOPE_RETRY` after one left it in place, or after route 8
+queued the repair that rule 6 asks for (`Dataset.head_kept_at`). This is so whatever these rules
+say, and the head stays stale by them meanwhile. So a repair that can never succeed is tried once
+each `SCOPE_RETRY`. Publication keeps a head when a build takes the countries for a head that has
+the full list of places, and when the build rule 6 asked for fails
+(`publication.keep_after_failure`). A later stale mark ends it.
 
 A head whose version is withdrawn answers nothing, so a build of it is also due once
 `SCOPE_RETRY` has passed since its build began reading and since the last one that failed
-(`withdrawn_head_due`), whatever the release and the head's age: a source read live can be corrected with
-no new release. A build that finds the withdrawn rows again moves `head_read_at`, and one that fails
-sets `head_kept_at`, so either is the only one of its window. A caller asks this once it has read
-the withdrawal and that no block refuses the build.
+(`_withdrawn_head_due`), whatever the release and the head's age: a source read live can be
+corrected with no new release. A build that finds the withdrawn rows again moves `head_read_at`, and
+one that fails sets `head_kept_at`, so either is the only one of its window.
 
-A head stale by rule 5 alone still answers (`StaleReason.SCOPE_UNSETTLED`): its build is a
+A head stale by rule 6 alone still answers (`StaleReason.SCOPE_UNSETTLED`): its build is a
 repair, which route 8 queues while it serves the head.
 
 The head observation decides, and the version row's reads do not. A build under a later
@@ -64,28 +67,24 @@ release that finds the same rows keeps the row as it was and moves only the obse
 the revisions it read (`v2_versions.observe_head`).
 
 A derived dataset's head, one that recorded input versions, is judged by its recorded inputs in
-place of rules 3 and 4, since its rows depend on those versions alone (`dataset_stale_reason`). It
-is stale when it is marked or unobserved, or when an input its definition names by dataset id, which
+place of rules 4 and 5, since its rows depend on those versions alone (`dataset_stale_reason`). It
+is stale by rules 1 to 3, or when an input its definition names by dataset id, which
 follows that dataset's latest version, has moved on or is stale itself: the input dataset's latest
 version is not the `cv_` the head recorded for it, or its head is stale by these rules, its inputs
-included. It is stale as well (`StaleReason.PARTY_TOTALS`) when an input it recorded, fixed or not,
-leaves a party unstated (`unstated_parties.unstated_parties`) and its facts do not say that it read
-that input without the party's group totals. Every build states so, so the inputs of a version built
-before are the only ones read for this rule. It is stale too (`StaleReason.ABSENT_YEARS`) when it
-averages or adds years, or states a change between two, and its facts do not say how it counts those
-without a row (`unstated_parties.states_absent_years`), as every build states. A derived head whose only stale inputs
-are stale by rule 5 is stale by rule 5 too. A build is due by the same walk over the inputs' due
-builds. An input fixed to a version makes the head stale by the rules on parties and years alone.
+included. A derived head whose only stale inputs are stale by rule 6 is stale by rule 6 too. A build
+is due by the same walk over the inputs' due builds. An input fixed to a version never makes the
+head stale.
 
 A derived head that nothing else makes stale is stale while the check of its amounts for a double
-count is to be made again, or that of a calculation it follows. That check was made under earlier
-rules than today's (`StaleReason.AMOUNTS_RULES`, `amounts_check.checked_before`), or a build left it
-open for a cause that a later one may not meet (`StaleReason.AMOUNTS_OPEN`): `SCOPE_RETRY` after it,
-and once `amounts_check.MOST_TRIES` builds did, `BASE_WINDOW` after the last (`check_due`). The
+count is to be made again, or that of a calculation it follows. A check is to be made again where
+it was made under earlier rules than today's (`StaleReason.AMOUNTS_RULES`,
+`amounts_check.checked_before`), or where a build left it open for a cause that a later one may not
+meet (`StaleReason.AMOUNTS_OPEN`). An open check is due `SCOPE_RETRY` after the build that left it
+so, and once `amounts_check.MOST_TRIES` builds did, `BASE_WINDOW` after the last (`check_due`). The
 figures of such a head hold, so it still answers, and what is due is a rebuild of its version by its
-id (`due_mode`), which no fault refuses and which states what it finds in that version. However that
-rebuild ends, it records so on the version (`amounts_check.record_unmade_check`), and no next version
-is due for it. A try that failed for a passing cause waits as an open check does.
+id, which no fault refuses and which states what it finds in that version. However that
+rebuild ends, it records so on the version (`amounts_check.record_unmade_check`), and no next
+version is due for it. A try that failed for a passing cause waits as an open check does.
 
 A derived head is `StaleReason.REFUSED` in place of any reason that asks for its next version while
 the refusal of that version stands (`refusals.Refusal.stands`) and each input it follows is fresh at
@@ -98,32 +97,29 @@ names that follow each one."""
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from dfo_apis.datasets.serving.builds.admission import build_refusal, job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.refusals import Refusal
-from dfo_apis.datasets.serving.builds.unstated_parties import (
-    SUMS_COVER_YEARS,
-    YEARS_REPORTED,
-    reads_without_totals,
-    states_absent_years,
-    unstated_parties,
-)
 from dfo_apis.datasets.serving.operations.amounts_check import (
     MOST_TRIES,
     AmountsCheck,
     checked_before,
 )
 from dfo_apis.datasets.serving.operations.jobs import rebuild_mode
+from dfo_apis.datasets.serving.reads.other_amounts import names_under
 from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.stored_facts import BUILD_RULES, build_facts
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from dfo_apis.stores.specs.inputs import resolved_datasets
 from dfo_apis.stores.specs.reader import read_stored_definitions
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 
 if TYPE_CHECKING:
     from dfo_data_tools.release.serving.service import Release
@@ -142,13 +138,12 @@ class StaleReason(StrEnum):
     EXCLUDED_SERIES = "excluded_series"
     MARKED = "marked"
     UNOBSERVED = "unobserved"
+    RULES = "rules"
     RELEASE = "release"
     DFO_WINDOW = "dfo_window"
     BASE_WINDOW = "base_window"
     SCOPE_UNSETTLED = "scope_unsettled"
     INPUT = "input"
-    PARTY_TOTALS = "party_totals"
-    ABSENT_YEARS = "absent_years"
     AMOUNTS_RULES = "amounts_rules"
     AMOUNTS_OPEN = "amounts_open"
     REFUSED = "refused"
@@ -234,10 +229,10 @@ def _kept_lately(dataset: Dataset, now: datetime) -> bool:
 
 
 def check_due(dataset: Dataset, version: Version, *, now: datetime) -> bool:
-    """Whether the amounts of `version`, a calculation of `dataset`, are to be checked again: they were
-    checked under earlier rules and no try under today's failed since, or the wait after the last try
-    is over. The wait counts from when that try failed, and for the latest version of `dataset` also
-    from the last build of it, or from when one was queued."""
+    """Whether the amounts of `version`, a calculation of `dataset`, are to be checked again: they
+    were checked under earlier rules and no try under today's failed since, or the wait after the
+    last try is over. The wait counts from when that try failed, and for the latest version of
+    `dataset` also from the last build of it, or from when one was queued."""
     check = AmountsCheck.of(version.facts)
     if not check.tries:
         return checked_before(version)
@@ -249,14 +244,7 @@ def check_due(dataset: Dataset, version: Version, *, now: datetime) -> bool:
     )
 
 
-def due_mode(reason: StaleReason, dataset: Dataset) -> str:
-    """The mode of the build that `reason` makes due for `dataset`."""
-    if reason in AMOUNTS_REASONS and dataset.latest_version is not None:
-        return rebuild_mode(dataset.latest_version)
-    return "latest"
-
-
-def withdrawn_head_due(dataset: Dataset, *, now: datetime) -> bool:
+def _withdrawn_head_due(dataset: Dataset, *, now: datetime) -> bool:
     """Whether a build of `dataset`, whose latest version is withdrawn and which no block
     refuses, is due: `SCOPE_RETRY` has passed since the build that established the head
     began reading, and since the last build that failed (`Dataset.head_kept_at`)."""
@@ -265,18 +253,89 @@ def withdrawn_head_due(dataset: Dataset, *, now: datetime) -> bool:
     )
 
 
-def dataset_build_reason(
+@dataclass(frozen=True, slots=True)
+class Judgement:
+    """What is to be done about the latest version of a dataset, which a caller acts on as it is.
+
+    - `version`: its row, `None` where the row is gone.
+    - `reason`: why a build of the next version or another check of this one is due, by the walk of
+      the module docstring, `None` where neither is, which a build that kept the head lately makes
+      it.
+    - `answers`: the version is served as the dataset's current one.
+    - `due`: the mode of the build to run now, `None` where none is due or one would be refused.
+    - `check`: the check of its amounts is pending, also while its build is queued.
+    - `refusal`: the refusal of the next version that stands, `None` where a block answers for it.
+    - `problem`: what a request is refused with where the version does not answer and no build of
+      the next one is due: that of a block, of `refusal` or of the withdrawal.
+    """
+
+    version: Version | None
+    reason: StaleReason | None = None
+    answers: bool = False
+    due: str | None = None
+    check: bool = False
+    refusal: Refusal | None = None
+    problem: Mapping[str, object] | None = None
+
+
+def judge(
     tx: Transaction,
     head: Head,
     *,
     serving: ServingRelease | None,
     now: datetime,
-) -> StaleReason | None:
-    """Why a build of `head`'s dataset is due, or `None` while none is: `dataset_stale_reason`,
-    with every dataset the walk reaches whose `Dataset.head_kept_at` is less than
-    `SCOPE_RETRY` ago counted as fresh, unless its version has rows of an excluded series."""
-    judged = _walk(tx, [head], serving=serving, now=now, settled=lambda d: _kept_lately(d, now))
-    return judged(head)
+    newest: int | None = None,
+    by_content: bool = True,
+) -> Judgement:
+    """The one judgement of the latest version of `head`'s dataset. It follows the rules of the
+    module docstring, the block that refuses its builds and its withdrawal (`admission`). A dataset
+    the walk reaches whose `Dataset.head_kept_at` is less than `SCOPE_RETRY` ago counts as fresh,
+    unless its version has rows of an excluded series. Each head, version and definition is read
+    once, and the block only where the version is stale, withdrawn or expired. A caller that serves
+    no release gives the `newest` activation that a build recorded, past which a refusal of an
+    earlier one stands no more.
+
+    Raises:
+        ReleaseNotBound: As `admission.build_refusal`, by whose `by_content` the block is read.
+    """
+    dataset = head.dataset
+    versions = VersionReads(tx)
+    version = versions.get(dataset.latest_version)
+    judged = _walk(
+        tx,
+        [head],
+        versions,
+        serving=serving,
+        now=now,
+        newest=newest,
+        settled=lambda d: _kept_lately(d, now),
+    )
+    reason = judged(head)
+    withdrawal = None if version is None else v2_versions.get_withdrawal(tx, version.version_id)
+    expired = version is not None and version.expires_at is not None and version.expires_at <= now
+    readable = version is not None and withdrawal is None and not expired
+    found = Judgement(
+        version=version,
+        reason=reason,
+        answers=readable and (reason is None or reason in ANSWERING_REASONS),
+        check=version is not None and readable and check_due(dataset, version, now=now),
+    )
+    if reason is None and readable:
+        return found
+    block = build_refusal(tx, dataset.dataset_id, by_content=by_content)
+    if block is not None:
+        return found if found.answers else replace(found, problem=block.problem)
+    recheck = None if version is None else rebuild_mode(version.version_id)
+    if reason is StaleReason.REFUSED:
+        refusal = Refusal.of(dataset)
+        assert refusal is not None
+        due = recheck if found.check else None
+        return replace(found, due=due, refusal=refusal, problem=refusal.problem)
+    waits = reason is None or reason in ANSWERING_REASONS
+    if withdrawal is not None and waits and not _withdrawn_head_due(dataset, now=now):
+        problem = job_withdrawal_problem(tx, withdrawal, subject=withdrawal.version_id)
+        return replace(found, problem=problem)
+    return replace(found, due=recheck if readable and reason in AMOUNTS_REASONS else "latest")
 
 
 def dataset_stale_reason(
@@ -285,20 +344,22 @@ def dataset_stale_reason(
     *,
     serving: ServingRelease | None,
     now: datetime,
+    version: Version | None = None,
 ) -> StaleReason | None:
     """Why `head` is stale, or `None` while it is fresh: `EXCLUDED_SERIES` when its version has
     rows of a series the origin registry excludes, else `stale_reason` over the source revisions its
-    observation read (`Head.sources`), or for a derived head its mark, its observation,
-    `PARTY_TOTALS`, `ABSENT_YEARS`, then `INPUT` when an input its definition names by dataset id
-    has another latest version than the head recorded, or a stale head. Where each stale
-    input still answers (`ANSWERING_REASONS`), it is `AMOUNTS_RULES`, `SCOPE_UNSETTLED` or
-    `AMOUNTS_OPEN`, the first that holds of the head or of such an input, as the module docstring
-    describes.
+    observation read (`Head.sources`), or for a derived head its mark, its observation, `RULES`,
+    then `INPUT` when an input its definition names by dataset id has another latest version than
+    the head recorded, or a stale head. Where each stale input still answers (`ANSWERING_REASONS`),
+    it is `AMOUNTS_RULES`, `SCOPE_UNSETTLED` or `AMOUNTS_OPEN`, the first that holds of the head or
+    of such an input, as the module docstring describes.
 
     Reads inside `tx` each dataset the walk reaches once, whatever the number of input names
     that follow it or the depth at which they do: its head, its latest version and its
-    definition. `head` is used as given."""
-    return dataset_stale_reasons(tx, [head], serving=serving, now=now)[head.dataset.dataset_id]
+    definition. `head` is used as given, and so is `version`, its latest version, by a caller that
+    has read it."""
+    versions = VersionReads(tx, () if version is None else (version,))
+    return _walk(tx, [head], versions, serving=serving, now=now, settled=lambda _: False)(head)
 
 
 def dataset_stale_reasons(
@@ -308,26 +369,59 @@ def dataset_stale_reasons(
     serving: ServingRelease | None,
     now: datetime,
 ) -> dict[str, StaleReason | None]:
-    """`dataset_stale_reason` of each of `heads`, by dataset id. One walk answers them all, so
-    a dataset that several of them reach is read once."""
-    judged = _walk(tx, heads, serving=serving, now=now, settled=lambda _: False)
+    """`dataset_stale_reason` of each of `heads`, by dataset id. One walk answers them all, over
+    rows that are read a level of inputs at a time, so the reads grow with the depth of the
+    datasets and with nothing else."""
+    versions = VersionReads(tx)
+    reached = _read_ahead(tx, heads, versions)
+    judged = _walk(tx, reached, versions, serving=serving, now=now, settled=lambda _: False)
     return {head.dataset.dataset_id: judged(head) for head in heads}
+
+
+def _read_ahead(tx: Transaction, heads: Sequence[Head], versions: VersionReads) -> list[Head]:
+    """`heads` and those of every dataset they follow, with what a walk of them reads of their
+    versions left in `versions`."""
+    reached = {head.dataset.dataset_id: head for head in heads}
+    level = list(heads)
+    while level:
+        latest = {each for head in level if (each := head.dataset.latest_version) is not None}
+        refused = {
+            read
+            for head in level
+            if (refusal := Refusal.of(head.dataset)) is not None
+            for read in refusal.inputs.values()
+            if read is not None
+        }
+        under = versions.many(latest | refused)
+        while under:
+            under = versions.many({each for row in under for each in row.inputs.values()})
+        calculated = [
+            head.dataset.dataset_id
+            for head, row in ((head, versions.get(head.dataset.latest_version)) for head in level)
+            if (row is not None and row.inputs) or Refusal.of(head.dataset) is not None
+        ]
+        followed = versions.follow(calculated)
+        unread = {each for inputs in followed for each in inputs.values()} - reached.keys()
+        level = list(v2_versions.get_heads(tx, unread).values()) if unread else []
+        reached |= {head.dataset.dataset_id: head for head in level}
+    return list(reached.values())
 
 
 def _walk(
     tx: Transaction,
     given: Sequence[Head],
+    versions: VersionReads,
     *,
     serving: ServingRelease | None,
     now: datetime,
     settled: Callable[[Dataset], bool],
+    newest: int | None = None,
 ) -> Callable[[Head], StaleReason | None]:
     """The walk of `dataset_stale_reason`, with each dataset `settled` accepts fresh unless its
-    version has rows of an excluded series. It returns the judgment of one head, which keeps
-    what it read for the next; `given` are heads already read."""
+    version has rows of an excluded series. It returns a function that judges one head and keeps
+    the versions it reads in `versions` for the next. `given` are heads already read."""
     heads: dict[str, Head | None] = {head.dataset.dataset_id: head for head in given}
     reasons: dict[str, StaleReason | None] = {}
-    versions = _VersionReads(tx)
 
     def head_of(dataset_id: str) -> Head | None:
         if dataset_id not in heads:
@@ -337,16 +431,19 @@ def _walk(
     def judged(current: Head) -> StaleReason | None:
         dataset_id = current.dataset.dataset_id
         if dataset_id not in reasons:
-            reasons[dataset_id] = judge(current)
+            reasons[dataset_id] = with_refusal(current)
         return reasons[dataset_id]
 
-    def judge(current: Head) -> StaleReason | None:
-        reason = judge_version(current)
+    def with_refusal(current: Head) -> StaleReason | None:
+        reason = of_version(current)
         if reason in (None, StaleReason.EXCLUDED_SERIES, *ANSWERING_REASONS):
             return reason
         refusal = Refusal.of(current.dataset)
-        activation = None if serving is None else serving.activation
-        if refusal is None or not refusal.stands(current.dataset, activation=activation):
+        activation = newest if serving is None else serving.activation
+        if refusal is None:
+            return reason
+        declared = versions.declared_under(refusal.inputs.values())
+        if not refusal.stands(current.dataset, activation=activation, declared=declared):
             return reason
         followed = versions.followed(current.dataset.dataset_id)
         alike = all(
@@ -365,23 +462,24 @@ def _walk(
             return judged(head) is StaleReason.REFUSED
         return head.dataset.latest_version == read and judged(head) is None
 
-    def judge_version(current: Head) -> StaleReason | None:
+    def of_version(current: Head) -> StaleReason | None:
         dataset = current.dataset
         version = versions.get(dataset.latest_version)
         if versions.serves_excluded(version):
             return StaleReason.EXCLUDED_SERIES
         if settled(dataset):
             return None
+        under_earlier = version is not None and versions.under_other_rules(version)
         if version is None or not version.inputs:
-            return stale_reason(dataset, current.sources, serving=serving, now=now)
+            reason = stale_reason(dataset, current.sources, serving=serving, now=now)
+            before = (StaleReason.MARKED, StaleReason.UNOBSERVED)
+            return StaleReason.RULES if under_earlier and reason not in before else reason
         if dataset.stale_at is not None:
             return StaleReason.MARKED
         if dataset.observed_activation is None or dataset.head_read_at is None:
             return StaleReason.UNOBSERVED
-        if versions.adds_unstated_totals(version):
-            return StaleReason.PARTY_TOTALS
-        if versions.averages_rows_alone(version):
-            return StaleReason.ABSENT_YEARS
+        if under_earlier:
+            return StaleReason.RULES
         followed = versions.followed(dataset.dataset_id)
         for name, input_id in followed.items():
             input_head = head_of(input_id)
@@ -405,12 +503,12 @@ def _walk(
     return judged
 
 
-class _VersionReads:
+class VersionReads:
     """The versions one walk reads, and the inputs their datasets follow, each read once."""
 
-    def __init__(self, tx: Transaction) -> None:
+    def __init__(self, tx: Transaction, read: Sequence[Version] = ()) -> None:
         self._tx = tx
-        self._versions: dict[str, Version | None] = {}
+        self._versions: dict[str, Version | None] = {each.version_id: each for each in read}
         self._followed: dict[str, dict[str, str]] = {}
         self._excluded: dict[str, bool] = {}
 
@@ -421,35 +519,34 @@ class _VersionReads:
             self._versions[version_id] = v2_versions.get_version(self._tx, version_id)
         return self._versions[version_id]
 
+    def many(self, version_ids: Collection[str]) -> list[Version]:
+        if unread := sorted(set(version_ids) - self._versions.keys()):
+            rows = v2_versions.get_versions(self._tx, unread)
+            self._versions |= {each: rows.get(each) for each in unread}
+        return [row for each in version_ids if (row := self._versions[each]) is not None]
+
     def followed(self, dataset_id: str) -> dict[str, str]:
         if dataset_id not in self._followed:
             self._followed[dataset_id] = _followed_inputs(self._tx, dataset_id)
         return self._followed[dataset_id]
 
-    def adds_unstated_totals(self, version: Version) -> bool:
-        """Whether the derived `version` read the group totals of a party that one of its inputs
-        leaves unstated (`unstated_parties`)."""
-        if reads_without_totals(version.facts):
-            return False
-        inputs = [self.get(input_id) for input_id in dict.fromkeys(version.inputs.values())]
-        return any(
-            unstated_parties(read, definition=lambda read=read: self._definition(read.dataset_id))
-            for read in inputs
-            if read is not None
-        )
+    def follow(self, dataset_ids: Sequence[str]) -> list[dict[str, str]]:
+        """The inputs that each of `dataset_ids` follows."""
+        if unread := sorted(set(dataset_ids) - self._followed.keys()):
+            self._followed |= _inputs_followed_by(self._tx, unread)
+        return [self._followed[each] for each in dataset_ids]
 
-    def averages_rows_alone(self, version: Version) -> bool:
-        """Whether the derived `version` has a step whose figure or period a year without a row can
-        change, and its facts do not say how it counts one (`analysis.builds.absent_years`)."""
-        if YEARS_REPORTED in version.facts and SUMS_COVER_YEARS in version.facts:
-            return False
-        steps = (self._definition(version.dataset_id) or {}).get("steps") or ()
-        return not states_absent_years(steps, version.facts)
+    def under_other_rules(self, version: Version) -> bool:
+        """Whether `version` was made under earlier build rules, or under other rows of the declared
+        tables for the series it read."""
+        made = build_facts(version.facts)
+        declared = declared_digest(names_under([version], self.many))
+        return made.rules < BUILD_RULES or made.declared != declared
 
-    def _definition(self, dataset_id: str) -> Mapping[str, Any] | None:
-        _, stored = read_stored_definitions(self._tx, [dataset_id])
-        found = stored.get(dataset_id)
-        return None if found is None else json.loads(found.identity_bytes)
+    def declared_under(self, version_ids: Iterable[str | None]) -> str:
+        """The digest of what the declared tables have for the series under the versions."""
+        read = self.many([each for each in version_ids if each is not None])
+        return declared_digest(names_under(read, self.many))
 
     def serves_excluded(self, version: Version | None) -> bool:
         """Whether `version` has rows of a series the origin registry excludes: by its trace, or
@@ -470,23 +567,33 @@ class _VersionReads:
 def serves_excluded_head(tx: Transaction, dataset: Dataset) -> bool:
     """Whether the latest version of `dataset` has rows of a series the origin registry
     excludes, which no build may keep as the head."""
-    reads = _VersionReads(tx)
+    reads = VersionReads(tx)
     return reads.serves_excluded(reads.get(dataset.latest_version))
 
 
 def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
     """The inputs of the derived definition of `dataset_id` that name a dataset, by input name:
     those follow that dataset's latest version."""
-    _, stored = read_stored_definitions(tx, [dataset_id])
-    if dataset_id not in stored:
-        return {}
-    definition = json.loads(stored[dataset_id].identity_bytes)
-    followed = {
-        name: value
-        for name, value in definition.get("inputs", {}).items()
-        if isinstance(value, str)
+    return _inputs_followed_by(tx, [dataset_id])[dataset_id]
+
+
+def _inputs_followed_by(tx: Transaction, dataset_ids: Sequence[str]) -> dict[str, dict[str, str]]:
+    """The `_followed_inputs` of each of `dataset_ids`, by its id, in one read of them all."""
+    _, stored = read_stored_definitions(tx, dataset_ids)
+    named = {
+        dataset_id: {
+            name: value
+            for name, value in json.loads(held.identity_bytes).get("inputs", {}).items()
+            if isinstance(value, str)
+        }
+        for dataset_id, held in stored.items()
     }
-    return resolved_datasets(tx, followed)
+    every = {value: value for inputs in named.values() for value in inputs.values()}
+    current = resolved_datasets(tx, every)
+    return {
+        dataset_id: {name: current[each] for name, each in named.get(dataset_id, {}).items()}
+        for dataset_id in dataset_ids
+    }
 
 
 __all__ = [
@@ -495,15 +602,15 @@ __all__ = [
     "BASE_WINDOW",
     "DFO_WINDOW",
     "SCOPE_RETRY",
+    "Judgement",
     "ServingRelease",
     "StaleReason",
+    "VersionReads",
     "check_due",
-    "dataset_build_reason",
     "dataset_stale_reason",
     "dataset_stale_reasons",
-    "due_mode",
+    "judge",
     "release_moved",
     "serves_excluded_head",
     "stale_reason",
-    "withdrawn_head_due",
 ]

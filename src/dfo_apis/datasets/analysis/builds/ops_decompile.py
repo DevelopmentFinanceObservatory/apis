@@ -5,8 +5,8 @@ check that the two compute the same function.
 `decompile` inverts the compiler on its image. It reads a stored recipe body (`tree` and
 `roots`, `datasets.analysis.recipes.forms`) and writes one definition step per distinct derived
 node, inputs before the steps that read them, each verb's parameters read back into the words
-a definition names columns by (`builds.lines.engine_column`, inverted). Inputs are named `in0`,
-`in1`, ... in the order a depth-first walk first reaches their dataset version, and steps
+a definition names columns by (`dfo_analysis_engine.definition.lines.column_word`). Inputs are
+named `in0`, `in1`, ... in the order a depth-first walk first reaches their dataset version, and steps
 `step0`, `step1`, ... in the order they are written. Each input is the live dataset its root
 names: a recipe root names a version, which a fixed input and a live one compile alike, so the
 decompiler writes the live form. The definition it returns is in the canonical form
@@ -77,6 +77,17 @@ from dfo_frame_grammar import shift_period
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_analysis_engine.definition.lines import (
+    STAT_VAR_PREFIX,
+    VALUE,
+    Lines,
+    column_word,
+    pairs_of,
+    step_lines,
+    tree_lines,
+    unpaired_keys,
+)
+from dfo_analysis_engine.definition.periods import PERIOD, several_periods
 from dfo_analysis_engine.identity.identity import build_op_spec_preimage
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
@@ -91,15 +102,6 @@ from dfo_analysis_engine.spec.rolling import (
     canonical_populations,
 )
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, type_column
-from dfo_apis.datasets.analysis.builds.lines import (
-    PERIOD,
-    VALUE,
-    Lines,
-    pairs_of,
-    step_lines,
-    tree_lines,
-    unpaired_keys,
-)
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, Verdict
 from dfo_apis.datasets.analysis.recipes.root_options import (
@@ -109,15 +111,9 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
     stated_options,
 )
 from dfo_apis.datasets.analysis.runner.planning import column_for
-from dfo_apis.datasets.analysis.runner.requests import (
-    PLACE_COLUMN,
-    PLACE_ROLE_WORD,
-    SLOTS,
-    STAT_VAR_PREFIX,
-)
-from dfo_apis.stores.specs.derived import canonical_pairing, canonical_period, several_periods
+from dfo_apis.datasets.analysis.runner.requests import SLOTS
+from dfo_apis.stores.specs.derived import canonical_pairing, canonical_period
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 
 class HeldReason(StrEnum):
@@ -203,12 +199,6 @@ _PAIR = "pair"
 _BOUNDS = ("window_start", "window_end")
 _SPARSE = "allow_sparse_breakdowns"
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
-_WORDS = {
-    "origin": "provider",
-    "destination": "recipient",
-    TIME_PERIOD_COLUMN: PERIOD,
-    PLACE_COLUMN: PLACE_ROLE_WORD,
-}
 # The parameters that list columns of a verb's `frame_ref` slot (`planning._COLUMN_LISTS`).
 _COLUMN_LISTS = ("group_by", "entity_by", "rank_by", "partition_by", "numerator_by", "join_keys")
 # The derived node slots: frame references, which no definition step states.
@@ -434,7 +424,7 @@ class _Decompiler:
     def hold_positions(self, inputs: Mapping[str, Any], slots: Iterable[str], *, at: str) -> None:
         """Hold a step that adds the positions of a ranking, which route 5 refuses."""
         for slot in slots:
-            if self.lines[self.name(inputs[slot], at=f"{at}.inputs.{slot}")].positions:
+            if self.lines[self.name(inputs[slot], at=f"{at}.inputs.{slot}")].ordinal:
                 raise _Hold(HeldReason.PARAMETER, f"{at}.inputs.{slot}")
 
     def rank(self, source: str, parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
@@ -448,7 +438,7 @@ class _Decompiler:
             "limit": "all" if limit is None else limit,
         }
         if within := parameters.get("partition_by"):
-            words = sorted(map(_word, within))
+            words = sorted(map(column_word, within))
             if len(set(words)) < len(words):
                 raise _Hold(HeldReason.PARAMETER, f"{at}.partition_by")
             step["partition_by"] = words
@@ -498,14 +488,14 @@ class _Decompiler:
         by: list[str | dict[str, Any]] = []
         used: dict[str, int] = {}
         for column in sorted(set(columns) - {TIME_PERIOD_COLUMN}):
-            word = _word(column)
+            word = column_word(column)
             if column.startswith(STAT_VAR_PREFIX) and word in levels:
                 used[word] = levels[word]
                 by.append({"role": word, "level": levels[word]})
             else:
                 by.append(word)
         name = self.name(source, at=f"{at}.inputs.frame_ref", levels=used)
-        if operation == "sum" and self.lines[name].positions:
+        if operation == "sum" and self.lines[name].ordinal:
             raise _Hold(HeldReason.PARAMETER, f"{at}.inputs.frame_ref")
         if not by and "period" not in options:
             by = [PERIOD]
@@ -594,17 +584,6 @@ def _check_parameters(verb: str, parameters: Mapping[str, Any], *, at: str) -> N
         raise _Hold(reason, f"{at}.{name}")
 
 
-def _word(column: str) -> str:
-    """The definition's word for the column `column` a run named (`lines.engine_column`,
-    then `planning.column_for`): a kept slot without its prefix, a column on a flow axis as the
-    party on it, `observationAbout` as `place`."""
-    if column.startswith(STAT_VAR_PREFIX):
-        return column.removeprefix(STAT_VAR_PREFIX)
-    if (word := _WORDS.get(column)) is not None:
-        return word
-    return _WORDS.get(role_key_axis(column) or "", column)
-
-
 def _pairing(columns: Mapping[str, str], *, at: str) -> str | list[str] | dict[str, str]:
     """The `by` that matches each column of a verb's `input` side with that of its `of` side.
 
@@ -612,7 +591,7 @@ def _pairing(columns: Mapping[str, str], *, at: str) -> str | list[str] | dict[s
         _Hold: `parameter`, for two columns one word names.
     """
     try:
-        words = {_word(left): _word(right) for left, right in columns.items()}
+        words = {column_word(left): column_word(right) for left, right in columns.items()}
         if len(words) < len(columns):
             raise _Hold(HeldReason.PARAMETER, at)
         return canonical_pairing(words, {})
@@ -674,7 +653,7 @@ def _where(parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
             values = predicate["values"]
             if not values or not all(isinstance(value, str) for value in values):
                 raise _Hold(HeldReason.PARAMETER, f"{at}.values")
-            return {"column": _word(predicate["column"]), "in": sorted(set(values))}
+            return {"column": column_word(predicate["column"]), "in": sorted(set(values))}
         case "ordered_threshold":
             if stated - {_ROLLING} != {"kind", "column", "op", "value"}:
                 raise _Hold(HeldReason.PARAMETER, at)
@@ -689,7 +668,7 @@ def _where(parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
             elif isinstance(value, bool) or not isinstance(value, str | int | float):
                 raise _Hold(HeldReason.PARAMETER, f"{at}.value")
             return {
-                "column": _word(column),
+                "column": column_word(column),
                 "comparison": _COMPARISONS[predicate["op"]],
                 "value": value,
             }
@@ -700,7 +679,7 @@ def _where(parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
                 role is None or predicate["column"] != type_column(role)
             ):
                 raise _Hold(HeldReason.PLACE_LEVEL, at)
-            where = {"column": _word(role), "place_level": predicate["level"]}
+            where = {"column": column_word(role), "place_level": predicate["level"]}
             return {**where, "strict": True} if predicate.get("strict") else where
     raise _Hold(HeldReason.PREDICATE_KIND, at)
 
@@ -1060,7 +1039,7 @@ def _comparable(
 
     `summed` is whether the step over `normal` reads a root of several statistical variables as
     their sum with none stated (`runner.planning.plan_node`), as the build does
-    (`build.StoredVersions`), so a root that states that sum (`_TOTAL`) is one that states none."""
+    (`StoredVersions`), so a root that states that sum (`_TOTAL`) is one that states none."""
     if "verb" not in normal:
         rendering = stated_options(normal.get("rendering") or {})
         if summed and rendering.get("groupby") == _TOTAL:

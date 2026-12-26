@@ -13,12 +13,14 @@ from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
 from dfo_apis.datasets.serving.builds.takedown import reconcile_withdrawn, take_down
 from dfo_apis.datasets.serving.operations.jobs import FILES_REPLACED
 from dfo_apis.maintenance import named_files
@@ -180,13 +182,23 @@ def test_a_run_gives_working_and_kept_versions_their_named_files(store, tmp_path
     assert _state(rig) == state
 
 
-def test_a_unit_s_label_states_the_price_basis_of_the_stored_definition(store, tmp_path: Path):
+def test_a_unit_s_label_states_the_price_basis_that_the_build_stored(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
     version_id = _built(rig)["id"]
     _without_names(version_id)
+    version = _version(store, version_id)
+    manifest = cast("dict[str, Any]", version.manifest)
+    identity = manifest["definition"]["identity"]
+    prices = native_prices(
+        version.dataset_id,
+        identity={**identity, "shape": {**identity["shape"], "measurement_qualifier": "RealValue"}},
+        trace=manifest["trace"],
+        code_index=None,
+    )
     _sql(
-        "UPDATE datasets.v2_version SET manifest = jsonb_set(manifest, "
-        "'{definition,identity,shape,measurement_qualifier}', '\"RealValue\"') WHERE id = %s",
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,amounts}', %s::jsonb) "
+        "WHERE id = %s",
+        json.dumps(stored_amounts(prices).document),
         version_id,
     )
 

@@ -43,7 +43,7 @@ from tests.apis.search.v2_identity.test_describe_routes import (
     open_donor_v2,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import Definitions, Ledger, _services, call
-from tests.apis.v2.options_support import StoredDatasets
+from tests.apis.v2.options_support import StoredDatasets, edit_of
 from tests.apis.v2.support import fake_graph_checks
 
 
@@ -130,7 +130,7 @@ def test_every_set_and_clear_routes_4_and_7_offer_stores_and_describes_its_choic
         with rig.v2() as v2:
             donors = _page(_options(v2, base, "provider"))
         for donor in donors:
-            reply = client.post("/v2/datasets", json=donor["edit"])
+            reply = client.post("/v2/datasets", json=edit_of(donor))
             assert reply.status_code in (200, 201), (donor, reply.text)
             edited = reply.json()
             assert edited["definition"]["identity_version"] == 2

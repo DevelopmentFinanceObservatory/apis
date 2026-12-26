@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 from dfo_frame_grammar import STAT_VAR_COLUMN, UNIT_COLUMN, unit_cell_from_json
 from pyarrow import ArrowInvalid
 
-from dfo_apis.datasets.analysis.builds.variable_names import variable_labels
+from dfo_apis.datasets.analysis.builds.variable_names import plain_labels, variable_labels
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.versions.manifests.description_facts import WARNING_DESTINATIONS
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
@@ -407,13 +407,14 @@ class LiveCardCheck:
         def name_of(ref: str) -> str | None:
             if label := labels.lookup([ref]).get(ref, {}).get("label"):
                 return label
-            return variable_labels(
+            if led:
+                return variable_labels([ref], version=version).get(ref)
+            return plain_labels(
                 {ref: None},
                 version=version,
                 datasets=self._datasets,
                 enrichment=cast("EnrichmentLookup", labels),
                 deadline=None,
-                led=led,
             ).get(ref)
 
         return drawing_difference(
@@ -473,7 +474,6 @@ class LiveCardCheck:
                 stored_rows(chart.rows),
                 version=version,
                 deadline=None,
-                datasets=self._datasets,
                 names=chart.names or None,
             )
         except SelectionRejected as exc:
@@ -503,7 +503,7 @@ class LiveCardCheck:
         from dfo_apis.datasets.serving.builds.native_units import names_another_unit
         from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 
-        basis_of = version_price_basis(version, self._open().code_index, datasets=self._datasets)
+        basis_of = version_price_basis(version)
         units = {
             (hashable_cell(row.get(UNIT_COLUMN)), row.get(STAT_VAR_COLUMN)): row.get(UNIT_COLUMN)
             for row in rows

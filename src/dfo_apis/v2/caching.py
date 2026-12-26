@@ -14,7 +14,7 @@ from enum import StrEnum
 
 from fastapi import Request, Response
 
-from dfo_apis.v2.contract import header_const
+from dfo_apis.contract import header_const
 from dfo_data_tools.platform.web.static_response import strong_etag
 
 

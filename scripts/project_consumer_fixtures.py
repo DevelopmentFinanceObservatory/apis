@@ -548,8 +548,8 @@ def _engine() -> tuple[Any, ...]:
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.invalid")
     import jsonschema
 
+    from dfo_apis import contract
     from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
-    from dfo_apis.v2 import contract
     from dfo_apis.v2.answer.projection import ProjectionContext, project
     from dfo_apis.v2.answer.request_map import NotAskable
 
@@ -679,11 +679,13 @@ def project_envelope(
         return Projected(
             {"status": "not_projected", "reason": "v1_invalid", "detail": detail}, None
         )
+    from dfo_apis.stores.specs.issued import issuing
     from dfo_apis.v2 import edit_checks
 
     try:
-        # The fixtures carry each edit as the projection builds it, unchecked by route 5.
-        with edit_checks.unchecked():
+        # The fixtures carry each edit as the projection builds it, unchecked by route 5, with
+        # the identities `/v2` issues.
+        with issuing(2), edit_checks.unchecked():
             _restore_source_identities(response)
             restore_base_years(response)
             expanded = _expand_recorded(response, reasks) if reasks is not None else response
@@ -993,8 +995,8 @@ def import_answers(
     that hold a definition, the matched files that cannot be read as JSON (`unreadable`), and
     counts the answers, `imported` and each problem code."""
     _engine()
+    from dfo_apis.contract import code_rules
     from dfo_apis.stores.specs.runtime import runtime_rules
-    from dfo_apis.v2.contract import code_rules
     from dfo_apis.v2.definitions import imported_definition, v1_id
     from dfo_apis.v2.problems import ProblemError
 
@@ -1412,7 +1414,7 @@ def _entity_actions_match(
     if not base or not dataset or not role:
         return all(
             (partial or (item.get("id") not in covered and "coverage" not in item))
-            and not {"edit", "add", "remove"}.intersection(item)
+            and not item.get("edits")
             for item in page
         )
     members = set(base.get("roles", {}).get(role, []))
@@ -1429,17 +1431,17 @@ def _entity_actions_match(
         if not isinstance(ref, str):
             return False
         member = rules.aliases.get(ref, ref)
-        expected = {"edit": binding([ref])}
+        expected = {"set": binding([ref])}
         if member not in members:
             expected["add"] = binding(sorted(members | {member}))
         elif len(members) > 1:
             expected["remove"] = binding(sorted(members - {member}))
-        offered = {"edit", "add", "remove"}.intersection(item)
-        if any(key not in expected or item[key] != expected[key] for key in offered):
+        offered = {offer["change"]: offer["edit"] for offer in item.get("edits", [])}
+        if any(expected.get(change) != edit for change, edit in offered.items()):
             return False
         required = not partial and (ref in covered or "coverage" in item or bool(offered))
-        for key, edit in expected.items():
-            if not required and key not in offered:
+        for change, edit in expected.items():
+            if not required and change not in offered:
                 continue
             refs = edit["set"]["roles"][role]
             eligible = not any(rules.aliases.get(r, r) in refused for r in refs)
@@ -1448,7 +1450,7 @@ def _entity_actions_match(
                     edited_definition(base, edit, base_id=dataset, rules=rules)
                 except ProblemError:
                     eligible = False
-            if eligible != (key in offered):
+            if eligible != (change in offered):
                 return False
     return True
 
@@ -1549,8 +1551,8 @@ def _conversion_equal(
             "current": {"coverage": current} if current else None,
             "constant": constant,
         }
-        # v1 states neither the unit in force nor an edit: `active` is left out, and each
-        # `edit` is judged below.
+        # v1 states neither the unit in force nor an edit: `active` is left out, and the
+        # `edits` are judged below.
         served = {key: _v1_members(item.get(key)) for key in stated}
         if served != stated:
             return False
@@ -1559,25 +1561,30 @@ def _conversion_equal(
         if years is None or [int(year["id"]) for year in years] != expected:
             return False
         at_constant = {"currency": currency["code"], "prices": "constant"}
-        offers = [(year, at_constant | {"base_year": int(year["id"])}) for year in years]
+        units = [(year["edits"], at_constant | {"base_year": int(year["id"])}) for year in years]
+        by_prices = {
+            prices: [offer for offer in item["edits"] if offer["prices"] == prices]
+            for prices in ("current", "constant")
+        }
         if current:
-            offers.append((item["current"], {"currency": currency["code"], "prices": "current"}))
+            at_current = {"currency": currency["code"], "prices": "current"}
+            units.append((by_prices["current"], at_current))
         if constant:
             base_year = {"base_year": constant["base_year"]}
-            offers.append((item["constant"], at_constant | base_year))
-        if not all(_unit_edit_matches(o, unit, dataset=dataset, base=base) for o, unit in offers):
+            units.append((by_prices["constant"], at_constant | base_year))
+        if not all(_unit_edit_matches(o, unit, dataset=dataset, base=base) for o, unit in units):
             return False
     return True
 
 
 def _unit_edit_matches(
-    offer: Mapping[str, Any],
+    offers: Sequence[Mapping[str, Any]],
     unit: Mapping[str, Any],
     *,
     dataset: str | None,
     base: Mapping[str, Any] | None,
 ) -> bool:
-    """Whether `offer` has the edit of `dataset` that states `unit`, or rightly has none: with
+    """Whether `offers` is the edit of `dataset` that states `unit`, or rightly empty: with
     no public definition `base`, for the unit `base` states, or where route 5 refuses it."""
     from dfo_apis.stores.specs.runtime import runtime_rules
     from dfo_apis.v2.edits import edited_definition
@@ -1585,8 +1592,8 @@ def _unit_edit_matches(
 
     stated = base is not None and base.get("unit") == unit
     edit = {"base": dataset, "set": {"unit": unit}}
-    if "edit" in offer:
-        return offer["edit"] == edit and not stated
+    if offers:
+        return [offer["edit"] for offer in offers] == [edit] and not stated
     if base is None or dataset is None or stated:
         return True
     try:
@@ -1597,9 +1604,9 @@ def _unit_edit_matches(
 
 
 def _v1_members(value: Any) -> Any:
-    """`value` without `active` and `edit`, which v1 does not state, where it is a mapping."""
+    """`value` without `active`, which v1 does not state, where it is a mapping."""
     if isinstance(value, Mapping):
-        return {key: member for key, member in value.items() if key not in ("active", "edit")}
+        return {key: member for key, member in value.items() if key != "active"}
     return value
 
 

@@ -23,16 +23,18 @@ import functools
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from time import monotonic
 from typing import Literal, Protocol
 
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, parse_time_period
 
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import (
     Checked,
     CountedTwice,
     Memberships,
+    Pays,
     PlaceOverlap,
     PlacesNotTold,
     SeriesFacts,
@@ -53,14 +55,20 @@ from dfo_apis.datasets.analysis.place_overlaps import (
 from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import (
-    MEMBERS_FUND,
     PARTIES_COUNTED_IN_TOTALS,
 )
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    FUNDER_TOTALS,
+    OUTSIDE_FUNDERS,
+    REDISTRIBUTED_PROVIDERS,
+)
 from dfo_data_tools.indexes.code_index.model.series_relations import (
     SeriesDefinition,
     SeriesRelations,
     at_one_date,
+    counts_payment,
     gives_bilaterally,
     party_inside,
     passes_on,
@@ -239,29 +247,42 @@ def series_facts(codes: CodeIndex, *, unlisted: Mapping[str, SeriesDefinition]) 
     """What `codes` and the declared definitions tell of the series of a run, with those of the
     variables it does not list, by the bare dcid of each, from the graph. One in neither is not
     known to be a flow, a stock or a part of any other."""
-    relations = SeriesRelations(codes, unlisted)
+    relations, parties = SeriesRelations(codes, unlisted), _Parties(codes=codes)
     return SeriesFacts(
         relate=relations,
         relate_sums=relations.of_sums,
         passes_on=functools.partial(passes_on, index=codes),
         receives_core=functools.partial(receives_core, index=codes),
         gives_bilaterally=functools.partial(gives_bilaterally, index=codes),
-        funds=funds,
+        funds=parties.funds,
+        counts_payment=functools.partial(counts_payment, index=codes),
         at_one_date=functools.partial(at_one_date, unlisted=unlisted, index=codes),
     )
 
 
-def funds(donor: str, passer: str, period: str) -> bool:
-    """`dfo_analysis_engine.kernel.memberships.Funds` by the groups whose members pay for a donor
-    (`MEMBERS_FUND`), given those that are members today and had joined when `period` began."""
-    from dfo_data_tools.indexes.entity_resolution.pack.place_members import join_days
+def funders_in(provider: str, period: str) -> frozenset[str] | None:
+    """The countries that pay for what `provider` gives in any part of `period`: the members of the
+    group that funds it (`REDISTRIBUTED_PROVIDERS`) and the `OUTSIDE_FUNDERS`. `None` where no group
+    is declared for it, or no period named."""
+    from dfo_data_tools.indexes.entity_resolution.pack.place_members import members_between
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
-    if (group := MEMBERS_FUND.get(passer)) is None:
-        return False
-    return bool(
-        in_all_from(first_day(period), [donor], join_days(shared_membership_policy(), group))
+    groups = [row.funders for row in REDISTRIBUTED_PROVIDERS if row.provider == provider]
+    if not groups or not period:
+        return None
+    read = parse_time_period(period)
+    start, end = int(read.start[:4]), int(read.end[:4])
+    policy, days = shared_membership_policy(), (date(start, 1, 1), date(end, 12, 31))
+    outside = (
+        row.funder
+        for row in OUTSIDE_FUNDERS
+        if row.provider == provider
+        and (
+            any(start <= year <= end for year in row.years)
+            or (row.since is not None and row.since <= end)
+        )
     )
+    return frozenset(outside).union(*(members_between(policy, ref, *days) for ref in groups))
 
 
 def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapReads) -> Evaluation:
@@ -282,18 +303,18 @@ def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapRe
     return replace(evaluation, counted_twice=Checked(replace(found, names=names), checked.cut))
 
 
-def counted_twice_message(found: CountedTwice | None, *, with_refs: bool = True) -> str:
-    """The words of the `places_or_donors_overlap` warning for `found`, or for a check that could not
-    be made where it is `None`, each place or donor by its
-    name with its ref, or without where not `with_refs`, and by its ref alone where `found` has no
-    name for it."""
+def counted_twice_message(found: CountedTwice | None) -> str:
+    """The words of the `places_or_donors_overlap` warning of `/api` for `found`, or for a check that
+    could not be made where it is `None`, each place or donor by its name with its ref, and by its
+    ref alone where `found` has no name for it. `/v2` has words of its own
+    (`shared_amounts.places_overlap_message`)."""
 
     if found is None:
         return places_or_donors_overlap_message([], shared=None, in_some_years=None, period="")
 
     def shown(ref: str) -> str:
         name = found.names.get(ref, ref)
-        return f"{name} ({ref})" if with_refs and name != ref else name
+        return f"{name} ({ref})" if name != ref else name
 
     return places_or_donors_overlap_message(
         [shown(ref) for ref in found.refs],
@@ -344,6 +365,7 @@ class _Parties:
     _days: dict[str, JoinDays] = field(default_factory=dict, init=False)
     _groups: dict[str, Group] = field(default_factory=dict, init=False)
     _inside: dict[str, frozenset[str]] = field(default_factory=dict, init=False)
+    _pays: dict[tuple[str, str, str], Pays] = field(default_factory=dict, init=False)
     _reached: dict[str, frozenset[str] | None] = field(default_factory=dict, init=False)
     _left: dict[tuple[str, str, frozenset[str]], frozenset[str]] = field(
         default_factory=dict, init=False
@@ -446,6 +468,28 @@ class _Parties:
         """Whether two parties may include the same amounts in any year."""
         held, beside = self._reach(one), self._reach(other)
         return one == other or held is None or beside is None or not held.isdisjoint(beside)
+
+    def funds(self, donor: str, provider: str, period: str) -> Pays:
+        """`dfo_analysis_engine.kernel.memberships.Funds` by the declared funders of a provider
+        (`funders_in`). A total pays where a funder is in it from before `period` on. Of an agency,
+        and of a total with no such member, it is not known."""
+        key = donor, provider, period
+        if key not in self._pays:
+            self._pays[key] = self._paying(*key)
+        return self._pays[key]
+
+    def _paying(self, donor: str, provider: str, period: str) -> Pays:
+        if (funders := funders_in(provider, period)) is None:
+            return Pays.NOT_KNOWN
+        if donor.startswith(COUNTRY_PREFIX):
+            return Pays.YES if donor in funders else Pays.NO
+        paid_by = {row.funders for row in REDISTRIBUTED_PROVIDERS if row.provider == provider}
+        if FUNDER_TOTALS.get(donor) in paid_by:
+            return Pays.YES
+        if self.is_party(donor):
+            return Pays.NOT_KNOWN
+        members = in_all_from(first_day(period), self._members(donor), self._join_days(donor))
+        return Pays.NOT_KNOWN if funders.isdisjoint(members) else Pays.YES
 
     def _members(self, ref: str) -> frozenset[str]:
         """The parties in `ref` today, none of them a total."""

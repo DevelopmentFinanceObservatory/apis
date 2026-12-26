@@ -83,13 +83,13 @@ def readers(monkeypatch) -> dict[str, list[Any]]:
 
 
 def _within_the_read(read) -> None:
-    """Run `read` as a `/v2` component read runs (`components._run_read`)."""
+    """Run `read` as a `/v2` component read runs (`components.run_read`)."""
 
     def call() -> None:
         with pytest.raises(Exception):  # noqa: B017 - each read fails on the exhausted pool
             read()
 
-    asyncio.run(components._run_read(call))
+    asyncio.run(components.run_read(call))
 
 
 def _assert_within_the_request(timeouts: list[float | None]) -> None:

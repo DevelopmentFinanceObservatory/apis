@@ -29,18 +29,15 @@ import logging
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
-import pg8000.exceptions
-
 from dfo_apis.datasets.runtime.v2_serving import v2_serving_enabled
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
+from dfo_apis.stores.database.errors import STORE_FAILURES, PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 __all__ = [
-    "STORE_FAILURES",
     "V2Frame",
     "V2RecordUnreadable",
     "read_v2_frame",
@@ -50,15 +47,6 @@ __all__ = [
 
 
 logger = logging.getLogger(__name__)
-
-STORE_FAILURES: tuple[type[Exception], ...] = (
-    DatasetStoreError,
-    pg8000.exceptions.Error,
-    OSError,
-)
-"""What a keyed read raises when its store cannot answer: a connection the pool cannot give
-(`DatasetStoreError`), a query the database refuses (`pg8000.exceptions.Error`), or a socket
-that fails (`OSError`)."""
 
 
 @dataclass(frozen=True)

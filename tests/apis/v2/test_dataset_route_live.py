@@ -245,7 +245,7 @@ def test_a_pinned_version_whose_keep_is_unfinished_answers_its_own_route_refusal
 
     assert (expired.status_code, expired.json()["code"]) == (410, "version_expired")
     assert expired.json()["next"] == target.json()["next"]
-    assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+    assert (missing.status_code, missing.json()["code"]) == (404, "version_unknown")
     with store.transaction() as tx:
         v2.insert_hold(tx, version_id=kept, holder_kind="pin", holder_id="migrated")
         v2.mark_kept(tx, kept)
@@ -265,7 +265,7 @@ def test_a_version_of_a_moved_dataset_with_no_row_answers_404_naming_the_new_dat
     assert response.status_code == 404
     problem = response.json()
     assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
-    assert problem["code"] == "not_found"
+    assert problem["code"] == "version_unknown"
     assert problem["next"] == [{"method": "GET", "href": f"/v2/datasets/{_MOVED_TO}"}]
 
 
@@ -306,20 +306,25 @@ def test_an_ocv_under_a_mapped_ops_id_has_no_drawing_and_names_the_new_dataset(
 
     assert response.status_code == 404, response.text
     problem = response.json()
-    assert problem["code"] == "not_found"
+    assert problem["code"] == "version_unknown"
     assert problem["next"] == [{"method": "GET", "href": f"/v2/datasets/{rig.dataset}"}]
 
 
 @pytest.mark.parametrize(
-    "path", ["", f"/versions/{_OCV}", f"/versions/cv_{'0' * 32}"], ids=["route-6", "ocv", "cv"]
+    ("path", "code"),
+    [
+        pytest.param("", "not_found", id="route-6"),
+        pytest.param(f"/versions/{_OCV}", "not_found", id="ocv"),
+        pytest.param(f"/versions/cv_{'0' * 32}", "version_unknown", id="cv"),
+    ],
 )
-def test_an_ops_id_the_map_does_not_have_answers_not_found(store, tmp_path: Path, path):
+def test_an_ops_id_the_map_does_not_have_answers_404(store, tmp_path: Path, path, code):
     rig = _rig(store, tmp_path)
 
     response = rig.client.get(f"/v2/datasets/{_OPS}{path}")
 
     assert response.status_code == 404
-    assert response.json()["code"] == "not_found"
+    assert response.json()["code"] == code
 
 
 @pytest.mark.parametrize("path", ["", "/versions"], ids=["route-6", "route-9"])
@@ -345,6 +350,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert empty.json() == {
         "id": rig.dataset,
         "kind": "base",
+        "as_input": _ONE_RECIPIENT,
         "latest_version": None,
         "links": links,
     }
@@ -367,6 +373,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert body["sentence"] == "Malaria grants to Kenya"
     # An edit's base is not a member: two edits from different bases reach one dataset.
     assert "based_on" not in body
+    assert (body["as_input"], body["variables"]) == (_ONE_RECIPIENT, 1)
     assert body["links"] == links
     assert "definition" not in body
     assert response.headers["cache-control"] == _SHORT
@@ -376,6 +383,18 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert again.status_code == 304
 
 
+# A flow to one recipient that says nothing of who gives it. It names its variable alone, so it does
+# not say what its values are.
+_ONE_RECIPIENT = {
+    "columns": [
+        {"name": "provider", "state": "unstated"},
+        {"name": "recipient", "state": "single"},
+    ],
+    "kind": "points",
+    "spans": False,
+    "one_period": False,
+    "depth": 0,
+}
 _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"
 # The head's observation and the sources it recorded age together.
 _READ_DAYS_AGO = (
@@ -487,6 +506,7 @@ def test_routes_6_and_9_serve_a_definition_row_and_write_nothing(
         "id": dataset_id,
         "kind": "base",
         "definition": json.loads(canonical),
+        "as_input": _ONE_RECIPIENT,
         "latest_version": None,
         "links": {"versions": f"/v2/datasets/{dataset_id}/versions"},
     }

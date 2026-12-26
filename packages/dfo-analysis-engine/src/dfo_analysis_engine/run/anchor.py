@@ -43,7 +43,7 @@ recipe's rule alone gives, so neither refuses a recipe that has a latest period 
 `left_out` then names who lacks the period. Where the rule alone gives no period, or one more than
 `MAX_YEARS_BACK` years older than the newest any of the named has, the period is the newest shared
 by all the named who have one within those years (`_of_those_near`). Where a year without a row counts as zero
-(`kernel.keys.ZeroYears`) and another series of the same root has a row in it, a named place or
+(`missing_years.ZeroYears`) and another series of the same root has a row in it, a named place or
 party has that year. `ResolvedPeriods.newer` has the newest year any of the named has, where the
 period is older.
 """
@@ -75,9 +75,9 @@ from dfo_spec_kit.identity import canonicalize
 
 from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.common import Units
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.calls import Input
+from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.op_spec import (
     CategoryMatchPredicate,
     PairingPopulation,
@@ -762,12 +762,14 @@ class _Reading:
             ):
                 found.append((columns, series))
                 continue
-            years = set().union(*(held for _, held in series))
+            years = [
+                int(each) for each in set().union(*(held for _, held in series)) if each.isdigit()
+            ]
             found.append(
                 (
                     columns,
                     [
-                        (cells, held | (years & set(map(str, zeros.of_line(cells)))))
+                        (cells, held | set(map(str, zeros.among(cells, years))))
                         for cells, held in series
                     ],
                 )

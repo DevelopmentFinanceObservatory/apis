@@ -9,12 +9,18 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.builds import build, reader_words
-from dfo_apis.datasets.analysis.builds.absent_years import RECEIVED, runs, with_codes, years_in
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds import absent_years
+from dfo_apis.datasets.analysis.builds.absent_years import runs, with_codes, years_in
+from dfo_apis.datasets.analysis.builds.findings import (
+    NewerPeriod,
+    years_lacking,
+)
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded, resolution
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
@@ -22,12 +28,12 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store, warnings_of
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
 from tests.apis.search.support._fake_coverage import build_coverage_index
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import facts_of, schema_errors
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 
@@ -74,7 +80,7 @@ class _Aid(OwnInputs, StoredVersions):
             dataset_id=_A.dataset_id,
             version_id=version_id,
             inputs={},
-            facts=self.facts or {},
+            facts=facts_of(**(self.facts or {})),
             manifest={"trace": {"resolved_stat_vars": [ref]}},
             release=self.built_under,
         )
@@ -187,8 +193,8 @@ def _evaluated(
         memberships=read.memberships,
     )
     evaluation = computed.evaluation
-    warnings = build.years_warnings(
-        build.years_lacking(evaluation, definition=definition, lines=lines),
+    warnings = warnings_of(
+        years_lacking(evaluation, definition=definition, lines=lines),
         sides=Sides(definition["steps"], {}),
         fields={},
     )
@@ -331,22 +337,22 @@ def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, 
     assert (resolved.newer and (resolved.newer.period, resolved.newer.without)) == (
         newer and (newer, ((_KOR,),))
     )
-    [warning] = build.years_warnings(
-        build.years_lacking(built, definition=definition, lines=lines),
+    [warning] = warnings_of(
+        years_lacking(built, definition=definition, lines=lines),
         sides=Sides(definition["steps"], {}),
         fields={},
     )
     assert not schema_errors("Warning", warning)
     assert warning["params"]["zero_year"] == int(period)
     assert [each["id"] for each in warning["params"]["members"]] == [_KOR]
-    document = build.resolution(resolved, recorded=build.Recorded(), growth_from={}, left_out=[])
+    document = resolution(resolved, recorded=Recorded(), growth_from={}, left_out=[])
     if newer:
         assert document is not None
-        late = build.newer_period_warning(document, fields={})
+        [late] = warnings_of([NewerPeriod(document)], sides=Sides([], {}))
         assert not schema_errors("Warning", late)
         assert [each["id"] for each in late["params"]["members"]] == [_KOR]
-        repeated = build.Recorded(period=period, document=document)
-        assert document == build.resolution(None, recorded=repeated, growth_from={}, left_out=[])
+        repeated = Recorded(period=period, document=document)
+        assert document == resolution(None, recorded=repeated, growth_from={}, left_out=[])
 
 
 @pytest.mark.parametrize(
@@ -376,9 +382,11 @@ def test_a_recipient_counts_as_zero_between_its_first_and_last_year_of_aid(of_gr
     assert figures == again == {_AGO: mean}
 
     [years] = read.years_reported.values()
-    unbounded = {_A.version_id: {key: years[key] for key in years if not key.startswith(RECEIVED)}}
-    before, _, _ = _run(replace(source, recorded_years=unbounded), _MEAN)
-    assert before == {_AGO: 12 / 5}
+    assert set(years.recipients) == {_AGO}
+    for lacking in ("donors", "recipients"):
+        record = {_A.version_id: years.model_copy(update={lacking: {}})}
+        with pytest.raises(InputUnreadable, match=lacking):
+            _run(replace(source, recorded_years=record), _MEAN)
 
     assert source.definition is not None
     of_one = {**source.definition, "roles": {"provider": [_FRA], "recipient": [_AGO]}}
@@ -410,9 +418,8 @@ def test_the_highest_year_counts_no_year_without_a_row():
         (2022, {}, "2018/2022", True),
         (2021, {}, "2018/2021", True),
         (2022, {"variable": "Count_Person"}, "2019/2021", False),
-        (2022, {"sums_cover_years": False}, "2019/2021", False),
     ],
-    ids=["asked", "not-reported", "not-declared", "stored-before"],
+    ids=["asked", "not-reported", "not-declared"],
 )
 def test_a_total_is_over_the_asked_years_that_count_as_zero(step, until, changes, period, counted):
     """Angola has rows in 2019 and 2021 alone. The total is the same over any of the years."""
@@ -538,7 +545,7 @@ def test_a_total_divides_by_one_over_the_years_its_side_counts_as_zero(
     zeros = [each["params"] for each in warnings if each["params"].get("counted_as_zero")]
     assert {each["step"] for each in zeros} == {"part", "whole"}
     assert {(each["years"], each["years_present"]) for each in zeros} == {(len(years), len(years))}
-    details = [str(each["detail"]) for each in reader_words.zero_years_said_once(warnings)]
+    details = [str(each["detail"]) for each in warnings]
     assert " ".join(details).count("counts a year with no recorded aid as zero") == 1
     assert all(_AGO in detail for detail in details)
 
@@ -650,8 +657,25 @@ def test_a_rebuild_repeats_the_years_its_version_read():
     assert again == first
 
 
+def test_two_steps_over_one_base_look_for_its_variables_once(monkeypatch):
+    """The code index has tens of thousands of variables, and each look goes through all of them."""
+    looked = []
+    found = absent_years.reported_with
+    monkeypatch.setattr(
+        absent_years, "reported_with", lambda *asked: looked.append(1) or found(*asked)
+    )
+    total = {**_MEAN, "as": "total", "operation": "sum", "input": "a"}
+    apart = {"as": "gap", "op": "compare", "operation": "difference"}
+    apart |= {"input": _MEAN["as"], "of": "total"}
+
+    figures, _, _ = _run(_source(_ROWS, _REPORTED), _MEAN, total, apart)
+
+    assert figures[_AGO] == 12 / 5 - 12
+    assert looked == [1]
+
+
 def test_runs_give_their_years_back():
     years = {2010, 2011, 2013, 2020, 2021, 2022}
 
-    assert runs(years) == [[2010, 2011], [2013, 2013], [2020, 2022]]
-    assert (years_in(runs(years)), runs([])) == (years, [])
+    assert runs(years) == ((2010, 2011), (2013, 2013), (2020, 2022))
+    assert (years_in(runs(years)), runs([])) == (years, ())

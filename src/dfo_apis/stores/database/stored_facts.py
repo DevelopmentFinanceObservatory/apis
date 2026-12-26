@@ -1,0 +1,467 @@
+"""Write and read the stored form of a version's facts, the `facts` column of a
+`datasets.v2_version` row.
+
+`stored_facts` makes the document, and every writer goes through it: the build of a base version
+(`facts.version_facts`), the build of a derived one (`derived_version.derived_facts`) and the import of a v1
+pin (`pin_migration.pinned_facts`). Publication adds the one member that only its transaction
+knows, `data_built_at`.
+
+The document holds the members that routes 8 and 10 serve, and two that no route serves:
+`facts_format`, the number of this form, and `build`, what a build records for later builds and
+checks (`BuildFacts`). `public_facts` is the document without the two, and `build_facts` reads
+`build`. Both refuse a document in another format. The periods that a version resolved are stored
+only in a column of its row. `served_periods` gives a reader's periods from that column.
+
+A new private member is a field of `BuildFacts`. Its writer sets the field and its reader takes it
+from `build_facts`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Any, Literal, cast
+
+from pydantic import BaseModel, ConfigDict
+
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import RateCurrency, SeriesAmount
+
+FACTS_FORMAT = 2
+"""The `facts_format` of every stored document."""
+
+BUILD_RULES = 1
+"""The version of the rules by which a build makes rows. It is raised with a change of code that can
+give a dataset other rows from the same reads. Each version states the number it was made under
+(`BuildFacts.rules`). A dataset whose latest version has a lower number is built again
+(`staleness.StaleReason.RULES`), and a rebuild of a version by its id builds under the current
+number. The rules of the check for a double count, which change no rows, have a number of their own
+(`memberships.SHARED_AMOUNTS_RULES`)."""
+
+AMOUNT_COLUMNS = ("part_value", "whole_value")
+"""The names under which a version whose rows are shares holds the two amounts of each share, in its
+preview and in the files that a reader gets. They are not dimensions of the rows."""
+
+BUILD = "build"
+"""The member of the document that holds `BuildFacts`."""
+
+type YearRuns = tuple[tuple[int, int], ...]
+"""Years as the first and last of each run of them."""
+
+SERVED_PERIODS = "served"
+"""The member of a base version's `resolved_periods` that holds what a reader gets of them. A
+rebuild reads under the other members."""
+
+_DERIVED_PERIODS = ("period", "rule", "left_out", "from")
+"""The members of a calculation's `resolved_periods` that a reader gets."""
+
+
+class StoredFactsError(ValueError):
+    """Stored facts are not in the form `FACTS_FORMAT`."""
+
+
+class _Member(BaseModel):
+    """A part of `build`. An unknown member is ignored on read, so an instance that predates one
+    reads the rows of an instance that writes it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    @property
+    def document(self) -> dict[str, object]:
+        """The JSON form, without the members that are not stated."""
+        return self.model_dump(mode="json", exclude_defaults=True)
+
+
+class CheckFacts(_Member):
+    """How the check that no value counts an amount twice ended (`amounts_check.AmountsCheck`).
+    `rules` is the version of the rules it was made under. `tries` is how many builds left it open
+    for a cause that a later one may not meet, 0 where the last one settled it. `tried_under` and
+    `tried_at` are the rules and the time of the last try that failed."""
+
+    rules: int
+    tries: int = 0
+    tried_under: int | None = None
+    tried_at: datetime | None = None
+
+
+type Kind = Literal["amount", "ratio", "position"]
+"""What a calculation makes of the values of a variable: amounts, a share, a quotient or a relative
+change, or a position in a ranking, 1 being first."""
+
+
+class VariableFacts(_Member):
+    """A variable of the rows of a calculation: the `step` of this version's definition that wrote
+    it, `None` where a version under it did or its source has it, the `kind` of its values, `None`
+    where the steps do not tell, and the `amount` they are, `None` for one computed from amounts of
+    several kinds, or of a kind not known."""
+
+    step: str | None = None
+    kind: Kind | None = None
+    amount: SeriesAmount | None = None
+
+
+type Prices = Literal["current", "constant"]
+
+
+class SeriesFacts(_Member):
+    """A series of money: its `name` (`price_basis.native_prices`), and the `sources` it is from."""
+
+    name: str
+    sources: tuple[str, ...]
+
+
+class DeclaredFacts(_Member):
+    """The `variables` for whose series `amount` is declared."""
+
+    variables: tuple[str, ...]
+    amount: SeriesAmount
+
+
+class RateFacts(_Member):
+    """A native `unit` of no money, and the currency that the exchange rate in it converts `into`."""
+
+    unit: str | None = None
+    into: RateCurrency | None = None
+
+
+class StatedFacts(_Member):
+    """The prices that the `measurementQualifier` of a base version's variables states: `prices`
+    for every variable but those of `variables`, which has each one's own."""
+
+    prices: Prices | None = None
+    variables: Mapping[str, Prices | None] = {}
+
+
+class AmountsFacts(_Member):
+    """What is known of the native units of money of the rows, as `price_basis.NativePrices` has it.
+    Each list is sorted. A series is known by its dataset where no variable is."""
+
+    prices: tuple[Prices | None, ...] = ()
+    series: tuple[SeriesFacts | str, ...] = ()
+    amounts: tuple[SeriesAmount | None, ...] = ()
+    in_dollars: tuple[str | None, ...] = ()
+    in_constant_dollars: tuple[str | None, ...] = ()
+    places: tuple[str | None, ...] = ()
+    unnamed: bool = False
+    in_percent: bool = False
+    unsaid: tuple[SeriesFacts | str, ...] = ()
+    rates: tuple[RateFacts, ...] = ()
+    by_variable: tuple[DeclaredFacts, ...] = ()
+    unsure_at: tuple[str, ...] = ()
+    not_amounts: tuple[str, ...] = ()
+    stated: StatedFacts | None = None
+
+
+class FindingKind(StrEnum):
+    """What a finding is. A kind that has the name of a warning code is that of every warning with
+    the code, whichever build or check states it."""
+
+    # Named as the code of their warning.
+    CURRENCY_NOT_YET_SHARED = "currency_not_yet_shared"
+    FIGURES_DIFFER = "figures_differ_from_source"
+    MEASURES_MIXED = "measures_mixed"
+    PLACES_OVERLAP = "places_or_donors_overlap"
+    REPORTERS_SUMMED = "reporters_summed"
+    # One of several kinds with a code.
+    AMOUNTS_NOT_CHECKED = "amounts_not_checked"
+    BASE_YEAR_NOT_CHECKED = "base_year_not_checked"
+    CELLS_SHORT = "cells_short"
+    CODES_LACKING = "codes_lacking"
+    INPUTS_NOT_CHECKED = "inputs_not_checked"
+    KEYS_LEFT_OUT = "keys_left_out"
+    NEWER_PERIOD = "newer_period"
+    PARTIES_LEFT_OUT = "parties_left_out"
+    SERIES_FAULT = "series_fault"
+    SERIES_NOT_CHECKED = "series_not_checked"
+    STORED_FAULT = "stored_fault"
+    TOTALS_LEFT_OUT = "totals_left_out"
+    YEARS_LACKING = "years_lacking"
+    CODED = "coded"
+    """Any other, which the code of its warning tells."""
+
+
+class ZeroFacts(_Member):
+    """The `step` of the version that states it counts a year without a row as zero: any of the years
+    it takes together, or with `one_year` the first or last of a change, or the one it reads."""
+
+    step: str
+    one_year: bool = False
+
+
+class FindingFacts(_Member):
+    """What a build or a check found that one warning of the version states (`Caution`).
+
+    - `kind`: what it is.
+    - `cause`: the refusal that a new calculation with the same steps meets, stated by every finding
+      that is certain and by no other.
+    - `passed_on`: whether an input of the version states it, and the version repeats it.
+    - `as_zero`: the step that counts years without a row as zero.
+    - `spans_known`: of two measures mixed, whether the years of the figures that mix them are known.
+    - `places`: those that a warning names in words alone.
+    """
+
+    kind: FindingKind
+    cause: str | None = None
+    passed_on: bool = False
+    as_zero: ZeroFacts | None = None
+    spans_known: bool = False
+    places: tuple[str, ...] = ()
+
+
+class YearsReported(_Member):
+    """The years by which a calculation counts those without a row of a base version as zero
+    (`absent_years.BaseYears`).
+
+    - `donors`: the years in which any of some donors reported, by their ids in order with a space
+      between them, an empty name for every donor.
+    - `codes`: the years in which any donor has an amount under some codes, by the ids of those
+      (`absent_years.with_codes`).
+    - `recipients`: the first and last year of aid to each recipient, by its id, `None` where the
+      tables do not list it.
+    """
+
+    donors: Mapping[str, YearRuns] = {}
+    codes: Mapping[str, YearRuns] = {}
+    recipients: Mapping[str, tuple[int, int] | None] = {}
+
+
+class BuildFacts(_Member):
+    """What a build records and no route serves. A base version records its `rules`, `declared` and
+    `amounts` alone.
+
+    - `rules`: the `BUILD_RULES` the version was made under, 0 for an import of a v1 version.
+    - `declared`: the digest of what the declared tables of prices, wrong figures and exclusions had
+      for the series under the version (`series_prices.declared_digest`).
+    - `check`: how the check of its amounts ended.
+    - `amounts`: what is known of the native units of money of its rows. A reader names the units by
+      it, and a calculation over the version starts from it (`frame_facts`).
+    - `variables`: every variable of a calculation's rows, by id.
+    - `names`: the label of each id that the rows and their units have and a calculation wrote, and
+      of each other variable or code that the version calls otherwise than the graph, by id
+      (`variable_names.written_labels`). Its files have them too, and another build of the same
+      rows can word them otherwise.
+    - `years_reported`: by base version, the years that a mean, a lowest value, a total over years
+      or a growth counts as zero where a line has no row. A base of which no step counts such a year
+      has no entry.
+    - `findings`: what each of the version's `warnings` states, in their order. It is empty where
+      the code of each tells its kind, as of a base version (`cautions_of`).
+    """
+
+    rules: int = 0
+    declared: str = ""
+    check: CheckFacts | None = None
+    amounts: AmountsFacts | None = None
+    variables: Mapping[str, VariableFacts] = {}
+    names: Mapping[str, str] = {}
+    years_reported: Mapping[str, YearsReported] = {}
+    findings: tuple[FindingFacts, ...] = ()
+
+    @property
+    def written_by(self) -> dict[str, str]:
+        """The step that wrote each variable, by the variable's id."""
+        return {ref: each.step for ref, each in self.variables.items() if each.step is not None}
+
+    @property
+    def written_amounts(self) -> dict[str, SeriesAmount]:
+        """What the values of each variable are amounts in, by the variable's id."""
+        return {ref: each.amount for ref, each in self.variables.items() if each.amount is not None}
+
+
+def stored_facts(
+    *,
+    rows_sha256: str,
+    coverage: Mapping[str, object],
+    series: Sequence[Mapping[str, object]],
+    unit: Mapping[str, object] | None,
+    files: Mapping[str, object],
+    release: str | None = None,
+    sentence: str | None = None,
+    preview: Sequence[Mapping[str, object]] | None = None,
+    citation: Sequence[Mapping[str, object]] | None = None,
+    dimensions: Sequence[Mapping[str, object]] | None = None,
+    warnings: Sequence[Mapping[str, object]] = (),
+    party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    has_amounts: bool = False,
+    amounts_unit: Mapping[str, object] | None = None,
+    build: BuildFacts,
+) -> dict[str, object]:
+    """The document a version stores. A member given as `None` is left out, as are empty
+    `warnings`. `unit` is always stated, and its `None` says that the rows are in several units or
+    name none. `amounts_unit` is stated only where the version `has_amounts` (`AMOUNT_COLUMNS`),
+    `None` included."""
+    members: dict[str, object] = {
+        "release": release,
+        "sentence": sentence or None,
+        "rows_sha256": rows_sha256,
+        "coverage": coverage,
+        "series": series,
+        "series_total": len(series),
+        "preview": preview,
+        "citation": citation,
+        "files": files,
+        "dimensions": dimensions,
+        "warnings": warnings or None,
+        "party_totals_left_out": party_totals_left_out,
+    }
+    return {
+        "facts_format": FACTS_FORMAT,
+        **{name: value for name, value in members.items() if value is not None},
+        "unit": unit,
+        **({"amounts_unit": amounts_unit} if has_amounts else {}),
+        BUILD: build.document,
+    }
+
+
+_OF_THE_STATEMENT = ("rules", "check", "findings")
+"""The members of `BuildFacts` that a `Statement` has."""
+
+
+@dataclass(frozen=True, slots=True)
+class Caution:
+    """A caution of a version: the `warning` that a route serves, and the `finding` that the
+    warning words. The warning's sentence is made from its `params`, so a rule on what was found
+    reads the `finding` and the warning's `code`."""
+
+    warning: Mapping[str, Any]
+    finding: FindingFacts
+
+    @classmethod
+    def of(cls, warning: Mapping[str, Any]) -> Caution:
+        """The caution of a `warning` whose code tells its kind."""
+        code = warning["code"]
+        kind = FindingKind(code) if code in FindingKind else FindingKind.CODED
+        return cls(warning, FindingFacts(kind=kind))
+
+
+def cautions_of(facts: Mapping[str, object]) -> list[Caution]:
+    """The cautions of the version with the stored `facts`."""
+    warnings = cast("Sequence[Mapping[str, Any]]", facts.get("warnings") or ())
+    findings = build_facts(facts).findings
+    if not findings:
+        return [Caution.of(warning) for warning in warnings]
+    return [Caution(*each) for each in zip(warnings, findings, strict=True)]
+
+
+def findings_of(cautions: Sequence[Caution]) -> tuple[FindingFacts, ...]:
+    """The `BuildFacts.findings` of a version whose `warnings` are those of `cautions`."""
+    told = all(each == Caution.of(each.warning) for each in cautions)
+    return () if told else tuple(each.finding for each in cautions)
+
+
+@dataclass(frozen=True, slots=True)
+class Statement:
+    """What a version states of its figures that another build of the same rows can state
+    otherwise: its `cautions`, the `rules` of its build, and how the check of its amounts ended.
+    Every other member of the stored facts is bound to the rows or to the files, which print it."""
+
+    cautions: Sequence[Caution] = ()
+    rules: int = 0
+    check: CheckFacts | None = None
+
+    @classmethod
+    def of(cls, facts: Mapping[str, object]) -> Statement:
+        """The statement of the stored `facts`."""
+        build = build_facts(facts)
+        return cls(
+            cautions=cautions_of(facts),
+            rules=build.rules,
+            check=build.check,
+        )
+
+    def over(self, facts: Mapping[str, object]) -> dict[str, object]:
+        """The stored `facts` with this statement in place of theirs. A member that this instance
+        does not know stays."""
+        of_build = BuildFacts(
+            rules=self.rules, check=self.check, findings=findings_of(self.cautions)
+        )
+        build = cast("Mapping[str, object]", _in_format(facts).get(BUILD, {}))
+        warnings = [each.warning for each in self.cautions]
+        return {
+            **{name: value for name, value in facts.items() if name != "warnings"},
+            **({"warnings": warnings} if warnings else {}),
+            BUILD: {
+                **{name: value for name, value in build.items() if name not in _OF_THE_STATEMENT},
+                **of_build.document,
+            },
+        }
+
+
+def bound_facts(facts: Mapping[str, object]) -> BuildFacts:
+    """What the build with the stored `facts` recorded of its rows and files, which name their units
+    by it. The members of its `Statement` and the `names` are left blank. The files of a version
+    have the `names` as its first build worded them."""
+    blank = BuildFacts()
+    return build_facts(facts).model_copy(
+        update={name: getattr(blank, name) for name in (*_OF_THE_STATEMENT, "names")}
+    )
+
+
+def _in_format(facts: Mapping[str, object]) -> Mapping[str, object]:
+    if (found := facts.get("facts_format")) != FACTS_FORMAT:
+        raise StoredFactsError(f"the stored facts have facts_format {found}, not {FACTS_FORMAT}")
+    return facts
+
+
+def public_facts(facts: Mapping[str, object]) -> dict[str, object]:
+    """The members of the stored `facts` that a route may serve.
+
+    Raises:
+        StoredFactsError: `facts` are not in the form `FACTS_FORMAT`.
+    """
+    private = {"facts_format", BUILD}
+    return {name: value for name, value in _in_format(facts).items() if name not in private}
+
+
+def served_periods(resolved: Mapping[str, object] | None) -> Mapping[str, object] | None:
+    """The `resolved_periods` that a reader gets of a version whose row has those `resolved`, or
+    `None` where there are none to state. A base version's are those under `SERVED_PERIODS`. A
+    reader gets the periods of a calculation without the newer period that a caution tells of."""
+    if resolved is None:
+        return None
+    if SERVED_PERIODS in resolved:
+        return cast("Mapping[str, object]", resolved[SERVED_PERIODS])
+    return {name: resolved[name] for name in _DERIVED_PERIODS if name in resolved} or None
+
+
+def build_facts(facts: Mapping[str, object]) -> BuildFacts:
+    """What the build of the version with the stored `facts` recorded for later ones.
+
+    Raises:
+        StoredFactsError: `facts` are not in the form `FACTS_FORMAT`.
+    """
+    return BuildFacts.model_validate(_in_format(facts).get(BUILD, {}))
+
+
+__all__ = [
+    "AMOUNT_COLUMNS",
+    "BUILD",
+    "BUILD_RULES",
+    "FACTS_FORMAT",
+    "SERVED_PERIODS",
+    "AmountsFacts",
+    "BuildFacts",
+    "Caution",
+    "CheckFacts",
+    "DeclaredFacts",
+    "FindingFacts",
+    "FindingKind",
+    "Kind",
+    "Prices",
+    "RateFacts",
+    "SeriesFacts",
+    "StatedFacts",
+    "Statement",
+    "StoredFactsError",
+    "VariableFacts",
+    "YearRuns",
+    "YearsReported",
+    "ZeroFacts",
+    "bound_facts",
+    "build_facts",
+    "cautions_of",
+    "findings_of",
+    "public_facts",
+    "served_periods",
+    "stored_facts",
+]
