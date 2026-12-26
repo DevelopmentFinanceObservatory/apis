@@ -29,6 +29,7 @@ from dfo_frame_grammar import build_frame_from_arrow, unit_cell_from_json
 from dfo_spec_kit.identity import mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
+from pg8000.exceptions import DatabaseError
 
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
@@ -108,6 +109,7 @@ from dfo_data_tools.materialise.output.formats import frame_entity_columns
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
+from dfo_data_tools.platform.telemetry.job_output import failure_fields
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
 from search.engine.deps import SearchDepsCell
 from tests.apis.app.test_identity_version_per_surface import api_client
@@ -6402,6 +6404,22 @@ def test_the_migration_dates_the_calculations_whose_data_have_a_known_date(rig):
             stated: own,
         }
         assert sorted(_sql(rows), key=lambda row: row[0]) == before
+
+
+def test_the_check_of_the_stored_form_stops_on_facts_in_another_one(rig):
+    check = "1039_v2_version_facts_form.sql"
+    _migrate(check)
+    stored = _build(rig, _base(rig)).json()["id"]
+    _migrate(check)
+
+    for form in ("'{\"facts_format\": 1}'::jsonb", "'{}'::jsonb"):
+        _sql(
+            f"UPDATE datasets.v2_version SET facts = facts - 'facts_format' || {form} WHERE id = %s",
+            stored,
+        )
+        with pytest.raises(DatabaseError) as stopped:
+            _migrate(check)
+        assert failure_fields(stopped.value)["constraint"] == "every_version_has_facts_in_form_2"
 
 
 def _migrate(name: str) -> None:

@@ -358,6 +358,12 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1038_v2_takedown_indexes.sql"): RollbackApproval(
         "2d693b90501fd59f6ee4b484c8a95e32e5eb8c5915932ffe938e5b13cda2bd4b"
     ),
+    # A check that writes nothing. The prior image writes facts in form 1 and refuses to read those
+    # in form 2: beside it, each version that this image built fails on the routes that serve it,
+    # until it is built again.
+    (_BOOKKEEPING_TABLE, "1039_v2_version_facts_form.sql"): RollbackApproval(
+        "b751b661e0dab5a5f1dbda05eb8086fedd9f1c024e58ba2e4ebc61a312bdea54"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
