@@ -85,7 +85,7 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_frame_grammar.rolling import shift_period
 from pydantic import ValidationError
 
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
 from dfo_analysis_engine.vocabulary.place_type import type_column
 from dfo_apis.datasets.analysis.builds import lines as line_rules
@@ -603,22 +603,6 @@ def side_of(step: Mapping[str, Any], slot: str) -> str:
     return "input" if slot == SLOTS[verb_of(step)][0] else "of"
 
 
-def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:
-    """Whether `refused` is the refusal of a step whose period does not start before it ends, once
-    a build knows the latest period and the start of a `growth` that states none. One from 2030 to
-    the latest does not while that is 2024, nor does a growth over data of one year. Route 5 stores
-    such a step, and it refuses every other invalid argument (`check_steps`)."""
-    if refused.code is not RefusalCode.OP_SPEC_INVALID or refused.path is None:
-        return False
-    step = step_at(definition, refused.path)
-    period = None if step is None else step.get("period")
-    if not isinstance(period, Mapping) or "to" not in period:
-        return False
-    if "from" not in period:
-        return True
-    return (bound_offset(period["from"]) is None) != (bound_offset(period["to"]) is None)
-
-
 def step_names(definition: Mapping[str, Any], tree: Mapping[str, Any]) -> list[str]:
     """The step of `definition` each derived node of the evaluated `tree` computes, by the node's
     index (`run.evaluate.EvaluatedStep.node`). A step read twice is a node under each reader."""
@@ -863,7 +847,6 @@ __all__ = [
     "StepRefused",
     "check_steps",
     "derived_request",
-    "ends_before_it_starts",
     "growth_inputs",
     "input_root",
     "is_difference",

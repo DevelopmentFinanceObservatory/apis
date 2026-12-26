@@ -9,7 +9,6 @@ periods:
 - `points`: one row per line and period.
 - `span`: one row per line for all its periods, as a `growth`, and a `rank` or an `aggregate`
   that makes one value of several years (`years_operation`), gives.
-- `ratio`: a `share`, whose value is a ratio.
 
 A base definition's key columns are its open roles, each role bound to more than one member and
 each slot bound to a set of more than one node, since each member has a line. A role bound
@@ -28,7 +27,7 @@ of the statistical variables, which the build keeps as `stat_var_<slot>` columns
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
 them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` gives the columns it
 matches its sides on (`compare_pairs`), and `join` gives its `by`. What the values are follows the
-steps too (`Values`), as do which keys hold one member and whether each line has one period. Each
+steps too (`values.result`), as do which keys hold one member and whether each line has one period. Each
 two-sided step names a
 column its sides call by two names as its `input` does (`pairs_of`). Route 5 reads them to refuse a
 step the definition alone rules out, and the derived build reads them for each step's engine
@@ -45,6 +44,15 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
 from dfo_analysis_engine.run.anchor import MAX_NAMED
+from dfo_apis.datasets.analysis.builds.values import (
+    Use,
+    Values,
+    makes,
+    of_joined,
+    of_two_sides,
+    result,
+    uses,
+)
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.specs.definition import ROLES, public_definition
 from dfo_apis.stores.specs.derived import bound_offset, several_periods
@@ -57,11 +65,7 @@ from dfo_apis.stores.specs.runtime import (
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
-type Kind = Literal["points", "span", "ratio"]
-type Values = Literal["figures", "rates", "positions", "position_changes"]
-"""What values are to a step that adds: `figures` are amounts, counts and percentages, `rates` are of
-one measure per another (a `quotient`), which have no sum, `positions` are places in a ranking (a
-`rank` with `output: "position"`), and `position_changes` differences of those."""
+type Kind = Literal["points", "span"]
 
 PERIOD = "period"
 VALUE = "value"
@@ -102,7 +106,7 @@ class Lines:
     kind: Kind = "points"
     slots: frozenset[str] = frozenset()
     base: bool = False
-    values: Values | None = "figures"
+    values: Values | None = Values.AMOUNTS
     one_member: frozenset[str] = frozenset()
     one_period: bool = False
     codes: frozenset[str] = frozenset()
@@ -122,7 +126,7 @@ class Lines:
     def ordinal(self) -> bool:
         """Whether the values are positions in a ranking or changes of those, which are no
         amounts."""
-        return self.values in ("positions", "position_changes")
+        return self.values is not None and self.values.ordinal
 
     @property
     def held_to_one(self) -> frozenset[str]:
@@ -133,6 +137,17 @@ class Lines:
         """Whether the rows of this frame that share `keys` have one period. Lines of values made of
         several years may each have a period of their own, as the years of two peaks."""
         return self.one_period and (not self.spans or self.keys <= {*keys})
+
+    def barred(self, step: Mapping[str, Any]) -> frozenset[Use]:
+        """What the canonical `step` over this frame does that its values may not be used for, in
+        every version of the definition. Values that each stand for several years are in one period
+        or in several by the data, so whether a sum of theirs adds years is for the build to say."""
+        if self.values is None:
+            return frozenset()
+        asked = uses(step, years_operation=years_operation(step))
+        if self.one_period or self.spans:
+            asked -= {Use.ADD_YEARS}
+        return frozenset(use for use in asked if not self.values.may(use))
 
     def groups_by(self, word: str) -> bool:
         """Whether an `aggregate` over this frame may name `word`."""
@@ -232,7 +247,7 @@ def base_lines(
 def _base_values(shape: Mapping[str, Any]) -> Values | None:
     """What the values of a base definition of `shape` are. A denominator is of a rate or of a
     percentage, and the name of a variable says neither."""
-    return None if {"variable", "measurement_denominator"} & shape.keys() else "figures"
+    return None if {"variable", "measurement_denominator"} & shape.keys() else Values.AMOUNTS
 
 
 def is_named(members: Sequence[str]) -> bool:
@@ -349,22 +364,22 @@ def _named(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) 
 
 def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) -> Lines:
     of = inputs[step["of"]] if "of" in step else source
+    values = result(makes(step), source.values)
     match step["op"]:
         case "rank":
             return replace(
                 source,
                 kind=source.kind if years_operation(step) is None else "span",
                 base=False,
-                values="positions" if step.get("output") == "position" else source.values,
+                values=values,
                 one_period=source.one_period or not step.get("per_period"),
             )
         case "growth":
-            relative = step["operation"] == "relative"
             return replace(
                 source,
                 kind="span",
                 base=False,
-                values="figures" if relative else _difference(source.values),
+                values=values,
                 one_period=True,
             )
         case "filter":
@@ -382,7 +397,7 @@ def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lin
                 keys=keys,
                 kind=source.kind if years_operation(step) is None else "span",
                 slots=(source.slots | source.codes) & keys,
-                values=source.values,
+                values=values,
                 one_member=source.held_to_one & keys,
                 one_period=step.get("period") == "all" or source.one_period_by(keys),
             )
@@ -393,9 +408,8 @@ def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lin
             matched = pairs if step.get("match") == "keyed" else {}
             return Lines(
                 keys=keys,
-                kind="ratio",
                 slots=source.slots & keys,
-                values="rates" if step["operation"] == "quotient" else "figures",
+                values=values,
                 one_member=(source.held_to_one & keys) | _of_one_member(matched, of),
                 one_period=source.one_period_by(keys) or of.one_period_by(matched.values()),
             )
@@ -403,12 +417,11 @@ def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lin
             # Compare and sum emit only the roles they pair on.
             pairs = compare_pairs(step, inputs)
             keys = frozenset(pairs)
-            both = _of_both(source.values, of.values)
             return Lines(
                 keys=keys,
                 kind=source.kind,
                 slots=source.slots & keys,
-                values=_difference(both) if step["operation"] == "difference" else both,
+                values=result(makes(step), of_two_sides(source.values, of.values)),
                 one_member=(source.held_to_one & keys) | _of_one_member(pairs, of),
                 one_period=source.one_period_by(keys) or of.one_period_by(pairs.values()),
             )
@@ -421,7 +434,7 @@ def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lin
                 columns=names - source.keys,
                 kind=source.kind,
                 slots=source.slots & names,
-                values=_of_both(source.values, of.values),
+                values=of_joined(source.values, of.values),
                 one_member=(source.one_member | _of_one_member(pairs, of)) & names & source.keys,
                 one_period=source.one_period_by(names) or of.one_period_by(pairs.values()),
             )
@@ -431,20 +444,6 @@ def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lin
 def _of_one_member(pairs: Mapping[str, str], of: Lines) -> frozenset[str]:
     """The columns that `pairs` matches with a column of `of` that holds one member."""
     return frozenset(key for key, paired in pairs.items() if paired in of.held_to_one)
-
-
-def _difference(values: Values | None) -> Values | None:
-    """What the differences of `values` are."""
-    return "position_changes" if values == "positions" else values
-
-
-def _of_both(one: Values | None, other: Values | None) -> Values | None:
-    """What the values of a step are that takes some from each of two sides: what either has that
-    bars a sum, and not known where a side is not."""
-    for values in ("position_changes", "positions", "rates", None):
-        if values in (one, other):
-            return values
-    return "figures"
 
 
 def tree_lines(steps: Sequence[Mapping[str, Any]], inputs: Mapping[str, Lines]) -> dict[str, Lines]:
@@ -543,7 +542,6 @@ __all__ = [
     "VALUE",
     "Kind",
     "Lines",
-    "Values",
     "base_lines",
     "by_items",
     "by_words",

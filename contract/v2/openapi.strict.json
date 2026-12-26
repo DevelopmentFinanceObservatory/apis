@@ -6337,7 +6337,7 @@
      },
      "params": {
       "type": "object",
-      "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others.",
+      "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others. With cause period_ends_before_it_starts it carries step, from and to.",
       "properties": {
        "items": {
         "type": "array",
@@ -6413,6 +6413,14 @@
        "period": {
         "type": "string",
         "description": "A period of the amounts at fault."
+       },
+       "from": {
+        "type": "string",
+        "description": "The first year of the period of the step at fault, as a build found it from the latest period of the inputs."
+       },
+       "to": {
+        "type": "string",
+        "description": "The last year of the period of the step at fault."
        },
        "periods": {
         "type": "array",
@@ -9986,10 +9994,9 @@
       "type": "string",
       "enum": [
        "points",
-       "span",
-       "ratio"
+       "span"
       ],
-      "description": "The rows of a line. points: one for each period. span: one for all its periods, as after a growth. ratio: those of a share, whose values are ratios. A value that the client does not know reads as points."
+      "description": "The rows of a line. points: one for each period. span: one for all its periods, as after a growth. A value that the client does not know reads as points."
      },
      "spans": {
       "type": "boolean",
@@ -10003,11 +10010,13 @@
       "type": "string",
       "enum": [
        "figures",
+       "shares",
        "rates",
+       "relative_changes",
        "positions",
        "position_changes"
       ],
-      "description": "What the values are to a step that adds them up. figures: amounts, counts and percentages. rates: one measure per another, such as aid per person, which have no sum. positions: places in a ranking. position_changes: differences of such places. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have."
+      "description": "What the values are, which says what a step may do with them. Every step may filter, join, subtract, or take the mean, the highest or the lowest of any of them. figures: amounts and counts, which a step may also add up, divide, rank, and take a relative change of. A percentage that a publisher states without a denominator reads as figures too, and a build refuses to add up its years. shares: parts of a whole, in per cent of it. A step may add them up over members within a year, and not over years. rates: one measure per another, such as aid per person, which a step may rank and take a relative change of, and not add up or divide. relative_changes: changes in proportion to the first value, which a step may do the same with, and add up over members. positions: places in a ranking, and position_changes: differences of such places, which a step may not add up, divide, rank or take a relative change of. A step that uses values as they may not be answers 422 derive_step_invalid when it is posted. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have, or because it joins values of two kinds."
      },
      "depth": {
       "type": "integer",
