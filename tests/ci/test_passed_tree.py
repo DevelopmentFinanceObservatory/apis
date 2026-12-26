@@ -459,33 +459,36 @@ def _split_by(repo: Path) -> list[dict]:
 def test_durations_come_from_the_newest_run_of_this_repository(github: _GitHub, repo: Path):
     def files(seconds: float) -> dict[str, str]:
         return {
-            ".test_durations": json.dumps({"a.py::t": seconds}),
-            ".live_durations": json.dumps({"b.py::t": seconds}),
+            ".test_durations": json.dumps({"test_a.py::t": seconds}),
+            ".live_durations": json.dumps({"test_b.py::t": seconds}),
         }
 
-    (repo / "a.py").touch()
-    (repo / "b.py").touch()
+    (repo / "test_a.py").touch()
+    (repo / "test_b.py").touch()
     _durations_artifact(github, files(1.5), created="2026-01-01T00:00:00Z")
     _durations_artifact(github, files(2.5), created="2026-01-02T00:00:00Z")
     _durations_artifact(github, files(9.5), created="2026-01-03T00:00:00Z", repo_id="7")
 
     assert passed_tree.main(["durations"]) == 0
 
-    assert _split_by(repo) == [{"a.py::t": 2.5}, {"b.py::t": 2.5}]
+    assert _split_by(repo) == [{"test_a.py::t": 2.5}, {"test_b.py::t": 2.5}]
 
 
 def test_no_recorded_duration_can_leave_a_shard_empty(github: _GitHub, repo: Path):
-    """Weightless tests would all go to one shard, and files of another branch would take
-    shards that then hold nothing."""
-    (repo / "a.py").touch()
-    recorded = json.dumps({"a.py::t": 0, "a.py::u": 0.0, "gone.py::t": 900})
+    """Weightless tests would all go to one shard, and files of another branch or without
+    tests would take shards that then hold nothing."""
+    (repo / "test_a.py").touch()
+    (repo / "README.md").touch()
+    recorded = json.dumps(
+        {"test_a.py::t": 0, "test_a.py::u": 0.0, "test_gone.py::t": 900, "README.md::t": 9}
+    )
     files = dict.fromkeys(passed_tree.DURATIONS_FILES, recorded)
     _durations_artifact(github, files, created="2026-01-01T00:00:00Z")
 
     assert passed_tree.main(["durations"]) == 0
 
     for split in _split_by(repo):
-        assert set(split) == {"a.py::t", "a.py::u"}
+        assert set(split) == {"test_a.py::t", "test_a.py::u"}
         assert min(split.values()) > 0
 
 
@@ -496,7 +499,7 @@ def test_no_recorded_duration_can_leave_a_shard_empty(github: _GitHub, repo: Pat
 def test_durations_that_are_no_map_of_seconds_split_nothing(
     github: _GitHub, repo: Path, capsys, content: str | None
 ):
-    files = {".test_durations": '{"a.py::t": 1.0}'}
+    files = {".test_durations": '{"test_a.py::t": 1.0}'}
     if content is not None:
         files[".live_durations"] = content
     _durations_artifact(github, files, created="2026-01-01T00:00:00Z")

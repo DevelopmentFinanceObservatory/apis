@@ -51,10 +51,11 @@ artifact name to $GITHUB_OUTPUT as `name=`.
 working directory. They come from the newest `recorded-test-durations` artifact a run of
 this repository's own branches uploaded; one from a fork is passed over. The `test` job of
 any run whose suites passed uploads it, a pull request's included, so its content is
-untrusted: each file must map test ids to finite, non-negative numbers. Tests in files
-this checkout lacks are dropped, and every weight is above zero, so neither can leave a
-shard empty, which pytest fails. The files decide which shard runs a test and nothing
-else. Without a readable artifact both hold `{}`.
+untrusted: each file must map test ids to finite, non-negative numbers. An id outside the
+test files of this checkout is dropped and every weight is above zero, since a shard given
+only files without tests, or no file, is empty and pytest fails it. The files decide which
+shard runs a test and nothing else. Without a readable artifact both hold `{}`. Deleting
+the artifact makes the next run split without it.
 """
 
 import base64
@@ -272,7 +273,7 @@ def _checked_durations(content: bytes) -> dict[str, float]:
     return {
         test: max(seconds, MIN_TEST_SECONDS)
         for test, seconds in recorded.items()
-        if Path(test.split("::", 1)[0]).is_file()
+        if (path := Path(test.split("::", 1)[0])).match("test_*.py") and path.is_file()
     }
 
 

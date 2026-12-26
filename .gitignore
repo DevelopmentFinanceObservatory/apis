@@ -29,8 +29,10 @@ ENV/
 
 # Testing
 .pytest_cache/
-# pytest-split's per-test durations, which CI records (ci.yml)
+# pytest-split's per-test durations, which CI records (ci.yml, migrations.yml)
 .test_durations
+.live_durations
+/*.durations
 # `just test`'s pytest-testmon database and its hash of non-Python inputs
 .testmondata*
 .coverage
