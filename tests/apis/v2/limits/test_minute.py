@@ -152,3 +152,22 @@ def test_a_check_refuses_as_a_take_would_and_takes_no_token() -> None:
     with pytest.raises(RateLimited) as raised:
         buckets.check(_ANONYMOUS, BUILD_CLASS)
     assert raised.value.headers == _refused(buckets, _ANONYMOUS, BUILD_CLASS).headers
+
+
+def test_a_token_given_back_is_free_again_and_never_fills_a_bucket_past_its_limit() -> None:
+    clock = _Clock()
+    buckets = MinuteBuckets(clock=clock)
+    guest = V2Caller(Tier.ANONYMOUS, "guest_" + "a" * 26, address_key="ip:" + "a" * 32, token=True)
+    limit = minute_limit(guest, BUILD_CLASS)
+    for _ in range(limit):
+        buckets.take(guest, BUILD_CLASS)
+
+    buckets.give_back(guest, BUILD_CLASS)
+    assert buckets.take(guest, BUILD_CLASS).remaining == 0
+
+    clock.now += 60 * _SECOND
+    buckets.give_back(guest, BUILD_CLASS)
+    assert buckets.check(guest, BUILD_CLASS) == Window(limit=limit, used=0, reset_seconds=0)
+    for _ in range(limit):
+        buckets.take(guest, BUILD_CLASS)
+    _refused(buckets, guest, BUILD_CLASS)

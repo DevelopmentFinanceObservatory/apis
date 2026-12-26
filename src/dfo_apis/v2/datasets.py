@@ -25,11 +25,12 @@
   once it is dispatched, with `Preference-Applied: wait=0`. A failed job answers its problem.
   A build runs inline only while the request waits, and one still running as the wait ends, on
   any exit of the route, goes to the worker (`builds.end_inline`).
-  Before any of that past the dataset id and the caller, it admits the request as `build`
+  Before any of that past the dataset id and the caller, it admits the request as `read-heavy`
   (`admission.Admission.admit`), taking a token of the caller's per-minute rate or answering
-  `429 rate_limited` with `Retry-After`. The daily count adds only the builds the request starts
-  (`builds.request_version`). Every response from there on has the
-  per-minute window's `X-RateLimit-*` headers.
+  `429 rate_limited` with `Retry-After`, and adding nothing to its daily count. The `build`
+  limits, by the minute and by the day, count only the builds the request starts
+  (`builds.request_version`). Every response from there on has the `X-RateLimit-*` headers of the
+  `read-heavy` window, except a `429` of a `build` limit, which has that limit's.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:
   `since=` lists later ones, paged by `page_size` and `page_token`. A token is bound to the
@@ -166,7 +167,7 @@ from dfo_apis.v2.known import (
     resolve_version,
 )
 from dfo_apis.v2.latest_ends import read_traces, with_latest_ends
-from dfo_apis.v2.limits.ledger import BUILD_CLASS
+from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.saved_recipe import read_saved_recipe
@@ -455,13 +456,13 @@ def datasets_router(
         )
         rebuild, background = version_request(body)
         # An `ops_` id reads the id map, and the id map comes before admission, so a mapped old
-        # id answers 308 without a build token: off the event loop, as every store read here. A
+        # id answers 308 without a token: off the event loop, as every store read here. A
         # rebuild reads its named version first (`builds.request_version`), so a dataset the
         # id map moved does not hide the version.
         await blocking(_check_dataset_id, runtime, dataset_id)
         if rebuild is None:
             await blocking(_registered_dataset, runtime, dataset_id)
-        admitted = await runtime.admission.admit(request, BUILD_CLASS, count_daily=False)
+        admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS, count_daily=False)
         caller = admitted.caller
         # Read before the request, so a malformed wait starts no build. The wait's deadline
         # counts admission, the build's start, its dispatch and every poll.
