@@ -177,6 +177,11 @@ from dfo_apis.datasets.analysis.builds.absent_years import (
     years_in,
 )
 from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
+from dfo_apis.datasets.analysis.builds.calculation_facts import (
+    calculation_sentence,
+    citation_under,
+    row_dimensions,
+)
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.currency_years import last_years_before
 from dfo_apis.datasets.analysis.builds.description import calculation_description
@@ -256,12 +261,15 @@ from dfo_apis.datasets.analysis.builds.tree import (
     value_filtered_inputs,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
+    CalculationWords,
     calculation_words,
     family_name,
     frame_codes,
     frame_variables,
+    is_calculated,
     labels_under,
     resolved_variables,
+    with_names,
     written_labels,
 )
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads, with_sums
@@ -2686,6 +2694,7 @@ def build_derived(
         frame: Frame,
         *,
         naming: v2_versions.Naming,
+        words: CalculationWords | None,
         continuing: Sequence[ContinuedSeries],
     ) -> StoredDescription | None:
         """How the version was made (`description`), `None` where that cannot be told, which is
@@ -2693,12 +2702,6 @@ def build_derived(
         if descriptions is None:
             return None
         try:
-            words = calculation_words(
-                naming,
-                lineage=stored_inputs.lineage,
-                enrichment=input_labels,
-                deadline=deps.deadline,
-            )
             roots = with_sums(
                 computed.roots, summed=source.summed_whole(), reporters=source.adds_reporters
             )
@@ -2854,6 +2857,7 @@ def build_derived(
             *([InputsNotChecked(unchecked)] if unchecked else []),
         ]
         divided = computed.evaluation.divided
+        refs = frame_refs(chunks)
         named = [
             *series_refs(computed.evaluation),
             *(ref for each in found for ref in each.refs),
@@ -2861,13 +2865,21 @@ def build_derived(
         ]
         fields = read_build_fields(
             deps.enrichment,
-            list(dict.fromkeys([*frame_refs(chunks), *named])),
+            list(dict.fromkeys([*refs, *named])),
             deadline=deps.deadline,
         )
         share = None if divided is None else share_amounts(divided, known=known, fields=fields)
         of_steps = written_by(definition["steps"], computed.evaluation.tree)
         variables = {ref: None for chunk in chunks() for ref in frame_variables(chunk.table)}
         naming = v2_versions.Naming(version_id, job.dataset, inputs, written_by=of_steps)
+        told: CalculationWords | None = None
+        with _unworded(version_id):
+            told = calculation_words(
+                naming,
+                lineage=stored_inputs.lineage,
+                enrichment=input_labels,
+                deadline=deps.deadline,
+            )
         names = written_labels(
             {ref: fields.get(ref, {}).get("label") for ref in variables},
             codes={ref: fields.get(ref, {}).get("label") for ref in frame_codes(frame.table)},
@@ -2875,13 +2887,18 @@ def build_derived(
             lineage=stored_inputs.lineage,
             enrichment=input_labels,
             deadline=deps.deadline,
+            units=refs,
         )
         in_rows = known.variables({*map(bare_dcid, variables)}, steps=of_steps)
         amounts = {ref: each.amount for ref, each in in_rows.items() if each.amount is not None}
         prices = with_written(known.stored_prices, amounts)
         row_fields = {
             **fields,
-            **{ref: {**fields.get(ref, {}), "label": name} for ref, name in names.items()},
+            **{
+                ref: {**fields.get(ref, {}), "label": name}
+                for ref, name in names.items()
+                if ref in variables or not is_calculated(ref)
+            },
         }
         try:
             files = write_version_files(
@@ -2919,6 +2936,18 @@ def build_derived(
                 definition, versions=versions, lines=lines, own=own, sides=sides, years=years
             ),
         ]
+        under, definitions = stored_inputs.lineage(naming, also=())
+        bases = [stored_inputs.version(each) for each, row in under.items() if not row.inputs]
+        sentence = None
+        if told is not None:
+            with _unworded(version_id):
+                sentence = calculation_sentence(
+                    told,
+                    bases=bases,
+                    definitions=definitions,
+                    last=definition["steps"][-1]["as"],
+                    warnings=[each.warning for each in stated],
+                )
         with services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
         check = AmountsCheck.after(
@@ -2945,6 +2974,8 @@ def build_derived(
                 for party in sorted({party for each in cuts for party in each.cut.parties})
             ],
             share=share,
+            sentence=sentence,
+            bases=bases,
             build=BuildFacts(
                 rules=BUILD_RULES,
                 declared=declared_digest(
@@ -2955,6 +2986,7 @@ def build_derived(
                 check=check.stated,
                 amounts=stored_amounts(known.stored_prices),
                 variables=in_rows,
+                names=names,
                 years_reported=source.years_reported,
                 findings=findings_of(stated),
             ),
@@ -2974,7 +3006,9 @@ def build_derived(
             inputs=inputs,
             inputs_built_at={each: source.version(each).built_at for each in input_ids},
             manifest=None,
-            description=described(computed, frame, naming=naming, continuing=continuing),
+            description=described(
+                computed, frame, naming=naming, words=told, continuing=continuing
+            ),
         )
 
     # What the names and the descriptions of the inputs rest on is read before the run, whose permit
@@ -3205,6 +3239,16 @@ def _lines_left_out(
     return entries
 
 
+@contextmanager
+def _unworded(version_id: str) -> Generator[None]:
+    """Store `version_id` without the words made in the block where they cannot be made, which is
+    logged. A failed read of the graph or the store passes, and the build is tried again."""
+    try:
+        yield
+    except (KeyError, ValueError):
+        logger.exception("the version %s is stored without a sentence", version_id)
+
+
 def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[VersionSource, ...]:
     """Every source the input versions recorded, once, sorted by source."""
     found: dict[str, VersionSource] = {}
@@ -3228,6 +3272,8 @@ def derived_facts(
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
     quotient_prices: PriceBasis | None = None,
     share: ShareAmounts | None = None,
+    sentence: str | None = None,
+    bases: Sequence[v2_versions.Version] = (),
     build: BuildFacts,
 ) -> dict[str, object]:
     """The facts of a derived version (`stored_facts`), read from its frame. They state the rows,
@@ -3238,7 +3284,9 @@ def derived_facts(
     by `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
     quotients. `party_totals_left_out` are the group totals its
     inputs were read without. `share` has the amounts of a version of the rows of a share, which its
-    preview states too."""
+    preview states too. `sentence` is that of the calculation, whose citation and dimensions come
+    from the base versions `bases` under it (`calculation_facts`). The `series` and the `preview`
+    have the `names` of `build` in place of the ids that a calculation wrote."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
@@ -3255,6 +3303,9 @@ def derived_facts(
         preview = [{**row, **pair} for row, pair in zip(preview, pairs, strict=True)]
     return stored_facts(
         release=release,
+        sentence=sentence,
+        citation=citation_under(bases),
+        dimensions=row_dimensions(preview, bases),
         rows_sha256=rows_sha256,
         coverage={
             "from": _year(span[0]) if span else None,
@@ -3262,11 +3313,11 @@ def derived_facts(
             "series": finished.figures.series,
             "rows": rows,
         },
-        series=series,
+        series=with_names(series, build.names),
         unit=unit_facts(
             finished.data, fields=fields, price_basis=price_basis, quotient_prices=quotient_prices
         ),
-        preview=preview,
+        preview=with_names(preview, build.names),
         files=files_facts(files),
         resolved_periods=None
         if resolved is None

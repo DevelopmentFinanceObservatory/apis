@@ -12624,7 +12624,7 @@
      },
      "sentence": {
       "type": "string",
-      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The sentence of a derived version is written at each read, so it can change while the rows do not. Absent where it cannot be written."
+      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The build of a derived version writes it once, and every read of the version gives the same. Absent where the build could not write it."
      },
      "rows_sha256": {
       "type": "string",
@@ -12666,7 +12666,7 @@
      },
      "citation": {
       "type": "array",
-      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, gathered at each read. Absent where a version under it is no longer stored or states none.",
+      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, as its build read them. Absent where a version under it states none.",
       "items": {
        "$ref": "#/components/schemas/Citation"
       }

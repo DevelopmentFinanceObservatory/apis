@@ -298,8 +298,8 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
 
 def test_routes_6_and_10_state_what_a_calculation_is_at_every_depth(rig, monkeypatch):
     """What a calculation reads of a dataset comes from the definitions, before any build and in
-    the same number of statements at every depth. What a version states of itself comes from the
-    base version at the bottom."""
+    the same number of statements at every depth. What a version states of itself its build made from
+    the base version at the bottom, so a read of it takes as many statements at every depth."""
     from dfo_apis.stores.database import store as store_module
 
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
@@ -351,7 +351,12 @@ def test_routes_6_and_10_state_what_a_calculation_is_at_every_depth(rig, monkeyp
 
     built = _build(rig, one)
     assert built.status_code == 201, built.text
-    facts, _count = read(f"/v2/datasets/{one}/versions/{built.json()['id']}")
+    deep = f"/v2/datasets/{one}/versions/{built.json()['id']}"
+    facts, statements = read(deep)
+    [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["id"])
+    stated = ("sentence", "citation", "dimensions", "series", "preview")
+    assert {name: facts[name] for name in stated} == {name: stored[name] for name in stated}
+    assert statements == read(f"/v2/datasets/{shares}/versions/{_latest(rig, shares)}")[1]
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     [(cited,)] = _sql(
         "SELECT v.facts -> 'citation' FROM datasets.v2_dataset d "
@@ -6019,8 +6024,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         created = _build(rig, dataset)
         assert created.status_code == 201, created.text
         assert "build" not in created.json()
-        # An id is in no label of the facts, also of a version stored with one.
-        first, second = sorted(expected)
+        first = min(expected)
         labels = {each["label"].partition(",")[0] for each in created.json()["series"]}
         assert labels == expected
         # A percentage and a quotient.
@@ -6035,14 +6039,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         # The version over the stored one says what its variables are amounts in as well.
         stated = build_facts(facts).written_amounts
         assert stated.keys() == {bare_dcid(ref) for ref in ids.values()}
-        bare = json.dumps(facts["series"]).replace(first, ids[first]).replace(second, ids[second])
-        _sql(
-            "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
-            json.dumps({"series": json.loads(bare)}),
-            created.json()["id"],
-        )
-        again = rig.client.get(f"/v2/datasets/{dataset}/versions/{created.json()['id']}")
-        assert again.json()["series"] == created.json()["series"]
+        assert facts["build"]["names"] == {bare_dcid(ref): name for name, ref in ids.items()}
         with rig.store.transaction() as tx:
             version = v2_versions.get_version(tx, created.json()["id"])
         assert version is not None
@@ -6069,13 +6066,8 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         assert len(by_unit) == 2
 
     assert quotients == [["current"], ["current"]]
-    reads = []
-    read = variable_names._read_lineage
-    monkeypatch.setattr(
-        variable_names,
-        "_read_lineage",
-        lambda *args, **named: reads.append(args) or read(*args, **named),
-    )
+    # The drawing has the names that the version records, and reads no definition under it.
+    monkeypatch.setattr(variable_names, "_read_lineage", None)
     state = {"select": {"intent": {"select": {"stat_var": f"dcid:{ids[first]}"}}}}
     revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
     with rig.runtime.request_scope():
@@ -6083,7 +6075,6 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         runtime = replace(rig.runtime, enrichment=enrichment)
         drawn = version_payload(runtime, version, kind="bar", state=state, revision=revision)
     assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
-    assert len(reads) == 1
     assert "names" not in drawn
 
 

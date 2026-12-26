@@ -1451,9 +1451,7 @@ class Naming:
     """What the names of a version's variables rest on (`builds.variable_names`): the version and
     its dataset, the versions it read, the title its facts state, the step they record for each
     variable it wrote, and the `dcid:` variables that the trace of a base version resolved to.
-    `citation` and `dimensions` are what the facts of a base version state of each
-    (`builds.calculation_facts`), `None` where they state none, and `years` the first and last year
-    that its rows have, `None` where they are not known."""
+    `years` are the first and last year that its rows have, `None` where they are not known."""
 
     version_id: str
     dataset_id: str
@@ -1461,8 +1459,6 @@ class Naming:
     sentence: str | None = None
     written_by: Mapping[str, str] = field(default_factory=dict)
     resolved: tuple[str, ...] = ()
-    citation: Sequence[Mapping[str, object]] | None = None
-    dimensions: Sequence[Mapping[str, object]] | None = None
     years: tuple[int, int] | None = None
 
 
@@ -1482,7 +1478,6 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
         f"'{BUILD}', jsonb_strip_nulls(jsonb_build_object("
         f"'variables', facts #> '{{{BUILD},variables}}'))) AS recorded, "
         "manifest #> '{trace,resolved_stat_vars}' AS resolved, "
-        "facts -> 'citation' AS citation, facts -> 'dimensions' AS dimensions, "
         "facts -> 'coverage' AS coverage "
         "FROM datasets.v2_version WHERE id = ANY(%s)",
         (list(version_ids),),
@@ -1499,8 +1494,6 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
             else tuple(
                 each["ref"] for each in cast("Sequence[Mapping[str, str]]", row["resolved"] or ())
             ),
-            citation=cast("Sequence[Mapping[str, object]] | None", row["citation"]),
-            dimensions=cast("Sequence[Mapping[str, object]] | None", row["dimensions"]),
             years=covered_years(row["coverage"]),
         )
         for row in rows
@@ -1763,11 +1756,13 @@ def insert_withdrawal(
 
 def drop_figures(tx: Transaction, version_ids: Sequence[str]) -> None:
     """Take the figures out of the stored facts of the withdrawn `version_ids`: the preview rows, the
-    first, latest, lowest and highest value of each series, and the sentence, and drop the stored
+    first, latest, lowest and highest value of each series, the sentence, and the names a calculation
+    gave its variables, which state the titles of the datasets under it, and drop the stored
     description whole (`put_description`). The version rows stay in the store, and a read answers
     `410` before it opens the facts."""
     tx.execute(
-        "UPDATE datasets.v2_version SET facts = facts - '{preview,series,sentence}'::text[], "
+        "UPDATE datasets.v2_version SET "
+        f"facts = (facts - '{{preview,series,sentence}}'::text[]) #- '{{{BUILD},names}}', "
         "description = NULL WHERE id = ANY(%s) "
         "AND (facts ?| '{preview,series,sentence}'::text[] OR description IS NOT NULL)",
         (list(version_ids),),

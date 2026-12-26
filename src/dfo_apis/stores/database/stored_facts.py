@@ -168,6 +168,10 @@ class BuildFacts(_Member):
     - `amounts`: what is known of the native units of money of its rows. A reader names the units by
       it, and a calculation over the version starts from it (`frame_facts`).
     - `variables`: every variable of a calculation's rows, by id.
+    - `names`: the label of each id that the rows and their units have and a calculation wrote, and
+      of each other variable or code that the version calls otherwise than the graph, by id
+      (`variable_names.written_labels`). Its files have them too, and another build of the same
+      rows can word them otherwise.
     - `years_reported`: the years that a mean, a lowest value, a total over years or a growth
       counts as zero where a line has no row, empty where no step counts such a year.
     - `findings`: what each of the version's `warnings` states, in their order. It is empty where
@@ -179,6 +183,7 @@ class BuildFacts(_Member):
     check: CheckFacts | None = None
     amounts: AmountsFacts | None = None
     variables: Mapping[str, VariableFacts] = {}
+    names: Mapping[str, str] = {}
     years_reported: ReportedYears = {}
     findings: tuple[FindingFacts, ...] = ()
 
@@ -316,11 +321,12 @@ class Statement:
 
 
 def bound_facts(facts: Mapping[str, object]) -> BuildFacts:
-    """What the build with the stored `facts` recorded of its rows and files, which name them by it:
-    all but the members of its `Statement`."""
+    """What the build with the stored `facts` recorded of its rows and files, which name their units
+    by it: all but the members of its `Statement` and the `names`, which the files of a version have
+    as its first build worded them."""
     blank = BuildFacts()
     return build_facts(facts).model_copy(
-        update={name: getattr(blank, name) for name in _OF_THE_STATEMENT}
+        update={name: getattr(blank, name) for name in (*_OF_THE_STATEMENT, "names")}
     )
 
 

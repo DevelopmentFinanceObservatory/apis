@@ -33,6 +33,7 @@ from dfo_frame_grammar import (
 from dfo_apis.datasets.analysis.builds.variable_names import (
     frame_codes,
     frame_variables,
+    plain_labels,
     variable_labels,
 )
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
@@ -511,16 +512,18 @@ def _labels(
     if led:
         facts = with_publisher_names({ref: facts.get(ref, {}) for ref in refs})
     bare = {ref: values["label"] for ref, values in facts.items() if values.get("label")}
-    bare |= variable_labels(
-        {ref: bare.get(ref) for ref in frame_variables(frame.table)},
-        codes={ref: bare.get(ref) for ref in frame_codes(frame.table)},
-        version=version,
-        datasets=datasets,
-        enrichment=enrichment,
-        deadline=bounded_deadline(None),
-        units=unit_texts(frame),
-        led=led,
-    )
+    refs, units = frame_variables(frame.table), unit_texts(frame)
+    if led:
+        bare |= variable_labels(refs, codes=frame_codes(frame.table), version=version, units=units)
+    else:
+        bare |= plain_labels(
+            {ref: bare.get(ref) for ref in refs},
+            version=version,
+            datasets=datasets,
+            enrichment=enrichment,
+            deadline=bounded_deadline(None),
+            units=units,
+        )
     return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
 
 

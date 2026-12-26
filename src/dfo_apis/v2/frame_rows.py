@@ -66,7 +66,6 @@ def served_rows(
             rows,
             version=version,
             deadline=deadline,
-            datasets=runtime.store,
             names=names,
         )
     except GraphReadError:
